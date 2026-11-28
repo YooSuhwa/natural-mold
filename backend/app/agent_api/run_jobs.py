@@ -608,10 +608,14 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
         except asyncio.CancelledError:
             # The run was stopped and recorded its own end. The job reports it now instead
             # of holding its lease until it expires.
+            status = await asyncio.shield(_status(context, run_id))
+            if status == "succeeded":
+                # Cancellation may interrupt the acknowledgement of a successful commit.
+                return {"status": status}
             if frames is not None:
                 with contextlib.suppress(StreamClaimLost):
                     await asyncio.shield(frames.fail(_STOPPED))
-            return {"status": await asyncio.shield(_status(context, run_id)), "stopped": True}
+            return {"status": status, "stopped": True}
         except (RuntimeOwnershipConflict, StreamClaimLost):
             # Another process executes this run (it took it while this claim prepared).
             return {"status": await _status(context, run_id), "repeated": True}

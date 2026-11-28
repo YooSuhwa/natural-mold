@@ -534,8 +534,12 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     assert all(event["id"].startswith(f"{trace}-2-") for event in record.events)
 
 
+@pytest.mark.parametrize("cancel_after_commit", [False, True])
 async def test_worker_commits_the_stream_tail_with_the_successful_run(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    cancel_after_commit: bool,
 ) -> None:
     from datetime import date
     from decimal import Decimal
@@ -586,6 +590,8 @@ async def test_worker_commits_the_stream_tail_with_the_successful_run(
                         )
                     ).one() == (1, 3, 2)
                 at_commit.append((run.status, trace.status, [e["event"] for e in trace.events]))
+            if cancel_after_commit:
+                raise asyncio.CancelledError
         return result
 
     monkeypatch.setattr(agent_execution_runtime, "finish", observe)
@@ -600,6 +606,11 @@ async def test_worker_commits_the_stream_tail_with_the_successful_run(
         _gate(monkeypatch),
     )
     assert response.status_code == 200
+    assert _frames(response.text)[-1][0] == "run_end"
+    async with TestSession() as reader:
+        assert await reader.scalar(select(DailySpendUser.request_count)) == 1
+        trace = (await reader.scalars(select(MessageEvent))).one()
+        assert trace.status == "completed"
     assert at_commit == [
         (
             "succeeded",
