@@ -491,7 +491,7 @@
         },
         "archive_days": {
           "label": "Pre-summary archive retention (days)",
-          "help": "Keep new copies for 1–3650 days, or set to 0 to stop creating copies. Existing copies keep their original retention period.",
+          "help": "For standard chat runs, keep new pre-summary copies for 1–3650 days, or set to 0 to stop creating copies. Existing copies keep their original retention period.",
           "paused": "The operator has paused archiving. This period applies to copies created after archiving resumes."
         },
         "agent_trash_days": {

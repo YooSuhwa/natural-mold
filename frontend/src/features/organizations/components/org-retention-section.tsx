@@ -25,6 +25,7 @@ import { useOrgErrorMessage } from '../lib/error-message'
 /** Backend `app/schemas/retention.py` bounds. */
 const BOUNDS = {
   conversation_days: [30, 3650],
+  archive_days: [0, 3650],
   agent_trash_days: [7, 90],
   removed_member_days: [7, 3650],
   experience_memory_days: [30, 3650],
@@ -86,6 +87,7 @@ function RetentionForm({
     experienceMode(view.experience_memory_days),
   )
   const [values, setValues] = useState<Record<DayField, string>>({
+    archive_days: String(view.archive_days ?? 0),
     conversation_days: String(view.conversation_days ?? 365),
     agent_trash_days: String(view.agent_trash_days),
     removed_member_days: String(view.removed_member_days),
@@ -97,10 +99,12 @@ function RetentionForm({
 
   const valid =
     (unlimited || inRange('conversation_days', values.conversation_days)) &&
+    inRange('archive_days', values.archive_days) &&
     inRange('agent_trash_days', values.agent_trash_days) &&
     inRange('removed_member_days', values.removed_member_days) &&
     (experience !== 'days' || inRange('experience_memory_days', values.experience_memory_days))
   const policy: OrgRetention = {
+    archive_days: Number(values.archive_days),
     conversation_days: unlimited ? null : Number(values.conversation_days),
     agent_trash_days: Number(values.agent_trash_days),
     removed_member_days: Number(values.removed_member_days),
@@ -113,6 +117,7 @@ function RetentionForm({
   }
   const dirty =
     policy.conversation_days !== view.conversation_days ||
+    policy.archive_days !== (view.archive_days ?? 0) ||
     policy.agent_trash_days !== view.agent_trash_days ||
     policy.removed_member_days !== view.removed_member_days ||
     policy.experience_memory_days !== view.experience_memory_days
@@ -134,11 +139,11 @@ function RetentionForm({
     )
   }
 
-  const field = (name: InputField) => (
+  const field = (name: InputField, description?: string) => (
     <FormFieldShell
       id={`retention-${name}`}
       label={t(`${name}.label`)}
-      description={t('range', { min: BOUNDS[name][0], max: BOUNDS[name][1] })}
+      description={description ?? t('range', { min: BOUNDS[name][0], max: BOUNDS[name][1] })}
       error={
         !(name === 'conversation_days' && unlimited) && !inRange(name, values[name])
           ? t('outOfRange')
@@ -169,6 +174,12 @@ function RetentionForm({
           />
           {t('unlimited')}
         </label>
+      </div>
+      <div className="space-y-2">
+        {field('archive_days', t('archive_days.help'))}
+        {view.archive_writes_available === false && (
+          <p className="text-sm text-muted-foreground">{t('archive_days.paused')}</p>
+        )}
       </div>
       {field('agent_trash_days')}
       {field('removed_member_days')}

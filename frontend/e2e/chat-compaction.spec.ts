@@ -3,6 +3,7 @@ import { purgeAgentAndModel } from './helpers/agent-purge'
 import {
   API_BASE,
   apiGetJson,
+  apiJson,
   apiPostJson,
   expect,
   isRecord,
@@ -148,6 +149,45 @@ async function setupCompactionAgent(
   }
 }
 
+async function enableHistoryArchive(
+  request: APIRequestContext,
+  csrf: CsrfHeaders,
+): Promise<() => Promise<void>> {
+  const orgs = await apiGetJson(request, `${API_BASE}/api/me/organizations`)
+  const active = Array.isArray(orgs) && orgs.filter(isRecord).find((org) => org.is_active === true)
+  if (!active) throw new Error('No active organization for compaction')
+  const url = `${API_BASE}/api/orgs/${stringField(active, 'id', 'active organization')}/retention`
+  const current = await apiGetJson(request, url)
+  if (
+    !isRecord(current) ||
+    typeof current.archive_days !== 'number' ||
+    !current.archive_writes_available
+  ) {
+    throw new Error('The archive viewer needs an available archive writer')
+  }
+  const write = async (view: Record<string, unknown>, days: number) => {
+    const response = await request.put(url, {
+      headers: { ...csrf, 'If-Match': `"${stringField(view, 'updated_at', 'org retention')}"` },
+      data: {
+        conversation_days: view.conversation_days,
+        agent_trash_days: view.agent_trash_days,
+        removed_member_days: view.removed_member_days,
+        experience_memory_days: view.experience_memory_days,
+        archive_days: days,
+      },
+    })
+    const result = await apiJson(response, 'save archive period')
+    expect(result).toMatchObject({ saved: true, policy: { archive_days: days } })
+  }
+  if (current.archive_days > 0) return async () => {}
+  await write(current, 1)
+  return async () => {
+    const fresh = await apiGetJson(request, url)
+    if (!isRecord(fresh)) throw new Error('Missing organization retention on cleanup')
+    if (fresh.archive_days === 1) await write(fresh, 0)
+  }
+}
+
 // Warm-up turns use the scripted model's instant generic reply, which finishes
 // faster than ``/runs/active`` can be polled — so completion is observed via the
 // UI (the Nth identical reply has rendered) rather than the run-status API.
@@ -279,7 +319,9 @@ test.describe('Auto-compaction marker', () => {
     test.setTimeout(210_000)
     const setup = await setupCompactionAgent(request, { mode: 'auto' })
     const approvedText = '기록 보관 검수용 문서의 제목은 겨울 정원입니다.'
+    let restore: (() => Promise<void>) | undefined
     try {
+      restore = await enableHistoryArchive(request, setup.csrfHeaders)
       await page.goto(`/agents/${setup.agentId}/conversations/${setup.conversationId}`)
       await sendAndAwaitReply(page, `${approvedText} ${CONTEXT_PADDING}`, 1)
       await sendAndAwaitReply(page, `두 번째 질문 ${CONTEXT_PADDING}`, 2)
@@ -321,9 +363,7 @@ test.describe('Auto-compaction marker', () => {
       expect(evidence.history_id).toMatch(/^history_[a-f0-9]{24}$/)
       expect(evidence.content_sha256).toMatch(/^[a-f0-9]{64}$/)
       expect(evidence.cutoff_index).toBeGreaterThan(0)
-      expect(evidence.format).toBe(
-        process.env.CHAT_ARCHIVE_WRITES_ENABLED === 'true' ? 'jsonl' : 'legacy_markdown',
-      )
+      expect(evidence.format).toBe('jsonl')
       expect(JSON.stringify(evidence)).not.toMatch(
         /offload_path|\/\.moldy-offload\/|\.moldy-internal/,
       )
@@ -365,11 +405,14 @@ test.describe('Auto-compaction marker', () => {
       expect(earlierEvidence.history_id).toBe(evidence.history_id)
       expect(earlierEvidence.checkpoint_id).toBe(evidence.checkpoint_id)
       expect(earlierEvidence.cutoff_index).toBe(evidence.cutoff_index)
-      if (evidence.format === 'jsonl')
-        expect(earlierEvidence.content_sha256).toBe(evidence.content_sha256)
+      expect(earlierEvidence.content_sha256).toBe(evidence.content_sha256)
       await expect(earlier.locator('dd').filter({ hasText: approvedText })).toBeVisible()
     } finally {
-      await purgeAgentAndModel(request, setup.csrfHeaders, setup.agentId, setup.modelId)
+      try {
+        await restore?.()
+      } finally {
+        await purgeAgentAndModel(request, setup.csrfHeaders, setup.agentId, setup.modelId)
+      }
     }
   })
 

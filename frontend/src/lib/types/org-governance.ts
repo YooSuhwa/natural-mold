@@ -13,6 +13,8 @@ export type ExperienceMemoryDays = number | null | 'default'
 /** `GET /api/orgs/{org_id}/retention`. `conversation_days: null` = unlimited. */
 export interface OrgRetention {
   conversation_days: number | null
+  /** Applies to future pre-summary copies; zero disables new copies. */
+  archive_days: number
   agent_trash_days: number
   removed_member_days: number
   /** PUT is a full replacement: always send it back or it resets to `"default"`. */
@@ -20,6 +22,7 @@ export interface OrgRetention {
 }
 
 export interface OrgRetentionView extends OrgRetention {
+  archive_writes_available: boolean
   updated_at: string
 }
 

@@ -89,6 +89,8 @@ export function resetGovernanceMocks(): void {
   api.getResearchSearch.mockResolvedValue({ policy: null, updated_at: '2026-10-16T00:00:00Z' })
   api.getRetention.mockResolvedValue({
     conversation_days: null,
+    archive_days: 0,
+    archive_writes_available: true,
     agent_trash_days: 30,
     removed_member_days: 30,
     experience_memory_days: 'default',
