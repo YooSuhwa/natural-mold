@@ -53,7 +53,7 @@ if not logging.getLogger().handlers:
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.exception_handlers import register_exception_handlers
 
@@ -68,7 +68,7 @@ from app.authz.policies import PUBLIC, authz_policy, register_legacy_policies
 from app.authz.reconcile_launch import close_stale_at_startup
 from app.authz.runtime import open_authz_runtime
 from app.config import settings
-from app.database import platform_session
+from app.database import is_postgres, platform_session
 from app.hooks import register_default_hooks
 from app.jobs import wake
 from app.models.model import Model
@@ -114,6 +114,10 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Startup: seed default data.
     async with platform_session("seed.startup") as db:
+        # Replicas can boot together against an empty database. Serialize the initial
+        # read/insert of the shared catalog until both models and templates commit.
+        if is_postgres(db):
+            await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('moldy.seed.catalog'))"))
         # Seed default models (insert if table empty).
         result = await db.execute(select(Model).limit(1))
         if not result.scalar_one_or_none():
