@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from app.conversation_runs.site import RUN_JOB, serve_runs, stop_serving
+from app.conversation_runs.site import RUN_JOB, RUN_JOBS, serve_runs, stop_serving
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service, wake
 from app.jobs.context import JobContext
@@ -45,6 +45,9 @@ class Worker:
         from app.conversation_runs.jobs import register_jobs as register_run_jobs
 
         register_run_jobs()
+        from app.conversation_runs.triggers import register_jobs as register_trigger_jobs
+
+        register_trigger_jobs()
         from app.services.memory_index import register_jobs as register_memory_jobs
 
         register_memory_jobs()
@@ -62,7 +65,7 @@ class Worker:
         # slots of workflow and memory jobs: a worker serves them only when asked to.
         known = registry.names()
         self.types = (
-            tuple(name for name in known if name != RUN_JOB)
+            tuple(name for name in known if name not in RUN_JOBS)
             if types is None
             else tuple(name for name in types if name in known)
         )
@@ -261,12 +264,12 @@ def main(argv: list[str] | None = None) -> None:
         "--types",
         help=(
             "comma-separated job types this worker takes; default: every type except "
-            f"{RUN_JOB}. A chat run worker is started with --types {RUN_JOB}"
+            f"the agent run types. A run worker is started with --types {','.join(RUN_JOBS)}"
         ),
     )
     options = parser.parse_args(argv)
     types = tuple(name.strip() for name in options.types.split(",")) if options.types else None
-    runs = types is not None and RUN_JOB in types
+    runs = types is not None and any(name in RUN_JOBS for name in types)
     worker = Worker(
         concurrency=(
             settings.chat_run_worker_concurrency if runs else settings.jobs_worker_concurrency
@@ -308,7 +311,7 @@ async def serve(worker: Worker) -> None:
     await open_authz_runtime(FastAPI())
     await spend_queue.start()
     wake.start()
-    runs = RUN_JOB in worker.types
+    runs = any(name in RUN_JOBS for name in worker.types)
     serve_runs(runs)
     stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
     try:

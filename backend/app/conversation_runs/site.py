@@ -1,7 +1,8 @@
 """Where an accepted chat run executes.
 
 ``chat_run_execution`` is the operator's one switch for every path that has been moved.
-A run goes to a worker only while a worker that takes ``conversation.run`` jobs is alive;
+A run goes to a worker only while a worker that takes its job type is alive (chat runs
+``conversation.run``, trigger firings ``trigger.run``, Agent API runs ``agent_api.run``);
 otherwise it runs in the process that accepted it, as before. Once a run has a job it
 stays with the workers: the job, not the setting, says who owns it.
 """
@@ -25,13 +26,18 @@ from app.jobs import service
 from app.models.job import TERMINAL_STATES, Job
 
 RUN_JOB: Final = "conversation.run"
+TRIGGER_JOB: Final = "trigger.run"
+API_JOB: Final = "agent_api.run"
+# What a run worker serves. Other workers never take these: agent runs have their own
+# workers and concurrency budget.
+RUN_JOBS: Final = (RUN_JOB, TRIGGER_JOB, API_JOB)
 # A worker beats once per poll; this many misses and it is treated as gone.
 _ALIVE: Final = timedelta(seconds=30)
 _CACHE_SECONDS: Final = 5.0
 
 _in_worker = False
 _stopping = False
-_seen: tuple[float, bool] | None = None
+_seen: dict[str, tuple[float, bool]] = {}
 
 
 _lease_loss: ContextVar[tuple[uuid.UUID, asyncio.Event] | None] = ContextVar(
@@ -54,7 +60,7 @@ def current_lease_loss(run_id: uuid.UUID) -> asyncio.Event | None:
 
 
 def serving_runs() -> bool:
-    """This process is a worker that takes ``conversation.run`` jobs."""
+    """This process is a worker that takes agent run jobs."""
     return _in_worker
 
 
@@ -62,7 +68,7 @@ def serve_runs(value: bool = True) -> None:
     global _in_worker, _stopping, _seen
     _in_worker = value
     _stopping = False
-    _seen = None
+    _seen = {}
 
 
 def stop_serving() -> None:
@@ -78,34 +84,35 @@ def stopping() -> bool:
 def forget_workers() -> None:
     """Drop the cached answer (tests, and after the setting changed)."""
     global _seen
-    _seen = None
+    _seen = {}
 
 
-async def worker_alive(db: AsyncSession) -> bool:
-    """A worker for chat runs has reported recently (platform session)."""
+async def worker_alive(db: AsyncSession, job_type: str = RUN_JOB) -> bool:
+    """A worker that takes ``job_type`` has reported recently (platform session)."""
     moment = service.now()
     return any(
-        RUN_JOB in (row.job_types or []) and service.heartbeat_age(row, at=moment) <= _ALIVE
+        job_type in (row.job_types or []) and service.heartbeat_age(row, at=moment) <= _ALIVE
         for row in await service.workers(db)
     )
 
 
-async def run_worker_alive(platform: Callable[[], Any]) -> bool:
-    """Whether a run worker is alive right now, whatever the setting says (cached briefly)."""
-    global _seen
-    if _seen is not None and time.monotonic() - _seen[0] < _CACHE_SECONDS:
-        return _seen[1]
+async def run_worker_alive(platform: Callable[[], Any], job_type: str = RUN_JOB) -> bool:
+    """Whether a worker for ``job_type`` is alive right now, whatever the setting says
+    (cached briefly)."""
+    seen = _seen.get(job_type)
+    if seen is not None and time.monotonic() - seen[0] < _CACHE_SECONDS:
+        return seen[1]
     async with platform() as db:
-        alive = await worker_alive(db)
-    _seen = (time.monotonic(), alive)
+        alive = await worker_alive(db, job_type)
+    _seen[job_type] = (time.monotonic(), alive)
     return alive
 
 
-async def runs_on_worker(platform: Callable[[], Any]) -> bool:
+async def runs_on_worker(platform: Callable[[], Any], job_type: str = RUN_JOB) -> bool:
     """Whether a run accepted now is handed to a worker instead of started here."""
     if settings.chat_run_execution != "worker":
         return False
-    return await run_worker_alive(platform)
+    return await run_worker_alive(platform, job_type)
 
 
 async def runs_held_by_workers(

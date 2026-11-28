@@ -164,6 +164,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr("app.approvals.recording.async_session", TestSession)
     monkeypatch.setattr("app.approvals.inbox.async_session", TestSession)
     monkeypatch.setattr("app.approvals.triggers.async_session", TestSession)
+    monkeypatch.setattr("app.conversation_runs.triggers.async_session", TestSession)
     monkeypatch.setattr("app.approvals.emergency.async_session", TestSession)
     monkeypatch.setattr("app.approvals.api_runs.async_session", TestSession)
     monkeypatch.setattr("app.workflows.tool_waits.async_session", TestSession)

@@ -193,9 +193,13 @@ async def run_trigger_now(
     await require_agent_run(context, trigger.agent_id, authz=authz)
 
     from app.agent_runtime.trigger_executor import execute_trigger
+    from app.conversation_runs import triggers as trigger_jobs
 
     try:
-        run = await execute_trigger(str(trigger_id), force=True)
+        # A run worker executes it when one serves trigger firings; otherwise it runs here.
+        handled, run = await trigger_jobs.run_now(db, context, trigger_id)
+        if not handled:
+            run = await execute_trigger(str(trigger_id), force=True)
     except trigger_service.TriggerRunInFlightError:
         raise trigger_already_running() from None
     if run is None:

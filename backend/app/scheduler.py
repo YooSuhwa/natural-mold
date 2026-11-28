@@ -260,8 +260,12 @@ async def execute_scheduled_trigger(trigger_id: str, _schedule_fingerprint: str)
         logger.warning("Scheduled trigger skipped after scheduler leadership loss: %s", trigger_id)
         return
     from app.agent_runtime.trigger_executor import execute_trigger
+    from app.conversation_runs.triggers import hand_firing_to_workers
 
-    await execute_trigger(trigger_id)
+    # The scheduler only records that the trigger fired; a run worker executes it. With
+    # no such worker (or the operator's switch off) it runs here, as before.
+    if await hand_firing_to_workers(uuid.UUID(trigger_id)) is None:
+        await execute_trigger(trigger_id)
 
 
 def add_trigger_job(
