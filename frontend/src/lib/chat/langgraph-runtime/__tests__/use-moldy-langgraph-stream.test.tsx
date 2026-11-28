@@ -282,10 +282,12 @@ describe('useMoldyLangGraphStream', () => {
     )
     expect(result.current.stream).toBe(mocks.stream)
     expect(result.current.activities).toEqual([])
+    expect(result.current.approvalRunId).toBeNull()
     expect(result.current.deepAgentsState).toEqual({ todos: [], files: [] })
     expect(result.current.assistantRuntime).toEqual(expect.objectContaining({ kind: 'runtime' }))
     expect(Object.keys(result.current).toSorted()).toEqual([
       'activities',
+      'approvalRunId',
       'assistantRuntime',
       'deepAgentsState',
       'messageQueue',

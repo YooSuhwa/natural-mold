@@ -168,6 +168,7 @@ export function ChatRuntimeSection({
         onRuntimeStatusChange={onRuntimeStatusChange}
         onStreamEnd={onStreamEnd}
         serverActiveRunId={activeRun?.id}
+        unsteerableRunId={activeRun?.steer_enabled === false ? activeRun.id : null}
         serverLatestRun={latestRun}
         serverMessages={messages}
         threadProps={threadProps}
@@ -189,6 +190,7 @@ export function ChatRuntimeSection({
         onStreamEnd={onStreamEnd}
         serverLatestRun={latestRun}
         serverRunIsActive={isActiveRunStatus(activeRun?.status)}
+        activeRunId={activeRun?.steer_enabled === false ? undefined : activeRun?.id}
         serverMessages={messages}
         threadProps={threadProps}
       />
@@ -280,6 +282,7 @@ interface LangGraphRuntimeSectionProps {
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly serverLatestRun: ConversationRun | null
   readonly serverRunIsActive: boolean
+  readonly activeRunId?: string
   readonly serverMessages: readonly Message[]
   readonly threadProps: ThreadRenderProps
 }
@@ -296,6 +299,7 @@ function LangGraphRuntimeSection({
   onStreamEnd,
   serverLatestRun,
   serverRunIsActive,
+  activeRunId,
   serverMessages,
   threadProps,
 }: LangGraphRuntimeSectionProps) {
@@ -304,6 +308,7 @@ function LangGraphRuntimeSection({
     runtimeIsRunning,
     activities,
     deepAgentsState,
+    approvalRunId,
     stream,
     messageQueue,
     retryFailedInput,
@@ -353,6 +358,10 @@ function LangGraphRuntimeSection({
         activities={activities}
         deepAgentsState={deepAgentsState}
         hitlValue={hitlValue}
+        steerTarget={{
+          activeRunId,
+          approvalRunId,
+        }}
         runtime={assistantRuntime}
         messageQueue={messageQueue}
         retryFailedInput={retryFailedInput}

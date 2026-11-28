@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   useExternalStoreRuntime,
   type AttachmentAdapter,
@@ -32,6 +32,7 @@ import type { ConversationRun, Message as MoldyMessage } from '@/lib/types'
 import { useServerMessageQueue } from '@/lib/chat/message-queue/use-server-message-queue'
 import { shouldRouteComposerToServerQueue } from '@/lib/chat/message-queue/server-message-queue'
 import type { ServerMessageQueueOptions } from '@/lib/chat/message-queue/server-message-queue-contract'
+import { useConversationRun } from '@/lib/hooks/use-conversation-runs'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 
 export { messagesFromServerMessages } from './stream-thread-state-projection'
@@ -84,12 +85,18 @@ export function useMoldyLangGraphStream({
     [setPendingBranchPickerSuppression],
   )
   const submitCheckpoint = useSubmitCheckpointController(conversationId)
+  const [acceptedRun, setAcceptedRun] = useState<{ conversationId: string; id: string } | null>(
+    null,
+  )
   const handleRunStartAccepted = useCallback(
     (runId?: string): void => {
-      if (runId) submitCheckpoint.acceptPendingSubmit(runId)
+      if (runId) {
+        submitCheckpoint.acceptPendingSubmit(runId)
+        setAcceptedRun({ conversationId, id: runId })
+      }
       onRunStartAccepted?.()
     },
-    [onRunStartAccepted, submitCheckpoint],
+    [conversationId, onRunStartAccepted, submitCheckpoint],
   )
   const reconciliation = useStreamReconciliationController({
     agentId,
@@ -180,6 +187,23 @@ export function useMoldyLangGraphStream({
     serverInterrupts,
     messages: visible.messages,
   })
+  // The interrupt can reach the browser before the worker commits the terminal status.
+  // Read the submitting run while the approval is visible, including after a reload.
+  const candidateId =
+    acceptedRun?.conversationId === conversationId ? acceptedRun.id : serverLatestRun?.id
+  const approvalRun = useConversationRun(
+    conversationId,
+    candidateId ?? null,
+    interruptView.payloads.length > 0,
+  )
+  const stopped = approvalRun.data ?? serverLatestRun
+  const approvalRunId =
+    stopped?.status === 'interrupted' &&
+    stopped.steer_enabled !== false &&
+    stopped.interrupt_id &&
+    interruptView.payloadsById.has(stopped.interrupt_id)
+      ? stopped.id
+      : null
   const terminalNoticeText = durableThreadRunNotice?.recoveryError
     ? tPage(`recovery.${durableThreadRunNotice.recoveryError}`)
     : durableThreadRunNotice?.partialOutput !== undefined
@@ -312,5 +336,6 @@ export function useMoldyLangGraphStream({
     messageQueue,
     retryFailedInput,
     threadRunNotice: durableThreadRunNotice,
+    approvalRunId,
   }
 }

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 import { commandStrategy, queueState } from './chat-message-queue-actions'
@@ -32,14 +31,23 @@ async function rootMessages(request: APIRequestContext, conversationId: string) 
   return records(state.values.messages ?? [], 'root checkpoint messages')
 }
 
-async function submitSteer(page: Page, runUrl: string, text: string) {
+async function submitSteer(
+  page: Page,
+  runUrl: string,
+  text: string,
+  status: 'pending' | 'held' = 'pending',
+) {
   const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
   await composer.fill(text)
   // "지금 반영" opens the choice; the running work takes the instruction.
-  await page.locator('[data-moldy-queue-steer-new]').click()
+  const apply = page.locator('[data-moldy-queue-steer-new]')
+  await expect(apply).toBeEnabled({ timeout: 15_000 })
+  await apply.click()
   const [response] = await Promise.all([
-    page.waitForResponse((res) => res.url() === runUrl && res.request().method() === 'POST'),
-    page.locator('[data-moldy-run-steer-send]').click(),
+    page.waitForResponse((res) => res.url() === runUrl && res.request().method() === 'POST', {
+      timeout: 15_000,
+    }),
+    page.locator('[data-moldy-run-steer-send]').click({ timeout: 15_000 }),
   ])
   const receipt = await apiJson(response, 'steer submission')
   const submitted: unknown = response.request().postDataJSON()
@@ -51,7 +59,7 @@ async function submitSteer(page: Page, runUrl: string, text: string) {
     throw new Error('Missing submitted steer identity')
   }
   expect(receipt).toMatchObject({
-    status: 'pending',
+    status,
     text,
     client_request_id: submitted.client_request_id,
   })
@@ -128,7 +136,7 @@ test.describe('same-run chat instructions', () => {
     }
   })
 
-  test('keeps Enter in the next-request queue and rolls a late steer over once', async ({
+  test('keeps Enter queued while applying a final-response instruction on the original run', async ({
     page,
     request,
   }) => {
@@ -140,7 +148,7 @@ test.describe('same-run chat instructions', () => {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
       const runId = await sendMessageForRun(page, setup.conversationId, 'E2E_VISUAL_SLOW_STREAM')
       const runUrl = `${base}/runs/${runId}/steers`
-      // This fixture streams a final answer, so this run will have no later root model call.
+      // Submit during the final answer, before the graph commits its terminal boundary.
       await expect(page.getByText(/E2E visual stream fixture/).first()).toBeVisible({
         timeout: 30_000,
       })
@@ -166,17 +174,17 @@ test.describe('same-run chat instructions', () => {
         .poll(async () =>
           records(await apiGetJson(request, runUrl), 'run steers').map((s) => [s.id, s.status]),
         )
-        .toEqual([[late.receipt.id, 'queued']])
+        .toEqual([[late.receipt.id, 'applied']])
       await page.reload()
       await expect(
-        page.locator('[data-moldy-run-steer-status="queued"]').filter({ hasText: lateText }),
+        page.locator('[data-moldy-run-steer-status="applied"]').filter({ hasText: lateText }),
       ).toHaveCount(1)
-      const [rolled] = records(await apiGetJson(request, runUrl), 'run steers')
-      expect(typeof rolled.queued_input_id).toBe('string')
-      expect(rolled.queued_input_id).not.toBe(nextInputId)
+      const [applied] = records(await apiGetJson(request, runUrl), 'run steers')
+      expect(applied.queued_input_id).toBeNull()
+      const messages = await rootMessages(request, setup.conversationId)
+      expect(messages.filter((message) => message.content === lateText)).toHaveLength(1)
       const queue = await queueState(request, setup.conversationId)
       expect(queue.items.filter((row) => row.id === nextInputId)).toHaveLength(1)
-      expect(queue.items.filter((row) => row.id === rolled.queued_input_id)).toHaveLength(1)
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
@@ -197,13 +205,7 @@ test.describe('same-run chat instructions', () => {
       await expect(approval).toBeVisible()
       await expect(page.locator('[data-moldy-run-steer-send]:enabled')).toHaveCount(0)
       const runUrl = `${base}/runs/${runId}/steers`
-      // An instruction sent during the approval is held with the stopped run...
-      const held = await request.post(runUrl, {
-        headers: setup.csrfHeaders,
-        data: { client_request_id: randomUUID(), text: 'This must wait for approval.' },
-      })
-      expect(held.status()).toBe(200)
-      expect((await held.json()).status).toBe('held')
+      await submitSteer(page, runUrl, 'This must wait for approval.', 'held')
       await page.reload()
       await expect(approval).toBeVisible()
       const resumedRunId = await approveExecuteInSkill(page)
