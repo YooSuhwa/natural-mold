@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from app.conversation_runs.site import RUN_JOB, serve_runs
+from app.conversation_runs.site import RUN_JOB, serve_runs, stop_serving
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service
 from app.jobs.context import JobContext
@@ -268,6 +268,15 @@ async def serve(worker: Worker) -> None:
         max_size=settings.checkpointer_pool_max_size,
     )
     register_default_hooks()
+    # What the API's lifespan starts for agent runs: the same authorization service the
+    # launch rechecks against, and the writer that drains the spend the runs record.
+    from fastapi import FastAPI
+
+    from app.authz.runtime import close_authz_runtime, open_authz_runtime
+    from app.services.spend_writer import spend_queue
+
+    await open_authz_runtime(FastAPI())
+    await spend_queue.start()
     runs = RUN_JOB in worker.types
     serve_runs(runs)
     stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
@@ -276,9 +285,11 @@ async def serve(worker: Worker) -> None:
     finally:
         if stopping is not None:
             stopping.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
                 await stopping
         serve_runs(False)
+        await spend_queue.stop()
+        await close_authz_runtime()
         await shutdown_checkpointer()
 
 
@@ -291,6 +302,7 @@ async def _stop_runs(worker: Worker) -> None:
     from app.services.conversation_run_worker import get_run_task_registry
 
     await worker.stopping()
+    stop_serving()
     await get_run_task_registry().shutdown()
 
 

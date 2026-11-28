@@ -6,6 +6,7 @@ material for the model: quoted, marked as not instructions, and bounded.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, Final
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.conversation_reference import queries
 from app.conversation_reference.queries import ReferenceScope, ReferenceUnavailable
 from app.database import async_session, tenant_session
+from app.schemas.chat_resource_context import MAX_RESOURCE_CONTEXT_ITEM_BYTES, FrozenChatResource
 
 SEARCH_CONVERSATIONS: Final = "search_conversations"
 READ_CONVERSATION: Final = "read_conversation"
@@ -67,8 +69,28 @@ def _uuid(value: str | None) -> uuid.UUID | None:
         return None
 
 
+_FRAME: Final = re.compile(r"<(/?past_)", re.IGNORECASE)
+
+
+def _field(value: object) -> str:
+    """A one-line value (a title, a path): no markup and no line breaks of its own."""
+    return " ".join(str(value).replace("<", "&lt;").replace(">", "&gt;").split())
+
+
+def _body(text: str) -> str:
+    """Content kept readable (it may be HTML), but unable to close the frame it is quoted in."""
+    return _FRAME.sub(r"&lt;\1", text)
+
+
 def _quoted(tag: str, lines: list[str]) -> str:
     return "\n".join([f"<{tag}>", _NOTE, *lines, f"</{tag}>"])
+
+
+def _read(tag: str, label: str, found: FrozenChatResource) -> str:
+    lines = [f"{label}: {_field(found.resolved_label)}", _body(found.text)]
+    if len(found.text.encode()) >= MAX_RESOURCE_CONTEXT_ITEM_BYTES - 4:
+        lines.append("(길어서 앞부분만 가져왔습니다. 뒷부분은 포함되지 않았습니다.)")
+    return _quoted(tag, lines)
 
 
 def build_reference_tools(
@@ -88,7 +110,7 @@ def build_reference_tools(
                 return _NONE
             return _quoted(
                 "past_conversations",
-                [f"- {hit.id} | {hit.updated_at:%Y-%m-%d} | {hit.title}" for hit in hits],
+                [f"- {hit.id} | {hit.updated_at:%Y-%m-%d} | {_field(hit.title)}" for hit in hits],
             )
 
         return await within(read)
@@ -100,7 +122,7 @@ def build_reference_tools(
 
         async def read(db: AsyncSession) -> str:
             found = await queries.read_conversation(db, scope, target)
-            return _quoted("past_conversation", [f"제목: {found.resolved_label}", found.text])
+            return _read("past_conversation", "제목", found)
 
         return await within(read)
 
@@ -120,7 +142,7 @@ def build_reference_tools(
             return _quoted(
                 "past_artifacts",
                 [
-                    f"- {hit.id} | {hit.updated_at:%Y-%m-%d} | {hit.path} | "
+                    f"- {hit.id} | {hit.updated_at:%Y-%m-%d} | {_field(hit.path)} | "
                     f"conversation {hit.conversation_id}"
                     for hit in hits
                 ],
@@ -135,7 +157,7 @@ def build_reference_tools(
 
         async def read(db: AsyncSession) -> str:
             found = await queries.read_artifact(db, scope, target)
-            return _quoted("past_artifact", [f"이름: {found.resolved_label}", found.text])
+            return _read("past_artifact", "이름", found)
 
         return await within(read)
 

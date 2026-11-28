@@ -16,7 +16,9 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
+from app.exceptions import AppError
 from app.feature_settings import CHAT_PAST_CONVERSATIONS, effective_setting
 from app.models.conversation import Conversation
 from app.models.conversation_artifact import ConversationArtifact
@@ -82,6 +84,11 @@ def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
 
 
 async def _require_on(db: AsyncSession, scope: ReferenceScope) -> None:
+    """The runner is still an active member and the feature is still on for them."""
+    try:
+        await require_private_actor(db, scope.context)
+    except AppError:
+        raise ReferenceUnavailable from None
     if (await effective_setting(db, CHAT_PAST_CONVERSATIONS, scope.context)).value is not True:
         raise ReferenceUnavailable
 
@@ -157,7 +164,7 @@ async def _resolve(
     )
     try:
         frozen = await resolver.resolve(ChatResourceContextRequest(resources=[reference]))
-    except (ResourceContextNotFoundError, ResourceContextLimitError):
+    except (ResourceContextNotFoundError, ResourceContextLimitError, AppError):
         raise ReferenceUnavailable from None
     return frozen.resources[0]
 

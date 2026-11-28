@@ -124,6 +124,7 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         or cfg.subagents_config
         or cfg.agent_skills
         or cfg.workflow_tools
+        or cfg.past_conversations  # their reads are not recorded as replay-safe
         or cfg.middleware_configs
         or cfg.model_fallback_chain
         or any(

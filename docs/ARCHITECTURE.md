@@ -286,8 +286,11 @@ a worker started with `python -m app.jobs.worker --types conversation.run` holds
 until the run has ended. Run workers have their own concurrency
 (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker never takes run jobs, so workflow and
 memory jobs keep their slots. While no run worker is alive, runs execute in the accepting
-process as before. A run that has a job stays with the workers even if the setting changes:
-the API's recovery and stale sweeps leave it to the worker that claims the job next.
+process as before. A run that has a job stays with the workers even if the setting changes,
+as long as a worker holds the job's lease or a run worker is alive to take it: the API's
+recovery and stale sweeps leave it alone, and a run that waits for a worker slot is not
+treated as lost. When no run worker is left, the accepting process starts the run itself.
+A run worker opens the same authorization service and spend writer as the API.
 Cancellation is written to the run row and observed by whichever process executes it.
 
 | Path | Executes in |

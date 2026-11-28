@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.config import settings
+from app.conversation_runs import site
 from app.conversation_runs.site import RUN_JOB
 from app.jobs import registry, service
 from app.jobs.context import JobContext
@@ -35,6 +36,9 @@ from app.models.job import Job
 logger = logging.getLogger(__name__)
 _POLL_SECONDS: Final = 1.0
 _START_TRIES: Final = 3
+# A takeover that did not happen (not stale enough for its owner check, not enrolled, or
+# refused) is not asked again every second.
+_TAKEOVER_SECONDS: Final = 15.0
 
 
 async def enqueue_run(
@@ -120,6 +124,9 @@ async def run_job(context: JobContext) -> dict[str, Any]:
             with contextlib.suppress(Exception):
                 await asyncio.wait({task})
             continue
+        if site.stopping():
+            # Nothing of this run executes here: let a worker that stays take the job.
+            raise JobFailed("worker_stopping", "the worker is shutting down", retry=True)
         state = await _state(context, run_id)
         if state is None:
             return {"status": "missing"}
@@ -131,6 +138,9 @@ async def run_job(context: JobContext) -> dict[str, Any]:
                 raise JobFailed("run_not_started", "the run could not be started", retry=True)
             starts += 1
             await _start(run_id, input_id)
+            if site.stopping() and tasks.get(run_id) is not None:
+                # Started while the worker was already ending its runs: end this one too.
+                tasks.request_cancel(run_id, reason="shutdown")
             if tasks.get(run_id) is None:
                 await asyncio.sleep(_POLL_SECONDS)
             continue
@@ -142,6 +152,8 @@ async def run_job(context: JobContext) -> dict[str, Any]:
             await _take_over(run_id)
             if tasks.get(run_id) is not None:
                 continue
+            await asyncio.sleep(_TAKEOVER_SECONDS)
+            continue
         await asyncio.sleep(_POLL_SECONDS)
 
 

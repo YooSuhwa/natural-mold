@@ -274,6 +274,24 @@ async def _pause_uncertain_owned_run_queues(
     await db.flush()
 
 
+async def _queued_for_workers(
+    db: AsyncSession, stale_before: datetime, platform: Callable[[], AsyncSession]
+) -> set[uuid.UUID]:
+    """Accepted runs that wait for a worker slot: old, but not lost."""
+    from app.conversation_runs.site import runs_held_by_workers
+
+    waiting = list(
+        await db.scalars(
+            select(ConversationRun.id).where(
+                ConversationRun.is_active.is_(True),
+                ConversationRun.status == "queued",
+                ConversationRun.created_at <= stale_before,
+            )
+        )
+    )
+    return await runs_held_by_workers(db, waiting, platform)
+
+
 async def sweep_stale_conversation_runs(
     *,
     session_factory: Callable[[], AsyncSession],
@@ -312,7 +330,10 @@ async def sweep_stale_conversation_runs(
                 stale_before=stale_before,
                 worker_instance_id=None,
                 include_workerless=True,
-                protected_run_ids=tuple(registry.active_run_ids()),
+                protected_run_ids=(
+                    *registry.active_run_ids(),
+                    *await _queued_for_workers(db, stale_before, session_factory),
+                ),
             )
             await db.commit()
         if marked:

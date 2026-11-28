@@ -53,6 +53,10 @@ async def maybe_mark_stale_active_run(
     )
     if run is None or not run.is_active or run.owner_generation or not _run_is_stale(run):
         return None
+    from app.routers.conversation_runs import _waits_for_worker
+
+    if await _waits_for_worker(db, run):
+        return None
 
     events = await load_protocol_events(db, conversation.id, context=context)
     stale_event = protocol_stale_event(

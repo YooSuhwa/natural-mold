@@ -116,6 +116,16 @@ def _run_is_stale(run: ConversationRun) -> bool:
     return reference <= utc_now_naive() - timedelta(seconds=settings.chat_run_stale_after_seconds)
 
 
+async def _waits_for_worker(db: AsyncSession, run: ConversationRun) -> bool:
+    """An accepted run a worker is responsible for is waiting its turn, not lost."""
+    if run.status != "queued":
+        return False
+    from app.conversation_runs.site import runs_held_by_workers
+    from app.services.conversation_run_queue_worker import _session_factory
+
+    return bool(await runs_held_by_workers(db, [run.id], _session_factory()))
+
+
 def _retryable_attach_error() -> HTTPException:
     return HTTPException(
         status_code=409,
@@ -201,7 +211,7 @@ async def stream_conversation_run(
         )
 
     if run.status in RUN_ACTIVE_STATUSES:
-        if run.owner_generation or not _run_is_stale(run):
+        if run.owner_generation or not _run_is_stale(run) or await _waits_for_worker(db, run):
             raise _retryable_attach_error()
         await conversation_run_service.transition_run(
             db,

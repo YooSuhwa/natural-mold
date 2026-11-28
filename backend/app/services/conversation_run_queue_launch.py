@@ -13,7 +13,7 @@ from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
-from app.conversation_runs.site import runs_with_jobs
+from app.conversation_runs.site import runs_held_by_workers
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -66,7 +66,9 @@ async def _launch_claimed_input(
         identity = await metadata.load_queue_input_identity(db, input_id)
         if identity is None or identity.run_id is None or identity.status != "claimed":
             return None
-        if leave_to_workers and await runs_with_jobs(db, [identity.run_id]):
+        if leave_to_workers and await runs_held_by_workers(
+            db, [identity.run_id], facade_attr("_session_factory")()
+        ):
             return None
         run = await db.scalar(
             select(ConversationRun)

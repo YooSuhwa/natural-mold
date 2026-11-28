@@ -20,7 +20,7 @@ from app.authz.conversation_run_scope import (
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.chat_recovery.identity import recovery_runtime_digest
 from app.config import settings
-from app.conversation_runs.site import runs_with_jobs
+from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
 from app.guardrails.pinning import guardrails_for_takeover
@@ -294,7 +294,9 @@ async def recover_stale_chat_runs(
         held = (
             set()
             if run_id is not None
-            else await runs_with_jobs(db, [candidate.id for candidate in candidates])
+            else await runs_held_by_workers(
+                db, [candidate.id for candidate in candidates], session_factory
+            )
         )
     launched = 0
     for candidate in candidates:

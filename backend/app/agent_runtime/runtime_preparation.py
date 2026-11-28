@@ -176,7 +176,11 @@ async def prepare_runtime_components_impl(
         langchain_tools.extend(workflow_tools_for_run(cfg, run_id))
         from app.conversation_reference.tools import reference_tools_for_run
 
-        langchain_tools.extend(reference_tools_for_run(cfg))
+        # An agent's own tool of the same name (an MCP or registry tool) keeps it.
+        taken = {tool.name for tool in langchain_tools}
+        langchain_tools.extend(
+            tool for tool in reference_tools_for_run(cfg) if tool.name not in taken
+        )
     mark_timing("tools_ms")
 
     configured_middleware_types = {

@@ -19,7 +19,7 @@ from app.authz.independent_job_execution import authorize_independent_job_execut
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.conversation_runs.jobs import enqueue_run
-from app.conversation_runs.site import runs_on_worker, runs_with_jobs
+from app.conversation_runs.site import runs_held_by_workers, runs_on_worker
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -253,7 +253,7 @@ async def _hand_to_worker(scope: SessionTenant, run_id: UUID) -> bool:
         ).one_or_none()
         if row is None:
             return False
-        if await runs_with_jobs(db, [run_id]):
+        if await runs_held_by_workers(db, [run_id], queue_sessions()):
             return True
         if not handed:
             return False

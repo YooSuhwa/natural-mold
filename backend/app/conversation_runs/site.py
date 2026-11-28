@@ -27,6 +27,7 @@ _ALIVE: Final = timedelta(seconds=30)
 _CACHE_SECONDS: Final = 5.0
 
 _in_worker = False
+_stopping = False
 _seen: tuple[float, bool] | None = None
 
 
@@ -36,9 +37,20 @@ def serving_runs() -> bool:
 
 
 def serve_runs(value: bool = True) -> None:
-    global _in_worker, _seen
+    global _in_worker, _stopping, _seen
     _in_worker = value
+    _stopping = False
     _seen = None
+
+
+def stop_serving() -> None:
+    """The worker was told to stop: handlers that only watch a run give their job back."""
+    global _stopping
+    _stopping = True
+
+
+def stopping() -> bool:
+    return _stopping
 
 
 def forget_workers() -> None:
@@ -56,14 +68,9 @@ async def worker_alive(db: AsyncSession) -> bool:
     )
 
 
-async def runs_on_worker(platform: Callable[[], Any]) -> bool:
-    """Whether a run accepted now is handed to a worker instead of started here."""
+async def run_worker_alive(platform: Callable[[], Any]) -> bool:
+    """Whether a run worker is alive right now, whatever the setting says (cached briefly)."""
     global _seen
-    if _in_worker:
-        # A worker keeps its conversations: what follows a run it executed is its job too.
-        return True
-    if settings.chat_run_execution != "worker":
-        return False
     if _seen is not None and time.monotonic() - _seen[0] < _CACHE_SECONDS:
         return _seen[1]
     async with platform() as db:
@@ -72,15 +79,45 @@ async def runs_on_worker(platform: Callable[[], Any]) -> bool:
     return alive
 
 
-async def runs_with_jobs(db: AsyncSession, run_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
-    """The runs a worker is responsible for: those with an unfinished job."""
+async def runs_on_worker(platform: Callable[[], Any]) -> bool:
+    """Whether a run accepted now is handed to a worker instead of started here."""
+    if _in_worker:
+        # A worker keeps its conversations: what follows a run it executed is its job too.
+        return True
+    if settings.chat_run_execution != "worker":
+        return False
+    return await run_worker_alive(platform)
+
+
+async def runs_held_by_workers(
+    db: AsyncSession, run_ids: Collection[uuid.UUID], platform: Callable[[], Any]
+) -> set[uuid.UUID]:
+    """The runs the workers are responsible for right now.
+
+    A run with an unfinished job is theirs while a worker holds the job's lease or a run
+    worker is alive to take it. A job nobody can take (the last run worker is gone) holds
+    nothing: the run goes back to the process that accepted it.
+    """
     if not run_ids:
         return set()
-    keys = await db.scalars(
-        select(Job.idempotency_key).where(
-            Job.type == RUN_JOB,
-            Job.idempotency_key.in_([str(run_id) for run_id in run_ids]),
-            Job.state.notin_(TERMINAL_STATES),
+    rows = (
+        await db.execute(
+            select(Job.idempotency_key, Job.state, Job.lease_until).where(
+                Job.type == RUN_JOB,
+                Job.idempotency_key.in_([str(run_id) for run_id in run_ids]),
+                Job.state.notin_(TERMINAL_STATES),
+            )
         )
-    )
-    return {uuid.UUID(key) for key in keys if key}
+    ).all()
+    if not rows:
+        return set()
+    moment = service.now()
+    alive = await run_worker_alive(platform)
+    held = set()
+    for key, state, lease_until in rows:
+        lease = lease_until if lease_until is None or lease_until.tzinfo else None
+        if lease is None and lease_until is not None:  # SQLite: stored in UTC without a zone
+            lease = lease_until.replace(tzinfo=moment.tzinfo)
+        if key and (alive or (state == "running" and lease is not None and lease > moment)):
+            held.add(uuid.UUID(key))
+    return held

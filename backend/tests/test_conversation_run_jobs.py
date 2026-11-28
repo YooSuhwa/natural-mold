@@ -418,3 +418,208 @@ async def test_an_accepted_run_whose_job_gave_up_is_started_by_the_api_again(
 
     start.assert_awaited_once()
     assert len(await _jobs()) == 1
+
+
+async def _handed(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tuple[ConversationRun, Job]:
+    """A queued message accepted in worker mode: its run and job exist, nothing started."""
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    await _alive(_run_worker("first"))
+    conversation_id, _ = await _queued(db)
+    await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
+    [job] = await _jobs()
+    run = await db.get(ConversationRun, uuid.UUID(job.payload["run_id"]))
+    assert run is not None and run.status == "queued"
+    return run, job
+
+
+async def _no_run_worker(db: AsyncSession) -> None:
+    for row in await db.scalars(select(JobWorker)):
+        await db.delete(row)
+    await db.commit()
+    site.forget_workers()
+
+
+async def test_a_run_waiting_for_a_worker_slot_is_not_swept_as_stale(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.routers.conversation_runs import _waits_for_worker
+
+    run, _ = await _handed(db, monkeypatch)
+    run.created_at = run.created_at - timedelta(hours=1)  # every worker slot was busy
+    await db.commit()
+
+    await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
+
+    await db.refresh(run)
+    assert run.status == "queued" and run.is_active
+    assert await _waits_for_worker(db, run) is True
+    # With no run worker left nobody will ever start it: it is an ordinary lost run again.
+    await _no_run_worker(db)
+    assert await _waits_for_worker(db, run) is False
+    await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
+    await db.refresh(run)
+    assert run.status == "stale"
+
+
+async def test_the_api_starts_a_handed_run_itself_once_no_run_worker_is_left(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+    _executor(seen, monkeypatch)
+    run, job = await _handed(db, monkeypatch)
+    assert await conversation_run_queue_worker.recover_conversation_queue() == 0
+    await _no_run_worker(db)
+    monkeypatch.setattr(settings, "chat_run_execution", "api")  # the operator switched back
+
+    assert await conversation_run_queue_worker.recover_conversation_queue() == 1
+    tasks = conversation_run_worker.get_run_task_registry()
+    task = tasks.get(run.id)
+    assert task is not None
+    await task
+
+    await db.refresh(run)
+    assert run.status == "completed" and len(seen) == 1
+    # A worker that comes back later finds the run done and only closes the job.
+    worker = _run_worker("late")
+    await worker.run_once()
+    await worker.drain()
+    [job] = await _jobs()
+    assert (job.state, job.result) == ("succeeded", {"status": "completed"})
+    assert len(seen) == 1
+
+
+async def test_a_leased_job_keeps_its_run_with_the_worker_that_holds_it(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, job = await _handed(db, monkeypatch)
+    async with TestSession() as session:
+        held = await session.get(Job, job.id)
+        assert held is not None
+        held.state, held.locked_by = "running", "first"
+        held.lease_until = service.now() + timedelta(seconds=60)
+        await session.commit()
+    await _no_run_worker(db)  # its heartbeat row is late, but the lease is still good
+    sessions = conversation_run_queue_worker._session_factory()  # noqa: SLF001
+
+    assert await site.runs_held_by_workers(db, [run.id], sessions) == {run.id}
+    async with TestSession() as session:
+        held = await session.get(Job, job.id)
+        assert held is not None
+        held.lease_until = service.now() - timedelta(seconds=1)
+        await session.commit()
+    assert await site.runs_held_by_workers(db, [run.id], sessions) == set()
+
+
+async def test_an_accepted_resume_goes_back_to_the_api_when_no_run_worker_is_left(
+    db: AsyncSession,
+    saver: InMemorySaver,
+    private_scopes: PrivateScopes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    await _alive(_run_worker())
+    case = await seed_deferred(db, private_scopes.first, saver=saver)
+    await db.commit()
+    start = AsyncMock()
+    monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)
+    await delivery.dispatch_ag_ui_run(case.run_id)
+    start.assert_not_awaited()
+    # While a run worker is alive the job keeps the run, whatever the setting says now.
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    await delivery.recover_ag_ui_deliveries()
+    start.assert_not_awaited()
+    await _no_run_worker(db)
+
+    await delivery.recover_ag_ui_deliveries()
+
+    start.assert_awaited_once()
+
+
+async def test_a_worker_keeps_the_next_message_even_after_the_switch_went_back(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The setting says "api", but this process is the run worker that just finished a run.
+    await _alive(_run_worker())
+    site.serve_runs(True)
+    conversation_id, input_id = await _queued(db)
+
+    await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
+
+    [job] = await _jobs()
+    assert job.payload["input_id"] == str(input_id)
+    assert conversation_run_worker.get_run_task_registry().active_run_ids() == set()
+
+
+async def test_a_stopping_worker_gives_back_the_job_of_a_run_it_only_watches(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, _ = await _handed(db, monkeypatch)
+    # Another process is executing it and is alive.
+    await conversation_run_service.transition_run(db, run, "running", worker_instance_id="other")
+    await db.commit()
+    worker = _run_worker("leaving")
+    site.stop_serving()
+
+    await worker.run_once()
+    await worker.drain()
+
+    [job] = await _jobs()
+    assert (job.state, job.error_code, job.attempts) == ("queued", "worker_stopping", 1)
+    await db.refresh(run)
+    assert run.status == "running"
+
+
+async def test_a_run_that_cannot_be_started_does_not_hold_its_worker_forever(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.conversation_runs import jobs as run_jobs
+    from app.services import conversation_run_queue_launch
+
+    run, _ = await _handed(db, monkeypatch)
+    attempts: list[uuid.UUID] = []
+
+    async def refused(input_id: uuid.UUID) -> None:
+        attempts.append(input_id)
+
+    monkeypatch.setattr(conversation_run_queue_launch, "launch_claimed_input_here", refused)
+    monkeypatch.setattr(run_jobs, "_POLL_SECONDS", 0)
+    worker = _run_worker("trying")
+
+    await worker.run_once()
+    await worker.drain()
+
+    [job] = await _jobs()
+    assert (job.state, job.error_code) == ("queued", "run_not_started")
+    assert len(attempts) == 3
+
+
+async def test_the_worker_that_claims_a_dead_workers_job_takes_the_stale_run_over(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.conversation_runs import jobs as run_jobs
+
+    run, _ = await _handed(db, monkeypatch)
+    await conversation_run_service.transition_run(db, run, "running", worker_instance_id="dead")
+    run.heartbeat_at = service.now().replace(tzinfo=None) - timedelta(hours=1)
+    await db.commit()
+    taken: list[uuid.UUID] = []
+
+    async def take_over(run_id: uuid.UUID) -> None:
+        # Stands for the recovery that continues the run here and lets it finish.
+        taken.append(run_id)
+        async with TestSession() as session:
+            current = await session.get(ConversationRun, run_id)
+            assert current is not None
+            await conversation_run_service.transition_run(session, current, "completed")
+            await session.commit()
+
+    monkeypatch.setattr(run_jobs, "_take_over", take_over)
+    monkeypatch.setattr(run_jobs, "_TAKEOVER_SECONDS", 0)
+    worker = _run_worker("second")
+
+    await worker.run_once()
+    await worker.drain()
+
+    [job] = await _jobs()
+    assert (job.state, job.result) == ("succeeded", {"status": "completed"})
+    assert taken == [run.id]

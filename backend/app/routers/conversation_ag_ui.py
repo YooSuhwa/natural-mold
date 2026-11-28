@@ -33,7 +33,11 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.message_event import MessageEvent
 from app.routers.conversation_agent_protocol_attach import while_broker_owner
-from app.routers.conversation_runs import _retryable_attach_error, _run_is_stale
+from app.routers.conversation_runs import (
+    _retryable_attach_error,
+    _run_is_stale,
+    _waits_for_worker,
+)
 from app.services import conversation_run_service, trace_storage
 from app.services.chat import secrets as chat_secrets
 from app.services.conversation_audit_service import record_conversation_run_audit
@@ -201,7 +205,7 @@ async def stream_conversation_run_ag_ui(
         )
 
     if run.status in RUN_ACTIVE_STATUSES:
-        if run.owner_generation or not _run_is_stale(run):
+        if run.owner_generation or not _run_is_stale(run) or await _waits_for_worker(db, run):
             raise _retryable_attach_error()
         await conversation_run_service.transition_run(
             db,

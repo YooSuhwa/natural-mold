@@ -294,11 +294,50 @@ async def test_the_worker_process_starts_the_checkpointer_and_hooks_for_agent_ru
             names = {hook.name for hook in hooks.all()}
             assert names >= {"logging_hook", "audit_hook", "spend_hook"}
 
+    from app.authz import runtime as authz_runtime
+    from app.services.spend_writer import spend_queue
+
+    def record(step: str) -> Any:
+        async def step_called(*_args: Any, **_kwargs: Any) -> None:
+            calls.append(step)
+
+        return step_called
+
     monkeypatch.setattr(checkpointer, "init_checkpointer", init)
     monkeypatch.setattr(checkpointer, "shutdown_checkpointer", shutdown)
     monkeypatch.setattr(hooks, "_hooks", [])
+    # A launch rechecks authorization and a run records spend: both must be up here too.
+    monkeypatch.setattr(authz_runtime, "open_authz_runtime", record("authz"))
+    monkeypatch.setattr(authz_runtime, "close_authz_runtime", record("authz closed"))
+    monkeypatch.setattr(spend_queue, "start", record("spend"))
+    monkeypatch.setattr(spend_queue, "stop", record("spend flushed"))
     await worker_module.serve(StubWorker())  # type: ignore[arg-type]
-    assert calls == ["init", "run", "shutdown"]
+    assert calls == ["init", "authz", "spend", "run", "spend flushed", "authz closed", "shutdown"]
+
+
+async def test_the_worker_process_can_authorize_a_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the authorization runtime every launch raised in a non-legacy mode."""
+    from app.agent_runtime import checkpointer
+    from app.authz import runtime as authz_runtime
+    from app.jobs import worker as worker_module
+
+    async def nothing(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    seen: list[object] = []
+
+    class StubWorker:
+        types = ("workflow.run",)
+
+        async def run_forever(self) -> None:
+            seen.append(authz_runtime._current)  # noqa: SLF001 - what a launch asks
+
+    monkeypatch.setattr(checkpointer, "init_checkpointer", nothing)
+    monkeypatch.setattr(checkpointer, "shutdown_checkpointer", nothing)
+    await worker_module.serve(StubWorker())  # type: ignore[arg-type]
+
+    assert seen and seen[0] is not None
+    assert authz_runtime._current is None  # noqa: SLF001 - closed again with the worker
 
 
 async def test_a_run_worker_ends_its_runs_when_it_is_told_to_stop(
