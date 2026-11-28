@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
-from app.models.approval_request import ApprovalRequest
+from app.authz.private_actor import require_private_actor
 from app.models.conversation_run import ConversationRun
-from app.services import conversation_run_service
+from app.services.conversation_steer_approval import pending_approval_ids
 
 ConversationStatus = Literal["idle", "busy", "interrupted", "error"]
 _FAILED = frozenset({"failed", "stale"})
@@ -27,34 +27,33 @@ async def conversation_status(
     Whatever puts input into a conversation uses this to choose between starting a run,
     giving the input to the running one, and holding it for after the decision.
     """
-    active = await conversation_run_service.get_active_run(
-        db, conversation_id=conversation_id, context=context
-    )
-    if active is not None:
-        # A run that asked for an approval is waiting even before it has stopped.
-        asked = await db.scalar(
-            select(ApprovalRequest.id)
+    await require_private_actor(db, context)
+    run = (
+        await db.execute(
+            select(
+                ConversationRun.id,
+                ConversationRun.is_active,
+                ConversationRun.status,
+                ConversationRun.interrupt_id,
+            )
             .where(
-                ApprovalRequest.run_id == active.id,
-                ApprovalRequest.tenant_id == context.tenant_id,
-                ApprovalRequest.status == "pending",
-                ApprovalRequest.kind == "tool",
+                ConversationRun.conversation_id == conversation_id,
+                private_run_predicate(context),
+            )
+            .order_by(
+                ConversationRun.is_active.desc(),
+                ConversationRun.created_at.desc(),
+                ConversationRun.id.desc(),
             )
             .limit(1)
         )
-        return "interrupted" if asked is not None else "busy"
-    waiting = await conversation_run_service.get_latest_interrupted_run(
-        db, conversation_id=conversation_id, context=context
-    )
-    latest = await db.scalar(
-        select(ConversationRun)
-        .where(
-            ConversationRun.conversation_id == conversation_id,
-            private_run_predicate(context),
-        )
-        .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
-        .limit(1)
-    )
-    if waiting is not None and latest is not None and waiting.id == latest.id:
+    ).one_or_none()
+    if run is None:
+        return "idle"
+    if (run.is_active or run.status == "interrupted") and await pending_approval_ids(
+        db, run.id, conversation_id, run.status, run.interrupt_id
+    ):
         return "interrupted"
-    return "error" if latest is not None and latest.status in _FAILED else "idle"
+    if run.is_active:
+        return "busy"
+    return "error" if run.status in _FAILED else "idle"

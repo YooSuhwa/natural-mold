@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,13 +13,19 @@ from app.models.conversation_run import ConversationRun
 
 
 async def pending_approval_batch(db: AsyncSession, run: ConversationRun) -> list[str]:
+    return await pending_approval_ids(db, run.id, run.conversation_id, run.status, run.interrupt_id)
+
+
+async def pending_approval_ids(
+    db: AsyncSession, run_id: UUID, conversation_id: UUID, status: str, interrupt_id: str | None
+) -> list[str]:
     rows = (
         await db.execute(
             select(
                 ApprovalRequest.interrupt_id, ApprovalRequest.status, ApprovalRequest.expires_at
             ).where(
-                ApprovalRequest.run_id == run.id,
-                ApprovalRequest.conversation_id == run.conversation_id,
+                ApprovalRequest.run_id == run_id,
+                ApprovalRequest.conversation_id == conversation_id,
                 ApprovalRequest.kind == "tool",
             )
         )
@@ -33,7 +40,7 @@ async def pending_approval_batch(db: AsyncSession, run: ConversationRun) -> list
         )
     # A native interrupt may have no approval inbox record. The checkpoint interrupt
     # identifier on its interrupted run is the same one validated during resume.
-    return [run.interrupt_id] if run.status == "interrupted" and run.interrupt_id else []
+    return [interrupt_id] if status == "interrupted" and interrupt_id else []
 
 
 def resumed_approval_batch(run: ConversationRun) -> list[str]:
