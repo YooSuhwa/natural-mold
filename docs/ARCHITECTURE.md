@@ -282,7 +282,7 @@ general StoreBackend-backed memory and async subagent execution remain separate 
 The API accepts input and delivers results; a run can execute in a separate job worker
 (`backend/app/conversation_runs/`). `CHAT_RUN_EXECUTION=worker` hands accepted work to
 three job types, one job per run or firing: `conversation.run` (chat runs), `trigger.run`
-(scheduled and "run now" trigger firings) and `agent_api.run` (blocking Agent API calls).
+(scheduled and "run now" trigger firings) and `agent_api.run` (blocking and streaming Agent API calls).
 A run worker is started with
 `python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run` and has its
 own concurrency (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker takes none of these
@@ -311,10 +311,9 @@ by whichever process executes it.
 | Builder, Assistant | accepting API process (out of scope) |
 
 The default is `CHAT_RUN_EXECUTION=api`, and handover recovery (`CHAT_RUN_RECOVERY_ENABLED`)
-stays off by default. Every path in this table can now execute in a worker; the defaults
-change after the paths moved last (the Agent Protocol and legacy edit, regenerate and
-resume paths, the inbox and workflow resumes, the Agent API streams) have been verified
-on PostgreSQL with two API processes and two run workers.
+stays off by default. A default change requires verification of all in-scope paths on
+PostgreSQL with two API processes and two run workers, including recovery, public
+stream behavior and the database and latency budgets.
 
 Stored commands (`backend/app/conversation_runs/commands.py`). A plain message is stored
 as it is. An edit, a regeneration and an interrupt answer start from a checkpoint and
@@ -331,35 +330,28 @@ same acceptance: the chat, the approval inbox, the expiry sweep and the sweep th
 resumes a chat once the workflow it started has ended record the decision in an API
 process and hand the resumed run to a worker.
 
-Legacy SSE routes. A run these routes hand over is marked in its metadata
-(`protocol: "sse"`), so the worker uses the legacy executor and the routes' own input
-rules (the message list, the fork without attachment tracking, the decisions as they were
-submitted, checked by the route's own rule), and the stored events are the frames these
-routes have always sent. The response follows the stored events
-(`conversation_runs/committed.py`): the same frames, IDs and headers. A chat run stores
-its closing frame in the transaction that ends the run, so the response ends once the run
-is no longer active; the run row is read before the events, which puts everything
-committed with the run's end into the same read. A run that went stale, or ended without
-storing anything, ends the response with the `stale` frame. A reattachment
-(`GET /stream`) to a run these routes handed over and a worker holds follows the same
-events after the last received ID on any API instance. Frames reach the caller when the
-worker commits them (its partial flush), not token by token.
+Legacy SSE routes mark new runs with `protocol: "sse"` in both execution modes.
+Their existing message, fork and interrupt formats apply when a worker rebuilds the input.
+The accepting API follows committed frames for a handed-off run. A client can also attach
+through a different API while the original API executes a run. The reader checks access
+and reads the run state and incremental journal in one database snapshot. It returns
+frames after `Last-Event-ID`, including when a live cursor has reached the original
+client ahead of the committed journal. A stale run, or one that ended without any stored
+frames, produces the existing `stale` frame. A worker flushes a partial batch even when
+the model pauses between tokens.
 
-Agent API streams. The worker stores a start marker, the frames the stream adapters read
-(text, tool updates, a blocked interrupt) and a closing frame: finished, or an error when
-the run failed or was stopped. It commits them when 32 wait or a quarter of a second
-after the first of them; frames of a flush that failed stay for the next one. Frame IDs
-carry the job's attempt. The request sends its opening frame at once, then waits for a
-worker to take the job and follows the stored frames in the key's company, checking the
-key on every read, through the same adapters: the frames, their order and the closing or
-error frame are those of a run executed in the request. The worker ends the run before it
-stores its last frames, so the request waits for the closing frame (up to fifteen
-seconds after the run ended, at once for a stale run) and answers with an error when
-there is none: a trace the stale sweep closed is not a normal end. Stored text passes the
-trace storage's secret masking. The worker records the run's end; a stream that does not
-end well for its caller (it disconnected, also while no worker had taken the job yet, or
-its key was revoked) stops the run. The frames stay with the conversation's trace until
-the conversation is deleted.
+Agent API streams. The request sends its opening frame while it waits for a worker.
+The worker stores a start marker, text, tool updates, blocked interrupts and a closing
+frame. It flushes the first text immediately, then flushes when a batch reaches 32 frames
+or its quarter-second timer expires. Frame IDs include the job attempt. On success the
+tail and closing frame commit with the successful run. The reader checks current key and
+deployment permissions before each read and passes committed events through the requested
+protocol adapter. It waits up to fifteen seconds for a missing closing frame after a
+terminal transition and reports an error for a lost stream. A replacement worker settles
+an orphaned execution without starting another model request. Stored frames use the
+trace store's secret masking and follow the conversation's retention. Caller
+disconnection and permission revocation request cancellation, including before the first
+response frame.
 
 A command that waits for a worker was accepted against the branch as it is: switching
 the branch or rewriting the thread state is refused until the run has started
