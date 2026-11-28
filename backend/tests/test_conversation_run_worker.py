@@ -575,3 +575,46 @@ async def test_an_ordinary_run_keeps_its_preview_and_title() -> None:
 
     assert run.input_preview == "보통 요청"
     assert title == "보통 요청"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_approval_resume_clears_the_request_on_the_run_it_continues() -> None:
+    from app.services.conversation_run_delivery import (
+        REFUSED_INPUT_PREVIEW,
+        _forget_refused_input,
+    )
+
+    conversation_id = await seed_conversation_with_agent()
+    async with TestSession() as db:
+        conv = await db.get(Conversation, conversation_id)
+        assert conv is not None
+        first = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=require_conversation_agent_id(conv),
+            context=unit_context(TEST_USER_ID),
+            source="chat",
+            input_preview="승인 뒤에 거부된 요청",
+        )
+        await conversation_run_service.transition_run(db, first, "running")
+        await conversation_run_service.transition_run(db, first, "interrupted")
+        resume = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=require_conversation_agent_id(conv),
+            context=unit_context(TEST_USER_ID),
+            source="resume",
+            input_preview=None,
+            parent_run_id=first.id,
+        )
+        await db.commit()
+        first_id, resume_id = first.id, resume.id
+
+    await _forget_refused_input(
+        WorkerConversationTarget(conversation_id, unit_context(TEST_USER_ID)), resume_id
+    )
+
+    async with TestSession() as db:
+        origin = await db.get(ConversationRun, first_id)
+        assert origin is not None
+        assert origin.input_preview == REFUSED_INPUT_PREVIEW

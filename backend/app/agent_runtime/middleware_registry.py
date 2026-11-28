@@ -429,6 +429,22 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             coerced["retry_on"] = _delegation_aware_retry(coerced.get("retry_on"))
             coerced.setdefault("on_failure", _on_failure_reraise_interrupt)
 
+        # model_retry: a provider's policy refusal is neither resent nor reworded as a
+        # failure; it propagates to the refusal chain, which answers it with a notice.
+        if middleware_type == "model_retry":
+            from app.agent_runtime.runtime.model_refusal import classify_refusal
+
+            def _retry_unless_refused(exc: Exception) -> bool:
+                return classify_refusal(exc) is None
+
+            def _on_failure_reraise_refusal(exc: Exception) -> str:
+                if classify_refusal(exc) is not None:
+                    raise exc
+                return f"Model call failed after retries with {type(exc).__name__}: {exc}"
+
+            coerced.setdefault("retry_on", _retry_unless_refused)
+            coerced.setdefault("on_failure", _on_failure_reraise_refusal)
+
         try:
             instances.append(cls(**coerced))
         except Exception:

@@ -97,6 +97,9 @@ def _model_chain(cfg: AgentConfig) -> list[dict[str, Any]]:
     return chain
 
 
+PROVIDER_TAG = "moldy_model_provider"
+
+
 def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
     """Construct the primary chat model, walking ``model_fallback_chain``
     when the primary raises a recoverable error.
@@ -120,15 +123,17 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
 
     for idx, entry in enumerate(chain):
         try:
-            candidates.append(
-                create_chat_model(
-                    entry["provider"],
-                    entry["model_name"],
-                    cfg.api_key,
-                    entry.get("base_url"),
-                    **params,
-                )
+            model = create_chat_model(
+                entry["provider"],
+                entry["model_name"],
+                cfg.api_key,
+                entry.get("base_url"),
+                **params,
             )
+            # The fallback chain decides by provider whether a refused request may move on.
+            if isinstance(model, BaseChatModel):
+                model.metadata = {**(model.metadata or {}), PROVIDER_TAG: entry["provider"]}
+            candidates.append(model)
         except Exception as exc:  # noqa: BLE001
             last_error = exc
             if not candidates:

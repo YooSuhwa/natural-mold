@@ -30,10 +30,13 @@ from sqlalchemy import select
 
 from app.agent_runtime.runtime_config import AgentConfig
 from app.guardrails.history import (
+    BLOCKED_SLOTS,
     REFUSED_INPUTS,
     current_inputs,
+    message_texts,
     model_copy,
     note_refused_input,
+    text_digest,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,7 +49,7 @@ _MAX_CHAIN = 8
 _FILTERED_FINISH = frozenset(
     {"content_filter", "refusal", "safety", "prohibited_content", "blocklist", "spii"}
 )
-_UNSPECIFIED_BLOCK = frozenset({"", "0", "block_reason_unspecified"})
+_UNSPECIFIED_BLOCK = frozenset({"", "0", "block_reason_unspecified", "blocked_reason_unspecified"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +106,9 @@ async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
 
 
 def provider_of(model: object) -> str | None:
-    provider = (getattr(model, "metadata", None) or {}).get("moldy_provider")
+    """The Moldy provider a candidate model was built for (``_build_model_candidates``)."""
+    metadata = getattr(model, "metadata", None)
+    provider = metadata.get("moldy_model_provider") if isinstance(metadata, dict) else None
     return provider if isinstance(provider, str) else None
 
 
@@ -125,8 +130,10 @@ def refusal_in_message(message: BaseMessage) -> Refusal | None:
         return Refusal(kind, finish.lower())
     feedback = meta.get("prompt_feedback")
     reason = feedback.get("block_reason") if isinstance(feedback, dict) else None
-    if reason is not None and str(reason).lower() not in _UNSPECIFIED_BLOCK:
-        return Refusal("content_filter", str(reason).lower())
+    # The SDK reports an enum; only its member name says why (``BlockedReason.SAFETY``).
+    name = str(getattr(reason, "name", reason)).rsplit(".", 1)[-1].lower()
+    if reason is not None and name not in _UNSPECIFIED_BLOCK:
+        return Refusal("content_filter", name)
     return None
 
 
@@ -250,16 +257,32 @@ class RefusalNoticeMiddleware(AgentMiddleware):
             refusal = classify_refusal(exc)
             if refusal is None:
                 raise
-            note_refused_input()
-            return ModelResponse(result=[_notice(refusal, request.messages)])
+            notice, first_call = _notice(refusal, request.messages)
+            if first_call:
+                # Later in the turn the cause may be a tool result, not what the user wrote.
+                note_refused_input()
+            return ModelResponse(result=[notice])
 
 
-def _notice(refusal: Refusal, messages: Sequence[Any]) -> AIMessage:
-    inputs = [human.id or offset for offset, (_, human) in enumerate(current_inputs(messages))]
-    return AIMessage(
+def _notice(refusal: Refusal, messages: Sequence[BaseMessage]) -> tuple[AIMessage, bool]:
+    """The notice, and whether the refused request was the turn's first model call.
+
+    The provider does not say which part it refused, so the whole turn so far is left out of
+    later requests: the user's inputs and everything the agent and its tools added since.
+    """
+    inputs = current_inputs(messages)
+    since = messages[inputs[-1][0] + 1 :] if inputs else []
+    notice = AIMessage(
         content=refusal_notice(refusal),
         response_metadata={
-            REFUSED_INPUTS: inputs,
+            REFUSED_INPUTS: [human.id or offset for offset, (_, human) in enumerate(inputs)],
+            BLOCKED_SLOTS: [
+                {"id": m.id, "kind": slot.kind, "key": list(slot.key), "digest": text_digest(text)}
+                for m in since
+                if m.id is not None
+                for slot, text in message_texts(0, m)
+            ],
             MODEL_REFUSAL: {"kind": refusal.kind, "category": refusal.category},
         },
     )
+    return notice, not since

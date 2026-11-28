@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from app.agent_runtime import event_names
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
+from app.agent_runtime.memory_paths import origin_run
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
 from app.authz.worker_conversation_scope import (
     WorkerConversationTarget,
@@ -311,7 +312,11 @@ async def _forget_refused_input(target: WorkerConversationTarget, run_id: uuid.U
     async with _tenant_session(target.context) as session:
         run = await session.get(ConversationRun, run_id)
         conversation = await load_worker_conversation(session, target)
-        if run is None or conversation is None or not run.input_preview:
+        if run is None or conversation is None:
+            return
+        # An approval resume carries no preview: the request is on the run it continues.
+        run = await origin_run(session, run) or run
+        if not run.input_preview:
             return
         if conversation.title == conversation_title_from_content(run.input_preview):
             conversation.title = "새 대화"

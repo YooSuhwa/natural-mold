@@ -167,3 +167,105 @@ async def test_a_refused_tool_result_is_not_a_refused_request() -> None:
         await _run(model, "설정 값을 알려줘", tools=[fetch])
 
     assert not refused
+
+
+def test_a_streamed_tool_call_with_refused_arguments_reads_cleanly() -> None:
+    # A streamed Anthropic call keeps an empty ``input`` and the raw JSON beside the parsed call.
+    from app.guardrails.history import BLOCKED_ARGS
+
+    stored: list[AnyMessage] = [
+        HumanMessage(content="메시지를 보내줘", id="h1"),
+        AIMessage(
+            content=[
+                {"type": "text", "text": "보내겠습니다."},
+                {
+                    "type": "tool_use",
+                    "id": "c1",
+                    "name": "send",
+                    "input": {},
+                    "partial_json": f'{{"body": "key {SECRET}"}}',
+                },
+            ],
+            tool_calls=[{"name": "send", "args": {"body": f"key {SECRET}"}, "id": "c1"}],
+            id="a1",
+        ),
+        ToolMessage(
+            content="refused",
+            tool_call_id="c1",
+            id="t1",
+            response_metadata={BLOCKED_ARGS: [["body"]]},
+        ),
+    ]
+
+    copy = model_copy(stored)
+
+    assert SECRET not in str([m.model_dump() for m in copy])
+    ai = copy[1]
+    assert isinstance(ai, AIMessage)
+    assert ai.tool_calls[0]["args"] == {"body": PLACEHOLDER}
+    assert ai.content[1]["partial_json"] == ""  # type: ignore[index]
+    assert SECRET in str(stored[1].model_dump())
+
+
+def test_a_refused_text_is_found_by_what_it_says_when_the_blocks_moved() -> None:
+    from app.guardrails.history import BLOCKED_SLOTS, text_digest
+
+    refused = f"key {SECRET}"
+    notice = AIMessage(
+        content="notice",
+        id="n1",
+        response_metadata={
+            BLOCKED_SLOTS: [
+                # Recorded against a request copy that had more blocks than the stored message.
+                {"id": "a1", "kind": "block", "key": [5, "text"], "digest": text_digest(refused)},
+                {"id": "a1", "kind": "block", "key": [9, "text"], "digest": text_digest("gone")},
+            ]
+        },
+    )
+    stored: list[AnyMessage] = [
+        HumanMessage(content="질문", id="h1"),
+        AIMessage(
+            content=[{"type": "text", "text": refused}, {"type": "text", "text": "ok"}], id="a1"
+        ),
+        notice,
+    ]
+
+    copy = model_copy(stored)
+
+    assert copy[1].content == [
+        {"type": "text", "text": PLACEHOLDER},
+        {"type": "text", "text": "ok"},
+    ]
+
+
+async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
+    # The request's copy of a message may carry attachment text the stored message does not.
+    from unittest.mock import AsyncMock
+
+    from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest
+
+    from app.guardrails.middleware import Guard
+    from tests.test_guardrail_middleware import KR_DEFAULT
+
+    stored = HumanMessage(
+        content="첨부를 요약해줘", id="h1", additional_kwargs={"attachments": ["f1"]}
+    )
+    expanded = HumanMessage(
+        content=[
+            {"type": "text", "text": "첨부를 요약해줘"},
+            {"type": "text", "text": f"파일 내용: {SECRET}"},
+        ],
+        id="h1",
+    )
+    request = ModelRequest(
+        model=_model(),
+        messages=[expanded],
+        state={"messages": [stored]},  # type: ignore[arg-type]
+    )
+    handler = AsyncMock()
+
+    response = await Guard(KR_DEFAULT, None).guard_request(request, handler)
+
+    handler.assert_not_awaited()
+    assert not isinstance(response, ExtendedModelResponse)
+    assert "가드레일 정책(secrets)" in str(response.result[-1].content)

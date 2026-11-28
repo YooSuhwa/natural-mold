@@ -56,7 +56,7 @@ class ScriptedModel(FakeMessagesListChatModel):
 
 def _model(provider: str, *script: Any) -> ScriptedModel:
     return ScriptedModel(
-        responses=[], script=list(script), seen=[], metadata={"moldy_provider": provider}
+        responses=[], script=list(script), seen=[], metadata={"moldy_model_provider": provider}
     )
 
 
@@ -307,3 +307,115 @@ async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: A
     fallback = next(item for item in chain if isinstance(item, RefusalAwareFallbackMiddleware))
     assert fallback.retry == RefusalRetry("same_provider")
     assert fallback.models == candidates[1:]
+
+
+def test_real_model_candidates_carry_their_provider() -> None:
+    # The company policy is decided by provider, so every built candidate must name its own.
+    from app.agent_runtime.runtime.model_refusal import provider_of
+    from app.agent_runtime.runtime.models import _build_model_candidates
+    from tests.authz.test_f09_runtime_memo import _cfg
+
+    cfg = _cfg()
+    cfg.api_key = "sk-test-not-a-real-key"
+    cfg.model_fallback_chain = [
+        {"provider": "anthropic", "model_name": "claude-sonnet-4-5", "base_url": None},
+        {"provider": "openai", "model_name": "gpt-4o-mini", "base_url": None},
+    ]
+
+    candidates = _build_model_candidates(cfg)
+
+    assert [provider_of(model) for model in candidates] == ["openai", "anthropic", "openai"]
+
+
+async def test_a_configured_retry_neither_resends_nor_rewords_a_refusal() -> None:
+    from app.agent_runtime.middleware_registry import build_middleware_instances
+
+    primary = _model("openai", _refused())
+    chain = [
+        *_build_default_reliability_middleware([primary], configured_types={"model_retry"}),
+        *build_middleware_instances([{"type": "model_retry", "params": {"max_retries": 2}}]),
+    ]
+    agent = create_agent(primary, tools=[], middleware=chain, checkpointer=MemorySaver())
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    await agent.ainvoke({"messages": [{"type": "human", "content": REQUEST}]}, config)
+
+    assert len(primary.seen) == 1
+    notice = await _last(agent, config)
+    assert "모델 제공사의 정책" in str(notice.content)
+    assert MODEL_REFUSAL in notice.response_metadata
+
+
+async def test_a_configured_retry_still_retries_other_failures() -> None:
+    from app.agent_runtime.middleware_registry import build_middleware_instances
+
+    primary = _model("openai", TimeoutError("slow"), AIMessage(content="답"))
+    [retry] = build_middleware_instances([{"type": "model_retry", "params": {"max_retries": 2}}])
+    retry.initial_delay = 0.0
+    agent = create_agent(primary, tools=[], middleware=[retry], checkpointer=MemorySaver())
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    await agent.ainvoke({"messages": [{"type": "human", "content": "질문"}]}, config)
+
+    assert len(primary.seen) == 2
+    assert (await _last(agent, config)).content == "답"
+
+
+async def test_a_refusal_after_a_tool_result_leaves_the_whole_turn_out() -> None:
+    from langchain_core.messages import ToolMessage
+    from langchain_core.tools import tool
+
+    from app.guardrails.history import PLACEHOLDER, watch_refused_input
+
+    @tool
+    def fetch(name: str) -> str:
+        """Fetch a document."""
+        return "provider-refused document body"
+
+    call = {"name": "fetch", "args": {"name": "doc"}, "id": "c1", "type": "tool_call"}
+    primary = _model(
+        "anthropic",
+        AIMessage(content="", tool_calls=[call]),
+        _refused(),
+        AIMessage(content="안녕하세요!"),
+    )
+    chain = _build_default_reliability_middleware([primary], configured_types={"model_retry"})
+    agent = create_agent(primary, tools=[fetch], middleware=chain, checkpointer=MemorySaver())
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+
+    with watch_refused_input() as refused:
+        await agent.ainvoke({"messages": [{"type": "human", "content": REQUEST}]}, config)
+    # The cause may be the tool result: the run does not treat its request as the refused part.
+    assert not refused
+
+    await agent.ainvoke({"messages": [{"type": "human", "content": "안녕"}]}, config)
+
+    sent = primary.seen[2]
+    assert REQUEST not in _text(sent)
+    assert "provider-refused document body" not in _text(sent)
+    ai = next(m for m in sent if isinstance(m, AIMessage) and m.tool_calls)
+    result = next(m for m in sent if isinstance(m, ToolMessage))
+    assert ai.tool_calls[0]["id"] == result.tool_call_id == "c1"
+    assert ai.tool_calls[0]["args"] == {"name": PLACEHOLDER}
+    assert result.content == PLACEHOLDER
+
+
+def test_a_gemini_block_reason_is_read_by_its_name() -> None:
+    from enum import Enum
+
+    class BlockedReason(Enum):
+        BLOCKED_REASON_UNSPECIFIED = 0
+        SAFETY = 1
+
+    blocked = AIMessage(
+        content="", response_metadata={"prompt_feedback": {"block_reason": BlockedReason.SAFETY}}
+    )
+    unspecified = AIMessage(
+        content="답",
+        response_metadata={
+            "prompt_feedback": {"block_reason": BlockedReason.BLOCKED_REASON_UNSPECIFIED}
+        },
+    )
+
+    assert refusal_in_message(blocked) == Refusal("content_filter", "safety")
+    assert refusal_in_message(unspecified) is None

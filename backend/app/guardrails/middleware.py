@@ -68,6 +68,8 @@ from app.guardrails.history import (
     note_refused_input,
     rebuild,
     replace_leaf,
+    text_digest,
+    viewer_copy,
 )
 from app.guardrails.model_pack import detect_texts
 from app.guardrails.pseudonyms import Pseudonyms
@@ -97,18 +99,25 @@ def hash_key(tenant_id: uuid.UUID | None) -> bytes:
 
 
 def _masked_secrets(
-    messages: Sequence[BaseMessage], refused: Sequence[tuple[Slot, Applied]]
+    stored: Sequence[BaseMessage],
+    readable: Sequence[BaseMessage],
+    refused: Sequence[tuple[Slot, str, Applied]],
 ) -> list[BaseMessage]:
     """The stored messages with a refused secret masked, so it is not kept in clear.
 
-    A steer is left as written: its delivery proof compares the stored text.
+    Only a text the stored message holds as the request sent it is masked: the request's copy
+    may carry attachment text and other rewrites that must not be written back. A steer is
+    left as written: its delivery proof compares the stored text.
     """
-    edits: dict[int, dict[Slot, str]] = {}
-    for slot, result in refused:
-        message = messages[slot.message]
-        if message.id is None or message.response_metadata.get(STEER_INPUT_MARKER) is True:
+    by_id = {message.id: message for message in stored if message.id is not None}
+    edits: dict[str, dict[Slot, str]] = {}
+    for slot, text, result in refused:
+        original = by_id.get(readable[slot.message].id or "")
+        if original is None or original.response_metadata.get(STEER_INPUT_MARKER) is True:
             continue
-        text = dict(message_texts(slot.message, message))[slot]
+        here = Slot(0, slot.kind, slot.key)
+        if dict(message_texts(0, original)).get(here) != text:
+            continue
         spans = sorted(
             (d for d in result.decisions if d.action == "block" and d.entity == "SECRET"),
             key=lambda d: d.start,
@@ -116,9 +125,9 @@ def _masked_secrets(
         )
         for d in spans:
             text = f"{text[: d.start]}[{label(d.entity)}]{text[d.end :]}"
-        if spans:
-            edits.setdefault(slot.message, {})[slot] = text
-    return [rebuild(messages[index], changes) for index, changes in edits.items()]
+        if spans and original.id is not None:
+            edits.setdefault(original.id, {})[here] = text
+    return [rebuild(by_id[message_id], changes) for message_id, changes in edits.items()]
 
 
 @dataclass
@@ -233,7 +242,7 @@ class Guard:
 
     async def guard_messages(
         self, messages: Sequence[BaseMessage]
-    ) -> tuple[list[Any], tuple[Decision, ...], list[tuple[Slot, Applied]]]:
+    ) -> tuple[list[Any], tuple[Decision, ...], list[tuple[Slot, str, Applied]]]:
         """② Return a changed copy of ``messages``, the decisions and the refused texts.
 
         The input is untouched.
@@ -242,11 +251,11 @@ class Guard:
         results = await self.check([text for _, text in slots], "llm_send")
         changes: dict[int, dict[Slot, str]] = {}
         decisions: list[Decision] = []
-        refused: list[tuple[Slot, Applied]] = []
+        refused: list[tuple[Slot, str, Applied]] = []
         for (slot, text), result in zip(slots, results, strict=True):
             decisions.extend(result.decisions)
             if result.blocked:
-                refused.append((slot, result))
+                refused.append((slot, text, result))
             if result.text != text:
                 changes.setdefault(slot.message, {})[slot] = result.text
         guarded = [rebuild(m, changes[i]) if i in changes else m for i, m in enumerate(messages)]
@@ -286,7 +295,10 @@ class Guard:
         self,
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[Any]],
+        *,
+        aligned: bool = False,
     ) -> Any:
+        """``aligned`` keeps the refusal notices, for a caller that indexes into the list."""
         blocked_ids, attempted = await self.check_input(request.messages)
         if blocked_ids:
             note_refused_input()
@@ -294,25 +306,33 @@ class Guard:
                 content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
             )
             return ModelResponse(result=[refusal])
-        readable = model_copy(request.messages)
+        readable = (viewer_copy if aligned else model_copy)(request.messages)
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
             return await handler(request.override(messages=messages))
-        if {slot.message for slot, _ in refused} & {index for index, _ in current_inputs(readable)}:
+        if {slot.message for slot, _, _ in refused} & {
+            index for index, _ in current_inputs(readable)
+        }:
             note_refused_input()
         # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
             content=block_notice(decisions),
             response_metadata={
                 BLOCKED_SLOTS: [
-                    {"id": readable[slot.message].id, "kind": slot.kind, "key": list(slot.key)}
-                    for slot, _ in refused
+                    {
+                        "id": readable[slot.message].id,
+                        "kind": slot.kind,
+                        "key": list(slot.key),
+                        "digest": text_digest(text),
+                    }
+                    for slot, text, _ in refused
                     if readable[slot.message].id is not None
                 ]
             },
         )
         response = ModelResponse(result=[notice])
-        masked = _masked_secrets(readable, refused)
+        state = getattr(request, "state", None) or {}
+        masked = _masked_secrets(state.get("messages") or [], readable, refused)
         if not masked:
             return response
         return ExtendedModelResponse(
@@ -486,8 +506,9 @@ class GuardedSummarizationMiddleware(AgentMiddleware):
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
         try:
+            # The summarizer records a cutoff as an index into the messages it was given.
             return await self.guard.guard_request(
-                request, lambda guarded: self.inner.awrap_model_call(guarded, handler)
+                request, lambda guarded: self.inner.awrap_model_call(guarded, handler), aligned=True
             )
         finally:
             await self.guard.flush()

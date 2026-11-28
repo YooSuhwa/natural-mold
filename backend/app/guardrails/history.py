@@ -15,10 +15,11 @@ A refusal is recorded on the message that answered it:
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 from langchain_core.messages import (
     AIMessage,
@@ -172,20 +173,40 @@ def is_block_notice(message: BaseMessage) -> bool:
     )
 
 
+def text_digest(text: str) -> str:
+    """Identifies a refused text without keeping it."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def _argument_slots(
     index: int, message: AIMessage, paths: dict[str, list[tuple[Any, ...]]]
-) -> list[Slot]:
+) -> set[Slot]:
     """Where the refused argument leaves of ``message``'s tool calls sit in the message."""
-    found: list[Slot] = []
+    found: set[Slot] = set()
     for c, call in enumerate(message.tool_calls):
         for path in paths.get(call.get("id") or "", []):
-            found.append(Slot(index, "arg", (c, *path)))
+            found.add(Slot(index, "arg", (c, *path)))
     if isinstance(message.content, list):
         for i, block in enumerate(message.content):
-            if isinstance(block, dict) and isinstance(block.get("input"), dict):
+            if isinstance(block, dict):
                 for path in paths.get(block.get("id") or "", []):
-                    found.append(Slot(index, "block", (i, "input", *path)))
+                    found.add(Slot(index, "block", (i, "input", *path)))
     return found
+
+
+def _without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMessage:
+    """Drop the raw streamed JSON of a refused call; the parsed arguments carry the rest."""
+    if not isinstance(message.content, list):
+        return message
+    blocks = [
+        {**block, "partial_json": ""}
+        if isinstance(block, dict) and block.get("id") in call_ids and block.get("partial_json")
+        else block
+        for block in message.content
+    ]
+    if all(new is old for new, old in zip(blocks, message.content, strict=True)):
+        return message
+    return message.model_copy(update={"content": blocks})
 
 
 def model_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
@@ -200,7 +221,7 @@ def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     was refused without seeing what it carried.
     """
     denied_humans: dict[str, str] = {}
-    denied_slots: dict[str, list[tuple[str, tuple[Any, ...]]]] = {}
+    denied_slots: dict[str, list[dict[str, Any]]] = {}
     denied_args: dict[str, list[tuple[Any, ...]]] = {}
     safe: list[BaseMessage] = list(messages)
 
@@ -228,21 +249,37 @@ def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
                         safe[pos] = HumanMessage(content=text, id=human.id)
         for ref in message.response_metadata.get(BLOCKED_SLOTS) or []:
             if isinstance(ref, dict) and isinstance(ref.get("id"), str):
-                denied_slots.setdefault(ref["id"], []).append(
-                    (str(ref.get("kind")), tuple(ref.get("key") or ()))
-                )
+                denied_slots.setdefault(ref["id"], []).append(ref)
 
     for index, message in enumerate(messages):
+        refs = denied_slots.get(message.id or "", [])
         if isinstance(message, HumanMessage):
             # Rebuild the model's copy so attachments cannot carry the denied input either.
             if message.id in denied_humans:
                 safe[index] = HumanMessage(content=denied_humans[message.id], id=message.id)
-            elif message.id in denied_slots:
+            elif refs:
                 safe[index] = HumanMessage(content=PLACEHOLDER, id=message.id)
             continue
-        slots = [Slot(index, kind, key) for kind, key in denied_slots.get(message.id or "", [])]
-        if isinstance(message, AIMessage) and denied_args:
-            slots.extend(_argument_slots(index, message, denied_args))
+        # The refusal saw the request's copy of the message, whose blocks may be numbered
+        # differently from the stored one: a text is found by what it says, then by where.
+        digests = {ref.get("digest") for ref in refs}
+        places = {(str(ref.get("kind")), tuple(ref.get("key") or ())) for ref in refs}
+        wanted = (
+            _argument_slots(index, message, denied_args)
+            if denied_args and isinstance(message, AIMessage)
+            else set()
+        )
+        slots = [
+            slot
+            for slot, text in message_texts(index, message)
+            if slot in wanted
+            or text_digest(text) in digests
+            or (None in digests and (slot.kind, slot.key) in places)
+        ]
         if slots:
             safe[index] = rebuild(message, dict.fromkeys(slots, PLACEHOLDER))
+        if isinstance(message, AIMessage) and denied_args:
+            safe[index] = _without_streamed_arguments(
+                cast("AIMessage", safe[index]), set(denied_args)
+            )
     return safe
