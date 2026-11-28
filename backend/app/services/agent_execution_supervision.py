@@ -35,6 +35,7 @@ class OwnerFlags:
     """Mutable owner state shared by the owner body and its poll task."""
 
     finishing: bool = False
+    api_answer: str | None = None
 
 
 def _owned() -> Any:

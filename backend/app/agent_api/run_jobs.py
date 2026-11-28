@@ -28,7 +28,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
 from app.agent_api.dependencies import ApiKeyPrincipal, stored_api_key_principal
-from app.approvals.api_runs import ApiAwaitingApproval
 from app.config import settings
 from app.conversation_runs import site
 from app.conversation_runs.lifecycle import wait_handed_job
@@ -227,11 +226,8 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
         try:
             execution = await _prepare(db, context, run)
             await db.commit()  # nothing is held open while the agent works
-            outcome = await runtime_service.execute_owned_wait(execution)
-            if isinstance(outcome, ApiAwaitingApproval):
-                await db.refresh(run)  # ``waiting``: the resumed run settles it
-            else:
-                run = await runtime_service.mark_run_succeeded(db, run, output={"answer": outcome})
+            await runtime_service.execute_owned_wait(execution)
+            await db.refresh(run)
         except asyncio.CancelledError:
             # The run was stopped and recorded its own end. The job reports it now instead
             # of holding its lease until it expires.

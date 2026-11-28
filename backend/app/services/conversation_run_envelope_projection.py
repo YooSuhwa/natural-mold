@@ -64,7 +64,9 @@ def workflow_step_status_for_run(status: str) -> str:
     }.get(status, "failed")
 
 
-async def project_owned_envelopes(db: AsyncSession, run: ConversationRun) -> None:
+async def project_owned_envelopes(
+    db: AsyncSession, run: ConversationRun, *, api_answer: str | None = None
+) -> None:
     api_run = await db.scalar(
         select(AgentApiRun)
         .options(
@@ -112,6 +114,10 @@ async def project_owned_envelopes(db: AsyncSession, run: ConversationRun) -> Non
         step.status = workflow_step_status_for_run(run.status)
     if api_run is not None:
         api_run.status = api_status_for_run(run.status)
+        if run.status == "completed" and api_answer is not None:
+            # A wait caller can observe success as soon as this transaction commits.
+            api_run.output = {"answer": api_answer}
+            api_run.finished_at = run.completed_at
     if trigger_run is not None:
         trigger_run.status = trigger_status_for_run(run.status)
 

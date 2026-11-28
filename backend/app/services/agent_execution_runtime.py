@@ -73,6 +73,7 @@ async def finish(runtime: OwnedRuntime, outcome: TerminalOutcome) -> bool:
             db,
             run,
             terminal,
+            api_answer=runtime.flags.api_answer if terminal == "completed" else None,
             error_code="runtime_error" if terminal == "failed" else None,
             error_message="Owned execution failed" if terminal == "failed" else None,
             cancellation_ack_worker_id=(
@@ -84,7 +85,7 @@ async def finish(runtime: OwnedRuntime, outcome: TerminalOutcome) -> bool:
 
 
 @asynccontextmanager
-async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[None]:
+async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[OwnedRuntime]:
     try:
         runtime = await _claim(request)
     except (AppError, RuntimeOwnershipConflict):
@@ -93,16 +94,21 @@ async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[None
     # In a run worker nothing else keeps the run alive for the API's stale sweep: the
     # accepting process, whose registry used to protect it, is a different process.
     async with supervise_owned_run(runtime, heartbeat=serving_runs()):
-        yield
+        yield runtime
 
 
 async def run_owned_execution[T](
     request: RuntimeOwnershipRequest,
     operation: Callable[[], Awaitable[T]],
+    *,
+    store_api_answer: bool = False,
 ) -> T:
     """Run one awaitable after durable ownership is freshly claimed."""
-    async with _owned_runtime(request):
-        return await operation()
+    async with _owned_runtime(request) as runtime:
+        result = await operation()
+        if store_api_answer and isinstance(result, str):
+            runtime.flags.api_answer = result
+        return result
 
 
 async def stream_owned_execution[T](

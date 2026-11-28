@@ -29,6 +29,7 @@ async def transition_run(
     error_code: str | None = None,
     error_message: str | None = None,
     last_event_id: str | None = None,
+    api_answer: str | None = None,
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
 ) -> ConversationRun:
@@ -94,7 +95,7 @@ async def transition_run(
         from app.services.ag_ui_delivery_scope import clear_private_delivery
 
         await clear_private_delivery(db, run)
-    await project_owned_envelopes(db, run)
+    await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()
     # Readers wait on the run or on its conversation. Cleanup paths load identity-only
     # rows, so the conversation is announced only when it is at hand.

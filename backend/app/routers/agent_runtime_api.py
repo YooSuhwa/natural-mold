@@ -18,7 +18,6 @@ from app.agent_api.sse_adapter import (
     adapt_internal_stream_to_openai,
     format_openai_data_sse,
 )
-from app.approvals.api_runs import ApiAwaitingApproval
 from app.authz.agent_api_access import bind_agent_api_authz, deployable_agent_ids
 from app.authz.agent_api_scope import private_deployment_predicate
 from app.authz.policies import KEY, PUBLIC, authz_policy
@@ -431,11 +430,8 @@ async def _run_wait_response(
         approval=runtime_service.approval_mode(deployment, native_wait=native),
     )
     try:
-        outcome = await runtime_service.execute_owned_wait(owned_execution)
-        if isinstance(outcome, ApiAwaitingApproval):
-            await db.refresh(run)  # ``waiting``: the resumed run settles it
-        else:
-            run = await runtime_service.mark_run_succeeded(db, run, output={"answer": outcome})
+        await runtime_service.execute_owned_wait(owned_execution)
+        await db.refresh(run)
         await _record_agent_api_run_audit(
             db,
             principal=principal,

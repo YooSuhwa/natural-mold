@@ -143,7 +143,7 @@ async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApp
             return ApiAwaitingApproval(waiting[-1].interrupt_id)
         return answer
 
-    return await run_owned_execution(ownership, operation)
+    return await run_owned_execution(ownership, operation, store_api_answer=True)
 
 
 async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, None]:
