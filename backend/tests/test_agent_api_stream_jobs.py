@@ -537,11 +537,38 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
 async def test_worker_commits_the_stream_tail_with_the_successful_run(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from datetime import date
+    from decimal import Decimal
+
+    from app.agent_api import runtime_service
+    from app.models.daily_spend_agent import DailySpendAgent
+    from app.models.daily_spend_model import DailySpendModel
+    from app.models.daily_spend_user import DailySpendUser
     from app.services import agent_execution_runtime
     from app.services.agent_execution_lifecycle import OwnedRuntime, TerminalOutcome
+    from app.services.spend_writer import SpendEntry, spend_queue
 
-    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    charge = SpendEntry(
+        date.today(),
+        agent.user_id,
+        3,
+        2,
+        Decimal(0),
+        agent_id=agent.id,
+        model_id=agent.model_id,
+        org_id=agent.org_id,
+        tenant_id=agent.tenant_id,
+    )
     _executor(monkeypatch)
+    stream = runtime_service.execute_agent_stream
+
+    async def billed(*args: Any, **kwargs: Any) -> AsyncGenerator[str, None]:
+        async for chunk in stream(*args, **kwargs):
+            yield chunk
+        spend_queue.add(charge)
+
+    monkeypatch.setattr(runtime_service, "execute_agent_stream", billed)
     finish = agent_execution_runtime.finish
     at_commit: list[tuple[str, str | None, list[str]]] = []
 
@@ -552,6 +579,12 @@ async def test_worker_commits_the_stream_tail_with_the_successful_run(
                 run = (await reader.scalars(select(AgentApiRun))).one()
                 trace = await trace_storage.get_trace_by_msg_id(reader, str(runtime.request.run_id))
                 assert trace is not None and run.finished_at is not None
+                for axis in (DailySpendUser, DailySpendAgent, DailySpendModel):
+                    assert (
+                        await reader.execute(
+                            select(axis.request_count, axis.total_tokens_in, axis.total_tokens_out)
+                        )
+                    ).one() == (1, 3, 2)
                 at_commit.append((run.status, trace.status, [e["event"] for e in trace.events]))
         return result
 

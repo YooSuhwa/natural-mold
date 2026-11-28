@@ -35,7 +35,9 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date as date_type
 from decimal import Decimal
@@ -79,6 +81,21 @@ class SpendEntry:
             raise TypeError("spend entries require a tenant_id")
 
 
+_terminal_spend: ContextVar[tuple[uuid.UUID, list[SpendEntry]] | None] = ContextVar(
+    "terminal_spend", default=None
+)
+
+
+@contextmanager
+def collect_run_spend(tenant_id: uuid.UUID, entries: list[SpendEntry]) -> Iterator[None]:
+    """The streaming owner commits its company's hook charges with its terminal output."""
+    token = _terminal_spend.set((tenant_id, entries))
+    try:
+        yield
+    finally:
+        _terminal_spend.reset(token)
+
+
 # ---------------------------------------------------------------------------
 # DailySpendUpdateQueue
 # ---------------------------------------------------------------------------
@@ -119,6 +136,11 @@ class DailySpendUpdateQueue:
         * The queue is saturated — ``put_nowait`` raises ``QueueFull``.
         * No running event loop (synchronous test fixture).
         """
+
+        collector = _terminal_spend.get()
+        if collector is not None and entry.tenant_id == collector[0]:
+            collector[1].append(entry)
+            return
 
         try:
             queue = self._ensure_queue()

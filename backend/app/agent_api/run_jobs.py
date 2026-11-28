@@ -61,6 +61,8 @@ from app.services import trace_storage
 from app.services.agent_execution_lifecycle import RuntimeOwnershipConflict
 from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_state import request_cancel_run, transition_run
+from app.services.spend_flush import write_daily_spend
+from app.services.spend_writer import SpendEntry, collect_run_spend
 
 FAILED = "AGENT_API_RUN_FAILED"
 STREAM_FAILED = "AGENT_API_STREAM_FAILED"
@@ -301,6 +303,7 @@ class _Frames:
     def __init__(self, context: JobContext, conversation_id: uuid.UUID, trace_id: str) -> None:
         self._context, self._conversation_id, self._trace_id = context, conversation_id, trace_id
         self._buffer: list[dict[str, Any]] = []
+        self.spend: list[SpendEntry] = []
         self._stored: set[str] = set()
         self._count = 0
         self._first_text = True
@@ -364,6 +367,8 @@ class _Frames:
                 known_event_ids=self._stored,
             )
         if end is not None:
+            if self.spend:
+                await write_daily_spend(db, self.spend)
             await trace_storage.finalize_turn(db, assistant_msg_id=self._trace_id, status=end)
 
     async def _flush(self, end: trace_storage.TraceStatus | None = None) -> None:
@@ -592,7 +597,10 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 await db.refresh(run)
             else:
                 clock = asyncio.get_running_loop().time
-                with guard_stream_dispatch(lambda: context.owns_lease(clock())):
+                with (
+                    guard_stream_dispatch(lambda: context.owns_lease(clock())),
+                    collect_run_spend(context.tenant_id, frames.spend),
+                ):
                     await _store_stream(execution, frames)
                 await db.refresh(run)
                 if run.status == "canceled":
@@ -614,6 +622,10 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                     await frames.require_attempt(db)
                 except StreamClaimLost:
                     return {"status": await _status(context, run_id), "repeated": True}
+                await db.refresh(run)
+                if run.status == "succeeded":
+                    # The completion may have committed even if its acknowledgement was lost.
+                    return {"status": run.status}
             failure = _failure(error)
             await close_unstarted(db, execution_id)
             # The stored message is the error's own text, as the request path stored it.
