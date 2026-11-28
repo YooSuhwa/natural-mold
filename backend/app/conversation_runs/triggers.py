@@ -15,12 +15,11 @@ API process lost always was.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -54,7 +53,6 @@ def _request(trigger_id: uuid.UUID, *, force: bool) -> service.EnqueueRequest:
 
 
 _NOTE = "run:"
-_CLOCK_MARGIN = timedelta(seconds=5)
 _LATE = timedelta(seconds=settings.chat_run_stale_after_seconds)
 
 
@@ -126,27 +124,8 @@ async def run_now(
     return True, await db.get(AgentTriggerRun, uuid.UUID(run_id)) if run_id else None
 
 
-async def _reported(context: JobContext) -> AgentTriggerRun | None:
-    """The run an earlier claim of this job recorded when it finished the firing."""
-    async with context.session() as db:
-        note = await db.scalar(select(Job.progress_note).where(Job.id == context.job_id))
-        if not note or not note.startswith(_NOTE):
-            return None
-        return await db.get(AgentTriggerRun, uuid.UUID(note.removeprefix(_NOTE)))
-
-
-async def _accepted_since(
-    context: JobContext, trigger_id: uuid.UUID, fired_at: datetime
-) -> AgentTriggerRun | None:
-    # The firing and the run row are stamped by two hosts: allow for their clocks.
-    since = fired_at.astimezone(UTC).replace(tzinfo=None) - _CLOCK_MARGIN
-    async with context.session() as db:
-        return await db.scalar(
-            select(AgentTriggerRun)
-            .where(AgentTriggerRun.trigger_id == trigger_id, AgentTriggerRun.created_at >= since)
-            .order_by(AgentTriggerRun.created_at.desc())
-            .limit(1)
-        )
+def _firing_note(job_id: uuid.UUID) -> str:
+    return f"{_NOTE}{job_id}"
 
 
 def _result(run: AgentTriggerRun | None, **more: Any) -> dict[str, Any]:
@@ -160,35 +139,52 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
 
     trigger_id = uuid.UUID(str(context.payload["trigger_id"]))
     force = bool(context.payload.get("force"))
-    fired_at = datetime.fromisoformat(str(context.payload["fired_at"]))
-    if context.attempt > 1:
-        accepted = await _reported(context) or await _accepted_since(context, trigger_id, fired_at)
-        if accepted is not None:
+    async with context.session() as db:
+        state = (
+            await db.execute(
+                select(Job.progress_note, Job.created_at, func.now()).where(
+                    Job.id == context.job_id,
+                    Job.state == "running",
+                    Job.attempts == context.attempt,
+                )
+            )
+        ).one_or_none()
+        if state is None:
+            return {"status": "superseded"}
+        note, enqueued_at, now = state
+        if note is None or not note.startswith(_NOTE):
+            # An older worker could have invoked a tool and died before writing its note.
+            # Guessing by trigger and timestamp can select another firing or invoke twice.
+            raise JobFailed(
+                "trigger_firing_uncertain",
+                "The prior firing has no recovery reference.",
+                retry=False,
+            )
+        firing_id = uuid.UUID(note.removeprefix(_NOTE))
+        accepted = await db.get(AgentTriggerRun, firing_id)
+        if accepted is not None and accepted.trigger_id == trigger_id:
             return _result(accepted, repeated=True)
-    elif not force and datetime.now(UTC) - fired_at > _LATE:
-        # No worker took it in time (they were gone or busy). A scheduled firing that is
-        # this late is skipped, as the scheduler skips a firing it missed: running a
-        # backlog of old firings one after another would repeat their outside effects.
-        return {"trigger_run_id": None, "status": "skipped", "reason": "late"}
+        if accepted is not None or firing_id != context.job_id:
+            raise JobFailed(
+                "trigger_firing_uncertain", "The recorded trigger run is unavailable.", retry=False
+            )
+        if not force and now - enqueued_at > _LATE:
+            return {"trigger_run_id": None, "status": "skipped", "reason": "late"}
     try:
-        run = await execute_trigger(str(trigger_id), force=force)
+        run = await execute_trigger(str(trigger_id), force=force, firing_id=firing_id)
     except TriggerRunInFlightError as busy:
         return {"trigger_run_id": str(busy.run_id), "status": "in_flight"}
     except asyncio.CancelledError:
         # The run was stopped (by the user, or this worker is shutting down) and recorded
         # its own end. The job reports it now instead of holding its lease until it
         # expires.
-        stopped = await asyncio.shield(_accepted_since(context, trigger_id, fired_at))
-        return _result(stopped, stopped=True)
+        async with context.session() as db:
+            stopped = await db.get(AgentTriggerRun, firing_id)
+            return _result(stopped, stopped=True)
     except Exception as error:
         # The executor records a failed run itself. Whatever escapes it may have called
         # the model or a tool already: the firing is not started over.
         raise JobFailed("trigger_run_failed", type(error).__name__, retry=False) from error
-    if run is not None:
-        # A later claim (this worker dies before the job is marked done) finds the run by
-        # this note, whatever the hosts' clocks say.
-        with contextlib.suppress(Exception):
-            await context.progress(100, f"{_NOTE}{run.id}")
     return _result(run)
 
 
@@ -200,5 +196,6 @@ def register_jobs() -> None:
                 run_trigger_job,
                 lease_seconds=settings.chat_run_job_lease_seconds,
                 max_attempts=2,
+                first_claim_note=_firing_note,
             )
         )

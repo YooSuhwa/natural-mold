@@ -122,8 +122,10 @@ async def test_the_scheduler_records_the_firing_and_a_worker_executes_it(
     assert (run.status, run.source) == ("success", "scheduled")
 
 
+@pytest.mark.parametrize("legacy_receipt", [False, True])
 async def test_a_firing_is_not_started_again_after_its_worker_died(
     monkeypatch: pytest.MonkeyPatch,
+    legacy_receipt: bool,
 ) -> None:
     """The model was called and the answer delivered, then the worker died before it
     could finish the job. The next worker reports that run; it calls nothing again."""
@@ -143,11 +145,19 @@ async def test_a_firing_is_not_started_again_after_its_worker_died(
         # The first worker executes the firing and dies holding the job.
         from app.agent_runtime.trigger_executor import execute_trigger
 
-        await execute_trigger(str(trigger_id))
+        original = await execute_trigger(
+            str(trigger_id), firing_id=None if legacy_receipt else claim.job_id
+        )
+        assert original is not None
         assert invoke.call_count == 1
         async with TestSession() as db:
             job = await db.get(Job, claim.job_id)
-            assert job is not None
+            assert job is not None and job.progress_note == f"run:{job.id}"
+            committed = await db.get(AgentTriggerRun, original.id)
+            assert committed is not None
+            committed.created_at -= timedelta(minutes=5)
+            if legacy_receipt:
+                job.progress_note = f"run:{original.id}"
             job.lease_until = service.now() - timedelta(seconds=1)
             await db.commit()
 
@@ -181,11 +191,41 @@ async def test_a_worker_that_died_before_accepting_leaves_the_firing_to_the_next
             job.lease_until = service.now() - timedelta(seconds=1)
             await db.commit()
 
-        await _drain(second)
-        assert invoke.call_count == 1
+        # Another occurrence may have completed since this job was issued.
+        from app.agent_runtime.trigger_executor import execute_trigger
 
-    [run] = await _runs(trigger_id)
-    assert run.status == "success"
+        other = await execute_trigger(str(trigger_id))
+        assert other is not None and invoke.call_count == 1
+        await _drain(second)
+        assert invoke.call_count == 2
+
+    runs = await _runs(trigger_id)
+    assert {run.id for run in runs} == {other.id, claim.job_id}
+    assert all(run.status == "success" for run in runs)
+
+
+async def test_an_unidentified_legacy_claim_is_not_executed_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    trigger_id, _ = await _seed_full_setup()
+    worker = _worker()
+    await _alive(worker)
+    job_id = await triggers.hand_firing_to_workers(trigger_id)
+    assert job_id is not None
+    async with TestSession() as db:
+        job = await db.get(Job, job_id)
+        assert job is not None
+        job.state = "running"
+        job.locked_by = "previous-version"
+        job.attempts = 1
+        job.lease_until = service.now() - timedelta(seconds=1)
+        await db.commit()
+    with patch(INVOKE) as invoke:
+        await _drain(worker)
+        invoke.assert_not_called()
+    [job] = await _jobs()
+    assert (job.state, job.error_code) == ("failed", "trigger_firing_uncertain")
 
 
 async def test_a_failed_execution_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -314,7 +354,11 @@ async def test_a_scheduled_firing_that_nobody_took_in_time_is_skipped(
 
     with patch(INVOKE, return_value="결과") as invoke, patch(EXECUTOR_SESSION, TestSession):
         assert await triggers.hand_firing_to_workers(trigger_id) is not None
-        monkeypatch.setattr(triggers, "_LATE", timedelta(0))
+        async with TestSession() as db:
+            queued = await db.scalar(select(Job).where(Job.type == TRIGGER_JOB))
+            assert queued is not None
+            queued.created_at -= timedelta(minutes=6)
+            await db.commit()
         await _drain(worker)
         assert invoke.call_count == 0
 

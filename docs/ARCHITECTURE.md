@@ -350,9 +350,10 @@ chat run enrolled for recovery may send its model request again after its worker
 trigger firing and an Agent API run are therefore started at most once: a second claim
 starts work that never began and otherwise only reports what the first worker left, and
 the queue never retries a failed execution. A run that began and was lost is closed by
-the run's stale sweep. A finished firing is found again by the run id its worker noted on
-the job, and otherwise by a run of that trigger created since the firing (with a few
-seconds' allowance for the two hosts' clocks).
+the run's stale sweep. The first trigger claim records the firing's run ID on the job before executing
+anything. All claims use that ID under the trigger lock. An older worker's recorded run
+ID remains valid. If an older worker died without recording a reference, the reclaim
+ends with `trigger_firing_uncertain` so an operator can reconcile its effects.
 
 Waiting and waking (`backend/app/jobs/wake.py`, `conversation_runs/lifecycle.py`). A
 writer announces a key (a conversation, a run, a job, the job queue) with `pg_notify` in

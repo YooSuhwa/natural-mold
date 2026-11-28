@@ -186,8 +186,10 @@ async def start_trigger_run(
     trigger: AgentTrigger,
     *,
     source: str = "scheduled",
+    firing_id: uuid.UUID | None = None,
 ) -> AgentTriggerRun:
     run = AgentTriggerRun(
+        id=firing_id,
         trigger_id=trigger.id,
         agent_id=trigger.agent_id,
         trigger_name_snapshot=trigger.name,

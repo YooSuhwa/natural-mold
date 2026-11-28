@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.exceptions import NotFoundError
-from app.jobs import wake
+from app.jobs import registry, wake
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 # Retry delays grow with each attempt and stop growing at the last one.
@@ -174,6 +174,10 @@ async def claim(
         lease_until = moment + timedelta(seconds=lease.get(job.type, 120))
         job.state = "running"
         job.attempts += 1
+        if job.attempts == 1:
+            definition = registry.get(job.type)
+            if definition is not None and definition.first_claim_note is not None:
+                job.progress_note = definition.first_claim_note(job.id)
         job.locked_by = worker_id
         job.lease_until = lease_until
         job.heartbeat_at = moment

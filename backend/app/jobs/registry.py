@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
+from uuid import UUID
 
 if TYPE_CHECKING:
     from app.jobs.context import JobContext
@@ -24,6 +25,8 @@ class JobType:
     # How long a claim lasts without a heartbeat before another worker may take the job.
     lease_seconds: int = 120
     max_attempts: int = 3
+    # Persist the recovery reference before a first worker can perform any work.
+    first_claim_note: Callable[[UUID], str] | None = None
 
 
 class JobFailed(Exception):
