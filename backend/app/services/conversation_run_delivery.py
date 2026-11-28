@@ -30,6 +30,7 @@ from app.services.conversation_run_terminal_delivery import OwnerTerminalDeliver
 from app.services.conversation_stream_service import StreamCtx
 
 logger = logging.getLogger("app.services.conversation_run_worker")
+REFUSED_INPUT_PREVIEW = "[처리되지 않은 요청]"
 
 
 def _parse_sse_chunk(chunk: str) -> list[tuple[str, str | None, dict[str, Any]]]:
@@ -295,6 +296,26 @@ async def _backfill_turn_attachments(
             conversation_id=conversation.id,
             context=target.context,
         )
+        await session.commit()
+
+
+async def _forget_refused_input(target: WorkerConversationTarget, run_id: uuid.UUID) -> None:
+    """Drop the copies of a refused request kept outside the conversation history.
+
+    The run's input preview feeds memory recall and consolidation, and a first message
+    becomes the conversation title; neither may keep what a guardrail or the provider
+    refused. The history itself keeps what the user wrote.
+    """
+    from app.services.chat.chat_execution_preparation import conversation_title_from_content
+
+    async with _tenant_session(target.context) as session:
+        run = await session.get(ConversationRun, run_id)
+        conversation = await load_worker_conversation(session, target)
+        if run is None or conversation is None or not run.input_preview:
+            return
+        if conversation.title == conversation_title_from_content(run.input_preview):
+            conversation.title = "새 대화"
+        run.input_preview = REFUSED_INPUT_PREVIEW
         await session.commit()
 
 

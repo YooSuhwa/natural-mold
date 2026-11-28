@@ -23,11 +23,13 @@ from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.dependencies import CurrentUser
+from app.guardrails.history import watch_refused_input
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_branch import tracks_fork_branch
 from app.services.ag_ui_start_effects import materialize_builder_attachments
 from app.services.conversation_run_delivery import (
     _audit_action_for_terminal_status,
+    _forget_refused_input,
     _publish_error,
     _publish_message_end,
     _publish_stale,
@@ -98,6 +100,7 @@ async def _run_conversation(
     workerless_cancel_before_start = False
     has_goal_attempt = False
     executor_exhausted_normally = False
+    refused_input: list[bool] = []
     terminal_delivery = OwnerTerminalDelivery(
         run_id=ctx.run_id,
         broker=ctx.broker,
@@ -193,6 +196,7 @@ async def _run_conversation(
             conversation_prompt_cache(cfg.org_context, conversation_id, run_path=cfg.run_path),
             goal_sandbox_scope(str(run_id), run_goal_sandbox),
             stream_attempt_owner(_execution_target(run_id, conversation_id, cfg), registry),
+            watch_refused_input() as refused_input,
         ):
             async for chunk in (start.executor or executor_fn)(
                 cfg,
@@ -377,6 +381,16 @@ async def _run_conversation(
                     await settle_best_effort(
                         run_id, effective_status, cfg.org_context, cfg.secret_values
                     )
+
+                if refused_input:
+                    # The run's own request was refused: the preview and an auto title must
+                    # not keep it. Best-effort, like the backfill below.
+                    try:
+                        await _forget_refused_input(
+                            WorkerConversationTarget(conversation_id, cfg.org_context), run_id
+                        )
+                    except Exception:
+                        logger.exception("refused input cleanup failed run_id=%s", run_id)
 
                 if attachment_ids:
                     # M1 — stamp this send's uploads with the user message id the read

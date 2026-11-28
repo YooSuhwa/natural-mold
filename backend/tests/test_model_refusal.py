@@ -261,3 +261,15 @@ def test_the_notice_wraps_the_chain_and_the_response_check_is_innermost() -> Non
 
 def test_a_prepared_run_accepts_the_refusal_middleware() -> None:
     assert unsupported_middleware([RefusalNoticeMiddleware(), ProviderRefusalMiddleware()]) is None
+
+
+async def test_the_run_learns_that_the_provider_refused_its_request() -> None:
+    from app.guardrails.history import watch_refused_input
+
+    with watch_refused_input() as refused:
+        await _ask([_model("anthropic", _refused())])
+    assert refused
+
+    with watch_refused_input() as refused:
+        await _ask([_model("anthropic", AIMessage(content="답"))])
+    assert not refused

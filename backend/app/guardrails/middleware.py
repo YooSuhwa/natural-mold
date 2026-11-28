@@ -65,6 +65,7 @@ from app.guardrails.history import (
     leaves,
     message_texts,
     model_copy,
+    note_refused_input,
     rebuild,
     replace_leaf,
 )
@@ -288,6 +289,7 @@ class Guard:
     ) -> Any:
         blocked_ids, attempted = await self.check_input(request.messages)
         if blocked_ids:
+            note_refused_input()
             refusal = AIMessage(
                 content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
             )
@@ -296,6 +298,8 @@ class Guard:
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
             return await handler(request.override(messages=messages))
+        if {slot.message for slot, _ in refused} & {index for index, _ in current_inputs(readable)}:
+            note_refused_input()
         # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
             content=block_notice(decisions),

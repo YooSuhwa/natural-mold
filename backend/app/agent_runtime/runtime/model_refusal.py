@@ -26,7 +26,12 @@ from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 
-from app.guardrails.history import REFUSED_INPUTS, current_inputs, model_copy
+from app.guardrails.history import (
+    REFUSED_INPUTS,
+    current_inputs,
+    model_copy,
+    note_refused_input,
+)
 
 RefusalRetryMode = Literal["off", "same_provider", "allowed_providers"]
 MODEL_REFUSAL = "moldy_model_refusal"
@@ -211,6 +216,7 @@ class RefusalNoticeMiddleware(AgentMiddleware):
             refusal = classify_refusal(exc)
             if refusal is None:
                 raise
+            note_refused_input()
             return ModelResponse(result=[_notice(refusal, request.messages)])
 
 

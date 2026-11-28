@@ -136,3 +136,34 @@ async def test_a_refused_secret_is_not_kept_in_clear() -> None:
     assert SECRET not in _text(stored)
     assert stored[0].content == "이 키로 호출해: [비밀값]"
     assert isinstance(stored[0], HumanMessage)
+
+
+async def test_the_run_learns_that_its_own_request_was_refused() -> None:
+    from app.guardrails.history import watch_refused_input
+
+    with watch_refused_input() as refused:
+        await _run(_model(AIMessage(content="안녕하세요!")), BLOCKED_PROMPT)
+    assert refused
+
+    with watch_refused_input() as refused:
+        await _run(_model(AIMessage(content="안녕하세요!")), "안녕")
+    assert not refused
+
+
+async def test_a_refused_tool_result_is_not_a_refused_request() -> None:
+    from app.guardrails.history import watch_refused_input
+
+    @tool
+    def fetch(name: str) -> str:
+        """Fetch a config value."""
+        return f"token={SECRET}"
+
+    call = {"name": "fetch", "args": {"name": "api"}, "id": "c1", "type": "tool_call"}
+    model = _model(
+        AIMessage(content="", tool_calls=[call]), AIMessage(content="가져오지 못했습니다.")
+    )
+
+    with watch_refused_input() as refused:
+        await _run(model, "설정 값을 알려줘", tools=[fetch])
+
+    assert not refused

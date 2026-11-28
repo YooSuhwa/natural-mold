@@ -491,3 +491,87 @@ async def test_completed_run_keeps_trace_before_transition_order(
     await task
 
     assert call_order == ["finalize_trace", "transition", "activate"], call_order
+
+
+async def _run_once(
+    prompt: str, title: str, *, refused: bool
+) -> tuple[ConversationRun, str | None]:
+    """Run a chat turn whose request was (or was not) refused; return the run and the title."""
+    from app.guardrails import history
+
+    conversation_id = await seed_conversation_with_agent()
+    async with TestSession() as db:
+        conv = await db.get(Conversation, conversation_id)
+        assert conv is not None
+        conv.title = title
+        run = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=require_conversation_agent_id(conv),
+            context=unit_context(TEST_USER_ID),
+            source="chat",
+            input_preview=prompt,
+        )
+        await db.commit()
+        run_id = run.id
+
+    async def stream(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
+        seen = history._refused_input.get()
+        assert seen is not None  # the worker watches every run
+        if refused:
+            seen.append(True)
+        if False:  # pragma: no cover - async generator 형태 유지
+            yield ""
+
+    user = CurrentUser(id=TEST_USER_ID, email="test@test.com", name="Test User", is_super_user=True)
+    registry = conversation_run_worker.RunTaskRegistry(worker_instance_id="refused-input-worker")
+    await conversation_run_worker.start_conversation_run(
+        run_id=run_id,
+        conversation_id=conversation_id,
+        cfg=await run_fixture_config(run_id, TestSession),
+        user=user,
+        input_payload={"content": prompt},
+        moldy_source="chat",
+        executor_fn=stream,
+        registry=registry,
+    )
+    task = registry.get(run_id)
+    assert task is not None
+    await task
+    async with TestSession() as db:
+        finished = await db.get(ConversationRun, run_id)
+        conv = await db.get(Conversation, conversation_id)
+        assert finished is not None and conv is not None
+        return finished, conv.title
+
+
+@pytest.mark.asyncio
+async def test_a_refused_request_leaves_the_preview_and_the_auto_title() -> None:
+    from app.services.chat.chat_execution_preparation import conversation_title_from_content
+    from app.services.conversation_run_delivery import REFUSED_INPUT_PREVIEW
+
+    prompt = "이 키로 호출해: sk-abcdefghijklmnopqrstuvwx"
+
+    run, title = await _run_once(prompt, conversation_title_from_content(prompt), refused=True)
+
+    assert run.status == "completed"
+    assert run.input_preview == REFUSED_INPUT_PREVIEW
+    assert title == "새 대화"
+
+
+@pytest.mark.asyncio
+async def test_a_title_the_user_chose_survives_a_refused_request() -> None:
+    from app.services.conversation_run_delivery import REFUSED_INPUT_PREVIEW
+
+    run, title = await _run_once("거부된 요청", "내가 정한 제목", refused=True)
+
+    assert run.input_preview == REFUSED_INPUT_PREVIEW
+    assert title == "내가 정한 제목"
+
+
+@pytest.mark.asyncio
+async def test_an_ordinary_run_keeps_its_preview_and_title() -> None:
+    run, title = await _run_once("보통 요청", "보통 요청", refused=False)
+
+    assert run.input_preview == "보통 요청"
+    assert title == "보통 요청"

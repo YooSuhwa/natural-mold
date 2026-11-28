@@ -15,7 +15,9 @@ A refusal is recorded on the message that answered it:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, NamedTuple
 
 from langchain_core.messages import (
@@ -24,6 +26,7 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage,
 )
+from langgraph.config import get_config
 
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 
@@ -35,6 +38,36 @@ BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
 REFUSED_INPUT_TEXT = "[모델 제공사가 답변을 거부한 요청이라 제외됨]"
 PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
 _SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
+
+
+_refused_input: ContextVar[list[bool] | None] = ContextVar("moldy_refused_input", default=None)
+
+
+@contextmanager
+def watch_refused_input() -> Iterator[list[bool]]:
+    """Collect whether the run's own request was refused; non-empty when it was."""
+    seen: list[bool] = []
+    token = _refused_input.set(seen)
+    try:
+        yield seen
+    finally:
+        _refused_input.reset(token)
+
+
+def note_refused_input() -> None:
+    """Tell the watching run that its request was refused (the root agent only).
+
+    A subagent's "request" is its parent's delegation, not what the user wrote.
+    """
+    seen = _refused_input.get()
+    if seen is None:
+        return
+    try:
+        namespace = get_config().get("configurable", {}).get("checkpoint_ns")
+    except RuntimeError:  # not inside a graph
+        return
+    if isinstance(namespace, str) and "|" not in namespace:
+        seen.append(True)
 
 
 class Slot(NamedTuple):
