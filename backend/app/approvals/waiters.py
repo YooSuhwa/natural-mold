@@ -18,13 +18,20 @@ from app.workflows import tool_waits
 logger = logging.getLogger(__name__)
 
 
+async def settle(
+    run_id: uuid.UUID, status: str, context: OrgContext, secret_values: Iterable[str] = ()
+) -> None:
+    """Settle outstanding waiters; a durable job may retry if storage is unavailable."""
+    await triggers.settle(run_id, status, context)
+    await api_runs.settle(run_id, status, context, secret_values)
+    await tool_waits.settle(run_id, status, context, secret_values)
+
+
 async def settle_best_effort(
     run_id: uuid.UUID, status: str, context: OrgContext, secret_values: Iterable[str] = ()
 ) -> None:
     try:
-        await triggers.settle(run_id, status, context)
-        await api_runs.settle(run_id, status, context, secret_values)
-        await tool_waits.settle(run_id, status, context, secret_values)
+        await settle(run_id, status, context, secret_values)
     except Exception:
         logger.exception("approval waiter settle failed run_id=%s", run_id)
 
@@ -41,4 +48,4 @@ async def abandon_best_effort(tenant: TenantScoped, request_ids: Iterable[uuid.U
         logger.exception("approval waiter abandon failed requests=%s", ids)
 
 
-__all__ = ["abandon_best_effort", "settle_best_effort"]
+__all__ = ["abandon_best_effort", "settle", "settle_best_effort"]

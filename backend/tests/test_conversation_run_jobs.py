@@ -6,7 +6,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncGenerator, Iterator
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import AsyncMock
 
 import pytest
@@ -640,6 +640,64 @@ async def test_the_worker_that_claims_a_dead_workers_job_takes_the_stale_run_ove
     [job] = await _jobs()
     assert (job.state, job.result) == ("succeeded", {"status": "completed"})
     assert taken == [run.id]
+
+
+@pytest.mark.parametrize("owner", ["worker", "api"])
+async def test_orphaned_resume_settles_waiters_after_its_stale_state_commits(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, owner: str
+) -> None:
+    from app.approvals import waiters
+    from app.authz.org_context import OrgContext
+
+    run, _ = await _handed(db, monkeypatch)
+    run.source = "resume"
+    await conversation_run_service.transition_run(db, run, "running", worker_instance_id="dead")
+    run.heartbeat_at = service.now().replace(tzinfo=None) - timedelta(hours=1)
+    await db.commit()
+    observed = []
+
+    async def settle(run_id: uuid.UUID, status: str, context: OrgContext, *_: object) -> None:
+        async with TestSession() as reader:
+            current = await reader.get(ConversationRun, run_id)
+            assert current is not None and current.status == status
+        observed.append((run_id, status, context))
+
+    monkeypatch.setattr(waiters, "settle", settle)
+    if owner == "worker":
+        worker = _run_worker("replacement")
+        await worker.run_once()
+        await worker.drain()
+        [job] = await _jobs()
+        assert (job.state, job.result) == ("succeeded", {"status": "stale"})
+    else:
+        await _no_run_worker(db)
+        await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
+
+    assert observed == [(run.id, "stale", OWNER)]
+
+
+@pytest.mark.parametrize("status", ["failed", "canceled"])
+async def test_reclaimed_terminal_resume_retries_when_its_waiters_cannot_settle(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, status: Literal["failed", "canceled"]
+) -> None:
+    from app.approvals import waiters
+
+    run, _ = await _handed(db, monkeypatch)
+    run.source = "resume"
+    if status == "canceled":
+        await conversation_run_service.request_cancel_run(db, run)
+    await conversation_run_service.transition_run(db, run, status)
+    await db.commit()
+    settle = AsyncMock(side_effect=ConnectionError("settlement interrupted"))
+    monkeypatch.setattr(waiters, "settle", settle)
+    worker = _run_worker("replacement")
+
+    await worker.run_once()
+    await worker.drain()
+
+    [job] = await _jobs()
+    assert job.state == "queued"
+    settle.assert_awaited_once_with(run.id, status, OWNER)
 
 
 async def test_shutdown_keeps_a_task_registered_during_the_shutdown_snapshot(

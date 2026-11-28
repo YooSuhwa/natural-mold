@@ -85,10 +85,13 @@ async def _state(
     context: JobContext,
     run_id: uuid.UUID,
     input_id: uuid.UUID | None,
-) -> tuple[str, bool, datetime] | None:
+) -> tuple[str, bool, datetime, str] | None:
     run = ConversationRun
     query = select(
-        run.status, run.is_active, func.coalesce(run.heartbeat_at, run.started_at, run.created_at)
+        run.status,
+        run.is_active,
+        func.coalesce(run.heartbeat_at, run.started_at, run.created_at),
+        run.source,
     ).where(
         run.id == run_id,
         run.user_id == context.actor_id,
@@ -118,7 +121,7 @@ async def _state(
         query = query.where(or_(run.is_active.is_(False), bound_input))
     async with context.session() as db:
         row = (await db.execute(query)).one_or_none()
-    return None if row is None else (row[0], bool(row[1]), row[2])
+    return None if row is None else (row[0], bool(row[1]), row[2], row[3])
 
 
 async def _start(run_id: uuid.UUID, input_id: uuid.UUID | None) -> None:
@@ -192,8 +195,24 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
         state = await _state(context, run_id, input_id)
         if state is None:
             return {"status": "missing"}
-        status, active, beat = state
+        status, active, beat, source = state
         if not active:
+            if (
+                source == "resume"
+                and status in {"stale", "failed", "canceled"}
+                and context.actor_id is not None
+            ):
+                # The executor died before its finally block. Reconcile from the durable
+                # terminal state before acknowledging the job, including on a retry.
+                from app.approvals.waiters import settle
+
+                await settle(
+                    run_id,
+                    status,
+                    OrgContext(
+                        tenant_id=context.tenant_id, org_id=context.org_id, user_id=context.actor_id
+                    ),
+                )
             return {"status": status}
         if context.lease_lost.is_set():
             return {"status": "lease_lost"}

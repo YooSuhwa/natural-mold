@@ -202,6 +202,7 @@ async def mark_stale_active_runs(
     protected_run_ids: Sequence[uuid.UUID] | None = None,
     conversation_id: uuid.UUID | None = None,
     worker_run_id: uuid.UUID | None = None,
+    stale_resumes: list[tuple[uuid.UUID, OrgContext]] | None = None,
 ) -> int:
     reference_time = func.coalesce(
         ConversationRun.heartbeat_at,
@@ -295,6 +296,14 @@ async def mark_stale_active_runs(
             run=run,
             status="stale",
         )
+        if (
+            stale_resumes is not None
+            and run.source == "resume"
+            and run.tenant_id is not None
+            and run.org_id is not None
+        ):
+            context = OrgContext(user_id=run.user_id, org_id=run.org_id, tenant_id=run.tenant_id)
+            stale_resumes.append((run.id, context))
         marked += 1
     return marked
 
@@ -402,6 +411,7 @@ async def sweep_stale_conversation_runs(
         from app.services.conversation_run_recovery import recover_stale_chat_runs
 
         await recover_stale_chat_runs(session_factory=session_factory, stale_before=stale_before)
+        stale_resumes: list[tuple[uuid.UUID, OrgContext]] = []
         async with session_factory() as db:
             registry = get_run_task_registry()
             protected = (
@@ -419,8 +429,15 @@ async def sweep_stale_conversation_runs(
                 worker_instance_id=None,
                 include_workerless=True,
                 protected_run_ids=protected,
+                stale_resumes=stale_resumes,
             )
             await db.commit()
+        # With no run worker the API sweep owns these transitions. The waiter opens
+        # its own tenant session, so the terminal state must already be committed.
+        from app.approvals.waiters import settle_best_effort
+
+        for run_id, context in stale_resumes:
+            await settle_best_effort(run_id, "stale", context)
         if marked:
             logger.warning("Marked %d stale conversation run(s)", marked)
     except Exception:  # noqa: BLE001 — keep cron alive
