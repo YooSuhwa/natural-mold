@@ -33,13 +33,11 @@ from app.routers.conversation_agent_protocol_runtime import (
 )
 from app.services import chat_service
 from app.services.chat_resource_context_integration import freeze_resource_context_payload
-from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_stream_service import resolve_agent_context
 
 if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import AgentConfig
-    from app.schemas.chat_resource_context import FrozenChatResourceContext
     from app.services.conversation_run_service import RunSource
 
 
@@ -67,7 +65,6 @@ class RunStartValidated:
     resolved_checkpoint_id: str | None
     runtime_input_payload: dict[str, JsonValue]
     context_scope: ResourceContextScope
-    direct_context: FrozenChatResourceContext | None
     run_source: RunSource
 
 
@@ -100,7 +97,6 @@ async def validate_run_start(entry: RunStartEntry) -> RunStartValidated | JSONRe
         agent_id=require_conversation_agent_id(conversation),
         conversation_id=conversation.id,
     )
-    direct_context = None
     if strategy == "reject":
         try:
             runtime_input_payload = await freeze_resource_context_payload(
@@ -108,7 +104,6 @@ async def validate_run_start(entry: RunStartEntry) -> RunStartValidated | JSONRe
             )
         except HTTPException as exc:
             return _resource_context_error(command, exc)
-        direct_context = frozen_resource_context_from_payload(runtime_input_payload)
     run_source = "chat"
     if strategy != "reject" and resolved_checkpoint_id:
         return command_error(
@@ -123,7 +118,6 @@ async def validate_run_start(entry: RunStartEntry) -> RunStartValidated | JSONRe
         resolved_checkpoint_id=resolved_checkpoint_id,
         runtime_input_payload=runtime_input_payload,
         context_scope=context_scope,
-        direct_context=direct_context,
         run_source=run_source,
     )
 

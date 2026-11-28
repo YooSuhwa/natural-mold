@@ -344,16 +344,8 @@ async def _fork_input(
     db: AsyncSession, command: StoredCommand, *, conversation: Conversation, context: OrgContext
 ) -> dict[str, Any]:
     from app.authz.conversation_scope import require_conversation_agent_id
-    from app.routers import conversation_agent_protocol_commands as protocol
-    from app.routers.conversation_protocol_messages import messages_from_protocol_input
-    from app.services.chat_resource_context_integration import (
-        reauthorize_resource_context_payload,
-    )
-    from app.services.chat_resource_context_payload import (
-        apply_frozen_resource_context,
-        frozen_resource_context_from_payload,
-        resource_context_user_message,
-    )
+    from app.routers.conversation_protocol_fork import build_protocol_fork
+    from app.services.chat_resource_context_integration import reauthorize_resource_context_payload
     from app.services.chat_resource_context_sources import ResourceContextScope
 
     stored = command.payload.get("input")
@@ -368,20 +360,14 @@ async def _fork_input(
         ),
         stored,
     )
-    append = messages_from_protocol_input(stored)
-    # The same builder the accepting process uses when it runs the fork itself.
-    forked = await protocol._fork_overwrite_input(  # noqa: SLF001
-        db=db,
-        context=context,
+    return await build_protocol_fork(
+        db,
+        context,
         conversation_id=conversation.id,
         checkpoint_id=command.checkpoint_id,
-        append_messages=append,
-        drop_trailing_assistant=not append and not command.attachment_ids,
+        stored=stored,
+        has_attachments=bool(command.attachment_ids),
     )
-    frozen = frozen_resource_context_from_payload(stored)
-    if frozen is not None:
-        forked = apply_frozen_resource_context(forked, frozen)
-    return resource_context_user_message(forked)
 
 
 async def _respond_input(

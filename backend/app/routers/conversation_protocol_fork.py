@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.memory_paths import origin_run_path
@@ -52,7 +52,7 @@ from app.routers.conversation_protocol_start import RunStartEntry, RunStartValid
 from app.routers.session_consent_scope import SessionConsentPayload, SessionConsentTarget
 from app.services import chat_service, conversation_run_service
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
-from app.services.chat_resource_context_payload import apply_frozen_resource_context
+from app.services.chat_resource_context_payload import resource_context_user_message
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_stream_service import resolve_agent_context
 from app.workflows.tool_waits import adapt_resume as adapt_workflow_resume
@@ -81,24 +81,43 @@ def run_start_source(validated: RunStartValidated) -> RunSource:
 
 async def seed_run_start(entry: RunStartEntry, validated: RunStartValidated) -> dict[str, Any]:
     """The input the run starts from: for a fork, rebuilt from its checkpoint."""
-    conversation, resolved_checkpoint_id = entry.conversation, validated.resolved_checkpoint_id
-    runtime_input_payload: dict[str, Any] = validated.runtime_input_payload
-    attachment_ids, direct_context = validated.attachment_ids, validated.direct_context
-    if resolved_checkpoint_id:
-        append_messages = _messages_from_protocol_input(runtime_input_payload)
-        runtime_input_payload = await _commands_attr("_fork_overwrite_input")(
-            db=entry.db,
-            context=entry.context,
-            conversation_id=conversation.id,
-            checkpoint_id=resolved_checkpoint_id,
-            append_messages=append_messages,
-            drop_trailing_assistant=not append_messages and not attachment_ids,
-        )
-        if direct_context is not None:
-            runtime_input_payload = apply_frozen_resource_context(
-                runtime_input_payload, direct_context
-            )
-    return runtime_input_payload
+    if not validated.resolved_checkpoint_id:
+        return validated.runtime_input_payload
+    return await build_protocol_fork(
+        entry.db,
+        entry.context,
+        conversation_id=entry.conversation.id,
+        checkpoint_id=validated.resolved_checkpoint_id,
+        stored=validated.runtime_input_payload,
+        has_attachments=bool(validated.attachment_ids),
+    )
+
+
+async def build_protocol_fork(
+    db: AsyncSession,
+    context: OrgContext,
+    *,
+    conversation_id: uuid.UUID,
+    checkpoint_id: str,
+    stored: dict[str, Any],
+    has_attachments: bool,
+) -> dict[str, Any]:
+    # Render references while messages are still JSON. Rendering after the fork would
+    # replace its LangGraph Overwrite, dropping the branch history and the edited text.
+    submitted = _messages_from_protocol_input(stored)
+    materialized = resource_context_user_message(stored)
+    append = submitted if materialized is stored else _messages_from_protocol_input(materialized)
+    if has_attachments and not submitted:
+        # A file-only edit owns its files even when it also cites a resource excerpt.
+        append.append(HumanMessage(content=""))
+    return await _commands_attr("_fork_overwrite_input")(
+        db=db,
+        context=context,
+        conversation_id=conversation_id,
+        checkpoint_id=checkpoint_id,
+        append_messages=append,
+        drop_trailing_assistant=not submitted and not has_attachments,
+    )
 
 
 async def _fork_overwrite_input(
