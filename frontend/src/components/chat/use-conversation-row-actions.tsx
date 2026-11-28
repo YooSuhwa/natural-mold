@@ -213,7 +213,6 @@ export function useConversationRowActions({
             open={!!exportTarget}
             onOpenChange={(open) => !open && setExportTarget(null)}
             conversationId={exportTarget.id}
-            title={exportTarget.title}
           />
         ) : null}
       </>

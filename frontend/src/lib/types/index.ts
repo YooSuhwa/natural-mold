@@ -423,6 +423,7 @@ export interface TokenUsageBreakdown {
  * Wraps the message list with branch/active-tip metadata.
  */
 export interface MessagesEnvelope {
+  export_title?: string | null
   conversation_source?: string | null
   messages: Message[]
   active_run?: ConversationRun | null

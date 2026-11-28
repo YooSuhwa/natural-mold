@@ -9,6 +9,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
+import { ApiError } from '@/lib/api/errors'
 import { conversationsApi } from '@/lib/api/conversations'
 import { conversationPagesContainActiveRun } from '@/lib/chat-runs/status'
 import { agentQueryKeys } from '@/lib/query-keys/agents'
@@ -47,6 +48,8 @@ export const conversationKeys = {
     ['conversations', 'page', params] as const,
   detail: (conversationId: string) => ['conversations', conversationId, 'detail'] as const,
   messages: (conversationId: string) => ['conversations', conversationId, 'messages'] as const,
+  exportMessages: (conversationId: string) =>
+    ['conversations', conversationId, 'export-messages'] as const,
   files: (conversationId: string | null | undefined) =>
     ['conversations', conversationId ?? 'none', 'files'] as const,
   debugTraces: (conversationId: string) =>
@@ -234,6 +237,20 @@ export function useMessagesEnvelope(conversationId: string, enabled = true) {
     queryFn: () => conversationsApi.messagesEnvelope(conversationId),
     enabled: enabled && !!conversationId,
     refetchOnWindowFocus: false,
+  })
+}
+
+export function isExportWaiting(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'conversation_export_run_active'
+}
+
+export function useExportMessages(conversationId: string) {
+  return useQuery({
+    queryKey: conversationKeys.exportMessages(conversationId),
+    queryFn: () => conversationsApi.exportMessages(conversationId),
+    gcTime: 0,
+    retry: false,
+    refetchInterval: (query) => (isExportWaiting(query.state.error) ? 2000 : false),
   })
 }
 

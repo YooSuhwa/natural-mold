@@ -76,6 +76,10 @@ export const conversationsApi = {
     apiFetch<MessagesEnvelope>(`/api/conversations/${conversationId}/messages`).then(
       (env) => env.messages,
     ),
+  exportMessages: (conversationId: string) =>
+    apiFetch<MessagesEnvelope>(`/api/conversations/${conversationId}/messages?view=export`, {
+      cache: 'no-store',
+    }),
   messagesEnvelope: (conversationId: string) =>
     apiFetch<MessagesEnvelope>(`/api/conversations/${conversationId}/messages`),
   /**

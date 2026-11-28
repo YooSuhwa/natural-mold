@@ -45,6 +45,7 @@ from typing import Any
 from langchain_core.messages import BaseMessage
 
 from app.agent_runtime.message_utils import flatten_base_messages
+from app.guardrails.history import has_refusal_record
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,7 @@ class MessageTree:
     # (including the active one itself, so frontend can compute current_index).
     # Populated only for messages that actually have siblings.
     branches_by_message: dict[str, list[BranchSibling]] = field(default_factory=dict)
+    refusal_records: list[BaseMessage] = field(default_factory=list)
 
 
 async def _collect_checkpoints(
@@ -753,6 +755,8 @@ async def build_message_tree(
     checkpointer: Any,
     thread_id: str,
     active_checkpoint_id: str | None = None,
+    *,
+    include_refusal_records: bool = False,
 ) -> MessageTree:
     """Public entry: walk checkpoints and produce the active-branch tree.
 
@@ -762,7 +766,16 @@ async def build_message_tree(
     """
 
     leaves, parent_by_id = await _collect_leaf_checkpoints(checkpointer, thread_id)
-    return _build_tree_from_leaf_checkpoints(leaves, parent_by_id, active_checkpoint_id)
+    tree = _build_tree_from_leaf_checkpoints(leaves, parent_by_id, active_checkpoint_id)
+    if include_refusal_records:
+        tree.refusal_records = [
+            message
+            for leaf in leaves
+            if leaf.checkpoint_id != tree.active_checkpoint_id
+            for message in leaf.messages
+            if has_refusal_record(message)
+        ]
+    return tree
 
 
 async def build_message_tree_full(
