@@ -30,6 +30,10 @@ describe('RuntimePolicySettings', () => {
 
     render(<RuntimePolicySettings {...DEFAULT_PROPS} onValueChange={onValueChange} />)
 
+    for (const toggle of screen.getAllByRole('switch')) {
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    }
+
     await user.click(screen.getByRole('button', { name: '직접 설정' }))
 
     expect(onValueChange).toHaveBeenCalledWith({

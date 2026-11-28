@@ -150,6 +150,7 @@ export function RuntimePolicySettings({
             <div className="flex items-center justify-between gap-3">
               <p className="moldy-ui-caption text-muted-foreground">{t('todo.description')}</p>
               <Switch
+                disabled={controlDisabled}
                 checked={value?.todo.enabled ?? true}
                 onCheckedChange={changeTodo}
                 aria-label={t('todo.label')}
@@ -164,6 +165,7 @@ export function RuntimePolicySettings({
                 {t('pastConversations.description')}
               </p>
               <Switch
+                disabled={controlDisabled}
                 checked={value?.reference?.past_conversations ?? true}
                 onCheckedChange={changePastConversations}
                 aria-label={t('pastConversations.label')}

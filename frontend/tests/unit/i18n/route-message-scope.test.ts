@@ -96,6 +96,13 @@ function missing(): string[] {
 }
 
 describe('route message scope', () => {
+  it.each(['settings/company/policies/page.tsx', 'settings/organization/page.tsx'])(
+    'provides translations for the nested feature controls in %s',
+    (route) => {
+      expect(scopeOf(join(APP, route))).toContain('featureSettings')
+    },
+  )
+
   it('gives every route the namespaces its components ask for', () => {
     expect(missing()).toEqual([])
   })
