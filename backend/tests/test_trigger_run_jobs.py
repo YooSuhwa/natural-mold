@@ -17,6 +17,7 @@ from app.conversation_runs import site, triggers
 from app.conversation_runs.site import RUN_JOB, TRIGGER_JOB
 from app.jobs import registry, service
 from app.jobs.worker import Worker
+from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.job import Job
 from tests.conftest import TEST_USER_ID, TestSession
@@ -120,6 +121,32 @@ async def test_the_scheduler_records_the_firing_and_a_worker_executes_it(
     assert job.state == "succeeded"
     assert job.result == {"trigger_run_id": str(run.id), "status": "success"}
     assert (run.status, run.source) == ("success", "scheduled")
+
+
+async def test_worker_completion_preserves_the_leaders_next_run_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    trigger_id, _ = await _seed_full_setup()
+    worker = _worker()
+    await _alive(worker)
+    next_run = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+    async with TestSession() as db:
+        trigger = await db.get(AgentTrigger, trigger_id)
+        assert trigger is not None
+        trigger.next_run_at = next_run
+        await db.commit()
+    with (
+        patch(INVOKE, return_value="done"),
+        patch(EXECUTOR_SESSION, TestSession),
+        patch("app.scheduler.scheduler_leader_is_healthy", autospec=True, return_value=False),
+    ):
+        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        await _drain(worker)
+    async with TestSession() as db:
+        trigger = await db.get(AgentTrigger, trigger_id)
+        assert trigger is not None and trigger.last_status == "success"
+        assert trigger.next_run_at == next_run
 
 
 @pytest.mark.parametrize("legacy_receipt", [False, True])

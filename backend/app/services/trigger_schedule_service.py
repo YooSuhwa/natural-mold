@@ -151,8 +151,11 @@ async def sync_scheduler_for_trigger(db: AsyncSession, trigger: AgentTrigger) ->
 
 
 async def refresh_next_run_at(db: AsyncSession, trigger: AgentTrigger) -> None:
-    from app.scheduler import get_trigger_job_next_run_at
+    from app.scheduler import get_trigger_job_next_run_at, scheduler_leader_is_healthy
 
+    # A worker or follower has no authoritative schedule in its local APScheduler.
+    if not await scheduler_leader_is_healthy():
+        return
     trigger.next_run_at = get_trigger_job_next_run_at(trigger.id)
     await db.commit()
     await db.refresh(trigger)
