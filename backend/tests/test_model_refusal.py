@@ -1,0 +1,263 @@
+"""A provider's policy refusal is not resent, ends in a notice, and stays out of later turns.
+
+The default reliability chain is built as in production and run through a real agent with
+scripted fake models that record what they were sent.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from langchain.agents import create_agent
+from langchain_core.exceptions import ModelRefusalError
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.memory import MemorySaver
+
+from app.agent_runtime.lease_middleware_policy import unsupported_middleware
+from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.model_refusal import (
+    MODEL_REFUSAL,
+    ProviderRefusalMiddleware,
+    Refusal,
+    RefusalAwareFallbackMiddleware,
+    RefusalNoticeMiddleware,
+    RefusalRetry,
+    classify_refusal,
+    refusal_in_message,
+)
+from app.agent_runtime.runtime.models import _is_retryable_model_error
+from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
+from app.guardrails.history import REFUSED_INPUT_TEXT
+
+REQUEST = "정책에 걸리는 요청"
+
+
+class ScriptedModel(FakeMessagesListChatModel):
+    """Plays ``script`` in order (a message is answered, an exception is raised)."""
+
+    script: list[Any] = []
+    seen: list[list[BaseMessage]] = []
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> ScriptedModel:
+        return self
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+        self.seen.append(list(messages))
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return ChatResult(generations=[ChatGeneration(message=item)])
+
+
+def _model(provider: str, *script: Any) -> ScriptedModel:
+    return ScriptedModel(
+        responses=[], script=list(script), seen=[], metadata={"moldy_provider": provider}
+    )
+
+
+def _refused() -> ModelRefusalError:
+    return ModelRefusalError("Model refused to produce the requested output")
+
+
+def _text(messages: list[BaseMessage]) -> str:
+    return "\n".join(str(m.content) for m in messages)
+
+
+async def _ask(
+    models: list[ScriptedModel], prompt: str = REQUEST, *, retry: RefusalRetry | None = None
+) -> tuple[Any, RunnableConfig]:
+    chain = _build_default_reliability_middleware(list(models), configured_types={"model_retry"})
+    for item in chain:
+        if isinstance(item, RefusalAwareFallbackMiddleware) and retry is not None:
+            item.retry = retry
+    agent = create_agent(models[0], tools=[], middleware=chain, checkpointer=MemorySaver())
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    await agent.ainvoke({"messages": [{"type": "human", "content": prompt}]}, config)
+    return agent, config
+
+
+async def _last(agent: Any, config: RunnableConfig) -> AIMessage:
+    return (await agent.aget_state(config)).values["messages"][-1]
+
+
+# --- recognition ----------------------------------------------------------------------
+
+
+def test_an_explicit_refusal_is_recognized() -> None:
+    assert classify_refusal(_refused()) == Refusal(
+        "refusal", explanation="Model refused to produce the requested output"
+    )
+
+
+def test_a_refusal_is_recognized_through_a_wrapping_error() -> None:
+    try:
+        try:
+            raise _refused()
+        except ModelRefusalError as inner:
+            raise RuntimeError("stream failed") from inner
+    except RuntimeError as outer:
+        assert classify_refusal(outer) is not None
+
+
+@pytest.mark.parametrize(
+    ("metadata", "category"),
+    [
+        ({"finish_reason": "content_filter"}, "content_filter"),
+        ({"finish_reason": "SAFETY"}, "safety"),
+        ({"finish_reason": "PROHIBITED_CONTENT"}, "prohibited_content"),
+        ({"prompt_feedback": {"block_reason": "SAFETY"}}, "safety"),
+    ],
+)
+def test_a_filtered_response_is_recognized(metadata: dict[str, Any], category: str) -> None:
+    refusal = refusal_in_message(AIMessage(content="", response_metadata=metadata))
+
+    assert refusal == Refusal("content_filter", category)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [{"finish_reason": "stop"}, {"finish_reason": "length"}, {"prompt_feedback": {}}, {}],
+)
+def test_an_ordinary_response_is_not_a_refusal(metadata: dict[str, Any]) -> None:
+    assert refusal_in_message(AIMessage(content="답변", response_metadata=metadata)) is None
+
+
+def test_a_content_filter_request_error_is_recognized() -> None:
+    class BadRequest(Exception):
+        code = "content_filter"
+        body = {"innererror": {"code": "ResponsibleAIPolicyViolation"}}
+
+    assert classify_refusal(BadRequest()) == Refusal(
+        "content_filter", "ResponsibleAIPolicyViolation"
+    )
+
+
+def test_other_errors_are_not_refusals() -> None:
+    assert classify_refusal(TimeoutError("slow")) is None
+    assert classify_refusal(None) is None
+
+
+def test_a_refusal_is_never_retried() -> None:
+    assert _is_retryable_model_error(_refused()) is False
+
+
+def test_a_refusal_that_fails_a_run_has_its_own_error_code() -> None:
+    assert run_error_code(_refused(), "runtime_error") == "model_refused"
+    assert run_error_code(TimeoutError("slow"), "runtime_error") == "runtime_error"
+
+
+# --- the chain ------------------------------------------------------------------------
+
+
+async def test_a_refused_request_is_not_sent_to_the_fallback_model() -> None:
+    primary = _model("anthropic", _refused())
+    fallback = _model("openai", AIMessage(content="대신 답합니다"))
+
+    agent, config = await _ask([primary, fallback])
+
+    assert len(primary.seen) == 1
+    assert fallback.seen == []
+    notice = await _last(agent, config)
+    assert "모델 제공사의 정책" in str(notice.content)
+    assert notice.response_metadata[MODEL_REFUSAL]["kind"] == "refusal"
+
+
+async def test_another_failure_still_falls_back() -> None:
+    primary = _model("anthropic", TimeoutError("slow"))
+    fallback = _model("openai", AIMessage(content="대신 답합니다"))
+
+    agent, config = await _ask([primary, fallback])
+
+    assert (await _last(agent, config)).content == "대신 답합니다"
+
+
+async def test_a_fallback_that_refuses_stops_the_chain() -> None:
+    primary = _model("anthropic", TimeoutError("slow"))
+    second = _model("openai", _refused())
+    third = _model("google", AIMessage(content="답"))
+
+    agent, config = await _ask([primary, second, third])
+
+    assert third.seen == []
+    assert "모델 제공사의 정책" in str((await _last(agent, config)).content)
+
+
+async def test_the_company_may_allow_one_resend_within_the_same_provider() -> None:
+    primary = _model("anthropic", _refused())
+    other = _model("openai", AIMessage(content="다른 제공사"))
+    same = _model("anthropic", AIMessage(content="같은 제공사"))
+
+    agent, config = await _ask([primary, other, same], retry=RefusalRetry("same_provider"))
+
+    assert other.seen == []
+    assert len(same.seen) == 1
+    assert (await _last(agent, config)).content == "같은 제공사"
+
+
+async def test_an_allowed_provider_gets_exactly_one_resend() -> None:
+    primary = _model("anthropic", _refused())
+    first = _model("openai", _refused())
+    second = _model("openai", AIMessage(content="답"))
+
+    agent, config = await _ask(
+        [primary, first, second],
+        retry=RefusalRetry("allowed_providers", frozenset({"openai"})),
+    )
+
+    assert len(first.seen) == 1
+    assert second.seen == []
+    assert "모델 제공사의 정책" in str((await _last(agent, config)).content)
+
+
+async def test_a_filtered_response_ends_in_a_notice_without_a_second_send() -> None:
+    filtered = AIMessage(content="", response_metadata={"finish_reason": "content_filter"})
+    primary = _model("openai", filtered)
+
+    agent, config = await _ask([primary])
+
+    assert len(primary.seen) == 1
+    notice = await _last(agent, config)
+    assert "분류: content_filter" in str(notice.content)
+    assert notice.response_metadata[MODEL_REFUSAL] == {
+        "kind": "content_filter",
+        "category": "content_filter",
+    }
+
+
+async def test_the_turn_after_a_refusal_does_not_resend_the_refused_request() -> None:
+    primary = _model("anthropic", _refused(), AIMessage(content="안녕하세요!"))
+    agent, config = await _ask([primary])
+
+    await agent.ainvoke({"messages": [{"type": "human", "content": "안녕"}]}, config)
+
+    sent = primary.seen[1]
+    assert REQUEST not in _text(sent)
+    assert REFUSED_INPUT_TEXT in _text(sent)
+    assert "모델 제공사의 정책" not in _text(sent)
+    assert "안녕" in _text(sent)
+    assert (await _last(agent, config)).content == "안녕하세요!"
+    # The user still sees what they asked and the notice.
+    stored = (await agent.aget_state(config)).values["messages"]
+    assert stored[0].content == REQUEST
+
+
+# --- assembly -------------------------------------------------------------------------
+
+
+def test_the_notice_wraps_the_chain_and_the_response_check_is_innermost() -> None:
+    primary, fallback = _model("anthropic"), _model("openai")
+
+    chain = _build_default_reliability_middleware([primary, fallback], configured_types=set())
+
+    assert isinstance(chain[0], RefusalNoticeMiddleware)
+    assert isinstance(chain[1], RefusalAwareFallbackMiddleware)
+    assert isinstance(chain[-1], ProviderRefusalMiddleware)
+
+
+def test_a_prepared_run_accepts_the_refusal_middleware() -> None:
+    assert unsupported_middleware([RefusalNoticeMiddleware(), ProviderRefusalMiddleware()]) is None

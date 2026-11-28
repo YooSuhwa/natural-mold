@@ -1,4 +1,4 @@
-"""What a guardrail refused stays out of later model input.
+"""What a guardrail or a model provider refused stays out of later model input.
 
 Stored messages keep what the user saw. Anything that feeds a model reads the history
 through ``model_copy``: a refused value is replaced by a placeholder, and the notice the user
@@ -9,6 +9,7 @@ A refusal is recorded on the message that answered it:
 * ``BLOCKED_INPUTS`` on the notice: the user inputs refused before dispatch (stage ①).
 * ``BLOCKED_SLOTS`` on the notice: the texts refused on the way to the model (stage ②).
 * ``BLOCKED_ARGS`` on the refusing tool message: the argument leaves refused (stage ③).
+* ``REFUSED_INPUTS`` on the notice: the user inputs of a request the model provider refused.
 """
 
 from __future__ import annotations
@@ -29,7 +30,9 @@ from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 BLOCKED_INPUTS = "moldy_guardrail_blocked_inputs"
 BLOCKED_SLOTS = "moldy_guardrail_blocked_slots"
 BLOCKED_ARGS = "moldy_guardrail_blocked_args"
+REFUSED_INPUTS = "moldy_model_refused_inputs"
 BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
+REFUSED_INPUT_TEXT = "[모델 제공사가 답변을 거부한 요청이라 제외됨]"
 PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
 _SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 
@@ -131,7 +134,9 @@ def is_block_notice(message: BaseMessage) -> bool:
     if not isinstance(message, AIMessage):
         return False
     meta = message.response_metadata
-    return isinstance(meta.get(BLOCKED_INPUTS), list) or isinstance(meta.get(BLOCKED_SLOTS), list)
+    return any(
+        isinstance(meta.get(key), list) for key in (BLOCKED_INPUTS, BLOCKED_SLOTS, REFUSED_INPUTS)
+    )
 
 
 def _argument_slots(
@@ -152,7 +157,7 @@ def _argument_slots(
 
 def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
     """``messages`` as a model may read them: refused values replaced, notices left out."""
-    denied_humans: set[str] = set()
+    denied_humans: dict[str, str] = {}
     denied_slots: dict[str, list[tuple[str, tuple[Any, ...]]]] = {}
     denied_args: dict[str, list[tuple[Any, ...]]] = {}
     notices: set[int] = set()
@@ -166,16 +171,21 @@ def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
         if not is_block_notice(message):
             continue
         notices.add(index)
-        refs = message.response_metadata.get(BLOCKED_INPUTS)
-        if isinstance(refs, list):
-            denied_humans.update(ref for ref in refs if isinstance(ref, str))
+        for key, text in (
+            (BLOCKED_INPUTS, BLOCKED_INPUT_TEXT),
+            (REFUSED_INPUTS, REFUSED_INPUT_TEXT),
+        ):
+            refs = message.response_metadata.get(key)
+            if not isinstance(refs, list):
+                continue
+            denied_humans.update((ref, text) for ref in refs if isinstance(ref, str))
             # Graph messages have stable IDs. A direct caller may pass unkeyed
             # messages, so its refusal identifies those within the same input group.
             offsets = {ref for ref in refs if type(ref) is int}
             if offsets:
                 for offset, (pos, human) in enumerate(current_inputs(messages, end=index)):
                     if offset in offsets:
-                        safe[pos] = HumanMessage(content=BLOCKED_INPUT_TEXT, id=human.id)
+                        safe[pos] = HumanMessage(content=text, id=human.id)
         for ref in message.response_metadata.get(BLOCKED_SLOTS) or []:
             if isinstance(ref, dict) and isinstance(ref.get("id"), str):
                 denied_slots.setdefault(ref["id"], []).append(
@@ -186,7 +196,7 @@ def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
         if isinstance(message, HumanMessage):
             # Rebuild the model's copy so attachments cannot carry the denied input either.
             if message.id in denied_humans:
-                safe[index] = HumanMessage(content=BLOCKED_INPUT_TEXT, id=message.id)
+                safe[index] = HumanMessage(content=denied_humans[message.id], id=message.id)
             elif message.id in denied_slots:
                 safe[index] = HumanMessage(content=PLACEHOLDER, id=message.id)
             continue

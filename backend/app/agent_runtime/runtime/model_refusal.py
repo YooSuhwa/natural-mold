@@ -1,0 +1,224 @@
+"""A provider's policy refusal: recognize it, do not resend it, tell the user.
+
+A refusal is the provider declining the request, not a fault. Sending the same request to
+another model moves the refused content to a provider the company may not have chosen, so a
+refusal is never retried and never falls through to a fallback model unless the company
+allows it (``RefusalRetry``).
+
+Three pieces, outermost first:
+
+* ``RefusalNoticeMiddleware`` answers a final refusal with a notice instead of failing the
+  run, and marks the refused inputs so later requests leave them out (``guardrails.history``).
+* ``RefusalAwareFallbackMiddleware`` is the fallback chain that stops at a refusal.
+* ``ProviderRefusalMiddleware`` turns a provider's "successful" filtered response into the
+  same ``ModelRefusalError`` an explicit refusal block raises.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
+from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain_core.exceptions import ModelRefusalError
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+
+from app.guardrails.history import REFUSED_INPUTS, current_inputs, model_copy
+
+RefusalRetryMode = Literal["off", "same_provider", "allowed_providers"]
+MODEL_REFUSAL = "moldy_model_refusal"
+RUN_ERROR_CODE = "model_refused"
+_MAX_CHAIN = 8
+# Finish reasons a provider reports on a response it filtered instead of answering.
+_FILTERED_FINISH = frozenset(
+    {"content_filter", "refusal", "safety", "prohibited_content", "blocklist", "spii"}
+)
+_UNSPECIFIED_BLOCK = frozenset({"", "0", "block_reason_unspecified"})
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    kind: Literal["refusal", "content_filter"]
+    category: str | None = None
+    explanation: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RefusalRetry:
+    """Whether a refused request may be sent once more, and to which providers."""
+
+    mode: RefusalRetryMode = "off"
+    providers: frozenset[str] = frozenset()
+
+    def allows(self, refused_by: str | None, candidate: str | None) -> bool:
+        if candidate is None:
+            return False
+        if self.mode == "same_provider":
+            return refused_by is not None and candidate == refused_by
+        if self.mode == "allowed_providers":
+            return candidate in self.providers
+        return False
+
+
+def provider_of(model: object) -> str | None:
+    provider = (getattr(model, "metadata", None) or {}).get("moldy_provider")
+    return provider if isinstance(provider, str) else None
+
+
+def _text(value: object) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def refusal_in_message(message: BaseMessage) -> Refusal | None:
+    """The refusal a response carries, whether as a standard block or provider metadata."""
+    for block in message.content_blocks:
+        if block["type"] == "refusal":
+            extras = block.get("extras")
+            category = extras.get("category") if isinstance(extras, dict) else None
+            return Refusal("refusal", _text(category), _text(block.get("refusal")))
+    meta = message.response_metadata
+    finish = meta.get("finish_reason") or meta.get("stop_reason")
+    if isinstance(finish, str) and finish.lower() in _FILTERED_FINISH:
+        kind = "refusal" if finish.lower() == "refusal" else "content_filter"
+        return Refusal(kind, finish.lower())
+    feedback = meta.get("prompt_feedback")
+    reason = feedback.get("block_reason") if isinstance(feedback, dict) else None
+    if reason is not None and str(reason).lower() not in _UNSPECIFIED_BLOCK:
+        return Refusal("content_filter", str(reason).lower())
+    return None
+
+
+def _filtered_request(error: BaseException) -> Refusal | None:
+    """A request the provider rejected with a content-filter error (HTTP 400)."""
+    code = getattr(error, "code", None)
+    body = getattr(error, "body", None)
+    inner = body.get("innererror") if isinstance(body, dict) else None
+    inner_code = inner.get("code") if isinstance(inner, dict) else None
+    if code == "content_filter" or inner_code == "ResponsibleAIPolicyViolation":
+        return Refusal("content_filter", _text(inner_code) or "content_filter")
+    return None
+
+
+def classify_refusal(error: BaseException | None) -> Refusal | None:
+    """The policy refusal behind ``error`` or anything it was raised from, else ``None``."""
+    seen: list[BaseException] = []
+    while error is not None and len(seen) < _MAX_CHAIN and error not in seen:
+        seen.append(error)
+        if isinstance(error, ModelRefusalError):
+            raw = error.raw_message
+            return (raw is not None and refusal_in_message(raw)) or Refusal(
+                "refusal", explanation=_text(str(error))
+            )
+        if (filtered := _filtered_request(error)) is not None:
+            return filtered
+        error = error.__cause__ or error.__context__
+    return None
+
+
+def refusal_notice(refusal: Refusal) -> str:
+    detail = f" (분류: {refusal.category})" if refusal.category else ""
+    return (
+        f"모델 제공사의 정책에 따라 이 요청에는 답변하지 않았습니다{detail}. "
+        "같은 요청을 다시 보내도 결과가 달라지지 않을 수 있으니 요청 내용을 바꿔서 다시 "
+        "시도해 주세요."
+    )
+
+
+class ProviderRefusalMiddleware(AgentMiddleware):
+    """Raise ``ModelRefusalError`` for a response the provider filtered without an error."""
+
+    def wrap_model_call(self, request: Any, handler: Any) -> Any:
+        return _raise_if_filtered(handler(request))
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
+    ) -> Any:
+        return _raise_if_filtered(await handler(request))
+
+
+def _raise_if_filtered(response: Any) -> Any:
+    result = getattr(getattr(response, "model_response", response), "result", None)
+    for message in result if isinstance(result, list) else [response]:
+        if not isinstance(message, AIMessage) or message.tool_calls:
+            continue
+        if (refusal := refusal_in_message(message)) is not None:
+            raise ModelRefusalError(
+                f"Model refused to produce the requested output ({refusal.category})",
+                raw_message=message,
+            )
+    return response
+
+
+class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
+    """The fallback chain, except that a refused request is not sent on to other models.
+
+    ``providers`` names the provider of each fallback model in order. With the default policy
+    no model is called after a refusal; with a company policy that allows it, the first
+    permitted fallback is tried once.
+    """
+
+    def __init__(
+        self,
+        first_model: BaseChatModel,
+        *additional_models: BaseChatModel,
+        retry: RefusalRetry | None = None,
+    ) -> None:
+        super().__init__(first_model, *additional_models)
+        self.retry = retry or RefusalRetry()
+
+    async def awrap_model_call(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+    ) -> ModelResponse | AIMessage:
+        refused: list[tuple[Exception, str | None]] = []
+        resent = False
+
+        async def once(attempt: ModelRequest) -> ModelResponse:
+            nonlocal resent
+            if refused:
+                error, refused_by = refused[0]
+                if resent or not self.retry.allows(refused_by, provider_of(attempt.model)):
+                    raise error
+                resent = True
+            try:
+                return await handler(attempt)
+            except Exception as exc:
+                if classify_refusal(exc) is not None:
+                    refused.insert(0, (exc, provider_of(attempt.model)))
+                raise
+
+        return await super().awrap_model_call(request, once)
+
+
+class RefusalNoticeMiddleware(AgentMiddleware):
+    """Answer a final refusal with a notice and keep the refused inputs out of later requests."""
+
+    @property
+    def name(self) -> str:
+        return "RefusalNoticeMiddleware"
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
+    ) -> Any:
+        try:
+            return await handler(request.override(messages=model_copy(request.messages)))
+        except Exception as exc:
+            refusal = classify_refusal(exc)
+            if refusal is None:
+                raise
+            return ModelResponse(result=[_notice(refusal, request.messages)])
+
+
+def _notice(refusal: Refusal, messages: Sequence[Any]) -> AIMessage:
+    inputs = [human.id or offset for offset, (_, human) in enumerate(current_inputs(messages))]
+    return AIMessage(
+        content=refusal_notice(refusal),
+        response_metadata={
+            REFUSED_INPUTS: inputs,
+            MODEL_REFUSAL: {"kind": refusal.kind, "category": refusal.category},
+        },
+    )

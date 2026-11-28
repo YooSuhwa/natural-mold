@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
@@ -107,7 +107,7 @@ async def test_a_blocked_tool_result_lets_the_run_continue() -> None:
 
 
 def test_model_copy_keeps_the_stored_messages_untouched() -> None:
-    stored: list[BaseMessage] = [
+    stored: list[AnyMessage] = [
         HumanMessage(content=BLOCKED_PROMPT, id="h1"),
         AIMessage(
             content="notice",

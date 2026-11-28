@@ -162,7 +162,11 @@ def _build_model_with_fallback(cfg: AgentConfig) -> BaseChatModel:
 
 def _is_retryable_model_error(exc: Exception) -> bool:
     from app.agent_runtime.model_factory import _is_fallback_recoverable
+    from app.agent_runtime.runtime.model_refusal import classify_refusal
 
+    if classify_refusal(exc) is not None:
+        # The provider declined the request; the same request gets the same answer.
+        return False
     if _is_fallback_recoverable(exc):
         return True
     return isinstance(exc, ValueError) and "No generations found in stream" in str(exc)

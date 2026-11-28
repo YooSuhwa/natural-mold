@@ -21,6 +21,10 @@ from app.agent_runtime.runtime.direct_stream_retry import (
 )
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalNoticeMiddleware,
+)
 from app.agent_runtime.runtime.shared_memo import load_shared_memo, memo_governed
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
@@ -192,6 +196,9 @@ async def prepare_runtime_components_impl(
                 max_attempts=configured_attempts(cfg.middleware_configs),
             )
         )
+        # The default chain carries these itself; the direct stream chain replaces it.
+        middleware.insert(0, RefusalNoticeMiddleware())
+        middleware.append(ProviderRefusalMiddleware())
     mark_timing("middleware_ms")
 
     backend = (

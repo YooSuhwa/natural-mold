@@ -8,6 +8,11 @@ from typing import Any, cast
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.language_models import BaseChatModel
 
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalAwareFallbackMiddleware,
+    RefusalNoticeMiddleware,
+)
 from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content as _has_visible_ai_content,
 )
@@ -53,11 +58,12 @@ def _build_default_reliability_middleware(
     *,
     configured_types: set[str],
 ) -> list[Any]:
-    from langchain.agents.middleware import ModelFallbackMiddleware, ModelRetryMiddleware
+    from langchain.agents.middleware import ModelRetryMiddleware
 
-    middleware: list[Any] = []
+    # Outermost: a refusal that survives the chain below becomes a notice, not a failed run.
+    middleware: list[Any] = [RefusalNoticeMiddleware()]
     if len(model_candidates) > 1:
-        middleware.append(ModelFallbackMiddleware(*model_candidates[1:]))
+        middleware.append(RefusalAwareFallbackMiddleware(*model_candidates[1:]))
     if "model_retry" not in configured_types:
         middleware.append(
             ModelRetryMiddleware(
@@ -71,4 +77,6 @@ def _build_default_reliability_middleware(
             )
         )
     middleware.append(EmptyContentRetryMiddleware(max_retries=1))
+    # Innermost: a filtered response is an error before any retry counts it as empty.
+    middleware.append(ProviderRefusalMiddleware())
     return middleware
