@@ -7,7 +7,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, and_, or_, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
@@ -23,18 +23,34 @@ from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
 from app.database import TenantScoped
 from app.exceptions import AppError
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.services.conversation_run_queue_persistence import enqueue_input_with_result
 from app.services.conversation_run_service import get_latest_interrupted_run
 from app.services.conversation_run_steers import lock_steer_conversation
+from app.services.conversation_steer_approval import pending_approval_batch
 
 logger = logging.getLogger(__name__)
 
 
 def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
     """A recovery scan needs only identities, including for an owner who lost membership."""
+    # A close/expiry can race an admission still in flight. Reconcile these stopped runs
+    # as well, so even a close that could not yet see the receipt is eventually settled.
+    retired_approval = (
+        select(ApprovalRequest.id)
+        .where(
+            ApprovalRequest.run_id == ConversationRun.id,
+            ApprovalRequest.kind == "tool",
+            or_(
+                ApprovalRequest.status.in_(("expired", "canceled")),
+                and_(ApprovalRequest.status == "pending", ApprovalRequest.expires_at <= func.now()),
+            ),
+        )
+        .exists()
+    )
     return (
         select(
             ConversationRun.id,
@@ -52,7 +68,7 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
                 ConversationRunSteer.status == "pending",
                 and_(
                     ConversationRunSteer.status == "held",
-                    ConversationRun.status != "interrupted",
+                    or_(ConversationRun.status != "interrupted", retired_approval),
                 ),
             ),
             steer_run_parent_scope(),
@@ -63,7 +79,7 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
     )
 
 
-async def _queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
+async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
     # The receipt and input commit together under the conversation lock. An unrelated
     # caller-supplied key that happens to match must never be adopted as our input.
     try:
@@ -171,14 +187,14 @@ async def _reconcile(
         )
     )
     confirmed = await _confirmed_deliveries(db, context, run, rows)
-    # Still waiting for its approval. Once a resume exists nothing will come back for a row
-    # left here, so it goes to the queue like the leftovers of any other finished run.
+    # A held row stays bound to its original approval, even if the interrupted run ends.
     stopped = None
     if run.status == "interrupted":
         stopped = await get_latest_interrupted_run(
             db, conversation_id=conversation_id, context=context
         )
     waiting = stopped is not None and stopped.id == run.id
+    batch = await pending_approval_batch(db, run) if waiting else []
     for row in rows:
         if row.id in confirmed:
             row.status = "applied"
@@ -187,9 +203,16 @@ async def _reconcile(
             row.status = "needs_review"
         elif waiting:
             # The run stopped for an approval: the run that resumes it takes the instruction.
-            row.status = "held"
+            if row.status == "held" and row.approval_interrupt_ids != batch:
+                row.status = "needs_review"
+            else:
+                row.approval_run_id = run.id
+                row.approval_interrupt_ids = batch or None
+                row.status = "held" if batch else "needs_review"
+        elif row.status == "held":
+            row.status = "needs_review"
         else:
-            await _queue_at_end(db, row, context)
+            await queue_at_end(db, row, context)
 
     if any(row.status == "queued" for row in rows) and (
         run.status == "stale"

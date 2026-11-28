@@ -31,7 +31,7 @@ class _TextPart(BaseModel):
     text: str
 
 
-class _EditMessage(BaseModel):
+class QueueTextMessage(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     role: Literal["user"]
@@ -39,6 +39,14 @@ class _EditMessage(BaseModel):
     content: str | list[_TextPart]
     # assistant-ui's native queue editor includes an empty custom-metadata object.
     metadata: dict[str, JsonValue] = Field(default_factory=dict, max_length=0)
+
+    @property
+    def text(self) -> str:
+        return (
+            self.content
+            if isinstance(self.content, str)
+            else "".join(part.text for part in self.content)
+        )
 
 
 def _invalid_stored_input() -> HTTPException:
@@ -137,16 +145,12 @@ async def public_queue_edit(
     if not isinstance(messages, list) or len(messages) != 1:
         raise HTTPException(422, "A queue edit requires one user message")
     try:
-        edit = _EditMessage.model_validate(messages[0])
+        edit = QueueTextMessage.model_validate(messages[0])
     except ValidationError as exc:
         raise HTTPException(422, "Invalid AG-UI queue message") from exc
     if edit.id is not None and edit.id != str(queued.id):
         raise HTTPException(422, "A queue edit cannot replace the bound user message")
-    text = (
-        edit.content
-        if isinstance(edit.content, str)
-        else "".join(part.text for part in edit.content)
-    )
+    text = edit.text
     validate_chat_text(text)
     message: dict[str, JsonValue] = {"role": "user", "id": str(queued.id), "content": text}
     if omitted and not text.strip():

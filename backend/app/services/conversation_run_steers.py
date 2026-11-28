@@ -31,6 +31,7 @@ from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, fence_for_run
+from app.feature_settings import CHAT_STEER, effective_setting
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
@@ -42,7 +43,10 @@ from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     require_queue_executable,
 )
+from app.services.conversation_run_queue_payload import matches_refused_text
 from app.services.conversation_run_steer_events import RunSteerReceiptFeed
+from app.services.conversation_steer_approval import pending_approval_batch, resumed_approval_batch
+from app.services.run_feature_settings import run_feature
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,37 +149,33 @@ async def _require_steerable(db: AsyncSession, run: ConversationRun, context: Or
     await _require_chat_origin(db, run, context)
 
 
-async def _admission_status(db: AsyncSession, run: ConversationRun, context: OrgContext) -> str:
+async def _admission_status(
+    db: AsyncSession, run: ConversationRun, context: OrgContext
+) -> tuple[str, list[str]]:
     """``pending`` for a working run, ``held`` for one that waits for the user's approval.
 
     A held instruction is not part of the approval: it stays with the stopped run and moves
     to the run that resumes it (``release_held_steers``). Only this run's own approval holds
     it; an older approval the user walked away from still refuses, as it refuses delivery.
     """
+    if run_feature(run, CHAT_STEER) is False:
+        raise _conflict("STEER_RUN_INACTIVE")
     working = run.is_active and run.status in ("queued", "running") and not run.cancel_requested_at
     if working:
-        asked = await db.scalar(
-            select(ApprovalRequest.id)
-            .where(
-                ApprovalRequest.run_id == run.id,
-                ApprovalRequest.tenant_id == context.tenant_id,
-                ApprovalRequest.status == "pending",
-                ApprovalRequest.kind == "tool",
-            )
-            .limit(1)
-        )
-        if asked is None and await _waiting_for_approval(db, run, context):
+        batch = await pending_approval_batch(db, run)
+        if not batch and await _waiting_for_approval(db, run, context):
             raise _conflict("STEER_APPROVAL_PENDING")
-        held = asked is not None
     else:
-        stopped = await conversation_run_service.get_latest_interrupted_run(
+        latest = await conversation_run_service.latest_run_for_conversation(
             db, conversation_id=run.conversation_id, context=context
         )
-        if stopped is None or stopped.id != run.id:
+        if run.status != "interrupted" or latest is None or latest.id != run.id:
             raise _conflict("STEER_RUN_INACTIVE")
-        held = True
+        batch = await pending_approval_batch(db, run)
+        if not batch:
+            raise _conflict("STEER_RUN_INACTIVE")
     await _require_chat_origin(db, run, context)
-    return "held" if held else "pending"
+    return ("held" if batch else "pending"), batch
 
 
 _UNDECIDED: ContextVar[bool] = ContextVar("moldy_resume_without_decision", default=False)
@@ -193,19 +193,21 @@ class resuming_without_decision:  # noqa: N801 - used as ``with resuming_without
 
 async def _resumed_from(db: AsyncSession, run_id: UUID, ancestor_id: UUID) -> bool:
     """Whether ``run_id`` continues ``ancestor_id`` through resumes."""
-    current = run_id
-    for _ in range(16):
-        parent = await db.scalar(
-            select(ConversationRun.parent_run_id).where(
-                ConversationRun.id == current, ConversationRun.source == "resume"
-            )
-        )
-        if parent is None:
-            return False
-        if parent == ancestor_id:
-            return True
-        current = parent
-    return False
+    run = ConversationRun
+    parents = (
+        select(run.parent_run_id.label("id"))
+        .where(run.id == run_id, run.source == "resume")
+        .cte("resumed_ancestors", recursive=True)
+    )
+    parents = parents.union(
+        select(run.parent_run_id)
+        .join(parents, run.id == parents.c.id)
+        .where(run.source == "resume")
+    )
+    return (
+        await db.scalar(select(parents.c.id).where(parents.c.id == ancestor_id).limit(1))
+        is not None
+    )
 
 
 async def release_held_steers(
@@ -224,25 +226,44 @@ async def release_held_steers(
     # The caller holds the conversation lock every admission and claim takes first, so the
     # rows cannot change underneath; no further row lock is taken here.
     waiting = ConversationRunSteer.conversation_id == conversation.id
-    if interrupted_parent is not None and not _UNDECIDED.get():
+    if (
+        interrupted_parent is not None
+        and not _UNDECIDED.get()
+        and run_feature(run, CHAT_STEER) is not False
+    ):
         branch = conversation.active_branch_checkpoint_id
-        await db.execute(
-            update(ConversationRunSteer)
-            .where(
-                waiting,
-                # Also what the stopped run had received but not yet been given: its
-                # terminal settlement may not have marked it held yet.
-                ConversationRunSteer.status.in_(("held", "pending")),
-                ConversationRunSteer.delivery_started_at.is_(None),
-                ConversationRunSteer.run_id == interrupted_parent.id,
-                ConversationRunSteer.user_id == run.user_id,
-                ConversationRunSteer.source_branch_checkpoint_id.is_(None)
-                if branch is None
-                else ConversationRunSteer.source_branch_checkpoint_id == branch,
+        batch = resumed_approval_batch(run)
+        receipts = list(
+            await db.scalars(
+                select(ConversationRunSteer)
+                .where(
+                    waiting,
+                    ConversationRunSteer.status.in_(("held", "pending")),
+                    ConversationRunSteer.delivery_started_at.is_(None),
+                    ConversationRunSteer.run_id == interrupted_parent.id,
+                    ConversationRunSteer.user_id == run.user_id,
+                    ConversationRunSteer.source_branch_checkpoint_id == branch,
+                )
+                .execution_options(populate_existing=True)
             )
-            .values(run_id=run.id, status="pending")
-            .execution_options(synchronize_session=False)
         )
+        # Approvals are claimed immediately after child creation. At this boundary the
+        # original batch must still be open, including when an AG-UI rejection abandons
+        # an expired sibling. A retired decision only leaves its instructions for review.
+        live_batch = await pending_approval_batch(db, interrupted_parent) if receipts else []
+        for receipt in receipts:
+            if not batch or live_batch != batch:
+                continue
+            if receipt.status == "held" and (
+                receipt.approval_run_id != interrupted_parent.id
+                or receipt.approval_interrupt_ids != batch
+            ):
+                continue
+            receipt.approval_run_id = interrupted_parent.id
+            receipt.approval_interrupt_ids = batch or None
+            receipt.run_id = run.id
+            receipt.status = "pending"
+        await db.flush()
     left = ConversationRunSteer.status == "held"
     if interrupted_parent is not None:
         # Nothing the stopped run had not yet been given follows a resume it did not move to.
@@ -262,16 +283,29 @@ async def release_held_steers(
     )
 
 
-async def review_held_steers(db: AsyncSession, run_id: UUID | None) -> None:
+async def review_held_steers(db: AsyncSession, run_id: UUID | None, interrupt_id: str) -> None:
     """An approval ended without the user's decision: nothing held for it applies on its own."""
     if run_id is None:
         return
-    await db.execute(
-        update(ConversationRunSteer)
-        .where(ConversationRunSteer.run_id == run_id, ConversationRunSteer.status == "held")
-        .values(status="needs_review")
-        .execution_options(synchronize_session=False)
-    )
+    held = (
+        await db.execute(
+            select(ConversationRunSteer.id, ConversationRunSteer.approval_interrupt_ids).where(
+                ConversationRunSteer.run_id == run_id, ConversationRunSteer.status == "held"
+            )
+        )
+    ).all()
+    affected = [key for key, batch in held if not batch or interrupt_id in batch]
+    if affected:
+        await db.execute(
+            update(ConversationRunSteer)
+            .where(
+                ConversationRunSteer.id.in_(affected),
+                ConversationRunSteer.run_id == run_id,
+                ConversationRunSteer.status == "held",
+            )
+            .values(status="needs_review")
+            .execution_options(synchronize_session=False)
+        )
 
 
 async def admit_steer(
@@ -282,6 +316,8 @@ async def admit_steer(
     context: OrgContext,
     client_request_id: UUID,
     text: str,
+    queue_if_completed: bool = False,
+    check_current_policy: bool = False,
 ) -> ConversationRunSteer:
     """Return the original receipt on retry even after its run ends."""
     text = text.strip()
@@ -305,10 +341,29 @@ async def admit_steer(
     if existing is not None:
         # A held instruction moves to the run that resumes the one it was sent to.
         same_run = existing.run_id == run_id or await _resumed_from(db, existing.run_id, run_id)
-        if not same_run or existing.text != text:
+        same_text = (
+            matches_refused_text(existing.id, existing.refused_text_digest, text)
+            if existing.refused_text_digest
+            else existing.text == text
+        )
+        if not same_run or not same_text:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
-    status = await _admission_status(db, run, context)
+    if (
+        check_current_policy
+        and (await effective_setting(db, CHAT_STEER, context)).value is not True
+    ):
+        raise HTTPException(status_code=404, detail="Run steering is disabled")
+    late = queue_if_completed and not run.is_active and run.status == "completed"
+    if late:
+        # Only a raced submission for the latest completed work may become the next turn.
+        latest = await conversation_run_service.latest_run_for_conversation(
+            db, conversation_id=conversation_id, context=context
+        )
+        if latest is None or latest.id != run_id:
+            raise _conflict("STEER_RUN_INACTIVE")
+        await _require_chat_origin(db, run, context)
+    status, batch = ("pending", []) if late else await _admission_status(db, run, context)
     last_sequence = await db.scalar(
         select(func.max(ConversationRunSteer.sequence)).where(
             ConversationRunSteer.conversation_id == conversation_id
@@ -324,10 +379,17 @@ async def admit_steer(
         text=text,
         sequence=(last_sequence or 0) + 1,
         status=status,
+        approval_run_id=run_id if batch else None,
+        approval_interrupt_ids=batch or None,
         source_branch_checkpoint_id=conversation.active_branch_checkpoint_id,
     )
     db.add(row)
     await db.flush()
+    if late:
+        from app.services.conversation_run_steer_rollover import queue_at_end
+
+        await queue_at_end(db, row, context)
+        await db.flush()
     return row
 
 
@@ -387,10 +449,9 @@ async def claim_steers_for_model(
     checkpointed_ids: Collection[UUID] = (),
 ) -> list[ConversationRunSteer]:
     """Claim fresh rows. A previous attempt with no checkpoint proof blocks later rows."""
-    where = (
+    target = (
         ConversationRunSteer.conversation_id == conversation_id,
         ConversationRunSteer.run_id == run_id,
-        ConversationRunSteer.status.in_(("pending", "needs_review")),
     )
     actor = (
         await db.execute(
@@ -399,7 +460,11 @@ async def claim_steers_for_model(
                 ConversationRunSteer.org_id,
                 ConversationRunSteer.tenant_id,
             )
-            .where(*where)
+            .where(
+                *target,
+                ConversationRunSteer.status == "pending",
+                ConversationRunSteer.delivery_started_at.is_(None),
+            )
             .limit(1)
         )
     ).one_or_none()
@@ -424,7 +489,8 @@ async def claim_steers_for_model(
         await db.scalars(
             select(ConversationRunSteer)
             .where(
-                *where,
+                *target,
+                ConversationRunSteer.status.in_(("pending", "needs_review")),
                 private_scope_predicate(ConversationRunSteer, context),
             )
             .order_by(ConversationRunSteer.sequence)

@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,15 +13,18 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.dependencies import CurrentUser
+from app.guardrails.detectors import mask_secret_spans
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import conversation_run_service
+from app.services.ag_ui_queue_edit import QueueTextMessage
 from app.services.conversation_audit_service import record_conversation_run_audit
 from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     queue_input_not_found,
     require_queue_executable,
 )
+from app.services.conversation_run_queue_payload import refused_payload
 
 _INTERRUPT_PRIORITY = 100
 
@@ -63,6 +67,80 @@ async def interrupt_active_for_input(
             status="canceling",
         )
     return active
+
+
+async def apply_pending_input(
+    db: AsyncSession,
+    *,
+    conversation_id: uuid.UUID,
+    input_id: uuid.UUID,
+    context: OrgContext,
+    expected_revision: int,
+    run_id: uuid.UUID,
+) -> ConversationRunInput:
+    """Transfer an ordinary queue item to the selected run in its admission transaction."""
+    from app.models.conversation_run_steer import ConversationRunSteer
+    from app.services.conversation_run_steers import admit_steer, lock_steer_conversation
+
+    agent_id = await lock_steer_conversation(db, conversation_id, context)
+    # All queue writers and claimers take this conversation lock first.
+    queued = await db.scalar(
+        select(ConversationRunInput)
+        .where(
+            ConversationRunInput.conversation_id == conversation_id,
+            ConversationRunInput.id == input_id,
+            ConversationRunInput.agent_id == agent_id,
+            owned_input_predicate(context),
+        )
+        .execution_options(populate_existing=True)
+    )
+    if queued is None:
+        raise queue_input_not_found()
+    request_id = uuid.uuid5(input_id, f"apply:{expected_revision}:{run_id}")
+    if queued.status == "canceled" and queued.revision == expected_revision + 1:
+        transferred = await db.scalar(
+            select(ConversationRunSteer.id).where(
+                ConversationRunSteer.conversation_id == conversation_id,
+                ConversationRunSteer.client_request_id == request_id,
+                ConversationRunSteer.user_id == context.user_id,
+            )
+        )
+        if transferred is not None:
+            return queued
+    if queued.status != "pending" or queued.revision != expected_revision:
+        raise _conflict("The queued input has changed")
+    messages = queued.input_payload.get("messages")
+    if (
+        queued.source != "chat"
+        or queued.priority >= _INTERRUPT_PRIORITY
+        or queued.checkpoint_id is not None
+        or queued.attachment_ids
+        or set(queued.input_payload) != {"messages"}
+        or not isinstance(messages, list)
+        or len(messages) != 1
+    ):
+        raise _conflict("Only a plain text chat input can be applied to a running conversation")
+    try:
+        text = QueueTextMessage.model_validate(messages[0]).text
+    except ValidationError as exc:
+        raise _conflict(
+            "Only a plain text chat input can be applied to a running conversation"
+        ) from exc
+    await admit_steer(
+        db,
+        conversation_id=conversation_id,
+        run_id=run_id,
+        context=context,
+        client_request_id=request_id,
+        text=text,
+        check_current_policy=True,
+    )
+    if mask_secret_spans(text) != text:
+        queued.input_payload = refused_payload(queued.id, queued.input_payload)
+    queued.status = "canceled"
+    queued.revision += 1
+    await db.flush()
+    return queued
 
 
 async def promote_pending_input(

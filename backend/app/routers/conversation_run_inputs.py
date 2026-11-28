@@ -20,7 +20,7 @@ from app.schemas.conversation_run_input import (
     ConversationRunInputResponse,
 )
 from app.services import conversation_run_queue_service
-from app.services.conversation_run_queue_promotion import promote_pending_input
+from app.services.conversation_run_queue_promotion import apply_pending_input, promote_pending_input
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 
 router = APIRouter(tags=["conversation-run-inputs"])
@@ -142,6 +142,17 @@ async def promote_conversation_run_input(
     _authz: AuthzService = Depends(bind_request_authz),
 ) -> ConversationRunInputResponse:
     await _executable_conversation(db, conversation_id, context)
+    if payload.target_run_id is not None:
+        item = await apply_pending_input(
+            db,
+            conversation_id=conversation_id,
+            input_id=input_id,
+            context=context,
+            expected_revision=payload.expected_revision,
+            run_id=payload.target_run_id,
+        )
+        await db.commit()
+        return ConversationRunInputResponse.model_validate(item)
     promoted = await promote_pending_input(
         db,
         conversation_id=conversation_id,

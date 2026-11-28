@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -49,6 +49,9 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     # A claim commits before the middleware supplies any text to the graph. An unfinished
     # claim requires checkpoint reconciliation before a successor can receive the text.
     source_branch_checkpoint_id: Mapped[str | None] = mapped_column(String(64))
+    approval_run_id: Mapped[UUID | None]
+    approval_interrupt_ids: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    refused_text_digest: Mapped[str | None] = mapped_column(String(64))
     delivery_started_at: Mapped[datetime | None]
     applied_at: Mapped[datetime | None]
     queued_input_id: Mapped[UUID | None] = mapped_column(ForeignKey("conversation_run_inputs.id"))

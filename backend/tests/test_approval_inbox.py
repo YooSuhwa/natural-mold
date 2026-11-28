@@ -361,6 +361,7 @@ async def test_an_expired_request_whose_run_cannot_resume_still_expires(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     conversation, row = await _request(db)
+    held = await _held(db, row)
     row.expires_at = service.now() - timedelta(seconds=1)
     run = await db.get(ConversationRun, row.run_id)
     assert run is not None
@@ -373,6 +374,9 @@ async def test_an_expired_request_whose_run_cannot_resume_still_expires(
     await db.refresh(row)
     assert row.status == "expired" and started == []
     assert await resume_runs(db, conversation) == []
+
+    await db.refresh(held)
+    assert held.status == "needs_review"
 
 
 @pytest.mark.asyncio
@@ -431,6 +435,8 @@ async def _held(db: AsyncSession, row: ApprovalRequest) -> ConversationRunSteer:
         text="국내 사례만 남겨줘",
         sequence=1,
         status="held",
+        approval_run_id=row.run_id,
+        approval_interrupt_ids=[row.interrupt_id],
     )
     db.add(steer)
     await db.commit()

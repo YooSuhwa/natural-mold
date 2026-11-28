@@ -39,6 +39,9 @@ from tests.sqlite_test_engine import TestSession
 async def receipts(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[UUID, UUID, list[UUID]]:
+    from tests.feature_setting_helpers import company_default_on
+
+    company_default_on(monkeypatch)
     monkeypatch.setattr(database, "async_session", TestSession)
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
     conversation_id = await seed_conversation_with_agent()
@@ -401,3 +404,28 @@ async def test_a_held_receipt_is_a_valid_stored_event(
     assert all(
         valid_stored_steer(e, conversation_id=conversation_id, run_id=str(run_id)) for e in events
     )
+
+
+async def test_held_receipt_recovers_without_counting_a_model_delivery(
+    db: AsyncSession, receipts: tuple[UUID, UUID, list[UUID]]
+) -> None:
+    from app.agent_runtime.recovery_stream import RecoveryOutputStarted
+    from app.services.conversation_recovery_steers import recovery_steers
+
+    conversation_id, run_id, ids = receipts
+    row = await db.get(ConversationRunSteer, ids[0])
+    assert row is not None
+    row.status = "held"
+    await db.commit()
+    context = unit_context(TEST_USER_ID)
+    feed = RunSteerReceiptFeed(context, conversation_id, run_id)
+    events = [dict(event) for event in await feed.changed_events(first_seq=1, force=True)]
+    proof = await recovery_steers(db, context, run_id=run_id, conversation_id=conversation_id)
+    assert not proof.claimed
+    assert f"{row.id}:steer:held" in proof.public_ids(events, conversation_id, run_id)
+    with pytest.raises(RecoveryOutputStarted):
+        proof.public_ids(
+            [event for event in events if event["id"] == f"{row.id}:steer:held"],
+            conversation_id,
+            run_id,
+        )

@@ -17,6 +17,7 @@ class ConversationRunSteerCreate(BaseModel):
 
     client_request_id: UUID
     text: SteerText
+    queue_if_completed: bool = False
 
 
 class ConversationRunSteerResponse(BaseModel):

@@ -86,13 +86,16 @@ async def _pending_value(
 
 async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
     """Retire a pending request whose run no longer waits for it (no decision made)."""
-    await db.execute(
+    closed = await db.scalar(
         update(ApprovalRequest)
         .where(ApprovalRequest.id == row.id, ApprovalRequest.status == "pending")
         .values(status="canceled", reason=reason, decided_at=service.now())
+        .returning(ApprovalRequest.id)
         .execution_options(synchronize_session=False)
     )
-    await review_held_steers(db, row.run_id)
+    if closed is None:
+        return
+    await review_held_steers(db, row.run_id, row.interrupt_id)
     await db.commit()
     # Nothing resumes: the schedule or API run waiting on it ends instead of waiting forever.
     await abandon_best_effort(SessionTenant(row.tenant_id), [row.id])
@@ -384,6 +387,7 @@ async def _expire_one(due: _Due) -> None:
             )
         if row.status != "expired":  # another decision won while the resume was being prepared
             return
+        await review_held_steers(db, row.run_id, row.interrupt_id)
         await notify(
             db,
             kind="approval.decided",

@@ -139,6 +139,13 @@ async def test_an_instruction_is_taken_only_where_the_feature_is_on(
     # A company has it off until its administrator turns it on.
     assert (await client.post(path, json=request())).status_code == 404
     await _allow(db, company=True, organization=None)
+    denied = await client.post(path, json=request())
+    assert denied.status_code == 409 and "STEER_RUN_INACTIVE" in denied.text
+    active = await client.get(f"/api/conversations/{conversation_id}/runs/active")
+    assert active.json()["steer_enabled"] is False
+    # The new run captures the enabled setting. Its admission still honors later restrictions.
+    conversation_id, run_id = await active_run(db)
+    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
     assert (await client.post(path, json=request())).status_code == 200
     await _allow(db, company=True, organization=False)
     assert (await client.post(path, json=request())).status_code == 404
@@ -173,3 +180,100 @@ async def test_a_run_is_built_to_take_instructions_only_where_the_feature_is_on(
     assert await store() is CONVERSATION_STEERS
     await _allow(db, company=True, organization=False)
     assert await store() is None
+
+
+@pytest.mark.usefixtures("enabled")
+async def test_apply_queued_item_is_atomic_and_replayable(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    from app.services import conversation_run_queue_service
+
+    conversation_id, run_id = await active_run(db)
+    root = f"/api/conversations/{conversation_id}"
+    item = await conversation_run_queue_service.enqueue_input(
+        db,
+        conversation_id=conversation_id,
+        context=unit_context(TEST_USER_ID),
+        client_request_id="queue-first",
+        source="chat",
+        input_payload={
+            "messages": [
+                {
+                    "role": "user",
+                    "metadata": {},
+                    "content": [{"type": "text", "text": "include sources"}],
+                }
+            ]
+        },
+        attachment_ids=[],
+        checkpoint_id=None,
+        priority=0,
+    )
+    await db.commit()
+    path = f"{root}/run-inputs/{item.id}/promote"
+    request = {"expected_revision": 1, "target_run_id": str(run_id)}
+    assert (await client.post(path, json={**request, "expected_revision": 2})).status_code == 409
+    assert (await client.get(f"{root}/steers")).json() == []
+    first = await client.post(path, json=request)
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "canceled"
+    assert (await client.post(path, json=request)).json() == first.json()
+    receipts = (await client.get(f"{root}/steers")).json()
+    assert [(r["run_id"], r["text"], r["status"]) for r in receipts] == [
+        (str(run_id), "include sources", "pending")
+    ]
+    active = (await client.get(f"{root}/runs/active")).json()
+    assert active["id"] == str(run_id) and not active["cancel_requested_at"]
+
+
+@pytest.mark.usefixtures("enabled")
+async def test_apply_queued_attachment_keeps_input_and_run(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    from app.services import conversation_run_queue_service
+
+    conversation_id, run_id = await active_run(db)
+    item = await conversation_run_queue_service.enqueue_input(
+        db,
+        conversation_id=conversation_id,
+        context=unit_context(TEST_USER_ID),
+        client_request_id="attached",
+        source="chat",
+        input_payload={"messages": [{"role": "user", "content": "review this file"}]},
+        attachment_ids=[uuid4()],
+        checkpoint_id=None,
+        priority=0,
+    )
+    await db.commit()
+    path = f"/api/conversations/{conversation_id}/run-inputs/{item.id}/promote"
+    result = await client.post(path, json={"expected_revision": 1, "target_run_id": str(run_id)})
+    assert result.status_code == 409
+    await db.refresh(item)
+    assert item.status == "pending" and item.revision == 1
+    assert (await client.get(f"/api/conversations/{conversation_id}/steers")).json() == []
+
+
+@pytest.mark.usefixtures("enabled")
+async def test_apply_racing_completion_becomes_one_followup(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.conversation_run import ConversationRun
+
+    conversation_id, run_id = await active_run(db)
+    run = await db.get(ConversationRun, run_id)
+    assert run is not None
+    await conversation_run_service.transition_run(db, run, "completed")
+    await db.commit()
+    dispatch = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.conversation_run_queue_worker.dispatch_next_for_conversation", dispatch
+    )
+    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
+    data = {"client_request_id": str(uuid4()), "text": "one more", "queue_if_completed": True}
+    result = await client.post(path, json=data)
+    assert result.status_code == 200, result.text
+    assert result.json()["status"] == "queued"
+    assert (await client.post(path, json=data)).json() == result.json()
+    queue = (await client.get(f"/api/conversations/{conversation_id}/run-inputs")).json()["items"]
+    assert len(queue) == 1 and queue[0]["id"] == result.json()["queued_input_id"]
+    dispatch.assert_awaited_with(conversation_id)

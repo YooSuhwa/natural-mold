@@ -30,6 +30,7 @@ from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from app.services import conversation_run_service
 from app.services.conversation_run_steer_rollover import reconcile_terminal_steers
+from app.services.conversation_run_steers import claim_steers_for_model
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
 from tests.feature_setting_helpers import company_default_on
 from tests.integration.test_conversation_queue_concurrency import (
@@ -61,6 +62,8 @@ class ActiveChat:
 
 @pytest.fixture
 async def active_chat(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ActiveChat]:
+    monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     sessions, engine = _postgres_session_factory()
     try:
         user_id, agent_id, conversation_id = await _seed_conversation(sessions)
@@ -84,8 +87,6 @@ async def active_chat(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ActiveCh
                 yield db
 
         app.dependency_overrides[get_db] = isolated_db
-        monkeypatch.setattr(settings, "chat_steer_enabled", True)
-        company_default_on(monkeypatch)
         csrf = create_csrf_token(user_id)
         async with AsyncClient(
             transport=ASGITransport(app=app),
@@ -305,3 +306,92 @@ async def test_new_worker_confirms_only_steers_observed_by_model_after_worker_cr
     assert receipt["status"] == ("applied" if boundary == "after" else "needs_review")
     assert (receipt["applied_at"] is not None) == (boundary == "after")
     assert receipt["queued_input_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_held_receipt_retry_racing_resume_is_delivered_once(active_chat: ActiveChat) -> None:
+    context = unit_context(active_chat.user_id)
+    key = uuid4()
+    async with active_chat.sessions() as db:
+        parent = await conversation_run_service.get_run_for_user(
+            db,
+            conversation_id=active_chat.conversation_id,
+            run_id=active_chat.run_id,
+            context=context,
+            for_update=True,
+        )
+        assert parent is not None and parent.agent_id is not None
+        agent_id = parent.agent_id
+        await conversation_run_service.transition_run(db, parent, "interrupted", interrupt_id="A")
+        await db.commit()
+    held = await active_chat.send(key, "Keep this instruction through approval")
+    assert held.status_code == 200 and held.json()["status"] == "held"
+    receipt_id = UUID(held.json()["id"])
+
+    async def resume() -> UUID:
+        async with active_chat.sessions() as db:
+            resumed = await conversation_run_service.create_run(
+                db,
+                conversation_id=active_chat.conversation_id,
+                agent_id=agent_id,
+                context=context,
+                source="resume",
+                input_preview=None,
+                parent_run_id=active_chat.run_id,
+                interrupt_id="A",
+            )
+            await conversation_run_service.transition_run(
+                db, resumed, "running", worker_instance_id="new"
+            )
+            await db.commit()
+            return resumed.id
+
+    async with asyncio.timeout(30):
+        resumed_id, replay = await asyncio.gather(
+            resume(), active_chat.send(key, "Keep this instruction through approval")
+        )
+    assert replay.status_code == 200 and replay.json()["id"] == str(receipt_id)
+
+    async def claim() -> list[UUID]:
+        async with active_chat.sessions() as db:
+            rows = await claim_steers_for_model(
+                db, conversation_id=active_chat.conversation_id, run_id=resumed_id
+            )
+            await db.commit()
+            return [row.id for row in rows]
+
+    async with asyncio.timeout(30):
+        first, second = await asyncio.gather(claim(), claim())
+    assert first + second == [receipt_id]
+
+
+async def test_concurrent_queue_transfer_consumes_one_input_for_one_steer(
+    active_chat: ActiveChat,
+) -> None:
+    from app.services.conversation_run_queue_persistence import enqueue_input
+
+    async with active_chat.sessions() as db:
+        item = await enqueue_input(
+            db,
+            conversation_id=active_chat.conversation_id,
+            context=unit_context(active_chat.user_id),
+            client_request_id="queue-then-apply",
+            source="chat",
+            input_payload={"messages": [{"role": "user", "content": "check stock"}]},
+            attachment_ids=[],
+            checkpoint_id=None,
+            priority=0,
+        )
+        await db.commit()
+    path = f"/api/conversations/{active_chat.conversation_id}/run-inputs/{item.id}/promote"
+    request = {"expected_revision": 1, "target_run_id": str(active_chat.run_id)}
+    async with asyncio.timeout(20):
+        attempts = await asyncio.gather(
+            *(active_chat.client.post(path, json=request) for _ in range(3))
+        )
+    assert [attempt.status_code for attempt in attempts] == [200, 200, 200]
+    assert all(attempt.json()["revision"] == 2 for attempt in attempts)
+    receipts = (await active_chat.client.get(active_chat.receipt_url)).json()
+    assert [(r["run_id"], r["status"], r["text"]) for r in receipts] == [
+        (str(active_chat.run_id), "pending", "check stock")
+    ]

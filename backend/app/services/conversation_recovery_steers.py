@@ -44,7 +44,11 @@ class RecoverySteers:
             current = self.status.get(steer_id)
             if current is None or (
                 phase != "pending"
-                and not (phase == current == "applied" and f"{steer_id}:steer:pending" in published)
+                and not (
+                    phase == current
+                    and phase in {"applied", "held"}
+                    and f"{steer_id}:steer:pending" in published
+                )
             ):
                 raise RecoveryOutputStarted("Unverified steer transition")
             published.add(event["id"])
@@ -66,7 +70,11 @@ async def recovery_steers(
     )
     proof = RecoverySteers()
     for steer_id, status, text, claimed_at in rows:
-        if status not in {"pending", "applied"} or (status == "applied" and claimed_at is None):
+        if (
+            status not in {"pending", "held", "applied"}
+            or (status == "applied" and claimed_at is None)
+            or (status == "held" and claimed_at is not None)
+        ):
             raise RecoveryOutputStarted("Steer requires reconciliation")
         key = str(steer_id)
         proof.status[key] = status
