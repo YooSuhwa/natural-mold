@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 
 import pytest
 from httpx import AsyncClient
@@ -18,7 +19,8 @@ from app.models.message_event import MessageEvent
 from app.models.organization import OrganizationMember
 from app.routers import conversation_agent_protocol_attach as attach
 from app.routers import conversation_agent_protocol_thread_stream as thread_stream
-from tests.conftest import TestSession
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
 
 
@@ -219,3 +221,29 @@ async def test_thread_replay_ends_cleanly_after_view_is_revoked(
     assert response.status_code == 200
     assert response.headers["x-resume-mode"] == "thread"
     assert response.content == b""
+
+
+@pytest.mark.asyncio
+async def test_broker_checks_new_publication_before_the_next_periodic_read(
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation_id, run_id, broker = owned_broker
+    broker.owner_generation = 0
+    monkeypatch.setattr(attach.settings, "chat_run_recovery_enabled", False)
+    monkeypatch.setattr(attach, "_RUN_OWNER_POLL_SECONDS", 30)
+    stream = attach.broker_events_while_owned(
+        broker, after_id=None, conversation_id=conversation_id, context=unit_context(TEST_USER_ID)
+    )
+    async with aclosing(stream):
+        assert (await anext(stream))["id"] == "buffered"
+        async with TestSession() as db:
+            run = await db.get(ConversationRun, run_id)
+            assert run is not None
+            member = await db.get(OrganizationMember, (run.org_id, run.user_id))
+            assert member is not None
+            member.status = "suspended"
+            await db.commit()
+
+        broker.publish_nowait({"id": "", "event": "message", "data": {"chunk": "new output"}})
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(stream), timeout=2)

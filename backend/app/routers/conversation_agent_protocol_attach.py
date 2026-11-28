@@ -94,24 +94,33 @@ async def while_broker_owner[T](
         fixed = not broker.owner_generation and not settings.chat_run_recovery_enabled
         pending: asyncio.Future[T] | None = None
         loop = asyncio.get_running_loop()
-        next_check = loop.time()
+        checked_publications = broker.published_count
+        valid, fixed = await _broker_owner_state(broker, conversation_id, context, fixed=fixed)
+        if not valid:
+            return
+        next_check = loop.time() + _RUN_OWNER_POLL_SECONDS
         try:
             while True:
-                if loop.time() >= next_check:
+                if pending is None:
+                    pending = asyncio.ensure_future(anext(source))
+                if not pending.done():
+                    await asyncio.wait((pending,), timeout=max(0.0, next_check - loop.time()))
+                ready = pending.done()
+                # Only authorize frames that were ready before this check. Newer publications
+                # trigger another check. Older buffered frames can share the same scoped read.
+                publications = broker.published_count
+                if loop.time() >= next_check or (ready and publications != checked_publications):
                     valid, fixed = await _broker_owner_state(
                         broker, conversation_id, context, fixed=fixed
                     )
                     if not valid:
                         return
+                    checked_publications = publications
                     next_check = loop.time() + _RUN_OWNER_POLL_SECONDS
-                if pending is None:
-                    pending = asyncio.ensure_future(anext(source))
-                if not pending.done():
-                    await asyncio.wait((pending,), timeout=max(0.0, next_check - loop.time()))
-                    continue
-                item = pending.result()
-                pending = None
-                yield item
+                if ready:
+                    item = pending.result()
+                    pending = None
+                    yield item
         except StopAsyncIteration:
             return
         finally:
