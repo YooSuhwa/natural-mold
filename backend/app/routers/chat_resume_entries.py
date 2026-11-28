@@ -305,6 +305,7 @@ async def resume_message(
             context=context,
             source="chat",
             run_source="resume",
+            store_private_command=handed,
             input_preview=None,
             parent_run_id=parent_run.id if parent_run else None,
             interrupt_id=interrupt_id,

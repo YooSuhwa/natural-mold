@@ -20,7 +20,11 @@ from sqlalchemy.orm import load_only, noload
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_gateway import acquire_execution_proof, lock_row
+from app.authz.organization_execution_gateway import (
+    acquire_execution_proof,
+    lock_row,
+    prepare_delivery_key,
+)
 from app.authz.organization_execution_proof import ExecutionTransactionProof
 from app.config import settings
 from app.models.agent import Agent
@@ -72,6 +76,7 @@ class OwnedExecutionRequest:
     interrupt_id: str | None = None
     run_metadata: dict[str, JsonValue] | None = None
     allow_legacy_resume: bool = False
+    store_private_command: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,6 +255,8 @@ async def accept_owned_execution(
     Conversation) is obtained before the envelope is validated or the run is
     created; every later lock follows the proof's cursor.
     """
+    if request.store_private_command:
+        await prepare_delivery_key(db, request.context)
     proof = await acquire_execution_proof(
         db,
         request.context,

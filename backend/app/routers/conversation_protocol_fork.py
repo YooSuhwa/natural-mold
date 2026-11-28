@@ -288,6 +288,7 @@ async def _handle_input_respond_command(
                 context=context,
                 source="chat",
                 run_source="resume",
+                store_private_command=handed,
                 input_preview=None,
                 parent_run_id=parent_run.id,
                 interrupt_id=run_interrupt_id,

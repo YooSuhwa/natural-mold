@@ -140,6 +140,7 @@ async def persist_direct_run_start(
                 context=context,
                 source="chat",
                 run_source=run_source,
+                store_private_command=handed and resolved_checkpoint_id is not None,
                 input_preview=preview,
                 run_metadata={
                     "protocol": "langgraph_v3",
