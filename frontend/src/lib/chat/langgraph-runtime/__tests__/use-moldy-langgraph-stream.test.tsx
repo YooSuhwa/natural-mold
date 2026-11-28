@@ -3121,6 +3121,45 @@ describe('useMoldyLangGraphStream', () => {
     expect(JSON.stringify(latest?.messages)).not.toContain('stale A')
   })
 
+  it('selects the visible approval after another tab starts a new run', async () => {
+    const current = { id: 'other-tab-run', status: 'interrupted', interrupt_id: 'intr-1' }
+    const local = { id: 'local-run', status: 'completed' }
+    mocks.apiFetch.mockImplementation(async (path: string) => {
+      if (path.endsWith('/run-inputs')) return { queue_paused: false, items: [] }
+      return path.endsWith('/other-tab-run') ? current : local
+    })
+    const { result, rerender } = renderHook(
+      ({ latestRun }: { latestRun: ConversationRun | null }) =>
+        useMoldyLangGraphStream({
+          agentId: 'agent-hitl',
+          conversationId: 'conversation-hitl',
+          serverLatestRun: latestRun,
+        }),
+      {
+        initialProps: { latestRun: null as ConversationRun | null },
+        wrapper: createQueryWrapper(),
+      },
+    )
+    act(() => mocks.useStream.mock.calls.at(-1)?.[0].onCreated?.({ runId: local.id }))
+    mocks.stream.interrupts = [
+      {
+        id: current.interrupt_id,
+        value: {
+          action_requests: [{ name: 'send_email', args: {} }],
+          review_configs: [{ action_name: 'send_email', allowed_decisions: ['approve'] }],
+        },
+      },
+    ]
+    rerender({ latestRun: current as ConversationRun })
+    await waitFor(() => {
+      expect(mocks.apiFetch).toHaveBeenCalledWith(
+        '/api/conversations/conversation-hitl/runs/other-tab-run',
+        { signal: undefined },
+      )
+      expect(result.current.approvalRunId).toBe(current.id)
+    })
+  })
+
   it('projects LangGraph HITL interrupts into assistant-ui tool call messages', () => {
     mocks.stream.interrupts = [
       {

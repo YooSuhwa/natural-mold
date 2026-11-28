@@ -189,8 +189,13 @@ export function useMoldyLangGraphStream({
   })
   // The interrupt can reach the browser before the worker commits the terminal status.
   // Read the submitting run while the approval is visible, including after a reload.
-  const candidateId =
+  const localRunId =
     acceptedRun?.conversationId === conversationId ? acceptedRun.id : serverLatestRun?.id
+  // Another tab can start the next run after this tab's last accepted submission.
+  const candidateId =
+    serverLatestRun?.interrupt_id && interruptView.payloadsById.has(serverLatestRun.interrupt_id)
+      ? serverLatestRun.id
+      : localRunId
   const approvalRun = useConversationRun(
     conversationId,
     candidateId ?? null,
