@@ -12,7 +12,7 @@ from functools import partial
 from typing import Any
 
 from app.agent_runtime.goal_sandbox_scope import goal_sandbox_scope
-from app.agent_runtime.journal_continuity import ag_ui_journal_scope
+from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.agent_runtime.openai_prompt_cache import conversation_prompt_cache
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
@@ -22,6 +22,7 @@ from app.agent_runtime.stream_error_messages import public_stream_error_message
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
+from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
 from app.services import conversation_stream_service as stream_service
@@ -166,8 +167,10 @@ async def _run_conversation(
                     attachment_ids=attachment_ids,
                 )
         owner_context.enter_context(
-            ag_ui_journal_scope(
-                str(run.id), version=(run.metadata_json or {}).get("ag_ui_projection_version")
+            committed_journal_scope(
+                str(run.id),
+                enabled=is_legacy(run.metadata_json)
+                or (run.metadata_json or {}).get("ag_ui_projection_version") == "1",
             )
         )
         await run_audit(action="conversation.run_start", run=run, status="running")

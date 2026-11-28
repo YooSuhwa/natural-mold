@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import aclosing
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,6 +9,7 @@ from sqlalchemy import select
 
 from app.agent_runtime import streaming
 from app.agent_runtime.event_broker import EventBroker
+from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.models.message_event import MessageEventChunk
 from app.services import trace_storage
 from tests.conftest import TestSession
@@ -134,3 +136,24 @@ async def test_delayed_legacy_flush_preserves_persisted_order(
         assert committed == [{**trace[2], "_moldy_journal_gap_before": True}, *trace[3:]]
     else:
         assert committed == trace
+
+
+async def test_committed_legacy_reader_gets_first_delta_while_model_is_idle() -> None:
+    received = asyncio.Event()
+    stored: list[str] = []
+
+    async def persist(batch: list[dict[str, Any]]) -> None:
+        stored.extend(event["id"] for event in batch)
+        received.set()
+
+    with committed_journal_scope("r", enabled=True):
+        async with aclosing(
+            streaming.stream_agent_response(
+                _four_token_agent(), [], {}, run_id="r", persist_callback=persist
+            )
+        ) as stream:
+            assert "event: message_start" in await anext(stream)
+            assert "event: content_delta" in await anext(stream)
+            await asyncio.wait_for(received.wait(), timeout=1)
+            assert stored == ["r-1", "r-2"]
+    assert stored == ["r-1", "r-2"]

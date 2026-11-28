@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import Any
 
-from app.agent_runtime.journal_continuity import ag_ui_journal_scope, journal_commit_interval
+from app.agent_runtime.journal_continuity import committed_journal_scope, journal_commit_interval
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from tests.agent_runtime.langgraph_streaming_fixtures import ProtocolAgent
 
@@ -30,7 +30,7 @@ async def test_admitted_run_flushes_before_next_chunk_without_affecting_sibling(
     active, other = asyncio.Event(), asyncio.Event()
     active_ids: list[str] = []
     other_ids: list[str] = []
-    with ag_ui_journal_scope("admitted", version="1"):
+    with committed_journal_scope("admitted", enabled=True):
         assert journal_commit_interval("sibling") is None
         async with (
             aclosing(open_stream("admitted", active_ids, active)) as admitted,
@@ -48,6 +48,6 @@ async def test_admitted_run_flushes_before_next_chunk_without_affecting_sibling(
                 pass
         assert len(set(active_ids)) == len(active_ids) == 2
         assert len(set(other_ids)) == len(other_ids) == 2
-        with ag_ui_journal_scope("admitted", version=None):
+        with committed_journal_scope("admitted", enabled=False):
             assert journal_commit_interval("admitted") is None
     assert journal_commit_interval("admitted") is None
