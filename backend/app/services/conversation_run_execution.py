@@ -56,6 +56,7 @@ from app.services.conversation_run_transitions import _execution_target
 from app.services.conversation_stream_service import StreamCtx
 from app.services.goal_sandbox_runner import run_if_eligible as run_goal_sandbox
 from app.services.partial_model_output import PARTIAL_STREAM_ERROR, capture_partial_output
+from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
 
 logger = logging.getLogger("app.services.conversation_run_worker")
@@ -100,7 +101,7 @@ async def _run_conversation(
     workerless_cancel_before_start = False
     has_goal_attempt = False
     executor_exhausted_normally = False
-    refused_input: list[bool] = []
+    refused_input: list[str] = []
     terminal_delivery = OwnerTerminalDelivery(
         run_id=ctx.run_id,
         broker=ctx.broker,
@@ -192,8 +193,12 @@ async def _run_conversation(
             run_id=ctx.run_id,
             output_dir=prepared_start.lease_output_dir(start),  # M1: index the lease output
         )
+        configure_run_steering(run, cfg)
+        cache_enabled = run_feature(run, PROMPT_CACHE)
         with (
-            conversation_prompt_cache(cfg.org_context, conversation_id, run_path=cfg.run_path),
+            conversation_prompt_cache(
+                cfg.org_context, conversation_id, run_path=cfg.run_path, enabled=cache_enabled
+            ),
             goal_sandbox_scope(str(run_id), run_goal_sandbox),
             stream_attempt_owner(_execution_target(run_id, conversation_id, cfg), registry),
             watch_refused_input() as refused_input,
@@ -387,7 +392,9 @@ async def _run_conversation(
                     # not keep it. Best-effort, like the backfill below.
                     try:
                         await _forget_refused_input(
-                            WorkerConversationTarget(conversation_id, cfg.org_context), run_id
+                            WorkerConversationTarget(conversation_id, cfg.org_context),
+                            run_id,
+                            refused_input[-1],
                         )
                     except Exception:
                         logger.exception("refused input cleanup failed run_id=%s", run_id)

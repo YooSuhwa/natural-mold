@@ -7,6 +7,8 @@ import logging
 import uuid
 from typing import Any, Literal
 
+from sqlalchemy import select
+
 from app.agent_runtime import event_names
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
 from app.agent_runtime.memory_paths import origin_run
@@ -19,10 +21,12 @@ from app.database import TenantScoped
 from app.dependencies import CurrentUser
 from app.marketplace.redaction import replace_secret_values
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.services import conversation_run_service, thread_branch_service
 from app.services import conversation_stream_service as stream_service
 from app.services.conversation_audit_service import record_conversation_run_audit
 from app.services.conversation_run_fence import current_run_fence, lock_current_output
+from app.services.conversation_run_queue_payload import refused_payload
 from app.services.conversation_run_task_registry import (
     _tenant_session,
     worker_attr,
@@ -300,7 +304,9 @@ async def _backfill_turn_attachments(
         await session.commit()
 
 
-async def _forget_refused_input(target: WorkerConversationTarget, run_id: uuid.UUID) -> None:
+async def _forget_refused_input(
+    target: WorkerConversationTarget, run_id: uuid.UUID, refused_preview: str = ""
+) -> None:
     """Drop the copies of a refused request kept outside the conversation history.
 
     The run's input preview feeds memory recall and consolidation, and a first message
@@ -316,11 +322,30 @@ async def _forget_refused_input(target: WorkerConversationTarget, run_id: uuid.U
             return
         # An approval resume carries no preview: the request is on the run it continues.
         run = await origin_run(session, run) or run
-        if not run.input_preview:
-            return
-        if conversation.title == conversation_title_from_content(run.input_preview):
-            conversation.title = "새 대화"
-        run.input_preview = REFUSED_INPUT_PREVIEW
+        runs = [run]
+        if run.source == "regenerate" and refused_preview:
+            matches = await session.scalars(
+                select(ConversationRun).where(
+                    ConversationRun.conversation_id == conversation.id,
+                    ConversationRun.input_preview == refused_preview,
+                    ConversationRun.id != run.id,
+                )
+            )
+            runs.extend(matches)
+        queued_inputs = await session.scalars(
+            select(ConversationRunInput).where(
+                ConversationRunInput.conversation_id == conversation.id,
+                ConversationRunInput.run_id.in_([item.id for item in runs]),
+            )
+        )
+        for queued in queued_inputs:
+            queued.input_payload = refused_payload(queued.id, queued.input_payload)
+        for item in runs:
+            if item.input_preview and conversation.title == conversation_title_from_content(
+                item.input_preview
+            ):
+                conversation.title = "새 대화"
+            item.input_preview = REFUSED_INPUT_PREVIEW
         await session.commit()
 
 

@@ -54,11 +54,12 @@ from app.guardrails.actions import (
     label,
 )
 from app.guardrails.approval import approval_entities
-from app.guardrails.detectors import Finding
+from app.guardrails.detectors import Finding, mask_secret_spans
 from app.guardrails.events import EventLog, RunScope, trace
 from app.guardrails.history import (
     BLOCKED_ARGS,
     BLOCKED_INPUTS,
+    BLOCKED_RESULT,
     BLOCKED_SLOTS,
     Slot,
     current_inputs,
@@ -301,11 +302,29 @@ class Guard:
         """``aligned`` keeps the refusal notices, for a caller that indexes into the list."""
         blocked_ids, attempted = await self.check_input(request.messages)
         if blocked_ids:
-            note_refused_input()
+            note_refused_input(request.messages)
             refusal = AIMessage(
                 content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
             )
-            return ModelResponse(result=[refusal])
+            response = ModelResponse(result=[refusal])
+            if any(d.action == "block" and d.entity == "SECRET" for d in attempted):
+                stored = (getattr(request, "state", None) or {}).get("messages") or []
+                masked_inputs = []
+                for offset, (_, human) in enumerate(current_inputs(stored)):
+                    if (human.id or offset) not in blocked_ids:
+                        continue
+                    changes = {
+                        slot: masked
+                        for slot, text in message_texts(0, human)
+                        if (masked := mask_secret_spans(text)) != text
+                    }
+                    if changes:
+                        masked_inputs.append(rebuild(human, changes))
+                if masked_inputs:
+                    return ExtendedModelResponse(
+                        model_response=response, command=Command(update={"messages": masked_inputs})
+                    )
+            return response
         readable = (viewer_copy if aligned else model_copy)(request.messages)
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
@@ -313,7 +332,7 @@ class Guard:
         if {slot.message for slot, _, _ in refused} & {
             index for index, _ in current_inputs(readable)
         }:
-            note_refused_input()
+            note_refused_input(request.messages)
         # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
             content=block_notice(decisions),
@@ -476,7 +495,13 @@ class GuardrailMiddleware(AgentMiddleware):
         results = await self.guard.check([text for _, text in slots], "tool_result")
         if any(r.blocked for r in results):
             notice = block_notice(tuple(d for r in results for d in r.decisions))
-            return message.model_copy(update={"content": notice})
+            return message.model_copy(
+                update={
+                    "content": notice,
+                    "artifact": None,
+                    "response_metadata": {**message.response_metadata, BLOCKED_RESULT: True},
+                }
+            )
         changes = {
             slot: result.text
             for (slot, text), result in zip(slots, results, strict=True)

@@ -513,3 +513,28 @@ async def test_message_event_cascade_delete_with_conversation() -> None:
             assert list(rows) == []
     finally:
         await owned_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_journal_masks_recognized_secret_spans_before_a_refusal() -> None:
+    conversation_id = await _seed_conversation()
+    credential = "ghp_" + "a" * 36
+    run_id = str(uuid.uuid4())
+    events = [
+        {
+            "event": "message_start",
+            "id": "start",
+            "data": {"id": run_id, "input": {"messages": [credential]}},
+        },
+        {"type": "event", "id": "detail", "params": {"data": {"text": credential}}},
+    ]
+    async with TestSession() as db:
+        trace = await trace_storage.append_events(
+            db, conversation_id=conversation_id, assistant_msg_id=run_id, events_chunk=events
+        )
+        await db.flush()
+        assert trace is not None
+        persisted = await trace_storage.load_events(db, trace)
+        assert credential not in str(persisted)
+        assert [event["id"] for event in persisted] == ["start", "detail"]
+        assert credential in str(events)

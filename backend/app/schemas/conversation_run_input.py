@@ -5,7 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
 
-from app.models.conversation_run_input import JsonValue
+from app.models.conversation_run_input import REFUSED_PAYLOAD_DIGEST, JsonValue
 from app.schemas.chat_resource_context import (
     INTERNAL_RESOURCE_CONTEXT_KEY,
     PUBLIC_RESOURCE_CONTEXT_KEY,
@@ -48,7 +48,12 @@ class ConversationRunInputResponse(BaseModel):
         payload = {
             key: item
             for key, item in value.items()
-            if key not in {PUBLIC_RESOURCE_CONTEXT_KEY, INTERNAL_RESOURCE_CONTEXT_KEY}
+            if key
+            not in {
+                PUBLIC_RESOURCE_CONTEXT_KEY,
+                INTERNAL_RESOURCE_CONTEXT_KEY,
+                REFUSED_PAYLOAD_DIGEST,
+            }
         }
         messages = payload.get("messages")
         if isinstance(messages, list):
@@ -93,3 +98,4 @@ class ConversationRunInputPromoteRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     expected_revision: int = Field(ge=1)
+    target_run_id: uuid.UUID | None = None

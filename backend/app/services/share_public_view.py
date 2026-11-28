@@ -104,13 +104,17 @@ def _filter_public_share_traces(
     messages: list[MessageResponse],
     secret_values: tuple[str, ...] | None = None,
 ) -> list[TurnTraceResponse]:
-    visible_message_ids = {str(message.id) for message in messages}
+    restricted_ids = {str(message.id) for message in messages if message.withhold_public_trace}
+    visible_message_ids = {str(message.id) for message in messages} - restricted_ids
     if not visible_message_ids:
         return []
     return [
         _public_share_trace(trace, secret_values=secret_values)
         for trace in traces
-        if _is_trace_visible_in_share(
+        if not _is_trace_visible_in_share(
+            trace, conversation_id=conversation_id, visible_message_ids=restricted_ids
+        )
+        and _is_trace_visible_in_share(
             trace,
             conversation_id=conversation_id,
             visible_message_ids=visible_message_ids,

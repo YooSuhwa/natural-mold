@@ -8,6 +8,8 @@ placeholder without the notice.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
+from typing import Literal
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -99,3 +101,74 @@ async def test_a_model_reads_placeholders_without_the_notices(db: AsyncSession) 
         "안녕",
         "안녕하세요!",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("audience", ["viewer", "model"])
+async def test_purged_history_obeys_its_audience(
+    db: AsyncSession, tmp_path: Path, audience: Literal["viewer", "model"]
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.conversation import Conversation
+    from app.models.conversation_history import ConversationHistoryCheckpoint
+    from tests.conversation_history_fixture import seed_purged_history
+
+    await _seed_conversation(db)
+    seeded = await seed_purged_history(db, tmp_path)
+    conversation = await db.get(Conversation, seeded.conversation_id)
+    row = await db.scalar(
+        select(ConversationHistoryCheckpoint).where(
+            ConversationHistoryCheckpoint.conversation_id == seeded.conversation_id
+        )
+    )
+    messages, _, _ = _history()
+    assert row is not None and conversation is not None
+    row.messages = [m.model_dump(mode="json") for m in messages]
+    await db.flush()
+
+    result = await list_messages_from_checkpointer(
+        db, conversation, context=unit_context(TEST_USER_ID), audience=audience
+    )
+    assert [r.content for r in result] == (
+        [
+            PLACEHOLDER,
+            messages[1].content,
+            REFUSED_INPUT_TEXT,
+            messages[3].content,
+            "안녕",
+            "안녕하세요!",
+        ]
+        if audience == "viewer"
+        else [PLACEHOLDER, REFUSED_INPUT_TEXT, "안녕", "안녕하세요!"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_public_trace_with_full_prompt_after_refusal_is_withheld(db: AsyncSession) -> None:
+    from datetime import datetime
+
+    from app.models.message_event import MessageEvent
+    from app.services.share_public_view import _filter_public_share_traces
+
+    conv = await _seed_conversation(db)
+    messages, _, _ = _history()
+    earlier = AIMessage(content="Earlier answer", id=str(uuid.uuid4()))
+    displayed = await list_messages_from_checkpointer(
+        db,
+        conv,
+        tree=_tree([earlier, *messages]),
+        context=unit_context(TEST_USER_ID),
+        audience="viewer",
+    )
+    traces = [
+        MessageEvent(
+            assistant_msg_id=m.id,
+            conversation_id=conv.id,
+            events=[{"data": text}],
+            created_at=datetime.now(),
+        )
+        for m, text in ((earlier, "safe"), (messages[-1], BLOCKED))
+    ]
+    result = _filter_public_share_traces(traces, conversation_id=conv.id, messages=displayed)
+    assert [trace.assistant_msg_id for trace in result] == [earlier.id]

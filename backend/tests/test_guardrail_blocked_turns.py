@@ -269,3 +269,37 @@ async def test_masking_a_secret_never_writes_the_request_copy_back() -> None:
     handler.assert_not_awaited()
     assert not isinstance(response, ExtendedModelResponse)
     assert "가드레일 정책(secrets)" in str(response.result[-1].content)
+
+
+async def test_input_stage_secret_is_masked_in_checkpoint() -> None:
+    from app.guardrails.rules import Rule, RuleSet
+
+    rules = RuleSet(
+        "input-secret",
+        1,
+        (Rule("secret", ("common",), frozenset({"input"}), "block", frozenset({"SECRET"})),),
+    )
+    agent, config, _ = await _run(_model(AIMessage(content="ok")), BLOCKED_PROMPT, rules=rules)
+    stored = await _stored(agent, config)
+    assert stored[0].content == "이 키로 호출해: [비밀값]"
+
+
+def test_openai_tool_argument_copy_is_excluded() -> None:
+    from app.guardrails.history import BLOCKED_ARGS
+
+    raw = [
+        {
+            "id": "c1",
+            "type": "function",
+            "function": {"name": "send", "arguments": '{"body":"private"}'},
+        }
+    ]
+    messages = [
+        AIMessage(content="", additional_kwargs={"tool_calls": raw}),
+        ToolMessage(
+            content="blocked", tool_call_id="c1", response_metadata={BLOCKED_ARGS: [["body"]]}
+        ),
+    ]
+    projected = model_copy(messages)
+    assert "private" not in str([m.model_dump() for m in projected])
+    assert messages[0].additional_kwargs["tool_calls"] == raw

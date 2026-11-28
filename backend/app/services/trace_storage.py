@@ -27,6 +27,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.agent_runtime.journal_continuity import JOURNAL_GAP_BEFORE
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
+from app.guardrails.detectors import mask_secret_spans
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_event import MessageEvent, MessageEventChunk
 
@@ -34,6 +35,27 @@ from app.models.message_event import MessageEvent, MessageEventChunk
 TraceStatus = Literal["streaming", "completed", "failed"]
 
 logger = logging.getLogger(__name__)
+
+
+def _mask_event_body(value: Any) -> Any:
+    if isinstance(value, str):
+        return mask_secret_spans(value)
+    if isinstance(value, list):
+        return [_mask_event_body(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _mask_event_body(item) for key, item in value.items()}
+    return value
+
+
+def _stored_event(event: dict[str, Any]) -> dict[str, Any]:
+    # Keep envelope IDs intact for resume and deduplication.
+    stored = {key: value for key, value in event.items() if key != JOURNAL_GAP_BEFORE}
+    if "data" in stored:
+        stored["data"] = _mask_event_body(stored["data"])
+    params = stored.get("params")
+    if isinstance(params, dict) and "data" in params:
+        stored["params"] = {**params, "data": _mask_event_body(params["data"])}
+    return stored
 
 
 def _extract_msg_id(events: list[dict[str, Any]]) -> str | None:
@@ -166,12 +188,7 @@ async def append_events(
                 first_event_id=event_ids[0] if event_ids else None,
                 last_event_id=event_ids[-1] if event_ids else None,
                 event_ids=event_ids,
-                events=[
-                    {key: value for key, value in evt.items() if key != JOURNAL_GAP_BEFORE}
-                    if JOURNAL_GAP_BEFORE in evt
-                    else evt
-                    for evt in new_events
-                ],
+                events=[_stored_event(evt) for evt in new_events],
             )
         )
         if event_ids:
@@ -371,7 +388,7 @@ async def record_turn(
     record = MessageEvent(
         conversation_id=conversation_id,
         assistant_msg_id=msg_id,
-        events=events,
+        events=[_stored_event(evt) for evt in events],
         last_event_id=last_id,
         linked_message_ids=linked_ids,
         external_trace_provider=external_trace_provider,

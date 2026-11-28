@@ -18,6 +18,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 from app.models.conversation_run import utc_now_naive
 
+REFUSED_PAYLOAD_DIGEST = "_moldy_refused_payload"
+
 type JsonScalar = str | int | float | bool | None
 type JsonValue = JsonScalar | list["JsonValue"] | dict[str, "JsonValue"]
 

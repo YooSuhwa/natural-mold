@@ -140,3 +140,28 @@ async def test_claimed_input_is_immutable(db: AsyncSession) -> None:
 
     # Then the server rejects mutation without changing the bound payload.
     assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_refused_queue_input_retains_only_retry_evidence(db: AsyncSession) -> None:
+    from app.authz.worker_conversation_scope import WorkerConversationTarget
+    from app.schemas.conversation_run_input import ConversationRunInputResponse
+    from app.services.conversation_run_delivery import _forget_refused_input
+
+    conversation_id = await seed_conversation_with_agent()
+    context = unit_context(TEST_USER_ID)
+    text = "test credential " + "ghp_" + "z" * 35
+    queued = await _enqueue(db, conversation_id, "refused", text)
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=conversation_id, context=context
+    )
+    assert claimed is not None
+    await db.commit()
+    await _forget_refused_input(WorkerConversationTarget(conversation_id, context), claimed.run.id)
+    await db.refresh(queued)
+    assert text not in str(queued.input_payload)
+    assert ConversationRunInputResponse.model_validate(queued).model_dump()["input_payload"] == {}
+    assert (await _enqueue(db, conversation_id, "refused", text)).id == queued.id
+    with pytest.raises(HTTPException) as conflict:
+        await _enqueue(db, conversation_id, "refused", "another text")
+    assert conflict.value.status_code == 409

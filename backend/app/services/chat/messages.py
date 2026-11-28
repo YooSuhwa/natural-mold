@@ -20,7 +20,7 @@ from app.agent_runtime.message_utils import langchain_messages_to_response, pars
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
-from app.guardrails.history import is_block_notice, viewer_copy
+from app.guardrails.history import has_refusal_record, is_block_notice, viewer_copy
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.message_feedback import MessageFeedback
@@ -32,6 +32,7 @@ from app.services.chat.secrets import (
     collect_conversation_secret_values,
 )
 from app.services.chat.usage import _resolve_agent_model_pricing
+from app.services.conversation_steer_history import restore_legacy_steers
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,7 @@ async def list_messages_from_checkpointer(
         )
 
         return await load_retained_messages(
-            RetainedMessageReadRequest(db, conversation, user_id, context)
+            RetainedMessageReadRequest(db, conversation, user_id, context, audience)
         )
 
     # P0-D: tree를 호출자가 미리 만들어 넘기면 build_message_tree 중복 호출
@@ -100,7 +101,9 @@ async def list_messages_from_checkpointer(
     if not tree.nodes:
         return []
 
-    stored = [node.message for node in tree.nodes]
+    stored = await restore_legacy_steers(
+        db, conversation, context, [node.message for node in tree.nodes]
+    )
     messages = stored if audience == "owner" else viewer_copy(stored)
 
     stored_timestamps: dict[str, str] = dict(conversation.message_timestamps or {})
@@ -145,7 +148,12 @@ async def list_messages_from_checkpointer(
         synth = None if raw.startswith("synthetic-") else raw
         return parse_msg_id(synth, conversation.id, idx)
 
+    withhold_trace = False
     for idx, (resp, node) in enumerate(zip(responses, tree.nodes, strict=False)):
+        if audience != "owner":
+            withhold_trace |= messages[idx] is not stored[idx] or has_refusal_record(stored[idx])
+            if withhold_trace:
+                resp.withhold_unprojected_trace()
         resp.branch_checkpoint_id = node.introduced_by_checkpoint_id
         if node.parent_id:
             resp.parent_id = raw_to_uuid.get(node.parent_id)
@@ -232,7 +240,9 @@ async def list_messages_from_checkpointer(
                 exc_info=True,
             )
 
-    for resp in responses:
+    for message, original, resp in zip(messages, stored, responses, strict=True):
+        if message is not original:
+            continue
         mid = str(resp.id)
         rating = feedback_by_msg.get(mid)
         if rating:

@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import math
 from collections.abc import Mapping
 from typing import Any
+from uuid import UUID
 
 from fastapi import HTTPException
 
-from app.models.conversation_run_input import JsonValue
+from app.models.conversation_run_input import REFUSED_PAYLOAD_DIGEST, JsonValue
+from app.security.key_provider import get_active_key, get_keys
 
 MAX_QUEUE_INPUT_BYTES = 256 * 1024
 MAX_QUEUE_INPUT_DEPTH = 20
@@ -65,7 +69,35 @@ def _validate_value(value: JsonValue, *, depth: int) -> None:
     raise HTTPException(status_code=422, detail="Queued input must be JSON-compatible")
 
 
+def _request_mac(row_id: UUID, payload: dict[str, JsonValue], key: bytes) -> str:
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hmac.new(
+        key, b"refused-input\0" + row_id.bytes + canonical.encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def refused_payload(row_id: UUID, payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """Keep enough evidence to recognize a retry without keeping the request."""
+    if REFUSED_PAYLOAD_DIGEST in payload:
+        return payload
+    return {REFUSED_PAYLOAD_DIGEST: _request_mac(row_id, payload, get_active_key().raw)}
+
+
+def matches_queue_payload(
+    row_id: UUID, saved: dict[str, JsonValue], submitted: dict[str, JsonValue]
+) -> bool:
+    digest = saved.get(REFUSED_PAYLOAD_DIGEST)
+    if isinstance(digest, str):
+        return any(
+            hmac.compare_digest(digest, _request_mac(row_id, submitted, key.raw))
+            for key in get_keys()
+        )
+    return saved == submitted
+
+
 def validate_queue_input_payload(value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    if REFUSED_PAYLOAD_DIGEST in value:
+        raise HTTPException(status_code=422, detail="Reserved input payload field")
     _validate_value(value, depth=1)
     encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     if len(encoded) > MAX_QUEUE_INPUT_BYTES:

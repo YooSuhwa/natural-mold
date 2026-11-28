@@ -19,7 +19,11 @@ from app.services.conversation_run_queue_mutations import (
     queue_input_not_found,
     require_queue_executable,
 )
-from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
+from app.services.conversation_run_queue_payload import (
+    JsonValue,
+    matches_queue_payload,
+    validate_queue_input_payload,
+)
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 
 QueueInputSource = Literal["chat", "steer"]
@@ -104,7 +108,7 @@ async def enqueue_input_with_result(
             # The worker pinned this ordinary AG-UI input after it was accepted.
             submitted_checkpoint = None
         same_request = (
-            existing.input_payload == input_payload
+            matches_queue_payload(existing.id, existing.input_payload, input_payload)
             and existing.attachment_ids == attachment_values
             and submitted_checkpoint == checkpoint_id
             and existing.source == source

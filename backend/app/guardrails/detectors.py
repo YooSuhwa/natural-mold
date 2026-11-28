@@ -63,6 +63,13 @@ def _ko_pii(
     ]
 
 
+def mask_secret_spans(text: str) -> str:
+    """Mask secret signatures in persisted event bodies, including before policy decisions."""
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub("[비밀값]", text)
+    return text
+
+
 class CommonPack:
     name = "common"
 

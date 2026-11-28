@@ -33,6 +33,7 @@ from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 
 BLOCKED_INPUTS = "moldy_guardrail_blocked_inputs"
 BLOCKED_SLOTS = "moldy_guardrail_blocked_slots"
+BLOCKED_RESULT = "moldy_guardrail_blocked_result"
 BLOCKED_ARGS = "moldy_guardrail_blocked_args"
 REFUSED_INPUTS = "moldy_model_refused_inputs"
 BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
@@ -41,13 +42,13 @@ PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
 _SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 
 
-_refused_input: ContextVar[list[bool] | None] = ContextVar("moldy_refused_input", default=None)
+_refused_input: ContextVar[list[str] | None] = ContextVar("moldy_refused_input", default=None)
 
 
 @contextmanager
-def watch_refused_input() -> Iterator[list[bool]]:
+def watch_refused_input() -> Iterator[list[str]]:
     """Collect whether the run's own request was refused; non-empty when it was."""
-    seen: list[bool] = []
+    seen: list[str] = []
     token = _refused_input.set(seen)
     try:
         yield seen
@@ -55,7 +56,7 @@ def watch_refused_input() -> Iterator[list[bool]]:
         _refused_input.reset(token)
 
 
-def note_refused_input() -> None:
+def note_refused_input(messages: Sequence[BaseMessage]) -> None:
     """Tell the watching run that its request was refused (the root agent only).
 
     A subagent's "request" is its parent's delegation, not what the user wrote.
@@ -68,7 +69,10 @@ def note_refused_input() -> None:
     except RuntimeError:  # not inside a graph
         return
     if isinstance(namespace, str) and "|" not in namespace:
-        seen.append(True)
+        inputs = current_inputs(messages)
+        # A regenerate run has no new preview. Keep only the bounded lookup value until
+        # teardown so the original run and its copies in this conversation can be scrubbed.
+        seen.append(str(inputs[0][1].text)[:500] if inputs else "")
 
 
 class Slot(NamedTuple):
@@ -173,6 +177,14 @@ def is_block_notice(message: BaseMessage) -> bool:
     )
 
 
+def has_refusal_record(message: BaseMessage) -> bool:
+    if isinstance(message, ToolMessage):
+        return message.response_metadata.get(BLOCKED_RESULT) is True or isinstance(
+            message.response_metadata.get(BLOCKED_ARGS), list
+        )
+    return is_block_notice(message)
+
+
 def text_digest(text: str) -> str:
     """Identifies a refused text without keeping it."""
     return hashlib.sha256(text.encode()).hexdigest()[:16]
@@ -196,6 +208,20 @@ def _argument_slots(
 
 def _without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMessage:
     """Drop the raw streamed JSON of a refused call; the parsed arguments carry the rest."""
+    raw_calls = message.additional_kwargs.get("tool_calls")
+    if isinstance(raw_calls, list) and any(
+        isinstance(call, dict) and call.get("id") in call_ids for call in raw_calls
+    ):
+        # OpenAI retains the original JSON alongside the parsed tool calls.
+        message = message.model_copy(
+            update={
+                "additional_kwargs": {
+                    key: value
+                    for key, value in message.additional_kwargs.items()
+                    if key != "tool_calls"
+                }
+            }
+        )
     if not isinstance(message.content, list):
         return message
     blocks = [
