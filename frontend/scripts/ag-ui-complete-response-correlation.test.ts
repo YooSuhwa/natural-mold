@@ -9,7 +9,14 @@ const apiBase = 'http://127.0.0.1:8101'
 const identity = { threadId: 'thread-first', runId: 'public-first', physicalRunId: 'worker-first' }
 const firstDocument = 'document-first'
 type Signal = {
-  kind: 'document' | 'closed' | 'eof' | 'invalid' | 'cancelled-terminal' | 'cancelled-eof'
+  kind:
+    | 'document'
+    | 'closed'
+    | 'eof'
+    | 'invalid'
+    | 'cancelled-terminal'
+    | 'cancelled-eof'
+    | 'stale-eof'
   document?: string
   secret?: string
   threadId?: string
@@ -149,6 +156,27 @@ async function setup() {
 }
 
 describe('AG-UI native EOF evidence for an individual Playwright request', () => {
+  it('retains the attach failure until both the worker-loss EOF and the exact durable stale run are confirmed', async () => {
+    const h = await setup()
+    const { threadId, runId, physicalRunId } = identity
+    const request = h.request({
+      method: 'GET',
+      url: `${apiBase}/api/conversations/${threadId}/ag-ui/stream?runId=${runId}`,
+      body: null,
+    })
+    h.page.emit('request', request)
+    h.response(request)
+    expect(h.confirmStaleReattachment(threadId, runId, physicalRunId)).toBe(false)
+    h.signal({ kind: 'stale-eof', ...identity })
+    expect(h.hasCompleted(request)).toBe(false)
+    expect(h.confirmStaleReattachment(threadId, runId, 'other-worker')).toBe(false)
+    expect(h.confirmStaleReattachment('another-thread', runId, physicalRunId)).toBe(false)
+    expect(h.confirmStaleReattachment(threadId, runId, physicalRunId)).toBe(true)
+    expect(h.hasCompleted(request)).toBe(true)
+    h.signal({ kind: 'invalid', ...identity })
+    expect(h.hasCompleted(request)).toBe(false)
+  })
+
   it('attributes a resumed stream only after its own physical receipt and EOF', async () => {
     const h = await setup()
     const req = h.request({

@@ -120,7 +120,7 @@ export function observeCompletedAgUiResponseReads(options: {
     const decoder = new TextDecoder('utf-8', { fatal: true })
     let pending = ''
     let started = false
-    let completedKind: 'eof' | 'cancelled-eof' | undefined
+    let completedKind: 'eof' | 'cancelled-eof' | 'stale-eof' | undefined
     let invalid = false
     let eof = false
     let acquired = false
@@ -151,8 +151,7 @@ export function observeCompletedAgUiResponseReads(options: {
         (event.timestamp !== undefined && !Number.isSafeInteger(event.timestamp)) ||
         (event.metadata !== undefined && !record(event.metadata)) ||
         event.rawEvent === null ||
-        completedKind !== undefined ||
-        event.type === 'RUN_ERROR'
+        completedKind !== undefined
       )
         return invalidate()
       if (event.type === 'RUN_STARTED') {
@@ -168,6 +167,18 @@ export function observeCompletedAgUiResponseReads(options: {
         started = true
       } else if (!started) {
         invalidate()
+      } else if (event.type === 'RUN_ERROR') {
+        if (
+          !url.pathname.endsWith('/ag-ui/stream') ||
+          event.code !== 'worker_lost' ||
+          !identifier(event.message) ||
+          event.subagentRunId !== undefined ||
+          (event.threadId !== undefined && event.threadId !== threadId) ||
+          (event.runId !== undefined && event.runId !== runId) ||
+          !validUsage(event.usage)
+        )
+          return invalidate()
+        completedKind = 'stale-eof'
       } else if (event.type === 'RUN_FINISHED') {
         if (
           event.threadId !== threadId ||

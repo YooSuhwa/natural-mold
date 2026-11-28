@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
 import { sendMessageForRun } from './langgraph-v3-helpers'
+import { retireSeededRun } from './helpers/seeded-run-cleanup'
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? '8001'
 const API_BASE = process.env.E2E_API_BASE_URL ?? `http://localhost:${BACKEND_PORT}`
@@ -281,23 +282,58 @@ test.describe('Chat run lifecycle API contract', () => {
       const seededRun = (await seedRes.json()) as { id: string; status: string }
       expect(seededRun.status).toBe('running')
 
-      const heartbeatRes = await request.patch(
-        `${API_BASE}/api/e2e/conversations/${conversationId}/runs/${seededRun.id}/heartbeat`,
-        {
-          headers: csrfHeaders,
-          data: { heartbeat_age_seconds: 900 },
-        },
-      )
-      expect(heartbeatRes.ok()).toBeTruthy()
+      const e2eConversation = `${API_BASE}/api/e2e/conversations/${conversationId}`
+      const chatPath = `/agents/${agentId}/conversations/${conversationId}`
+      const agUi = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
+      let publicRunId: string | undefined
+      if (agUi) {
+        const [initialSnapshot, attached] = await Promise.all([
+          page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith(`/${conversationId}/ag-ui/snapshot`),
+          ),
+          page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith(`/${conversationId}/ag-ui/stream`),
+          ),
+          page.goto(chatPath),
+        ])
+        const snapshot = await initialSnapshot.json()
+        expect(snapshot).toMatchObject({
+          activeRunId: expect.any(String),
+          physicalRunId: seededRun.id,
+          runStatus: 'running',
+        })
+        publicRunId = snapshot.activeRunId
+        expect(attached.headers()['x-run-id']).toBe(publicRunId)
+        expect(attached.headers()['x-moldy-run-id']).toBe(seededRun.id)
+        await retireSeededRun(request, { url: e2eConversation, runId: seededRun.id, csrfHeaders })
+      } else {
+        const heartbeatRes = await request.patch(
+          `${e2eConversation}/runs/${seededRun.id}/heartbeat`,
+          {
+            headers: csrfHeaders,
+            data: { heartbeat_age_seconds: 900 },
+          },
+        )
+        expect(heartbeatRes.ok()).toBeTruthy()
+        await page.goto(chatPath)
+      }
 
-      await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      await expect(page.locator('p').filter({ hasText: /응답이 끊어져 일부가 누락/ })).toBeVisible({
-        timeout: 15_000,
-      })
+      const staleNotice = page.locator('p').filter({ hasText: /응답이 끊어져 일부가 누락/ })
+      const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
+      await expect(staleNotice).toBeVisible({ timeout: 15_000 })
       await waitForRunStatus(request, conversationId, seededRun.id, 'stale')
-      await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeHidden({
-        timeout: 10_000,
-      })
+      await expect(spinner).toBeHidden({ timeout: 10_000 })
+      if (publicRunId) {
+        const runId = publicRunId
+        await expect
+          .poll(() => errors.confirmStaleReattachment(conversationId, runId, seededRun.id))
+          .toBe(true)
+        expect(errors.network).toEqual([])
+        await page.reload()
+        await expect(staleNotice).toHaveCount(1)
+        await expect(staleNotice).toBeVisible()
+        await expect(spinner).toBeHidden()
+      }
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])

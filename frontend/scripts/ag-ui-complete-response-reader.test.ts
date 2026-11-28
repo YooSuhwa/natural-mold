@@ -14,6 +14,7 @@ const start = { type: 'RUN_STARTED', protocolVersion: '1.0', threadId, runId }
 const finish = { type: 'RUN_FINISHED', threadId, runId, outcome: { type: 'success' } }
 
 const cancelled = { ...finish, outcome: { type: 'cancelled' } }
+const workerLost = { type: 'RUN_ERROR', code: 'worker_lost', message: 'The worker stopped.' }
 
 function frame(event: unknown) {
   return 'id: resume-cursor\r\ndata: ' + JSON.stringify(event) + '\r\n\r\n'
@@ -80,6 +81,29 @@ afterEach(() => {
 })
 
 describe('native application reads of AG-UI command responses', () => {
+  it.each([
+    { method: 'GET', events: [start, workerLost], count: 1 },
+    { method: 'POST', events: [start, workerLost], count: 0 },
+    { method: 'GET', events: [start, { ...workerLost, code: 'run_failed' }], count: 0 },
+    { method: 'GET', events: [start, { ...workerLost, subagentRunId: 'child' }], count: 0 },
+    { method: 'GET', events: [start, workerLost, finish], count: 0 },
+    { method: 'GET', events: [workerLost], count: 0 },
+  ])(
+    'reports a distinct worker-loss EOF only for the matching root attach ($method $events)',
+    async ({ method, events, count }) => {
+      const attach = origin + '/api/conversations/' + threadId + '/ag-ui/stream?runId=' + runId
+      const h = harness(method === 'GET' ? attach : url, {}, method)
+      h.write(events.map(frame).join(''))
+      h.source.close()
+      const reader = await h.reader()
+      await reader.read()
+      expect(h.reportsOf('stale-eof')).toEqual([])
+      expect(await reader.read()).toEqual({ done: true, value: undefined })
+      expect(h.reportsOf('stale-eof')).toHaveLength(count)
+      expect(h.reportsOf('eof')).toEqual([])
+    },
+  )
+
   it.each([
     ['?runId=' + runId, true],
     ['?runId=another-run', false],
