@@ -54,6 +54,7 @@ if not logging.getLogger().handlers:
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exception_handlers import register_exception_handlers
 
@@ -102,6 +103,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         yield
 
 
+async def _lock_seed_catalog(db: AsyncSession) -> None:
+    # Read/insert seeds in two replicas must agree on what the first one committed.
+    if is_postgres(db):
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('moldy.seed.catalog'))"))
+
+
 @asynccontextmanager
 async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     # Refuse boot on insecure prod config; emit dev hints otherwise.
@@ -114,10 +121,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Startup: seed default data.
     async with platform_session("seed.startup") as db:
-        # Replicas can boot together against an empty database. Serialize the initial
-        # read/insert of the shared catalog until both models and templates commit.
-        if is_postgres(db):
-            await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('moldy.seed.catalog'))"))
+        await _lock_seed_catalog(db)
         # Seed default models (insert if table empty).
         result = await db.execute(select(Model).limit(1))
         if not result.scalar_one_or_none():
@@ -153,6 +157,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.exception("seed_e2e_user failed — continuing startup.")
 
         try:
+            await _lock_seed_catalog(db)
             await seed_e2e_scripted_model(db)
             await db.commit()
         except Exception:  # noqa: BLE001 — local e2e model seed is non-fatal
@@ -160,6 +165,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.exception("seed_e2e_scripted_model failed — continuing startup.")
 
         try:
+            await _lock_seed_catalog(db)
             await seed_e2e_llm(db)
             await db.commit()
         except Exception:  # noqa: BLE001 — local e2e LLM seed is non-fatal
@@ -167,6 +173,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.exception("seed_e2e_llm failed — continuing startup.")
 
         try:
+            await _lock_seed_catalog(db)
             await seed_default_marketplace_skills(db)
             await db.commit()
         except Exception:  # noqa: BLE001 — default marketplace seed is non-fatal
@@ -178,6 +185,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
         # lifecycle and surface only to super_user-gated endpoints.
         if getattr(settings, "encryption_keys", ""):
             try:
+                await _lock_seed_catalog(db)
                 await bootstrap_system_credentials(db)
                 await db.commit()
             except Exception:  # noqa: BLE001 — lifespan boundary
