@@ -10,9 +10,23 @@ from app.schemas.retention import AuditRetentionDays, RetentionPreview
 
 TenantPublishPolicy = Literal["disabled", "open", "approval"]
 TenantPublicationStatus = Literal["none", "pending", "approved", "rejected"]
+ModelRefusalRetryMode = Literal["off", "same_provider", "allowed_providers"]
 RejectionNote = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
 ]
+
+
+class ModelRefusalRetry(BaseModel):
+    """Whether a request a model provider refused may be sent once more, and where.
+
+    ``off``: never. ``same_provider``: one other model of the provider that refused.
+    ``allowed_providers``: one model of a provider named in ``providers``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    mode: ModelRefusalRetryMode = "off"
+    providers: tuple[str, ...] = ()
 
 
 class TenantPolicies(BaseModel):
@@ -22,18 +36,23 @@ class TenantPolicies(BaseModel):
 
     marketplace_tenant_publish: TenantPublishPolicy
     audit_retention_days: int  # E-08, 14.1 (default 365)
+    model_refusal_retry: ModelRefusalRetry = ModelRefusalRetry()
     updated_at: datetime
     # ``PUT`` only: a shortened audit retention was not saved; resend with ``confirm``.
     preview: RetentionPreview | None = None
 
 
 class TenantPoliciesUpdate(BaseModel):
-    """An omitted ``audit_retention_days`` keeps its value; shortening it needs ``confirm``."""
+    """An omitted ``audit_retention_days`` keeps its value; shortening it needs ``confirm``.
+
+    An omitted ``model_refusal_retry`` keeps its value too.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     marketplace_tenant_publish: TenantPublishPolicy
     audit_retention_days: AuditRetentionDays | None = None
+    model_refusal_retry: ModelRefusalRetry | None = None
     confirm: bool = False
 
 

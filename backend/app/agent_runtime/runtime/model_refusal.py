@@ -16,7 +16,8 @@ Three pieces, outermost first:
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -25,7 +26,9 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
+from sqlalchemy import select
 
+from app.agent_runtime.runtime_config import AgentConfig
 from app.guardrails.history import (
     REFUSED_INPUTS,
     current_inputs,
@@ -33,8 +36,10 @@ from app.guardrails.history import (
     note_refused_input,
 )
 
+logger = logging.getLogger(__name__)
 RefusalRetryMode = Literal["off", "same_provider", "allowed_providers"]
 MODEL_REFUSAL = "moldy_model_refusal"
+RETRY_SETTING = "model_refusal_retry"  # ``tenants.settings`` key
 RUN_ERROR_CODE = "model_refused"
 _MAX_CHAIN = 8
 # Finish reasons a provider reports on a response it filtered instead of answering.
@@ -66,6 +71,35 @@ class RefusalRetry:
         if self.mode == "allowed_providers":
             return candidate in self.providers
         return False
+
+
+def retry_from_settings(settings: Mapping[str, Any] | None) -> RefusalRetry:
+    """The company's stored policy; anything absent or unreadable means ``off``."""
+    stored = (settings or {}).get(RETRY_SETTING)
+    if not isinstance(stored, Mapping):
+        return RefusalRetry()
+    mode = stored.get("mode")
+    providers = stored.get("providers")
+    if mode not in ("same_provider", "allowed_providers"):
+        return RefusalRetry()
+    names = [p for p in providers if isinstance(p, str)] if isinstance(providers, list) else []
+    return RefusalRetry(mode, frozenset(names))
+
+
+async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
+    """The run's company policy; ``off`` when it cannot be read."""
+    try:
+        from app.agent_runtime.runtime.shared_memo import memory_session
+        from app.models.organization import Tenant
+
+        async with memory_session(None, cfg) as session:
+            settings = await session.scalar(
+                select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
+            )
+        return retry_from_settings(settings)
+    except Exception:  # noqa: BLE001 — without the answer a refusal is simply not resent
+        logger.warning("model refusal retry policy load failed", exc_info=True)
+        return RefusalRetry()
 
 
 def provider_of(model: object) -> str | None:

@@ -985,6 +985,15 @@
           "description": "{min}~{max}일 사이로 정합니다. 기본값은 365일입니다.",
           "invalid": "{min}~{max}일 사이의 정수를 입력해 주세요."
         },
+        "refusalRetry": {
+          "label": "모델이 거부한 요청 다시 보내기",
+          "description": "모델 제공사가 정책상 답변을 거부한 요청을 대체 모델로 한 번 더 보낼지 정합니다. 다시 보내면 거부된 내용이 그 모델의 제공사로 전달됩니다.",
+          "off": "보내지 않음",
+          "same_provider": "같은 제공사의 다른 모델",
+          "allowed_providers": "허용한 제공사",
+          "providersLabel": "다시 보내도 되는 제공사를 고릅니다.",
+          "providersEmpty": "회사에서 쓰는 모델이 없어 고를 제공사가 없습니다."
+        },
         "save": "정책 저장",
         "saved": "회사 정책을 저장했습니다.",
         "confirmTitle": "보존 기간을 줄일까요?",

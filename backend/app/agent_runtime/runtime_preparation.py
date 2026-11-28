@@ -23,7 +23,9 @@ from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
+    RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
+    load_refusal_retry,
 )
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
@@ -197,6 +199,10 @@ async def prepare_runtime_components_impl(
             configured_types=configured_middleware_types,
         )
     )
+    for item in middleware:
+        if isinstance(item, RefusalAwareFallbackMiddleware):
+            # The company decides whether a refused request may be sent to a fallback model.
+            item.retry = await load_refusal_retry(cfg)
     middleware += bindings.build_middleware_instances(resolved_middleware)
     middleware += bindings.get_provider_middleware(cfg.provider)
     if guarded_retry:

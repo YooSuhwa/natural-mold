@@ -50229,6 +50229,32 @@
       "title": "ModelCreate",
       "type": "object"
     },
+    "ModelRefusalRetry": {
+      "additionalProperties": false,
+      "description": "Whether a request a model provider refused may be sent once more, and where.\n\n``off``: never. ``same_provider``: one other model of the provider that refused.\n``allowed_providers``: one model of a provider named in ``providers``.",
+      "properties": {
+        "mode": {
+          "default": "off",
+          "enum": [
+            "off",
+            "same_provider",
+            "allowed_providers"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "providers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Providers",
+          "type": "array"
+        }
+      },
+      "title": "ModelRefusalRetry",
+      "type": "object"
+    },
     "ModelTestErrorSchema": {
       "properties": {
         "kind": {
@@ -61433,6 +61459,13 @@
           "title": "Marketplace Tenant Publish",
           "type": "string"
         },
+        "model_refusal_retry": {
+          "$ref": "#/components/schemas/ModelRefusalRetry",
+          "default": {
+            "mode": "off",
+            "providers": []
+          }
+        },
         "preview": {
           "anyOf": [
             {
@@ -61459,7 +61492,7 @@
     },
     "TenantPoliciesUpdate": {
       "additionalProperties": false,
-      "description": "An omitted ``audit_retention_days`` keeps its value; shortening it needs ``confirm``.",
+      "description": "An omitted ``audit_retention_days`` keeps its value; shortening it needs ``confirm``.\n\nAn omitted ``model_refusal_retry`` keeps its value too.",
       "properties": {
         "audit_retention_days": {
           "anyOf": [
@@ -61487,6 +61520,16 @@
           ],
           "title": "Marketplace Tenant Publish",
           "type": "string"
+        },
+        "model_refusal_retry": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ModelRefusalRetry"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

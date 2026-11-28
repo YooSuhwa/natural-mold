@@ -985,6 +985,15 @@
           "description": "Between {min} and {max} days. The default is 365 days.",
           "invalid": "Enter a whole number between {min} and {max}."
         },
+        "refusalRetry": {
+          "label": "Resend a request a model refused",
+          "description": "Whether a request that a model provider refused on policy grounds is sent once more to a fallback model. Resending passes the refused content to that model's provider.",
+          "off": "Do not resend",
+          "same_provider": "Another model of the same provider",
+          "allowed_providers": "Allowed providers",
+          "providersLabel": "Choose the providers a refused request may be resent to.",
+          "providersEmpty": "The company has no models, so there is no provider to choose."
+        },
         "save": "Save policies",
         "saved": "Company policies saved.",
         "confirmTitle": "Shorten the retention period?",

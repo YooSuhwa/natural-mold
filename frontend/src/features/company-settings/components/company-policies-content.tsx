@@ -9,15 +9,27 @@ import { DeleteConfirmDialog } from '@/components/shared/delete-confirm-dialog'
 import { FormFieldShell } from '@/components/shared/form-field-shell'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { useTenantPolicies, useUpdateTenantPolicies } from '@/lib/hooks/use-tenant-admin'
-import type { TenantPolicies, TenantPublishPolicy } from '@/lib/types/tenant-admin'
+import { useTenantModels } from '@/lib/hooks/use-tenant-catalog'
+import type {
+  ModelRefusalRetry,
+  ModelRefusalRetryMode,
+  TenantPolicies,
+  TenantPublishPolicy,
+} from '@/lib/types/tenant-admin'
 import { CompanyAdminGate, type CompanyScope } from './company-admin-gate'
 import { CompanyPublicationRequests } from './company-publication-requests'
 
 const PUBLISH_POLICIES: readonly TenantPublishPolicy[] = ['disabled', 'open', 'approval']
+const REFUSAL_RETRY_MODES: readonly ModelRefusalRetryMode[] = [
+  'off',
+  'same_provider',
+  'allowed_providers',
+]
 const MIN_RETENTION = 90
 const MAX_RETENTION = 3650
 
@@ -56,16 +68,33 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
   const [pendingDelete, setPendingDelete] = useState<{ audit: number; guardrail: number } | null>(
     null,
   )
+  const [refusalRetry, setRefusalRetry] = useState<ModelRefusalRetry>(policies.model_refusal_retry)
   const days = Number(retention)
   const retentionValid = Number.isInteger(days) && days >= MIN_RETENTION && days <= MAX_RETENTION
+  // The server keeps only the providers of `allowed_providers`, in sorted order.
+  const retry: ModelRefusalRetry = {
+    mode: refusalRetry.mode,
+    providers: refusalRetry.mode === 'allowed_providers' ? [...refusalRetry.providers].sort() : [],
+  }
+  const retryDirty =
+    retry.mode !== policies.model_refusal_retry.mode ||
+    retry.providers.join(',') !== policies.model_refusal_retry.providers.join(',')
+  const retryValid = retry.mode !== 'allowed_providers' || retry.providers.length > 0
   const dirty =
-    publish !== policies.marketplace_tenant_publish || days !== policies.audit_retention_days
+    publish !== policies.marketplace_tenant_publish ||
+    days !== policies.audit_retention_days ||
+    retryDirty
   const readOnly = !scope.isAdmin
 
   function save(confirm: boolean) {
     update.mutate(
       {
-        data: { marketplace_tenant_publish: publish, audit_retention_days: days, confirm },
+        data: {
+          marketplace_tenant_publish: publish,
+          audit_retention_days: days,
+          ...(retryDirty ? { model_refusal_retry: retry } : {}),
+          confirm,
+        },
         version: policies.updated_at,
       },
       {
@@ -125,9 +154,35 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
             onChange={(event) => setRetention(event.target.value)}
           />
         </FormFieldShell>
+        <fieldset className="space-y-2">
+          <legend className="moldy-ui-label text-foreground">{t('refusalRetry.label')}</legend>
+          <p className="text-sm text-muted-foreground">{t('refusalRetry.description')}</p>
+          <div className="flex flex-wrap gap-2">
+            {REFUSAL_RETRY_MODES.map((option) => (
+              <Button
+                key={option}
+                size="sm"
+                variant={refusalRetry.mode === option ? 'default' : 'outline'}
+                aria-pressed={refusalRetry.mode === option}
+                disabled={readOnly}
+                onClick={() => setRefusalRetry((prev) => ({ ...prev, mode: option }))}
+              >
+                {t(`refusalRetry.${option}`)}
+              </Button>
+            ))}
+          </div>
+          {refusalRetry.mode === 'allowed_providers' ? (
+            <RefusalRetryProviders
+              tenantId={scope.tenantId}
+              selected={refusalRetry.providers}
+              readOnly={readOnly}
+              onChange={(providers) => setRefusalRetry((prev) => ({ ...prev, providers }))}
+            />
+          ) : null}
+        </fieldset>
         {readOnly ? null : (
           <Button
-            disabled={!dirty || !retentionValid || update.isPending}
+            disabled={!dirty || !retentionValid || !retryValid || update.isPending}
             onClick={() => save(false)}
           >
             {t('save')}
@@ -147,5 +202,51 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
         onConfirm={() => save(true)}
       />
     </SettingsSectionCard>
+  )
+}
+
+/** The providers of the company's models; a refused request may only go to one of these. */
+function RefusalRetryProviders({
+  tenantId,
+  selected,
+  readOnly,
+  onChange,
+}: {
+  tenantId: string
+  selected: string[]
+  readOnly: boolean
+  onChange: (providers: string[]) => void
+}) {
+  const t = useTranslations('orgAdmin.companySettings.policies')
+  const models = useTenantModels(tenantId)
+  const providers = Array.from(
+    new Set([...(models.data?.items ?? []).map((model) => model.provider), ...selected]),
+  ).sort()
+
+  if (providers.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t('refusalRetry.providersEmpty')}</p>
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">{t('refusalRetry.providersLabel')}</p>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {providers.map((provider) => (
+          <label key={provider} className="flex items-center gap-2 text-sm text-foreground">
+            <Checkbox
+              aria-label={provider}
+              checked={selected.includes(provider)}
+              data-testid={`refusal-retry-provider-${provider}`}
+              disabled={readOnly}
+              onCheckedChange={(checked) =>
+                onChange(
+                  checked ? [...selected, provider] : selected.filter((name) => name !== provider),
+                )
+              }
+            />
+            {provider}
+          </label>
+        ))}
+      </div>
+    </div>
   )
 }

@@ -3,19 +3,30 @@ import { CompanyPoliciesContent } from '@/features/company-settings/components/c
 import { ApiError } from '@/lib/api/client'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 import { orgApiMock } from '../organizations/org-admin-mocks'
-import { makeOverview, pending, tenantAdminApiMock, VERSION } from './company-mocks'
+import {
+  makeOverview,
+  pending,
+  tenantAdminApiMock,
+  tenantCatalogApiMock,
+  VERSION,
+} from './company-mocks'
 
 vi.mock(
   '@/lib/api/organizations',
   async () => (await import('../organizations/org-admin-mocks')).orgApiMock,
 )
 vi.mock('@/lib/api/tenant-admin', async () => (await import('./company-mocks')).tenantAdminApiMock)
+vi.mock(
+  '@/lib/api/tenant-catalog',
+  async () => (await import('./company-mocks')).tenantCatalogApiMock,
+)
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const api = tenantAdminApiMock.tenantAdminApi
 const policies = (overrides = {}) => ({
   marketplace_tenant_publish: 'approval',
   audit_retention_days: 365,
+  model_refusal_retry: { mode: 'off', providers: [] },
   updated_at: VERSION,
   ...overrides,
 })
@@ -74,6 +85,65 @@ describe('CompanyPoliciesContent (S05 정책·공개 승인)', () => {
     expect(screen.getByText('필요한 자격증명 유형: openai')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '보고서 스킬 승인' }))
     expect(api.approvePublication).toHaveBeenCalledWith('tenant-1', 'item-1')
+  })
+
+  it('lets a company admin allow one resend of a refused request within the same provider', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    api.putPolicies.mockResolvedValue(
+      policies({ model_refusal_retry: { mode: 'same_provider', providers: [] } }),
+    )
+    render(<CompanyPoliciesContent />)
+
+    expect(await screen.findByRole('button', { name: '보내지 않음' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await userEvent.click(screen.getByRole('button', { name: '같은 제공사의 다른 모델' }))
+    await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+
+    expect(api.putPolicies).toHaveBeenCalledWith(
+      'tenant-1',
+      {
+        marketplace_tenant_publish: 'approval',
+        audit_retention_days: 365,
+        model_refusal_retry: { mode: 'same_provider', providers: [] },
+        confirm: false,
+      },
+      VERSION,
+    )
+  })
+
+  it('offers only the providers of the company models and needs at least one', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    tenantCatalogApiMock.tenantCatalogApi.listModels.mockResolvedValue({
+      items: [
+        { id: 'm-1', provider: 'openai', model_name: 'gpt-4o' },
+        { id: 'm-2', provider: 'anthropic', model_name: 'claude' },
+        { id: 'm-3', provider: 'openai', model_name: 'gpt-4o-mini' },
+      ],
+      allow_system_models: true,
+    })
+    api.putPolicies.mockResolvedValue(policies())
+    render(<CompanyPoliciesContent />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '허용한 제공사' }))
+    expect(await screen.findByTestId('refusal-retry-provider-anthropic')).toBeInTheDocument()
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '정책 저장' })).toBeDisabled()
+
+    await userEvent.click(screen.getByTestId('refusal-retry-provider-openai'))
+    await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+
+    expect(api.putPolicies).toHaveBeenCalledWith(
+      'tenant-1',
+      {
+        marketplace_tenant_publish: 'approval',
+        audit_retention_days: 365,
+        model_refusal_retry: { mode: 'allowed_providers', providers: ['openai'] },
+        confirm: false,
+      },
+      VERSION,
+    )
   })
 
   it('requires a reason to reject a publication request', async () => {

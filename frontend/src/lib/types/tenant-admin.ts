@@ -30,9 +30,18 @@ export interface RetentionPreview {
   guardrail_events?: number
 }
 
+export type ModelRefusalRetryMode = 'off' | 'same_provider' | 'allowed_providers'
+
+/** Whether a request a model provider refused may be sent once more, and to which providers. */
+export interface ModelRefusalRetry {
+  mode: ModelRefusalRetryMode
+  providers: string[]
+}
+
 export interface TenantPolicies {
   marketplace_tenant_publish: TenantPublishPolicy
   audit_retention_days: number
+  model_refusal_retry: ModelRefusalRetry
   updated_at: string
   /** PUT only: a shortened retention was not saved yet; resend with `confirm`. */
   preview?: RetentionPreview | null
@@ -41,6 +50,8 @@ export interface TenantPolicies {
 export interface TenantPoliciesUpdate {
   marketplace_tenant_publish: TenantPublishPolicy
   audit_retention_days?: number | null
+  /** Omitted: the stored value is kept. */
+  model_refusal_retry?: ModelRefusalRetry
   confirm?: boolean
 }
 

@@ -273,3 +273,37 @@ async def test_the_run_learns_that_the_provider_refused_its_request() -> None:
     with watch_refused_input() as refused:
         await _ask([_model("anthropic", AIMessage(content="답"))])
     assert not refused
+
+
+async def test_a_run_with_fallback_models_follows_the_company_policy(tmp_path: Any) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from app.agent_runtime.agent_stream_runner import execute_agent_stream
+    from tests.authz.test_f09_runtime_memo import _cfg
+
+    async def fake_stream(*_args: object, **_kwargs: object) -> Any:
+        yield "done"
+
+    candidates = [_model("anthropic"), _model("openai")]
+    builder = "app.agent_runtime.runtime_component_builder"
+    with (
+        patch("app.agent_runtime.checkpointer.get_checkpointer"),
+        patch("app.agent_runtime.agent_stream_runner.stream_agent_response") as stream,
+        patch(f"{builder}.build_agent", return_value=MagicMock()) as build,
+        patch(f"{builder}.convert_to_langchain_messages", return_value=[]),
+        patch(f"{builder}._build_model_candidates", return_value=candidates),
+        patch(f"{builder}._DATA_DIR", tmp_path),
+        patch(f"{builder}.resolve_runtime_credentials", new_callable=AsyncMock),
+        patch(
+            "app.agent_runtime.runtime_preparation.load_refusal_retry",
+            new=AsyncMock(return_value=RefusalRetry("same_provider")),
+        ),
+    ):
+        stream.return_value = fake_stream()
+        async for _ in execute_agent_stream(_cfg(), []):
+            pass
+
+    chain = build.call_args[1]["middleware"]
+    fallback = next(item for item in chain if isinstance(item, RefusalAwareFallbackMiddleware))
+    assert fallback.retry == RefusalRetry("same_provider")
+    assert fallback.models == candidates[1:]
