@@ -515,7 +515,8 @@ class _StreamFrames:
     """A streaming call's frames and who records the run's end.
 
     The request records it when it executes the run. When a worker does, the worker has
-    recorded it and the request only reads; a caller that goes away then stops the run.
+    recorded it and the request only reads. A stream that does not end well for its
+    caller then stops the run.
     """
 
     def __init__(
@@ -527,27 +528,28 @@ class _StreamFrames:
     ) -> None:
         self._db, self._principal, self._run, self._source = db, principal, run, source
         self.frames = source.frames
-        self._ended = False
+        self._succeeded = False
 
     async def succeeded(self) -> None:
-        self._ended = True
+        self._succeeded = True
         if not self._source.stored:
             await runtime_service.mark_run_succeeded(self._db, self._run, output={})
 
     async def failed(self, error: Exception) -> None:
-        self._ended = True
         if not self._source.stored:
             await runtime_service.mark_run_failed(
                 self._db, self._run, code="AGENT_API_STREAM_FAILED", message=str(error)
             )
 
     async def close(self) -> None:
-        await self.frames.aclose()
-        if self._source.stored and not self._ended:
-            # Runs to its end even while the request itself is being cancelled.
-            await asyncio.shield(
-                run_jobs.stop_stream(self._principal, self._run.conversation_run_id)
-            )
+        try:
+            await self.frames.aclose()
+        finally:
+            if self._source.stored and not self._succeeded:
+                # Runs to its end even while the request itself is being cancelled.
+                await asyncio.shield(
+                    run_jobs.stop_stream(self._principal, self._run.conversation_run_id)
+                )
 
 
 @asynccontextmanager
@@ -558,24 +560,13 @@ async def _stream_frames(
     handoff: run_jobs.Handoff | None,
     execution: runtime_service.ApiOwnedExecution,
 ) -> AsyncIterator[_StreamFrames]:
-    try:
-        source = await run_jobs.open_stream(handoff, db, principal, run, execution)
-    except AppError as error:
-        # Taken back and no longer allowed: the stream answers with the refusal.
-        await runtime_service.mark_run_failed(
-            db, run, code="AGENT_API_STREAM_FAILED", message=str(error)
-        )
-        source = run_jobs.StreamSource(_refused(error), stored=True)
-    stream = _StreamFrames(db, principal, run, source)
+    stream = _StreamFrames(
+        db, principal, run, run_jobs.open_stream(handoff, db, principal, run, execution)
+    )
     try:
         yield stream
     finally:
         await stream.close()
-
-
-async def _refused(error: Exception) -> AsyncGenerator[str, None]:
-    raise error
-    yield ""  # pragma: no cover - makes this an async generator
 
 
 async def _run_stream_response(

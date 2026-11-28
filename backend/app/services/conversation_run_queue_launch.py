@@ -211,11 +211,15 @@ async def _launch_claimed_input(
         elif not legacy:
             executor += "_langgraph"
 
-    if error_code is not None:
-        await _fail_claimed_input(input_id, error_code=error_code)
-        return run
-    if cfg is None:
-        await _fail_claimed_input(input_id, error_code="queue_rehydrate_failed")
+    if error_code is not None or cfg is None:
+        await _fail_claimed_input(input_id, error_code=error_code or "queue_rehydrate_failed")
+        if source == "resume":
+            # The decision was recorded when the resume was accepted. A schedule, an API
+            # run or a workflow step that waits for it ends with the resume that failed,
+            # as it does when a started resume fails.
+            from app.approvals.waiters import settle_best_effort
+
+            await settle_best_effort(run_id, "failed", context)
         return run
 
     local_task = registry.get(run_id)

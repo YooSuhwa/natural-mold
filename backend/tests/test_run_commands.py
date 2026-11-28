@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_runs import site
+from app.conversation_runs.commands import StoredCommand
 from app.conversation_runs.site import RUN_JOB
+from app.exceptions import ConflictError
 from app.jobs import registry
 from app.jobs.worker import Worker
 from app.models.approval_request import ApprovalRequest
@@ -31,6 +33,8 @@ from app.services import (
     conversation_run_queue_worker,
     conversation_run_worker,
 )
+from app.services.ag_ui_delivery_scope import require_mutable_branch
+from app.workflows import tool_waits
 from tests.authz.g03_support import (
     approval_payload,
     commands_url,
@@ -101,8 +105,9 @@ def _executors(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
     seen: dict[str, list[Any]] = {"run": [], "resume": []}
 
     def recording(kind: str) -> Any:
-        async def executor(_cfg: Any, payload: Any, **_: Any) -> AsyncGenerator[str, None]:
+        async def executor(cfg: Any, payload: Any, **_: Any) -> AsyncGenerator[str, None]:
             seen[kind].append(payload)
+            seen.setdefault("cfg", []).append(cfg)
             if False:
                 yield ""
 
@@ -214,7 +219,8 @@ async def test_an_edit_is_accepted_with_its_job_and_started_by_the_worker(
     assert fork["checkpoint_id"] == "ck-before-user"
     assert [message.content for message in fork["append_messages"]] == ["고친 질문"]
     assert fork["drop_trailing_assistant"] is False
-    assert seen == {"run": [{"messages": [{"role": "user", "content": "forked"}]}], "resume": []}
+    assert seen["run"] == [{"messages": [{"role": "user", "content": "forked"}]}]
+    assert seen["resume"] == []
     run = await _run(run_id)
     assert (run.status, run.source) == ("completed", "edit")
     assert (await _stored(run_id)).input_payload == {}  # discarded once the run ended
@@ -359,6 +365,12 @@ async def test_the_worker_does_not_resume_a_run_that_stopped_waiting(
 ) -> None:
     _local_starts(monkeypatch)
     seen = _executors(monkeypatch)
+    settled: list[tuple[uuid.UUID, str]] = []
+
+    async def settle(run_id: uuid.UUID, status: str, *_: Any) -> None:
+        settled.append((run_id, status))
+
+    monkeypatch.setattr("app.approvals.waiters.settle_best_effort", settle)
     worker = await _run_worker()
     conversation = await seed_conversation(db)
     parent_id = await seed_interrupted(db, conversation, approval_payload())
@@ -379,6 +391,8 @@ async def test_the_worker_does_not_resume_a_run_that_stopped_waiting(
     assert (run.status, run.error_code) == ("failed", "run_command_unavailable")
     assert seen == {"run": [], "resume": []}
     assert (await _stored(run_id)).status == "failed"
+    # Whatever waited for this decision (a schedule, an API run, a workflow step) is told.
+    assert settled == [(uuid.UUID(run_id), "failed")]
 
 
 async def test_a_command_sealed_for_one_run_does_not_open_for_another(
@@ -454,3 +468,82 @@ async def test_a_stored_command_is_not_a_queue_item(
     )
 
     assert listed == []
+
+
+async def test_the_worker_resumes_with_the_configuration_the_accepting_process_used(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The path of the first run and the workflow step's rules are applied where the run
+    starts, not only where the decision was recorded."""
+    _local_starts(monkeypatch)
+    seen = _executors(monkeypatch)
+    _raw_actions(monkeypatch)
+    conversation, row = await _inbox_request(db)  # asked by a scheduled run
+    parent = await db.get(ConversationRun, row.run_id)
+    assert parent is not None
+    adapted: list[uuid.UUID] = []
+    resolved: list[dict[str, Any]] = []
+    real_adapt = tool_waits.adapt_resume
+    real_resolve = conversation_run_queue_worker.resolve_agent_context
+
+    async def adapt(db_: AsyncSession, run: ConversationRun, cfg: Any) -> None:
+        # Only the process that starts the run reads this binding at call time; the
+        # accepting route holds its own import and its configuration is discarded.
+        adapted.append(run.id)
+        await real_adapt(db_, run, cfg)
+
+    async def resolve(*args: Any, **kwargs: Any) -> Any:
+        resolved.append(kwargs)
+        return await real_resolve(*args, **kwargs)
+
+    monkeypatch.setattr(tool_waits, "adapt_resume", adapt)
+    monkeypatch.setattr(conversation_run_queue_worker, "resolve_agent_context", resolve)
+    worker = await _run_worker()
+
+    result = await client.post(f"/api/approvals/{row.id}/decision", json=EDIT)
+    assert result.status_code == 200, result.text
+    await _work(worker)
+
+    [resumed] = await resume_runs(db, conversation)
+    assert (resumed.status, resumed.error_code) == ("completed", None)
+    [cfg] = seen["cfg"]
+    assert cfg.run_path == "trigger"  # not the default chat path
+    assert adapted == [parent.id]
+    assert resolved[-1]["checkpoint_id"] is None and "include_subagents" not in resolved[-1]
+    # A goal follow-up's resume runs without child agents, as the follow-up itself did.
+    parent.metadata_json = {"goal_followup_input_id": "an-input"}
+    assert StoredCommand("resume", {}, None, [], parent).restricted is True
+
+
+async def test_the_branch_cannot_change_under_a_command_that_waits_for_a_worker(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _local_starts(monkeypatch)
+    _executors(monkeypatch)
+    _forks(monkeypatch)
+    worker = await _run_worker()
+    conversation = await seed_conversation(db)
+    await require_mutable_branch(db, conversation.id)  # nothing accepted yet
+
+    await _fork(client, conversation, input={"messages": [{"role": "user", "content": "고침"}]})
+
+    with pytest.raises(ConflictError):
+        await require_mutable_branch(db, conversation.id)
+    await _work(worker)
+    await require_mutable_branch(db, conversation.id)  # started: the guard is lifted
+
+
+async def test_a_stored_command_is_not_part_of_the_conversations_history(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _local_starts(monkeypatch)
+    _forks(monkeypatch)
+    await _run_worker()
+    conversation = await seed_conversation(db)
+    await _fork(client, conversation, input={"messages": [{"role": "user", "content": "고침"}]})
+
+    history = await client.get(f"/api/conversations/{conversation.id}/history")
+
+    assert history.status_code == 200, history.text
+    assert history.json()["inputs"] == []
+    assert "sealed" not in history.text

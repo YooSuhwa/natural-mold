@@ -167,6 +167,23 @@ async def store_respond(
     return await store_command(db, context, run, payload={"respond": respond})
 
 
+async def has_unstarted_command(db: AsyncSession, conversation_id: uuid.UUID) -> bool:
+    """Whether an accepted command of this conversation still waits to be started: it was
+    accepted against the branch as it is, so the branch must not change under it."""
+    pending = (
+        select(ConversationRunInput.id)
+        .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
+        .where(
+            ConversationRunInput.conversation_id == conversation_id,
+            ConversationRunInput.status == "claimed",
+            ConversationRunInput.source.in_(COMMAND_SOURCES),
+            ConversationRun.status == "queued",
+            ConversationRun.is_active.is_(True),
+        )
+    )
+    return bool(await db.scalar(select(pending.exists())))
+
+
 async def discard_command(db: AsyncSession, run_id: uuid.UUID) -> None:
     """The run has ended: its sealed command is not kept."""
     await db.execute(
@@ -386,6 +403,7 @@ async def _respond_input(
         RedactedResumeArgsUnavailable,
         restore_redacted_resume_payload,
     )
+    from app.services.conversation_resume_decisions import decision_problem
     from app.workflows.tool_waits import adapt_resume
 
     parent = command.parent
@@ -399,12 +417,20 @@ async def _respond_input(
     # The answer was checked against these interrupts when it was accepted. It is checked
     # again: the checkpoint is what the resumed graph will actually read.
     interrupts = await load_run_interrupts(db, conversation, context, parent.id)
-    if validate_resume_payload(resume, interrupts) is not None:
-        raise CommandUnavailable("the answer no longer matches the pending interrupts")
     if command.legacy:
-        # The legacy resume route passes the decisions on as they were submitted.
+        # The legacy resume route's own rule: the named interrupt, else the only pending
+        # one, and the decisions are passed on as they were submitted.
+        target = next((i for i in interrupts if i["id"] == resume.interrupt_id), None)
+        if target is None and len(interrupts) == 1:
+            target = interrupts[0]
+        if interrupts and (
+            target is None or decision_problem(resume.input_payload, target["value"]) is not None
+        ):
+            raise CommandUnavailable("the answer no longer matches the pending interrupt")
         answer = resume.input_payload
     else:
+        if validate_resume_payload(resume, interrupts) is not None:
+            raise CommandUnavailable("the answer no longer matches the pending interrupts")
         try:
             answer = await restore_redacted_resume_payload(
                 conversation=conversation,
@@ -429,6 +455,7 @@ __all__ = [
     "PreparedCommand",
     "StoredCommand",
     "discard_command",
+    "has_unstarted_command",
     "is_command",
     "is_legacy",
     "load_command",

@@ -63,7 +63,13 @@ async def require_mutable_branch(db: AsyncSession, conversation_id: UUID) -> Non
     pending = select(ConversationRun.id).where(
         ConversationRun.conversation_id == conversation_id, recoverable_private_delivery()
     )
-    if await db.scalar(select(pending.exists())):
+    from app.conversation_runs.commands import has_unstarted_command
+
+    # The same holds for a command stored for a worker (an Agent Protocol or legacy edit,
+    # regeneration or interrupt answer).
+    if await db.scalar(select(pending.exists())) or await has_unstarted_command(
+        db, conversation_id
+    ):
         raise ConflictError(
             "AG_UI_BRANCH_IN_USE", "접수된 작업을 시작하는 동안에는 대화 분기를 바꿀 수 없습니다."
         )

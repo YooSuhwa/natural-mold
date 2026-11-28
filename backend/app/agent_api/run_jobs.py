@@ -31,6 +31,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
@@ -66,7 +67,10 @@ _STORED_EVENTS: Final = frozenset(
     {"content_delta", "tool_call_start", "tool_call_result", "interrupt"}
 )
 _STARTED: Final = "run_started"
+_FINISHED: Final = "run_finished"
 _ERROR: Final = "error"
+# The worker's closing frames: the request's stream ends with one of them.
+_CLOSING: Final = frozenset({_FINISHED, _ERROR})
 # Stored frames are committed when this many wait, or this long after the first of them.
 _FLUSH_EVENTS: Final = 32
 _FLUSH_SECONDS: Final = 0.25
@@ -268,7 +272,11 @@ def _failure(error: Exception) -> dict[str, Any]:
 
 
 class _Frames:
-    """The frames of a streaming run, stored for the request that follows them."""
+    """The frames of a streaming run, stored for the request that follows them.
+
+    Frame IDs carry the job's attempt: a second claim that starts a run the first one
+    never began stores its own frames beside the first claim's marker.
+    """
 
     def __init__(self, context: JobContext, conversation_id: uuid.UUID, trace_id: str) -> None:
         self._context, self._conversation_id, self._trace_id = context, conversation_id, trace_id
@@ -280,7 +288,8 @@ class _Frames:
 
     def _append(self, name: str, data: dict[str, Any]) -> None:
         self._count += 1
-        self._buffer.append({"id": f"{self._trace_id}-{self._count}", "event": name, "data": data})
+        ident = f"{self._trace_id}-{self._context.attempt}-{self._count}"
+        self._buffer.append({"id": ident, "event": name, "data": data})
 
     async def start(self) -> None:
         """The run begins: the request stops waiting for a worker and follows from here."""
@@ -300,11 +309,14 @@ class _Frames:
     async def _later(self) -> None:
         await asyncio.sleep(_FLUSH_SECONDS)
         self._timer = None  # from here on the flush is not cancelled by ``_close``
-        await self._flush()
+        with contextlib.suppress(SQLAlchemyError):
+            # A failed timed flush keeps its frames: the next flush stores them, and a
+            # failure that lasts fails the run there.
+            await self._flush()
 
     async def _flush(self, end: trace_storage.TraceStatus | None = None) -> None:
         async with self._lock:
-            events, self._buffer = self._buffer, []
+            events = list(self._buffer)
             if not events and end is None:
                 return
             async with self._context.session() as db:
@@ -321,6 +333,8 @@ class _Frames:
                         db, assistant_msg_id=self._trace_id, status=end
                     )
                 await db.commit()
+            # Only frames that were committed leave the buffer.
+            del self._buffer[: len(events)]
             self._stored.update(event["id"] for event in events)
 
     async def _close(self, end: trace_storage.TraceStatus) -> None:
@@ -332,6 +346,8 @@ class _Frames:
         await self._flush(end)
 
     async def end(self) -> None:
+        """The stream's last frame: the request closes its stream normally."""
+        self._append(_FINISHED, {})
         await self._close("completed")
 
     async def fail(self, message: str) -> None:
@@ -378,18 +394,24 @@ async def stored_stream(principal: ApiKeyPrincipal, run: AgentApiRun) -> AsyncGe
         str(run.conversation_run_id),
         lambda: tenant_session(principal.context, maker=async_session),
         authorize,
+        end_events=_CLOSING,
     )
+    finished = False
     try:
         async for event in committed.follow(target):
             name, data = event.get("event"), event.get("data") or {}
             if name == _ERROR:
                 raise StreamFailed(str(data.get("message") or "Agent run failed"))
-            if name in _STORED_EVENTS:
+            if name == _FINISHED:
+                finished = True
+            elif name in _STORED_EVENTS:
                 yield format_sse(name, data)
     except committed.RunLost:
         raise StreamFailed("Agent run failed") from None
     if denied:
         raise StreamFailed("Agent API key is invalid")
+    if not finished:
+        raise StreamFailed("Agent run failed")
 
 
 @dataclass(slots=True)
@@ -397,35 +419,60 @@ class StreamSource:
     """Where a streaming call's frames come from."""
 
     frames: AsyncGenerator[str, None]
-    # A worker executes the run and records its end; this request only reads.
-    stored: bool
+    # A worker executes the run and records its end; this request only reads. Known once
+    # the first frame has been asked for.
+    stored: bool = False
 
 
-async def open_stream(
+def open_stream(
     handoff: Handoff | None,
     db: AsyncSession,
     principal: ApiKeyPrincipal,
     run: AgentApiRun,
     execution: runtime_service.ApiOwnedExecution,
 ) -> StreamSource:
-    """The stored frames of a run a worker took, else the run executed in this request."""
-    if handoff is not None:
+    """The stored frames of a run a worker took, else the run executed in this request.
+
+    Nothing is waited for here: the response's opening frame goes out first, and the
+    wait for a worker happens when the first frame of the run is asked for.
+    """
+    if handoff is None:
+        return StreamSource(runtime_service.stream_owned_run(execution))
+    source = StreamSource(_no_frames(), stored=True)
+
+    async def frames() -> AsyncGenerator[str, None]:
         if await handoff.started(run.conversation_id):
-            return StreamSource(stored_stream(principal, run), stored=True)
-        # Nobody can take the job. The wait outlived the request's authorization decision.
+            stream = stored_stream(principal, run)
+        else:
+            # Nobody can take the job. The wait outlived the request's authorization.
+            source.stored = False
+            try:
+                with fresh_decision_scope():
+                    taken_back = await prepare_accepted_wait(db, principal, run, native=False)
+                await db.commit()  # the executor reacquires the authorization locks itself
+            except AppError:
+                await close_unstarted(db, run.conversation_run_id)
+                raise
+            stream = runtime_service.stream_owned_run(taken_back)
         try:
-            with fresh_decision_scope():
-                execution = await prepare_accepted_wait(db, principal, run, native=False)
-            await db.commit()  # the executor reacquires the authorization locks itself
-        except AppError:
-            await close_unstarted(db, run.conversation_run_id)
-            raise
-    return StreamSource(runtime_service.stream_owned_run(execution), stored=False)
+            async for frame in stream:
+                yield frame
+        finally:
+            await stream.aclose()
+
+    source.frames = frames()
+    return source
+
+
+async def _no_frames() -> AsyncGenerator[str, None]:
+    return
+    yield ""  # pragma: no cover - makes this an async generator
 
 
 async def stop_stream(principal: ApiKeyPrincipal, execution_id: uuid.UUID | None) -> None:
-    """The caller went away before its stream ended: the run is stopped, not left to
-    finish for nobody. The process that executes it observes the request."""
+    """The stream did not end well for its caller (it went away, or it may no longer
+    read): the run is stopped, not left to finish for nobody. The process that executes
+    it observes the request. A run that has already ended is left as it is."""
     async with tenant_session(principal.context, maker=async_session) as db:
         execution = await db.scalar(
             select(ConversationRun)
@@ -492,10 +539,11 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                     db, run, code=failure["code"], message=message
                 )
             else:
-                await runtime_service.mark_run_failed(
-                    db, run, code=STREAM_FAILED, message=str(error)
-                )
-                await frames.fail(str(error))
+                # The request used to answer with the error's own text. A storage error
+                # of this handler is not the run's error and is not shown.
+                text = "Agent run failed" if isinstance(error, SQLAlchemyError) else str(error)
+                await runtime_service.mark_run_failed(db, run, code=STREAM_FAILED, message=text)
+                await frames.fail(text)
             return failure
         return {"status": run.status}
 

@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import AsyncGenerator, Iterator
 from typing import Any
 
 import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy import delete, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import run_jobs
@@ -29,6 +31,8 @@ from app.models.agent_api import AgentApiKey, AgentApiRun
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job, JobWorker
 from app.models.message_event import MessageEvent
+from app.services import trace_storage
+from tests.authz.g03_support import seed_conversation
 from tests.conftest import TestSession
 from tests.test_agent_runtime_public_api import (
     _seed_deployed_agent_with_key as seed_deployed_agent_with_key,
@@ -79,16 +83,17 @@ def _executor(monkeypatch: pytest.MonkeyPatch, *, fail: str | None = None) -> li
 
 
 def _gate(monkeypatch: pytest.MonkeyPatch) -> tuple[asyncio.Event, asyncio.Event]:
-    """``accepted``: the response began. ``release``: it may look for the worker's frames."""
+    """``accepted``: the response began and asks for the run's first frame. ``release``:
+    it may look for the worker and its frames."""
     accepted, release = asyncio.Event(), asyncio.Event()
-    real = run_jobs.open_stream
+    real = run_jobs.Handoff.started
 
-    async def open_stream(*args: Any, **kwargs: Any) -> Any:
+    async def started(self: run_jobs.Handoff, conversation_id: Any) -> bool:
         accepted.set()
         await release.wait()
-        return await real(*args, **kwargs)
+        return await real(self, conversation_id)
 
-    monkeypatch.setattr(run_jobs, "open_stream", open_stream)
+    monkeypatch.setattr(run_jobs.Handoff, "started", started)
     return accepted, release
 
 
@@ -303,6 +308,13 @@ async def test_a_stream_nobody_can_take_is_taken_back_and_executed_by_the_reques
     assert ((await _job()).state, (await _run()).status) == ("canceled", "succeeded")
 
 
+async def _execution(run: AgentApiRun) -> ConversationRun:
+    async with TestSession() as other:
+        execution = await other.get(ConversationRun, run.conversation_run_id)
+    assert execution is not None
+    return execution
+
+
 async def test_a_caller_that_goes_away_stops_the_run_its_worker_executes(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -335,7 +347,143 @@ async def test_a_caller_that_goes_away_stops_the_run_its_worker_executes(
         await sending
     await asyncio.sleep(0.2)
 
+    assert (await _execution(await _run())).cancel_requested_at is not None
+
+
+async def test_a_caller_that_goes_away_while_no_worker_has_taken_the_run_stops_it_too(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    seen = _executor(monkeypatch)
+    accepted, _release = _gate(monkeypatch)  # every worker slot is busy: nobody claims
+    worker = await _worker()
+    sending = asyncio.create_task(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        )
+    )
+    await asyncio.wait_for(accepted.wait(), 10)
+
+    sending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await sending
+    await asyncio.sleep(0.2)
+
+    assert (await _execution(await _run())).cancel_requested_at is not None
+    # A worker that gets to the job later does not execute the stopped run.
+    await worker.run_once()
+    await worker.drain()
+    assert seen == []
+
+
+async def test_a_lost_worker_ends_the_stream_with_an_error_not_with_a_normal_end(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stale sweep finalizes the trace as failed: that is not the worker's closing frame."""
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    accepted, release = _gate(monkeypatch)
+    await _worker()
+    sending = asyncio.create_task(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        )
+    )
+    await asyncio.wait_for(accepted.wait(), 10)
     run = await _run()
-    async with TestSession() as other:
+    async with TestSession() as other:  # a worker stored two frames, then died
+        job = await other.scalar(select(Job).where(Job.type == API_JOB))
         execution = await other.get(ConversationRun, run.conversation_run_id)
-    assert execution is not None and execution.cancel_requested_at is not None
+        assert job is not None and execution is not None and run.conversation_id is not None
+        job.state = "running"
+        trace = str(execution.id)
+        await trace_storage.append_events(
+            other,
+            conversation_id=run.conversation_id,
+            assistant_msg_id=trace,
+            events_chunk=[
+                {"id": f"{trace}-1-1", "event": "run_started", "data": {}},
+                {"id": f"{trace}-1-2", "event": "content_delta", "data": {"content": "Hel"}},
+            ],
+        )
+        await trace_storage.finalize_turn(other, assistant_msg_id=trace, status="failed")
+        execution.status, execution.is_active = "stale", False
+        await other.commit()
+
+    release.set()
+    response = await asyncio.wait_for(sending, 20)
+
+    frames = _frames(response.text)
+    assert [name for name, _ in frames] == ["run_start", "message", "error"]
+    assert frames[-1][1] == {"message": "Agent run failed"}
+
+
+async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flush(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.jobs.context import JobContext
+
+    conversation = await seed_conversation(db)
+    trace = str(uuid.uuid4())
+
+    async def progress(_percent: int, _note: str | None) -> None:
+        return None
+
+    context = JobContext(
+        job_id=uuid.uuid4(),
+        tenant_id=conversation.tenant_id,
+        org_id=conversation.org_id,
+        actor_id=conversation.user_id,
+        type=API_JOB,
+        attempt=2,
+        payload={},
+        session=TestSession,
+        _progress=progress,
+    )
+    monkeypatch.setattr(run_jobs, "_FLUSH_SECONDS", 0.05)
+    monkeypatch.setattr(run_jobs, "_FLUSH_EVENTS", 3)
+    frames = run_jobs._Frames(context, conversation.id, trace)  # noqa: SLF001
+
+    async def stored() -> list[str]:
+        async with TestSession() as other:
+            record = await trace_storage.get_trace_by_msg_id(other, trace)
+        return [] if record is None else [event["event"] for event in record.events]
+
+    await frames.start()
+    assert await stored() == ["run_started"]
+    await frames.add(_chunk("content_delta", content="a"))
+    assert await stored() == ["run_started"]  # buffered until the timer
+    await asyncio.sleep(0.15)
+    assert await stored() == ["run_started", "content_delta"]
+
+    # A flush that fails keeps its frames for the next one.
+    real, failing = trace_storage.append_events, True
+
+    async def append(*args: Any, **kwargs: Any) -> Any:
+        if failing:
+            raise OperationalError("insert", {}, Exception("connection lost"))
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(trace_storage, "append_events", append)
+    await frames.add(_chunk("content_delta", content="b"))
+    await asyncio.sleep(0.15)
+    assert len(await stored()) == 2
+    failing = False
+    await frames.add(_chunk("message_start", id="ignored"))  # not a frame the adapters read
+    await frames.add(_chunk("content_delta", content="c"))
+    await frames.add(_chunk("content_delta", content="d"))  # the third buffered frame
+
+    assert await stored() == ["run_started"] + ["content_delta"] * 4
+    await frames.end()
+    async with TestSession() as other:
+        record = await trace_storage.get_trace_by_msg_id(other, trace)
+    assert record is not None and record.status == "completed"
+    assert [event["event"] for event in record.events][-1] == "run_finished"
+    assert [event["data"].get("content") for event in record.events[1:5]] == ["a", "b", "c", "d"]
+    # IDs carry the claim: a second claim never collides with the first one's frames.
+    assert all(event["id"].startswith(f"{trace}-2-") for event in record.events)

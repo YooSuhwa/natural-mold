@@ -31,6 +31,7 @@ from app.jobs.worker import Worker
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.job import Job
+from app.models.message_event import MessageEvent
 from app.routers import chat_run_handoff
 from app.services import conversation_run_queue_worker, conversation_run_worker
 from tests.authz.g03_support import approval_payload, seed_conversation, seed_interrupted
@@ -357,3 +358,33 @@ async def test_without_a_run_worker_the_route_executes_and_streams_as_before(
         run = await db.get(ConversationRun, uuid.UUID(run_id))
         assert run is not None and "protocol" not in (run.metadata_json or {})
         assert (await db.scalars(select(Job).where(Job.type == RUN_JOB))).all() == []
+
+
+async def test_a_resume_of_a_namespaced_interrupt_follows_the_routes_own_rule(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The legacy route names no namespace and accepts the only pending interrupt: the
+    worker must not refuse what the route accepted."""
+    seen, gate = _worker_executors(monkeypatch), _gate(monkeypatch)
+    worker = await _run_worker()
+    conversation = await seed_conversation(db)
+    parent_id = await seed_interrupted(db, conversation, approval_payload(), iid="intr-sub")
+    async with TestSession() as other:  # asked inside a subgraph, under another run interrupt ID
+        record = await other.scalar(
+            select(MessageEvent).where(MessageEvent.assistant_msg_id == str(parent_id))
+        )
+        parent = await other.get(ConversationRun, parent_id)
+        assert record is not None and parent is not None
+        record.events = [{**event, "namespace": ["tools:1"]} for event in record.events]
+        parent.interrupt_id = "run-level-id"
+        await other.commit()
+
+    response = await _answered_by_worker(
+        client.post(f"/api/conversations/{conversation.id}/messages/resume", json=APPROVE),
+        worker,
+        gate,
+    )
+
+    assert response.status_code == 200, response.text
+    assert _events(response.text) == _expected(response.headers["x-run-id"])
+    assert seen["resume"][0][1] == APPROVE

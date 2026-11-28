@@ -166,7 +166,7 @@ async def stream_resume(
             },
         )
 
-    if run is not None and run.is_active and await chat_run_handoff.held_by_worker(db, run.id):
+    if run is not None and run.is_active and await chat_run_handoff.held_by_worker(db, run):
         # A run worker executes it (or will): follow what it commits, from any API.
         logger.info(
             "stream_resume mode=committed conv=%s run_id=%s after_id=%s",
