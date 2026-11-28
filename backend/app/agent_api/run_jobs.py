@@ -30,6 +30,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
+import anyio
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -149,16 +150,19 @@ class Handoff:
         # The worker's first stored frame wakes this wait; the timer covers a lost wake.
         with wake.Waiter(wake.job_key(job.id), run.conversation_id) as woken:
             while True:
-                await self._db.refresh(job)
-                if job.state == "queued":
-                    await _authorize_stream(self._db, self._principal, run)
-                await self._db.commit()
-                if job.state != "queued":
-                    return True
-                if not await site.run_worker_alive(platform, job.type):
-                    if await service.withdraw_queued(self._db, job):
-                        return False
-                    continue
+                # SSE disconnects can cancel every await in the response task. Let this
+                # short transaction return its connection (including pool pre-ping).
+                with anyio.CancelScope(shield=True):
+                    await self._db.refresh(job)
+                    if job.state == "queued":
+                        await _authorize_stream(self._db, self._principal, run)
+                    await self._db.commit()
+                    if job.state != "queued":
+                        return True
+                    if not await site.run_worker_alive(platform, job.type):
+                        if await service.withdraw_queued(self._db, job):
+                            return False
+                        continue
                 await woken.wait(wake.poll_seconds(_CLAIM_UNHEARD, _CLAIM_HEARD))
 
     async def result(self) -> WaitResult | None:
