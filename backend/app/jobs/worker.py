@@ -48,6 +48,9 @@ class Worker:
         from app.conversation_runs.triggers import register_jobs as register_trigger_jobs
 
         register_trigger_jobs()
+        from app.agent_api.run_jobs import register_jobs as register_api_jobs
+
+        register_api_jobs()
         from app.services.memory_index import register_jobs as register_memory_jobs
 
         register_memory_jobs()

@@ -201,6 +201,9 @@ class Settings(AuthzSettings):
     chat_run_worker_concurrency: int = Field(default=4, ge=1)
     # How long a worker's claim on a run lasts without a renewal (renewed every third).
     chat_run_job_lease_seconds: int = Field(default=90, ge=30)
+    # How long a blocking Agent API call waits for a run that a worker executes. Past it
+    # the call answers with the run as it stands and the caller reads GET /runs/{id}.
+    agent_api_wait_seconds: int = Field(default=300, ge=1)
     jobs_poll_seconds: float = 2.0
 
     skill_evaluation_enabled: bool = True

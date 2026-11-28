@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Literal, TypedDict
 
 from pydantic import TypeAdapter
@@ -49,7 +50,9 @@ async def create_run_row(
     mode: str,
     input_payload: AgentApiRunInputPayload,
     metadata: dict[str, JsonValue] | None,
+    issue_job: Callable[[AgentApiRun], Awaitable[object]] | None = None,
 ) -> AgentApiRun:
+    """Accept a run. ``issue_job`` adds the run's worker job to the same transaction."""
     authorized = await authorize_deployment(db, principal, deployment.id)
     principal, deployment = authorized.principal, authorized.deployment
     scope_for_mode: dict[str, Literal["invoke", "stream"]] = {
@@ -121,6 +124,8 @@ async def create_run_row(
             envelope=ExecutionEnvelopeRef(kind="api", envelope_id=row.id),
         ),
     )
+    if issue_job is not None:
+        await issue_job(row)
     await db.commit()
     db.expunge(row)
     accepted = await db.scalar(select(AgentApiRun).where(AgentApiRun.id == row.id))

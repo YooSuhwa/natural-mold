@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -20,6 +20,7 @@ from app.jobs.worker import Worker
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.job import Job
 from tests.conftest import TestSession
+from tests.job_wait_helpers import waiting_for_job
 from tests.test_trigger_executor import _seed_full_setup
 
 INVOKE = "app.agent_runtime.trigger_executor.execute_agent_invoke"
@@ -216,11 +217,9 @@ async def test_run_now_waits_for_the_worker_and_returns_the_run(
         patch(INVOKE, return_value="지금 실행 결과") as invoke,
         patch(EXECUTOR_SESSION, TestSession),
     ):
+        waiting = waiting_for_job(monkeypatch)
         request = asyncio.create_task(client.post(f"/api/triggers/{trigger_id}/run-now"))
-        for _ in range(100):
-            if await _jobs():
-                break
-            await asyncio.sleep(0.02)
+        await asyncio.wait_for(waiting.wait(), 10)
         assert not request.done()  # the API executes nothing: it waits for the worker
         assert invoke.call_count == 0
         await _drain(worker)
@@ -244,13 +243,61 @@ async def test_run_now_through_a_worker_keeps_the_in_flight_conflict(
     await _alive(worker)
 
     with patch(EXECUTOR_SESSION, TestSession):
+        waiting = waiting_for_job(monkeypatch)
         request = asyncio.create_task(client.post(f"/api/triggers/{trigger_id}/run-now"))
-        for _ in range(100):
-            if await _jobs():
-                break
-            await asyncio.sleep(0.02)
+        await asyncio.wait_for(waiting.wait(), 10)
         await _drain(worker)
         response = await asyncio.wait_for(request, 10)
 
     assert response.status_code == 409
     assert len(await _runs(trigger_id)) == 1
+
+
+async def test_a_firing_on_a_worker_is_held_to_the_company_run_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.models.conversation import Conversation
+    from app.models.conversation_run import ConversationRun
+    from tests.authz.h06_support import set_tenant_limits
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+    from tests.conftest import TEST_USER_ID
+
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    trigger_id, agent_id = await _seed_full_setup()
+    async with TestSession() as db:
+        conversation = Conversation(
+            agent_id=agent_id,
+            user_id=TEST_USER_ID,
+            org_id=TEST_ORG_ID,
+            tenant_id=TEST_TENANT_ID,
+            agent_name_snapshot="Trigger Agent",
+            last_activity_at=datetime.now(UTC).replace(tzinfo=None),
+            title="chat",
+        )
+        db.add(conversation)
+        await db.flush()
+        db.add(
+            ConversationRun(
+                conversation_id=conversation.id,
+                agent_id=agent_id,
+                user_id=TEST_USER_ID,
+                org_id=TEST_ORG_ID,
+                tenant_id=TEST_TENANT_ID,
+                source="chat",
+                status="running",
+                is_active=True,
+            )
+        )
+        await db.commit()
+        await set_tenant_limits(db, concurrent_run_limit=1)
+    worker = _worker()
+    await _alive(worker)
+
+    with patch(INVOKE, return_value="결과") as invoke, patch(EXECUTOR_SESSION, TestSession):
+        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        await _drain(worker)
+        assert invoke.call_count == 0
+
+    [job] = await _jobs()
+    assert job.state == "succeeded"
+    assert all(run.status != "success" for run in await _runs(trigger_id))

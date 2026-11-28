@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.agent_api import runtime_service
+from app.agent_api import run_jobs, runtime_service
 from app.agent_api.dependencies import ApiKeyPrincipal, get_api_key_principal
 from app.agent_api.run_reads import get_run_for_public_id, run_response
 from app.agent_api.sse_adapter import (
@@ -23,7 +24,7 @@ from app.authz.agent_api_scope import private_deployment_predicate
 from app.authz.policies import KEY, PUBLIC, authz_policy
 from app.dependencies import get_db
 from app.exceptions import AppError
-from app.models.agent_api import AgentDeployment
+from app.models.agent_api import AgentApiRun, AgentDeployment
 from app.schemas.agent_api import (
     AgentRunInput,
     AgentRunRequest,
@@ -281,6 +282,50 @@ async def get_thread(
     return runtime_service.thread_to_response(thread)
 
 
+@dataclass(frozen=True, slots=True)
+class _WorkerWait:
+    principal: ApiKeyPrincipal
+    deployment: AgentDeployment
+    request: AgentRunRequest
+    run: AgentApiRun
+    handoff: run_jobs.Handoff
+    action: str
+
+
+async def _worker_wait_response(
+    db: AsyncSession, wait: _WorkerWait, *, thread_id: str | None
+) -> AgentRunResponse:
+    """Answer a blocking call whose run a worker executes.
+
+    When the wait time is up the answer is the run as it stands (still running), in the
+    same shape as ``GET /runs/{id}``, and the caller reads it later.
+    """
+    result = await wait.handoff.result()
+    run = wait.run
+    await db.refresh(run)
+    metadata: dict[str, object] | None = None
+    if run.status == "waiting":
+        metadata = {"awaiting_approval": True}
+    elif run.status in {"pending", "running"}:
+        metadata = {"still_running": True}
+    await _record_agent_api_run_audit(
+        db,
+        principal=wait.principal,
+        deployment=wait.deployment,
+        request=wait.request,
+        run=run,
+        action=wait.action,
+        outcome="failure" if result.failed else "success",
+        reason_code=result.code if result.failed else None,
+        reason_message=result.message if result.failed else None,
+        metadata=metadata,
+    )
+    await db.commit()
+    if result.failed:
+        raise AppError(code=result.code, message=result.message, status=result.http_status)
+    return await run_response(db, run, agent_id=wait.deployment.public_id, thread_id=thread_id)
+
+
 async def _run_wait_response(
     *,
     request: AgentRunRequest,
@@ -297,6 +342,8 @@ async def _run_wait_response(
         request.agent_id,
         required_scope="invoke",
     )
+    # Decided before anything is written: where this run will execute.
+    handed = await run_jobs.handed()
     if thread_id is not None:
         thread = await runtime_service.get_thread_for_public_id(
             db,
@@ -330,6 +377,12 @@ async def _run_wait_response(
         external_user=(thread.external_user if thread is not None else None) or request.user,
         required_scope="invoke",
     )
+    handoff = None
+    if handed:
+        # A run worker executes it: the run and its job are accepted together.
+        handoff = run_jobs.Handoff(
+            db, principal, run_jobs.WaitJob(native=native, external_user=request.user)
+        )
     run = await runtime_service.create_run_row(
         db,
         principal=principal,
@@ -339,10 +392,18 @@ async def _run_wait_response(
         mode="wait",
         input_payload={"messages": messages},
         metadata=request.metadata,
+        issue_job=handoff.issue if handoff is not None else None,
     )
     await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
+    action = "agent_api.thread_run_wait" if thread is not None else "agent_api.run_wait"
+    if handoff is not None:
+        return await _worker_wait_response(
+            db,
+            _WorkerWait(principal, deployment, request, run, handoff, action),
+            thread_id=thread.public_id if thread is not None else None,
+        )
     owned_execution = runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
         conversation_id=run.conversation_id,
@@ -354,7 +415,6 @@ async def _run_wait_response(
         api_run_id=run.id,
         approval=runtime_service.approval_mode(deployment, native_wait=native),
     )
-    action = "agent_api.thread_run_wait" if thread is not None else "agent_api.run_wait"
     try:
         outcome = await runtime_service.execute_owned_wait(owned_execution)
         if isinstance(outcome, ApiAwaitingApproval):
