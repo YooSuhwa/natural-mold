@@ -53,7 +53,9 @@ from app.agent_runtime.event_names import (
     STALE,
 )
 from app.agent_runtime.streaming import format_sse
+from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
+from app.services.conversation_run_worker import get_run_task_registry
 from tests.conftest import TestSession
 from tests.integration._seed import seed_conversation_with_agent
 
@@ -968,10 +970,8 @@ async def test_e2e_post_killed_before_finalize_get_emits_stale(
     patch_async_session: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """C: partial flush 로 status='streaming' row 가 적재된 상태에서 backend
-    가 finalize 전에 죽은 케이스. ``_finalize_trace`` 를 no-op 으로 패치해 row
-    가 'streaming' 상태로 남도록 해 broker miss → DB replay → ``event: stale``
-    경로를 검증한다.
+    """A local producer exits after flushing, leaving a streaming trace and active run.
+    Its owner can replay the partial response and report that its broker was lost.
     """
     conv_id = await _seed_conv()
     captured: dict[str, Any] = {}
@@ -1001,29 +1001,31 @@ async def test_e2e_post_killed_before_finalize_get_emits_stale(
     await _drive_post_to_completion(client, conv_id, mock_stream)
 
     run_id = captured["broker"].run_id
-    # finalize 가 no-op 이라 row.status 는 partial flush 가 적은 'streaming'
-    # 그대로. broker 는 mock finally 에서 close + ttl=0 으로 회수. 추가로
-    # ``_clear()`` 까지 호출해 registry dict 자체를 비워 — 실제 SIGKILL 후
-    # backend 재기동 시점 (broker dict 빈 상태) 과 동일한 invariant 를 만든다.
     event_broker.registry.evict_expired(ttl_seconds=0)
-    event_broker.registry._clear()  # noqa: SLF001 — crash-after-restart 시뮬
     assert event_broker.registry.get(run_id) is None
+    registry = get_run_task_registry()
+    run_uuid = uuid.UUID(run_id)
+    await _wait_for(lambda: registry.get(run_uuid) is None)
     async with TestSession() as db:
         from sqlalchemy import select
 
-        record = (
-            await db.execute(select(MessageEvent).where(MessageEvent.assistant_msg_id == run_id))
-        ).scalar_one()
-        assert record.status == "streaming"
+        record = await db.scalar(
+            select(MessageEvent).where(MessageEvent.assistant_msg_id == run_id)
+        )
+        assert record is not None and record.status == "streaming"
+        run = await db.get(ConversationRun, run_uuid)
+        assert run is not None and run.is_active
+        assert run.worker_instance_id == registry.worker_instance_id
 
-    async with client.stream(
-        "GET",
-        f"/api/conversations/{conv_id}/stream",
-        params={"run_id": run_id},
-    ) as resp:
-        assert resp.status_code == 200
-        assert resp.headers["x-resume-mode"] == "replay"
-        body = await resp.aread()
+    async with asyncio.timeout(5):
+        async with client.stream(
+            "GET",
+            f"/api/conversations/{conv_id}/stream",
+            params={"run_id": run_id},
+        ) as resp:
+            assert resp.status_code == 200
+            assert resp.headers["x-resume-mode"] == "replay"
+            body = await resp.aread()
 
     sse_events = _parse_sse_events(body.decode())
     assert sse_events[-1]["event"] == STALE

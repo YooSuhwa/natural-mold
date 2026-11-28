@@ -33,7 +33,7 @@ from app.services import chat_service, conversation_run_service, trace_storage
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
 from app.services.chat import secrets as chat_secrets
 from app.services.conversation_audit_service import record_conversation_audit
-from app.services.conversation_run_worker import start_conversation_run
+from app.services.conversation_run_worker import get_run_task_registry, start_conversation_run
 from app.services.conversation_stream_service import resolve_agent_context, sse_response
 
 logger = logging.getLogger("app.routers.conversation_messages")
@@ -168,22 +168,26 @@ async def stream_resume(
         )
 
     if run is not None and run.is_active and is_legacy(run.metadata_json):
-        # Another process serves this SSE run. Its committed events are shared across APIs.
-        logger.info(
-            "stream_resume mode=committed conv=%s run_id=%s after_id=%s",
-            conversation_id,
-            run_id_str,
-            after_id,
-        )
-        await db.rollback()  # the stream opens its own short sessions
-        return chat_run_handoff.committed_response(
-            conversation_id,
-            run_id,
-            context,
-            after_id=after_id,
-            secret_values=secrets,
-            extra_headers={"X-Resume-Mode": "live"},
-        )
+        registry = get_run_task_registry()
+        task = registry.get(run_id)
+        # Only this process can prove its own producer exited. A missing local
+        # broker says nothing about a queued run or a producer on another API.
+        if run.worker_instance_id != registry.worker_instance_id or (task and not task.done()):
+            logger.info(
+                "stream_resume mode=committed conv=%s run_id=%s after_id=%s",
+                conversation_id,
+                run_id_str,
+                after_id,
+            )
+            await db.rollback()  # the stream opens its own short sessions
+            return chat_run_handoff.committed_response(
+                conversation_id,
+                run_id,
+                context,
+                after_id=after_id,
+                secret_values=secrets,
+                extra_headers={"X-Resume-Mode": "live"},
+            )
 
     record = await trace_storage.get_trace_by_msg_id(db, run_id_str)
     if run and run.is_active and generation and (record is None or record.status == "streaming"):
