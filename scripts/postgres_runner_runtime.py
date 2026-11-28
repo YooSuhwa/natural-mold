@@ -29,6 +29,7 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
     "tests/integration/test_conversation_queue_concurrency.py",
     "tests/integration/test_conversation_job_transaction.py",
     "tests/integration/test_conversation_worker_ownership.py",
+    "tests/integration/test_run_wake_postgres.py",
     "tests/integration/test_chat_steer_concurrency.py",
     "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
     "tests/integration/test_steer_recovery.py",
