@@ -181,3 +181,31 @@ async def test_queue_edit_refreezes_refs_and_never_accepts_internal_snapshot(
     assert frozen is not None
     assert frozen.resources[0].text == "edited snapshot"
     assert queued.revision == 2
+
+
+@pytest.mark.asyncio
+async def test_refused_queue_retry_matches_refs_after_snapshot_is_discarded(
+    client: AsyncClient, db: AsyncSession, tmp_path: Path
+) -> None:
+    from app.services.conversation_run_queue_payload import refused_payload
+
+    conversation_id = await seed_conversation_with_agent()
+    await _active_run(db, conversation_id)
+    attachment = await seed_context_attachment(db, conversation_id, tmp_path)
+    await db.commit()
+    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
+    body = resource_context_run_start_body(attachment.id, "refused-context-retry")
+    first = await client.post(endpoint, json=body)
+    assert first.status_code == 200
+    input_id = first.json()["result"]["input_id"]
+    queued = await db.get(ConversationRunInput, uuid.UUID(input_id))
+    assert queued is not None
+    queued.input_payload = refused_payload(queued.id, queued.input_payload)
+    await db.commit()
+
+    retry = await client.post(endpoint, json=body)
+    assert retry.status_code == 200
+    assert retry.json()["result"]["input_id"] == input_id
+    body["params"]["input"]["resource_context"][0]["id"] = str(uuid.uuid4())
+    conflict = await client.post(endpoint, json=body)
+    assert conflict.status_code == 409

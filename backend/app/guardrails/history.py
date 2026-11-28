@@ -16,7 +16,7 @@ A refusal is recorded on the message that answered it:
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, NamedTuple, cast
@@ -29,7 +29,7 @@ from langchain_core.messages import (
 )
 from langgraph.config import get_config
 
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+from app.schemas.conversation_graph_input import CHECKPOINT_BLOCK_MARKER, STEER_INPUT_MARKER
 
 BLOCKED_INPUTS = "moldy_guardrail_blocked_inputs"
 BLOCKED_SLOTS = "moldy_guardrail_blocked_slots"
@@ -42,13 +42,23 @@ PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
 _SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 
 
-_refused_input: ContextVar[list[str] | None] = ContextVar("moldy_refused_input", default=None)
+class RefusedTurnInputs(list[str]):
+    """Run-local origin previews and IDs of refused supplements. Never save this object."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.steer_message_ids: set[str] = set()
+
+
+_refused_input: ContextVar[RefusedTurnInputs | None] = ContextVar(
+    "moldy_refused_input", default=None
+)
 
 
 @contextmanager
-def watch_refused_input() -> Iterator[list[str]]:
+def watch_refused_input() -> Iterator[RefusedTurnInputs]:
     """Collect whether the run's own request was refused; non-empty when it was."""
-    seen: list[str] = []
+    seen = RefusedTurnInputs()
     token = _refused_input.set(seen)
     try:
         yield seen
@@ -56,7 +66,9 @@ def watch_refused_input() -> Iterator[list[str]]:
         _refused_input.reset(token)
 
 
-def note_refused_input(messages: Sequence[BaseMessage]) -> None:
+def note_refused_input(
+    messages: Sequence[BaseMessage], *, denied_ids: Collection[str | int] | None = None
+) -> None:
     """Tell the watching run that its request was refused (the root agent only).
 
     A subagent's "request" is its parent's delegation, not what the user wrote.
@@ -72,7 +84,14 @@ def note_refused_input(messages: Sequence[BaseMessage]) -> None:
         inputs = current_inputs(messages)
         # A regenerate run has no new preview. Keep only the bounded lookup value until
         # teardown so the original run and its copies in this conversation can be scrubbed.
-        seen.append(str(inputs[0][1].text)[:500] if inputs else "")
+        for offset, (_, human) in enumerate(inputs):
+            if denied_ids is not None and (human.id or offset) not in denied_ids:
+                continue
+            if human.response_metadata.get(STEER_INPUT_MARKER) is True:
+                if human.id is not None:
+                    seen.steer_message_ids.add(human.id)
+            else:
+                seen.append(str(human.text)[:500])
 
 
 class Slot(NamedTuple):
@@ -240,7 +259,9 @@ def model_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     return [m for m in viewer_copy(messages) if not is_block_notice(m)]
 
 
-def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+def viewer_copy(
+    messages: Sequence[BaseMessage], *, branch_records: Sequence[BaseMessage] = ()
+) -> list[BaseMessage]:
     """``messages`` for someone other than the author: refused values replaced.
 
     Same length and order as ``messages``; the notices stay, so the reader sees that a turn
@@ -251,11 +272,11 @@ def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     denied_args: dict[str, list[tuple[Any, ...]]] = {}
     safe: list[BaseMessage] = list(messages)
 
-    for index, message in enumerate(messages):
+    for index, message in enumerate((*messages, *branch_records)):
         if isinstance(message, ToolMessage):
             paths = message.response_metadata.get(BLOCKED_ARGS)
             if isinstance(paths, list):
-                denied_args[message.tool_call_id] = [tuple(p) for p in paths]
+                denied_args.setdefault(message.tool_call_id, []).extend(tuple(p) for p in paths)
         if not is_block_notice(message):
             continue
         for key, text in (
@@ -269,7 +290,7 @@ def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
             # Graph messages have stable IDs. A direct caller may pass unkeyed
             # messages, so its refusal identifies those within the same input group.
             offsets = {ref for ref in refs if type(ref) is int}
-            if offsets:
+            if offsets and index < len(messages):
                 for offset, (pos, human) in enumerate(current_inputs(messages, end=index)):
                     if offset in offsets:
                         safe[pos] = HumanMessage(content=text, id=human.id)
@@ -283,6 +304,14 @@ def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
             # Rebuild the model's copy so attachments cannot carry the denied input either.
             if message.id in denied_humans:
                 safe[index] = HumanMessage(content=denied_humans[message.id], id=message.id)
+            elif marker := message.response_metadata.get(CHECKPOINT_BLOCK_MARKER):
+                # A fork may contain the masked input before its refusal notice. Preserve
+                # the decision for the guard nearest the model and omit the blocked text.
+                safe[index] = HumanMessage(
+                    content=BLOCKED_INPUT_TEXT,
+                    id=message.id,
+                    response_metadata={CHECKPOINT_BLOCK_MARKER: marker},
+                )
             elif refs:
                 safe[index] = HumanMessage(content=PLACEHOLDER, id=message.id)
             continue
@@ -304,8 +333,20 @@ def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
         ]
         if slots:
             safe[index] = rebuild(message, dict.fromkeys(slots, PLACEHOLDER))
-        if isinstance(message, AIMessage) and denied_args:
-            safe[index] = _without_streamed_arguments(
-                cast("AIMessage", safe[index]), set(denied_args)
-            )
+        if isinstance(message, AIMessage):
+            refused_calls = set(denied_args)
+            for slot in slots:
+                if slot.kind == "arg":
+                    call_id = message.tool_calls[slot.key[0]].get("id")
+                elif slot.kind == "block" and isinstance(message.content, list):
+                    block = message.content[slot.key[0]]
+                    call_id = block.get("id") if isinstance(block, dict) else None
+                else:
+                    continue
+                if isinstance(call_id, str):
+                    refused_calls.add(call_id)
+            if refused_calls:
+                safe[index] = _without_streamed_arguments(
+                    cast("AIMessage", safe[index]), refused_calls
+                )
     return safe

@@ -127,7 +127,9 @@ async def _list_public_share_visible_artifacts(
     share: PublicShare,
 ) -> list[ArtifactSummary]:
     messages = await _load_public_share_messages(db, share)
-    visible_message_ids = [str(message.id) for message in messages]
+    visible_message_ids = [
+        str(message.id) for message in messages if not message.withhold_public_artifacts
+    ]
     if not visible_message_ids:
         return []
 

@@ -54,6 +54,7 @@ from app.guardrails.actions import (
     label,
 )
 from app.guardrails.approval import approval_entities
+from app.guardrails.checkpoint_input import checkpoint_refusal
 from app.guardrails.detectors import Finding, mask_secret_spans
 from app.guardrails.events import EventLog, RunScope, trace
 from app.guardrails.history import (
@@ -76,7 +77,6 @@ from app.guardrails.model_pack import detect_texts
 from app.guardrails.pseudonyms import Pseudonyms
 from app.guardrails.rules import RuleSet, Stage
 from app.guardrails.stream import GuardrailStreamTransformer
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.security import key_provider
 
 logger = logging.getLogger(__name__)
@@ -107,14 +107,13 @@ def _masked_secrets(
     """The stored messages with a refused secret masked, so it is not kept in clear.
 
     Only a text the stored message holds as the request sent it is masked: the request's copy
-    may carry attachment text and other rewrites that must not be written back. A steer is
-    left as written: its delivery proof compares the stored text.
+    may carry attachment text and other rewrites that must not be written back.
     """
     by_id = {message.id: message for message in stored if message.id is not None}
     edits: dict[str, dict[Slot, str]] = {}
     for slot, text, result in refused:
         original = by_id.get(readable[slot.message].id or "")
-        if original is None or original.response_metadata.get(STEER_INPUT_MARKER) is True:
+        if original is None:
             continue
         here = Slot(0, slot.kind, slot.key)
         if dict(message_texts(0, original)).get(here) != text:
@@ -175,7 +174,12 @@ class Guard:
         return [self._cache.get(d, []) for d in digests]
 
     async def check(
-        self, texts: Sequence[str], stage: Stage, *, record: bool = True
+        self,
+        texts: Sequence[str],
+        stage: Stage,
+        *,
+        record: bool = True,
+        message_ids: Sequence[str | None] | None = None,
     ) -> list[Applied]:
         """``record=False`` for display copies (the stream) of something already recorded."""
         if any(r.action == "pseudonymize" and stage in r.stages for r in self.rules.rules):
@@ -188,7 +192,7 @@ class Guard:
             summary["decisions"] = sum(len(r.decisions) for r in results)
             summary["blocked"] = any(r.blocked for r in results)
         if self._log is not None:
-            self._log.add(self.rules, stage, texts, results, self.key)
+            self._log.add(self.rules, stage, texts, results, self.key, message_ids)
         for result in results:
             self.decisions.extend(result.decisions)
         if any(result.decisions for result in results):
@@ -249,7 +253,11 @@ class Guard:
         The input is untouched.
         """
         slots = [pair for i, m in enumerate(messages) for pair in message_texts(i, m)]
-        results = await self.check([text for _, text in slots], "llm_send")
+        results = await self.check(
+            [text for _, text in slots],
+            "llm_send",
+            message_ids=[messages[slot.message].id for slot, _ in slots],
+        )
         changes: dict[int, dict[Slot, str]] = {}
         decisions: list[Decision] = []
         refused: list[tuple[Slot, str, Applied]] = []
@@ -273,13 +281,19 @@ class Guard:
         for offset, (_index, human) in enumerate(current_inputs(messages)):
             text = "\n".join(value for _, value in message_texts(0, human))
             if text:
-                digest = hashlib.sha256(text.encode()).hexdigest()
+                digest = hashlib.sha256(f"{human.id or offset}\0{text}".encode()).hexdigest()
                 inputs.append((human.id or offset, digest))
                 texts[digest] = text
         async with self._input_lock:
             fresh = {key: text for key, text in texts.items() if key not in self._input_decisions}
             if fresh:
-                checked = await self.check(list(fresh.values()), "input")
+                identities = {
+                    key: message_id if isinstance(message_id, str) else None
+                    for message_id, key in inputs
+                }
+                checked = await self.check(
+                    list(fresh.values()), "input", message_ids=[identities[key] for key in fresh]
+                )
                 self._input_decisions.update(
                     (key, result.decisions) for key, result in zip(fresh, checked, strict=True)
                 )
@@ -300,9 +314,11 @@ class Guard:
         aligned: bool = False,
     ) -> Any:
         """``aligned`` keeps the refusal notices, for a caller that indexes into the list."""
-        blocked_ids, attempted = await self.check_input(request.messages)
+        blocked_ids, attempted = checkpoint_refusal(request.messages)
+        if not blocked_ids:
+            blocked_ids, attempted = await self.check_input(request.messages)
         if blocked_ids:
-            note_refused_input(request.messages)
+            note_refused_input(request.messages, denied_ids=blocked_ids)
             refusal = AIMessage(
                 content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
             )
@@ -329,10 +345,14 @@ class Guard:
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
             return await handler(request.override(messages=messages))
-        if {slot.message for slot, _, _ in refused} & {
-            index for index, _ in current_inputs(readable)
-        }:
-            note_refused_input(request.messages)
+        refused_indices = {slot.message for slot, _, _ in refused}
+        denied_inputs = [
+            human.id or offset
+            for offset, (index, human) in enumerate(current_inputs(readable))
+            if index in refused_indices
+        ]
+        if denied_inputs:
+            note_refused_input(request.messages, denied_ids=denied_inputs)
         # Later requests read the history through ``model_copy``, which leaves these texts out.
         notice = AIMessage(
             content=block_notice(decisions),
@@ -404,10 +424,17 @@ class GuardrailMiddleware(AgentMiddleware):
                 ]
                 # Pseudonyms the model wrote come back as the values before the output check.
                 restored = [await self.guard.restore(text) for _, text in slots]
-                checked = await self.guard.check(restored, "output")
+                checked = await self.guard.check(
+                    restored, "output", message_ids=[message.id] * len(restored)
+                )
                 if any(r.blocked for r in checked):
                     notice = block_notice(tuple(d for r in checked for d in r.decisions))
-                    message = message.model_copy(update={"content": notice})
+                    message = AIMessage(
+                        content=notice,
+                        id=message.id,
+                        response_metadata={BLOCKED_SLOTS: []},
+                        usage_metadata=message.usage_metadata,
+                    )
                     changed = True
                 else:
                     edits = {
@@ -436,7 +463,9 @@ class GuardrailMiddleware(AgentMiddleware):
         call = request.tool_call
         arg_leaves = leaves(call.get("args"))
         restored = [await self.guard.restore(text, for_tools=True) for _, text in arg_leaves]
-        results = await self.guard.check(restored, "tool_args")
+        results = await self.guard.check(
+            restored, "tool_args", message_ids=[call.get("id")] * len(restored)
+        )
         decisions = tuple(d for r in results for d in r.decisions)
         if any(d.action == "block" for d in decisions):
             return ToolMessage(
@@ -492,7 +521,11 @@ class GuardrailMiddleware(AgentMiddleware):
 
     async def _guard_tool_message(self, message: ToolMessage) -> ToolMessage:
         slots = message_texts(0, message)
-        results = await self.guard.check([text for _, text in slots], "tool_result")
+        results = await self.guard.check(
+            [text for _, text in slots],
+            "tool_result",
+            message_ids=[message.id or message.tool_call_id] * len(slots),
+        )
         if any(r.blocked for r in results):
             notice = block_notice(tuple(d for r in results for d in r.decisions))
             return message.model_copy(

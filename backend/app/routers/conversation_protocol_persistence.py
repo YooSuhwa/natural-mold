@@ -89,6 +89,10 @@ async def persist_queued_run_start(
         priority=100 if strategy == "interrupt" else 0,
     )
     queued = enqueue_result.input
+    if not enqueue_result.created:
+        # Starting a replay must not restore an auto-title or audit already discarded.
+        await db.commit()
+        return queued, enqueue_result, None
     await apply_start_effects(
         db,
         context=context,
@@ -99,10 +103,10 @@ async def persist_queued_run_start(
         attachment_ids=attachment_ids,
         source="langgraph_protocol",
         cfg=cfg,
-        queued_input=queued if enqueue_result.created else None,
+        queued_input=queued,
     )
     active = None
-    if strategy == "interrupt" and enqueue_result.created:
+    if strategy == "interrupt":
         active = await interrupt_active_for_input(
             db, conversation_id=conversation.id, context=context, user=user, request=request
         )

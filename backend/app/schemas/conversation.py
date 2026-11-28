@@ -194,6 +194,14 @@ class MessageResponse(BaseModel):
     is_steer: bool = False
     # Internal only. An older trace can include raw state from preceding turns.
     _withhold_trace: bool = PrivateAttr(default=False)
+    _withhold_artifacts: bool = PrivateAttr(default=False)
+
+    @property
+    def withhold_public_artifacts(self) -> bool:
+        return self._withhold_artifacts
+
+    def withhold_unprojected_artifacts(self) -> None:
+        self._withhold_artifacts = True
 
     @property
     def withhold_public_trace(self) -> bool:
@@ -250,6 +258,7 @@ class MessagesEnvelope(BaseModel):
     adapter expectations.
     """
 
+    export_title: str | None = None
     conversation_source: str | None = None
     messages: list[MessageResponse]
     active_run: ConversationRunHistoryResponse | None = None

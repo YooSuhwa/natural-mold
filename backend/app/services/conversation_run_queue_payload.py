@@ -11,7 +11,15 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from app.models.conversation_run_input import REFUSED_PAYLOAD_DIGEST, JsonValue
+from app.schemas.chat_resource_context import (
+    INTERNAL_RESOURCE_CONTEXT_KEY,
+    PUBLIC_RESOURCE_CONTEXT_KEY,
+)
 from app.security.key_provider import get_active_key, get_keys
+from app.services.chat_resource_context_payload import (
+    public_input_payload,
+    public_resource_context_from_payload,
+)
 
 MAX_QUEUE_INPUT_BYTES = 256 * 1024
 MAX_QUEUE_INPUT_DEPTH = 20
@@ -70,10 +78,39 @@ def _validate_value(value: JsonValue, *, depth: int) -> None:
 
 
 def _request_mac(row_id: UUID, payload: dict[str, JsonValue], key: bytes) -> str:
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if INTERNAL_RESOURCE_CONTEXT_KEY in payload:
+        # A retry resubmits public references. The frozen private excerpts exist only on
+        # the accepted row and must not be needed to identify the same request again.
+        canonical_payload = public_input_payload(payload)
+        refs = public_resource_context_from_payload(payload)
+        canonical_payload[PUBLIC_RESOURCE_CONTEXT_KEY] = [
+            {field: str(value) for field, value in ref.items()} for ref in refs
+        ]
+    else:
+        canonical_payload = dict(payload)
+    references = canonical_payload.get(PUBLIC_RESOURCE_CONTEXT_KEY)
+    if isinstance(references, list):
+        # The source conversation supplies the display title and role for quotes.
+        canonical_payload[PUBLIC_RESOURCE_CONTEXT_KEY] = [
+            {k: v for k, v in ref.items() if k not in {"label", "message_role"}}
+            if isinstance(ref, dict) and ref.get("quote")
+            else ref
+            for ref in references
+        ]
+    canonical = json.dumps(
+        canonical_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     return hmac.new(
         key, b"refused-input\0" + row_id.bytes + canonical.encode(), hashlib.sha256
     ).hexdigest()
+
+
+def refused_text_digest(row_id: UUID, text: str) -> str:
+    return _request_mac(row_id, {"text": text}, get_active_key().raw)
+
+
+def matches_refused_text(row_id: UUID, digest: str, text: str) -> bool:
+    return matches_queue_payload(row_id, {REFUSED_PAYLOAD_DIGEST: digest}, {"text": text})
 
 
 def refused_payload(row_id: UUID, payload: dict[str, JsonValue]) -> dict[str, JsonValue]:

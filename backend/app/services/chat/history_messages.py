@@ -54,18 +54,30 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
     hidden_notices: set[int] = set()
     protected: set[int] = set()
     first_restricted = len(raw_messages)
-    if request.audience != "owner" and any(raw.get("response_metadata") for raw in raw_messages):
+    branch_records = []
+    if request.audience != "owner":
+        adapter = TypeAdapter(AnyMessage)
+        for checkpoint in checkpoint_rows:
+            entries = checkpoint.get("messages")
+            for raw in entries if isinstance(entries, list) else ():
+                if isinstance(raw, dict) and raw.get("response_metadata"):
+                    record = adapter.validate_python(raw)
+                    if has_refusal_record(record):
+                        branch_records.append(record)
+    if request.audience != "owner" and (
+        branch_records or any(raw.get("response_metadata") for raw in raw_messages)
+    ):
         # Retained manifests store LangChain model dumps. Apply the same refusal records as
         # the live tree, keeping original positions for synthetic IDs and branch metadata.
         messages = TypeAdapter(list[AnyMessage]).validate_python(raw_messages)
         for index, (original, projected) in enumerate(
-            zip(messages, viewer_copy(messages), strict=True)
+            zip(messages, viewer_copy(messages, branch_records=branch_records), strict=True)
         ):
             if original is not projected or has_refusal_record(original):
                 first_restricted = min(first_restricted, index)
+                protected.add(index)
             if original is not projected:
                 raw_messages[index] = projected.model_dump(mode="json")
-                protected.add(index)
             if request.audience == "model" and is_block_notice(original):
                 hidden_notices.add(index)
     feedback = (
@@ -178,6 +190,8 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
         )
         if index >= first_restricted:
             response.withhold_unprojected_trace()
+        if index in protected:
+            response.withhold_unprojected_artifacts()
         for key in linked_keys if index not in protected else ():
             if key in feedback:
                 response.feedback = MessageFeedbackBrief(rating=feedback[key])

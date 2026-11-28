@@ -78,6 +78,14 @@ async def test_a_shared_link_shows_placeholders_and_keeps_the_notices(db: AsyncS
     assert contents[1] == messages[1].content
     assert contents[3] == messages[3].content
     assert len(responses) == len(messages)
+    assert [r.withhold_public_artifacts for r in responses] == [
+        True,
+        True,
+        True,
+        True,
+        False,
+        False,
+    ]
     assert BLOCKED not in contents and REFUSED not in contents
 
 

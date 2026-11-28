@@ -104,7 +104,11 @@ async def list_messages_from_checkpointer(
     stored = await restore_legacy_steers(
         db, conversation, context, [node.message for node in tree.nodes]
     )
-    messages = stored if audience == "owner" else viewer_copy(stored)
+    messages = (
+        stored
+        if audience == "owner"
+        else viewer_copy(stored, branch_records=getattr(tree, "refusal_records", ()))
+    )
 
     stored_timestamps: dict[str, str] = dict(conversation.message_timestamps or {})
     timestamps: list[datetime] = []
@@ -151,7 +155,9 @@ async def list_messages_from_checkpointer(
     withhold_trace = False
     for idx, (resp, node) in enumerate(zip(responses, tree.nodes, strict=False)):
         if audience != "owner":
-            withhold_trace |= messages[idx] is not stored[idx] or has_refusal_record(stored[idx])
+            if messages[idx] is not stored[idx] or has_refusal_record(stored[idx]):
+                withhold_trace = True
+                resp.withhold_unprojected_artifacts()
             if withhold_trace:
                 resp.withhold_unprojected_trace()
         resp.branch_checkpoint_id = node.introduced_by_checkpoint_id
@@ -165,7 +171,7 @@ async def list_messages_from_checkpointer(
         resp.branch_index = node.branch_index
         resp.branch_total = node.branch_total
 
-    if user_id is not None:
+    if user_id is not None and audience == "owner":
         await _hydrate_pending_interrupt_tool_calls(
             db,
             conversation_id=conversation.id,
@@ -241,7 +247,7 @@ async def list_messages_from_checkpointer(
             )
 
     for message, original, resp in zip(messages, stored, responses, strict=True):
-        if message is not original:
+        if message is not original or resp.withhold_public_artifacts:
             continue
         mid = str(resp.id)
         rating = feedback_by_msg.get(mid)

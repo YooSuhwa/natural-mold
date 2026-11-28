@@ -165,3 +165,35 @@ async def test_refused_queue_input_retains_only_retry_evidence(db: AsyncSession)
     with pytest.raises(HTTPException) as conflict:
         await _enqueue(db, conversation_id, "refused", "another text")
     assert conflict.value.status_code == 409
+
+
+async def test_refused_steer_replay_uses_original_digest(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_runtime.chat_steer_model_delivery import steer_message_id
+    from app.authz.worker_conversation_scope import WorkerConversationTarget
+    from app.services.conversation_run_delivery import _forget_refused_input
+    from tests.feature_setting_helpers import company_default_on
+    from tests.test_conversation_run_steers_service import OWNER, _admit, _running
+
+    company_default_on(monkeypatch)
+    run = await _running(db)
+    raw = "credential ghp_" + "a" * 32
+    request = uuid.uuid4()
+    steer = await _admit(db, run, raw, request_id=request)
+    await db.commit()
+    await _forget_refused_input(
+        WorkerConversationTarget(run.conversation_id, OWNER),
+        run.id,
+        None,
+        {steer_message_id(steer.id)},
+    )
+    await db.refresh(steer)
+    await db.refresh(run)
+    assert run.input_preview == "original request"
+    assert steer.text == "credential [비밀값]"
+    assert steer.refused_text_digest and steer.refused_text_digest != raw
+    assert (await _admit(db, run, raw, request_id=request)).id == steer.id
+    with pytest.raises(HTTPException) as conflict:
+        await _admit(db, run, steer.text, request_id=request)
+    assert conflict.value.status_code == 409

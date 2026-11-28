@@ -23,7 +23,7 @@ from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.dependencies import CurrentUser
-from app.guardrails.history import watch_refused_input
+from app.guardrails.history import RefusedTurnInputs, watch_refused_input
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_branch import tracks_fork_branch
 from app.services.ag_ui_start_effects import materialize_builder_attachments
@@ -101,7 +101,7 @@ async def _run_conversation(
     workerless_cancel_before_start = False
     has_goal_attempt = False
     executor_exhausted_normally = False
-    refused_input: list[str] = []
+    refused_input = RefusedTurnInputs()
     terminal_delivery = OwnerTerminalDelivery(
         run_id=ctx.run_id,
         broker=ctx.broker,
@@ -387,14 +387,15 @@ async def _run_conversation(
                         run_id, effective_status, cfg.org_context, cfg.secret_values
                     )
 
-                if refused_input:
+                if refused_input or refused_input.steer_message_ids:
                     # The run's own request was refused: the preview and an auto title must
                     # not keep it. Best-effort, like the backfill below.
                     try:
                         await _forget_refused_input(
                             WorkerConversationTarget(conversation_id, cfg.org_context),
                             run_id,
-                            refused_input[-1],
+                            refused_input[-1] if refused_input else None,
+                            refused_input.steer_message_ids,
                         )
                     except Exception:
                         logger.exception("refused input cleanup failed run_id=%s", run_id)

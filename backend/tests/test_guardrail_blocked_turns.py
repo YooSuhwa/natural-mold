@@ -303,3 +303,63 @@ def test_openai_tool_argument_copy_is_excluded() -> None:
     projected = model_copy(messages)
     assert "private" not in str([m.model_dump() for m in projected])
     assert messages[0].additional_kwargs["tool_calls"] == raw
+
+
+def test_dispatch_refusal_removes_raw_and_parsed_call_arguments() -> None:
+    from langchain_core.messages import BaseMessage
+
+    from app.guardrails.history import BLOCKED_SLOTS, text_digest
+
+    raw = [
+        {
+            "id": "c1",
+            "type": "function",
+            "function": {"name": "send", "arguments": '{"body":"private"}'},
+        }
+    ]
+    call = AIMessage(
+        id="a1",
+        content=[
+            {"type": "tool_use", "id": "c1", "input": {}, "partial_json": '{"body":"private"}'}
+        ],
+        additional_kwargs={"tool_calls": raw},
+    )
+    refusal = AIMessage(
+        content="notice",
+        response_metadata={
+            BLOCKED_SLOTS: [
+                {"id": "a1", "kind": "arg", "key": [0, "body"], "digest": text_digest("private")}
+            ]
+        },
+    )
+    messages: list[BaseMessage] = [call, refusal]
+    [projected] = model_copy(messages)
+    assert "private" not in str(projected.model_dump())
+    assert "private" in str(call.model_dump())
+
+
+async def test_secret_steer_refusal_does_not_forget_ordinary_input() -> None:
+    from uuid import uuid4
+
+    from app.guardrails.history import watch_refused_input
+    from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+
+    agent, config, _ = await _run(_model(AIMessage(content="first answer")), "ordinary")
+    steer_id = str(uuid4())
+    with watch_refused_input() as refused:
+        await agent.ainvoke(
+            {
+                "messages": [
+                    HumanMessage(
+                        id=steer_id,
+                        content=BLOCKED_PROMPT,
+                        response_metadata={STEER_INPUT_MARKER: True},
+                    )
+                ]
+            },
+            config,
+        )
+    assert list(refused) == []
+    assert refused.steer_message_ids == {steer_id}
+    stored = await _stored(agent, config)
+    assert SECRET not in str([msg.content for msg in stored])

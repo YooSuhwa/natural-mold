@@ -15,7 +15,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
-from sqlalchemy import select
+from sqlalchemy import String, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_agent_builder import build_agent
@@ -35,7 +35,9 @@ KR_DEFAULT = BUILTIN_TEMPLATES["kr-default"]
 
 
 def test_audit_column_fits_every_guardrail_action() -> None:
-    width = GuardrailEvent.__table__.c.action.type.length
+    column_type = GuardrailEvent.__table__.c.action.type
+    assert isinstance(column_type, String) and column_type.length is not None
+    width = column_type.length
     assert all(len(action) <= width for action in get_args(Action))
 
 
@@ -159,3 +161,18 @@ async def test_each_check_is_a_guardrail_observation(monkeypatch: pytest.MonkeyP
     assert span["metadata"]["decisions"] >= 1 and span["metadata"]["blocked"] is False
     assert "duration_ms" in span["metadata"]
     assert RRN not in json.dumps(span, default=str)
+
+
+async def test_replayed_message_blocks_have_one_audit_per_message(db: AsyncSession) -> None:
+    conversation_id, agent_id = await _conversation(db)
+    for run_id, message_id in (("r1", "original"), ("r2", "original"), ("r3", "new")):
+        scope = RunScope(unit_context(TEST_USER_ID), conversation_id, agent_id, run_id)
+        guard = Guard(KR_DEFAULT, scope.org_context.tenant_id if scope.org_context else None, scope)
+        checked = await guard.check([SECRET], "llm_send", message_ids=[message_id])
+        assert checked[0].blocked
+        await guard.flush()
+    async with TestSession() as check:
+        events = list(
+            await check.scalars(select(AuditEvent).where(AuditEvent.action == "guardrail.block"))
+        )
+    assert {event.run_id for event in events} == {"r1", "r3"}
