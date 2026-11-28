@@ -395,9 +395,7 @@ async def _run_wait_response(
     handoff = None
     if handed:
         # A run worker executes it: the run and its job are accepted together.
-        handoff = run_jobs.Handoff(
-            db, principal, run_jobs.WaitJob(native=native, external_user=request.user)
-        )
+        handoff = run_jobs.Handoff(db, principal, native=native)
     run = await runtime_service.create_run_row(
         db,
         principal=principal,

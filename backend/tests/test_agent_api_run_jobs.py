@@ -117,7 +117,6 @@ async def test_the_api_accepts_and_a_worker_executes(
     assert job.payload == {
         "api_run_id": str(run.id),
         "native": True,
-        "external_user": "external-user-1",
     }
     assert job.idempotency_key == str(run.id)
     audit = await db.scalar(

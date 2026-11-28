@@ -47,14 +47,6 @@ from app.services.conversation_run_state import transition_run
 FAILED = "AGENT_API_RUN_FAILED"
 
 
-@dataclass(frozen=True, slots=True)
-class WaitJob:
-    """What the worker cannot read back from the accepted run."""
-
-    native: bool  # only the native endpoints may answer ``waiting`` (17.3)
-    external_user: str | None  # the caller's end-user id of a run without a thread
-
-
 async def handed() -> bool:
     """A blocking run accepted now goes to a run worker instead of this process."""
     sessions = platform_sessions("conversation_run.queue", maker=async_session)
@@ -62,7 +54,7 @@ async def handed() -> bool:
 
 
 async def enqueue_wait(
-    db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun, job: WaitJob
+    db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun, *, native: bool
 ) -> Job:
     """Issue the run's job in the transaction that accepts the run. One job per run."""
     return await service.enqueue(
@@ -70,7 +62,7 @@ async def enqueue_wait(
         principal.context,
         service.EnqueueRequest(
             API_JOB,
-            {"api_run_id": str(run.id), "native": job.native, "external_user": job.external_user},
+            {"api_run_id": str(run.id), "native": native},
             # The execution run: the stale sweep leaves a run alone while its job can
             # still be taken by a worker (``site.runs_held_by_workers``).
             resource_id=str(run.conversation_run_id),
@@ -94,12 +86,12 @@ class WaitResult:
 class Handoff:
     """One accepted run's job: issued inside the accepting transaction, then waited for."""
 
-    def __init__(self, db: AsyncSession, principal: ApiKeyPrincipal, job: WaitJob) -> None:
-        self._db, self._principal, self._wait = db, principal, job
+    def __init__(self, db: AsyncSession, principal: ApiKeyPrincipal, *, native: bool) -> None:
+        self._db, self._principal, self._native = db, principal, native
         self._job: Job | None = None
 
     async def issue(self, run: AgentApiRun) -> None:
-        self._job = await enqueue_wait(self._db, self._principal, run, self._wait)
+        self._job = await enqueue_wait(self._db, self._principal, run, native=self._native)
 
     async def result(self) -> WaitResult | None:
         """The worker's outcome, or "not failed" when the wait time is up first.
@@ -153,8 +145,8 @@ async def _prepare(
         principal=principal,
         deployment=deployment,
         conversation=conversation,
-        external_user=(thread.external_user if thread is not None else None)
-        or context.payload.get("external_user"),
+        # A stateless caller's display identifier is not used for execution or authorization.
+        external_user=thread.external_user if thread is not None else None,
         required_scope="invoke",
     )
     return runtime_service.ApiOwnedExecution(
