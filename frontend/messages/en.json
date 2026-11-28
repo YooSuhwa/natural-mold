@@ -2902,6 +2902,7 @@
       "appliedAt": "Applied {time}",
       "textOnly": "Run instructions support plain text. Remove attachments and references to continue.",
       "tooLong": "An instruction can contain up to {limit} characters.",
+      "approvalPending": "An earlier approval is still waiting for a decision.",
       "inactive": "This run has ended. You can send your draft as the next request.",
       "unavailable": "Instructions are unavailable for this run.",
       "failed": "Could not confirm receipt of this instruction.",

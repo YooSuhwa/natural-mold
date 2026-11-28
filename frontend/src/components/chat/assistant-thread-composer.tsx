@@ -138,10 +138,14 @@ export function ThreadComposer({
   )
   const [applyNowOpen, setApplyNowOpen] = useState(false)
   const applyNow = () => {
+    // A second press while the first is still on its way must not offer to stop the run.
+    if (aui.composer.getState().isEmpty || runSteer.submitting) return
     if (runSteer.ready) runSteer.send()
     else setApplyNowOpen(true)
   }
   const runtimeQueue = useAuiState((s) => s.thread.isRunning && s.thread.capabilities.queue)
+  // The choice belongs to the work that was running when it was opened.
+  if (applyNowOpen && !serverQueueSend && !runtimeQueue) setApplyNowOpen(false)
   const runningEnter = useMySettingValue(CHAT_RUNNING_ENTER) === 'steer' ? 'steer' : 'queue'
   const keySend =
     serverQueueSend || runtimeQueue

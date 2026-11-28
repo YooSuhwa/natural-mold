@@ -25,6 +25,8 @@ export interface MySettings {
 export interface FeatureRow extends SettingState {
   /** What this layer saved; `null` follows the layer above. */
   stored: boolean | null
+  /** What this layer says by itself: its saved value, else what it follows. */
+  own: boolean
   allowed_above: boolean
 }
 

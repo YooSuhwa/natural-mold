@@ -113,9 +113,8 @@ export function useRunSteerSubmission(
         // must identify the same request and the same original run.
         if (isAmbiguous(error)) {
           const rows = await conversationRunSteersApi.list(conversationId).catch(() => [])
-          const received = rows.find(
-            (row) => row.client_request_id === request.requestId && row.run_id === request.runId,
-          )
+          // A held instruction moves to the run that resumes the one it was sent to.
+          const received = rows.find((row) => row.client_request_id === request.requestId)
           if (received) return received
         }
         throw error
@@ -176,15 +175,18 @@ export function useRunSteerSubmission(
   const errorMessage =
     !submit.isError || submit.variables.text !== draft
       ? null
-      : error instanceof ApiError && error.status === 404
-        ? 'unavailable'
-        : error instanceof ApiError && error.code === 'STEER_RUN_INACTIVE'
-          ? 'inactive'
-          : 'failed'
+      : error instanceof ApiError && error.code === 'STEER_APPROVAL_PENDING'
+        ? 'approvalPending'
+        : error instanceof ApiError && error.status === 404
+          ? 'unavailable'
+          : error instanceof ApiError && error.code === 'STEER_RUN_INACTIVE'
+            ? 'inactive'
+            : 'failed'
   return {
     send,
     disabled,
     ready: !disabled,
+    submitting: submit.isPending,
     visible: enabled && (isRunning || retryOriginal),
     retryOriginal,
     textOnly,

@@ -165,8 +165,9 @@ export function ApplyNowControl({
             disabled={isEmpty || pending}
             aria-label={t('restart')}
             data-moldy-queue-send-now-new
-            // Arrived here from the keyboard: Enter confirms the only way left.
-            autoFocus={!steer.ready}
+            // From the keyboard, Enter confirms only when stopping is the one way there is.
+            // While the running work may still take the message, nothing is preselected.
+            autoFocus={!steer.visible}
             onClick={() => {
               onInterrupt()
               onOpenChange(false)

@@ -380,3 +380,24 @@ def test_steer_in_values_does_not_hide_a_prior_response_or_tool_call() -> None:
         {"messages": [human, {"type": "ai", "tool_calls": [{"id": "read"}]}, steer]}, calls
     )
     assert calls == {"read"}
+
+
+async def test_a_held_receipt_is_a_valid_stored_event(
+    db: AsyncSession, receipts: tuple[UUID, UUID, list[UUID]]
+) -> None:
+    from app.agent_runtime.chat_steer_protocol import valid_stored_steer
+
+    conversation_id, run_id, ids = receipts
+    row = await db.get(ConversationRunSteer, ids[0])
+    assert row is not None
+    row.status = "held"  # the run asked for an approval before it could take this one
+    await db.commit()
+    feed = RunSteerReceiptFeed(unit_context(TEST_USER_ID), conversation_id, run_id)
+
+    events = await feed.changed_events(first_seq=1, force=True)
+
+    held = [e for e in events if e["data"]["payload"]["status"] == "held"]
+    assert [e["data"]["payload"]["steer_id"] for e in held] == [str(ids[0])]
+    assert all(
+        valid_stored_steer(e, conversation_id=conversation_id, run_id=str(run_id)) for e in events
+    )

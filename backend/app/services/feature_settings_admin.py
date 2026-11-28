@@ -64,6 +64,11 @@ def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
             FeatureRow(
                 **asdict(decide(setting.key, stored)),
                 stored=saved if isinstance(saved, bool) else None,
+                # A company without a saved value follows its kind's default; an organization
+                # follows the company.
+                own=saved
+                if isinstance(saved, bool)
+                else layer != "company" or bool(setting.defaults[stored.kind]),
                 allowed_above=allowed_above(setting, layer, stored),
             )
         )

@@ -39,6 +39,7 @@ class MySettingsPatch(BaseModel):
 
 class FeatureRow(SettingState):
     stored: bool | None  # what this layer saved; ``None`` follows the layer above
+    own: bool  # what this layer says by itself: its saved value, else what it follows
     allowed_above: bool  # whether the layers above leave the feature on
 
 

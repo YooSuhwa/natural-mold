@@ -134,8 +134,7 @@ function FeatureField({
   const t = useTranslations('featureSettings')
   const known = KNOWN.has(row.key)
   const label = known ? t(`features.${row.key}.label`) : row.key
-  // What this layer itself says; a layer above that turned it off is the reason shown.
-  const own = row.stored ?? (row.blocked_by === layer ? false : row.allowed_above)
+  // The switch shows what this layer itself says; a layer above that has it off is the reason.
   const blocked = row.value === false && row.blocked_by !== null && row.blocked_by !== layer
   const reason = !blocked
     ? null
@@ -167,7 +166,7 @@ function FeatureField({
     >
       <Switch
         aria-label={label}
-        checked={own && row.allowed_above}
+        checked={row.own && row.allowed_above}
         disabled={disabled || !row.allowed_above}
         onCheckedChange={(checked) => onChange(row.key, checked)}
         data-testid={`feature-${row.key}`}

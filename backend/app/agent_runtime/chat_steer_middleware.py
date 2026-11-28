@@ -167,28 +167,32 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
             return await handler(request)
         return await observe_model_delivery(request, handler, receipt)
 
-    @hook_config(can_jump_to=["model"])
-    async def aafter_model(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
+    async def aafter_model(self, state: RunSteerState, runtime: Runtime) -> None:
         run = self._bound_run()
         if run is None:
-            return None
+            return
         receipt = run_receipt(state.get("moldy_run_steer_receipts"), run.run_id)
         if not receipt:
-            return None
+            return
         outstanding = {UUID(raw) for raw in receipt["ids"]}.difference(self._confirmed)
         if outstanding:
             await self._confirm(run, outstanding)
-        return await self._at_end_boundary(run, state)
 
-    async def _at_end_boundary(self, run: _Run, state: RunSteerState) -> dict[str, Any] | None:
+    @hook_config(can_jump_to=["model"])
+    async def aafter_agent(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
         """An answer is final only once nothing is waiting for the run that wrote it.
 
-        The model just answered without asking for a tool, so the run is about to end. What
-        the user sent while that answer was being written goes back to the model in this
-        run; what arrives after the run has ended becomes the next input (rollover).
+        The model answered without asking for a tool, so the run is about to end. What the
+        user sent while that answer was being written goes back to the model in this run;
+        what arrives after the run has ended becomes the next input (rollover).
+
+        This runs after every ``after_model`` hook has seen the answer (moderation, call
+        limits, output redaction), and as the first ``after_agent`` hook because this
+        middleware is listed last: the others run once the agent really ends.
         """
+        run = self._bound_run()
         last = state["messages"][-1] if state["messages"] else None
-        if not isinstance(last, AIMessage) or last.tool_calls:
+        if run is None or not isinstance(last, AIMessage) or last.tool_calls:
             return None
         staged = await self._stage(run, state)
         return {**staged, "jump_to": "model"} if staged else None

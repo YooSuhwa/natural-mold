@@ -30,6 +30,7 @@ function view(row: Partial<FeatureRow>, history: FeatureSettingsView['history'] 
         blocked_by: 'company',
         reason: 'company_off',
         stored: null,
+        own: false,
         allowed_above: true,
         ...row,
       },
@@ -47,7 +48,9 @@ describe('feature settings sections', () => {
 
   it('lets a company admin turn a feature on', async () => {
     api.company.mockResolvedValue(view({}))
-    api.putCompany.mockResolvedValue(view({ value: true, source: 'company', stored: true }))
+    api.putCompany.mockResolvedValue(
+      view({ value: true, source: 'company', stored: true, own: true }),
+    )
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
 
     const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)
@@ -103,8 +106,21 @@ describe('feature settings sections', () => {
     expect(api.putOrganization).toHaveBeenCalledWith('org-1', CHAT_STEER, null, VERSION)
   })
 
+  it('keeps a company that is off by default unchecked while the operator has stopped it', async () => {
+    api.company.mockResolvedValue(
+      view({ source: 'operator', blocked_by: 'operator', reason: 'operator_stop' }),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(
+      '운영자가 이 기능을 일시 중지했습니다.',
+    )
+  })
+
   it('is read-only for members', async () => {
-    api.company.mockResolvedValue(view({ value: true, source: 'company', stored: true }))
+    api.company.mockResolvedValue(view({ value: true, source: 'company', stored: true, own: true }))
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit={false} />)
 
     const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)

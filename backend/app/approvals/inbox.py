@@ -38,7 +38,7 @@ from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.user import User
-from app.services.conversation_run_steers import review_held_steers
+from app.services.conversation_run_steers import resuming_without_decision, review_held_steers
 
 logger = logging.getLogger(__name__)
 
@@ -357,17 +357,17 @@ async def _expire_one(due: _Due) -> None:
             if resumable and user is not None and conversation is not None:
                 # The user was not there to decide, so what they wrote while waiting is not
                 # applied either. The agent hears the rejection and finishes its turn.
-                await review_held_steers(db, row.run_id)
-                await _respond(
-                    db,
-                    row=row,
-                    conversation=conversation,
-                    decisions=rejections,
-                    user=user,
-                    context=context,
-                    request=None,
-                    channel="expiry",
-                )
+                with resuming_without_decision():
+                    await _respond(
+                        db,
+                        row=row,
+                        conversation=conversation,
+                        decisions=rejections,
+                        user=user,
+                        context=context,
+                        request=None,
+                        channel="expiry",
+                    )
         except (InboxError, AppError) as exc:
             logger.info("expired approval %s not resumed: %s", due.id, exc)
             await db.rollback()

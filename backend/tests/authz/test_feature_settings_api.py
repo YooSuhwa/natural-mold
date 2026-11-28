@@ -50,6 +50,7 @@ async def test_a_member_sees_that_the_company_has_it_off(client: AsyncClient) ->
         "blocked_by": "company",
         "reason": "company_off",
         "stored": None,
+        "own": False,
         "allowed_above": True,
     }
     assert response.json()["history"] == []
@@ -111,6 +112,23 @@ async def test_a_company_admin_turns_it_on_with_a_version_and_a_record(
     assert _steer(cleared.json())["value"] is False
     await db.refresh(tenant)
     assert tenant.settings["features"] == {}
+
+
+async def test_an_operator_stop_does_not_change_what_the_company_itself_says(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "chat_steer_enabled", False)
+
+    row = _steer((await client.get(COMPANY)).json())
+    inherited = _steer((await client.get(ORG)).json())
+
+    # Off because of the operator, and the company's own switch is still off by default.
+    assert (row["value"], row["blocked_by"], row["own"]) == (False, "operator", False)
+    assert (inherited["blocked_by"], inherited["own"], inherited["allowed_above"]) == (
+        "operator",
+        True,
+        False,
+    )
 
 
 async def test_a_setting_the_layer_does_not_have_is_refused(

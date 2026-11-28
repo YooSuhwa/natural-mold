@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from deepagents import create_deep_agent
+from langchain.agents.middleware import AgentMiddleware
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, RemoveMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -195,12 +196,20 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
                     admitted.append(row.id)
             return self._generate(messages, *args, **kwargs)
 
+    checked: list[str] = []
+
+    class OutputCheck(AgentMiddleware[steer.RunSteerState]):
+        """Stands for moderation, call limits and redaction: they act on every answer."""
+
+        def after_model(self, state: Any, runtime: Any) -> None:
+            checked.append(str(state["messages"][-1].content))
+
     saver = InMemorySaver()
     graph = create_deep_agent(
         model=AnsweringModel(
             responses=[AIMessage(content="요약입니다."), AIMessage(content="표입니다.")]
         ),
-        middleware=[steer.RunSteerMiddleware(CONVERSATION_STEERS)],
+        middleware=[OutputCheck(), steer.RunSteerMiddleware(CONVERSATION_STEERS)],
         checkpointer=saver,
     )
     config: RunnableConfig = {
@@ -220,6 +229,8 @@ async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_sam
         ["요약해줘"],
         ["요약해줘", "요약입니다.", "표로 정리해줘"],
     ]
+    # Going back to the model must not let the first answer skip the other checks.
+    assert checked == ["요약입니다.", "표입니다."]
     assert result["messages"][2].id == steer.steer_message_id(admitted[0])
     assert await confirmed_steer_ids(
         conversation_id, run.id, admitted, saver=saver, tenant_id=context.tenant_id

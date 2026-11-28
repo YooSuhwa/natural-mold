@@ -148,6 +148,60 @@ describe('지금 반영', () => {
     expect(onSteer).toHaveBeenCalledOnce()
   })
 
+  it('does not offer to stop the work on a second press while the first is on its way', async () => {
+    const user = userEvent.setup()
+    let arrive: (() => void) | undefined
+    const submit = vi.mocked(conversationRunSteersApi.submit)
+    const answer = submit.getMockImplementation()
+    if (!answer) throw new Error('missing default steer response')
+    submit.mockImplementation(async (id, request) => {
+      await new Promise<void>((resolve) => {
+        arrive = resolve
+      })
+      return answer(id, request)
+    })
+    const input = await composer()
+
+    await user.type(input, '국내 사례만')
+    await waitFor(async () => {
+      await user.keyboard('{Control>}{Enter}{/Control}')
+      expect(submit).toHaveBeenCalledOnce()
+    })
+    await user.keyboard('{Control>}{Enter}{/Control}{Enter}')
+
+    expect(screen.queryByRole('button', { name: '중단하고 새로 시작' })).not.toBeInTheDocument()
+    expect(onSteer).not.toHaveBeenCalled()
+    expect(submit).toHaveBeenCalledOnce()
+    arrive?.()
+    await waitFor(() => expect(input).toHaveValue(''))
+  })
+
+  it('preselects nothing while it is still finding out whether the work can take it', async () => {
+    vi.mocked(conversationRunsApi.active).mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup()
+    const input = await composer()
+
+    await user.type(input, '국내 사례만{Control>}{Enter}{/Control}')
+
+    const restart = await screen.findByRole('button', { name: '중단하고 새로 시작' })
+    expect(restart).not.toHaveFocus()
+    expect(screen.getByRole('button', { name: '진행 중인 작업에 반영' })).toBeDisabled()
+    await user.keyboard('{Enter}')
+    expect(onSteer).not.toHaveBeenCalled()
+  })
+
+  it('does nothing on an empty message', async () => {
+    const user = userEvent.setup()
+    const input = await composer()
+
+    await user.click(input)
+    await user.keyboard('{Control>}{Enter}{/Control}')
+
+    expect(screen.queryByRole('button', { name: '중단하고 새로 시작' })).not.toBeInTheDocument()
+    expect(conversationRunSteersApi.submit).not.toHaveBeenCalled()
+    expect(onSteer).not.toHaveBeenCalled()
+  })
+
   it('follows the user who prefers Enter to apply now', async () => {
     settings.mine.mockResolvedValue(mine(true, 'steer'))
     const user = userEvent.setup()

@@ -41762,6 +41762,10 @@
           "title": "Key",
           "type": "string"
         },
+        "own": {
+          "title": "Own",
+          "type": "boolean"
+        },
         "reason": {
           "anyOf": [
             {
@@ -41819,6 +41823,7 @@
         "value",
         "source",
         "stored",
+        "own",
         "allowed_above"
       ],
       "title": "FeatureRow",

@@ -27,6 +27,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.services.conversation_run_queue_persistence import enqueue_input_with_result
+from app.services.conversation_run_service import get_latest_interrupted_run
 from app.services.conversation_run_steers import lock_steer_conversation
 
 logger = logging.getLogger(__name__)
@@ -170,13 +171,21 @@ async def _reconcile(
         )
     )
     confirmed = await _confirmed_deliveries(db, context, run, rows)
+    # Still waiting for its approval. Once a resume exists nothing will come back for a row
+    # left here, so it goes to the queue like the leftovers of any other finished run.
+    stopped = None
+    if run.status == "interrupted":
+        stopped = await get_latest_interrupted_run(
+            db, conversation_id=conversation_id, context=context
+        )
+    waiting = stopped is not None and stopped.id == run.id
     for row in rows:
         if row.id in confirmed:
             row.status = "applied"
             row.applied_at = utc_now_naive()
         elif row.delivery_started_at is not None:
             row.status = "needs_review"
-        elif run.status == "interrupted":
+        elif waiting:
             # The run stopped for an approval: the run that resumes it takes the instruction.
             row.status = "held"
         else:

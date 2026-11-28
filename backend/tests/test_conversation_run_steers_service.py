@@ -24,6 +24,10 @@ from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.organization import Organization, OrganizationMember
 from app.schemas.conversation_run_steer import ConversationRunSteerCreate
 from app.services import conversation_run_queue_service, conversation_run_service
+from app.services.conversation_run_steer_rollover import (
+    reconcile_terminal_steers,
+    recover_terminal_steers,
+)
 from app.services.conversation_run_steers import (
     admit_steer,
     claim_steers_for_model,
@@ -35,6 +39,7 @@ from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.unit_scope_fixture import ensure_unit_scope, unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.sqlite_test_engine import TestSession
 
 OWNER = unit_context(TEST_USER_ID)
 
@@ -361,6 +366,90 @@ async def test_an_instruction_cannot_be_held_for_a_run_that_was_already_resumed(
         await _admit(db, run, "late")
 
     _assert_conflict(exc.value, "STEER_RUN_INACTIVE")
+
+
+async def test_an_instruction_received_before_the_approval_follows_the_resume_too(
+    db: AsyncSession,
+) -> None:
+    # The decision can arrive before the stopped run's leftovers are settled.
+    run = await _running(db)
+    early = await _admit(db, run, "국내 사례만 남겨줘")
+    await db.commit()
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+
+    resumed = await _resume(db, run)
+
+    await db.refresh(early)
+    assert (early.status, early.run_id) == ("pending", resumed.id)
+    await reconcile_terminal_steers(
+        db, conversation_id=run.conversation_id, run_id=run.id, context=OWNER
+    )
+    await db.commit()
+    await db.refresh(early)
+    assert (early.status, early.run_id) == ("pending", resumed.id)
+    assert (await db.scalars(select(ConversationRunInput))).all() == []
+
+
+async def test_retrying_a_held_instruction_after_the_resume_returns_its_receipt(
+    db: AsyncSession,
+) -> None:
+    run = await _running(db)
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+    request_id = uuid.uuid4()
+    held = await _admit(db, run, "국내 사례만 남겨줘", request_id=request_id)
+    await db.commit()
+    resumed = await _resume(db, run)
+    await db.refresh(held)
+    assert held.run_id == resumed.id
+
+    # The client never saw the first response and sends the same request again.
+    again = await _admit(db, run, "국내 사례만 남겨줘", request_id=request_id)
+
+    assert again.id == held.id and again.run_id == resumed.id
+    with pytest.raises(HTTPException) as exc:
+        await _admit(db, run, "다른 내용", request_id=request_id)
+    _assert_conflict(exc.value, "STEER_IDEMPOTENCY_CONFLICT")
+
+
+async def test_an_abandoned_approval_does_not_hold_instructions_for_the_new_run(
+    db: AsyncSession,
+) -> None:
+    stopped = await _running(db)
+    await conversation_run_service.transition_run(db, stopped, "interrupted", interrupt_id="A")
+    await db.commit()
+    working = await _running(db, stopped.conversation_id)
+
+    with pytest.raises(HTTPException) as exc:
+        await _admit(db, working, "late")
+
+    _assert_conflict(exc.value, "STEER_APPROVAL_PENDING")
+    assert not await list_steers(db, conversation_id=working.conversation_id, context=OWNER)
+
+
+async def test_an_instruction_held_for_a_run_that_finished_anyway_becomes_the_next_request(
+    db: AsyncSession,
+) -> None:
+    run = await _running(db)
+    pending = await record_pending(
+        db,
+        run,
+        [PendingInterrupt("approval-1", {"action_requests": [{"name": "save", "args": {}}]})],
+        origin=RunOrigin(),
+    )
+    await db.commit()
+    held = await _admit(db, run, "국내 사례만 남겨줘")
+    await db.commit()
+    assert held.status == "held" and len(pending) == 1
+    # The run ended without stopping for that approval after all.
+    await conversation_run_service.transition_run(db, run, "completed")
+    await db.commit()
+
+    await recover_terminal_steers(TestSession, lambda _: TestSession())
+
+    await db.refresh(held)
+    assert held.status == "queued" and held.queued_input_id is not None
 
 
 async def test_model_boundary_rechecks_permission_after_request_memo_allowed_it(

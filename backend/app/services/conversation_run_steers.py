@@ -7,11 +7,12 @@ request IDs and sequences with terminal reconciliation and goal transitions.
 from __future__ import annotations
 
 from collections.abc import Collection
+from contextvars import ContextVar
 from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
@@ -148,12 +149,24 @@ async def _admission_status(db: AsyncSession, run: ConversationRun, context: Org
     """``pending`` for a working run, ``held`` for one that waits for the user's approval.
 
     A held instruction is not part of the approval: it stays with the stopped run and moves
-    to the run that resumes it (``release_held_steers``).
+    to the run that resumes it (``release_held_steers``). Only this run's own approval holds
+    it; an older approval the user walked away from still refuses, as it refuses delivery.
     """
     working = run.is_active and run.status in ("queued", "running") and not run.cancel_requested_at
-    held = False
     if working:
-        held = await _waiting_for_approval(db, run, context)
+        asked = await db.scalar(
+            select(ApprovalRequest.id)
+            .where(
+                ApprovalRequest.run_id == run.id,
+                ApprovalRequest.tenant_id == context.tenant_id,
+                ApprovalRequest.status == "pending",
+                ApprovalRequest.kind == "tool",
+            )
+            .limit(1)
+        )
+        if asked is None and await _waiting_for_approval(db, run, context):
+            raise _conflict("STEER_APPROVAL_PENDING")
+        held = asked is not None
     else:
         stopped = await conversation_run_service.get_latest_interrupted_run(
             db, conversation_id=run.conversation_id, context=context
@@ -163,6 +176,36 @@ async def _admission_status(db: AsyncSession, run: ConversationRun, context: Org
         held = True
     await _require_chat_origin(db, run, context)
     return "held" if held else "pending"
+
+
+_UNDECIDED: ContextVar[bool] = ContextVar("moldy_resume_without_decision", default=False)
+
+
+class resuming_without_decision:  # noqa: N801 - used as ``with resuming_without_decision():``
+    """A resume nobody decided (an expired approval): what was held is not applied by it."""
+
+    def __enter__(self) -> None:
+        self._token = _UNDECIDED.set(True)
+
+    def __exit__(self, *_: object) -> None:
+        _UNDECIDED.reset(self._token)
+
+
+async def _resumed_from(db: AsyncSession, run_id: UUID, ancestor_id: UUID) -> bool:
+    """Whether ``run_id`` continues ``ancestor_id`` through resumes."""
+    current = run_id
+    for _ in range(16):
+        parent = await db.scalar(
+            select(ConversationRun.parent_run_id).where(
+                ConversationRun.id == current, ConversationRun.source == "resume"
+            )
+        )
+        if parent is None:
+            return False
+        if parent == ancestor_id:
+            return True
+        current = parent
+    return False
 
 
 async def release_held_steers(
@@ -180,16 +223,17 @@ async def release_held_steers(
     """
     # The caller holds the conversation lock every admission and claim takes first, so the
     # rows cannot change underneath; no further row lock is taken here.
-    held = (
-        ConversationRunSteer.conversation_id == conversation.id,
-        ConversationRunSteer.status == "held",
-    )
-    if interrupted_parent is not None:
+    waiting = ConversationRunSteer.conversation_id == conversation.id
+    if interrupted_parent is not None and not _UNDECIDED.get():
         branch = conversation.active_branch_checkpoint_id
         await db.execute(
             update(ConversationRunSteer)
             .where(
-                *held,
+                waiting,
+                # Also what the stopped run had received but not yet been given: its
+                # terminal settlement may not have marked it held yet.
+                ConversationRunSteer.status.in_(("held", "pending")),
+                ConversationRunSteer.delivery_started_at.is_(None),
                 ConversationRunSteer.run_id == interrupted_parent.id,
                 ConversationRunSteer.user_id == run.user_id,
                 ConversationRunSteer.source_branch_checkpoint_id.is_(None)
@@ -199,9 +243,20 @@ async def release_held_steers(
             .values(run_id=run.id, status="pending")
             .execution_options(synchronize_session=False)
         )
+    left = ConversationRunSteer.status == "held"
+    if interrupted_parent is not None:
+        # Nothing the stopped run had not yet been given follows a resume it did not move to.
+        left = or_(
+            left,
+            and_(
+                ConversationRunSteer.status == "pending",
+                ConversationRunSteer.delivery_started_at.is_(None),
+                ConversationRunSteer.run_id == interrupted_parent.id,
+            ),
+        )
     await db.execute(
         update(ConversationRunSteer)
-        .where(*held)
+        .where(waiting, left)
         .values(status="needs_review")
         .execution_options(synchronize_session=False)
     )
@@ -248,7 +303,9 @@ async def admit_steer(
         )
     )
     if existing is not None:
-        if existing.run_id != run_id or existing.text != text:
+        # A held instruction moves to the run that resumes the one it was sent to.
+        same_run = existing.run_id == run_id or await _resumed_from(db, existing.run_id, run_id)
+        if not same_run or existing.text != text:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
     status = await _admission_status(db, run, context)
