@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -509,6 +511,73 @@ async def get_run(
     )
 
 
+class _StreamFrames:
+    """A streaming call's frames and who records the run's end.
+
+    The request records it when it executes the run. When a worker does, the worker has
+    recorded it and the request only reads; a caller that goes away then stops the run.
+    """
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        principal: ApiKeyPrincipal,
+        run: AgentApiRun,
+        source: run_jobs.StreamSource,
+    ) -> None:
+        self._db, self._principal, self._run, self._source = db, principal, run, source
+        self.frames = source.frames
+        self._ended = False
+
+    async def succeeded(self) -> None:
+        self._ended = True
+        if not self._source.stored:
+            await runtime_service.mark_run_succeeded(self._db, self._run, output={})
+
+    async def failed(self, error: Exception) -> None:
+        self._ended = True
+        if not self._source.stored:
+            await runtime_service.mark_run_failed(
+                self._db, self._run, code="AGENT_API_STREAM_FAILED", message=str(error)
+            )
+
+    async def close(self) -> None:
+        await self.frames.aclose()
+        if self._source.stored and not self._ended:
+            # Runs to its end even while the request itself is being cancelled.
+            await asyncio.shield(
+                run_jobs.stop_stream(self._principal, self._run.conversation_run_id)
+            )
+
+
+@asynccontextmanager
+async def _stream_frames(
+    db: AsyncSession,
+    principal: ApiKeyPrincipal,
+    run: AgentApiRun,
+    handoff: run_jobs.Handoff | None,
+    execution: runtime_service.ApiOwnedExecution,
+) -> AsyncIterator[_StreamFrames]:
+    try:
+        source = await run_jobs.open_stream(handoff, db, principal, run, execution)
+    except AppError as error:
+        # Taken back and no longer allowed: the stream answers with the refusal.
+        await runtime_service.mark_run_failed(
+            db, run, code="AGENT_API_STREAM_FAILED", message=str(error)
+        )
+        source = run_jobs.StreamSource(_refused(error), stored=True)
+    stream = _StreamFrames(db, principal, run, source)
+    try:
+        yield stream
+    finally:
+        await stream.close()
+
+
+async def _refused(error: Exception) -> AsyncGenerator[str, None]:
+    raise error
+    yield ""  # pragma: no cover - makes this an async generator
+
+
 async def _run_stream_response(
     *,
     request: AgentRunRequest,
@@ -522,6 +591,8 @@ async def _run_stream_response(
         request.agent_id,
         required_scope="stream",
     )
+    # Decided before anything is written: where this run will execute.
+    handoff = run_jobs.Handoff(db, principal, native=False) if await run_jobs.handed() else None
     messages = runtime_service.validate_messages(request)
     if thread_id is not None:
         thread = await runtime_service.get_thread_for_public_id(
@@ -569,6 +640,7 @@ async def _run_stream_response(
         mode="stream",
         input_payload={"messages": messages},
         metadata=request.metadata,
+        issue_job=handoff.issue if handoff is not None else None,
     )
     await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
@@ -596,30 +668,24 @@ async def _run_stream_response(
     await db.commit()
 
     async def generator() -> AsyncGenerator[str, None]:
-        internal = runtime_service.stream_owned_run(owned_execution)
-        adapted = adapt_internal_stream(
-            internal,
-            run_id=run.public_id,
-            thread_id=public_thread_id,
-            agent_id=deployment.public_id,
-        )
-        try:
-            async for chunk in adapted:
-                yield chunk
-            await runtime_service.mark_run_succeeded(db, run, output={})
-        except Exception as exc:  # noqa: BLE001 - stream errors must be visible to clients
-            await runtime_service.mark_run_failed(
-                db,
-                run,
-                code="AGENT_API_STREAM_FAILED",
-                message=str(exc),
-            )
-            from app.agent_runtime.streaming import format_sse
+        from app.agent_runtime.streaming import format_sse
 
-            yield format_sse("error", {"message": str(exc)})
-        finally:
-            await adapted.aclose()
-            await internal.aclose()
+        async with _stream_frames(db, principal, run, handoff, owned_execution) as stream:
+            adapted = adapt_internal_stream(
+                stream.frames,
+                run_id=run.public_id,
+                thread_id=public_thread_id,
+                agent_id=deployment.public_id,
+            )
+            try:
+                async for chunk in adapted:
+                    yield chunk
+                await stream.succeeded()
+            except Exception as exc:  # noqa: BLE001 - stream errors must be visible to clients
+                await stream.failed(exc)
+                yield format_sse("error", {"message": str(exc)})
+            finally:
+                await adapted.aclose()
 
     return StreamingResponse(
         generator(),
@@ -641,6 +707,8 @@ async def _run_openai_stream_response(
         request.agent_id,
         required_scope="stream",
     )
+    # Decided before anything is written: where this run will execute.
+    handoff = run_jobs.Handoff(db, principal, native=False) if await run_jobs.handed() else None
     messages = runtime_service.validate_messages(request)
     conversation = await runtime_service.create_api_conversation(
         db,
@@ -665,6 +733,7 @@ async def _run_openai_stream_response(
         mode="openai_stream",
         input_payload={"messages": messages},
         metadata=request.metadata,
+        issue_job=handoff.issue if handoff is not None else None,
     )
     await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
@@ -680,29 +749,23 @@ async def _run_openai_stream_response(
     )
 
     async def generator() -> AsyncGenerator[str, None]:
-        internal = runtime_service.stream_owned_run(owned_execution)
-        adapted = adapt_internal_stream_to_openai(
-            internal,
-            run_id=run.public_id,
-            model=model,
-            created_at=run.created_at,
-        )
-        try:
-            async for chunk in adapted:
-                yield chunk
-            await runtime_service.mark_run_succeeded(db, run, output={})
-        except Exception as exc:  # noqa: BLE001 - stream errors must be visible to clients
-            await runtime_service.mark_run_failed(
-                db,
-                run,
-                code="AGENT_API_STREAM_FAILED",
-                message=str(exc),
+        async with _stream_frames(db, principal, run, handoff, owned_execution) as stream:
+            adapted = adapt_internal_stream_to_openai(
+                stream.frames,
+                run_id=run.public_id,
+                model=model,
+                created_at=run.created_at,
             )
-            yield format_openai_data_sse({"error": {"message": str(exc)}})
-            yield format_openai_data_sse("[DONE]")
-        finally:
-            await adapted.aclose()
-            await internal.aclose()
+            try:
+                async for chunk in adapted:
+                    yield chunk
+                await stream.succeeded()
+            except Exception as exc:  # noqa: BLE001 - stream errors must be visible to clients
+                await stream.failed(exc)
+                yield format_openai_data_sse({"error": {"message": str(exc)}})
+                yield format_openai_data_sse("[DONE]")
+            finally:
+                await adapted.aclose()
 
     return StreamingResponse(
         generator(),

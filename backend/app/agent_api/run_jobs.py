@@ -1,9 +1,15 @@
-"""A blocking Agent API run as an ``agent_api.run`` job.
+"""An Agent API run as an ``agent_api.run`` job.
 
 The request accepts the run (the run row, its execution envelope and this job commit
-together), then waits for the job and answers with the run as the worker left it. The
-caller's contract does not change: the same run object, the same error codes, the same
-``waiting`` answer for an inbox deployment.
+together). A blocking call then waits for the job and answers with the run as the worker
+left it. The caller's contract does not change: the same run object, the same error
+codes, the same ``waiting`` answer for an inbox deployment.
+
+A streaming call follows the frames the worker stores while it executes and passes them
+through the same adapters as before, so the frames, their order and the closing frame are
+those of a run executed in the request. The worker stores a marker when it starts, the
+frames the adapters use, and an error frame when the run failed or was stopped. A caller
+that goes away stops its run. Stored text passes the trace storage's secret masking.
 
 The job names the accepted run. The worker reloads the API key, deployment, conversation
 and thread from it and builds the configuration through the same authorizing path as the
@@ -20,30 +26,54 @@ import asyncio
 import contextlib
 import json
 import uuid
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass, replace
+from typing import Any, Final
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
-from app.agent_api.dependencies import ApiKeyPrincipal, stored_api_key_principal
+from app.agent_api.dependencies import (
+    ApiKeyPrincipal,
+    refresh_api_key_principal,
+    stored_api_key_principal,
+)
+from app.agent_api.sse_adapter import _parse_internal_sse
+from app.agent_runtime.streaming import format_sse
+from app.authz.agent_api_access import fresh_decision_scope
 from app.config import settings
-from app.conversation_runs import site
+from app.conversation_runs import committed, site
 from app.conversation_runs.lifecycle import wait_handed_job
 from app.conversation_runs.site import API_JOB
-from app.database import async_session, platform_sessions
+from app.database import async_session, platform_sessions, tenant_session
 from app.exceptions import AppError
-from app.jobs import registry, service
+from app.jobs import registry, service, wake
 from app.jobs.context import JobContext
 from app.models.agent_api import AgentApiRun, AgentApiThread
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
+from app.services import trace_storage
 from app.services.agent_execution_lifecycle import RuntimeOwnershipConflict
-from app.services.conversation_run_state import transition_run
+from app.services.conversation_run_state import request_cancel_run, transition_run
 
 FAILED = "AGENT_API_RUN_FAILED"
+STREAM_FAILED = "AGENT_API_STREAM_FAILED"
+STREAM_MODES: Final = frozenset({"stream", "openai_stream"})
+# The frames the stream adapters read; nothing else of the run's events is stored.
+_STORED_EVENTS: Final = frozenset(
+    {"content_delta", "tool_call_start", "tool_call_result", "interrupt"}
+)
+_STARTED: Final = "run_started"
+_ERROR: Final = "error"
+# Stored frames are committed when this many wait, or this long after the first of them.
+_FLUSH_EVENTS: Final = 32
+_FLUSH_SECONDS: Final = 0.25
+_STOPPED: Final = "Agent run was stopped"
+# Between two looks at a job nobody has claimed yet.
+_CLAIM_UNHEARD: Final = 0.25
+_CLAIM_HEARD: Final = 1.0
 
 
 async def handed() -> bool:
@@ -92,6 +122,29 @@ class Handoff:
     async def issue(self, run: AgentApiRun) -> None:
         self._job = await enqueue_wait(self._db, self._principal, run, native=self._native)
 
+    async def started(self, conversation_id: uuid.UUID | None) -> bool:
+        """Whether a worker took the job, for a call that follows the run's stored frames.
+
+        ``False``: no worker that takes these jobs is left and nobody had claimed this
+        one, so it was taken back and the request executes the run itself.
+        """
+        job = self._job
+        if job is None:
+            raise RuntimeError("the run's job was not issued")
+        platform = platform_sessions("conversation_run.queue", maker=async_session)
+        # The worker's first stored frame wakes this wait; the timer covers a lost wake.
+        with wake.Waiter(wake.job_key(job.id), conversation_id) as woken:
+            while True:
+                await self._db.refresh(job)
+                await self._db.commit()
+                if job.state != "queued":
+                    return True
+                if not await site.run_worker_alive(platform, job.type):
+                    if await service.withdraw_queued(self._db, job):
+                        return False
+                    continue
+                await woken.wait(wake.poll_seconds(_CLAIM_UNHEARD, _CLAIM_HEARD))
+
     async def result(self) -> WaitResult | None:
         """The worker's outcome, or "not failed" when the wait time is up first.
 
@@ -129,7 +182,12 @@ class Handoff:
 async def prepare_accepted_wait(
     db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun, *, native: bool
 ) -> runtime_service.ApiOwnedExecution:
-    """Reauthorize accepted work in whichever process takes it after the wait."""
+    """Reauthorize accepted work in whichever process takes it after the wait.
+
+    A streaming run (its stored mode) needs the key's ``stream`` scope and, as in the
+    request, neither records an answer nor waits for an approval.
+    """
+    streaming = run.mode in STREAM_MODES
     if run.deployment_id is None or run.conversation_run_id is None:
         raise AppError(FAILED, "Agent run is no longer available", 409)
     deployment = (
@@ -146,9 +204,9 @@ async def prepare_accepted_wait(
         conversation=conversation,
         # A stateless caller's display identifier is not used for execution or authorization.
         external_user=thread.external_user if thread is not None else None,
-        required_scope="invoke",
+        required_scope="stream" if streaming else "invoke",
     )
-    return runtime_service.ApiOwnedExecution(
+    execution = runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
         conversation_id=conversation.id,
         root_agent_id=deployment.agent_id,
@@ -156,6 +214,11 @@ async def prepare_accepted_wait(
         public_run_id=run.public_id,
         config=config,
         messages=list((run.input or {}).get("messages") or []),
+    )
+    if streaming:
+        return execution
+    return replace(
+        execution,
         api_run_id=run.id,
         approval=runtime_service.approval_mode(deployment, native_wait=native),
     )
@@ -204,6 +267,176 @@ def _failure(error: Exception) -> dict[str, Any]:
     return {"status": "failed", "code": FAILED, "message": "Agent run failed", "http_status": 500}
 
 
+class _Frames:
+    """The frames of a streaming run, stored for the request that follows them."""
+
+    def __init__(self, context: JobContext, conversation_id: uuid.UUID, trace_id: str) -> None:
+        self._context, self._conversation_id, self._trace_id = context, conversation_id, trace_id
+        self._buffer: list[dict[str, Any]] = []
+        self._stored: set[str] = set()
+        self._count = 0
+        self._lock = asyncio.Lock()
+        self._timer: asyncio.Task[None] | None = None
+
+    def _append(self, name: str, data: dict[str, Any]) -> None:
+        self._count += 1
+        self._buffer.append({"id": f"{self._trace_id}-{self._count}", "event": name, "data": data})
+
+    async def start(self) -> None:
+        """The run begins: the request stops waiting for a worker and follows from here."""
+        self._append(_STARTED, {})
+        await self._flush()
+
+    async def add(self, chunk: str) -> None:
+        name, data = _parse_internal_sse(chunk)
+        if name not in _STORED_EVENTS:
+            return
+        self._append(name, data)
+        if len(self._buffer) >= _FLUSH_EVENTS:
+            await self._flush()
+        elif self._timer is None:
+            self._timer = asyncio.create_task(self._later())
+
+    async def _later(self) -> None:
+        await asyncio.sleep(_FLUSH_SECONDS)
+        self._timer = None  # from here on the flush is not cancelled by ``_close``
+        await self._flush()
+
+    async def _flush(self, end: trace_storage.TraceStatus | None = None) -> None:
+        async with self._lock:
+            events, self._buffer = self._buffer, []
+            if not events and end is None:
+                return
+            async with self._context.session() as db:
+                if events:
+                    await trace_storage.append_events(
+                        db,
+                        conversation_id=self._conversation_id,
+                        assistant_msg_id=self._trace_id,
+                        events_chunk=events,
+                        known_event_ids=self._stored,
+                    )
+                if end is not None:
+                    await trace_storage.finalize_turn(
+                        db, assistant_msg_id=self._trace_id, status=end
+                    )
+                await db.commit()
+            self._stored.update(event["id"] for event in events)
+
+    async def _close(self, end: trace_storage.TraceStatus) -> None:
+        timer, self._timer = self._timer, None
+        if timer is not None:
+            timer.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await timer
+        await self._flush(end)
+
+    async def end(self) -> None:
+        await self._close("completed")
+
+    async def fail(self, message: str) -> None:
+        """The stream's last frame: the request answers with this message."""
+        self._append(_ERROR, {"message": message})
+        await self._close("failed")
+
+
+async def _store_stream(execution: runtime_service.ApiOwnedExecution, frames: _Frames) -> None:
+    await frames.start()
+    stream = runtime_service.stream_owned_run(execution)
+    try:
+        async for chunk in stream:
+            await frames.add(chunk)
+    finally:
+        await stream.aclose()
+
+
+class StreamFailed(RuntimeError):
+    """A stored stream ended with an error; its text is what the caller is told."""
+
+
+async def stored_stream(principal: ApiKeyPrincipal, run: AgentApiRun) -> AsyncGenerator[str, None]:
+    """The frames a worker stored for ``run``, as the internal stream the adapters read.
+
+    Every read runs in the key's company and checks the key again. A failed, stopped or
+    lost run ends with ``StreamFailed``, as a failing run does in the request.
+    """
+    if run.conversation_id is None or run.conversation_run_id is None:
+        raise RuntimeError("accepted API run is missing durable ownership")
+    denied = False
+
+    async def authorize(db: AsyncSession) -> None:
+        nonlocal denied
+        try:
+            await refresh_api_key_principal(db, principal)
+        except AppError:
+            denied = True
+            raise
+
+    target = committed.CommittedRun(
+        run.conversation_id,
+        run.conversation_run_id,
+        str(run.conversation_run_id),
+        lambda: tenant_session(principal.context, maker=async_session),
+        authorize,
+    )
+    try:
+        async for event in committed.follow(target):
+            name, data = event.get("event"), event.get("data") or {}
+            if name == _ERROR:
+                raise StreamFailed(str(data.get("message") or "Agent run failed"))
+            if name in _STORED_EVENTS:
+                yield format_sse(name, data)
+    except committed.RunLost:
+        raise StreamFailed("Agent run failed") from None
+    if denied:
+        raise StreamFailed("Agent API key is invalid")
+
+
+@dataclass(slots=True)
+class StreamSource:
+    """Where a streaming call's frames come from."""
+
+    frames: AsyncGenerator[str, None]
+    # A worker executes the run and records its end; this request only reads.
+    stored: bool
+
+
+async def open_stream(
+    handoff: Handoff | None,
+    db: AsyncSession,
+    principal: ApiKeyPrincipal,
+    run: AgentApiRun,
+    execution: runtime_service.ApiOwnedExecution,
+) -> StreamSource:
+    """The stored frames of a run a worker took, else the run executed in this request."""
+    if handoff is not None:
+        if await handoff.started(run.conversation_id):
+            return StreamSource(stored_stream(principal, run), stored=True)
+        # Nobody can take the job. The wait outlived the request's authorization decision.
+        try:
+            with fresh_decision_scope():
+                execution = await prepare_accepted_wait(db, principal, run, native=False)
+            await db.commit()  # the executor reacquires the authorization locks itself
+        except AppError:
+            await close_unstarted(db, run.conversation_run_id)
+            raise
+    return StreamSource(runtime_service.stream_owned_run(execution), stored=False)
+
+
+async def stop_stream(principal: ApiKeyPrincipal, execution_id: uuid.UUID | None) -> None:
+    """The caller went away before its stream ended: the run is stopped, not left to
+    finish for nobody. The process that executes it observes the request."""
+    async with tenant_session(principal.context, maker=async_session) as db:
+        execution = await db.scalar(
+            select(ConversationRun)
+            .where(ConversationRun.id == execution_id, ConversationRun.is_active.is_(True))
+            .with_for_update()
+        )
+        if execution is not None and execution.status in {"queued", "running"}:
+            await request_cancel_run(db, execution)
+            await db.commit()
+
+
 async def run_wait_job(context: JobContext) -> dict[str, Any]:
     run_id = uuid.UUID(str(context.payload["api_run_id"]))
     async with context.session() as db:
@@ -212,7 +445,7 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 AgentApiRun.id == run_id,
                 AgentApiRun.user_id == context.actor_id,
                 AgentApiRun.tenant_id == context.tenant_id,
-                AgentApiRun.mode == "wait",
+                AgentApiRun.mode.in_(("wait", *STREAM_MODES)),
             )
         )
         if run is None:
@@ -221,6 +454,9 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             # It began under an earlier claim: report it, never start it over.
             return {"status": run.status, "repeated": True}
         execution_id = run.conversation_run_id  # read now: a rollback expires the row
+        frames = None
+        if run.mode in STREAM_MODES and run.conversation_id and execution_id:
+            frames = _Frames(context, run.conversation_id, str(execution_id))
         try:
             if run.api_key_id is None:
                 raise AppError(FAILED, "Agent run is no longer available", 409)
@@ -229,11 +465,18 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 db, principal, run, native=bool(context.payload.get("native"))
             )
             await db.commit()  # nothing is held open while the agent works
-            await runtime_service.execute_owned_wait(execution)
-            await db.refresh(run)
+            if frames is None:
+                await runtime_service.execute_owned_wait(execution)
+                await db.refresh(run)
+            else:
+                await _store_stream(execution, frames)
+                await runtime_service.mark_run_succeeded(db, run, output={})
+                await frames.end()
         except asyncio.CancelledError:
             # The run was stopped and recorded its own end. The job reports it now instead
             # of holding its lease until it expires.
+            if frames is not None:
+                await asyncio.shield(frames.fail(_STOPPED))
             return {"status": await asyncio.shield(_status(context, run_id)), "stopped": True}
         except RuntimeOwnershipConflict:
             # Another process executes this run (it took it while this claim prepared).
@@ -244,7 +487,15 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             await close_unstarted(db, execution_id)
             # The stored message is the error's own text, as the request path stored it.
             message = failure["message"] if isinstance(error, AppError) else str(error)
-            await runtime_service.mark_run_failed(db, run, code=failure["code"], message=message)
+            if frames is None:
+                await runtime_service.mark_run_failed(
+                    db, run, code=failure["code"], message=message
+                )
+            else:
+                await runtime_service.mark_run_failed(
+                    db, run, code=STREAM_FAILED, message=str(error)
+                )
+                await frames.fail(str(error))
             return failure
         return {"status": run.status}
 
