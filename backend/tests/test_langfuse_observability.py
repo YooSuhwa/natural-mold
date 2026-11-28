@@ -440,14 +440,26 @@ def test_chat_model_spans_capture_counts_without_graph_content() -> None:
 
 
 def test_chat_exception_reaches_the_caller_without_reaching_the_observation() -> None:
-    from unittest.mock import MagicMock
+    from collections.abc import Iterator
+    from contextlib import contextmanager
 
     from app.observability.langfuse_context import without_exception_details
 
-    observation = MagicMock()
+    exits = []
+
+    @contextmanager
+    def observation() -> Iterator[None]:
+        try:
+            yield
+        except BaseException as exc:
+            exits.append(exc)
+            raise
+        else:
+            exits.append(None)
+
     with (
         pytest.raises(ValueError, match="owner-only fixture"),
-        without_exception_details(observation),
+        without_exception_details(observation()),
     ):
         raise ValueError("owner-only fixture")
-    observation.__exit__.assert_called_once_with(None, None, None)
+    assert exits == [None]
