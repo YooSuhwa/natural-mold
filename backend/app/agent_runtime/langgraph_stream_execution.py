@@ -26,6 +26,7 @@ from app.agent_runtime.run_recovery_checkpoint import (
 from app.agent_runtime.run_start_events import excluded_capabilities_of
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
 _USE_PREPPED_LC_MESSAGES: Any = object()
@@ -163,6 +164,7 @@ async def _stream_langgraph_body(
 
     langgraph_attr("_append_run_message_id")(msg_id_sink, run_id)
 
+    actual_input = await protect_checkpoint_input(cfg, actual_input, run_id)
     langfuse_ctx = langgraph_attr("build_langfuse_run_context")(
         cfg,
         run_id=run_id,
