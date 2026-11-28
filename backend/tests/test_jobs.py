@@ -7,6 +7,7 @@ behaviour (``SKIP LOCKED`` between two workers, RLS) is in
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -58,6 +59,30 @@ async def _enqueue(job_type: str, **request: Any) -> uuid.UUID:
         )
         await db.commit()
         return job.id
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_worker_claims_waiting_job_as_soon_as_a_slot_opens() -> None:
+    ran = asyncio.Event()
+    order: list[str] = []
+
+    async def handler(ctx: JobContext) -> dict[str, Any]:
+        order.append(ctx.payload["name"])
+        if len(order) == 2:
+            ran.set()
+        return {}
+
+    _register("test.slot", handler)
+    for name in ("first", "next"):
+        await _enqueue("test.slot", payload={"name": name})
+    worker = Worker(concurrency=1, types=("test.slot",), poll_seconds=60, maker=TestSession)
+    serving = asyncio.create_task(worker.run_forever())
+    try:
+        await asyncio.wait_for(ran.wait(), timeout=3)
+        assert order == ["first", "next"]
+    finally:
+        worker.stop()
+        await asyncio.wait_for(serving, timeout=3)
 
 
 async def _job(job_id: uuid.UUID) -> Job:
