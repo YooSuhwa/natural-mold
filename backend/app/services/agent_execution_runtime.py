@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.agent_runtime.prepared_run_transaction import (
@@ -118,8 +118,8 @@ async def stream_owned_execution[T](
     operation: Callable[[], AsyncGenerator[T, None]],
 ) -> AsyncGenerator[T, None]:
     """Yield a stream under the same ownership lifecycle as invoke execution."""
-    async with _owned_runtime(request):
-        async for item in operation():
+    async with _owned_runtime(request), aclosing(operation()) as stream:
+        async for item in stream:
             yield item
 
 

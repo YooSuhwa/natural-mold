@@ -168,17 +168,19 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
     async def operation() -> AsyncGenerator[str, None]:
         errors: list[StreamErrorRecord] = []
         saw_error_event = False
-        async for chunk in _runtime_attr("execute_agent_stream")(
+        stream = _runtime_attr("execute_agent_stream")(
             request.config,
             request.messages,
             run_id=request.public_run_id,
             moldy_source="api",
             error_sink=errors,
-        ):
-            if chunk.lstrip().startswith("event: error"):
-                saw_error_event = True
-                continue
-            yield chunk
+        )
+        async with aclosing(stream):
+            async for chunk in stream:
+                if chunk.lstrip().startswith("event: error"):
+                    saw_error_event = True
+                    continue
+                yield chunk
         if errors:
             raise RuntimeError(errors[0].message)
         if saw_error_event:
