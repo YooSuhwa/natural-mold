@@ -412,7 +412,10 @@ class Settings(AuthzSettings):
     e2e_llm_base_url: str = ""
     e2e_llm_api_key: str = ""
     e2e_llm_model: str = ""
-    # Explicit organization enrollment for continuous goals. Empty disables new work.
+    # Operator emergency stop for goals; who may use them is the ``chat.goals`` setting.
+    conversation_goals_enabled: bool = True
+    # Organizations enrolled before the ``chat.goals`` setting existed. They stay on until
+    # their company or organization saves a choice. New enrollment uses the setting.
     conversation_goal_org_ids: frozenset[UUID] = frozenset()
     # Opt-in for checkpoint recovery of ordinary runs with durable owner fencing.
     chat_run_recovery_enabled: bool = False

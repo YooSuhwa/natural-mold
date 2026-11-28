@@ -382,7 +382,8 @@ important settings:
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Must include every frontend origin. |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | Frontend; inlined into the bundle at build time. |
 | `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | Ordinary and side chat transport. Set `langgraph_v3` at build time to use the previous transport. |
-| `CONVERSATION_GOAL_ORG_IDS` | `[]` | JSON array of organization UUIDs that can use goals with completion criteria. |
+| `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). |
+| `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |
 | `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal tenants, off for companies). |
 | `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` | `false`, `false` | Enable independent child work and inbox notifications for chat work. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | Initial organization list for OpenAI conversation cache routing. Company Settings → Models shows the effective list for that company. Save it there to migrate. A saved list (including an empty list) overrides this variable for new runs. Re-saving the same selection is idempotent. Choose “Use installation setting” to roll back. |

@@ -295,7 +295,8 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | 모든 프론트엔드 origin을 넣습니다. |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | 프론트엔드. 빌드할 때 번들에 들어갑니다. |
 | `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | 일반·사이드 채팅 통신 방식. 이전 방식은 빌드할 때 `langgraph_v3`를 지정합니다. |
-| `CONVERSATION_GOAL_ORG_IDS` | `[]` | 완료 조건이 있는 목표를 사용할 조직 UUID의 JSON 배열. |
+| `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. |
+| `CONVERSATION_GOAL_ORG_IDS` | `[]` | `chat.goals` 설정이 생기기 전에 등록한 조직. 회사나 조직이 설정을 저장하기 전까지 목표를 계속 사용하며, 새 등록은 설정으로 합니다. |
 | `CHAT_STEER_ENABLED` | `true` | 실행 중 보충 지시의 비상 정지입니다. 사용 여부는 회사 설정과 조직 설정의 기능 항목에서 정합니다(개인 테넌트 기본 켬, 회사 테넌트 기본 끔). |
 | `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` | `false`, `false` | 독립 작업과 작업 알림함을 켭니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |

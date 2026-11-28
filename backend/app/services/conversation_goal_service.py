@@ -20,6 +20,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
 from app.exceptions import AppError, ConflictError
+from app.feature_settings import CHAT_GOALS, REGISTRY, decide, load_stored
 from app.models.conversation import Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
@@ -53,21 +54,36 @@ async def _watermarks(
     return GoalSteerState(state.latest_received, state.latest_applied, state.has_unresolved)
 
 
-def goal_enabled(org_id: UUID) -> bool:
-    return org_id in settings.conversation_goal_org_ids
+async def goal_enabled(db: AsyncSession, scope: Conversation | OrgContext) -> bool:
+    """Whether goals are on for this organization (``chat.goals``).
+
+    An organization enrolled through ``CONVERSATION_GOAL_ORG_IDS`` before the setting
+    existed stays on while neither its company nor the organization has saved a choice.
+    """
+    if not settings.conversation_goals_enabled:
+        return False
+    context = OrgContext(org_id=scope.org_id, tenant_id=scope.tenant_id, user_id=scope.user_id)
+    stored = await load_stored(db, context)
+    if decide(CHAT_GOALS, stored).value is True:
+        return True
+    setting = REGISTRY[CHAT_GOALS]
+    unsaved = stored.at("company", setting) is None and stored.at("organization", setting) is None
+    return unsaved and scope.org_id in settings.conversation_goal_org_ids
 
 
 def ordinary_conversation(conversation: Conversation) -> bool:
     return conversation.source in {"ui", "draft"} and conversation.side_chat_parent_id is None
 
 
-def goal_response(conversation: Conversation, goal: ConversationGoal | None) -> GoalResponse:
+async def goal_response(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal | None
+) -> GoalResponse:
     return GoalResponse(
         enabled=(
             ordinary_conversation(conversation)
             and conversation.agent_lifecycle_state == "active"
             and conversation.agent_id is not None
-            and goal_enabled(conversation.org_id)
+            and await goal_enabled(db, conversation)
         ),
         goal=GoalDetails.model_validate(goal) if goal is not None else None,
     )
@@ -90,8 +106,10 @@ async def get_goal(db: AsyncSession, conversation: Conversation) -> Conversation
     )
 
 
-def _check_edit(conversation: Conversation, goal: ConversationGoal | None, revision: int) -> None:
-    if not ordinary_conversation(conversation) or not goal_enabled(conversation.org_id):
+async def _check_edit(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal | None, revision: int
+) -> None:
+    if not ordinary_conversation(conversation) or not await goal_enabled(db, conversation):
         raise _conflict("goal_disabled")
     if (goal.revision if goal else 0) != revision:
         raise _conflict("goal_revision_conflict")
@@ -123,7 +141,7 @@ async def save_goal(
     db: AsyncSession, conversation: Conversation, payload: GoalWriteRequest
 ) -> ConversationGoal:
     goal = await get_goal(db, conversation)
-    _check_edit(conversation, goal, payload.expected_revision)
+    await _check_edit(db, conversation, goal, payload.expected_revision)
     criteria = [item.model_dump(mode="json") for item in payload.criteria]
     if goal and goal.title == payload.title and goal.criteria == criteria:
         return goal
@@ -229,7 +247,7 @@ async def apply_goal_action(
     db: AsyncSession, conversation: Conversation, payload: GoalActionRequest
 ) -> ConversationGoal:
     goal = await get_goal(db, conversation)
-    _check_edit(conversation, goal, payload.expected_revision)
+    await _check_edit(db, conversation, goal, payload.expected_revision)
     if goal is None or goal.status in {"completed", "canceled"}:
         raise _conflict("goal_action_unavailable")
     if payload.action == "resume":
@@ -375,7 +393,7 @@ async def capture_goal_attempt(
 ) -> GoalAttempt | None:
     if not (
         ordinary_conversation(conversation)
-        and goal_enabled(conversation.org_id)
+        and await goal_enabled(db, conversation)
         and _same_run_scope(conversation, run)
         and run.run_source == "CHAT"
         and run.source in {"chat", "start", "resume"}
@@ -591,7 +609,7 @@ async def evaluate_goal_attempt(
     marks = await _watermarks(db, conversation.id, goal.baseline_steer_seq)
     goal.latest_steer_seq = marks.latest_received
     reason = None
-    if not goal_enabled(conversation.org_id):
+    if not await goal_enabled(db, conversation):
         reason = "feature_disabled"
     elif run.status != "completed":
         reason = "approval_pending" if run.status == "interrupted" else "run_" + run.status
@@ -703,7 +721,7 @@ async def verify_goal_followup(
     if reservation is None:
         return False
     goal, attempt = reservation
-    if not goal_enabled(conversation.org_id) or not ordinary_conversation(conversation):
+    if not ordinary_conversation(conversation) or not await goal_enabled(db, conversation):
         await block_goal(db, goal, "feature_disabled", attempt=attempt)
         return False
     state = await _watermarks(db, conversation.id, goal.baseline_steer_seq)

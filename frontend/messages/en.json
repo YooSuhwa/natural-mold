@@ -8529,6 +8529,10 @@
         "past_conversations": {
           "label": "Past conversations",
           "description": "The agent can find and read the user's earlier conversations and the files made in them, by title and name. Only conversations of the same user with the same agent."
+        },
+        "goals": {
+          "label": "Goals with completion criteria",
+          "description": "When a conversation has a goal and completion criteria, the agent keeps running follow-up work until the criteria are met."
         }
       }
     },

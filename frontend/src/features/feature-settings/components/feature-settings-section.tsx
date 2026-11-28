@@ -21,7 +21,7 @@ import type { FeatureRow, FeatureSettingsView } from '@/lib/types/feature-settin
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 /** Feature keys the screens have copy for; an unknown key is shown by its key. */
-const KNOWN = new Set(['chat.steer', 'chat.past_conversations'])
+const KNOWN = new Set(['chat.steer', 'chat.past_conversations', 'chat.goals'])
 const REASONS = new Set(['operator_stop', 'company_off', 'organization_off', 'user_off'])
 
 type Layer = 'company' | 'organization'

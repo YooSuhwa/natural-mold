@@ -630,3 +630,53 @@ async def test_resume_allocates_one_fresh_run_for_latest_ordinary_terminal(
     ).one()
     assert receipt.run_id == latest.id and receipt.requires_fresh_run
     assert queued.status == "pending" and receipt.followup_ordinal == 1
+
+
+async def _save_features(db: AsyncSession, conversation: Conversation, **layers: bool) -> None:
+    from app.models.organization import Organization, Tenant
+
+    rows = {
+        "company": await db.get(Tenant, conversation.tenant_id),
+        "organization": await db.get(Organization, conversation.org_id),
+    }
+    for layer, value in layers.items():
+        row = rows[layer]
+        assert row is not None
+        row.settings = {**(row.settings or {}), "features": {"chat.goals": value}}
+    await db.commit()
+
+
+async def test_the_goal_setting_turns_goals_on_without_environment_enrollment(
+    db: AsyncSession,
+    client: AsyncClient,
+    conversation: Conversation,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset())
+    url = _url(conversation)
+    assert (await client.get(url)).json()["enabled"] is False
+
+    await _save_features(db, conversation, company=True, organization=True)
+    assert (await client.get(url)).json()["enabled"] is True
+    assert (await client.put(url, json=_body(0))).status_code == 200
+
+    # The operator's stop is above every saved choice.
+    monkeypatch.setattr(settings, "conversation_goals_enabled", False)
+    assert (await client.get(url)).json()["enabled"] is False
+    assert (await client.put(url, json=_body(1))).status_code == 409
+
+
+async def test_a_saved_choice_replaces_environment_enrollment(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    url = _url(conversation)
+    assert (await client.get(url)).json()["enabled"] is True  # enrolled by the environment
+
+    await _save_features(db, conversation, organization=False)
+    assert (await client.get(url)).json()["enabled"] is False
+
+    # The company allows it again, but the organization's own "off" still stands.
+    await _save_features(db, conversation, company=True)
+    assert (await client.get(url)).json()["enabled"] is False
+    await _save_features(db, conversation, organization=True)
+    assert (await client.get(url)).json()["enabled"] is True

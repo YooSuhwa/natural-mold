@@ -56,6 +56,7 @@ class Setting:
 CHAT_STEER: Final = "chat.steer"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
 CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
+CHAT_GOALS: Final = "chat.goals"
 
 REGISTRY: Final[Mapping[str, Setting]] = {
     item.key: item
@@ -72,6 +73,14 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             CHAT_PAST_CONVERSATIONS,
             layers=("company", "organization", "user"),
             defaults={"personal": True, "company": False},
+        ),
+        # Goals with completion criteria and their automatic follow-up runs. Off until a
+        # company or organization administrator turns it on.
+        Setting(
+            CHAT_GOALS,
+            layers=("company", "organization"),
+            defaults={"personal": False, "company": False},
+            stop_flag="conversation_goals_enabled",
         ),
         # What Enter does while the agent is working; Cmd+Enter does the other one.
         Setting(
