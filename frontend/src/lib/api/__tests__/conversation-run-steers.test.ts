@@ -35,6 +35,13 @@ it('loads an older window by sequence and submits text to the exact encoded run'
   expect(apiFetch).toHaveBeenNthCalledWith(
     2,
     '/api/conversations/conversation%2Fone/runs/run%2Fone/steers',
-    { method: 'POST', body: JSON.stringify({ client_request_id: 'request', text: row.text }) },
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        client_request_id: 'request',
+        text: row.text,
+        queue_if_completed: true,
+      }),
+    },
   )
 })
