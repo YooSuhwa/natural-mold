@@ -170,9 +170,12 @@ async def test_replayed_message_blocks_have_one_audit_per_message(db: AsyncSessi
         guard = Guard(KR_DEFAULT, scope.org_context.tenant_id if scope.org_context else None, scope)
         checked = await guard.check([SECRET], "llm_send", message_ids=[message_id])
         assert checked[0].blocked
+        # A second stage may report a distinct detection for the same graph message.
+        result = await guard.check([SECRET], "tool_result", message_ids=[message_id])
+        assert result[0].blocked
         await guard.flush()
     async with TestSession() as check:
         events = list(
             await check.scalars(select(AuditEvent).where(AuditEvent.action == "guardrail.block"))
         )
-    assert {event.run_id for event in events} == {"r1", "r3"}
+    assert sorted(event.run_id for event in events if event.run_id) == ["r1", "r3"]
