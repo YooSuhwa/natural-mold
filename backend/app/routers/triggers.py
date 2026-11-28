@@ -22,7 +22,6 @@ from app.error_codes import (
     trigger_not_found,
 )
 from app.models.agent_trigger import AgentTrigger
-from app.models.agent_trigger_run import AgentTriggerRun
 from app.schemas.trigger import (
     TriggerCreate,
     TriggerResponse,
@@ -31,7 +30,11 @@ from app.schemas.trigger import (
     TriggerUpdate,
 )
 from app.services import audit_service, trigger_service
-from app.services.trigger_schedule_service import LIMIT_MESSAGE, TOO_FREQUENT_MESSAGE
+from app.services.trigger_schedule_service import (
+    LIMIT_MESSAGE,
+    TOO_FREQUENT_MESSAGE,
+    get_trigger_run,
+)
 
 router = APIRouter(tags=["triggers"])
 # Triggers are PRIVATE; create/update/run-now also re-check agent#can_run (plan 9.1, D-06).
@@ -202,7 +205,11 @@ async def run_trigger_now(
         if not handled:
             executed = await execute_trigger(str(trigger_id), force=True)
             # Execution uses its own session and can return a partially loaded run.
-            run = await db.get(AgentTriggerRun, executed.id) if executed is not None else None
+            run = (
+                await get_trigger_run(db, trigger_id, user.id, executed.id)
+                if executed is not None
+                else None
+            )
     except trigger_service.TriggerRunInFlightError:
         raise trigger_already_running() from None
     if run is None:

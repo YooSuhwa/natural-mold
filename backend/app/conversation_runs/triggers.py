@@ -35,7 +35,7 @@ from app.jobs.registry import JobFailed
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.job import Job
-from app.services.trigger_schedule_service import TriggerRunInFlightError
+from app.services.trigger_schedule_service import TriggerRunInFlightError, get_trigger_run
 
 
 def _request(
@@ -133,7 +133,12 @@ async def run_now(
     run_id = result.get("trigger_run_id")
     if result.get("status") == "in_flight":
         raise TriggerRunInFlightError(uuid.UUID(run_id))
-    return True, await db.get(AgentTriggerRun, uuid.UUID(run_id)) if run_id else None
+    run = (
+        await get_trigger_run(db, trigger_id, context.user_id, uuid.UUID(run_id))
+        if run_id
+        else None
+    )
+    return True, run
 
 
 def _firing_note(job_id: uuid.UUID) -> str:

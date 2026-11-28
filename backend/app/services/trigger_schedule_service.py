@@ -267,6 +267,18 @@ async def finish_trigger_run(
         await refresh_next_run_at(db, trigger)
 
 
+async def get_trigger_run(
+    db: AsyncSession, trigger_id: uuid.UUID, user_id: uuid.UUID, run_id: uuid.UUID
+) -> AgentTriggerRun | None:
+    return await db.scalar(
+        select(AgentTriggerRun).where(
+            AgentTriggerRun.trigger_id == trigger_id,
+            AgentTriggerRun.user_id == user_id,
+            AgentTriggerRun.id == run_id,
+        )
+    )
+
+
 async def list_trigger_runs(
     db: AsyncSession, trigger_id: uuid.UUID, user_id: uuid.UUID
 ) -> list[AgentTriggerRun]:
