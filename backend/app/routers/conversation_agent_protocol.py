@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Collection
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -11,6 +11,7 @@ from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
+from app.database import close_session_shielded
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.routers import conversation_agent_protocol_state as state_api
 from app.routers.conversation_agent_protocol_attach import (
@@ -284,6 +285,15 @@ async def get_thread_history(
     )
 
 
+async def _subscription_db(db: AsyncSession = Depends(get_db)) -> AsyncIterator[AsyncSession]:
+    # Authentication and the initial thread read share the request session. Release it
+    # before SSE starts. Replay and ownership checks each open a fresh scoped session.
+    try:
+        yield db
+    finally:
+        await close_session_shielded(db)
+
+
 @router.post("/api/conversations/{conversation_id}/langgraph/threads/{thread_id}/stream/events")
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def subscribe_thread_events(
@@ -293,7 +303,7 @@ async def subscribe_thread_events(
     http_request: Request,
     last_event_id: str | None = Query(None),
     last_event_id_header: str | None = Header(None, alias="Last-Event-ID"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(_subscription_db, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
