@@ -21,7 +21,7 @@ from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.org_context import OrgContext
 from app.conversation_runs import commands, committed
 from app.conversation_runs.jobs import enqueue_stored_run
-from app.conversation_runs.site import runs_held_by_workers, runs_on_worker
+from app.conversation_runs.site import runs_on_worker
 from app.database import tenant_session
 from app.error_codes import conversation_not_found
 from app.schemas.conversation_refs import JsonValue
@@ -44,14 +44,6 @@ def _platform() -> Any:
 async def handed() -> bool:
     """Whether a run accepted now is started by a run worker. Call it before any write."""
     return await runs_on_worker(_platform())
-
-
-async def held_by_worker(db: AsyncSession, run: Any) -> bool:
-    """Whether ``run`` was handed over by these routes and has a job a worker holds or
-    can take: its stream is then in storage. Runs of other protocols are not followed."""
-    return commands.is_legacy(run.metadata_json) and bool(
-        await runs_held_by_workers(db, [run.id], _platform())
-    )
 
 
 async def _accepted_run(
@@ -203,5 +195,4 @@ __all__ = [
     "hand_message",
     "hand_respond",
     "handed",
-    "held_by_worker",
 ]

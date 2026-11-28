@@ -20,6 +20,7 @@ from app.approvals.recording import claim_resume
 from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import can_read_conversation_run_id, load_private_conversation
 from app.authz.org_context import OrgContext
+from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found, resume_interrupt_pending, resume_not_found
 from app.models.message_event import MessageEvent
@@ -166,8 +167,8 @@ async def stream_resume(
             },
         )
 
-    if run is not None and run.is_active and await chat_run_handoff.held_by_worker(db, run):
-        # A run worker executes it (or will): follow what it commits, from any API.
+    if run is not None and run.is_active and is_legacy(run.metadata_json):
+        # Another process serves this SSE run. Its committed events are shared across APIs.
         logger.info(
             "stream_resume mode=committed conv=%s run_id=%s after_id=%s",
             conversation_id,
@@ -295,8 +296,7 @@ async def resume_message(
     await db.commit()
     # A resume of a trace without a run row has no parent to rebuild from: it stays here.
     handed = parent_run is not None and interrupt_id is not None and await chat_run_handoff.handed()
-    if handed:
-        metadata = {**(metadata or {}), **chat_run_handoff.LEGACY_METADATA}
+    metadata = {**(metadata or {}), **chat_run_handoff.LEGACY_METADATA}
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(

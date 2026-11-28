@@ -374,8 +374,47 @@ async def test_without_a_run_worker_the_route_executes_and_streams_as_before(
     assert _events(response.text)[:2] == _expected(run_id)[:2]
     async with TestSession() as db:
         run = await db.get(ConversationRun, uuid.UUID(run_id))
-        assert run is not None and "protocol" not in (run.metadata_json or {})
+        assert run is not None and (run.metadata_json or {}).get("protocol") == "sse"
         assert (await db.scalars(select(Job).where(Job.type == RUN_JOB))).all() == []
+
+
+async def test_remote_api_run_can_be_reattached_before_its_first_flush(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation = await seed_conversation(db)
+    run = ConversationRun(
+        id=uuid.uuid4(),
+        conversation_id=conversation.id,
+        agent_id=conversation.agent_id,
+        user_id=conversation.user_id,
+        source="chat",
+        status="running",
+        is_active=True,
+        worker_instance_id="another-api",
+        metadata_json={"protocol": "sse"},
+    )
+    db.add(run)
+    await db.commit()
+
+    async def remote_frames(
+        _conversation_id: uuid.UUID,
+        run_id: uuid.UUID,
+        _context: Any,
+        after_id: str | None,
+        **_: Any,
+    ) -> AsyncGenerator[str, None]:
+        assert run_id == run.id and after_id == "first-frame"
+        yield format_sse("message_end", {"status": "completed"}, event_id="last-frame")
+
+    monkeypatch.setattr(chat_run_handoff, "committed_frames", remote_frames)
+    response = await client.get(
+        f"/api/conversations/{conversation.id}/stream",
+        params={"run_id": str(run.id)},
+        headers={"Last-Event-ID": "first-frame"},
+    )
+    assert response.status_code == 200
+    assert response.headers["x-resume-mode"] == "live"
+    assert _events(response.text) == [("message_end", "last-frame")]
 
 
 async def test_a_resume_of_a_namespaced_interrupt_follows_the_routes_own_rule(

@@ -87,7 +87,7 @@ async def edit_message(
             source="chat",
             run_source="edit",
             input_preview=data.new_content,
-            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
+            run_metadata=chat_run_handoff.LEGACY_METADATA,
         ),
     )
     await chat_service.touch_conversation(db, conversation_id, context)
@@ -213,7 +213,7 @@ async def regenerate_message(
             source="chat",
             run_source="regenerate",
             input_preview=None,
-            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
+            run_metadata=chat_run_handoff.LEGACY_METADATA,
         ),
     )
     await chat_service.touch_conversation(db, conversation_id, context)

@@ -71,7 +71,7 @@ async def start_conversation_with_message(
             source="chat",
             run_source="start",
             input_preview=data.content,
-            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
+            run_metadata=chat_run_handoff.LEGACY_METADATA,
         ),
     )
     await chat_service.touch_conversation(db, conv.id, context)
@@ -230,7 +230,7 @@ async def send_message(
             context=context,
             source="chat",
             input_preview=data.content,
-            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
+            run_metadata=chat_run_handoff.LEGACY_METADATA,
         ),
     )
     await chat_service.maybe_set_auto_title(
