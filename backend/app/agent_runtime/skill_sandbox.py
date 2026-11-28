@@ -119,6 +119,7 @@ def network_policy(domains: Sequence[str]) -> NetworkPolicy:
 def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
     """A ``sandbox`` span on the run's Langfuse trace; nothing when tracing is off."""
     from app.observability import langfuse
+    from app.observability.langfuse_context import without_exception_details
 
     span_cm = None
     if run_id is not None and langfuse.is_langfuse_enabled():
@@ -135,7 +136,7 @@ def trace_span(run_id: str | None, metadata: dict[str, Any]) -> Iterator[Any]:
     if span_cm is None:
         yield None
         return
-    with span_cm as span:
+    with without_exception_details(span_cm) as span:
         yield span
 
 

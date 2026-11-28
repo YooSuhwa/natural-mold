@@ -142,6 +142,7 @@ class EventLog:
 def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str, Any]]:
     """A ``guardrail`` observation on the run's trace; yields a dict the caller fills."""
     from app.observability import langfuse
+    from app.observability.langfuse_context import without_exception_details
 
     summary: dict[str, Any] = {"stage": stage, "template": template}
     started = time.perf_counter()
@@ -159,7 +160,7 @@ def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str,
     if span_cm is None:
         yield summary
         return
-    with span_cm as span:
+    with without_exception_details(span_cm) as span:
         yield summary
         summary["duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
         try:

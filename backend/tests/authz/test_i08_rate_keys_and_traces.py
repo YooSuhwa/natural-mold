@@ -102,17 +102,17 @@ def test_traces_carry_the_run_company_and_organization(monkeypatch) -> None:
     assert f"tenant:{TEST_TENANT_ID}" in ctx.tags
 
 
-def test_multi_tenant_never_records_bodies(monkeypatch) -> None:
+def test_chat_observations_never_export_unchecked_bodies(monkeypatch) -> None:
     client = _Client()
     ctx = _context(monkeypatch, client)
     with ctx.activate(input_payload={"note": "hello"}):
         pass
-    assert client.observations[-1]["input"] == {"note": "hello"}  # single tenant: setting kept
+    assert "input" not in client.observations[-1]
     monkeypatch.setattr(settings, "deployment_mode", "multi_tenant")
     with ctx.activate(input_payload={"note": "hello"}, output_payload="answer"):
         pass
-    assert client.observations[-1]["input"] == "[redacted: input/output capture disabled]"
-    assert client.observations[-1]["output"] == "[redacted]"
+    assert "input" not in client.observations[-1]
+    assert "output" not in client.observations[-1]
     assert langfuse_obs.redact_payload({"content": "x", "n": "body"}) == {
         "content": "[redacted]",
         "n": "[redacted]",
