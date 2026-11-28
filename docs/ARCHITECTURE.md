@@ -358,7 +358,9 @@ ends with `trigger_firing_uncertain` so an operator can reconcile its effects.
 Waiting and waking (`backend/app/jobs/wake.py`, `conversation_runs/lifecycle.py`). A
 writer announces a key (a conversation, a run, a job, the job queue) with `pg_notify` in
 its own transaction, so the wake is sent at commit and reaches every API and worker
-process; each process keeps one listening connection. A wake carries a key and never
+process. Each listener uses one dedicated PostgreSQL connection in addition to the
+application pool. Committed savepoints contribute their keys to a single notification
+statement in the outer transaction. A wake carries a key and never
 data: the reader answers it by reading again through its own authorized query, and it
 also wakes on a timer, so a wake that never arrives (the listener dropped, a pooler that
 does not forward `LISTEN`) costs latency and nothing else. `wait_run` reads the run row
@@ -387,6 +389,9 @@ Internal interface. The names are where the rest of the app enters this structur
 The company's concurrent-run limit (`tenants.limits.concurrent_run_limit`) counts every
 active run of the company, whatever accepted it: chat, Agent API and trigger runs are all
 created through the same admission, and a run that waits for a worker holds its slot.
+On PostgreSQL, admissions for a capped company take a transaction-scoped advisory lock
+before counting. A competing admission sees the first transaction’s commit or rollback.
+This guarantee applies once all processes accepting runs use that lock.
 
 The PostgreSQL suite covers claim rollback and retries. Multi-process Chromium checks
 exercise AG-UI delivery, approval and reconnection across API replicas. Worker processes
