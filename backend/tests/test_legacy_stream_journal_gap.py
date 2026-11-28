@@ -157,3 +157,25 @@ async def test_committed_legacy_reader_gets_first_delta_while_model_is_idle() ->
             await asyncio.wait_for(received.wait(), timeout=1)
             assert stored == ["r-1", "r-2"]
     assert stored == ["r-1", "r-2"]
+
+
+async def test_remote_legacy_reader_recovers_an_idle_batch_after_write_failure() -> None:
+    attempts: list[list[str]] = []
+    recovered = asyncio.Event()
+
+    async def persist(batch: list[dict[str, Any]]) -> None:
+        attempts.append([event["id"] for event in batch])
+        if len(attempts) == 1:
+            raise ConnectionError("connection lost")
+        recovered.set()
+
+    with committed_journal_scope("r", enabled=True):
+        async with aclosing(
+            streaming.stream_agent_response(
+                _four_token_agent(), [], {}, run_id="r", persist_callback=persist
+            )
+        ) as stream:
+            await anext(stream)
+            await anext(stream)
+            await asyncio.wait_for(recovered.wait(), timeout=1.5)
+    assert attempts == [["r-1", "r-2"], ["r-1", "r-2"]]

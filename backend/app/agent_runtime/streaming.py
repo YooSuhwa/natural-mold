@@ -322,7 +322,7 @@ async def stream_agent_response(
         if flush_timer is not None:
             flush_timer.cancel()
             flush_timer = None
-        if not flush_buffer:
+        if not flush_buffer and not retry_buffer:
             return
         chunk = flush_buffer.copy()
         flush_buffer.clear()
@@ -333,7 +333,9 @@ async def stream_agent_response(
 
     def schedule_partial() -> None:
         nonlocal flush_timer
-        if not flush_buffer or len(background_persist_tasks) >= _MAX_INFLIGHT_FLUSHES:
+        if len(background_persist_tasks) >= _MAX_INFLIGHT_FLUSHES:
+            return
+        if not flush_buffer and (not retry_buffer or background_persist_tasks):
             return
         remaining = last_flush_at + (journal_interval or _FLUSH_INTERVAL_SECONDS) - time.monotonic()
         if len(flush_buffer) >= _FLUSH_BATCH_SIZE or remaining <= 0:
