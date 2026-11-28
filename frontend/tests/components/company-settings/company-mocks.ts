@@ -23,6 +23,7 @@ export const tenantAdminApiMock = {
 export const tenantCatalogApiMock = {
   tenantCatalogApi: {
     listModels: vi.fn(),
+    putPromptCache: vi.fn(),
     createModel: vi.fn(),
     updateModel: vi.fn(),
     deleteModel: vi.fn(),

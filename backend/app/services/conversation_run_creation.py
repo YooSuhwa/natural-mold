@@ -41,6 +41,7 @@ from app.services.conversation_runtime_policy import (
     ensure_conversation_runtime_policy_from_locked_proof,
     require_parent_snapshot_match,
 )
+from app.services.run_feature_settings import FEATURE_SNAPSHOT, capture_run_features
 from app.tenancy.attribution import RunAttribution
 from app.tenancy.limits import admit_run
 
@@ -242,6 +243,8 @@ async def create_run_from_locked_proof(
 
     # H-06 (8.7): company runs/rate and spend limits refuse a new run (a resume continues).
     await admit_run(db, attribution, enforce=source != "resume")
+    if attribution is None or attribution.run_source == "CHAT":
+        metadata = {**(metadata or {}), FEATURE_SNAPSHOT: capture_run_features(proof, context)}
     run = ConversationRun(
         conversation_id=conversation.id,
         agent_id=agent_id,

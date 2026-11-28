@@ -1154,6 +1154,16 @@
         }
       },
       "models": {
+        "promptCache": {
+          "title": "OpenAI 프롬프트 캐시",
+          "description": "공식 OpenAI API에서 대화별 캐시 키를 보낼 조직을 고릅니다.",
+          "installation": "현재 설치 환경의 조직 목록을 따릅니다.",
+          "company": "현재 회사가 지정한 조직 목록을 사용합니다.",
+          "organizations": "적용할 조직",
+          "save": "회사 설정으로 저장",
+          "inherit": "설치 설정 따르기",
+          "saved": "프롬프트 캐시 설정을 저장했습니다."
+        },
         "title": "모델",
         "description": "플랫폼 모델은 허용 조직만 정하고, 회사 모델은 직접 등록·수정합니다.",
         "platformDisabled": "이 회사는 플랫폼 키를 쓸 수 없습니다. 플랫폼 모델은 회사 키를 연결해야 켤 수 있습니다.",

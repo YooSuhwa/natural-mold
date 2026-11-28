@@ -26,6 +26,7 @@ import type {
   TenantOrganizationCreate,
   TenantOrganizationPageQuery,
   TenantOrganizationRename,
+  TenantOrganizationSummary,
 } from '@/lib/types/organization'
 import { requiredQueryValue } from './required-query-value'
 
@@ -85,6 +86,26 @@ export function useTenantOrganizations(
     queryFn: () => tenantOrganizationsApi.list(requiredQueryValue(tenantId, 'tenant id'), query),
     enabled: !!tenantId,
     retry: false,
+  })
+}
+
+/** All selectable organizations for company model and credential settings. */
+export function useCompanyOrganizationOptions(tenantId: string) {
+  return useQuery({
+    queryKey: [...organizationQueryKeys.tenantAll(tenantId), 'options'],
+    queryFn: async () => {
+      const items: TenantOrganizationSummary[] = []
+      let cursor: string | null = null
+      do {
+        const page = await tenantOrganizationsApi.list(tenantId, { limit: 200, cursor })
+        if (page.view !== 'admin') return []
+        items.push(...page.items)
+        cursor = page.has_more ? page.next_cursor : null
+      } while (cursor)
+      return items
+    },
+    retry: false,
+    staleTime: 60_000,
   })
 }
 

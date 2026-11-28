@@ -63,6 +63,7 @@ from app.services import chat_service
 from app.services.chat.attachment_inputs import conversation_has_attachments
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.prepared_run_children import resolve_prepared_children
+from app.services.run_feature_settings import configure_run_steering
 
 ResolveConfig = Callable[[AsyncSession, ConversationRun], Awaitable[AgentConfig]]
 
@@ -85,6 +86,7 @@ def chat_config_resolver(
 
         await configure_goal_runtime(db, run, cfg)
         cfg.run_path = await origin_run_path(db, run)  # plan 15 (5.2): a resume keeps its origin
+        configure_run_steering(run, cfg)
         return cfg
 
     return resolve

@@ -106,9 +106,16 @@ describe('feature settings sections', () => {
     expect(api.putOrganization).toHaveBeenCalledWith('org-1', CHAT_STEER, null, VERSION)
   })
 
-  it('keeps a company that is off by default unchecked while the operator has stopped it', async () => {
+  it('shows a saved company switch as off during an operator stop', async () => {
     api.company.mockResolvedValue(
-      view({ source: 'operator', blocked_by: 'operator', reason: 'operator_stop' }),
+      view({
+        source: 'operator',
+        blocked_by: 'operator',
+        reason: 'operator_stop',
+        own: true,
+        stored: true,
+        allowed_above: false,
+      }),
     )
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
 

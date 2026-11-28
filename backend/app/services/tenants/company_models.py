@@ -34,6 +34,7 @@ from app.services.tenants.catalog_common import (
     record,
     require_company_orgs,
 )
+from app.services.tenants.prompt_cache import cache_setting
 from app.tenancy.admin_context import TenantAdminContext
 
 
@@ -74,6 +75,7 @@ async def list_company_models(db: AsyncSession, context: TenantAdminContext) -> 
         .order_by(Model.display_name, Model.id)
     )
     return TenantModelList(
+        prompt_cache=await cache_setting(db, context.tenant),
         items=tuple(model_view(row, tier) for row in rows),
         allow_system_models=tier.allow_system_models,
     )

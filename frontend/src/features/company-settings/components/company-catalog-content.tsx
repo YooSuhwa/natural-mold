@@ -8,6 +8,7 @@ import { CompanyAdminGate } from './company-admin-gate'
 import { CompanyCatalogPolicyTab } from './company-catalog-policy-tab'
 import { CompanyCredentialsTab } from './company-credentials-tab'
 import { CompanyLlmTab } from './company-llm-tab'
+import { CompanyPromptCacheSection } from './company-prompt-cache-section'
 import { CompanyModelsTab } from './company-models-tab'
 
 const TABS = ['models', 'credentials', 'llm', 'catalog'] as const
@@ -33,6 +34,7 @@ export function CompanyCatalogContent() {
             tabs={TABS.map((value) => ({ value, label: t(`tabs.${value}`) }))}
           />
           {tab === 'models' ? <CompanyModelsTab tenantId={tenantId} /> : null}
+          {tab === 'models' ? <CompanyPromptCacheSection tenantId={tenantId} /> : null}
           {tab === 'credentials' ? <CompanyCredentialsTab tenantId={tenantId} /> : null}
           {tab === 'llm' ? <CompanyLlmTab tenantId={tenantId} /> : null}
           {tab === 'catalog' ? <CompanyCatalogPolicyTab tenantId={tenantId} /> : null}

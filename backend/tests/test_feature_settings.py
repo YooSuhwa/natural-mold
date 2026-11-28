@@ -113,7 +113,9 @@ def test_the_operator_stop_does_not_hide_a_company_that_has_it_off(
 
     with pytest.raises(ValidationError):
         check_storable(CHAT_STEER, "organization", True, stored_values({}))
-    assert check_storable(CHAT_STEER, "company", True, stored_values({})) is True
+    with pytest.raises(ValidationError):
+        check_storable(CHAT_STEER, "company", True, stored_values({}))
+    assert check_storable(CHAT_STEER, "company", False, stored_values({})) is False
 
 
 def test_a_value_or_layer_the_setting_does_not_have_is_refused() -> None:
@@ -157,3 +159,6 @@ def test_a_feature_is_off_while_the_one_it_needs_is_off() -> None:
     assert (off.value, off.source, off.blocked_by) == (False, "user", "user")
     with pytest.raises(ValidationError):
         check_storable("extra", "user", True, Stored(company={"extra": False}), registry=registry)
+
+    with pytest.raises(ValidationError):
+        check_storable("extra", "company", True, Stored(), registry=registry)

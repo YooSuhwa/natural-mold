@@ -123,7 +123,7 @@ async def test_an_operator_stop_does_not_change_what_the_company_itself_says(
     inherited = _steer((await client.get(ORG)).json())
 
     # Off because of the operator, and the company's own switch is still off by default.
-    assert (row["value"], row["blocked_by"], row["own"]) == (False, "operator", False)
+    assert (row["value"], row["blocked_by"], row["allowed_above"]) == (False, "operator", False)
     assert (inherited["blocked_by"], inherited["own"], inherited["allowed_above"]) == (
         "operator",
         True,
@@ -248,3 +248,46 @@ async def test_my_settings_refuse_what_is_not_mine_to_choose(
     assert user is not None
     await db.refresh(user)
     assert user.preferences == {}
+
+
+async def test_operator_stop_rejects_enabling_but_allows_reset(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    assert (await _put(client, COMPANY, True)).status_code == 200
+    monkeypatch.setattr(settings, "chat_steer_enabled", False)
+    for path in (COMPANY, ORG):
+        row = _steer((await client.get(path)).json())
+        assert not row["allowed_above"] and not row["value"]
+        assert (await _put(client, path, True)).status_code == 422
+        assert (await _put(client, path, None)).status_code == 200
+
+
+async def test_feature_updates_require_json_boolean(client: AsyncClient, db: AsyncSession) -> None:
+    await make_admin(db)
+    version = (await client.get(COMPANY)).headers["ETag"]
+    for invalid in (1, "true"):
+        response = await client.put(
+            f"{COMPANY}/{CHAT_STEER}", json={"value": invalid}, headers={"If-Match": version}
+        )
+        assert response.status_code == 422
+    assert (await client.get(COMPANY)).json()["history"] == []
+
+
+async def test_update_merges_the_latest_locked_preferences(db: AsyncSession) -> None:
+    from sqlalchemy import update
+
+    from app.services.feature_settings_admin import update_my_settings
+    from tests.authz.unit_scope_fixture import unit_context
+
+    cached = await db.get(User, TEST_USER_ID)
+    assert cached is not None and cached.preferences == {}
+    await db.execute(
+        update(User)
+        .where(User.id == TEST_USER_ID)
+        .values(preferences={"other.choice": "saved"})
+        .execution_options(synchronize_session=False)
+    )
+    await update_my_settings(db, MEMBER, unit_context(TEST_USER_ID), {CHAT_RUNNING_ENTER: "steer"})
+    await db.refresh(cached)
+    assert cached.preferences == {"other.choice": "saved", CHAT_RUNNING_ENTER: "steer"}

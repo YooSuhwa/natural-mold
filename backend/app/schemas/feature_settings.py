@@ -33,7 +33,7 @@ class MySettings(BaseModel):
 class MySettingsPatch(BaseModel):
     """``null`` clears the user's own value so the default applies again."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
     values: dict[str, SettingValue | None]
 
 
@@ -60,5 +60,5 @@ class FeatureSettingsView(BaseModel):
 
 
 class FeatureUpdate(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
     value: bool | None

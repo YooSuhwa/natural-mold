@@ -139,8 +139,14 @@ def _first_off(setting: Setting, stored: Stored) -> tuple[Layer | None, Layer | 
     return None, saved
 
 
-def allowed_above(setting: Setting, layer: Layer, stored: Stored) -> bool:
-    """Whether the layers above ``layer`` leave the switch on (the operator stop aside)."""
+def allowed_above(
+    setting: Setting, layer: Layer, stored: Stored, *, registry: Mapping[str, Setting] = REGISTRY
+) -> bool:
+    """Whether this layer may enable the switch under the current restrictions."""
+    if setting.stop_flag and not getattr(settings, setting.stop_flag):
+        return False
+    if any(decide(key, stored, registry=registry).value is not True for key in setting.requires):
+        return False
     if layer == "company":
         return True
     above = Stored(
@@ -195,7 +201,7 @@ def check_storable(
         return None
     if not isinstance(value, (bool, str)) or value not in setting.choices:
         raise ValidationError("SETTING_VALUE_INVALID", "설정에 넣을 수 없는 값입니다")
-    if value is True and not allowed_above(setting, layer, stored):
+    if value is True and not allowed_above(setting, layer, stored, registry=registry):
         raise ValidationError("SETTING_EXCEEDS_PARENT", "상위 설정에서 꺼 둔 기능은 켤 수 없습니다")
     return value
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,3 +110,39 @@ async def test_missing_conversation_keeps_opaque_404(db: AsyncSession) -> None:
             input_preview=None,
         )
     assert missing.value.status_code == 404
+
+
+async def test_run_pins_steering_and_prompt_cache_before_settings_change(db: AsyncSession) -> None:
+    from app.feature_settings import CHAT_STEER
+    from app.models.conversation_run import ConversationRun
+    from app.models.organization import Tenant
+    from app.services.run_feature_settings import PROMPT_CACHE, run_feature
+    from app.services.tenants.prompt_cache import SETTING
+
+    graph = await seed_graph(db)
+    tenant = await db.get(Tenant, graph.context.tenant_id)
+    assert tenant is not None
+    tenant.settings = {"features": {CHAT_STEER: True}, SETTING: [str(graph.context.org_id)]}
+    await db.commit()
+
+    first, second = graph.conversation_ids
+
+    async def capture(conversation_id: UUID) -> ConversationRun:
+        run = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=graph.agent_id,
+            context=graph.context,
+            source="chat",
+            input_preview="check",
+            metadata={"feature_settings": {CHAT_STEER: True}},
+        )
+        await db.commit()
+        return run
+
+    original = await capture(first)
+    tenant.settings = {"features": {CHAT_STEER: False}, SETTING: []}
+    await db.commit()
+    later = await capture(second)
+    assert [run_feature(original, key) for key in (CHAT_STEER, PROMPT_CACHE)] == [True, True]
+    assert [run_feature(later, key) for key in (CHAT_STEER, PROMPT_CACHE)] == [False, False]

@@ -32,10 +32,12 @@ _scope: ContextVar[_RoutingScope | None] = ContextVar("openai_prompt_cache_scope
 
 @contextmanager
 def conversation_prompt_cache(
-    context: OrgContext, conversation_id: UUID, *, run_path: str
+    context: OrgContext, conversation_id: UUID, *, run_path: str, enabled: bool | None = None
 ) -> Iterator[None]:
     key = None
-    if run_path == "chat" and context.org_id in settings.openai_prompt_cache_org_ids:
+    if enabled is None:
+        enabled = context.org_id in settings.openai_prompt_cache_org_ids
+    if run_path == "chat" and enabled:
         data = (
             b"moldy:openai-prompt-cache:v1\0"
             + context.tenant_id.bytes

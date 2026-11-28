@@ -256,7 +256,12 @@ async def update_my_settings(
     values: Mapping[str, bool | str | None],
 ) -> MySettings:
     stored = await load_stored(db, context)
-    row = await db.scalar(select(User).where(User.id == user.id).with_for_update())
+    row = await db.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if row is None:  # the session's own user; unreachable behind authentication
         return _mine(stored)
     preferences = dict(row.preferences or {})

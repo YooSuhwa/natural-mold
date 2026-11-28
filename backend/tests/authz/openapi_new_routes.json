@@ -26037,6 +26037,75 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/models/prompt-cache": {
+      "put": {
+        "operationId": "put_company_prompt_cache_api_tenants__tenant_id__models_prompt_cache_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptCacheUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCacheSetting"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Company Prompt Cache",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/models/{model_id}": {
       "delete": {
         "operationId": "delete_company_model_route_api_tenants__tenant_id__models__model_id__delete",
@@ -53342,6 +53411,63 @@
       "title": "ProfileUpdateRequest",
       "type": "object"
     },
+    "PromptCacheSetting": {
+      "properties": {
+        "org_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Org Ids",
+          "type": "array"
+        },
+        "source": {
+          "enum": [
+            "installation",
+            "company"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "org_ids",
+        "source",
+        "updated_at"
+      ],
+      "title": "PromptCacheSetting",
+      "type": "object"
+    },
+    "PromptCacheUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "org_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Org Ids"
+        }
+      },
+      "required": [
+        "org_ids"
+      ],
+      "title": "PromptCacheUpdate",
+      "type": "object"
+    },
     "PublicChatResourceReference": {
       "properties": {
         "comment": {
@@ -61223,9 +61349,13 @@
           },
           "title": "Items",
           "type": "array"
+        },
+        "prompt_cache": {
+          "$ref": "#/components/schemas/PromptCacheSetting"
         }
       },
       "required": [
+        "prompt_cache",
         "items",
         "allow_system_models"
       ],

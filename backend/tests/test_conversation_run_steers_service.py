@@ -44,6 +44,13 @@ from tests.sqlite_test_engine import TestSession
 OWNER = unit_context(TEST_USER_ID)
 
 
+@pytest.fixture(autouse=True)
+def enable_steering(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.feature_setting_helpers import company_default_on
+
+    company_default_on(monkeypatch)
+
+
 class _RunTarget(TypedDict):
     conversation_id: uuid.UUID
     run_id: uuid.UUID

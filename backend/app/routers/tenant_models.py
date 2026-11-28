@@ -6,7 +6,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.policies import GOVERNANCE, authz_policy
@@ -15,6 +15,8 @@ from app.authz.service import AuthzService
 from app.dependencies import CurrentUser, get_current_user, get_db, verify_csrf
 from app.routers.tenant_policies import company_context
 from app.schemas.tenant_catalog import (
+    PromptCacheSetting,
+    PromptCacheUpdate,
     TenantModelCreate,
     TenantModelList,
     TenantModelUpdate,
@@ -27,6 +29,7 @@ from app.services.tenants.company_models import (
     list_company_models,
     update_company_model,
 )
+from app.services.tenants.prompt_cache import save_cache_setting
 from app.tenancy.admin_context import TenantAdminContext
 
 router = APIRouter(prefix="/api/tenants/{tenant_id}/models", tags=["company administration"])
@@ -56,6 +59,24 @@ async def post_company_model(
 ) -> TenantModelView:
     mutation = TenantCatalogMutation(db, request, user, authz)
     return await create_company_model(mutation, tenant_id, payload)
+
+
+@router.put("/prompt-cache", response_model=PromptCacheSetting)
+@authz_policy(GOVERNANCE)
+async def put_company_prompt_cache(
+    tenant_id: UUID,
+    payload: PromptCacheUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    _csrf: None = Depends(verify_csrf),
+    _context: TenantAdminContext = Depends(company_context),
+    authz: AuthzService = Depends(get_authz),
+    if_match: str | None = Header(default=None, alias="If-Match"),
+) -> PromptCacheSetting:
+    return await save_cache_setting(
+        TenantCatalogMutation(db, request, user, authz), tenant_id, payload.org_ids, if_match
+    )
 
 
 @router.patch("/{model_id}", response_model=TenantModelView)

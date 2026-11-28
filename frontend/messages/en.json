@@ -1154,6 +1154,16 @@
         }
       },
       "models": {
+        "promptCache": {
+          "title": "OpenAI prompt cache",
+          "description": "Choose which organizations send a conversation-specific cache key to the official OpenAI API.",
+          "installation": "Using the organization list from the installation.",
+          "company": "Using the organization list saved by this company.",
+          "organizations": "Organizations",
+          "save": "Save company setting",
+          "inherit": "Use installation setting",
+          "saved": "Prompt cache settings saved."
+        },
         "title": "Models",
         "description": "Platform models only take allowed organizations; company models are registered and edited here.",
         "platformDisabled": "This company cannot use platform keys. Platform models need a company key to be turned on.",

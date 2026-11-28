@@ -23,6 +23,8 @@ export function useMySettings() {
     queryKey: featureSettingKeys.mine,
     queryFn: featureSettingsApi.mine,
     staleTime: 60_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
     retry: false,
   })
 }
@@ -33,7 +35,8 @@ function valueOf(settings: MySettings | undefined, key: string): SettingValue | 
 
 /** A feature is shown only once the server says it is on; while loading it is off. */
 export function useFeatureEnabled(key: string): boolean {
-  return valueOf(useMySettings().data, key) === true
+  const query = useMySettings()
+  return !query.isError && valueOf(query.data, key) === true
 }
 
 export function useMySettingValue(key: string): SettingValue | undefined {
@@ -65,7 +68,14 @@ export interface FeatureWrite {
 /** A feature the company or organization changes also changes what applies to me. */
 function useRefreshMine() {
   const queryClient = useQueryClient()
-  return () => queryClient.invalidateQueries({ queryKey: featureSettingKeys.mine })
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: featureSettingKeys.mine }),
+      queryClient.invalidateQueries({
+        queryKey: organizationQueryKeys.orgAdminRoot,
+        predicate: (query) => query.queryKey.at(-1) === 'features',
+      }),
+    ])
 }
 
 export function useSaveCompanyFeature(tenantId: string) {

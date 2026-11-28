@@ -442,6 +442,9 @@ async def test_a_decision_hands_the_held_instruction_to_the_resumed_run(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     conversation, row = await _request(db)
+    from tests.feature_setting_helpers import company_default_on
+
+    company_default_on(monkeypatch)
     steer = await _held(db, row)
     _started(monkeypatch)
 
