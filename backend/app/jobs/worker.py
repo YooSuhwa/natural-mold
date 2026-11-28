@@ -21,6 +21,8 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy.exc import DBAPIError
+
 from app.conversation_runs.site import RUN_JOB, RUN_JOBS, serve_runs, stop_serving
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service, wake
@@ -139,7 +141,15 @@ class Worker:
                     if loop.time() >= next_beat:
                         await self._beat_worker()
                         next_beat = loop.time() + self.poll_seconds
-                    await self.run_once()
+                    try:
+                        await self.run_once()
+                    except DBAPIError as error:
+                        if not error.connection_invalidated:
+                            raise
+                        logger.warning("job claim connection lost: %s", type(error.orig).__name__)
+                    except OSError as error:
+                        # Opening an asyncpg connection can surface the socket error directly.
+                        logger.warning("job claim connection unavailable: %s", type(error).__name__)
                     # An enqueue wakes the claim at once; the timer covers a missed wake,
                     # jobs that become due later and leases that run out.
                     await woken.wait(self.poll_seconds)

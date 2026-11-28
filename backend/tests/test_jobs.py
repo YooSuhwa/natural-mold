@@ -85,6 +85,25 @@ async def test_worker_claims_waiting_job_as_soon_as_a_slot_opens() -> None:
         await asyncio.wait_for(serving, timeout=3)
 
 
+async def test_worker_retries_claims_after_a_disconnected_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = Worker(maker=TestSession, poll_seconds=0.01)
+    attempts = 0
+
+    async def claim() -> int:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ConnectionResetError
+        worker.stop()
+        return 0
+
+    monkeypatch.setattr(worker, "run_once", claim)
+    await asyncio.wait_for(worker.run_forever(), timeout=3)
+    assert attempts == 2
+
+
 async def _job(job_id: uuid.UUID) -> Job:
     async with TestSession() as db:
         job = await db.get(Job, job_id)
