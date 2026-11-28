@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { z } from 'zod'
 
@@ -325,7 +326,31 @@ test('reads one delegated chat across replicas, approval, AG-UI cutover and roll
   }
 })
 
+function expectOrderedTurn(text: string, steer: string) {
+  const original = text.indexOf('E2E visual stream fixture')
+  const supplement = text.indexOf(steer)
+  const followup = text.indexOf('일상을 도와드리는 비서예요')
+  expect(original).toBeGreaterThanOrEqual(0)
+  expect(supplement).toBeGreaterThan(original)
+  expect(followup).toBeGreaterThan(supplement)
+}
+
+async function exportedTurn(page: Page, conversationPath: string, format: 'Markdown' | 'JSON') {
+  const row = page.locator(`[data-chat-session-href="${conversationPath}"]`)
+  await row.hover()
+  await row.getByRole('button', { name: '대화 메뉴' }).click()
+  await page.getByRole('menuitem', { name: '내보내기' }).click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: new RegExp(format) }).click(),
+  ])
+  const path = await download.path()
+  if (!path) throw new Error('Missing conversation download')
+  return readFile(path, 'utf8')
+}
+
 test('preserves a paused goal, pending steer and queued input through an in-flight transport change', async ({
+  browser,
   page,
   request,
 }, testInfo) => {
@@ -474,6 +499,32 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
       queue.items.map((item) => item.id).sort(),
     )
     expect(mutations).toEqual(['run.start', 'run.start'])
+    const markdown = await exportedTurn(page, path, 'Markdown')
+    expectOrderedTurn(markdown, steerText)
+    expect(markdown).toContain('· 보충 ·')
+    const exported = z
+      .object({
+        messages: z.array(z.object({ content: z.string(), is_steer: z.boolean().optional() })),
+      })
+      .parse(JSON.parse(await exportedTurn(page, path, 'JSON')))
+    expectOrderedTurn(exported.messages.map((m) => m.content).join('\n'), steerText)
+    expect(exported.messages.filter((m) => m.is_steer).map((m) => m.content)).toEqual([steerText])
+
+    const share = z
+      .object({ share_token: z.string() })
+      .parse(await apiPostJson(request, `${base}/share`, csrfHeaders))
+    const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+    try {
+      const shared = await visitor.newPage()
+      await shared.goto(new URL(`/shared/${share.share_token}`, primaryUrl).href)
+      await expect(shared.getByText('보충', { exact: true })).toBeVisible()
+      await expect(async () => {
+        expectOrderedTurn(await shared.locator('main').innerText(), steerText)
+      }).toPass(polling)
+    } finally {
+      await visitor.close()
+      await apiDeleteOk(request, `${base}/share`, csrfHeaders)
+    }
     await testInfo.attach('steer-and-goal-cutover', {
       contentType: 'application/json',
       body: JSON.stringify({
