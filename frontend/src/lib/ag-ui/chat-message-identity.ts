@@ -26,25 +26,24 @@ export function isSteerBubble(message: ChatMessageIdentity, liveIds: ReadonlySet
 }
 
 /** Only the final answer in a turn with a supplement owns the run controls. */
-export function hasLaterSteeredAnswer(
+export function steeredAnswerPosition(
   messages: readonly ThreadMessage[],
   index: number,
   liveIds: ReadonlySet<string>,
-): boolean {
+): 'earlier' | 'final' | null {
   let hasLaterAnswer = false
   for (let i = index + 1; i < messages.length; i++) {
     const later = messages[i]
-    if (isSteerBubble(later, liveIds)) return true
+    if (isSteerBubble(later, liveIds)) return 'earlier'
     if (later.role === 'user') break
     if (later.role === 'assistant') hasLaterAnswer = true
   }
-  if (!hasLaterAnswer) return false
   for (let i = index - 1; i >= 0; i--) {
     const earlier = messages[i]
-    if (isSteerBubble(earlier, liveIds)) return true
+    if (isSteerBubble(earlier, liveIds)) return hasLaterAnswer ? 'earlier' : 'final'
     if (earlier.role === 'user') break
   }
-  return false
+  return null
 }
 
 export function storedChatMessageId(message: ChatMessageIdentity): string | undefined {

@@ -5,7 +5,7 @@ import { MessagePrimitive, useAuiState } from '@assistant-ui/react'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import {
   AgUiSteerMessageContext,
-  hasLaterSteeredAnswer,
+  steeredAnswerPosition,
   isSteerBubble,
   storedChatMessageId,
   wireChatMessageId,
@@ -152,8 +152,8 @@ function AssistantMessage() {
   )
   const liveSteerIds = useContext(AgUiSteerMessageContext)
   const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
-  const followedBySteer = useAuiState((s) =>
-    hasLaterSteeredAnswer(s.thread.messages, s.message.index, liveSteerIds),
+  const position = useAuiState((s) =>
+    steeredAnswerPosition(s.thread.messages, s.message.index, liveSteerIds),
   )
   // The SDK streams TEXT_MESSAGE frames into assistant slots even for a user frame.
   // Use the root user event or restored profile to identify supplemental instructions.
@@ -164,9 +164,9 @@ function AssistantMessage() {
       {!readOnlyConversation && <BranchPicker />}
       <CopyButton />
       <PinSummaryButton />
-      {!readOnlyConversation && !followedBySteer && <RegenerateButton />}
+      {!readOnlyConversation && position !== 'earlier' && <RegenerateButton />}
       <FeedbackButtons />
-      {!followedBySteer && <TokenUsagePopover />}
+      {!position && <TokenUsagePopover />}
       {showMessageTimestamp && <MessageTimestamp />}
     </MessageMetaRow>
   )
@@ -216,7 +216,7 @@ function AssistantMessage() {
             <AssistantMessageParts />
             <AssistantArtifactCards />
             <AssistantCompactionMarker />
-            {!followedBySteer && <MessageRunSummary />}
+            {position !== 'earlier' && <MessageRunSummary showTokenUsage={position === 'final'} />}
           </>
         )}
         {metaRow}

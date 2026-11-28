@@ -4,6 +4,7 @@ import type {
   ConversationRunActivityMetric,
   ConversationRunMetrics,
   ConversationRunStatus,
+  TokenUsageBreakdown,
 } from '@/lib/types'
 import { sourceMessageIdFromThreadMessageId } from '@/lib/chat/langgraph-runtime/message-list'
 
@@ -34,6 +35,7 @@ export interface RunSummaryActivity {
 }
 
 export interface RunSummary {
+  readonly usage?: TokenUsageBreakdown
   readonly refusalRetried?: boolean
   readonly runId: string
   readonly recoveryError?: RecoveryErrorCode
@@ -82,6 +84,20 @@ export function buildPersistedRunSummary(
     runId,
     status,
     elapsedMs: metrics?.elapsed_ms ?? null,
+    ...(metrics?.usage_complete &&
+      metrics.prompt_tokens !== null &&
+      metrics.completion_tokens !== null && {
+        usage: {
+          prompt_tokens: metrics.prompt_tokens,
+          completion_tokens: metrics.completion_tokens,
+          cache_creation_tokens: metrics.cache_creation_tokens ?? 0,
+          cache_read_tokens: metrics.cache_read_tokens ?? 0,
+          estimated_cost: metrics.estimated_cost ?? undefined,
+          ttft_ms: metrics.ttft_ms ?? undefined,
+          generation_ms: metrics.generation_ms ?? undefined,
+          tokens_per_second: metrics.tokens_per_second ?? undefined,
+        },
+      }),
     startedAtMs: null,
     isLive: false,
     rootToolCalls: metrics?.root_tool_calls ?? null,

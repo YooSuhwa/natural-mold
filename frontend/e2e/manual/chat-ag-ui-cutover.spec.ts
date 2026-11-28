@@ -469,7 +469,18 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
     const visibleReceipt = page
       .locator('[data-moldy-run-steer-status="applied"]')
       .filter({ hasText: steerText })
-    const expectAppliedTurn = async () => {
+    const { metrics } = z
+      .object({
+        metrics: z.object({
+          elapsed_ms: z.number().positive(),
+          prompt_tokens: z.number(),
+          completion_tokens: z.number(),
+        }),
+      })
+      .parse(await apiGetJson(request, `${base}/runs/${runId}`))
+    // The scripted initial reply uses 30 + 12 tokens and its follow-up uses 18 + 7.
+    expect([metrics.prompt_tokens, metrics.completion_tokens]).toEqual([48, 19])
+    const expectAppliedTurn = async (vote: 'up' | 'down') => {
       await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
       const bubble = page.locator('[data-moldy-message-role="user"]').filter({ hasText: steerText })
       await expect(bubble.getByText('보충', { exact: true })).toBeVisible()
@@ -483,11 +494,44 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
           return original >= 0 && original < supplement && supplement < followup
         }, polling)
         .toBe(true)
+      const replies = page.locator('[data-moldy-message-role="assistant"]')
+      const initial = replies.filter({ hasText: 'E2E visual stream fixture' })
+      const last = replies.filter({ hasText: '일상을 도와드리는 비서예요' })
+      for (const reply of [initial, last]) {
+        await expect(reply.getByRole('button', { name: '도움이 됨', exact: true })).toBeEnabled()
+        await expect(reply.getByRole('button', { name: '도움이 안 됨', exact: true })).toBeEnabled()
+      }
+      await expect(initial.getByRole('button', { name: '재생성' })).toHaveCount(0)
+      await expect(last.getByRole('button', { name: '재생성' })).toBeEnabled()
+      await expect(initial.getByTestId('run-summary')).toHaveCount(0)
+      await expect(last.getByTestId('run-summary')).toHaveAttribute('data-run-id', runId)
+      await expect(last.getByTestId('run-summary')).toContainText(/\d초/)
+      const tokens = { name: '토큰 사용량 보기' }
+      await expect(initial.getByRole('button', tokens)).toHaveCount(0)
+      await expect(last.getByRole('button', tokens)).toHaveText(
+        String(metrics.prompt_tokens + metrics.completion_tokens),
+      )
+      const [reply, label] =
+        vote === 'up' ? ([initial, '도움이 됨'] as const) : ([last, '도움이 안 됨'] as const)
+      const [feedback] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith('/feedback'),
+        ),
+        reply.getByRole('button', { name: label, exact: true }).click(),
+      ])
+      expect(feedback.ok()).toBe(true)
     }
-    await expectAppliedTurn()
+    await expectAppliedTurn('up')
     await page.goto(previousUrl)
     await expect(page.locator('#conversation-goal')).toContainText(goalTitle)
-    await expectAppliedTurn()
+    await expectAppliedTurn('down')
+    const rated = (await savedMessages(request, conversationId)).filter(
+      (message) => message.feedback,
+    )
+    expect(rated.map((message) => message.feedback?.rating)).toEqual(['up', 'down'])
+    expect(rated[0].content).toContain('E2E visual stream fixture')
+    expect(rated[1].content).toContain('일상을 도와드리는 비서예요')
     expect(await readSteers()).toEqual([applied])
     const currentGoal = goalSchema.parse(await apiGetJson(request, `${base}/goal`))
     expect(currentGoal.goal).toEqual(paused.goal)

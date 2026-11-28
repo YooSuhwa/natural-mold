@@ -1,7 +1,7 @@
 import * as navigation from 'next/navigation'
 import { cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import {
   installChatApi,
   docxInterruptId,
@@ -96,13 +96,23 @@ it('shows a live user supplement between two answers and restores the same order
   await userEvent.setup().type(await screen.findByRole('textbox'), question + '{Enter}')
   const assertBubbles = async () => {
     await waitFor(() => {
-      const firstAnswer = screen.getByText('첫 답변입니다.').closest('[data-moldy-message-role]')
-      const supplement = screen.getByText('표로 정리해줘').closest('[data-moldy-message-role]')
-      const lastAnswer = screen.getByText(answer).closest('[data-moldy-message-role]')
+      const firstAnswer = screen
+        .getByText('첫 답변입니다.')
+        .closest<HTMLElement>('[data-moldy-message-role]')
+      const supplement = screen
+        .getByText('표로 정리해줘')
+        .closest<HTMLElement>('[data-moldy-message-role]')
+      const lastAnswer = screen.getByText(answer).closest<HTMLElement>('[data-moldy-message-role]')
       if (!firstAnswer || !supplement || !lastAnswer) throw new Error('Missing chat bubble')
       expect(firstAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
       expect(supplement).toHaveAttribute('data-moldy-message-role', 'user')
       expect(supplement).toHaveTextContent('보충')
+      for (const reply of [firstAnswer, lastAnswer]) {
+        expect(within(reply).getByRole('button', { name: '도움이 됨' })).toBeInTheDocument()
+        expect(within(reply).getByRole('button', { name: '도움이 안 됨' })).toBeInTheDocument()
+      }
+      expect(within(firstAnswer).queryByRole('button', { name: '재생성' })).not.toBeInTheDocument()
+      expect(within(lastAnswer).getByRole('button', { name: '재생성' })).toBeInTheDocument()
       expect(lastAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
       expect(
         firstAnswer.compareDocumentPosition(supplement) & Node.DOCUMENT_POSITION_FOLLOWING,
