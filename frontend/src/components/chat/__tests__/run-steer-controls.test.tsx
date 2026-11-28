@@ -83,8 +83,14 @@ function Runtime({ children, running = true }: PropsWithChildren<{ running?: boo
 const onInterrupt = vi.fn()
 
 /** The confirmation step of "지금 반영", kept open so each state can be read. */
-function Send({ hasResourceContext }: { hasResourceContext: boolean }) {
-  const submission = useRunSteerSubmission(conversationId, hasResourceContext)
+function Send({
+  hasResourceContext,
+  approvalRunId,
+}: {
+  hasResourceContext: boolean
+  approvalRunId?: string
+}) {
+  const submission = useRunSteerSubmission(conversationId, hasResourceContext, true, approvalRunId)
   return (
     <ApplyNowControl
       open
@@ -121,6 +127,42 @@ beforeEach(() => {
 })
 
 describe('same-run instructions', () => {
+  it('offers a confirmed restart for a run created before steering was enabled', async () => {
+    vi.mocked(conversationRunsApi.active).mockResolvedValue({ ...activeRun, steer_enabled: false })
+    const user = userEvent.setup()
+    renderSend()
+    await user.type(screen.getByRole('textbox'), receipt.text)
+    await waitFor(() => expect(conversationRunsApi.active).toHaveBeenCalled())
+    const restart = screen.getByRole('button', { name: /중단하고 새로 시작/ })
+    await waitFor(() => {
+      expect(steer()).toBeDisabled()
+      expect(restart).toBeEnabled()
+    })
+    expect(onInterrupt).not.toHaveBeenCalled()
+    await user.click(restart)
+    expect(onInterrupt).toHaveBeenCalledOnce()
+    expect(conversationRunSteersApi.submit).not.toHaveBeenCalled()
+  })
+
+  it('sends to the interrupted run while the thread is idle', async () => {
+    const user = userEvent.setup()
+    render(
+      <Runtime running={false}>
+        <ComposerPrimitive.Input />
+        <Send hasResourceContext={false} approvalRunId="interrupted-run" />
+      </Runtime>,
+    )
+    await user.type(screen.getByRole('textbox'), receipt.text)
+    await user.click(steer())
+    expect(conversationRunSteersApi.submit).toHaveBeenCalledWith(conversationId, {
+      runId: 'interrupted-run',
+      text: receipt.text,
+      requestId: expect.any(String),
+    })
+    expect(conversationRunsApi.active).not.toHaveBeenCalled()
+    expect(onInterrupt).not.toHaveBeenCalled()
+  })
+
   it('retries an uncertain response against its original run and request ID', async () => {
     const user = userEvent.setup()
     vi.mocked(conversationRunSteersApi.submit).mockImplementationOnce(async () => {

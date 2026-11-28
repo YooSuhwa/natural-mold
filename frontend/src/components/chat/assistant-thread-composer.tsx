@@ -6,7 +6,10 @@ import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } 
 import { useTranslations } from 'next-intl'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Button } from '@/components/ui/button'
-import { useRunSteerSubmission } from '@/lib/hooks/use-conversation-run-steers'
+import {
+  ChatSteerTargetContext,
+  useRunSteerSubmission,
+} from '@/lib/hooks/use-conversation-run-steers'
 import {
   CHAT_RUNNING_ENTER,
   CHAT_STEER,
@@ -113,6 +116,8 @@ export function ThreadComposer({
     conversationId,
     resourceContext.clear,
   )
+  const steerTarget = useContext(ChatSteerTargetContext)
+  const approvalRunId = enableRunSteer && steerAllowed ? steerTarget?.approvalRunId : undefined
   const serverQueueSend =
     agUi && (agUi.shouldQueue || isRunning || isSubmitting) ? sendQueued : undefined
   const canStop = agUi?.canStopActiveRun ?? isRunning
@@ -135,6 +140,7 @@ export function ThreadComposer({
     conversationId ?? '',
     resourceContext.references.length > 0,
     enableRunSteer && Boolean(conversationId) && steerAllowed,
+    approvalRunId,
   )
   const [applyNowOpen, setApplyNowOpen] = useState(false)
   const applyNow = () => {
@@ -145,10 +151,11 @@ export function ThreadComposer({
   }
   const runtimeQueue = useAuiState((s) => s.thread.isRunning && s.thread.capabilities.queue)
   // The choice belongs to the work that was running when it was opened.
-  if (applyNowOpen && !serverQueueSend && !runtimeQueue) setApplyNowOpen(false)
+  if (applyNowOpen && !approvalRunId && !serverQueueSend && !runtimeQueue) setApplyNowOpen(false)
   const runningEnter = useMySettingValue(CHAT_RUNNING_ENTER) === 'steer' ? 'steer' : 'queue'
-  const keySend =
-    serverQueueSend || runtimeQueue
+  const keySend = approvalRunId
+    ? applyNow
+    : serverQueueSend || runtimeQueue
       ? (now: boolean) => (now ? applyNow() : sendToQueue(false))
       : undefined
   const resourceCandidates = useResourceContextCandidates({ conversationId, linkedSkills })
@@ -227,16 +234,21 @@ export function ThreadComposer({
       className="moldy-chat-card relative z-20 overflow-visible @container"
       data-moldy-thread-composer
       onSubmit={
-        serverQueueSend
+        approvalRunId || serverQueueSend
           ? (event) => {
               event.preventDefault()
-              void serverQueueSend(false)
+              if (approvalRunId) applyNow()
+              else void serverQueueSend?.(false)
             }
           : undefined
       }
     >
       {enableMessageQueue ? (
         <ServerMessageQueuePanel
+          steerRunId={
+            enableRunSteer && steerAllowed ? (approvalRunId ?? steerTarget?.activeRunId) : null
+          }
+          waitingForApproval={Boolean(approvalRunId)}
           labels={{
             title: tQueue('title'),
             paused: tQueue('paused'),
@@ -426,7 +438,7 @@ export function ThreadComposer({
               {formatComposerCost(tokenUsage.cost)}
             </span>
           )}
-          <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend}>
+          <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend && !approvalRunId}>
             <ComposerPrimitive.Send asChild>
               <Button type="submit" size="icon-sm" className="rounded-full">
                 <SendIcon className="size-4" />
@@ -436,16 +448,20 @@ export function ThreadComposer({
           </AuiIf>
           <AuiIf
             condition={(s) =>
-              Boolean(serverQueueSend) || (s.thread.isRunning && s.thread.capabilities.queue)
+              Boolean(approvalRunId || serverQueueSend) ||
+              (s.thread.isRunning && s.thread.capabilities.queue)
             }
           >
             <>
-              <QueueSendButton
-                label={tQueue('sendNext')}
-                onSend={sendToQueue}
-                pending={isSubmitting}
-              />
+              {!approvalRunId && (
+                <QueueSendButton
+                  label={tQueue('sendNext')}
+                  onSend={sendToQueue}
+                  pending={isSubmitting}
+                />
+              )}
               <ApplyNowControl
+                allowRestart={!approvalRunId}
                 open={applyNowOpen}
                 onOpenChange={setApplyNowOpen}
                 steer={runSteer}

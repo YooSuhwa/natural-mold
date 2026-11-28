@@ -1,8 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useRef, useState } from 'react'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  conversationRunInputsApi,
+  type ConversationRunInput,
+} from '@/lib/api/conversation-run-inputs'
 import { conversationRunsApi } from '@/lib/api/conversation-runs'
 import {
   conversationRunSteersApi,
@@ -16,8 +20,22 @@ import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
 import { CHAT_STEER, useFeatureEnabled } from '@/lib/hooks/use-feature-settings'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 
+export interface ChatSteerTarget {
+  readonly activeRunId?: string | null
+  readonly approvalRunId?: string | null
+}
+export const ChatSteerTargetContext = createContext<ChatSteerTarget | undefined>(undefined)
+
 const REFRESH_MS = 1500
 export const MAX_STEER_CHARS = 12_000
+
+export function useApplyQueuedInstruction() {
+  const client = useQueryClient()
+  return async (item: ConversationRunInput, runId: string) => {
+    await conversationRunInputsApi.promote(item.conversation_id, item.id, item.revision, runId)
+    await client.invalidateQueries({ queryKey: conversationQueryKeys.steers(item.conversation_id) })
+  }
+}
 
 export function useRunSteerHistory(conversationId: string) {
   const isRunning = useAuiState((state) => state.thread.isRunning)
@@ -35,7 +53,7 @@ export function useRunSteerHistory(conversationId: string) {
         : conversationRunSteersApi.listBefore(conversationId, before, signal),
     select: (rows) => Array.from(new Map(rows.map((row) => [row.id, row])).values()),
     refetchInterval: (query) =>
-      query.state.data?.some((row) => row.status === 'pending')
+      query.state.data?.some((row) => row.status === 'pending' || row.status === 'held')
         ? REFRESH_MS
         : latest && isRunning && steerAllowed
           ? 10_000
@@ -81,6 +99,7 @@ export function useRunSteerSubmission(
   conversationId: string,
   hasResourceContext: boolean,
   enabled = true,
+  approvalRunId?: string | null,
 ) {
   const aui = useAui()
   const client = useQueryClient()
@@ -148,6 +167,7 @@ export function useRunSteerSubmission(
   // checked by the admission endpoint under the conversation lock.
   const canSteer =
     activeRun?.conversation_id === conversationId &&
+    activeRun.steer_enabled !== false &&
     !activeRun.cancel_requested_at &&
     (activeRun.status === 'running' || activeRun.status === 'queued')
   const retryOriginal =
@@ -157,7 +177,7 @@ export function useRunSteerSubmission(
   const overLimit = Array.from(draft.trim()).length > MAX_STEER_CHARS
   const disabled =
     !enabled ||
-    (!retryOriginal && (!isRunning || !canSteer)) ||
+    (!retryOriginal && !approvalRunId && (!isRunning || !canSteer)) ||
     submit.isPending ||
     !textOnly ||
     !draft.trim() ||
@@ -165,7 +185,7 @@ export function useRunSteerSubmission(
   function send(): void {
     if (disabled || busy.current) return
     const request = retryOriginal ? submit.variables : null
-    const targetRunId = request?.runId ?? (canSteer ? activeRun?.id : undefined)
+    const targetRunId = request?.runId ?? approvalRunId ?? (canSteer ? activeRun?.id : undefined)
     if (!targetRunId) return
     const next = request ?? { runId: targetRunId, text: draft, requestId: crypto.randomUUID() }
     busy.current = true
@@ -187,7 +207,7 @@ export function useRunSteerSubmission(
     disabled,
     ready: !disabled,
     submitting: submit.isPending,
-    visible: enabled && (isRunning || retryOriginal),
+    visible: enabled && (isRunning || Boolean(approvalRunId) || retryOriginal),
     retryOriginal,
     textOnly,
     overLimit,

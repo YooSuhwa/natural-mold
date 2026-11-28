@@ -120,11 +120,13 @@ export function ApplyNowControl({
   onOpenChange,
   steer,
   onInterrupt,
+  allowRestart = true,
   pending,
 }: {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   readonly steer: ReturnType<typeof useRunSteerSubmission>
+  readonly allowRestart?: boolean
   readonly onInterrupt: () => void
   readonly pending: boolean
 }) {
@@ -158,24 +160,26 @@ export function ApplyNowControl({
               {steer.retryOriginal ? tSteer('retry') : t('sameRun')}
             </Button>
           )}
-          <Button
-            type="button"
-            size="sm"
-            variant={steer.ready ? 'outline' : 'default'}
-            disabled={isEmpty || pending}
-            aria-label={t('restart')}
-            data-moldy-queue-send-now-new
-            // From the keyboard, Enter confirms only when stopping is the one way there is.
-            // While the running work may still take the message, nothing is preselected.
-            autoFocus={!steer.visible}
-            onClick={() => {
-              onInterrupt()
-              onOpenChange(false)
-            }}
-          >
-            <FastForwardIcon className="size-3.5" />
-            {t('restart')}
-          </Button>
+          {allowRestart && (
+            <Button
+              type="button"
+              size="sm"
+              variant={steer.ready ? 'outline' : 'default'}
+              disabled={isEmpty || pending}
+              aria-label={t('restart')}
+              data-moldy-queue-send-now-new
+              // From the keyboard, Enter confirms only when stopping is the one way there is.
+              // While the running work may still take the message, nothing is preselected.
+              autoFocus={!steer.visible}
+              onClick={() => {
+                onInterrupt()
+                onOpenChange(false)
+              }}
+            >
+              <FastForwardIcon className="size-3.5" />
+              {t('restart')}
+            </Button>
+          )}
           <Button
             type="button"
             size="icon-sm"

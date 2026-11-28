@@ -36,18 +36,25 @@ export function ServerMessageQueueItem({
   previousId,
   nextId,
   actions,
+  apply,
+  sameRunLabel,
+  allowRestart = true,
 }: {
   readonly id: string
   readonly text: string
   readonly labels: MessageQueueLabels
   readonly previousId?: string
   readonly nextId?: string
+  readonly apply?: () => Promise<void>
+  readonly sameRunLabel?: string
+  readonly allowRestart?: boolean
   readonly actions: 'runtime' | 'server' | 'promoted'
 }) {
   const controller = useServerMessageQueueController()
   const [editing, setEditing] = useState(false)
   const [steerArmed, setSteerArmed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [applying, setApplying] = useState(false)
   const [draft, setDraft] = useState(text)
   const save = async () => {
     const trimmed = draft.trim()
@@ -129,11 +136,32 @@ export function ServerMessageQueueItem({
               </Button>
             ) : actions !== 'promoted' ? (
               <>
-                {actions === 'runtime' ? (
-                  <QueueItemPrimitive.Steer asChild>{confirmSteer}</QueueItemPrimitive.Steer>
-                ) : (
-                  confirmSteer
+                {apply && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-moldy-queue-apply-same-run={id}
+                    disabled={applying}
+                    onClick={async () => {
+                      setApplying(true)
+                      try {
+                        await apply()
+                      } finally {
+                        setApplying(false)
+                        setSteerArmed(false)
+                      }
+                    }}
+                  >
+                    {sameRunLabel}
+                  </Button>
                 )}
+                {allowRestart &&
+                  !applying &&
+                  (actions === 'runtime' ? (
+                    <QueueItemPrimitive.Steer asChild>{confirmSteer}</QueueItemPrimitive.Steer>
+                  ) : (
+                    confirmSteer
+                  ))}
                 <Button
                   type="button"
                   size="icon-sm"

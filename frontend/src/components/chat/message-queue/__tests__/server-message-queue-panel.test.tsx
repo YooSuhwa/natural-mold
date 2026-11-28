@@ -50,6 +50,7 @@ vi.mock('@assistant-ui/react', () => ({
   },
 }))
 
+import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
 import type { ServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-contract'
 import { render, screen, userEvent } from '../../../../../tests/test-utils'
@@ -129,6 +130,27 @@ function controller(): ServerMessageQueueController {
 }
 
 describe('ServerMessageQueuePanel', () => {
+  it('applies the selected revision to its run without requesting cancellation', async () => {
+    const queue = controller()
+    const promote = vi
+      .spyOn(conversationRunInputsApi, 'promote')
+      .mockResolvedValue(queue.getSnapshot().items[0])
+    try {
+      render(
+        <ServerMessageQueueProvider controller={queue}>
+          <ServerMessageQueuePanel labels={labels} steerRunId="original-run" />
+        </ServerMessageQueueProvider>,
+      )
+      const user = userEvent.setup()
+      await user.click(screen.getAllByRole('button', { name: 'Steer' })[0])
+      await user.click(screen.getByRole('button', { name: '진행 중인 작업에 반영' }))
+      expect(promote).toHaveBeenCalledWith('conversation-1', 'input-1', 1, 'original-run')
+      expect(queue.move).not.toHaveBeenCalled()
+    } finally {
+      promote.mockRestore()
+    }
+  })
+
   it('arms a queued steer locally and only promotes it after Send now', async () => {
     const queue = controller()
     render(

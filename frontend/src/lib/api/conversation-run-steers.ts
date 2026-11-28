@@ -46,7 +46,11 @@ export const conversationRunSteersApi = {
     return receiptSchema.parse(
       await apiFetch<unknown>(path, {
         method: 'POST',
-        body: JSON.stringify({ client_request_id: request.requestId, text: request.text }),
+        body: JSON.stringify({
+          client_request_id: request.requestId,
+          text: request.text,
+          queue_if_completed: true,
+        }),
       }),
     )
   },

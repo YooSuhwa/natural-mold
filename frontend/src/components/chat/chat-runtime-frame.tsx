@@ -7,6 +7,10 @@ import { AssistantThread, type AssistantThreadProps } from '@/components/chat/as
 import { FailedMessageRetryProvider } from '@/components/chat/failed-message-retry'
 import { ScopedSubagentRuntimeProvider } from '@/components/chat/delegated-child-tasks'
 import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
+import {
+  ChatSteerTargetContext,
+  type ChatSteerTarget,
+} from '@/lib/hooks/use-conversation-run-steers'
 import { ALL_DATA_UI } from '@/lib/chat/data-ui'
 import { ALL_TOOLKIT, createMoldyChatTools } from '@/lib/chat/tool-ui-registry'
 import type { PartialModelOutput } from '@/lib/chat/langgraph-runtime/partial-model-output'
@@ -45,6 +49,7 @@ export type ThreadRenderProps = Pick<
 interface RuntimeFrameProps {
   readonly activities?: AssistantThreadProps['activities']
   readonly deepAgentsState?: AssistantThreadProps['deepAgentsState']
+  readonly steerTarget?: ChatSteerTarget
   readonly hitlValue: HiTLContextValue
   readonly runtime: AssistantRuntime
   readonly failedRunId?: string
@@ -64,6 +69,7 @@ export function RuntimeFrame({
   failedRunId: terminalFailedRunId,
   partialOutput,
   hitlValue,
+  steerTarget,
   runtime,
   messageQueue,
   resetContextOnQueueAcceptance = true,
@@ -127,18 +133,20 @@ export function RuntimeFrame({
     </FailedMessageRetryProvider>
   )
   const thread = (
-    <HiTLContext.Provider value={hitlValue}>
-      {wrapThread ? (
-        wrapThread(content)
-      ) : (
-        <ScopedSubagentRuntimeProvider
-          conversationId={threadProps.conversationId}
-          stream={subagentStream}
-        >
-          {content}
-        </ScopedSubagentRuntimeProvider>
-      )}
-    </HiTLContext.Provider>
+    <ChatSteerTargetContext.Provider value={steerTarget}>
+      <HiTLContext.Provider value={hitlValue}>
+        {wrapThread ? (
+          wrapThread(content)
+        ) : (
+          <ScopedSubagentRuntimeProvider
+            conversationId={threadProps.conversationId}
+            stream={subagentStream}
+          >
+            {content}
+          </ScopedSubagentRuntimeProvider>
+        )}
+      </HiTLContext.Provider>
+    </ChatSteerTargetContext.Provider>
   )
 
   return (

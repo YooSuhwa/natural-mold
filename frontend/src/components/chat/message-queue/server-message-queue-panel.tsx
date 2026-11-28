@@ -3,6 +3,9 @@
 import { ComposerPrimitive, useAui } from '@assistant-ui/react'
 import { RotateCcwIcon } from 'lucide-react'
 import { useContext } from 'react'
+import { useTranslations } from 'next-intl'
+import { toast } from 'sonner'
+import { MAX_STEER_CHARS, useApplyQueuedInstruction } from '@/lib/hooks/use-conversation-run-steers'
 
 import { Button } from '@/components/ui/button'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
@@ -35,7 +38,17 @@ export type MessageQueueLabels = {
   readonly restore: string
 }
 
-export function ServerMessageQueuePanel({ labels }: { readonly labels: MessageQueueLabels }) {
+export function ServerMessageQueuePanel({
+  labels,
+  steerRunId,
+  waitingForApproval = false,
+}: {
+  readonly labels: MessageQueueLabels
+  readonly steerRunId?: string | null
+  readonly waitingForApproval?: boolean
+}) {
+  const t = useTranslations('chat.applyNow')
+  const applyQueued = useApplyQueuedInstruction()
   const controller = useServerMessageQueueController()
   const snapshot = useServerMessageQueueSnapshot()
   const aui = useAui()
@@ -85,9 +98,32 @@ export function ServerMessageQueuePanel({ labels }: { readonly labels: MessageQu
 
   function renderItem(id: string, text: string) {
     const index = ordinary.findIndex((item) => item.id === id)
+    const item = ordinary[index]
+    const steerable =
+      steerRunId &&
+      item?.source === 'chat' &&
+      !item.checkpoint_id &&
+      !item.attachment_ids.length &&
+      !item.resource_context?.length &&
+      text.trim() &&
+      Array.from(text.trim()).length <= MAX_STEER_CHARS
+    const apply = steerable
+      ? async () => {
+          try {
+            await applyQueued(item, steerRunId)
+          } catch {
+            toast.error(labels.failed)
+          } finally {
+            await controller.refresh()
+          }
+        }
+      : undefined
     return (
       <ServerMessageQueueItem
-        key={id}
+        key={`${id}:${item?.revision}:${steerRunId ?? ''}`}
+        apply={apply}
+        sameRunLabel={t('sameRun')}
+        allowRestart={!waitingForApproval}
         id={id}
         text={text}
         labels={labels}
