@@ -180,3 +180,18 @@ async def test_public_trace_with_full_prompt_after_refusal_is_withheld(db: Async
     ]
     result = _filter_public_share_traces(traces, conversation_id=conv.id, messages=displayed)
     assert [trace.assistant_msg_id for trace in result] == [earlier.id]
+
+
+def test_sibling_tool_result_refusal_protects_the_same_result_on_a_fork() -> None:
+    from langchain_core.messages import ToolMessage
+
+    from app.guardrails.history import BLOCKED_RESULT, viewer_copy
+
+    result = ToolMessage(content=BLOCKED, artifact={"text": BLOCKED}, tool_call_id="c1")
+    notice = ToolMessage(
+        content="notice", tool_call_id="c1", response_metadata={BLOCKED_RESULT: True}
+    )
+    projected = viewer_copy([result], branch_records=[notice])[0]
+    assert isinstance(projected, ToolMessage)
+    assert projected.content == PLACEHOLDER and projected.tool_call_id == "c1"
+    assert projected.artifact is None

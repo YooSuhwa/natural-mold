@@ -29,7 +29,11 @@ from langchain_core.messages import (
 )
 from langgraph.config import get_config
 
-from app.schemas.conversation_graph_input import CHECKPOINT_BLOCK_MARKER, STEER_INPUT_MARKER
+from app.schemas.conversation_graph_input import (
+    CHECKPOINT_BLOCK_MARKER,
+    STEER_INPUT_MARKER,
+    STEER_POSITION,
+)
 
 BLOCKED_INPUTS = "moldy_guardrail_blocked_inputs"
 BLOCKED_SLOTS = "moldy_guardrail_blocked_slots"
@@ -254,9 +258,13 @@ def without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMess
     return message.model_copy(update={"content": blocks})
 
 
-def model_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+def model_copy(
+    messages: Sequence[BaseMessage], *, branch_records: Sequence[BaseMessage] = ()
+) -> list[BaseMessage]:
     """``messages`` as a model may read them: refused values replaced, notices left out."""
-    return [m for m in viewer_copy(messages) if not is_block_notice(m)]
+    return [
+        m for m in viewer_copy(messages, branch_records=branch_records) if not is_block_notice(m)
+    ]
 
 
 def viewer_copy(
@@ -270,6 +278,11 @@ def viewer_copy(
     denied_humans: dict[str, str] = {}
     denied_slots: dict[str, list[dict[str, Any]]] = {}
     denied_args: dict[str, list[tuple[Any, ...]]] = {}
+    denied_results = {
+        m.tool_call_id
+        for m in branch_records
+        if isinstance(m, ToolMessage) and m.response_metadata.get(BLOCKED_RESULT) is True
+    }
     safe: list[BaseMessage] = list(messages)
 
     for index, message in enumerate((*messages, *branch_records)):
@@ -304,16 +317,32 @@ def viewer_copy(
             # Rebuild the model's copy so attachments cannot carry the denied input either.
             if message.id in denied_humans:
                 safe[index] = HumanMessage(content=denied_humans[message.id], id=message.id)
-            elif marker := message.response_metadata.get(CHECKPOINT_BLOCK_MARKER):
+            elif message.response_metadata.get(CHECKPOINT_BLOCK_MARKER):
                 # A fork may contain the masked input before its refusal notice. Preserve
                 # the decision for the guard nearest the model and omit the blocked text.
                 safe[index] = HumanMessage(
                     content=BLOCKED_INPUT_TEXT,
                     id=message.id,
-                    response_metadata={CHECKPOINT_BLOCK_MARKER: marker},
+                    response_metadata={
+                        key: value
+                        for key, value in message.response_metadata.items()
+                        if key in (CHECKPOINT_BLOCK_MARKER, STEER_INPUT_MARKER, STEER_POSITION)
+                    },
                 )
             elif refs:
                 safe[index] = HumanMessage(content=PLACEHOLDER, id=message.id)
+            continue
+        if (
+            isinstance(message, ToolMessage)
+            and message.tool_call_id in denied_results
+            and not message.response_metadata.get(BLOCKED_RESULT)
+        ):
+            safe[index] = ToolMessage(
+                content=PLACEHOLDER,
+                id=message.id,
+                tool_call_id=message.tool_call_id,
+                name=message.name,
+            )
             continue
         # The refusal saw the request's copy of the message, whose blocks may be numbered
         # differently from the stored one: a text is found by what it says, then by where.

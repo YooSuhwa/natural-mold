@@ -40,10 +40,11 @@ async def freeze_message_quote(
         await conversation_checkpointer(str(conversation.id), context, db=db),
         str(conversation.id),
         active_checkpoint_id=conversation.active_branch_checkpoint_id,
+        include_refusal_records=True,
     )
     originals = [node.message for node in tree.nodes]
     for index, (message, projected) in enumerate(
-        zip(originals, viewer_copy(originals), strict=True)
+        zip(originals, viewer_copy(originals, branch_records=tree.refusal_records), strict=True)
     ):
         public_id = str(parse_msg_id(message.id, conversation.id, index))
         if reference.message_id not in {message.id, public_id}:

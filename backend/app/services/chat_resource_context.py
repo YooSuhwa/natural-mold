@@ -205,10 +205,13 @@ async def _conversation_transcript(
         await conversation_checkpointer(str(conversation.id), context, db=db),
         str(conversation.id),
         active_checkpoint_id=conversation.active_branch_checkpoint_id,
+        include_refusal_records=True,
     )
     lines: list[str] = []
     # The transcript becomes model input of another run: refused turns are left out.
-    for message in model_copy([node.message for node in tree.nodes]):
+    for message in model_copy(
+        [node.message for node in tree.nodes], branch_records=tree.refusal_records
+    ):
         message_type = getattr(message, "type", None)
         content = getattr(message, "content", "")
         if message_type in {"human", "ai"} and isinstance(content, str):

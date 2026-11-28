@@ -96,6 +96,7 @@ async def list_messages_from_checkpointer(
             checkpointer,
             str(conversation.id),
             active_checkpoint_id=conversation.active_branch_checkpoint_id,
+            include_refusal_records=audience != "owner",
         )
 
     if not tree.nodes:

@@ -108,8 +108,9 @@ def test_distinct_excerpts_from_one_message_are_not_duplicates() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("other_branch", [False, True])
 async def test_refused_source_cannot_be_quoted_into_another_run(
-    db: AsyncSession, tmp_path: Path
+    db: AsyncSession, tmp_path: Path, other_branch: bool
 ) -> None:
     from langchain_core.messages import HumanMessage
 
@@ -130,7 +131,12 @@ async def test_refused_source_cannot_be_quoted_into_another_run(
             introduced_by_checkpoint_id="cp",
         ),
     ]
-    tree = MessageTree(nodes=nodes, active_tip_message_id="a1", active_checkpoint_id="cp")
+    tree = MessageTree(
+        nodes=nodes[:1] if other_branch else nodes,
+        active_tip_message_id="h1" if other_branch else "a1",
+        active_checkpoint_id="cp",
+        refusal_records=[nodes[1].message] if other_branch else [],
+    )
     with (
         patch("app.agent_runtime.checkpointer.get_checkpointer"),
         patch(

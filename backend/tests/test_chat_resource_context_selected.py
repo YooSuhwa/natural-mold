@@ -104,7 +104,10 @@ async def test_resolve_conversation_uses_owned_bounded_active_transcript(
         _checkpointer: AsyncPostgresSaver,
         _thread_id: str,
         active_checkpoint_id: str | None = None,
+        *,
+        include_refusal_records: bool = False,
     ) -> MessageTree:
+        assert include_refusal_records
         assert active_checkpoint_id == seeded.conversation.active_branch_checkpoint_id
         return tree
 
@@ -166,7 +169,10 @@ async def test_a_refused_turn_is_left_out_of_a_referenced_conversation(
         _checkpointer: AsyncPostgresSaver,
         _thread_id: str,
         active_checkpoint_id: str | None = None,
+        *,
+        include_refusal_records: bool = False,
     ) -> MessageTree:
+        assert include_refusal_records
         return tree
 
     monkeypatch.setattr(
