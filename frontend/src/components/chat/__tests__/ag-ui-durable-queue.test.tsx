@@ -55,7 +55,7 @@ it('restores both durable inputs and promotes the selected revision only after c
     const method = init?.method ?? 'GET'
     if (path === queuePath && method === 'GET') {
       listReads()
-      return Response.json({ queue_paused: true, items })
+      return Response.json({ queue_paused: false, items })
     }
     if (path === `${queuePath}/${selected.id}/promote` && method === 'POST') {
       const body: unknown = JSON.parse(String(init?.body))
@@ -94,14 +94,16 @@ it('restores both durable inputs and promotes the selected revision only after c
     return element
   }
   const user = userEvent.setup()
-  await user.click(within(row()).getByRole('button', { name: '현재 응답을 중단하고 먼저 실행' }))
+  await user.click(within(row()).getByRole('button', { name: '지금 반영' }))
   expect(promotions).not.toHaveBeenCalled()
-  await user.click(within(row()).getByRole('button', { name: '지금 보내기' }))
+  await user.click(within(row()).getByRole('button', { name: '중단하고 새로 시작' }))
   await waitFor(() => expect(promotions.mock.calls).toEqual([[{ expected_revision: 7 }]]))
   await waitFor(() =>
-    expect(within(row()).queryByRole('button', { name: '지금 보내기' })).not.toBeInTheDocument(),
+    expect(
+      within(row()).queryByRole('button', { name: '중단하고 새로 시작' }),
+    ).not.toBeInTheDocument(),
   )
   await expectStoredRows()
-  expect(within(row()).queryByRole('button', { name: '현재 응답을 중단하고 먼저 실행' })).toBeNull()
+  expect(within(row()).queryByRole('button', { name: '지금 반영' })).toBeNull()
   expect(chat.writes).toEqual([])
 })
