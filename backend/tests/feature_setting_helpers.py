@@ -15,3 +15,9 @@ def company_default_on(monkeypatch: pytest.MonkeyPatch, key: str = CHAT_STEER) -
         key,
         replace(setting, defaults={"personal": True, "company": True}),
     )
+
+
+@pytest.fixture
+def steering_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Enable same-run delivery before the test's chat admission captures its settings."""
+    company_default_on(monkeypatch)

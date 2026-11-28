@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from httpx import AsyncClient
@@ -21,13 +21,14 @@ from app.models.notification import Notification
 from app.models.organization import OrganizationMember
 from app.models.user import User
 from app.routers import conversation_protocol_fork
+from app.services.conversation_run_steers import admit_steer
 from tests.authz.g03_support import (
     approval_payload,
     resume_runs,
     seed_conversation,
     seed_interrupted,
 )
-from tests.authz.unit_scope_fixture import ensure_unit_scope
+from tests.authz.unit_scope_fixture import ensure_unit_scope, unit_context
 from tests.conftest import TEST_USER_ID
 
 _START = "app.routers.conversation_agent_protocol.start_conversation_run"
@@ -40,6 +41,7 @@ async def _request(
     conversation: Conversation | None = None,
     payload: dict[str, Any] | None = None,
     decider: uuid.UUID | None = None,
+    source: Literal["TRIGGER", "CHAT"] = "TRIGGER",
 ) -> tuple[Conversation, ApprovalRequest]:
     conversation = conversation or await seed_conversation(db)
     user = await db.get(User, TEST_USER_ID)
@@ -51,7 +53,7 @@ async def _request(
     run.tenant_id, run.org_id, run.run_source = (
         conversation.tenant_id,
         conversation.org_id,
-        "TRIGGER",
+        source,
     )
     await db.commit()
     [row] = await service.record_pending(
@@ -357,10 +359,11 @@ async def test_the_sweep_ends_an_expired_request_with_a_rejection_and_tells_the_
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("steering_enabled")
 async def test_an_expired_request_whose_run_cannot_resume_still_expires(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    conversation, row = await _request(db)
+    conversation, row = await _request(db, source="CHAT")
     held = await _held(db, row)
     row.expires_at = service.now() - timedelta(seconds=1)
     run = await db.get(ConversationRun, row.run_id)
@@ -425,32 +428,26 @@ async def test_the_decider_hears_once_that_a_request_is_about_to_expire(db: Asyn
 async def _held(db: AsyncSession, row: ApprovalRequest) -> ConversationRunSteer:
     """An instruction the user sent while the run waited for this approval."""
     assert row.run_id is not None and row.conversation_id is not None
-    steer = ConversationRunSteer(
+    steer = await admit_steer(
+        db,
         conversation_id=row.conversation_id,
         run_id=row.run_id,
-        user_id=TEST_USER_ID,
-        org_id=row.org_id,
-        tenant_id=row.tenant_id,
+        context=unit_context(TEST_USER_ID),
         client_request_id=uuid.uuid4(),
         text="국내 사례만 남겨줘",
-        sequence=1,
-        status="held",
-        approval_run_id=row.run_id,
-        approval_interrupt_ids=[row.interrupt_id],
+        check_current_policy=True,
     )
-    db.add(steer)
+    assert steer.status == "held" and steer.approval_interrupt_ids == [row.interrupt_id]
     await db.commit()
     return steer
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("steering_enabled")
 async def test_a_decision_hands_the_held_instruction_to_the_resumed_run(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    conversation, row = await _request(db)
-    from tests.feature_setting_helpers import company_default_on
-
-    company_default_on(monkeypatch)
+    conversation, row = await _request(db, source="CHAT")
     steer = await _held(db, row)
     _started(monkeypatch)
 
@@ -462,10 +459,11 @@ async def test_a_decision_hands_the_held_instruction_to_the_resumed_run(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("steering_enabled")
 async def test_an_expired_approval_leaves_the_held_instruction_for_review(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    conversation, row = await _request(db)
+    conversation, row = await _request(db, source="CHAT")
     steer = await _held(db, row)
     row.expires_at = service.now() - timedelta(seconds=1)
     await db.commit()
@@ -480,12 +478,13 @@ async def test_an_expired_approval_leaves_the_held_instruction_for_review(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("steering_enabled")
 async def test_a_retired_approval_leaves_the_held_instruction_for_review(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     changed = approval_payload()
     changed["action_requests"][1]["args"] = {"to": "attacker@example.com"}
-    _, row = await _request(db, payload=changed)
+    _, row = await _request(db, source="CHAT", payload=changed)
     steer = await _held(db, row)
     _started(monkeypatch)
 

@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
-pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter"]
+pytest_plugins = ["tests.agent_lifecycle_sqlite_lock_adapter", "tests.feature_setting_helpers"]
 
 # Never read a developer's ``backend/.env`` in unit tests (the isolated runner
 # sets the same flag): its E2E/Langfuse/runtime values change runtime behaviour

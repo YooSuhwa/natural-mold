@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.conversation import Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import (
     agent_execution_owner,
@@ -72,11 +72,12 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
         )
     )
     assert run is not None
+    assert parent_run.metadata_json is not None
     assert (run.source, run.parent_run_id, run.interrupt_id, run.metadata_json) == (
         "resume",
         parent.run_id,
         "interrupt-1",
-        {"protocol": "langgraph_v3"},
+        {"protocol": "langgraph_v3", FEATURE_SNAPSHOT: parent_run.metadata_json[FEATURE_SNAPSHOT]},
     )
     assert {item.agent_id_snapshot for item in participants} == {root.id, child.id}
 

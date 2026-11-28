@@ -28,6 +28,8 @@ from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
 from tests.sqlite_test_engine import TestSession
 
+pytestmark = pytest.mark.usefixtures("steering_enabled")
+
 DeliveryCase = Literal["interrupt_before_model", "synthetic", "drop", "rewrite"]
 
 
