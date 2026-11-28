@@ -12,6 +12,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncGenerator, Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -171,15 +172,27 @@ def _expected(run_id: str) -> list[tuple[str, str]]:
     ]
 
 
+@pytest.mark.parametrize("with_attachment", [False, True])
 async def test_a_sent_message_is_run_by_the_worker_and_answered_from_its_stored_events(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_attachment: bool
 ) -> None:
     seen, gate = _worker_executors(monkeypatch), _gate(monkeypatch)
     worker = await _run_worker()
     conversation_id = await seed_conversation_with_agent()
 
+    attachment_ids = []
+    if with_attachment:
+        monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+        upload = await client.post(
+            "/api/uploads", files={"file": ("test.txt", b"attachment", "text/plain")}
+        )
+        assert upload.status_code == 201
+        attachment_ids.append(upload.json()["id"])
     response = await _answered_by_worker(
-        client.post(f"/api/conversations/{conversation_id}/messages", json={"content": "안녕"}),
+        client.post(
+            f"/api/conversations/{conversation_id}/messages",
+            json={"content": "안녕", "attachments": [{"id": value} for value in attachment_ids]},
+        ),
         worker,
         gate,
     )
@@ -190,9 +203,14 @@ async def test_a_sent_message_is_run_by_the_worker_and_answered_from_its_stored_
     assert '"delta":"run answer"' in response.text
     # The worker ran the legacy executor with the message list the route always passed.
     [(_, payload)] = seen["run"]
-    assert payload == [{"role": "user", "content": "안녕"}]
+    [message] = payload
+    assert (message["role"], message["content"]) == ("user", "안녕")
+    if with_attachment:
+        [reference] = message["additional_kwargs"]["moldy_attachments"]
+        assert reference["id"] == attachment_ids[0]
     job, stored, run = await _job_and_input(run_id)
     assert job.payload == {"run_id": run_id, "input_id": str(stored.id)}
+    assert stored.attachment_ids == attachment_ids
     assert (run.status, (run.metadata_json or {}).get("protocol")) == ("completed", "sse")
 
 

@@ -17,7 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.attachment_inputs import MAX_IMAGES_PER_CALL
 from app.authz.conversation_run_scope import private_run_predicate
+from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import lock_query
 from app.authz.scoping import private_scope_predicate
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import JsonValue
@@ -144,7 +146,9 @@ async def freeze_direct_admission(
 ) -> None:
     if not attachment_ids:
         return
-    run = await db.scalar(
+    run = await lock_query(
+        db,
+        LockClass.RUN,
         select(ConversationRun)
         .where(
             ConversationRun.id == run_id,
@@ -152,7 +156,7 @@ async def freeze_direct_admission(
             private_run_predicate(context),
         )
         .with_for_update(of=ConversationRun)
-        .execution_options(populate_existing=True)
+        .execution_options(populate_existing=True),
     )
     if run is None or ADMISSION_KEY in (run.metadata_json or {}):
         return
