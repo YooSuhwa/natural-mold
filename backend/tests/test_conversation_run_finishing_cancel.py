@@ -46,7 +46,7 @@ async def _queued_run() -> tuple[Any, Any]:
         return conversation_id, run.id
 
 
-@pytest.mark.parametrize("phase", ["error_handler", "finalization"])
+@pytest.mark.parametrize("phase", ["error_handler", "finalization", "heartbeat_failure"])
 async def test_stop_after_the_body_ended_never_cancels_the_owner(
     monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> None:
@@ -55,10 +55,13 @@ async def test_stop_after_the_body_ended_never_cancels_the_owner(
     stop_results: list[bool] = []
 
     async def failing_executor(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
+        await asyncio.sleep(0)
         raise RuntimeError("model call failed")
         yield ""  # pragma: no cover - keeps this an async generator
 
     async def idle_heartbeat(*_args: Any) -> None:
+        if phase == "heartbeat_failure":
+            raise RuntimeError("unexpected poll failure")
         await asyncio.Event().wait()
 
     async def prepared_metrics(**kwargs: Any) -> RunMetricsAccumulator:

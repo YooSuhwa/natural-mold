@@ -271,8 +271,14 @@ async def _run_conversation(
         await prepared_start.release_unclaimed(start)
         if heartbeat_task is not None:
             heartbeat_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                # A failed poll must not skip closing the broker and the owner context.
+                # The terminal transaction rechecks ownership under its row lock.
+                logger.exception("run heartbeat ended unexpectedly run_id=%s", run_id)
 
         if executor_exhausted_normally:
             terminal_delivery.remove_staged_terminal_from_trace()

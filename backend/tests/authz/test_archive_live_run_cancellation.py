@@ -113,11 +113,22 @@ async def _fail_row(run_id: UUID) -> None:
         await tx.commit()
 
 
-async def test_heartbeat_cancels_local_task_when_row_became_inactive() -> None:
+@pytest.mark.parametrize("lost_connection", [False, True])
+async def test_heartbeat_cancels_local_task_when_row_became_inactive(
+    monkeypatch: pytest.MonkeyPatch, lost_connection: bool
+) -> None:
     run, _agent, _conversation = await seed_runtime_run()
     registry = get_run_task_registry()
     provider = Provider()
     task = _own(registry, run.id, provider)
+    if lost_connection:
+        from unittest.mock import Mock
+
+        current = conversation_run_transitions._tenant_session
+        attempts = Mock(
+            side_effect=[ConnectionResetError(), current(SessionTenant(TEST_TENANT_ID))]
+        )
+        monkeypatch.setattr(conversation_run_transitions, "_tenant_session", attempts)
     beat = asyncio.ensure_future(
         conversation_run_transitions._heartbeat_until_terminal(
             run.id, registry, SessionTenant(TEST_TENANT_ID)

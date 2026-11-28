@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
@@ -340,11 +341,24 @@ async def _heartbeat_until_terminal(
                 next_heartbeat = time.monotonic() + interval
         return False
 
+    delay = _CANCEL_POLL_SECONDS
     while True:
-        await asyncio.sleep(_CANCEL_POLL_SECONDS)
+        await asyncio.sleep(delay)
         # The run's finally cancels this task; a cancel never tears a poll mid-statement.
-        if await finish_then_cancel(poll()):
-            return
+        try:
+            if await finish_then_cancel(poll()):
+                return
+        except (OSError, DBAPIError) as error:
+            if isinstance(error, DBAPIError) and not error.connection_invalidated:
+                raise
+            # A fresh session must recheck ownership and cancellation after reconnecting.
+            if delay == _CANCEL_POLL_SECONDS:
+                logger.warning(
+                    "run heartbeat connection lost run_id=%s error=%s", run_id, type(error).__name__
+                )
+            delay = max(1.0, _CANCEL_POLL_SECONDS)
+        else:
+            delay = _CANCEL_POLL_SECONDS
 
 
 async def _persist_shutdown_intent(run_ids: list[uuid.UUID | RunFence]) -> None:
