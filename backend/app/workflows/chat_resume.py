@@ -3,8 +3,8 @@
 The API's leader scheduler sweeps runs that a chat started (``parent_conversation_id``) and
 that have ended but whose chat was not resumed yet (``chat_resumed_at``). For each it finds
 the chat's pending ``workflow_wait`` interrupt for that run and answers it through the same
-``input.respond`` path a person's answer takes, as the approval expiry sweep does: in the API
-process, so the resumed run streams to the person like any other. The answer carries only
+``input.respond`` path a person's answer takes. The receiving API records the decision and
+a run worker can execute the resumed run. The answer carries only
 the run's status; the tool reads the real result from the run itself.
 
 A run whose chat is no longer waiting for it (the person moved on, the conversation is gone)
@@ -23,6 +23,7 @@ from typing import Any, Final
 from sqlalchemy import select
 
 from app.authz.org_context import OrgContext
+from app.models.conversation_run import ConversationRun
 from app.models.workflow import RUN_TERMINAL, WorkflowRun
 from app.workflows.chat_tool import WAIT_TYPE
 
@@ -45,6 +46,14 @@ async def _due() -> list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID]]:
                 WorkflowRun.parent_conversation_id.is_not(None),
                 WorkflowRun.chat_resumed_at.is_(None),
                 WorkflowRun.status.in_(RUN_TERMINAL),
+                # A fast workflow can end before its caller has committed the interrupt.
+                # Leave it for the next sweep, or the chat would be marked resumed for good.
+                ~select(ConversationRun.id)
+                .where(
+                    ConversationRun.id == WorkflowRun.parent_conversation_run_id,
+                    ConversationRun.is_active.is_(True),
+                )
+                .exists(),
             )
             .order_by(WorkflowRun.finished_at, WorkflowRun.id)
             .limit(BATCH)
