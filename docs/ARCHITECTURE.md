@@ -277,6 +277,31 @@ the run. An instruction sent during an approval is held and applied by the resum
 `ScopedOffloadBackend` already subclasses CompositeBackend for scoped offloads;
 general StoreBackend-backed memory and async subagent execution remain separate work.
 
+### Where a chat run executes
+
+The API accepts input and delivers results; a run can execute in a separate job worker
+(`backend/app/conversation_runs/`). `CHAT_RUN_EXECUTION=worker` hands an accepted run to
+the `conversation.run` job type: the run and its job commit together, one job per run, and
+a worker started with `python -m app.jobs.worker --types conversation.run` holds the job
+until the run has ended. Run workers have their own concurrency
+(`CHAT_RUN_WORKER_CONCURRENCY`); the default worker never takes run jobs, so workflow and
+memory jobs keep their slots. While no run worker is alive, runs execute in the accepting
+process as before. A run that has a job stays with the workers even if the setting changes:
+the API's recovery and stale sweeps leave it to the worker that claims the job next.
+Cancellation is written to the run row and observed by whichever process executes it.
+
+| Path | Executes in |
+| --- | --- |
+| Default chat (AG-UI): new and queued messages, goal follow-ups | worker when switched |
+| Default chat (AG-UI): approval resume, edit, regenerate | worker when switched |
+| Agent Protocol (v3) requests, legacy send / edit / regenerate / resume routes | accepting API process |
+| Approval inbox and workflow chat resume | accepting process (API, or the workflow job worker) |
+| Agent API, scheduled triggers | accepting process (not moved yet) |
+| Builder, Assistant | accepting API process (out of scope) |
+
+The default is `api`. The worker path is covered by tests on the test database only; it
+has not been exercised on PostgreSQL with separate processes or in a browser.
+
 Recent frontend refactors:
 
 - `6770ba7` extracted agent settings draft state to

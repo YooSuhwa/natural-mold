@@ -13,6 +13,8 @@ from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.site import runs_on_worker
 from app.database import SessionTenant, platform_session, platform_sessions, tenant_session
 from app.database import async_session as database_session
 from app.exceptions import AppError
@@ -81,6 +83,7 @@ async def dispatch_next_for_conversation(
         return None
     owner_id = scope.user_id
     assert owner_id is not None  # noqa: S101 - conversations always have an owner
+    handed = await runs_on_worker(_session_factory())
     async with _company_session(scope) as db:
         try:
             context = await resolve_conversation_actor(db, conversation_id, owner_id)
@@ -108,8 +111,12 @@ async def dispatch_next_for_conversation(
             await db.commit()
             return None
         input_id = claimed.input.id
+        if handed:
+            # The run and its job commit together: a worker starts it, never this process.
+            await enqueue_run(db, context, run_id=claimed.run.id, input_id=input_id)
         await db.commit()
-    await launch_claimed_input(input_id)
+    if not handed:
+        await launch_claimed_input(input_id)
     return claimed.input
 
 

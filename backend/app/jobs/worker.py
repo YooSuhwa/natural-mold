@@ -10,6 +10,7 @@ run out and another worker takes the job again (``service.claim``).
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import logging
@@ -20,6 +21,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from app.conversation_runs.site import RUN_JOB, serve_runs
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service
 from app.jobs.context import JobContext
@@ -37,8 +39,12 @@ class Worker:
         concurrency: int = 2,
         poll_seconds: float = 2.0,
         maker: Callable[[], Any] | None = None,
+        types: tuple[str, ...] | None = None,
     ) -> None:
         builtin.register_builtin()
+        from app.conversation_runs.jobs import register_jobs as register_run_jobs
+
+        register_run_jobs()
         from app.services.memory_index import register_jobs as register_memory_jobs
 
         register_memory_jobs()
@@ -52,6 +58,16 @@ class Worker:
 
         register_workflow_jobs()
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
+        # Chat runs have their own workers and concurrency budget, so they never take the
+        # slots of workflow and memory jobs: a worker serves them only when asked to.
+        known = registry.names()
+        self.types = (
+            tuple(name for name in known if name != RUN_JOB)
+            if types is None
+            else tuple(name for name in types if name in known)
+        )
+        if types is not None and set(types) - set(known):
+            raise ValueError(f"unknown job types: {sorted(set(types) - set(known))}")
         self.concurrency = concurrency
         self.poll_seconds = poll_seconds
         # Tests pass their own session maker; production uses the database module's.
@@ -74,10 +90,14 @@ class Worker:
     def stop(self) -> None:
         self._stop.set()
 
+    async def stopping(self) -> None:
+        """Wait until the worker was told to stop."""
+        await self._stop.wait()
+
     async def run_once(self) -> int:
         """Claim and start as many due jobs as there are free slots; returns how many."""
         started = 0
-        types = registry.names()
+        types = self.types
         lease = {name: registry.get(name).lease_seconds for name in types}  # type: ignore[union-attr]
         while len(self._running) < self.concurrency:
             async with self._platform() as db:
@@ -95,7 +115,7 @@ class Worker:
             await asyncio.gather(*self._running, return_exceptions=True)
 
     async def run_forever(self) -> None:
-        logger.info("job worker %s started for %s", self.worker_id, registry.names())
+        logger.info("job worker %s started for %s", self.worker_id, self.types)
         try:
             while not self._stop.is_set():
                 await self._beat_worker()
@@ -115,7 +135,7 @@ class Worker:
                     db,
                     self.worker_id,
                     hostname=socket.gethostname(),
-                    types=registry.names(),
+                    types=self.types,
                     started=self._started,
                 )
         except Exception:
@@ -200,14 +220,29 @@ class Worker:
                 logger.exception("job lease heartbeat failed")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
     )
     from app.config import settings
 
+    parser = argparse.ArgumentParser(prog="python -m app.jobs.worker")
+    parser.add_argument(
+        "--types",
+        help=(
+            "comma-separated job types this worker takes; default: every type except "
+            f"{RUN_JOB}. A chat run worker is started with --types {RUN_JOB}"
+        ),
+    )
+    options = parser.parse_args(argv)
+    types = tuple(name.strip() for name in options.types.split(",")) if options.types else None
+    runs = types is not None and RUN_JOB in types
     worker = Worker(
-        concurrency=settings.jobs_worker_concurrency, poll_seconds=settings.jobs_poll_seconds
+        concurrency=(
+            settings.chat_run_worker_concurrency if runs else settings.jobs_worker_concurrency
+        ),
+        poll_seconds=settings.jobs_poll_seconds,
+        types=types,
     )
 
     async def run() -> None:
@@ -233,10 +268,30 @@ async def serve(worker: Worker) -> None:
         max_size=settings.checkpointer_pool_max_size,
     )
     register_default_hooks()
+    runs = RUN_JOB in worker.types
+    serve_runs(runs)
+    stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
     try:
         await worker.run_forever()
     finally:
+        if stopping is not None:
+            stopping.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await stopping
+        serve_runs(False)
         await shutdown_checkpointer()
+
+
+async def _stop_runs(worker: Worker) -> None:
+    """On shutdown, end this worker's runs the way an API process ends its own.
+
+    ``run_forever`` waits for its handlers, and a run's handler waits for the run: without
+    this a deploy would wait for every answer in progress.
+    """
+    from app.services.conversation_run_worker import get_run_task_registry
+
+    await worker.stopping()
+    await get_run_task_registry().shutdown()
 
 
 if __name__ == "__main__":

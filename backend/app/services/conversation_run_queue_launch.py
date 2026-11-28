@@ -13,6 +13,7 @@ from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.conversation_runs.site import runs_with_jobs
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -37,12 +38,24 @@ def facade_attr(name: str) -> Any:
 
 
 async def launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
-    """Reauthorize detached execution independently of its claim or HTTP request."""
+    """Reauthorize detached execution independently of its claim or HTTP request.
+
+    A claim that was handed to the workers (it has a ``conversation.run`` job) is theirs
+    to launch: this process leaves it alone, also when it recovers after a restart.
+    """
+    with fresh_run_decision_scope():
+        return await _launch_claimed_input(input_id, leave_to_workers=True)
+
+
+async def launch_claimed_input_here(input_id: uuid.UUID) -> ConversationRun | None:
+    """Launch in this process: the worker that holds the run's job."""
     with fresh_run_decision_scope():
         return await _launch_claimed_input(input_id)
 
 
-async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
+async def _launch_claimed_input(
+    input_id: uuid.UUID, *, leave_to_workers: bool = False
+) -> ConversationRun | None:
     registry = facade_attr("get_run_task_registry")()
     cfg: AgentConfig | None = None
     error_code: str | None = None
@@ -52,6 +65,8 @@ async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
     async with facade_attr("_company_session")(scope) as db:  # I-06: the input's company
         identity = await metadata.load_queue_input_identity(db, input_id)
         if identity is None or identity.run_id is None or identity.status != "claimed":
+            return None
+        if leave_to_workers and await runs_with_jobs(db, [identity.run_id]):
             return None
         run = await db.scalar(
             select(ConversationRun)

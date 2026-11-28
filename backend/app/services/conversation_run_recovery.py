@@ -20,6 +20,7 @@ from app.authz.conversation_run_scope import (
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.chat_recovery.identity import recovery_runtime_digest
 from app.config import settings
+from app.conversation_runs.site import runs_with_jobs
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
 from app.guardrails.pinning import guardrails_for_takeover
@@ -253,10 +254,16 @@ async def recover_stale_chat_runs(
     stale_before: datetime,
     registry: RunTaskRegistry | None = None,
     company_session: Callable[[SessionTenant], AsyncSession] = tenant_session,
+    run_id: uuid.UUID | None = None,
 ) -> int:
+    """Take over stale enrolled runs here. ``run_id``: only that run, for the job that holds it.
+
+    A run with an unfinished ``conversation.run`` job belongs to the workers: the sweep
+    leaves it for the worker that claims the job next.
+    """
     registry = registry or get_run_task_registry()
     async with session_factory() as db:
-        rows = await db.execute(
+        query = (
             select(
                 ConversationRun.id,
                 ConversationRun.conversation_id,
@@ -281,10 +288,17 @@ async def recover_stale_chat_runs(
             )
             .order_by(ConversationRun.heartbeat_at, ConversationRun.id)
         )
-        candidates = [_Candidate(*row) for row in rows]
+        if run_id is not None:
+            query = query.where(ConversationRun.id == run_id)
+        candidates = [_Candidate(*row) for row in await db.execute(query)]
+        held = (
+            set()
+            if run_id is not None
+            else await runs_with_jobs(db, [candidate.id for candidate in candidates])
+        )
     launched = 0
     for candidate in candidates:
-        if candidate.id in registry.active_run_ids():
+        if candidate.id in registry.active_run_ids() or candidate.id in held:
             continue
         try:
             launched += int(

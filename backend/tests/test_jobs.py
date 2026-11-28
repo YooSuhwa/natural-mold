@@ -287,6 +287,8 @@ async def test_the_worker_process_starts_the_checkpointer_and_hooks_for_agent_ru
         calls.append("shutdown")
 
     class StubWorker:
+        types = ("workflow.run",)
+
         async def run_forever(self) -> None:
             calls.append("run")
             names = {hook.name for hook in hooks.all()}
@@ -297,3 +299,49 @@ async def test_the_worker_process_starts_the_checkpointer_and_hooks_for_agent_ru
     monkeypatch.setattr(hooks, "_hooks", [])
     await worker_module.serve(StubWorker())  # type: ignore[arg-type]
     assert calls == ["init", "run", "shutdown"]
+
+
+async def test_a_run_worker_ends_its_runs_when_it_is_told_to_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deploy must not wait for every answer in progress: the worker ends its runs."""
+    import asyncio
+
+    from app.agent_runtime import checkpointer
+    from app.conversation_runs import site
+    from app.jobs import worker as worker_module
+    from app.services import conversation_run_worker
+
+    calls: list[str] = []
+
+    async def nothing(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    class Runs:
+        async def shutdown(self) -> None:
+            calls.append("runs ended")
+
+    class StubWorker:
+        types = (site.RUN_JOB,)
+
+        def __init__(self) -> None:
+            self.stop_asked = asyncio.Event()
+
+        async def stopping(self) -> None:
+            await self.stop_asked.wait()
+
+        async def run_forever(self) -> None:
+            assert site.serving_runs()
+            self.stop_asked.set()
+            for _ in range(5):  # the handlers are still waiting for their runs
+                await asyncio.sleep(0)
+            calls.append("loop ended")
+
+    monkeypatch.setattr(checkpointer, "init_checkpointer", nothing)
+    monkeypatch.setattr(checkpointer, "shutdown_checkpointer", nothing)
+    monkeypatch.setattr(conversation_run_worker, "get_run_task_registry", Runs)
+
+    await worker_module.serve(StubWorker())  # type: ignore[arg-type]
+
+    assert calls == ["runs ended", "loop ended"]
+    assert not site.serving_runs()
