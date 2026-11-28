@@ -16,12 +16,17 @@ from app.agent_runtime.structured_output import OUTPUT_TOOL, structured_outcome
 from app.approvals import recording
 from app.approvals.service import PendingInterrupt
 from app.models.approval_request import ApprovalRequest
+from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
 from app.models.workflow import WorkflowRun, WorkflowStepRun
+from app.routers import conversation_agent_protocol_interrupts
+from app.services.conversation_resume_types import ThreadInterrupt
 from app.workflows import agent_step, tool_waits
+from tests.authz.g03_support import commands_url, respond_command
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.test_approval_inbox import _started
 from tests.test_workflow_runs import FakeAgent, _job, _published, _start
 from tests.workflow_fixtures import CLASSIFY_SCHEMA
 
@@ -222,23 +227,41 @@ def test_the_answer_is_read_from_the_last_model_turn_only() -> None:
     assert (ok.status, ok.value) == ("ok", {"category": "other", "urgent": True})
 
 
-def test_the_chat_resume_path_adapts_workflow_steps_before_accepting() -> None:
-    import ast
-    import inspect
+@pytest.mark.asyncio
+async def test_the_chat_resume_path_keeps_the_workflow_steps_configuration(
+    client: AsyncClient,
+    db: AsyncSession,
+    fake: FakeAgent,
+    paused: list[PendingInterrupt],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, step = await _waiting_step(client, db, fake)
+    origin = await db.get(ConversationRun, step.conversation_run_id)
+    assert origin is not None
+    conversation = await db.get(Conversation, origin.conversation_id)
+    assert conversation is not None
 
-    from app.routers import conversation_protocol_fork
+    async def checkpoint(*_: Any) -> list[ThreadInterrupt]:
+        return [{"id": "int-1", "value": MAIL, "ns": []}]
 
-    tree = ast.parse(inspect.getsource(conversation_protocol_fork._handle_input_respond_command))
-
-    def line(name: str) -> int:
-        return min(
-            node.lineno
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) == name
-        )
-
-    assert line("origin_run_path") < line("adapt_workflow_resume") < line("accept_owned_execution")
+    monkeypatch.setattr(
+        conversation_agent_protocol_interrupts, "_checkpoint_interrupts", checkpoint
+    )
+    started = _started(monkeypatch)
+    response = await client.post(
+        commands_url(conversation),
+        json=respond_command({"decisions": [{"type": "approve"}]}, iid="int-1"),
+    )
+    assert response.status_code == 200, response.text
+    [launch] = started
+    cfg = launch["cfg"]
+    assert (cfg.run_path, cfg.output_schema, cfg.unattended_approval) == (
+        "workflow",
+        CLASSIFY_SCHEMA,
+        "wait",
+    )
+    resumed = await db.get(ConversationRun, launch["run_id"])
+    assert resumed is not None and resumed.parent_run_id == origin.id
 
 
 @pytest.mark.asyncio
