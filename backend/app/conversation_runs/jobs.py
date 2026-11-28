@@ -68,6 +68,19 @@ async def enqueue_run(
     )
 
 
+async def enqueue_stored_run(db: AsyncSession, context: OrgContext, run_id: uuid.UUID) -> Job:
+    """Hand a run that was accepted together with its stored input (a direct message)."""
+    input_id = await db.scalar(
+        select(ConversationRunInput.id).where(
+            ConversationRunInput.run_id == run_id,
+            ConversationRunInput.user_id == context.user_id,
+        )
+    )
+    if input_id is None:
+        raise RuntimeError("a run without a stored input cannot be handed to a worker")
+    return await enqueue_run(db, context, run_id=run_id, input_id=input_id)
+
+
 async def _state(
     context: JobContext,
     run_id: uuid.UUID,

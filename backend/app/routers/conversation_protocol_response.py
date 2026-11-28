@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi.responses import JSONResponse
 
+from app.conversation_runs.jobs import enqueue_stored_run
 from app.routers.conversation_agent_protocol_contracts import command_success
 from app.routers.conversation_protocol_persistence import QueuedRunStart
 from app.routers.conversation_protocol_start import RunStartEntry
@@ -56,7 +57,12 @@ async def finalize_direct_run_start(
     preview: str | None,
     cfg: AgentConfig,
     run: ConversationRun,
+    *,
+    handed: bool = False,
 ) -> uuid.UUID:
+    """Commit the accepted start. ``handed``: a run worker executes it, so its job is
+    issued in this same transaction, after the last step that uses the execution proof
+    (issuing a job opens a savepoint)."""
     run_id = run.id
     await apply_start_effects(
         entry.db,
@@ -70,6 +76,8 @@ async def finalize_direct_run_start(
         cfg=cfg,
         run_id=run_id,
     )
+    if handed:
+        await enqueue_stored_run(entry.db, entry.context, run_id)
     await entry.db.commit()
     return run_id
 
@@ -81,21 +89,24 @@ async def dispatch_direct_run_start(
     runtime_input_payload: dict[str, Any],
     run_source: str,
     attachment_ids: list[uuid.UUID],
+    *,
+    handed: bool = False,
 ) -> JSONResponse:
     conversation, command, user = entry.conversation, entry.command, entry.user
     start_run, executor_fn = entry.start_run, entry.executor_fn
     runtime_input_payload = resource_context_user_message(runtime_input_payload)
 
-    await start_run(
-        run_id=run_id,
-        conversation_id=conversation.id,
-        cfg=cfg,
-        user=user,
-        input_payload=runtime_input_payload,
-        moldy_source=run_source,
-        executor_fn=executor_fn,
-        attachment_ids=attachment_ids,
-    )
+    if not handed:  # a handed run has a job: the worker starts it from its stored input
+        await start_run(
+            run_id=run_id,
+            conversation_id=conversation.id,
+            cfg=cfg,
+            user=user,
+            input_payload=runtime_input_payload,
+            moldy_source=run_source,
+            executor_fn=executor_fn,
+            attachment_ids=attachment_ids,
+        )
     return command_success(
         command,
         conversation=conversation,

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
+from app.conversation_runs.site import runs_on_worker
 from app.dependencies import CurrentUser
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
@@ -80,7 +81,12 @@ from app.routers.conversation_protocol_start import (
 )
 from app.routers.session_consent_scope import SessionConsentPayload, SessionConsentTarget
 from app.schemas.conversation_scope import ConversationAutoTitle, ConversationPromotion
-from app.services import chat_service, conversation_run_queue_service, conversation_run_service
+from app.services import (
+    chat_service,
+    conversation_run_queue_service,
+    conversation_run_queue_worker,
+    conversation_run_service,
+)
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
 from app.services.chat_resource_context_integration import (
     QueuedResourceContextInput,
@@ -177,14 +183,27 @@ async def _handle_run_start_command(
         if isinstance(queued_start, JSONResponse):
             return queued_start
         return await dispatch_queued_run_start(entry, validated.strategy, queued_start)
+    # A plain message has a stored input, so a run worker can start it. An edit or a
+    # regeneration (a checkpoint) keeps its input in this process and runs here.
+    handed = validated.resolved_checkpoint_id is None and await runs_on_worker(
+        conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    )
     run = await persist_direct_run_start(
         entry, validated, run_source, preview, runtime_input_payload
     )
     if isinstance(run, JSONResponse):
         return run
-    run_id = await finalize_direct_run_start(entry, validated.attachment_ids, preview, cfg, run)
+    run_id = await finalize_direct_run_start(
+        entry, validated.attachment_ids, preview, cfg, run, handed=handed
+    )
     return await dispatch_direct_run_start(
-        entry, run_id, cfg, runtime_input_payload, run_source, validated.attachment_ids
+        entry,
+        run_id,
+        cfg,
+        runtime_input_payload,
+        run_source,
+        validated.attachment_ids,
+        handed=handed,
     )
 
 
