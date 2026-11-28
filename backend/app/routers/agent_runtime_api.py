@@ -6,11 +6,13 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+import anyio
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.types import Send
 
 from app.agent_api import run_jobs, runtime_service
 from app.agent_api.dependencies import ApiKeyPrincipal, get_api_key_principal
@@ -511,6 +513,31 @@ async def get_run(
     )
 
 
+class _AgentStreamResponse(StreamingResponse):
+    """An accepted run also needs cleanup if sending the headers or a frame fails."""
+
+    def __init__(
+        self, body: AsyncGenerator[str, None], principal: ApiKeyPrincipal, run: AgentApiRun
+    ) -> None:
+        super().__init__(body, media_type="text/event-stream", headers=_SSE_HEADERS)
+        self._body = body
+        self._principal = principal
+        self._execution_id = run.conversation_run_id
+
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        except BaseException:
+            # send() can fail before the generator enters its own cleanup, or while it
+            # is suspended at a yield. Close it before checking the durable run.
+            with anyio.CancelScope(shield=True):
+                try:
+                    await self._body.aclose()
+                finally:
+                    await run_jobs.stop_stream(self._principal, self._execution_id)
+            raise
+
+
 class _StreamFrames:
     """A streaming call's frames and who records the run's end.
 
@@ -545,7 +572,7 @@ class _StreamFrames:
         try:
             await self.frames.aclose()
         finally:
-            if self._source.stored and not self._succeeded:
+            if not self._succeeded:
                 # Runs to its end even while the request itself is being cancelled.
                 await asyncio.shield(
                     run_jobs.stop_stream(self._principal, self._run.conversation_run_id)
@@ -678,11 +705,7 @@ async def _run_stream_response(
             finally:
                 await adapted.aclose()
 
-    return StreamingResponse(
-        generator(),
-        media_type="text/event-stream",
-        headers=_SSE_HEADERS,
-    )
+    return _AgentStreamResponse(generator(), principal, run)
 
 
 async def _run_openai_stream_response(
@@ -758,11 +781,7 @@ async def _run_openai_stream_response(
             finally:
                 await adapted.aclose()
 
-    return StreamingResponse(
-        generator(),
-        media_type="text/event-stream",
-        headers=_SSE_HEADERS,
-    )
+    return _AgentStreamResponse(generator(), principal, run)
 
 
 @router.post("/runs/stream")

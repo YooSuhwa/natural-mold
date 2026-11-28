@@ -504,7 +504,13 @@ async def stop_stream(principal: ApiKeyPrincipal, execution_id: uuid.UUID | None
             .with_for_update()
         )
         if execution is not None and execution.status in {"queued", "running"}:
+            unowned = execution.status == "queued" and execution.worker_instance_id is None
             await request_cancel_run(db, execution)
+            if unowned:
+                # The caller can leave after admission but before any executor starts.
+                await transition_run(
+                    db, execution, "canceled", allow_workerless_cancellation_ack=True
+                )
             await db.commit()
 
 
