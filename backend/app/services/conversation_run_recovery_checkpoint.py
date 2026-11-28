@@ -79,9 +79,9 @@ async def _recovery_head_and_cursor(
         messages = await thread_branch_service.materialize_messages_at_checkpoint(
             saver, cfg.thread_id, checkpoint_id
         )
-    # Only committed tool results can prove a non-replayable effect. A pending
-    # model write may explain an already visible tool request, but cannot prove
-    # an external action. The compiled live state confirms the request again.
+    # A committed read result may be reused even if its receipt omitted the value.
+    # A pending graph write may explain a visible tool request, but cannot confirm
+    # its result. A write tool receipt always requires human review after owner loss.
     try:
         steers = await recovery_steers(
             db, scope, run_id=run.id, conversation_id=run.conversation_id

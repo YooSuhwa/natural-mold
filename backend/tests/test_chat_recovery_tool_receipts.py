@@ -334,7 +334,7 @@ async def test_ordinary_graph_records_and_replays_the_real_builtin(
     assert clock.call_count == 1
 
 
-async def test_confirmed_write_requires_its_own_checkpointed_answer(
+async def test_a_confirmed_write_blocks_takeover_even_with_its_checkpointed_answer(
     db: AsyncSession, claim: Takeover
 ) -> None:
     async def deliver() -> str:
@@ -350,7 +350,10 @@ async def test_confirmed_write_requires_its_own_checkpointed_answer(
         await blocking_receipt_code(db, owner.run_id, completed_call_ids={"different-call"})
         == "recovery_effect_unconfirmed"
     )
-    assert await blocking_receipt_code(db, owner.run_id, completed_call_ids={CALL_ID}) is None
+    assert (
+        await blocking_receipt_code(db, owner.run_id, completed_call_ids={CALL_ID})
+        == "recovery_effect_unconfirmed"
+    )
     handler.assert_awaited_once()
 
 

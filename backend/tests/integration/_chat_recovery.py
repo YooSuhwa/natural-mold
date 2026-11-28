@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, MessagesState, StateGraph
 from sqlalchemy import delete
@@ -145,7 +145,7 @@ async def stale_chat(
             await engine.dispose()
 
 
-async def save_model_boundary(fence: RunFence) -> None:
+async def save_model_boundary(fence: RunFence, *, completed_write: str | None = None) -> None:
     """Stop a real graph after it commits the input, before the model can emit anything."""
     entered = asyncio.Event()
     never = asyncio.Event()
@@ -171,8 +171,19 @@ async def save_model_boundary(fence: RunFence) -> None:
     message = HumanMessage(
         content="local read", id=str(uuid.uuid5(fence.run_id, "chat-recovery-input"))
     )
+    messages: list[AnyMessage] = [message]
+    if completed_write is not None:
+        messages.extend(
+            [
+                AIMessage(
+                    content="",
+                    tool_calls=[{"name": "send_mail", "args": {}, "id": completed_write}],
+                ),
+                ToolMessage(content="sent", name="send_mail", tool_call_id=completed_write),
+            ]
+        )
     task = asyncio.create_task(
-        compiled.ainvoke({"messages": [message]}, config=config, durability="sync")
+        compiled.ainvoke({"messages": messages}, config=config, durability="sync")
     )
     try:
         await asyncio.wait_for(entered.wait(), timeout=10)

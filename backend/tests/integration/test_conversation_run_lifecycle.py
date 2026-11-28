@@ -565,6 +565,7 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     ("fault", "reason"),
     [
         ("uncertain_write", "recovery_effect_unconfirmed"),
+        ("completed_write", "recovery_effect_unconfirmed"),
         ("checkpoint_loss", "recovery_checkpoint_unavailable"),
         ("partial_output", "recovery_output_started"),
         ("revoked_membership", "recovery_authority_revoked"),
@@ -589,23 +590,25 @@ async def test_recovery_stops_under_lock_and_never_launches_again(
 
     monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", unexpected_launch)
     async with stale_chat(monkeypatch) as dead:
-        if fault in {"uncertain_write", "partial_output"}:
+        if fault == "completed_write":
+            await save_model_boundary(dead.fence, completed_write="sent-mail")
+        elif fault in {"uncertain_write", "partial_output"}:
             await save_model_boundary(dead.fence)
         async with dead.sessions() as db:
             run = await db.get(ConversationRun, dead.fence.run_id, with_for_update=True)
             assert run is not None
-            if fault == "uncertain_write":
+            if fault in {"uncertain_write", "completed_write"}:
                 db.add(
                     ConversationRunToolReceipt(
                         run_id=run.id,
                         tenant_id=run.tenant_id,
                         org_id=run.org_id,
-                        tool_call_id="sent-without-receipt",
+                        tool_call_id="sent-mail",
                         tool_name="send_mail",
                         arguments_sha256="5" * 64,
                         effect_kind="external_write",
                         owner_generation=run.owner_generation,
-                        status="started",
+                        status="completed" if fault == "completed_write" else "started",
                     )
                 )
             elif fault == "partial_output":
