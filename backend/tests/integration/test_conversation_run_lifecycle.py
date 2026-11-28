@@ -516,6 +516,7 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
 ) -> None:
     from app.services import conversation_run_recovery
     from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
+    from tests.feature_setting_helpers import company_default_on
     from tests.integration._chat_recovery import save_model_boundary, stale_chat
 
     launched: list[RunFence] = []
@@ -526,6 +527,7 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         # The actual worker is exercised elsewhere. Capture what the scheduler hands off
         # after its independent PG transaction, including its no-new-input guarantee.
         assert input_payload is None
+        assert kwargs["cfg"].steer_store is None
         assert kwargs["cfg"].checkpoint_id is not None
         assert kwargs["registry"].worker_instance_id == recovery_fence.worker_instance_id
         launched.append(recovery_fence)
@@ -533,6 +535,8 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", record_handoff)
     async with stale_chat(monkeypatch) as dead:
         await save_model_boundary(dead.fence)
+        # A new run would now enable steering, but takeover must rebuild the original graph.
+        company_default_on(monkeypatch)
         results = await asyncio.gather(dead.sweep("next-a"), dead.sweep("next-b"))
 
         assert sorted(results) == [0, 1]

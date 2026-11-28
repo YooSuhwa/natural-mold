@@ -34,14 +34,14 @@ from app.authz.organization_execution_proof import (
 from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError, ConflictError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services.conversation_runtime_policy import (
     copy_snapshot_to_run,
     ensure_conversation_runtime_policy_from_locked_proof,
     require_parent_snapshot_match,
 )
-from app.services.run_feature_settings import FEATURE_SNAPSHOT, capture_run_features
+from app.services.run_feature_settings import capture_run_features
 from app.tenancy.attribution import RunAttribution
 from app.tenancy.limits import admit_run
 

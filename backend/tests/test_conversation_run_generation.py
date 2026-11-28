@@ -21,6 +21,7 @@ from app.services.conversation_run_fence import (
     run_fence_scope,
 )
 from app.services.conversation_run_owned_start import prepare_owned_start
+from app.services.conversation_run_steers import CONVERSATION_STEERS
 from app.services.conversation_run_transitions import _persist_shutdown_intent, _transition
 from tests.authz.run_fixture_config import run_fixture_config
 from tests.authz.unit_scope_fixture import unit_context
@@ -54,6 +55,8 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     cfg = replace(
         await run_fixture_config(run_id, TestSession),
         api_key="fixture-key",
+        # Entry configuration can predate the run acceptance transaction.
+        steer_store=CONVERSATION_STEERS,
         model_id=str(uuid.uuid4()),
         resolved_model_credential_id=str(uuid.uuid4()),
     )
@@ -84,6 +87,7 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     assert start.run.recovery_model_attempts == (
         {"version": 1, "limit": 3, "calls": {}} if model_retry else None
     )
+    assert pinned.steer_store is None
     first = fence_for_run(start.run)
     assert first.generation == 1
     async with TestSession() as db:
@@ -104,7 +108,9 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
         current = await lock_run_fence(db, second)
         assert current.status == "running" and current.cancel_requested_at is None
 
-    adopted, _, payload = await prepare_owned_start(
+    # A fresh resolver saw a company toggle after this run was created.
+    pinned.steer_store = CONVERSATION_STEERS
+    adopted, restored, payload = await prepare_owned_start(
         run_id=run_id,
         conversation_id=conversation_id,
         cfg=pinned,
@@ -121,6 +127,7 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     assert (
         adopted.started and adopted.run and fence_for_run(adopted.run) == second and payload is None
     )
+    assert restored.steer_store is None
     await _persist_shutdown_intent([second])
     async with TestSession() as db:
         assert (await lock_run_fence(db, second, allow_canceling=True)).status == "canceling"

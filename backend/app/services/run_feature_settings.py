@@ -8,7 +8,6 @@ from app.feature_settings import CHAT_STEER, decide, stored_values
 from app.models.conversation_run import ConversationRun
 from app.services.tenants.prompt_cache import selected_orgs
 
-FEATURE_SNAPSHOT = "feature_settings"
 PROMPT_CACHE = "models.openai_prompt_cache"
 
 
@@ -23,9 +22,7 @@ def capture_run_features(proof: ExecutionTransactionProof, context: OrgContext) 
 
 
 def run_feature(run: ConversationRun, key: str) -> bool | None:
-    captured = (run.metadata_json or {}).get(FEATURE_SNAPSHOT)
-    value = captured.get(key) if isinstance(captured, dict) else None
-    return value if isinstance(value, bool) else None
+    return run.captured_feature(key)
 
 
 def configure_run_steering(run: ConversationRun, cfg: AgentConfig) -> None:

@@ -3,6 +3,7 @@ import type { DirectoryQuery, TenantOrganizationPageQuery } from '@/lib/types/or
 export const organizationQueryKeys = {
   mine: ['me', 'organizations'] as const,
   tenantAll: (tenantId: string | null | undefined) => ['tenant-organizations', tenantId] as const,
+  tenantOptions: (tenantId: string) => ['tenant-organizations', tenantId, 'options'] as const,
   tenantList: (tenantId: string | null | undefined, query: TenantOrganizationPageQuery = {}) =>
     ['tenant-organizations', tenantId, query.cursor ?? null, query.limit ?? null] as const,
   orgAdminRoot: ['org-admin'] as const,

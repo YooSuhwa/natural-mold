@@ -92,7 +92,7 @@ export function useTenantOrganizations(
 /** All selectable organizations for company model and credential settings. */
 export function useCompanyOrganizationOptions(tenantId: string) {
   return useQuery({
-    queryKey: [...organizationQueryKeys.tenantAll(tenantId), 'options'],
+    queryKey: organizationQueryKeys.tenantOptions(tenantId),
     queryFn: async () => {
       const items: TenantOrganizationSummary[] = []
       let cursor: string | null = null

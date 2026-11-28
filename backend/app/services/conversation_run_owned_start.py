@@ -25,6 +25,7 @@ from app.services import prepared_conversation_start as prepared_start
 from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
 from app.services.conversation_run_task_registry import _tenant_session, worker_attr
 from app.services.conversation_run_transitions import _execution_target, _transition_to_running
+from app.services.run_feature_settings import configure_run_steering
 
 
 def _ordinary_user_input(payload: Any) -> bool:
@@ -88,6 +89,7 @@ async def prepare_owned_start(
             raise RunOwnershipLost("Mismatched continuation")
         async with _tenant_session(cfg.org_context) as session:
             run = await lock_run_fence(session, recovery_fence)
+            configure_run_steering(run, cfg)
             if (
                 not run.recovery_runtime_digest
                 or run.recovery_runtime_digest != recovery_runtime_digest(cfg)
@@ -130,18 +132,15 @@ async def prepare_owned_start(
         and executor_fn is execute_agent_stream_langgraph
         and _ordinary_user_input(input_payload)
     ):
-        digest = recovery_runtime_digest(cfg)
-        if digest is not None:
-            attempt_limit = (
+        transition = partial(
+            _transition_to_running,
+            recovery_config=cfg,
+            recovery_model_attempt_limit=(
                 configured_attempts(cfg.middleware_configs)
                 if direct_stream_retry_for(cfg)
                 else None
-            )
-            transition = partial(
-                _transition_to_running,
-                recovery_digest=digest,
-                recovery_model_attempt_limit=attempt_limit,
-            )
+            ),
+        )
 
     start = await prepared_start.start_owned_run(
         target,
