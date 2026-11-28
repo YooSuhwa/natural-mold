@@ -328,13 +328,31 @@ promotes it. The leader checks every five seconds. During a rolling change the A
 wins the promotion chooses its execution mode. Existing jobs can finish on their original
 workers.
 
+No worker to take it. A chat run whose job nobody can take goes back to the accepting
+process (above). A request that waits for a job ("run now", a blocking Agent API call)
+checks every few seconds that a worker for its job type is still alive; when none is and
+the job was never claimed, the request takes the job back and executes the work itself. A
+scheduled firing that no worker took within the stale threshold
+(`CHAT_RUN_STALE_AFTER_SECONDS`) is skipped when it is finally claimed, as the scheduler
+skips a firing it missed: a backlog of old firings never runs one after another. A
+blocking Agent API run that waits for a free worker slot is left alone by the stale sweep
+while a worker can still take its job. Run jobs cannot be canceled through the jobs API;
+the run is stopped instead.
+
+A run that executes in a run worker renews its own liveness mark (`heartbeat_at`): the
+API's stale sweep runs in another process and cannot see the worker's tasks. A run that is
+stopped (by the user, or by a worker shutting down) ends its job at once and the job
+reports the run as it ended.
+
 Starting over. Two guarantees are separate. Committed answers and usage are recorded once
 (the run's owner generation fences every store). External calls are a different matter: a
 chat run enrolled for recovery may send its model request again after its worker died. A
 trigger firing and an Agent API run are therefore started at most once: a second claim
 starts work that never began and otherwise only reports what the first worker left, and
 the queue never retries a failed execution. A run that began and was lost is closed by
-the run's stale sweep.
+the run's stale sweep. A finished firing is found again by the run id its worker noted on
+the job, and otherwise by a run of that trigger created since the firing (with a few
+seconds' allowance for the two hosts' clocks).
 
 Waiting and waking (`backend/app/jobs/wake.py`, `conversation_runs/lifecycle.py`). A
 writer announces a key (a conversation, a run, a job, the job queue) with `pg_notify` in
@@ -345,8 +363,15 @@ also wakes on a timer, so a wake that never arrives (the listener dropped, a poo
 does not forward `LISTEN`) costs latency and nothing else. `wait_run` reads the run row
 until it has ended; `wait_job` does the same for a job. The AG-UI committed read, the
 Agent Protocol thread replay and the job worker's claim use it instead of short polling.
-A blocking Agent API call waits up to `AGENT_API_WAIT_SECONDS` (300); past it the answer
-is the run as it stands, in the shape of `GET /runs/{id}`.
+A blocking Agent API call waits up to `AGENT_API_WAIT_SECONDS` (300); past it a native
+endpoint answers with the run as it stands, in the shape of `GET /runs/{id}`. The
+compatible endpoints cannot be read later, so an unfinished run is `504
+AGENT_API_RUN_TIMEOUT` and a stopped one `409 AGENT_API_RUN_CANCELED`, never an empty
+answer. The listener counts as up only while its own notification comes back to it, so a
+pooler that swallows `LISTEN` leaves the readers on their short timers. The audit event of
+a worker-run blocking call is written by the waiting request: a call whose wait time is up
+is recorded as accepted and still running, and its later outcome is on the run, not in the
+audit log.
 
 Internal interface. The names are where the rest of the app enters this structure.
 

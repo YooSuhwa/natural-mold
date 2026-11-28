@@ -265,3 +265,167 @@ async def test_a_run_waiting_for_a_worker_counts_against_the_company_limit(
     assert second.json()["error"]["code"] == "quota_exceeded"
     assert len(await _jobs()) == 1
     assert seen == []
+
+
+async def test_the_run_is_not_accepted_when_its_job_cannot_be_issued(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One transaction: a run without its job would never be started by anyone."""
+    from app.agent_api import run_jobs
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    _invoke(monkeypatch)
+    await _worker()
+
+    async def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("the queue is unavailable")
+
+    monkeypatch.setattr(run_jobs, "enqueue_wait", broken)
+    with pytest.raises(RuntimeError):
+        await client.post(
+            "/v1/runs/wait",
+            headers={"Authorization": f"Bearer {cleartext}"},
+            json={"agent_id": deployment.public_id, **BODY},
+        )
+
+    async with TestSession() as other:
+        assert (await other.scalars(select(AgentApiRun))).all() == []
+    assert await _jobs() == []
+
+
+async def test_a_compatible_call_never_answers_with_an_unfinished_run(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The compatible endpoints cannot be read later: an empty 200 would look like an answer."""
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    _invoke(monkeypatch)
+    await _worker()
+    monkeypatch.setattr(settings, "agent_api_wait_seconds", 1)
+
+    response = await client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {cleartext}"},
+        json={
+            "model": deployment.public_id,
+            "messages": [{"role": "user", "content": "Hi"}],
+        },
+    )
+
+    assert response.status_code == 504, response.text
+    assert response.json()["error"]["code"] == "AGENT_API_RUN_TIMEOUT"
+
+
+async def test_a_run_whose_workers_left_is_taken_back_and_executed_by_the_request(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import delete
+
+    from app.conversation_runs import lifecycle
+    from app.models.job import JobWorker
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    seen = _invoke(monkeypatch, "Hello from the request")
+    await _worker()
+    monkeypatch.setattr(lifecycle, "_TAKE_BACK_SECONDS", 0.2)
+    waiting = waiting_for_job(monkeypatch)
+    request = asyncio.create_task(
+        client.post(
+            "/v1/runs/wait",
+            headers={"Authorization": f"Bearer {cleartext}"},
+            json={"agent_id": deployment.public_id, **BODY},
+        )
+    )
+    await asyncio.wait_for(waiting.wait(), 10)
+    async with TestSession() as other:  # the last run worker is gone before it claimed
+        await other.execute(delete(JobWorker))
+        await other.commit()
+    site.forget_workers()
+
+    response = await asyncio.wait_for(request, 20)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["output"] == {"answer": "Hello from the request"}
+    assert len(seen) == 1
+    [job] = await _jobs()
+    assert job.state == "canceled"
+
+
+async def test_a_thread_call_is_executed_by_the_worker_too(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    seen = _invoke(monkeypatch, "Thread answer")
+    worker = await _worker()
+    headers = {"Authorization": f"Bearer {cleartext}"}
+    thread = (
+        await client.post(
+            "/v1/threads",
+            headers=headers,
+            json={"agent_id": deployment.public_id, "user": "thread-user"},
+        )
+    ).json()
+    waiting = waiting_for_job(monkeypatch)
+    request = asyncio.create_task(
+        client.post(
+            f"/v1/threads/{thread['id']}/runs/wait",
+            headers=headers,
+            json={"agent_id": deployment.public_id, "input": BODY["input"]},
+        )
+    )
+    await asyncio.wait_for(waiting.wait(), 10)
+    assert await worker.run_once() == 1
+    await worker.drain()
+    response = await asyncio.wait_for(request, 10)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["thread_id"], body["output"]) == (thread["id"], {"answer": "Thread answer"})
+    assert len(seen) == 1
+    [job] = await _jobs()
+    run = await _run()
+    # The job names the execution run, so the stale sweep leaves a waiting run alone.
+    assert job.resource_id == str(run.conversation_run_id)
+
+
+async def test_a_stopped_run_ends_its_job_at_once(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import conversation_run_worker
+
+    tasks = conversation_run_worker.RunTaskRegistry(worker_instance_id="runs-1")
+    conversation_run_worker.reset_run_task_registry_for_tests(tasks)
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    release = asyncio.Event()
+
+    async def blocked(*_: Any, **__: Any) -> str:
+        await release.wait()
+        return "too late"
+
+    monkeypatch.setattr(INVOKE, blocked)
+    worker = await _worker()
+    waiting = waiting_for_job(monkeypatch)
+    request = asyncio.create_task(
+        client.post(
+            "/v1/runs/wait",
+            headers={"Authorization": f"Bearer {cleartext}"},
+            json={"agent_id": deployment.public_id, **BODY},
+        )
+    )
+    await asyncio.wait_for(waiting.wait(), 10)
+    assert await worker.run_once() == 1
+    for _ in range(200):
+        if tasks.active_run_ids():
+            break
+        await asyncio.sleep(0.02)
+    [run_id] = tasks.active_run_ids()
+
+    tasks.request_cancel(run_id, reason="stop")
+    await asyncio.wait_for(worker.drain(), 10)
+    response = await asyncio.wait_for(request, 10)
+
+    # Not left ``running`` until its lease runs out: the waiting call is answered now.
+    [job] = await _jobs()
+    assert job.state == "succeeded"
+    assert job.result is not None and job.result["stopped"] is True
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == job.result["status"] != "succeeded"

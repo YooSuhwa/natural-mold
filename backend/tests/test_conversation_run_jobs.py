@@ -819,3 +819,28 @@ async def test_a_direct_v3_message_runs_here_without_a_run_worker(
     assert response.status_code == 200, response.text
     assert len(local) == 1
     assert await _jobs() == []
+
+
+async def test_a_direct_v3_message_is_not_accepted_when_its_job_cannot_be_issued(
+    client: Any, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One transaction: a run that believes it was handed over must have its job."""
+    from tests.test_conversation_agent_protocol_commands import _seed_protocol_conversation
+
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    await _alive(_run_worker())
+    conversation = await _seed_protocol_conversation(db)
+
+    async def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("the queue is unavailable")
+
+    monkeypatch.setattr("app.routers.conversation_protocol_response.enqueue_stored_run", broken)
+    with pytest.raises(RuntimeError):
+        await _direct_v3_message(client, conversation.id)
+
+    async with TestSession() as other:
+        runs = await other.scalars(
+            select(ConversationRun).where(ConversationRun.conversation_id == conversation.id)
+        )
+        assert runs.all() == []
+    assert await _jobs() == []

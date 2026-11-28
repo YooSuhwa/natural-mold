@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.policies import SELF, authz_policy
-from app.conversation_runs.site import RUN_JOB
+from app.conversation_runs.site import RUN_JOBS
 from app.database import tenant_session
 from app.dependencies import get_db, get_org_context, verify_csrf
 from app.exceptions import ConflictError
@@ -78,7 +78,7 @@ async def cancel_job(
     context: OrgContext = Depends(get_org_context),
 ) -> JobOut:
     job = await service.owned_job(db, job_id, context)
-    if job.type == RUN_JOB:
+    if job.type in RUN_JOBS:
         raise ConflictError("CONVERSATION_RUN_CANCEL_REQUIRED", "채팅에서 실행을 중단해 주세요.")
     job = await service.request_cancel(db, job)
     await db.commit()

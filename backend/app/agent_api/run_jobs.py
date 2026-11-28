@@ -16,6 +16,9 @@ been called. A run that began and was lost is closed by the run's own stale swee
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import json
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -28,6 +31,7 @@ from app.agent_api.dependencies import ApiKeyPrincipal, stored_api_key_principal
 from app.approvals.api_runs import ApiAwaitingApproval
 from app.config import settings
 from app.conversation_runs import site
+from app.conversation_runs.lifecycle import wait_handed_job
 from app.conversation_runs.site import API_JOB
 from app.database import async_session, platform_sessions
 from app.exceptions import AppError
@@ -37,6 +41,7 @@ from app.models.agent_api import AgentApiRun, AgentApiThread
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
+from app.services.agent_execution_lifecycle import RuntimeOwnershipConflict
 from app.services.conversation_run_state import transition_run
 
 FAILED = "AGENT_API_RUN_FAILED"
@@ -66,7 +71,9 @@ async def enqueue_wait(
         service.EnqueueRequest(
             API_JOB,
             {"api_run_id": str(run.id), "native": job.native, "external_user": job.external_user},
-            resource_id=str(run.id),
+            # The execution run: the stale sweep leaves a run alone while its job can
+            # still be taken by a worker (``site.runs_held_by_workers``).
+            resource_id=str(run.conversation_run_id),
             idempotency_key=str(run.id),
             # A second claim only finds out what the first one did (module docstring).
             max_attempts=2,
@@ -81,6 +88,7 @@ class WaitResult:
     code: str = FAILED
     message: str = "Agent run failed"
     http_status: int = 500
+    details: dict[str, Any] | None = None
 
 
 class Handoff:
@@ -93,25 +101,37 @@ class Handoff:
     async def issue(self, run: AgentApiRun) -> None:
         self._job = await enqueue_wait(self._db, self._principal, run, self._wait)
 
-    async def result(self) -> WaitResult:
+    async def result(self) -> WaitResult | None:
         """The worker's outcome, or "not failed" when the wait time is up first.
+
+        ``None``: no worker that takes these jobs is left and nobody had claimed this one,
+        so it was taken back and the request executes the run itself.
 
         The run is finished when its job is: the worker stores the output before it ends
         the job. A job that ended without the worker's report (its workers died) failed.
         """
         if self._job is None:
             raise RuntimeError("the run's job was not issued")
-        job = await service.wait_job(self._db, self._job, seconds=settings.agent_api_wait_seconds)
+        job = await wait_handed_job(
+            self._db,
+            self._job,
+            platform=platform_sessions("conversation_run.queue", maker=async_session),
+            seconds=settings.agent_api_wait_seconds,
+        )
+        if job is None:
+            return None
         report = job.result or {}
         if job.state in {"failed", "canceled"}:
             return WaitResult(failed=True)
         if report.get("status") != "failed":
             return WaitResult(failed=False)
+        details = report.get("details")
         return WaitResult(
             failed=True,
             code=str(report.get("code") or FAILED),
             message=str(report.get("message") or "Agent run failed"),
             http_status=int(report.get("http_status") or 500),
+            details=details if isinstance(details, dict) else None,
         )
 
 
@@ -152,6 +172,12 @@ async def _prepare(
     )
 
 
+async def _status(context: JobContext, run_id: uuid.UUID) -> str:
+    async with context.session() as db:
+        status = await db.scalar(select(AgentApiRun.status).where(AgentApiRun.id == run_id))
+    return status or "missing"
+
+
 async def _close_unstarted(db: AsyncSession, execution_id: uuid.UUID | None) -> None:
     """End an accepted run that never began (the worker refused or could not prepare it).
 
@@ -176,12 +202,16 @@ async def _close_unstarted(db: AsyncSession, execution_id: uuid.UUID | None) -> 
 
 def _failure(error: Exception) -> dict[str, Any]:
     if isinstance(error, AppError):
-        return {
+        report: dict[str, Any] = {
             "status": "failed",
             "code": error.code,
             "message": error.message,
             "http_status": error.status,
         }
+        if error.details:
+            with contextlib.suppress(TypeError, ValueError):
+                report["details"] = json.loads(json.dumps(dict(error.details)))
+        return report
     return {"status": "failed", "code": FAILED, "message": "Agent run failed", "http_status": 500}
 
 
@@ -210,6 +240,13 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 await db.refresh(run)  # ``waiting``: the resumed run settles it
             else:
                 run = await runtime_service.mark_run_succeeded(db, run, output={"answer": outcome})
+        except asyncio.CancelledError:
+            # The run was stopped and recorded its own end. The job reports it now instead
+            # of holding its lease until it expires.
+            return {"status": await asyncio.shield(_status(context, run_id)), "stopped": True}
+        except RuntimeOwnershipConflict:
+            # Another process executes this run (it took it while this claim prepared).
+            return {"status": await _status(context, run_id), "repeated": True}
         except Exception as error:  # noqa: BLE001 - the run records its failure; the job reports it
             await db.rollback()
             failure = _failure(error)

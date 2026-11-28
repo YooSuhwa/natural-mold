@@ -247,8 +247,9 @@ class _Reader:
         # The writer's commit wakes this read in every process that listens. Without a
         # listener the same SELECT runs on the short timer, as before.
         with wake.Waiter(target.run.conversation_id, target.run.id) as woken:
-            while (remaining := until - loop.time()) > interval:
-                await woken.wait(min(remaining, wake.poll_seconds(interval, 1.0)))
+            # Registered, then checked, then slept: a commit between the caller's read and
+            # this wait is seen by the check, and one after it wakes the sleep.
+            while (remaining := until - loop.time()) > 0:
                 async with tenant_session(
                     self.source.context, maker=conversation_stream_service.async_session
                 ) as db:
@@ -261,7 +262,7 @@ class _Reader:
                         self.trace_status,
                     ):
                         return
-        await asyncio.sleep(max(0.0, remaining))
+                await woken.wait(min(remaining, wake.poll_seconds(interval, 1.0)))
 
     def parse(self, token: str) -> CursorPosition:
         if self.target is None:

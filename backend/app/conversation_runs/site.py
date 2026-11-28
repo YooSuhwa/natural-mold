@@ -18,7 +18,7 @@ from contextvars import ContextVar
 from datetime import timedelta
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -120,30 +120,38 @@ async def runs_held_by_workers(
 ) -> set[uuid.UUID]:
     """The runs the workers are responsible for right now.
 
-    A run with an unfinished job is theirs while a worker holds the job's lease or a run
-    worker is alive to take it. A job nobody can take (the last run worker is gone) holds
-    nothing: the run goes back to the process that accepted it.
+    A run with an unfinished job is theirs while a worker holds the job's lease or a worker
+    for its job type is alive to take it. A job nobody can take (the last such worker is
+    gone) holds nothing: the run goes back to the process that accepted it, or to the
+    stale sweep. A chat run's job is keyed by the run; a blocking Agent API run's job
+    names the run as its resource.
     """
     if not run_ids:
         return set()
+    keys = [str(run_id) for run_id in run_ids]
     rows = (
         await db.execute(
-            select(Job.idempotency_key, Job.state, Job.lease_until).where(
-                Job.type == RUN_JOB,
-                Job.idempotency_key.in_([str(run_id) for run_id in run_ids]),
+            select(
+                Job.type, Job.idempotency_key, Job.resource_id, Job.state, Job.lease_until
+            ).where(
                 Job.state.notin_(TERMINAL_STATES),
+                or_(
+                    and_(Job.type == RUN_JOB, Job.idempotency_key.in_(keys)),
+                    and_(Job.type == API_JOB, Job.resource_id.in_(keys)),
+                ),
             )
         )
     ).all()
     if not rows:
         return set()
     moment = service.now()
-    alive = await run_worker_alive(platform)
     held = set()
-    for key, state, lease_until in rows:
+    for job_type, key, resource, state, lease_until in rows:
+        run_key = key if job_type == RUN_JOB else resource
         lease = lease_until if lease_until is None or lease_until.tzinfo else None
         if lease is None and lease_until is not None:  # SQLite: stored in UTC without a zone
             lease = lease_until.replace(tzinfo=moment.tzinfo)
-        if key and (alive or (state == "running" and lease is not None and lease > moment)):
-            held.add(uuid.UUID(key))
+        leased = state == "running" and lease is not None and lease > moment
+        if run_key and (leased or await run_worker_alive(platform, job_type)):
+            held.add(uuid.UUID(run_key))
     return held

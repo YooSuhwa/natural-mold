@@ -203,3 +203,55 @@ async def test_an_enqueued_job_is_claimed_without_waiting_for_the_poll(db: Async
         worker.stop()
         await asyncio.wait_for(serving, 5)
     assert (await db.scalar(select(Job.state).where(Job.type == "test.wake"))) == "succeeded"
+
+
+async def test_a_savepoint_neither_sends_nor_drops_a_wake(db: AsyncSession) -> None:
+    key = uuid.uuid4()
+    with wake.Waiter(key) as waiter:
+        await wake.announce(db, key)
+        async with db.begin_nested():
+            pass  # a savepoint released: nothing is committed yet
+        assert await waiter.wait(0.05) is False
+        try:
+            async with db.begin_nested():
+                raise RuntimeError("the savepoint rolls back, the transaction goes on")
+        except RuntimeError:
+            pass
+        await db.commit()
+        assert await waiter.wait(0.05) is True
+
+
+async def test_a_job_nobody_can_take_is_taken_back(db: AsyncSession) -> None:
+    from app.conversation_runs import site
+    from app.conversation_runs.lifecycle import wait_handed_job
+
+    async def handler(_context: JobContext) -> dict[str, Any]:
+        return {}
+
+    registry.register(JobType("test.handed", handler))
+    site.forget_workers()
+    job = await service.enqueue(
+        db, OWNER, service.EnqueueRequest("test.handed", {}), actor_id=OWNER.user_id
+    )
+    await db.commit()
+
+    # No worker takes this type: the waiter takes the job back instead of waiting forever.
+    assert await wait_handed_job(db, job, platform=TestSession, seconds=30) is None
+    assert (await db.scalar(select(Job.state).where(Job.id == job.id))) == "canceled"
+
+    # With a live worker for the type the waiter keeps waiting for it.
+    worker = Worker(worker_id="handed-1", maker=TestSession, types=("test.handed",))
+    await worker._beat_worker()  # noqa: SLF001 - what the worker loop does every poll
+    site.forget_workers()
+    job = await service.enqueue(
+        db, OWNER, service.EnqueueRequest("test.handed", {}), actor_id=OWNER.user_id
+    )
+    await db.commit()
+    waiting = asyncio.create_task(wait_handed_job(db, job, platform=TestSession, seconds=30))
+    await asyncio.sleep(0.1)
+    assert not waiting.done()
+    assert await worker.run_once() == 1
+    await worker.drain()
+    ended = await asyncio.wait_for(waiting, 5)
+    assert ended is not None and ended.state == "succeeded"
+    site.forget_workers()

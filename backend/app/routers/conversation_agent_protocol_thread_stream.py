@@ -35,7 +35,7 @@ _THREAD_STREAM_POLL_SECONDS = 0.05
 _THREAD_STREAM_REPLAY_POLL_SECONDS = 1.0
 _THREAD_STREAM_REPLAY_MAX_SECONDS = 30.0
 # A woken replay reloads the conversation's events: not more often than this.
-_THREAD_STREAM_WAKE_GAP_SECONDS = 0.25
+_THREAD_STREAM_WAKE_GAP_SECONDS = 0.5
 _THREAD_STREAM_HEARTBEAT_SECONDS = 10.0
 _THREAD_STREAM_OWNER_POLL_SECONDS = 1.0
 _THREAD_STREAM_CHANNELS = {"lifecycle", "input"}
@@ -209,56 +209,65 @@ async def protocol_thread_stream_generator(
     last_candidate: EventBroker | None = None
     next_owner_check = 0.0
     last_replay_at = loop.time()
-    while not await is_disconnected():
-        candidate = _latest_live_broker(conversation_id)
-        now = loop.time()
-        broker = None
-        if candidate is not None and (candidate is not last_candidate or now >= next_owner_check):
-            broker = await _broker_for_current_owner(conversation_id, context, candidate)
-            next_owner_check = loop.time() + _THREAD_STREAM_OWNER_POLL_SECONDS
-        last_candidate = candidate
-        if broker is not None:
-            events = _yield_broker_events(
-                broker=broker,
-                thread_id=thread_id,
-                params=params,
-                cursor=cursor,
-                next_seq=last_seq,
-                conversation_id=conversation_id,
-                context=context,
-            )
-            async with aclosing(events):
-                async for chunk, next_cursor, next_seq in events:
-                    cursor = next_cursor
-                    last_seq = next_seq
-                    yield chunk
-            replay_delay = _THREAD_STREAM_REPLAY_POLL_SECONDS
-            next_replay_at = asyncio.get_running_loop().time()
-            continue
-
-        now = asyncio.get_running_loop().time()
-        if now >= next_replay_at:
-            replayed = False
-            last_replay_at = now
-            replay_events = await _load_replay_events_or_empty(conversation_id, context)
-            last_seq = max(last_seq, _max_event_seq(replay_events))
-            for event in _iter_replay_events(replay_events, params=params, cursor=cursor):
-                cursor = _event_cursor(event)
-                replayed = True
-                yield format_protocol_sse(event)
-            replay_delay = (
-                _THREAD_STREAM_REPLAY_POLL_SECONDS if replayed else _next_replay_delay(replay_delay)
-            )
-            next_replay_at = asyncio.get_running_loop().time() + replay_delay
-            if replayed:
+    # Registered for the stream's whole life: a commit that lands while events are being
+    # loaded or sent still wakes the next replay.
+    with wake.Waiter(conversation_id) as woken:
+        while not await is_disconnected():
+            candidate = _latest_live_broker(conversation_id)
+            now = loop.time()
+            broker = None
+            if candidate is not None and (
+                candidate is not last_candidate or now >= next_owner_check
+            ):
+                broker = await _broker_for_current_owner(conversation_id, context, candidate)
+                next_owner_check = loop.time() + _THREAD_STREAM_OWNER_POLL_SECONDS
+            last_candidate = candidate
+            if broker is not None:
+                events = _yield_broker_events(
+                    broker=broker,
+                    thread_id=thread_id,
+                    params=params,
+                    cursor=cursor,
+                    next_seq=last_seq,
+                    conversation_id=conversation_id,
+                    context=context,
+                )
+                async with aclosing(events):
+                    async for chunk, next_cursor, next_seq in events:
+                        cursor = next_cursor
+                        last_seq = next_seq
+                        yield chunk
+                replay_delay = _THREAD_STREAM_REPLAY_POLL_SECONDS
+                next_replay_at = asyncio.get_running_loop().time()
                 continue
 
-        now = asyncio.get_running_loop().time()
-        if now >= next_heartbeat_at:
-            next_heartbeat_at = now + _THREAD_STREAM_HEARTBEAT_SECONDS
-            yield ": heartbeat\n\n"
-        # A run that executes in another process has no broker here: its committed events
-        # are replayed as soon as its writer commits, not when the backoff timer fires.
-        if await wake.wait(conversation_id, _THREAD_STREAM_POLL_SECONDS):
-            replay_delay = _THREAD_STREAM_REPLAY_POLL_SECONDS
-            next_replay_at = min(next_replay_at, last_replay_at + _THREAD_STREAM_WAKE_GAP_SECONDS)
+            now = asyncio.get_running_loop().time()
+            if now >= next_replay_at:
+                replayed = False
+                last_replay_at = now
+                replay_events = await _load_replay_events_or_empty(conversation_id, context)
+                last_seq = max(last_seq, _max_event_seq(replay_events))
+                for event in _iter_replay_events(replay_events, params=params, cursor=cursor):
+                    cursor = _event_cursor(event)
+                    replayed = True
+                    yield format_protocol_sse(event)
+                replay_delay = (
+                    _THREAD_STREAM_REPLAY_POLL_SECONDS
+                    if replayed
+                    else _next_replay_delay(replay_delay)
+                )
+                next_replay_at = asyncio.get_running_loop().time() + replay_delay
+                if replayed:
+                    continue
+
+            now = asyncio.get_running_loop().time()
+            if now >= next_heartbeat_at:
+                next_heartbeat_at = now + _THREAD_STREAM_HEARTBEAT_SECONDS
+                yield ": heartbeat\n\n"
+            # A run that executes in another process has no broker here: its committed events
+            # are replayed as soon as its writer commits, not when the backoff timer fires.
+            if await woken.wait(_THREAD_STREAM_POLL_SECONDS):
+                replay_delay = _THREAD_STREAM_REPLAY_POLL_SECONDS
+                next_replay_at = min(
+                    next_replay_at, last_replay_at + _THREAD_STREAM_WAKE_GAP_SECONDS
+                )

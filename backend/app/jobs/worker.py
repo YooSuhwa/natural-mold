@@ -80,6 +80,7 @@ class Worker:
         self._maker = maker
         self._running: set[asyncio.Task[None]] = set()
         self._stop = asyncio.Event()
+        self._stop_key = f"worker:{self.worker_id}"
         self._started = service.now()
 
     def _platform(self) -> Any:
@@ -95,7 +96,7 @@ class Worker:
 
     def stop(self) -> None:
         self._stop.set()
-        wake.wake_here(wake.JOBS)
+        wake.wake_here(self._stop_key)
 
     async def stopping(self) -> None:
         """Wait until the worker was told to stop."""
@@ -126,7 +127,7 @@ class Worker:
         try:
             loop = asyncio.get_running_loop()
             next_beat = 0.0
-            with wake.Waiter(wake.JOBS) as woken:
+            with wake.Waiter(self._stop_key, *map(wake.queue_key, self.types)) as woken:
                 while not self._stop.is_set():
                     if loop.time() >= next_beat:
                         await self._beat_worker()

@@ -19,15 +19,17 @@ from typing import Any, Final
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app import database
 
 logger = logging.getLogger(__name__)
 CHANNEL: Final = "moldy_wake"
-JOBS: Final = "jobs"
+KEEPALIVE: Final = "_keepalive"
 _PENDING: Final = "pending_wakes"
 _RETRY_SECONDS: Final = 5.0
 _KEEPALIVE_SECONDS: Final = 30.0
+_ECHO_SECONDS: Final = 10.0
 
 _waiters: dict[str, set[asyncio.Event]] = {}
 _listener: asyncio.Task[None] | None = None
@@ -36,6 +38,11 @@ _listening = False
 
 def job_key(job_id: object) -> str:
     return f"job:{job_id}"
+
+
+def queue_key(job_type: str) -> str:
+    """Woken when a job of this type is enqueued: only the workers that take it claim."""
+    return f"jobs:{job_type}"
 
 
 def listening() -> bool:
@@ -68,14 +75,18 @@ def _pending(db: AsyncSession) -> set[str]:
     keys = db.info[_PENDING] = set()
     local = not database.is_postgres(db)
 
-    def committed(_session: object) -> None:
+    # Both events also fire when a savepoint ends: only the outermost transaction counts.
+    def committed(session: Session) -> None:
+        if session.in_nested_transaction():
+            return
         if local:
             for key in keys:
                 wake_here(key)
         keys.clear()
 
-    def rolled_back(_session: object) -> None:
-        keys.clear()
+    def rolled_back(session: Session) -> None:
+        if not session.in_nested_transaction():
+            keys.clear()
 
     event.listen(db.sync_session, "after_commit", committed)
     event.listen(db.sync_session, "after_rollback", rolled_back)
@@ -136,27 +147,44 @@ async def wait(key: object, seconds: float) -> bool:
         return await waiter.wait(seconds)
 
 
-def _received(_connection: Any, _pid: int, _channel: str, payload: str) -> None:
-    wake_here(payload)
+async def _hold_listener() -> None:
+    """One listening connection, until it fails. Sets ``_listening`` while it works."""
+    global _listening
+    async with database.engine.connect() as connection:
+        raw = await connection.get_raw_connection()
+        driver: Any = raw.driver_connection
+        echoed = asyncio.Event()
+
+        def received(_connection: Any, _pid: int, _channel: str, payload: str) -> None:
+            if payload == KEEPALIVE:
+                echoed.set()
+            else:
+                wake_here(payload)
+
+        await driver.add_listener(CHANNEL, received)
+        try:
+            while True:
+                # The listener counts as up only while its own notification comes back: a
+                # pooler that does not forward LISTEN, or a half-open connection, must
+                # not slow the readers' timers.
+                echoed.clear()
+                await asyncio.wait_for(
+                    driver.execute("SELECT pg_notify($1, $2)", CHANNEL, KEEPALIVE),
+                    _ECHO_SECONDS,
+                )
+                await asyncio.wait_for(echoed.wait(), _ECHO_SECONDS)
+                _listening = True
+                await asyncio.sleep(_KEEPALIVE_SECONDS)
+        finally:
+            _listening = False
+            # The connection goes back to the pool: it must not keep listening.
+            await connection.invalidate()
 
 
 async def _listen() -> None:
-    global _listening
     while True:
         try:
-            async with database.engine.connect() as connection:
-                raw = await connection.get_raw_connection()
-                driver: Any = raw.driver_connection
-                await driver.add_listener(CHANNEL, _received)
-                _listening = True
-                try:
-                    while True:
-                        await asyncio.sleep(_KEEPALIVE_SECONDS)
-                        await driver.execute("SELECT 1")
-                finally:
-                    _listening = False
-                    # The connection goes back to the pool: it must not keep listening.
-                    await connection.invalidate()
+            await _hold_listener()
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - any failure means "no wakes for now", readers poll

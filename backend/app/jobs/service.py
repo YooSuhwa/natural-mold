@@ -15,9 +15,9 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, cast
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import CursorResult, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,7 +105,7 @@ async def enqueue(
         if existing is None:
             raise
         return existing
-    await wake.announce(db, wake.JOBS)
+    await wake.announce(db, wake.queue_key(request.type))
     return job
 
 
@@ -321,6 +321,18 @@ async def request_cancel(db: AsyncSession, job: Job) -> Job:
         job.cancel_requested = True
     await db.flush()
     return job
+
+
+async def withdraw_queued(db: AsyncSession, job: Job) -> bool:
+    """End a job nobody has claimed (commits). ``False``: a worker took it meanwhile."""
+    result = await db.execute(
+        update(Job)
+        .where(Job.id == job.id, Job.state == "queued")
+        .values(state="canceled", finished_at=now(), locked_by=None, lease_until=None)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return cast("CursorResult[Any]", result).rowcount == 1
 
 
 async def wait_job(db: AsyncSession, job: Job, *, seconds: float | None = None) -> Job:

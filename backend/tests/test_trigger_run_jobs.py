@@ -19,7 +19,7 @@ from app.jobs import registry, service
 from app.jobs.worker import Worker
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.job import Job
-from tests.conftest import TestSession
+from tests.conftest import TEST_USER_ID, TestSession
 from tests.job_wait_helpers import waiting_for_job
 from tests.test_trigger_executor import _seed_full_setup
 
@@ -301,3 +301,167 @@ async def test_a_firing_on_a_worker_is_held_to_the_company_run_limit(
     [job] = await _jobs()
     assert job.state == "succeeded"
     assert all(run.status != "success" for run in await _runs(trigger_id))
+
+
+async def test_a_scheduled_firing_that_nobody_took_in_time_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A backlog of old firings must not run one after another when a worker returns."""
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    trigger_id, _ = await _seed_full_setup()
+    worker = _worker()
+    await _alive(worker)
+
+    with patch(INVOKE, return_value="결과") as invoke, patch(EXECUTOR_SESSION, TestSession):
+        assert await triggers.hand_firing_to_workers(trigger_id) is not None
+        monkeypatch.setattr(triggers, "_LATE", timedelta(0))
+        await _drain(worker)
+        assert invoke.call_count == 0
+
+    [job] = await _jobs()
+    assert job.result == {"trigger_run_id": None, "status": "skipped", "reason": "late"}
+    assert await _runs(trigger_id) == []
+
+
+async def _blocked_firing(
+    monkeypatch: pytest.MonkeyPatch, worker: Worker, trigger_id: uuid.UUID
+) -> tuple[asyncio.Event, uuid.UUID]:
+    """A firing a worker is executing right now: ``(release, conversation run id)``."""
+    from app.services import conversation_run_worker
+
+    release = asyncio.Event()
+
+    async def blocked(*_: object, **__: object) -> str:
+        await release.wait()
+        return "늦은 결과"
+
+    monkeypatch.setattr(INVOKE, blocked)
+    monkeypatch.setattr(EXECUTOR_SESSION, TestSession)
+    assert await triggers.hand_firing_to_workers(trigger_id) is not None
+    assert await worker.run_once() == 1
+    tasks = conversation_run_worker.get_run_task_registry()
+    for _ in range(200):
+        if tasks.active_run_ids():
+            break
+        await asyncio.sleep(0.02)
+    [run_id] = tasks.active_run_ids()
+    return release, run_id
+
+
+async def test_a_stopped_firing_ends_its_job_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import conversation_run_worker
+
+    conversation_run_worker.reset_run_task_registry_for_tests(
+        conversation_run_worker.RunTaskRegistry(worker_instance_id="runs-1")
+    )
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    trigger_id, _ = await _seed_full_setup()
+    worker = _worker()
+    await _alive(worker)
+    _release, run_id = await _blocked_firing(monkeypatch, worker, trigger_id)
+
+    conversation_run_worker.get_run_task_registry().request_cancel(run_id, reason="stop")
+    await asyncio.wait_for(worker.drain(), 10)
+
+    [job] = await _jobs()
+    [run] = await _runs(trigger_id)
+    # Not left ``running`` until its lease runs out: whoever waits is answered now.
+    assert job.state == "succeeded"
+    assert job.result == {"trigger_run_id": str(run.id), "status": run.status, "stopped": True}
+    assert run.status != "success"
+
+
+async def test_a_long_firing_on_a_worker_is_not_swept_as_stale(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The API's stale sweep runs in another process: the worker keeps the run alive."""
+    from sqlalchemy import update
+
+    from app.models.conversation_run import ConversationRun
+    from app.services import agent_execution_supervision, conversation_run_worker
+    from app.services.conversation_run_creation_persistence import sweep_stale_conversation_runs
+
+    worker_tasks = conversation_run_worker.RunTaskRegistry(worker_instance_id="runs-1")
+    conversation_run_worker.reset_run_task_registry_for_tests(worker_tasks)
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    monkeypatch.setattr(agent_execution_supervision, "_interval", lambda: 0.05)
+    site.serve_runs(True)
+    try:
+        trigger_id, _ = await _seed_full_setup()
+        worker = _worker()
+        await _alive(worker)
+        release, run_id = await _blocked_firing(monkeypatch, worker, trigger_id)
+        aged = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=600)
+        async with TestSession() as db:
+            await db.execute(
+                update(ConversationRun)
+                .where(ConversationRun.id == run_id)
+                .values(heartbeat_at=aged, started_at=aged, created_at=aged)
+            )
+            await db.commit()
+        await asyncio.sleep(0.5)  # the worker beats the run it executes
+
+        # The sweep of an API process: its registry knows nothing of the worker's run.
+        conversation_run_worker.reset_run_task_registry_for_tests(
+            conversation_run_worker.RunTaskRegistry(worker_instance_id="api-1")
+        )
+        await sweep_stale_conversation_runs(session_factory=TestSession)
+        conversation_run_worker.reset_run_task_registry_for_tests(worker_tasks)
+        async with TestSession() as db:
+            run = await db.get(ConversationRun, run_id)
+            assert run is not None
+            assert (run.status, run.is_active) == ("running", True)
+
+        release.set()
+        await asyncio.wait_for(worker.drain(), 10)
+    finally:
+        site.serve_runs(False)
+    [trigger_run] = await _runs(trigger_id)
+    assert trigger_run.status == "success"
+
+
+async def test_run_now_is_taken_back_when_the_workers_left(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import delete
+
+    from app.conversation_runs import lifecycle
+    from app.models.job import JobWorker
+
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    monkeypatch.setattr(lifecycle, "_TAKE_BACK_SECONDS", 0.2)
+    trigger_id, agent_id = await _seed_full_setup()
+    await _alive(_worker())
+    executed: list[bool] = []
+
+    async def here(_trigger_id: str, *, force: bool = False) -> AgentTriggerRun:
+        executed.append(force)
+        async with TestSession() as db:
+            run = AgentTriggerRun(
+                trigger_id=trigger_id,
+                agent_id=agent_id,
+                trigger_name_snapshot="t",
+                user_id=TEST_USER_ID,
+                status="success",
+                source="run_now",
+                input_message="뉴스 검색해줘",
+            )
+            db.add(run)
+            await db.commit()
+            return run
+
+    monkeypatch.setattr("app.agent_runtime.trigger_executor.execute_trigger", here)
+    waiting = waiting_for_job(monkeypatch)
+    request = asyncio.create_task(client.post(f"/api/triggers/{trigger_id}/run-now"))
+    await asyncio.wait_for(waiting.wait(), 10)
+    async with TestSession() as db:  # the last run worker is gone before it claimed
+        await db.execute(delete(JobWorker))
+        await db.commit()
+    site.forget_workers()
+    response = await asyncio.wait_for(request, 20)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "success"
+    assert executed == [True]  # the request ran the trigger itself, once
+    [job] = await _jobs()
+    assert job.state == "canceled"

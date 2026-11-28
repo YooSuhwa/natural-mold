@@ -288,25 +288,35 @@ class _WorkerWait:
     deployment: AgentDeployment
     request: AgentRunRequest
     run: AgentApiRun
-    handoff: run_jobs.Handoff
     action: str
+    native: bool
 
 
 async def _worker_wait_response(
-    db: AsyncSession, wait: _WorkerWait, *, thread_id: str | None
+    db: AsyncSession, wait: _WorkerWait, result: run_jobs.WaitResult, *, thread_id: str | None
 ) -> AgentRunResponse:
-    """Answer a blocking call whose run a worker executes.
+    """Answer a blocking call whose run a worker executed.
 
-    When the wait time is up the answer is the run as it stands (still running), in the
-    same shape as ``GET /runs/{id}``, and the caller reads it later.
+    A native call whose wait time is up answers with the run as it stands (still running),
+    in the shape of ``GET /runs/{id}``, and the caller reads it later. The compatible
+    endpoints have no way to read later: for them an unfinished run is an error, never an
+    empty answer.
     """
-    result = await wait.handoff.result()
     run = wait.run
     await db.refresh(run)
+    unfinished = run.status in {"pending", "running", "canceling"}
+    if not result.failed and not wait.native and run.status != "succeeded":
+        result = (
+            run_jobs.WaitResult(
+                True, "AGENT_API_RUN_TIMEOUT", "Agent run did not finish in time", 504
+            )
+            if unfinished
+            else run_jobs.WaitResult(True, "AGENT_API_RUN_CANCELED", "Agent run was stopped", 409)
+        )
     metadata: dict[str, object] | None = None
     if run.status == "waiting":
         metadata = {"awaiting_approval": True}
-    elif run.status in {"pending", "running"}:
+    elif unfinished:
         metadata = {"still_running": True}
     await _record_agent_api_run_audit(
         db,
@@ -322,7 +332,12 @@ async def _worker_wait_response(
     )
     await db.commit()
     if result.failed:
-        raise AppError(code=result.code, message=result.message, status=result.http_status)
+        raise AppError(
+            code=result.code,
+            message=result.message,
+            status=result.http_status,
+            details=result.details,
+        )
     return await run_response(db, run, agent_id=wait.deployment.public_id, thread_id=thread_id)
 
 
@@ -398,12 +413,14 @@ async def _run_wait_response(
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
     action = "agent_api.thread_run_wait" if thread is not None else "agent_api.run_wait"
-    if handoff is not None:
+    if handoff is not None and (worker_result := await handoff.result()) is not None:
         return await _worker_wait_response(
             db,
-            _WorkerWait(principal, deployment, request, run, handoff, action),
+            _WorkerWait(principal, deployment, request, run, action, native),
+            worker_result,
             thread_id=thread.public_id if thread is not None else None,
         )
+    # Not handed over, or taken back because no run worker is left: it executes here.
     owned_execution = runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
         conversation_id=run.conversation_id,
