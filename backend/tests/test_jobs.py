@@ -18,7 +18,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.jobs import registry, service
+from app.jobs import registry, service, wake
 from app.jobs.builtin import PROBE
 from app.jobs.context import JobContext
 from app.jobs.registry import JobFailed, JobType
@@ -241,6 +241,28 @@ async def test_cancel_ends_a_queued_job_and_stops_a_running_one() -> None:
     assert (await _job(queued)).state == "canceled"
     assert (await _job(running)).state == "canceled"
     assert CALLS == []
+
+
+@pytest.mark.usefixtures("_scope")
+@pytest.mark.parametrize("finish", ["withdraw", "reclaim_canceled"])
+async def test_waiters_wake_when_unclaimed_or_abandoned_work_is_canceled(finish: str) -> None:
+    job_id = await _enqueue(PROBE)
+    async with TestSession() as db:
+        row = await db.get(Job, job_id)
+        assert row is not None
+        if finish == "reclaim_canceled":
+            first = await service.claim(db, worker_id="first", types=(PROBE,), lease={})
+            assert first is not None
+            await service.request_cancel(db, row)
+            row.lease_until = service.now() - timedelta(seconds=1)
+            await db.commit()
+        with wake.Waiter(wake.job_key(job_id)) as waiter:
+            if finish == "withdraw":
+                assert await service.withdraw_queued(db, row)
+            else:
+                assert await service.claim(db, worker_id="second", types=(PROBE,), lease={}) is None
+            assert await waiter.wait(0.1)
+    assert (await _job(job_id)).state == "canceled"
 
 
 @pytest.mark.usefixtures("_scope")

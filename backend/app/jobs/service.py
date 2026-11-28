@@ -168,6 +168,7 @@ async def claim(
             continue
         if job.cancel_requested:
             _finish(job, "canceled")
+            await wake.announce(db, wake.job_key(job.id))
             await db.commit()
             continue
         lease_until = moment + timedelta(seconds=lease.get(job.type, 120))
@@ -331,8 +332,11 @@ async def withdraw_queued(db: AsyncSession, job: Job) -> bool:
         .values(state="canceled", finished_at=now(), locked_by=None, lease_until=None)
         .execution_options(synchronize_session=False)
     )
+    withdrawn = cast("CursorResult[Any]", result).rowcount == 1
+    if withdrawn:
+        await wake.announce(db, wake.job_key(job.id))
     await db.commit()
-    return cast("CursorResult[Any]", result).rowcount == 1
+    return withdrawn
 
 
 async def wait_job(db: AsyncSession, job: Job, *, seconds: float | None = None) -> Job:
