@@ -300,6 +300,8 @@ export interface MemoryTenantPolicyValues {
   consolidation_enabled: boolean
   channel_personal_memory: boolean
   contacts_allowed: boolean
+  /** Runs may propose a change to an agent's shared memo; no run ever writes it. */
+  shared_memo_proposals: boolean
 }
 
 /** Company and personal tenants share the keys; only `defaults` differ (Q9). */

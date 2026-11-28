@@ -6446,6 +6446,10 @@
           "contacts_allowed": {
             "label": "Allow contact memories",
             "help": "Allows memories that hold contacts such as phone numbers or emails."
+          },
+          "shared_memo_proposals": {
+            "label": "Shared memo proposals",
+            "help": "An agent never edits its shared memo directly. When on, it can propose a change that the agent's owner approves."
           }
         },
         "on": "On",

@@ -172,6 +172,7 @@ const TENANT_VALUES: MemoryTenantPolicy['values'] = {
   consolidation_enabled: false,
   channel_personal_memory: false,
   contacts_allowed: true,
+  shared_memo_proposals: true,
 }
 
 function tenantPolicy(overrides: Partial<MemoryTenantPolicy> = {}): MemoryTenantPolicy {
@@ -1110,6 +1111,7 @@ describe('memory settings page', () => {
           consolidation_enabled: true,
           channel_personal_memory: false,
           contacts_allowed: true,
+          shared_memo_proposals: true,
         }),
       )
     })

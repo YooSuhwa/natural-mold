@@ -29,6 +29,7 @@ const POLICY_KEYS = new Set([
   'consolidation_enabled',
   'channel_personal_memory',
   'contacts_allowed',
+  'shared_memo_proposals',
 ])
 
 export function MemoryActivityTab() {

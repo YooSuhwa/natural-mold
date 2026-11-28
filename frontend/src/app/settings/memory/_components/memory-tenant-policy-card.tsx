@@ -18,7 +18,12 @@ import type { MemoryApprovalMode, MemoryTenantPolicy, MemoryTenantPolicyValues }
 import { APPROVAL_MODES } from './approval-mode-chooser'
 import { SelectField } from './memory-form-fields'
 
-const SWITCHES = ['consolidation_enabled', 'channel_personal_memory', 'contacts_allowed'] as const
+const SWITCHES = [
+  'consolidation_enabled',
+  'channel_personal_memory',
+  'contacts_allowed',
+  'shared_memo_proposals',
+] as const
 type SwitchKey = (typeof SWITCHES)[number]
 type PolicyKey = keyof MemoryTenantPolicyValues
 const KEYS: readonly PolicyKey[] = ['default_mode', 'allowed_modes', ...SWITCHES]
@@ -206,7 +211,7 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
         </div>
       </fieldset>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2">
         {SWITCHES.map((key: SwitchKey) => (
           <FormFieldShell
             key={key}

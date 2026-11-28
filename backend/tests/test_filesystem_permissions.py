@@ -102,7 +102,7 @@ def test_scoped_filesystem_permissions_only_allow_current_runtime_surfaces() -> 
         == "deny"
     )
     assert _check_fs_permission(permissions, "read", "/agents/agent-a/AGENTS.md") == "allow"
-    assert _check_fs_permission(permissions, "write", "/agents/agent-a/AGENTS.md") == "allow"
+    assert _check_fs_permission(permissions, "write", "/agents/agent-a/AGENTS.md") == "deny"
     assert _check_fs_permission(permissions, "read", "/agents/agent-b/AGENTS.md") == "deny"
     assert (
         _check_fs_permission(permissions, "read", "/conversations/thread-a/output.txt") == "allow"

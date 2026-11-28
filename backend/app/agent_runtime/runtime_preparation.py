@@ -25,7 +25,7 @@ from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalNoticeMiddleware,
 )
-from app.agent_runtime.runtime.shared_memo import load_shared_memo, memo_governed
+from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
@@ -37,6 +37,15 @@ from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
 from app.tools.risk import unattended_interrupt_policy
 
+_SHARED_MEMO_READ_ONLY = (
+    "## 공유 메모\n"
+    "AGENTS.md는 이 에이전트를 쓰는 모든 사람이 함께 보는 메모이며 읽기 전용입니다. "
+    "write_file이나 edit_file로 고치려 하지 마세요."
+)
+_SHARED_MEMO_PROPOSE = (
+    " 메모에 남길 내용이 있으면 propose_agent_memo로 제안하세요. "
+    "에이전트 소유자가 승인하면 반영됩니다."
+)
 _STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
     {"delete", "execute", "execute_in_skill", "shell", "write_file", "edit_file"}
 )
@@ -131,16 +140,17 @@ async def prepare_runtime_components_impl(
         is_trigger_mode=is_trigger_mode,
     )
     memory_tools_enabled = cfg.user_id is not None and memory_write_policy != "off"
-    # F-09 (11.8): under ``agent`` enforcement no run writes or mounts AGENTS.md (the
-    # memo reaches the prompt framed as reference); a runner of someone else's agent may
-    # propose to it when it is switched on. Legacy: unchanged.
+    # F-09 (11.8): under ``agent`` enforcement no run mounts AGENTS.md (the memo reaches
+    # the prompt framed as reference). No run writes it in either mode: a change is a
+    # proposal the agent's owner decides, where the memo is switched on and the company
+    # allows proposals. Governed, the owner edits the memo on its screen and only a runner
+    # of someone else's agent proposes.
     governed = memo_governed()
     shared_run = bool(cfg.agent_owner_user_id) and cfg.agent_owner_user_id != cfg.user_id
     memo_proposals = (
-        governed
-        and shared_run
-        and memory_tools_enabled
-        and (await load_shared_memo(cfg, None)).enabled
+        memory_tools_enabled
+        and (shared_run or not governed)
+        and await memo_proposals_enabled(cfg, None)
     )
     if memory_tools_enabled:
         memory_user_id = cfg.user_id
@@ -263,10 +273,13 @@ async def prepare_runtime_components_impl(
     memory_sources: list[str] | None = None
     # Plan 15 (5.2): only a chat run may mount or write the legacy memo (no schedule, API
     # run or child agent edits AGENTS.md).
-    memo_writable = not governed and memory_access(cfg.run_path).memo_mount
-    if include_agent_memory_file and cfg.agent_id and memo_writable:
+    memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
+    if include_agent_memory_file and cfg.agent_id and memo_mounted:
         (bindings.data_dir / "agents" / cfg.agent_id).mkdir(parents=True, exist_ok=True)
         memory_sources = [f"/agents/{cfg.agent_id}/AGENTS.md"]
+        system_prompt += (
+            "\n\n" + _SHARED_MEMO_READ_ONLY + (_SHARED_MEMO_PROPOSE if memo_proposals else "")
+        )
 
     if memory_tools_enabled:
         system_prompt += "\n\n" + bindings.memory_tool_instruction_prompt()
@@ -300,7 +313,7 @@ async def prepare_runtime_components_impl(
             user_id=cfg.user_id,
             selected_skill_slugs=bindings.selected_skill_slugs(cfg.agent_skills),
             agent_runtime_name=cfg.agent_runtime_name,
-            include_agent_memory_file=include_agent_memory_file and memo_writable,
+            include_agent_memory_file=include_agent_memory_file and memo_mounted,
             mode=filesystem_mode,
         )
         langchain_tools = [
@@ -313,7 +326,7 @@ async def prepare_runtime_components_impl(
             user_id=cfg.user_id,
             selected_skill_slugs=bindings.selected_skill_slugs(cfg.agent_skills),
             agent_runtime_name=cfg.agent_runtime_name,
-            agent_memory_file=memo_writable,
+            agent_memory_file=memo_mounted,
         )
 
     if include_ask_user and not is_trigger_mode:

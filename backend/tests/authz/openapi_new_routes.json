@@ -49313,6 +49313,11 @@
           ],
           "title": "Default Mode",
           "type": "string"
+        },
+        "shared_memo_proposals": {
+          "default": true,
+          "title": "Shared Memo Proposals",
+          "type": "boolean"
         }
       },
       "required": [

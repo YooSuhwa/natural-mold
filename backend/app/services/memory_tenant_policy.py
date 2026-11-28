@@ -26,6 +26,7 @@ KEYS: Final = (
     "consolidation_enabled",
     "channel_personal_memory",
     "contacts_allowed",
+    "shared_memo_proposals",
 )
 
 
@@ -37,6 +38,7 @@ def values(tenant_settings: dict[str, Any] | None) -> dict[str, Any]:
         "consolidation_enabled": policy.consolidation_enabled,
         "channel_personal_memory": policy.channel_personal_memory,
         "contacts_allowed": policy.contacts_allowed,
+        "shared_memo_proposals": policy.shared_memo_proposals,
     }
 
 

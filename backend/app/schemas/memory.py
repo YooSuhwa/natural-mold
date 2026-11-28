@@ -338,6 +338,7 @@ class MemoryTenantPolicyValues(BaseModel):
     consolidation_enabled: bool
     channel_personal_memory: bool
     contacts_allowed: bool
+    shared_memo_proposals: bool = True
 
 
 class MemoryTenantPolicyOut(BaseModel):

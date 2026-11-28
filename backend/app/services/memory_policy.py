@@ -45,6 +45,8 @@ class TenantMemoryPolicy:
     consolidation_enabled: bool
     channel_personal_memory: bool
     contacts_allowed: bool
+    # Whether a run may propose a change to an agent's shared memo (never write it).
+    shared_memo_proposals: bool = True
 
 
 def memory_policy_defaults(kind: TenantKind) -> dict[str, Any]:
@@ -55,6 +57,7 @@ def memory_policy_defaults(kind: TenantKind) -> dict[str, Any]:
         "consolidation_enabled": kind == "personal",
         "channel_personal_memory": False,
         "contacts_allowed": True,
+        "shared_memo_proposals": True,
     }
 
 
@@ -82,6 +85,7 @@ def tenant_memory_policy(tenant_settings: Mapping[str, Any] | None) -> TenantMem
         consolidation_enabled=merged["consolidation_enabled"] is True,
         channel_personal_memory=merged["channel_personal_memory"] is True,
         contacts_allowed=merged["contacts_allowed"] is not False,
+        shared_memo_proposals=merged["shared_memo_proposals"] is not False,
     )
 
 

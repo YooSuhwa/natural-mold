@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.runtime_config import AgentConfig, runtime_data_dir
 from app.authz.run_agent_loader import shared_runs_enforced
 from app.models.memory import AgentMemorySettings
+from app.models.organization import Tenant
 
 logger = logging.getLogger(__name__)
 MEMO_PROMPT_MAX_CHARS = 20000
@@ -70,6 +71,30 @@ async def load_shared_memo(cfg: AgentConfig, db: AsyncSession | None) -> SharedM
     except Exception:  # noqa: BLE001 — the memo is helpful context, never a hard dependency
         logger.warning("shared memo load failed", exc_info=True)
         return SharedMemo()
+
+
+async def memo_proposals_enabled(cfg: AgentConfig, db: AsyncSession | None) -> bool:
+    """The agent's memo is switched on and the company lets runs propose changes to it."""
+    if not cfg.agent_id:
+        return False
+    try:
+        async with memory_session(db, cfg) as session:
+            enabled = await session.scalar(
+                select(AgentMemorySettings.shared_memo_enabled).where(
+                    AgentMemorySettings.agent_id == uuid.UUID(cfg.agent_id)
+                )
+            )
+            if not enabled:
+                return False
+            settings = await session.scalar(
+                select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
+            )
+        # On unless the company switched it off (the default of both tenant kinds).
+        stored = settings.get("memory") if isinstance(settings, dict) else None
+        return not (isinstance(stored, dict) and stored.get("shared_memo_proposals") is False)
+    except Exception:  # noqa: BLE001 — without the answer the run simply cannot propose
+        logger.warning("shared memo proposal policy load failed", exc_info=True)
+        return False
 
 
 def render_shared_memo_prompt(memo: SharedMemo) -> str:
