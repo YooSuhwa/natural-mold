@@ -149,6 +149,25 @@ async function setup() {
 }
 
 describe('AG-UI native EOF evidence for an individual Playwright request', () => {
+  it('attributes a resumed stream only after its own physical receipt and EOF', async () => {
+    const h = await setup()
+    const req = h.request({
+      method: 'GET',
+      url:
+        apiBase +
+        '/api/conversations/' +
+        identity.threadId +
+        '/ag-ui/stream?runId=' +
+        identity.runId,
+      body: null,
+    })
+    h.page.emit('request', req)
+    h.response(req)
+    expect(h.hasCompleted(req)).toBe(false)
+    h.signal({ kind: 'eof', ...identity })
+    expect(h.hasCompleted(req)).toBe(true)
+  })
+
   it('requires the accepted request, its physical receipt and completion in the same document', async () => {
     const h = await setup()
     const accepted = h.request()

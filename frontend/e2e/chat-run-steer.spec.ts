@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 
-import { commandStrategy, queueState } from './chat-message-queue-actions'
+import { queueState, sendForStrategy } from './chat-message-queue-actions'
+import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import {
   API_BASE,
   apiDeleteOk,
@@ -79,7 +80,9 @@ test.describe('same-run chat instructions', () => {
     const secondText = 'E2E_DAILY_GREETING please use the daily greeting.'
     const runStarts: string[] = []
     page.on('request', (req) => {
-      if (commandMethod(req) === 'run.start') runStarts.push(req.url())
+      if (commandMethod(req) === 'run.start' || readAgUiRunInput(req, setup.conversationId)) {
+        runStarts.push(req.url())
+      }
     })
     try {
       await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
@@ -152,22 +155,9 @@ test.describe('same-run chat instructions', () => {
       await expect(page.getByText(/E2E visual stream fixture/).first()).toBeVisible({
         timeout: 30_000,
       })
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await composer.fill('A separate next request.')
-      const [enqueued] = await Promise.all([
-        page.waitForResponse((res) => commandStrategy(res.request()) === 'enqueue'),
-        composer.press('Enter'),
-      ])
-      const queued = await apiJson(enqueued, 'keyboard enqueue')
-      if (
-        !isRecord(queued) ||
-        !isRecord(queued.result) ||
-        typeof queued.result.input_id !== 'string'
-      ) {
-        throw new Error('Keyboard enqueue did not return its saved input')
-      }
-      expect(queued.result.run_id ?? null).toBeNull()
-      const nextInputId = queued.result.input_id
+      const queued = await sendForStrategy(page, 'A separate next request.', 'enqueue')
+      expect(queued.runId).toBeNull()
+      const nextInputId = queued.inputId
       const late = await submitSteer(page, runUrl, lateText)
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
       await expect

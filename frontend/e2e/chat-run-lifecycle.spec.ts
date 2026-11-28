@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
-import { waitForAcceptedRunStart } from './helpers/run-start'
+import { sendMessageForRun } from './langgraph-v3-helpers'
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? '8001'
 const API_BASE = process.env.E2E_API_BASE_URL ?? `http://localhost:${BACKEND_PORT}`
@@ -78,21 +78,6 @@ async function createConversation(
   return conversation.id
 }
 
-async function waitForActiveRun(
-  request: APIRequestContext,
-  conversationId: string,
-): Promise<{ id: string; status: string }> {
-  const deadline = Date.now() + 10_000
-  while (Date.now() < deadline) {
-    const res = await request.get(`${API_BASE}/api/conversations/${conversationId}/runs/active`)
-    expect(res.ok()).toBeTruthy()
-    const run = (await res.json()) as { id: string; status: string } | null
-    if (run) return run
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-  throw new Error(`Timed out waiting for active run in conversation ${conversationId}`)
-}
-
 async function waitForRunStatus(
   request: APIRequestContext,
   conversationId: string,
@@ -141,13 +126,8 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationA}`)
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await expect(composer).toBeVisible()
-      await composer.fill('E2E_SLOW_STREAM')
       // The row spinner shows optimistically; navigate only once the server owns the run.
-      const runId = await waitForAcceptedRunStart(page, conversationA, () =>
-        composer.press('Enter'),
-      )
+      const runId = await sendMessageForRun(page, conversationA, 'E2E_SLOW_STREAM')
       await waitForRunStatus(request, conversationA, runId, 'running')
 
       const spinnerA = page.locator(`[data-moldy-run-spinner="${conversationA}"]`)
@@ -193,12 +173,7 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await expect(composer).toBeVisible()
-      await composer.fill('E2E_SLOW_STREAM')
-      const runId = await waitForAcceptedRunStart(page, conversationId, () =>
-        composer.press('Enter'),
-      )
+      const runId = await sendMessageForRun(page, conversationId, 'E2E_SLOW_STREAM')
       await waitForRunStatus(request, conversationId, runId, 'running')
 
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
@@ -245,28 +220,25 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await expect(composer).toBeVisible()
-      await composer.fill('E2E_SLOW_STREAM')
-      await composer.press('Enter')
+      const runId = await sendMessageForRun(page, conversationId, 'E2E_SLOW_STREAM')
 
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
       await expect(spinner).toBeVisible({ timeout: 10_000 })
-      const activeRun = await waitForActiveRun(request, conversationId)
+      await waitForRunStatus(request, conversationId, runId, 'running')
 
       const cancelResponsePromise = page.waitForResponse((response) => {
         if (response.request().method() !== 'POST') return false
         const url = response.url()
         return (
-          url.includes(`/api/conversations/${conversationId}/runs/${activeRun.id}/cancel`) ||
-          url.includes(`/threads/${conversationId}/runs/${activeRun.id}/cancel`)
+          url.includes(`/api/conversations/${conversationId}/runs/${runId}/cancel`) ||
+          url.includes(`/threads/${conversationId}/runs/${runId}/cancel`)
         )
       })
       await page.locator('[data-moldy-stop-button="true"]').click()
       const cancelResponse = await cancelResponsePromise
       expect(cancelResponse.ok()).toBeTruthy()
 
-      await waitForRunStatus(request, conversationId, activeRun.id, 'canceled')
+      await waitForRunStatus(request, conversationId, runId, 'canceled')
       await expect(spinner).toBeHidden({ timeout: 10_000 })
       await expect(page.getByText(/중단됨|Canceled/)).toBeVisible({ timeout: 10_000 })
 

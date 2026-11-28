@@ -19,7 +19,7 @@ function frame(event: unknown) {
   return 'id: resume-cursor\r\ndata: ' + JSON.stringify(event) + '\r\n\r\n'
 }
 
-function harness(requestUrl = url, receipt: Record<string, string> = {}) {
+function harness(requestUrl = url, receipt: Record<string, string> = {}, method = 'POST') {
   const reports = vi.fn<(signal: { kind: string }) => Promise<void>>().mockResolvedValue(undefined)
   const encoder = new TextEncoder()
   const controller = new AbortController()
@@ -49,10 +49,10 @@ function harness(requestUrl = url, receipt: Record<string, string> = {}) {
   })
 
   const result = window.fetch(requestUrl, {
-    method: 'POST',
+    method,
     credentials: 'include',
     signal: controller.signal,
-    body: JSON.stringify({ threadId, runId, protocolVersion: '1.0' }),
+    ...(method === 'POST' && { body: JSON.stringify({ threadId, runId, protocolVersion: '1.0' }) }),
   })
   const reader = async () => {
     const { body } = await result
@@ -80,6 +80,22 @@ afterEach(() => {
 })
 
 describe('native application reads of AG-UI command responses', () => {
+  it.each([
+    ['?runId=' + runId, true],
+    ['?runId=another-run', false],
+    ['?runId=' + runId + '&runId=' + runId, false],
+  ])('validates the resumed reader against its requested public run (%s)', async (query, valid) => {
+    const h = harness(
+      origin + '/api/conversations/' + threadId + '/ag-ui/stream' + query,
+      {},
+      'GET',
+    )
+    h.write(frame(start) + frame(finish))
+    h.source.close()
+    await h.readAll()
+    expect(h.reportsOf('eof')).toHaveLength(valid ? 1 : 0)
+  })
+
   it.each([
     { outcome: finish.outcome, expectedKind: 'eof' },
     {

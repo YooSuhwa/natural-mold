@@ -3,7 +3,7 @@ import { EventType } from '@ag-ui/core'
 import type { Page, Request, Response } from '@playwright/test'
 
 import { observeCompletedAgUiResponseReads } from './ag-ui-complete-response-reader'
-import { acceptedAgUiStream, agUiCommandThread } from './ag-ui-stream-acceptance'
+import { acceptedAgUiStream, agUiStreamIdentity } from './ag-ui-stream-acceptance'
 
 interface CommandObservation {
   readonly request: Request
@@ -51,7 +51,6 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
   function onRequest(request: Request) {
     if (
       !activeDocument ||
-      request.method() !== 'POST' ||
       request.resourceType() !== 'fetch' ||
       request.redirectedFrom() ||
       request.serviceWorker()
@@ -59,8 +58,9 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       return
     try {
       if (request.frame() !== page.mainFrame()) return
-      const thread = agUiCommandThread(request, apiBase)
-      if (!thread) {
+      const identity = agUiStreamIdentity(request, apiBase)
+      if (!identity) {
+        if (request.method() !== 'POST') return
         const url = new URL(request.url())
         if (
           url.origin !== new URL(apiBase).origin ||
@@ -92,19 +92,9 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
         }
         return
       }
-      const input: unknown = JSON.parse(request.postData() ?? '')
-      if (
-        !input ||
-        typeof input !== 'object' ||
-        !('protocolVersion' in input) ||
-        input.protocolVersion !== '1.0' ||
-        !('threadId' in input) ||
-        input.threadId !== thread ||
-        !('runId' in input) ||
-        !boundedId(input.runId)
-      )
-        return
-      const key = commandKey(thread, input.runId)
+      const { threadId, runId } = identity
+      if (!boundedId(runId)) return
+      const key = commandKey(threadId, runId)
       const previous = commands.get(key)
       if (previous) {
         // Idempotent retries can receive identical receipts. Neither request can
@@ -115,8 +105,8 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       }
       const item: CommandObservation = {
         request,
-        runId: input.runId,
-        threadId: thread,
+        runId,
+        threadId,
         document: activeDocument,
         invalid: false,
       }
