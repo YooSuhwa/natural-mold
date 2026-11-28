@@ -34,6 +34,7 @@ def upgrade() -> None:
         "approval_requests",
         sa.column("run_id"),
         sa.column("kind"),
+        sa.column("expires_at", sa.DateTime(timezone=True)),
         sa.column("interrupt_id"),
         sa.column("status"),
     )
@@ -43,11 +44,14 @@ def upgrade() -> None:
         .where(steers.c.status == "held")
     ):
         records = connection.execute(
-            sa.select(approvals.c.interrupt_id, approvals.c.status).where(
-                approvals.c.run_id == run_id, approvals.c.kind == "tool"
-            )
+            sa.select(
+                approvals.c.interrupt_id,
+                sa.and_(approvals.c.status == "pending", approvals.c.expires_at > sa.func.now()),
+            ).where(approvals.c.run_id == run_id, approvals.c.kind == "tool")
         ).all()
-        batch = sorted({key for key, state in records if state == "pending"})
+        # With no historical batch recorded, a retired sibling makes the original
+        # scope ambiguous even if another approval is still open.
+        batch = sorted({key for key, _ in records}) if all(live for _, live in records) else []
         if status == "interrupted" and slot and not records:
             batch = [slot]
         update = steers.update().where(steers.c.id == row_id).values(approval_run_id=run_id)
