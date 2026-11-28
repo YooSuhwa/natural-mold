@@ -11,14 +11,15 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, Final
 
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.conversation_reference import queries
+from app.conversation_reference import ConversationReferenceTool, queries
 from app.conversation_reference.queries import ReferenceScope, ReferenceUnavailable
 from app.database import async_session, tenant_session
 from app.schemas.chat_resource_context import MAX_RESOURCE_CONTEXT_ITEM_BYTES, FrozenChatResource
+from app.tools.risk import RISK_METADATA_KEY, ToolRiskLevel, risk_metadata_dict
 
 SEARCH_CONVERSATIONS: Final = "search_conversations"
 READ_CONVERSATION: Final = "read_conversation"
@@ -162,8 +163,12 @@ def build_reference_tools(
         return await within(read)
 
     def tool(name: str, run: Any, schema: type[BaseModel], description: str) -> BaseTool:
-        return StructuredTool.from_function(
-            coroutine=run, name=name, description=description, args_schema=schema
+        return ConversationReferenceTool.from_function(
+            coroutine=run,
+            name=name,
+            description=description,
+            args_schema=schema,
+            metadata={RISK_METADATA_KEY: risk_metadata_dict(ToolRiskLevel.READ_ONLY)},
         )
 
     return [

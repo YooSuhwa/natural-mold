@@ -35,6 +35,7 @@ from app.agent_runtime.runtime.connection_guard_order import order_connection_gu
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
+from app.conversation_reference import ConversationReferenceTool
 from app.guardrails.approval import has_approval_rules, with_approvals
 from app.guardrails.middleware import Guard, guard_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
@@ -112,6 +113,14 @@ def actor_backend_impl(backend: Any, actor_id: Any) -> Any:
     return backend.for_actor(actor_id)
 
 
+def _child_tools(tools: Sequence[BaseTool]) -> list[BaseTool]:
+    return [
+        tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
+        for tool in tools
+        if not isinstance(tool, ConversationReferenceTool)
+    ]
+
+
 def normalize_declarative_subagents_impl(
     subagents: list[dict[str, Any]] | None,
     *,
@@ -142,13 +151,12 @@ def normalize_declarative_subagents_impl(
         child_permissions = spec.get("permissions", permissions)
         child = dict(spec)
         # The SDK also inherits the parent tool list when a child omits "tools".
-        # Preserve that default except when a root-only workspace must be unbound.
+        # Bind an explicit list whenever inheritance would copy a root capability.
         child_tools = child.get("tools", tools)
-        if child_tools and any(isinstance(tool, RootGoalSkillTool) for tool in child_tools):
-            child["tools"] = [
-                tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
-                for tool in child_tools
-            ]
+        if child_tools and any(
+            isinstance(tool, (RootGoalSkillTool, ConversationReferenceTool)) for tool in child_tools
+        ):
+            child["tools"] = _child_tools(child_tools)
         default_actor = (
             general_purpose_actor if spec.get("name") == general_purpose_subagent_name else None
         )
@@ -181,10 +189,7 @@ def normalize_declarative_subagents_impl(
         general_purpose = dict(
             general_purpose_subagent,
             model=model,
-            tools=[
-                tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
-                for tool in tools
-            ],
+            tools=_child_tools(tools),
             middleware=general_purpose_middleware,
             permissions=_agent_permissions(general_purpose_middleware, permissions),
             interrupt_on=interrupt_on,

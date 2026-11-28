@@ -24,11 +24,11 @@ from anyio.to_thread import run_sync
 from sqlalchemy import ColumnElement, Table, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.guardrails.conversation_copies import protected_conversations
 from app.models.organization import TenantMember
 from app.services.platform.tenant_data_scope import company_tables, metadata, secret_columns
 from app.services.platform.tenant_export_conversations import (
     artifact_paths,
-    protected_conversations,
     safe_files,
     safe_sources,
 )

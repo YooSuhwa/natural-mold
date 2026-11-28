@@ -21,6 +21,7 @@ from app.authz.worker_conversation_scope import (
 )
 from app.database import TenantScoped
 from app.dependencies import CurrentUser
+from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
 from app.guardrails.detectors import mask_secret_spans
 from app.marketplace.redaction import replace_secret_values
 from app.models.conversation_run import ConversationRun
@@ -39,7 +40,6 @@ from app.services.conversation_run_terminal_delivery import OwnerTerminalDeliver
 from app.services.conversation_stream_service import StreamCtx
 
 logger = logging.getLogger("app.services.conversation_run_worker")
-REFUSED_INPUT_PREVIEW = "[처리되지 않은 요청]"
 
 
 def _parse_sse_chunk(chunk: str) -> list[tuple[str, str | None, dict[str, Any]]]:

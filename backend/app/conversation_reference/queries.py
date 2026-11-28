@@ -12,22 +12,28 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import require_private_actor
+from app.authz.run_agent_loader import run_agent_scope_predicate
+from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError
 from app.feature_settings import CHAT_PAST_CONVERSATIONS, effective_setting
+from app.guardrails.conversation_copies import protected_conversations
+from app.models.agent import Agent
 from app.models.conversation import Conversation
-from app.models.conversation_artifact import ConversationArtifact
+from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
+from app.models.conversation_run import ConversationRun
 from app.schemas.chat_resource_context import (
     ChatResourceContextRequest,
     ChatResourceReference,
     FrozenChatResource,
 )
-from app.services.chat_resource_context import ChatResourceContextResolver
+from app.services.chat_resource_context import UNTITLED_CONVERSATION, ChatResourceContextResolver
 from app.services.chat_resource_context_errors import (
     ResourceContextLimitError,
     ResourceContextNotFoundError,
@@ -71,7 +77,7 @@ def _like(term: str) -> str:
     return f"%{escaped}%"
 
 
-def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
+def _ordinary(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     """Ordinary conversations of this owner with this agent, in this organization.
 
     ``source == "ui"`` leaves out side chats and the hidden rooms of independent work.
@@ -79,7 +85,47 @@ def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     return (
         Conversation.agent_id == scope.agent_id,
         Conversation.source == "ui",
+        Conversation.agent_lifecycle_state == "active",
         private_scope_predicate(Conversation, scope.context),
+    )
+
+
+def _in_reach(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
+    return (
+        *_ordinary(scope),
+        Conversation.id != scope.conversation_id,
+        # A current turn may already have checkpoints and files, but no final verdict.
+        ~select(ConversationRun.id)
+        .where(
+            ConversationRun.conversation_id == Conversation.id, ConversationRun.is_active.is_(True)
+        )
+        .exists(),
+    )
+
+
+def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
+    # A null pointer is a legacy artifact for which the resolver finds the latest
+    # version. An explicit pointer must belong to this artifact.
+    version = (
+        select(ArtifactVersion.id)
+        .where(
+            ArtifactVersion.artifact_id == ConversationArtifact.id,
+            or_(
+                ConversationArtifact.current_version_id.is_(None),
+                ArtifactVersion.id == ConversationArtifact.current_version_id,
+            ),
+        )
+        .exists()
+    )
+    return (
+        *_in_reach(scope),
+        # File contents and paths have no per-turn refusal projection.
+        Conversation.id.not_in(protected_conversations(scope.context.tenant_id)),
+        ConversationArtifact.conversation_id == Conversation.id,
+        ConversationArtifact.status == "ready",
+        ConversationArtifact.agent_id == scope.agent_id,
+        private_scope_predicate(ConversationArtifact, scope.context),
+        version,
     )
 
 
@@ -87,6 +133,21 @@ async def _require_on(db: AsyncSession, scope: ReferenceScope) -> None:
     """The runner is still an active member and the feature is still on for them."""
     try:
         await require_private_actor(db, scope.context)
+        origin = await db.scalar(
+            select(Conversation.id)
+            .join(Agent, Agent.id == Conversation.agent_id)
+            .where(
+                *_ordinary(scope),
+                Conversation.id == scope.conversation_id,
+                Agent.archived_at.is_(None),
+                run_agent_scope_predicate(scope.context),
+            )
+        )
+        if origin is None:
+            raise ReferenceUnavailable
+        # Tool calls can outlive the initial request and its cached authorization result.
+        with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
+            await require_agent_run(scope.context, scope.agent_id)
     except AppError:
         raise ReferenceUnavailable from None
     if (await effective_setting(db, CHAT_PAST_CONVERSATIONS, scope.context)).value is not True:
@@ -98,14 +159,19 @@ async def search_conversations(
 ) -> list[ConversationHit]:
     """Earlier conversations whose title contains ``query`` (titles only, newest first)."""
     await _require_on(db, scope)
-    filters = [*_in_reach(scope), Conversation.id != scope.conversation_id]
+    filters = list(_in_reach(scope))
+    title = case(
+        (
+            Conversation.id.in_(protected_conversations(scope.context.tenant_id)),
+            UNTITLED_CONVERSATION,
+        ),
+        else_=func.coalesce(Conversation.title, ""),
+    ).label("title")
     term = query.strip()
     if term:
-        filters.append(
-            func.lower(func.coalesce(Conversation.title, "")).like(_like(term), escape="\\")
-        )
+        filters.append(func.lower(title).like(_like(term), escape="\\"))
     rows = await db.execute(
-        select(Conversation.id, Conversation.title, Conversation.updated_at)
+        select(Conversation.id, title, Conversation.updated_at)
         .where(*filters)
         .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
         .limit(max(1, min(limit, MAX_RESULTS)))
@@ -123,13 +189,7 @@ async def list_artifacts(
 ) -> list[ArtifactHit]:
     """Files those conversations produced, by name or path (newest first)."""
     await _require_on(db, scope)
-    filters = [
-        *_in_reach(scope),
-        ConversationArtifact.conversation_id == Conversation.id,
-        ConversationArtifact.status == "ready",
-        # The owner's own files: what others shared with them is theirs to attach by hand.
-        private_scope_predicate(ConversationArtifact, scope.context),
-    ]
+    filters = list(_files(scope))
     if conversation_id is not None:
         filters.append(Conversation.id == conversation_id)
     term = query.strip()
@@ -157,13 +217,20 @@ async def list_artifacts(
 
 
 async def _resolve(
-    db: AsyncSession, scope: ReferenceScope, reference: ChatResourceReference
+    db: AsyncSession,
+    scope: ReferenceScope,
+    reference: ChatResourceReference,
+    *,
+    require_refusal_record: bool = False,
 ) -> FrozenChatResource:
     resolver = ChatResourceContextResolver(
         db, ResourceContextScope(scope.context, scope.agent_id, scope.conversation_id)
     )
     try:
-        frozen = await resolver.resolve(ChatResourceContextRequest(resources=[reference]))
+        frozen = await resolver.resolve(
+            ChatResourceContextRequest(resources=[reference]),
+            require_refusal_record=require_refusal_record,
+        )
     except (ResourceContextNotFoundError, ResourceContextLimitError, AppError):
         raise ReferenceUnavailable from None
     return frozen.resources[0]
@@ -174,12 +241,23 @@ async def read_conversation(
 ) -> FrozenChatResource:
     """The conversation's transcript on its current branch, without refused turns."""
     await _require_on(db, scope)
-    found = await db.scalar(
-        select(Conversation.id).where(*_in_reach(scope), Conversation.id == conversation_id)
+    permitted = select(Conversation.id.in_(protected_conversations(scope.context.tenant_id))).where(
+        *_in_reach(scope), Conversation.id == conversation_id
     )
-    if found is None:
+    protected = await db.scalar(permitted)
+    if protected is None:
         raise ReferenceUnavailable
-    return await _resolve(db, scope, ChatResourceReference(kind="conversation", id=found))
+    frozen = await _resolve(
+        db,
+        scope,
+        ChatResourceReference(kind="conversation", id=conversation_id),
+        require_refusal_record=protected,
+    )
+    # The checkpoint pool is separate from this transaction. A new run, refusal or
+    # ownership change during hydration invalidates its earlier decision.
+    if await db.scalar(permitted) != protected:
+        raise ReferenceUnavailable
+    return frozen
 
 
 async def read_artifact(
@@ -187,15 +265,12 @@ async def read_artifact(
 ) -> FrozenChatResource:
     """The current version of a file one of those conversations produced."""
     await _require_on(db, scope)
-    found = await db.scalar(
-        select(ConversationArtifact.id).where(
-            *_in_reach(scope),
-            ConversationArtifact.conversation_id == Conversation.id,
-            ConversationArtifact.id == artifact_id,
-            ConversationArtifact.status == "ready",
-            private_scope_predicate(ConversationArtifact, scope.context),
-        )
+    permitted = select(ConversationArtifact.id).where(
+        *_files(scope), ConversationArtifact.id == artifact_id
     )
-    if found is None:
+    if await db.scalar(permitted) is None:
         raise ReferenceUnavailable
-    return await _resolve(db, scope, ChatResourceReference(kind="artifact", id=found))
+    frozen = await _resolve(db, scope, ChatResourceReference(kind="artifact", id=artifact_id))
+    if await db.scalar(permitted) is None:
+        raise ReferenceUnavailable
+    return frozen

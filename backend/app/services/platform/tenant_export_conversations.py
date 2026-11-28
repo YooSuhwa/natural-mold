@@ -16,29 +16,8 @@ from sqlalchemy.sql import Select
 from sqlalchemy.sql.selectable import CTE
 
 from app.config import settings
-from app.models.conversation import Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
-from app.models.conversation_run import ConversationRun
-from app.models.guardrail_event import GuardrailEvent
-from app.services.conversation_run_delivery import REFUSED_INPUT_PREVIEW
 from app.services.platform.tenant_files import CompanyFiles, export_entries, local_path
-
-
-def protected_conversations(tenant_id: UUID) -> Select[tuple[UUID]]:
-    runs = select(ConversationRun.conversation_id).where(
-        or_(
-            ConversationRun.is_active.is_(True),
-            ConversationRun.input_preview == REFUSED_INPUT_PREVIEW,
-            ConversationRun.error_code == "model_refused",
-        )
-    )
-    blocks = select(GuardrailEvent.conversation_id).where(
-        GuardrailEvent.tenant_id == tenant_id, GuardrailEvent.action == "block"
-    )
-    return select(Conversation.id).where(
-        Conversation.tenant_id == tenant_id,
-        or_(Conversation.id.in_(runs), Conversation.id.in_(blocks)),
-    )
 
 
 def safe_sources(

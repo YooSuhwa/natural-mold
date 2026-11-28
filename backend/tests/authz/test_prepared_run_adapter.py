@@ -20,10 +20,13 @@ from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
 from app.config import settings
+from app.conversation_reference.tools import REFERENCE_TOOL_NAMES
+from app.feature_settings import CHAT_PAST_CONVERSATIONS
 from app.models.agent import Agent
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
+from app.models.organization import Tenant
 from app.services import conversation_stream_service
 from tests.authz import prepared_adapter_testkit as akit
 from tests.authz import prepared_materialization_testkit as kit
@@ -43,6 +46,10 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     kit.fresh_registry(monkeypatch)
     akit.patch_keys(monkeypatch)
     seeded = await akit.seed(db, child_base_url=CHILD_URL)
+    tenant = await db.get(Tenant, seeded.graph.context.tenant_id)
+    assert tenant is not None
+    tenant.settings = {**(tenant.settings or {}), "features": {CHAT_PAST_CONVERSATIONS: True}}
+    await db.commit()
     memory = akit.Memory()
     prepare = akit.resolver(seeded, tmp_path, memory)
     locked: list[bool] = []
@@ -56,7 +63,9 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
             and proof.cursor.holds(LockClass.AGENT_LIFECYCLE, seeded.graph.agent_id)
             and proof.cursor.holds(LockClass.AGENT_LIFECYCLE, seeded.child_agent_id)
         )
-        return await resolve_config(tx, run)
+        cfg = await resolve_config(tx, run)
+        assert cfg.past_conversations
+        return cfg
 
     object.__setattr__(prepare._request, "resolve_config", recording)  # noqa: SLF001
     compiled: list[Any] = []
@@ -84,6 +93,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     assert lease.messages == (HumanMessage("hi"),)
     root_tools = lease.runnable.nodes["tools"].bound.tools_by_name
     assert {"lookup", "ask_user", "task"} <= set(root_tools)
+    assert REFERENCE_TOOL_NAMES.isdisjoint(root_tools)
     # MCP tools need approval: merged into the compiled (probe + final) HITL policy.
     assert len(compiled) == 2 and all("lookup" in policy for policy in compiled)
     assert {"sk-root", "sk-child", "pw-child-secret"} <= lease.secret_values
@@ -98,6 +108,7 @@ async def test_adapter_builds_complete_inputs_from_seeded_rows_under_locks(
     assert any(ref.startswith("mcp_server:") for ref in material.secret_reference_ids)
     cfg = prepare.execution_cfg
     assert cfg is not None and cfg.api_key is None and cfg.base_url is None
+    assert cfg.past_conversations is False
     assert cfg.tools_config == [] and cfg.secret_values == set()
     assert cfg.subagent_display_names == {seeded.child_name: "Researcher"}
     assert cfg.recalled_memories

@@ -480,3 +480,182 @@ async def test_only_a_root_chat_run_is_given_the_tools(monkeypatch: pytest.Monke
     assert given == []
     assert await tools_for(True, scheduled=True) == set()
     assert given == []
+
+
+def test_conversation_reference_tools_respect_company_approval_and_block() -> None:
+    from app.guardrails.tool_risk import apply_to_agent, policy_from_actions
+    from app.tools.risk import (
+        RISK_METADATA_KEY,
+        ToolRiskLevel,
+        get_tool_risk,
+        interrupt_policy_for_tool,
+    )
+
+    tools = build_reference_tools(ReferenceScope(OWNER, uuid.uuid4(), uuid.uuid4()))
+    for tool in tools:
+        assert tool.metadata and RISK_METADATA_KEY in tool.metadata
+        assert get_tool_risk(tool).risk_level == ToolRiskLevel.READ_ONLY
+        assert interrupt_policy_for_tool(tool) == {}
+    approval = policy_from_actions({"read_only": "approval"})
+    blocked = policy_from_actions({"read_only": "block"})
+    assert approval is not None and blocked is not None
+    forced = apply_to_agent(
+        approval,
+        tools=tools,
+        interrupt_on={tool.name: False for tool in tools},
+        middleware=[],
+        subagents=[],
+    )
+    assert isinstance(forced.interrupt_on, dict)
+    assert all(forced.interrupt_on[name]["allowed_decisions"] for name in REFERENCE_TOOL_NAMES)
+    assert (
+        apply_to_agent(blocked, tools=tools, interrupt_on={}, middleware=[], subagents=[]).tools
+        == []
+    )
+
+
+def test_children_inheriting_the_root_catalog_cannot_receive_its_reference_tools() -> None:
+    from deepagents.backends import StateBackend
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langchain_core.tools import tool
+
+    from app.agent_runtime import runtime_component_builder
+
+    @tool("read_artifact")
+    def own_tool() -> str:
+        """Read a file exposed by the child's own tool."""
+        return "child"
+
+    root = build_reference_tools(ReferenceScope(OWNER, uuid.uuid4(), uuid.uuid4()))
+    children = runtime_component_builder._normalize_declarative_subagents(
+        [
+            {"name": "linked", "description": "Child", "system_prompt": "Child"},
+            {
+                "name": "configured",
+                "description": "Child",
+                "system_prompt": "Child",
+                "tools": [own_tool],
+            },
+        ],
+        model=FakeListChatModel(responses=["done"]),
+        tools=root,
+        backend=StateBackend(),
+        permissions=None,
+        interrupt_on=None,
+        skills=None,
+    )
+    assert {child["name"]: child["tools"] for child in children} == {
+        "general-purpose": [],
+        "linked": [],
+        "configured": [own_tool],
+    }
+
+
+async def test_unchecked_and_refused_raw_copies_are_hidden_before_search_and_read(
+    db: AsyncSession,
+    seeded: SeededResourceContext,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
+    from app.guardrails.history import REFUSED_INPUTS
+    from app.models.conversation_run import ConversationRun
+    from app.models.guardrail_event import GuardrailEvent
+    from app.services.chat_resource_context import UNTITLED_CONVERSATION
+
+    protected = []
+    for title, run_fields in (
+        ("unchecked", {"is_active": True}),
+        ("old preview", {"input_preview": REFUSED_INPUT_PREVIEW}),
+        ("provider refusal", {"error_code": "model_refused"}),
+        ("guardrail", None),
+    ):
+        room = await _conversation(db, seeded.agent, title)
+        if run_fields is not None:
+            db.add(
+                ConversationRun(
+                    conversation_id=room.id,
+                    user_id=OWNER.user_id,
+                    agent_id=seeded.agent.id,
+                    org_id=OWNER.org_id,
+                    tenant_id=OWNER.tenant_id,
+                    status="running" if run_fields.get("is_active") else "completed",
+                    source="chat",
+                    **run_fields,
+                )
+            )
+        else:
+            db.add(
+                GuardrailEvent(
+                    conversation_id=room.id,
+                    tenant_id=OWNER.tenant_id,
+                    action="block",
+                    stage="input",
+                    rule="test",
+                    template="test",
+                    template_version=1,
+                    entity="test",
+                    count=1,
+                )
+            )
+        await db.commit()
+        file = await _artifact(room.id, seeded.agent.id, tmp_path, f"{title}.html")
+        protected.append((room, file))
+    scope = _scope(seeded)
+    titles = await queries.search_conversations(db, scope, "")
+    assert {hit.id for hit in titles} == {room.id for room, _ in protected[1:]}
+    assert {hit.title for hit in titles} == {UNTITLED_CONVERSATION}
+    assert await queries.list_artifacts(db, scope) == []
+    denied = HumanMessage("protected fixture", id="denied")
+    keep = HumanMessage("safe earlier question", id="normal")
+    record = AIMessage(
+        "refusal notice", id="notice", response_metadata={REFUSED_INPUTS: ["denied"]}
+    )
+    tree = MessageTree(
+        nodes=[MessageTreeNode(keep, None, "a"), MessageTreeNode(denied, "normal", "b")],
+        active_tip_message_id="denied",
+        active_checkpoint_id="b",
+        refusal_records=[record],
+    )
+
+    async def build(*_: Any, **options: Any) -> MessageTree:
+        assert options["include_refusal_records"]
+        return tree
+
+    monkeypatch.setattr("app.services.thread_branch_service.build_message_tree", build)
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: object())
+    for room, file in protected:
+        assert await queries.search_conversations(db, scope, room.title or "") == []
+        if room.title == "unchecked":
+            with pytest.raises(ReferenceUnavailable):
+                await queries.read_conversation(db, scope, room.id)
+        else:
+            frozen = await queries.read_conversation(db, scope, room.id)
+            assert frozen.resolved_label == UNTITLED_CONVERSATION
+            assert "safe earlier question" in frozen.text
+            assert "protected fixture" not in frozen.text
+        with pytest.raises(ReferenceUnavailable):
+            await queries.read_artifact(db, scope, file)
+    tree.refusal_records.clear()
+    with pytest.raises(ReferenceUnavailable):
+        await queries.read_conversation(db, scope, protected[-1][0].id)
+
+
+async def test_origin_conversation_is_reauthorized_after_a_tool_was_bound(
+    db: AsyncSession, seeded: SeededResourceContext
+) -> None:
+    earlier = await _conversation(db, seeded.agent, "expected")
+    await db.commit()
+    tools = {
+        tool.name: tool
+        for tool in build_reference_tools(_scope(seeded), session_factory=TestSession)
+    }
+    assert str(earlier.id) in await tools["search_conversations"].ainvoke({})
+    stranger = await make_user(db)
+    seeded.agent.user_id = stranger.id
+    await db.commit()
+    assert (await tools["search_conversations"].ainvoke({})).startswith("찾을 수 없습니다")
+    seeded.agent.user_id = OWNER.user_id
+    seeded.conversation.user_id = stranger.id
+    await db.commit()
+    assert (await tools["search_conversations"].ainvoke({})).startswith("찾을 수 없습니다")
