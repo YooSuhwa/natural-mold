@@ -30,6 +30,12 @@ def _install_fake_checkpointer_modules(monkeypatch, pool_cls: type, saver_cls: t
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", aio_module)
     # Fake pools have no connections; I-06's migration-version probe is covered elsewhere.
     monkeypatch.setattr(mod, "_needs_setup", AsyncMock(return_value=True))
+    gate = AsyncMock()
+    gate.transaction = MagicMock()
+    gate.execute.return_value.fetchone.return_value = (True,)
+    connection = MagicMock()
+    connection.__aenter__.return_value = gate
+    monkeypatch.setattr("psycopg.AsyncConnection.connect", AsyncMock(return_value=connection))
 
 
 @pytest.mark.asyncio

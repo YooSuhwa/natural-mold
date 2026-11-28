@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING
@@ -54,6 +55,28 @@ async def _needs_setup(pool: AsyncConnectionPool) -> bool:
     return row is None or row[0] is None or row[0] < latest
 
 
+async def _setup_schema(
+    conn_string: str, pool: AsyncConnectionPool, saver: AsyncPostgresSaver
+) -> None:
+    from psycopg import AsyncConnection
+
+    # setup() runs CREATE INDEX CONCURRENTLY in autocommit on the saver pool.
+    # Hold the gate separately so a one-slot pool can still run its migrations.
+    async with await AsyncConnection.connect(conn_string, autocommit=True) as gate:
+        while True:
+            async with gate.transaction():
+                cursor = await gate.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended('moldy.ckpt_schema', 0))"
+                )
+                if await cursor.fetchone() == (True,):
+                    if await _needs_setup(pool):
+                        await saver.setup()
+                    return
+            # A blocking lock query would retain its snapshot, preventing the leader's
+            # concurrent index build from completing. Wait outside the transaction.
+            await asyncio.sleep(0.1)
+
+
 async def init_checkpointer(
     conn_string: str,
     *,
@@ -82,7 +105,7 @@ async def init_checkpointer(
             conn=candidate_pool  # type: ignore[arg-type]  # Pool도 Conn 인터페이스 호환
         )
         if await _needs_setup(candidate_pool):
-            await candidate_checkpointer.setup()
+            await _setup_schema(conn_string, candidate_pool, candidate_checkpointer)
     except BaseException:  # noqa: BLE001 - ownership boundary must close on cancellation too
         try:
             await candidate_pool.close()

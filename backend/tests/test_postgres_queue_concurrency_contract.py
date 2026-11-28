@@ -51,6 +51,7 @@ def test_queue_concurrency_runner_selects_reviewed_queue_and_steering_cases(
             "tests/integration/test_conversation_job_transaction.py",
             "tests/integration/test_conversation_worker_ownership.py",
             "tests/integration/test_run_wake_postgres.py",
+            "tests/integration/test_worker_checkpoint_startup.py",
             "tests/integration/test_run_capacity_concurrency.py",
             "tests/integration/test_chat_steer_concurrency.py",
             "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
