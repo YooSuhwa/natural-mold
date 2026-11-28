@@ -23,6 +23,7 @@ from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found, resume_interrupt_pending, resume_not_found
 from app.models.message_event import MessageEvent
+from app.routers import chat_run_handoff
 from app.routers.chat_run_entries import _broker_resume_generator, _replay_resume_generator
 from app.routers.conversation_agent_protocol_attach import while_broker_owner
 from app.routers.conversation_agent_protocol_interrupts import require_allowed_rest_resume
@@ -165,6 +166,24 @@ async def stream_resume(
             },
         )
 
+    if run is not None and run.is_active and await chat_run_handoff.held_by_worker(db, run.id):
+        # A run worker executes it (or will): follow what it commits, from any API.
+        logger.info(
+            "stream_resume mode=committed conv=%s run_id=%s after_id=%s",
+            conversation_id,
+            run_id_str,
+            after_id,
+        )
+        await db.rollback()  # the stream opens its own short sessions
+        return chat_run_handoff.committed_response(
+            conversation_id,
+            run_id,
+            context,
+            after_id=after_id,
+            secret_values=secrets,
+            extra_headers={"X-Resume-Mode": "live"},
+        )
+
     record = await trace_storage.get_trace_by_msg_id(db, run_id_str)
     if run and run.is_active and generation and (record is None or record.status == "streaming"):
         from app.routers.conversation_runs import _retryable_attach_error
@@ -274,6 +293,10 @@ async def resume_message(
     if parent_run is not None:  # plan 15 (5.2): a resumed schedule or API run keeps its path
         cfg.run_path = await origin_run_path(db, parent_run)
     await db.commit()
+    # A resume of a trace without a run row has no parent to rebuild from: it stays here.
+    handed = parent_run is not None and interrupt_id is not None and await chat_run_handoff.handed()
+    if handed:
+        metadata = {**(metadata or {}), **chat_run_handoff.LEGACY_METADATA}
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(
@@ -315,7 +338,18 @@ async def resume_message(
         metadata={"decision_count": len(decisions_payload)},
     )
     run_id = accepted.run_id
+    if handed and interrupt_id is not None:
+        await chat_run_handoff.hand_respond(
+            db,
+            context,
+            conversation_id,
+            run_id,
+            interrupt_id=interrupt_id,
+            response=resume_payload,
+        )
     await db.commit()
+    if handed:
+        return chat_run_handoff.committed_response(conversation_id, run_id, context)
 
     ctx = await start_conversation_run(
         run_id=run_id,

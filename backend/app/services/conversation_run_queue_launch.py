@@ -130,6 +130,13 @@ async def _launch_claimed_input(
         input_payload: Any = queued.input_payload
         # An edit, a regeneration or an interrupt answer was stored as a sealed command.
         command = None
+        config_transform = None
+        # A run accepted through the legacy SSE routes is executed as those routes do.
+        legacy = commands.is_legacy(
+            await db.scalar(
+                select(ConversationRun.metadata_json).where(ConversationRun.id == run.id)
+            )
+        )
         try:
             if commands.is_command(queued.source):
                 command = await commands.load_command(db, context, queued, run.id)
@@ -155,9 +162,15 @@ async def _launch_claimed_input(
                 conversation = await require_private_conversation(
                     db, queued.conversation_id, context
                 )
-                input_payload = await commands.command_input(
+                prepared = await commands.prepare_command(
                     db, command, conversation=conversation, context=context, cfg=resolved
                 )
+                input_payload, config_transform = (
+                    prepared.input_payload,
+                    prepared.config_transform,
+                )
+                if config_transform is not None:
+                    cfg = config_transform(resolved)
         except (AppError, HTTPException, ValueError) as exc:
             logger.warning("queued input rehydration failed input_id=%s", input_id, exc_info=True)
             if isinstance(exc, commands.CommandUnavailable):
@@ -191,11 +204,12 @@ async def _launch_claimed_input(
         conversation_id = queued.conversation_id
         run_id = run.id
         source = "chat" if queued.source in {"steer", "goal_followup"} else queued.source
-        executor = (
-            "resume_agent_stream_langgraph"
-            if queued.source == "resume"
-            else "execute_agent_stream_langgraph"
-        )
+        executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"
+        if legacy and command is None and error_code is None:
+            # The legacy send routes pass the message list itself to their executor.
+            input_payload = input_payload.get("messages")
+        elif not legacy:
+            executor += "_langgraph"
 
     if error_code is not None:
         await _fail_claimed_input(input_id, error_code=error_code)
@@ -218,6 +232,7 @@ async def _launch_claimed_input(
             executor_fn=facade_attr(executor),
             registry=registry,
             attachment_ids=attachment_ids,
+            **({"config_transform": config_transform} if config_transform else {}),
         )
     except RunTaskAlreadyRegisteredError:
         local_task = registry.get(run_id)

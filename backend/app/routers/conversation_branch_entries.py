@@ -16,6 +16,7 @@ from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.conversation import Conversation
+from app.routers import chat_run_handoff
 from app.routers.chat_run_entries import _broker_resume_generator
 from app.schemas.conversation import (
     EditMessageRequest,
@@ -76,6 +77,7 @@ async def edit_message(
         db, conversation_id, user, context=context, checkpoint_id=checkpoint_id
     )
     await db.commit()
+    handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(
@@ -85,6 +87,7 @@ async def edit_message(
             source="chat",
             run_source="edit",
             input_preview=data.new_content,
+            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
         ),
     )
     await chat_service.touch_conversation(db, conversation_id, context)
@@ -102,7 +105,18 @@ async def edit_message(
         },
     )
     run_id = accepted.run_id
+    if handed:
+        await chat_run_handoff.hand_fork(
+            db,
+            context,
+            conversation_id,
+            run_id,
+            checkpoint_id=checkpoint_id,
+            content=data.new_content,
+        )
     await db.commit()
+    if handed:
+        return chat_run_handoff.committed_response(conversation_id, run_id, context)
 
     ctx = await start_conversation_run(
         run_id=run_id,
@@ -189,6 +203,7 @@ async def regenerate_message(
 
     cfg = guidance(cfg)
     await db.commit()
+    handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(
@@ -198,6 +213,7 @@ async def regenerate_message(
             source="chat",
             run_source="regenerate",
             input_preview=None,
+            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
         ),
     )
     await chat_service.touch_conversation(db, conversation_id, context)
@@ -214,7 +230,21 @@ async def regenerate_message(
         },
     )
     run_id = accepted.run_id
+    if handed:
+        from app.agent_runtime.message_utils import content_to_text
+
+        await chat_run_handoff.hand_fork(
+            db,
+            context,
+            conversation_id,
+            run_id,
+            checkpoint_id=checkpoint_id,
+            # The answer being replaced: the worker builds the same guidance from it.
+            previous_answer=content_to_text(getattr(target_msg, "content", "")),
+        )
     await db.commit()
+    if handed:
+        return chat_run_handoff.committed_response(conversation_id, run_id, context)
 
     ctx = await start_conversation_run(
         run_id=run_id,

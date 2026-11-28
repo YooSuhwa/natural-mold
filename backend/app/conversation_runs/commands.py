@@ -10,13 +10,18 @@ execution from the checkpoint under the caller's current authorization.
 What is stored is the command as it was submitted. Arguments the client saw masked stay
 masked in storage; they are restored from the checkpoint when the run starts. The sealed
 command is discarded once its run has ended.
+
+A run accepted through the legacy SSE routes is marked with its protocol (run metadata):
+whatever starts it uses the legacy executor and the legacy routes' own input rules, so
+the stored events are the frames those routes have always sent.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -40,6 +45,10 @@ COMMAND_SOURCES: Final = ("edit", "regenerate", "resume")
 _PURPOSE: Final = "conversation_run_inputs.command.v1"
 _SEALED: Final = "sealed"
 _RESPOND_FIELDS: Final = frozenset({"interrupt_id", "namespace", "response", "responses"})
+# Run metadata of a run accepted through the legacy SSE routes and handed to a worker.
+PROTOCOL_KEY: Final = "protocol"
+LEGACY_PROTOCOL: Final = "sse"
+LEGACY_METADATA: Final[dict[str, JsonValue]] = {PROTOCOL_KEY: LEGACY_PROTOCOL}
 
 
 class CommandUnavailable(ValueError):
@@ -48,6 +57,10 @@ class CommandUnavailable(ValueError):
 
 def is_command(source: str) -> bool:
     return source in COMMAND_SOURCES
+
+
+def is_legacy(metadata: Mapping[str, Any] | None) -> bool:
+    return (metadata or {}).get(PROTOCOL_KEY) == LEGACY_PROTOCOL
 
 
 def _identity(
@@ -117,15 +130,23 @@ async def store_fork(
     run: ConversationRun,
     *,
     input_payload: dict[str, JsonValue],
-    checkpoint_id: str,
-    attachment_ids: Sequence[uuid.UUID],
+    checkpoint_id: str | None,
+    attachment_ids: Sequence[uuid.UUID] = (),
+    previous_answer: str | None = None,
 ) -> ConversationRunInput:
-    """An edit or a regeneration: the submitted input and the checkpoint it forks from."""
+    """An edit or a regeneration: the submitted input and the checkpoint it forks from.
+
+    ``previous_answer``: the answer a legacy regeneration replaces, for its guidance. A
+    legacy edit of the first message forks from no checkpoint at all.
+    """
+    payload: dict[str, JsonValue] = {"input": input_payload}
+    if previous_answer is not None:
+        payload["previous_answer"] = previous_answer
     return await store_command(
         db,
         context,
         run,
-        payload={"input": input_payload},
+        payload=payload,
         checkpoint_id=checkpoint_id,
         attachment_ids=attachment_ids,
     )
@@ -134,8 +155,15 @@ async def store_fork(
 async def store_respond(
     db: AsyncSession, context: OrgContext, run: ConversationRun, *, params: Any
 ) -> ConversationRunInput:
-    """An answer to the parent run's pending interrupts, as it was submitted."""
-    respond = params.model_dump(mode="json", include=_RESPOND_FIELDS, exclude_none=True)
+    """An answer to the parent run's pending interrupts, as it was submitted.
+
+    ``params``: the command's parameters, or their ``interrupt_id``/``response`` mapping.
+    """
+    respond = (
+        dict(params)
+        if isinstance(params, Mapping)
+        else params.model_dump(mode="json", include=_RESPOND_FIELDS, exclude_none=True)
+    )
     return await store_command(db, context, run, payload={"respond": respond})
 
 
@@ -161,6 +189,7 @@ class StoredCommand:
     checkpoint_id: str | None
     attachment_ids: list[uuid.UUID]
     parent: ConversationRun | None
+    legacy: bool = False
 
     @property
     def restricted(self) -> bool:
@@ -177,7 +206,9 @@ async def load_command(
     """Open the command bound to ``run_id``. The caller has authorized the run's scope."""
     row = (
         await db.execute(
-            select(ConversationRun.source, ConversationRun.parent_run_id).where(
+            select(
+                ConversationRun.source, ConversationRun.parent_run_id, ConversationRun.metadata_json
+            ).where(
                 ConversationRun.id == run_id,
                 ConversationRun.conversation_id == queued.conversation_id,
                 private_run_predicate(context),
@@ -216,23 +247,80 @@ async def load_command(
         )
         if parent is None or parent.status != "interrupted":
             raise CommandUnavailable("the answered run no longer waits")
-    return StoredCommand(row.source, payload, queued.checkpoint_id, attachment_ids, parent)
+    return StoredCommand(
+        row.source,
+        payload,
+        queued.checkpoint_id,
+        attachment_ids,
+        parent,
+        legacy=is_legacy(row.metadata_json),
+    )
 
 
-async def command_input(
+@dataclass(frozen=True, slots=True)
+class PreparedCommand:
+    """What the run's executor receives, and how a rebuilt configuration is adjusted."""
+
+    input_payload: Any
+    config_transform: Callable[[AgentConfig], AgentConfig] | None = None
+
+
+async def prepare_command(
     db: AsyncSession,
     command: StoredCommand,
     *,
     conversation: Conversation,
     context: OrgContext,
     cfg: AgentConfig,
-) -> Any:
-    """What the run's executor receives, rebuilt from the checkpoint as it is now."""
+) -> PreparedCommand:
+    """Rebuild the command's execution from the checkpoint as it is now."""
     if command.parent is not None:
-        return await _respond_input(
+        answer = await _respond_input(
             db, command, conversation=conversation, context=context, cfg=cfg
         )
-    return await _fork_input(db, command, conversation=conversation, context=context)
+        return PreparedCommand(answer)
+    if command.legacy:
+        return await _legacy_fork(db, command, conversation=conversation, context=context)
+    return PreparedCommand(
+        await _fork_input(db, command, conversation=conversation, context=context)
+    )
+
+
+async def _legacy_fork(
+    db: AsyncSession, command: StoredCommand, *, conversation: Conversation, context: OrgContext
+) -> PreparedCommand:
+    """The legacy edit and regeneration routes' own fork: no attachment or context input."""
+    from langchain_core.messages import HumanMessage
+
+    from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
+    from app.services.conversation_branch_service import with_regeneration_guidance
+    from app.services.thread_branch_service import build_fork_overwrite_input
+
+    stored = command.payload.get("input")
+    if not isinstance(stored, dict):
+        raise CommandUnavailable("the stored fork is malformed")
+    messages = stored.get("messages") or []
+    if not isinstance(messages, list) or not all(
+        isinstance(m, dict) and isinstance(m.get("content"), str) for m in messages
+    ):
+        raise CommandUnavailable("the stored fork is malformed")
+    append = [HumanMessage(content=m["content"]) for m in messages]
+    saver = await conversation_checkpointer(str(conversation.id), context, db=db)
+    thread_id = str(conversation.id)
+    if append:
+        forked = await build_fork_overwrite_input(
+            saver, thread_id, command.checkpoint_id, append=list(append)
+        )
+    else:
+        forked = await build_fork_overwrite_input(saver, thread_id, command.checkpoint_id)
+    previous = command.payload.get("previous_answer")
+    if not isinstance(previous, str):
+        return PreparedCommand(forked)
+
+    def guidance(resolved: AgentConfig) -> AgentConfig:
+        return with_regeneration_guidance(resolved, SimpleNamespace(content=previous))
+
+    return PreparedCommand(forked, guidance)
 
 
 async def _fork_input(
@@ -313,16 +401,20 @@ async def _respond_input(
     interrupts = await load_run_interrupts(db, conversation, context, parent.id)
     if validate_resume_payload(resume, interrupts) is not None:
         raise CommandUnavailable("the answer no longer matches the pending interrupts")
-    try:
-        answer = await restore_redacted_resume_payload(
-            conversation=conversation,
-            resume=resume,
-            pending_interrupts=interrupts,
-            db=db,
-            context=context,
-        )
-    except RedactedResumeArgsUnavailable as exc:
-        raise CommandUnavailable("masked arguments cannot be restored") from exc
+    if command.legacy:
+        # The legacy resume route passes the decisions on as they were submitted.
+        answer = resume.input_payload
+    else:
+        try:
+            answer = await restore_redacted_resume_payload(
+                conversation=conversation,
+                resume=resume,
+                pending_interrupts=interrupts,
+                db=db,
+                context=context,
+            )
+        except RedactedResumeArgsUnavailable as exc:
+            raise CommandUnavailable("masked arguments cannot be restored") from exc
     # Plan 15 (5.2): a resumed schedule or API run keeps its path.
     cfg.run_path = await origin_run_path(db, parent)
     # 순번 23 W2c: a workflow step keeps its output schema and keeps waiting for the inbox.
@@ -333,11 +425,14 @@ async def _respond_input(
 __all__ = [
     "COMMAND_SOURCES",
     "CommandUnavailable",
+    "LEGACY_METADATA",
+    "PreparedCommand",
     "StoredCommand",
-    "command_input",
     "discard_command",
     "is_command",
+    "is_legacy",
     "load_command",
+    "prepare_command",
     "store_command",
     "store_fork",
     "store_respond",

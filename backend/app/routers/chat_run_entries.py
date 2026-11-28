@@ -21,6 +21,7 @@ from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.message_event import MessageEvent
+from app.routers import chat_run_handoff
 from app.schemas.conversation import MessageCreate
 from app.schemas.conversation_scope import ConversationAutoTitle
 from app.services import chat_service
@@ -60,6 +61,7 @@ async def start_conversation_with_message(
     await chat_service.prepare_executable_conversation(db, conv.id, context, agent_checked=True)
     cfg = await resolve_agent_context(db, conv.id, user, context=context)
     await db.commit()
+    handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(
@@ -69,6 +71,7 @@ async def start_conversation_with_message(
             source="chat",
             run_source="start",
             input_preview=data.content,
+            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
         ),
     )
     await chat_service.touch_conversation(db, conv.id, context)
@@ -112,7 +115,16 @@ async def start_conversation_with_message(
         },
     )
     run_id = accepted.run_id
+    attachment_ids = [a.id for a in data.attachments] if data.attachments else []
+    if handed:
+        await chat_run_handoff.hand_message(
+            db, context, conv.id, run_id, content=data.content, attachment_ids=attachment_ids
+        )
     await db.commit()
+    if handed:
+        return chat_run_handoff.committed_response(
+            conv.id, run_id, context, extra_headers={"X-Conversation-Id": str(conv.id)}
+        )
 
     ctx = await start_conversation_run(
         run_id=run_id,
@@ -209,6 +221,7 @@ async def send_message(
         raise conversation_not_found()
     cfg = await resolve_agent_context(db, conversation_id, user, context=context)
     await db.commit()
+    handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(
@@ -217,6 +230,7 @@ async def send_message(
             context=context,
             source="chat",
             input_preview=data.content,
+            run_metadata=chat_run_handoff.LEGACY_METADATA if handed else None,
         ),
     )
     await chat_service.maybe_set_auto_title(
@@ -252,7 +266,21 @@ async def send_message(
         },
     )
     run_id = accepted.run_id
+    attachment_ids = [a.id for a in data.attachments] if data.attachments else []
+    if handed:
+        await chat_run_handoff.hand_message(
+            db,
+            context,
+            conversation_id,
+            run_id,
+            content=data.content,
+            attachment_ids=attachment_ids,
+        )
     await db.commit()
+    if handed:
+        return chat_run_handoff.committed_response(
+            conversation_id, run_id, context, secret_values=cfg.secret_values
+        )
 
     ctx = await start_conversation_run(
         run_id=run_id,
