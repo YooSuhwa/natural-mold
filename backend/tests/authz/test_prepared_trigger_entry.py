@@ -15,6 +15,7 @@ from app.agent_runtime import prepared_run_materializer
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
 from app.config import settings
+from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
@@ -194,6 +195,12 @@ async def test_unsupported_agent_falls_back_to_legacy_invoke(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded = await tkit.seed_trigger(db, stored_policy=False)
+    # Legacy read-only memos now fit a lease. Use an unsupported runtime option
+    # to verify the trigger still falls back before materialization.
+    agent = await db.get(Agent, seeded.graph.agent_id)
+    assert agent is not None
+    agent.model_params = {"recursion_limit": 50}
+    await db.commit()
     harness = tkit.install(monkeypatch, tmp_path, seeded, _scripts(seeded))
 
     await tkit.execute(seeded)

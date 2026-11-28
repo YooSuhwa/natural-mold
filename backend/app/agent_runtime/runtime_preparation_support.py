@@ -157,6 +157,7 @@ class RuntimePreparationBindings:
     artifact_file_instruction_prompt: Callable[[str], str]
     interactive_tool_instruction_prompt: Callable[[], str]
     build_model_candidates: Callable[[AgentConfig], list[BaseChatModel]]
+    single_send_candidate: Callable[[AgentConfig, BaseChatModel], BaseChatModel]
     build_skill_dependency_tool_configs: BuildSkillDependencyTools
     create_tool_for_runtime: Callable[[dict[str, Any]], BaseTool | None]
     build_mcp_tools: Callable[[list[dict[str, Any]]], Awaitable[list[BaseTool]]]

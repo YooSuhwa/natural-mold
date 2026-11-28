@@ -28,7 +28,6 @@ from app.agent_runtime.runtime.model_refusal import (
     RefusalNoticeMiddleware,
     load_refusal_retry,
 )
-from app.agent_runtime.runtime.models import single_send_candidate
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
@@ -234,7 +233,7 @@ async def prepare_runtime_components_impl(
                     item.refusal_retry = retry
                 else:
                     item.retry = retry
-                    item.single_send_model = partial(single_send_candidate, cfg)
+                    item.single_send_model = partial(bindings.single_send_candidate, cfg)
                 item.on_resend = partial(
                     record_refusal_resend, cfg.org_context, cfg.thread_id, run_id
                 )

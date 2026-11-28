@@ -89,6 +89,9 @@ from app.agent_runtime.runtime.models import (
     _model_constructor_params,
     _resolve_middleware_model_params,
 )
+from app.agent_runtime.runtime.models import (
+    single_send_candidate as _single_send_candidate,  # noqa: F401 - preparation binding
+)
 from app.agent_runtime.runtime.prompts import (
     _artifact_file_instruction_prompt,
     _interactive_tool_instruction_prompt,
