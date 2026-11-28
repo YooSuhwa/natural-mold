@@ -137,6 +137,27 @@ async def test_an_inbox_deployment_answers_waiting_and_asks_its_owner(
     assert audit.event_metadata["awaiting_approval"] is True
 
 
+async def test_approval_write_failure_does_not_leave_the_run_waiting(
+    client, db, monkeypatch
+) -> None:
+    _agent, deployment, headers = await _deployed(db)
+    _pausing_invoke(monkeypatch, {})
+
+    async def fail_notification(*_args: Any) -> None:
+        raise RuntimeError("notification write failed")
+
+    monkeypatch.setattr(recording, "notify_requested", fail_notification)
+    response = await client.post(
+        "/v1/runs/wait", headers=headers, json={"agent_id": deployment.public_id, **RUN}
+    )
+
+    assert response.status_code == 500
+    async with TestSession() as check:
+        assert await check.scalar(select(ConversationRun.status)) == "failed"
+        assert await check.scalar(select(AgentApiRun.status)) == "failed"
+        assert await check.scalar(select(ApprovalRequest.id)) is None
+
+
 async def test_a_blocked_deployment_never_waits(client, db, monkeypatch) -> None:
     body, _headers, seen = await _wait(client, db, monkeypatch, policy="blocked")
 

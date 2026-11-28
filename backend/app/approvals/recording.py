@@ -26,6 +26,7 @@ from app.authz.notifications import Target, notify
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.database import async_session, tenant_session
+from app.exceptions import ConflictError
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
@@ -220,22 +221,33 @@ async def record_interrupted_run(
             run.interrupt_id and all(i.interrupt_id != run.interrupt_id for i in interrupts)
         ):
             return []
-        name = ""
-        if run.agent_id is not None:
-            name = await db.scalar(select(Agent.name).where(Agent.id == run.agent_id)) or ""
-        base = origin or service.RunOrigin()
-        rows = await service.record_pending(
-            db,
-            run,
-            interrupts,
-            origin=replace(base, agent_name=name),
-            secret_values=secret_values or (),
-        )
-        unattended = [row for row in rows if row.source != "chat"]
-        if unattended:
-            await notify_requested(db, unattended)
+        rows = await _record_requests(db, run, interrupts, origin, secret_values)
         await db.commit()
         return rows
+
+
+async def _record_requests(
+    db: AsyncSession,
+    run: ConversationRun,
+    interrupts: list[service.PendingInterrupt],
+    origin: service.RunOrigin | None,
+    secret_values: Iterable[str] | None,
+) -> list[ApprovalRequest]:
+    name = ""
+    if run.agent_id is not None:
+        name = await db.scalar(select(Agent.name).where(Agent.id == run.agent_id)) or ""
+    base = origin or service.RunOrigin()
+    rows = await service.record_pending(
+        db,
+        run,
+        interrupts,
+        origin=replace(base, agent_name=name),
+        secret_values=secret_values or (),
+    )
+    unattended = [row for row in rows if row.source != "chat"]
+    if unattended:
+        await notify_requested(db, unattended)
+    return rows
 
 
 async def record_interrupted_run_best_effort(
@@ -270,12 +282,29 @@ async def pause(
     from app.services.conversation_run_service import transition_run
 
     async with tenant_session(context, maker=async_session) as db:
+        # Lock the recipient and the conversation before the run, as inbox/resume do.
+        if not await lock_active_notice_recipient(db, context, nowait=False):
+            raise ConflictError("APPROVAL_RECIPIENT_UNAVAILABLE", "Approval recipient unavailable")
+        conversation_id = await db.scalar(
+            select(Conversation.id)
+            .join(ConversationRun, ConversationRun.conversation_id == Conversation.id)
+            .where(
+                ConversationRun.id == run_id,
+                private_scope_predicate(Conversation, context),
+                private_scope_predicate(ConversationRun, context),
+            )
+            .with_for_update(of=Conversation)
+        )
+        if conversation_id is None:
+            return False
         run = await db.get(ConversationRun, run_id, with_for_update=True)
         if run is None or run.status != "running":
             return False
+        # Publishing the terminal state wakes the owner poller and releases the slot.
+        # Make the request and its inbox notification durable in the same transaction.
+        await _record_requests(db, run, interrupts, origin, secret_values)
         await transition_run(db, run, "interrupted", interrupt_id=interrupts[-1].interrupt_id)
         await db.commit()
-    await record_interrupted_run(run_id, context, secret_values=secret_values, origin=origin)
     return True
 
 
