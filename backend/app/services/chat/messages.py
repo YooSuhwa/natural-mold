@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from app.agent_runtime.message_utils import langchain_messages_to_response, pars
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.guardrails.history import is_block_notice, viewer_copy
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.message_feedback import MessageFeedback
@@ -42,6 +43,7 @@ async def list_messages_from_checkpointer(
     *,
     context: OrgContext,
     tree: Any = None,
+    audience: Literal["owner", "viewer", "model"] = "owner",
 ) -> list:
     """Return persisted messages, attaching stable per-message timestamps.
 
@@ -60,6 +62,10 @@ async def list_messages_from_checkpointer(
     When ``user_id`` is provided, each ``MessageResponse`` is hydrated with
     the caller's existing feedback rating (P0-1c) and any attachments linked
     by message id (P1-7).
+
+    ``audience``: the owner reads the history as stored. A ``viewer`` (a shared link) reads
+    what a guardrail or the provider refused as its placeholder. A ``model`` also reads
+    without the refusal notices.
     """
 
     conversation = await require_private_conversation(db, conversation.id, context)
@@ -94,7 +100,8 @@ async def list_messages_from_checkpointer(
     if not tree.nodes:
         return []
 
-    messages = [node.message for node in tree.nodes]
+    stored = [node.message for node in tree.nodes]
+    messages = stored if audience == "owner" else viewer_copy(stored)
 
     stored_timestamps: dict[str, str] = dict(conversation.message_timestamps or {})
     timestamps: list[datetime] = []
@@ -237,4 +244,10 @@ async def list_messages_from_checkpointer(
         if artifacts:
             resp.artifacts = artifacts
 
+    if audience == "model":
+        return [
+            response
+            for response, message in zip(responses, stored, strict=False)
+            if not is_block_notice(message)
+        ]
     return responses

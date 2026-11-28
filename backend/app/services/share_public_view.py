@@ -58,6 +58,7 @@ async def _load_public_share_messages(
         conversation,
         user_id=None,
         context=share.context,
+        audience="viewer",
     )
 
 
@@ -222,7 +223,7 @@ async def require_public_share(db: AsyncSession, share_token: str) -> PublicShar
 async def build_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedConversationView:
     context, conversation = share.context, share.conversation
     messages = await chat_service.list_messages_from_checkpointer(
-        db, conversation, user_id=None, context=context
+        db, conversation, user_id=None, context=context, audience="viewer"
     )
     secrets = tuple(
         await chat_secrets.collect_conversation_secret_values(db, conversation, context)
@@ -245,6 +246,7 @@ async def build_public_envelope(db: AsyncSession, share: PublicShare) -> Message
         conversation,
         user_id=None,
         context=share.context,
+        audience="viewer",
     )
     return MessagesEnvelope(
         messages=messages,

@@ -40,7 +40,6 @@ from langchain.agents.middleware.types import (
 )
 from langchain_core.messages import (
     AIMessage,
-    AnyMessage,
     BaseMessage,
     ToolMessage,
 )
@@ -97,8 +96,8 @@ def hash_key(tenant_id: uuid.UUID | None) -> bytes:
 
 
 def _masked_secrets(
-    messages: Sequence[AnyMessage], refused: Sequence[tuple[Slot, Applied]]
-) -> list[AnyMessage]:
+    messages: Sequence[BaseMessage], refused: Sequence[tuple[Slot, Applied]]
+) -> list[BaseMessage]:
     """The stored messages with a refused secret masked, so it is not kept in clear.
 
     A steer is left as written: its delivery proof compares the stored text.
@@ -232,7 +231,7 @@ class Guard:
         )
 
     async def guard_messages(
-        self, messages: Sequence[AnyMessage]
+        self, messages: Sequence[BaseMessage]
     ) -> tuple[list[Any], tuple[Decision, ...], list[tuple[Slot, Applied]]]:
         """② Return a changed copy of ``messages``, the decisions and the refused texts.
 
@@ -253,7 +252,7 @@ class Guard:
         return guarded, tuple(decisions), refused
 
     async def check_input(
-        self, messages: Sequence[AnyMessage]
+        self, messages: Sequence[BaseMessage]
     ) -> tuple[list[str | int], tuple[Decision, ...]]:
         """Check every input in the current group and return the IDs and reasons for a refusal."""
         if not self.rules.packs_for("input"):

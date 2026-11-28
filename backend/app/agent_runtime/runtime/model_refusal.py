@@ -18,13 +18,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from langchain.agents.middleware import AgentMiddleware, ModelFallbackMiddleware
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 
 from app.guardrails.history import REFUSED_INPUTS, current_inputs, model_copy
 
@@ -205,7 +205,8 @@ class RefusalNoticeMiddleware(AgentMiddleware):
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
         try:
-            return await handler(request.override(messages=model_copy(request.messages)))
+            readable = cast("list[AnyMessage]", model_copy(request.messages))
+            return await handler(request.override(messages=readable))
         except Exception as exc:
             refusal = classify_refusal(exc)
             if refusal is None:

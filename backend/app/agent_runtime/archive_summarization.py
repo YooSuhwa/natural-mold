@@ -16,6 +16,7 @@ from langchain_core.messages import AnyMessage
 
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.offload_storage_types import ARCHIVE_FILE, rollback_session_id
+from app.guardrails.history import viewer_copy
 
 
 @dataclass(slots=True)
@@ -94,8 +95,10 @@ def _archive(backend: BackendProtocol, selected_count: int) -> str:
     end = to_state(event, selected_count, originals)
     if not 0 <= start < end <= len(originals):
         raise RuntimeError("chat_archive_invalid_state_cutoff")
+    # The archive is read back by a model and outlives the turn: what a guardrail or the
+    # provider refused is archived as its placeholder, not as the user wrote it.
     return _scoped_backend(backend).archive_compaction(
-        compaction.checkpoint_id, originals[start:end], previous_file_path=prior
+        compaction.checkpoint_id, viewer_copy(originals)[start:end], previous_file_path=prior
     )
 
 

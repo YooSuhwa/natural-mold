@@ -231,3 +231,24 @@ async def test_archive_selection_preserves_the_patched_builder_contract(
     compiler.assert_called_once()
     assert chat_archive_writes_for(backend) is None
     assert inherited.run(chat_archive_writes_for, backend) is None
+
+
+async def test_a_refused_request_is_archived_as_its_placeholder(tmp_path: Path) -> None:
+    from app.guardrails.history import REFUSED_INPUT_TEXT, REFUSED_INPUTS
+
+    backend = ScopedOffloadBackend(tmp_path, OffloadIdentity("owner", "thread", "run"), uuid4())
+    agent = _agent(backend, InMemorySaver(), stored=True, archive=True)
+    config: Any = {"configurable": {"thread_id": "thread"}}
+    await agent.ainvoke(_input(1), config)
+    notice = AIMessage(content="거부 안내", response_metadata={REFUSED_INPUTS: ["turn-1"]})
+    await agent.aupdate_state(config, {"messages": [notice]})
+
+    await agent.ainvoke(_input(2), config)
+    await agent.ainvoke(_input(3), config)
+
+    state = (await agent.aget_state(config)).values
+    archived = b"".join(backend.iter_archive_bytes(state["_summarization_event"]["file_path"]))
+    assert "원문-1".encode() not in archived
+    assert REFUSED_INPUT_TEXT.encode() in archived
+    # The checkpoint keeps what the user wrote.
+    assert state["messages"][0].content.startswith("원문-1")

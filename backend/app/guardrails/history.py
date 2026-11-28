@@ -2,7 +2,8 @@
 
 Stored messages keep what the user saw. Anything that feeds a model reads the history
 through ``model_copy``: a refused value is replaced by a placeholder, and the notice the user
-was shown is left out. The stored list is never changed.
+was shown is left out. Anything shown to someone else reads it through ``viewer_copy``, which
+keeps the notices. The stored list is never changed.
 
 A refusal is recorded on the message that answered it:
 
@@ -19,7 +20,6 @@ from typing import Any, NamedTuple
 
 from langchain_core.messages import (
     AIMessage,
-    AnyMessage,
     BaseMessage,
     HumanMessage,
     ToolMessage,
@@ -111,7 +111,7 @@ def rebuild[M: BaseMessage](message: M, changes: dict[Slot, str]) -> M:
 
 
 def current_inputs(
-    messages: Sequence[AnyMessage], *, end: int | None = None
+    messages: Sequence[BaseMessage], *, end: int | None = None
 ) -> list[tuple[int, HumanMessage]]:
     """The last ordinary user request and any steers at the same model boundary."""
     group: list[tuple[int, HumanMessage]] = []
@@ -155,13 +155,21 @@ def _argument_slots(
     return found
 
 
-def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
+def model_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     """``messages`` as a model may read them: refused values replaced, notices left out."""
+    return [m for m in viewer_copy(messages) if not is_block_notice(m)]
+
+
+def viewer_copy(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
+    """``messages`` for someone other than the author: refused values replaced.
+
+    Same length and order as ``messages``; the notices stay, so the reader sees that a turn
+    was refused without seeing what it carried.
+    """
     denied_humans: dict[str, str] = {}
     denied_slots: dict[str, list[tuple[str, tuple[Any, ...]]]] = {}
     denied_args: dict[str, list[tuple[Any, ...]]] = {}
-    notices: set[int] = set()
-    safe: list[AnyMessage] = list(messages)
+    safe: list[BaseMessage] = list(messages)
 
     for index, message in enumerate(messages):
         if isinstance(message, ToolMessage):
@@ -170,7 +178,6 @@ def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
                 denied_args[message.tool_call_id] = [tuple(p) for p in paths]
         if not is_block_notice(message):
             continue
-        notices.add(index)
         for key, text in (
             (BLOCKED_INPUTS, BLOCKED_INPUT_TEXT),
             (REFUSED_INPUTS, REFUSED_INPUT_TEXT),
@@ -205,4 +212,4 @@ def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
             slots.extend(_argument_slots(index, message, denied_args))
         if slots:
             safe[index] = rebuild(message, dict.fromkeys(slots, PLACEHOLDER))
-    return [message for index, message in enumerate(safe) if index not in notices]
+    return safe

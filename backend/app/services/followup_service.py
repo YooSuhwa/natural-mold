@@ -143,6 +143,7 @@ async def generate_followup_suggestion(
             conversation,
             user_id,
             context=await resolve_conversation_actor(db, conversation.id, user_id),
+            audience="model",
         )
         transcript = _transcript_tail(messages)
         if transcript is None:

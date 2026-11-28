@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
+from app.guardrails.history import model_copy
 from app.models.conversation import Conversation
 from app.schemas.chat_resource_context import (
     MAX_RESOURCE_CONTEXT_ITEM_BYTES,
@@ -206,9 +207,10 @@ async def _conversation_transcript(
         active_checkpoint_id=conversation.active_branch_checkpoint_id,
     )
     lines: list[str] = []
-    for node in tree.nodes:
-        message_type = getattr(node.message, "type", None)
-        content = getattr(node.message, "content", "")
+    # The transcript becomes model input of another run: refused turns are left out.
+    for message in model_copy([node.message for node in tree.nodes]):
+        message_type = getattr(message, "type", None)
+        content = getattr(message, "content", "")
         if message_type in {"human", "ai"} and isinstance(content, str):
             role = "user" if message_type == "human" else "assistant"
             lines.append(f"{role}: {content}")
