@@ -40,6 +40,7 @@ RUN_TERMINAL_OPTIONS: Final = (
         ConversationRun.agent_id,
         ConversationRun.user_id,
         ConversationRun.status,
+        ConversationRun.source,
         ConversationRun.completed_at,
         ConversationRun.cancel_requested_at,
         *run_attribution_attrs(),

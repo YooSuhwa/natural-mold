@@ -12,6 +12,7 @@ from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tre
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import require_private_conversation
+from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_runs import commands
@@ -213,13 +214,6 @@ async def _launch_claimed_input(
 
     if error_code is not None or cfg is None:
         await _fail_claimed_input(input_id, error_code=error_code or "queue_rehydrate_failed")
-        if source == "resume":
-            # The decision was recorded when the resume was accepted. A schedule, an API
-            # run or a workflow step that waits for it ends with the resume that failed,
-            # as it does when a started resume fails.
-            from app.approvals.waiters import settle_best_effort
-
-            await settle_best_effort(run_id, "failed", context)
         return run
 
     local_task = registry.get(run_id)
@@ -288,4 +282,14 @@ async def _fail_claimed_input(input_id: uuid.UUID, *, error_code: str) -> None:
             error_code=error_code,
             error_message="Queued input could not be reconstructed.",
         )
+        # A decision can already be committed when execution authority is withdrawn.
+        # Use the terminal run's bound identity to close dependent work.
+        context = None
+        if run.source == "resume" and run.org_id is not None and run.tenant_id is not None:
+            context = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
         await db.commit()
+
+    if context is not None:
+        from app.approvals.waiters import settle_best_effort
+
+        await settle_best_effort(identity.run_id, "failed", context)

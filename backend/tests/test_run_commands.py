@@ -28,6 +28,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.job import Job, JobWorker
+from app.models.user import User
 from app.services import (
     conversation_run_queue_service,
     conversation_run_queue_worker,
@@ -360,8 +361,9 @@ async def test_an_answer_is_not_accepted_when_its_job_cannot_be_issued(
     assert await _jobs() == []
 
 
-async def test_the_worker_does_not_resume_a_run_that_stopped_waiting(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("unavailable", ["parent", "user"])
+async def test_a_rejected_resume_settles_its_waiters(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, unavailable: str
 ) -> None:
     _local_starts(monkeypatch)
     seen = _executors(monkeypatch)
@@ -380,15 +382,21 @@ async def test_the_worker_does_not_resume_a_run_that_stopped_waiting(
     )
     run_id = response.json()["result"]["run_id"]
     async with TestSession() as other:
-        parent = await other.get(ConversationRun, parent_id)
-        assert parent is not None
-        parent.status = "failed"  # the waiting run was closed before a worker got to it
+        if unavailable == "parent":
+            parent = await other.get(ConversationRun, parent_id)
+            assert parent is not None
+            parent.status = "failed"
+        else:
+            user = await other.get(User, TEST_USER_ID)
+            assert user is not None
+            user.is_active = False
         await other.commit()
 
     await _work(worker)
 
     run = await _run(run_id)
-    assert (run.status, run.error_code) == ("failed", "run_command_unavailable")
+    expected = "run_command_unavailable" if unavailable == "parent" else "queue_user_unavailable"
+    assert (run.status, run.error_code) == ("failed", expected)
     assert seen == {"run": [], "resume": []}
     assert (await _stored(run_id)).status == "failed"
     # Whatever waited for this decision (a schedule, an API run, a workflow step) is told.
