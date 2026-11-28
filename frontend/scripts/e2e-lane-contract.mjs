@@ -100,12 +100,13 @@ export function buildLaneEnvironment(lane, inheritedEnvironment, project) {
   environment.E2E_NEXT_BUILD_DIR = runPaths.buildDir
   environment.E2E_RESULTS_DIR = runPaths.resultsDir
 
+  // The E2E company allows steering a running chat (backend/app/seed/e2e_scope.py);
+  // only the scripted-full project exercises it, every other stack stops it.
+  environment.CHAT_STEER_ENABLED =
+    lane === 'scripted' && e2eProject === 'scripted-full' ? 'true' : 'false'
+
   if (lane === 'scripted') {
     environment.E2E_SCRIPTED_MODEL_ENABLED = 'true'
-    if (e2eProject === 'scripted-full') {
-      environment.CHAT_STEER_ENABLED = 'true'
-      environment.NEXT_PUBLIC_CHAT_STEER_ENABLED = 'true'
-    }
     delete environment.E2E_LLM_BASE_URL
     delete environment.E2E_LLM_API_KEY
     delete environment.E2E_LLM_MODEL

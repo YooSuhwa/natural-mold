@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CompanyFeaturesSection } from '@/features/feature-settings/components/feature-settings-section'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
 import { useTenantPolicies, useUpdateTenantPolicies } from '@/lib/hooks/use-tenant-admin'
 import { useTenantModels } from '@/lib/hooks/use-tenant-catalog'
@@ -52,6 +53,7 @@ function PoliciesBody({ scope }: { scope: CompanyScope }) {
   return (
     <div className="space-y-4">
       <PolicyForm key={policies.data.updated_at} scope={scope} policies={policies.data} />
+      <CompanyFeaturesSection tenantId={scope.tenantId} canEdit={scope.isAdmin} />
       {scope.isAdmin && policies.data.marketplace_tenant_publish === 'approval' ? (
         <CompanyPublicationRequests tenantId={scope.tenantId} />
       ) : null}

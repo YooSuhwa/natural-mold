@@ -13,6 +13,7 @@ import {
 import { ApiError } from '@/lib/api/errors'
 import { useOptionalServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
+import { CHAT_STEER, useFeatureEnabled } from '@/lib/hooks/use-feature-settings'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
 
 const REFRESH_MS = 1500
@@ -20,6 +21,7 @@ export const MAX_STEER_CHARS = 12_000
 
 export function useRunSteerHistory(conversationId: string) {
   const isRunning = useAuiState((state) => state.thread.isRunning)
+  const steerAllowed = useFeatureEnabled(CHAT_STEER)
   const [cursors, setCursors] = useState<readonly number[]>([])
   const before = cursors.at(-1)
   const latest = before === undefined
@@ -35,7 +37,7 @@ export function useRunSteerHistory(conversationId: string) {
     refetchInterval: (query) =>
       query.state.data?.some((row) => row.status === 'pending')
         ? REFRESH_MS
-        : latest && isRunning && process.env.NEXT_PUBLIC_CHAT_STEER_ENABLED === 'true'
+        : latest && isRunning && steerAllowed
           ? 10_000
           : false,
     refetchOnWindowFocus: true,

@@ -8430,5 +8430,41 @@
       "chipsLabel": "Tools allowed in this conversation",
       "revoke": "Revoke {tool}"
     }
+  },
+  "featureSettings": {
+    "title": "Features",
+    "description": {
+      "company": "Choose which features the company can use. Organizations can only use what is turned on here.",
+      "organization": "Choose which of the company's allowed features this organization uses."
+    },
+    "readOnly": "Only administrators can change these.",
+    "saved": "Feature settings saved",
+    "features": {
+      "chat": {
+        "steer": {
+          "label": "Add instructions to running work",
+          "description": "Messages sent while the agent is answering are applied to the same run. When off, the running work is stopped and a new one starts."
+        }
+      }
+    },
+    "reason": {
+      "operator_stop": "The operator has paused this feature.",
+      "company_off": "Turned off in the company settings.",
+      "organization_off": "Turned off in the organization settings.",
+      "user_off": "Turned off by the user.",
+      "other": "Unavailable because of another setting."
+    },
+    "reset": {
+      "company": "Reset to default",
+      "organization": "Follow the company setting"
+    },
+    "history": {
+      "title": "Change history",
+      "entry": "{at} · {actor} · {feature}: {before} → {after}",
+      "on": "On",
+      "off": "Off",
+      "inherit": "Default",
+      "unknownActor": "Unknown"
+    }
   }
 }

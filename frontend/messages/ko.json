@@ -8430,5 +8430,41 @@
       "chipsLabel": "이 대화에서 허용한 도구",
       "revoke": "{tool} 허용 철회"
     }
+  },
+  "featureSettings": {
+    "title": "기능",
+    "description": {
+      "company": "회사에서 쓸 수 있는 기능을 정합니다. 조직은 여기서 켠 기능만 쓸 수 있습니다.",
+      "organization": "회사가 허용한 기능 중 이 조직에서 쓸 기능을 정합니다."
+    },
+    "readOnly": "관리자만 바꿀 수 있습니다.",
+    "saved": "기능 설정을 저장했습니다",
+    "features": {
+      "chat": {
+        "steer": {
+          "label": "진행 중인 작업에 지시 추가",
+          "description": "에이전트가 답변을 만드는 동안 보낸 메시지를 같은 작업에 바로 반영합니다. 꺼 두면 진행 중인 작업을 멈추고 새로 시작합니다."
+        }
+      }
+    },
+    "reason": {
+      "operator_stop": "운영자가 이 기능을 일시 중지했습니다.",
+      "company_off": "회사 설정에서 꺼져 있습니다.",
+      "organization_off": "조직 설정에서 꺼져 있습니다.",
+      "user_off": "사용자가 꺼 두었습니다.",
+      "other": "다른 설정 때문에 사용할 수 없습니다."
+    },
+    "reset": {
+      "company": "기본값으로 되돌리기",
+      "organization": "회사 설정 따르기"
+    },
+    "history": {
+      "title": "변경 이력",
+      "entry": "{at} · {actor} · {feature}: {before} → {after}",
+      "on": "켬",
+      "off": "끔",
+      "inherit": "기본값",
+      "unknownActor": "알 수 없음"
+    }
   }
 }

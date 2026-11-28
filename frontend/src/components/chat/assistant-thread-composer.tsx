@@ -14,6 +14,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Button } from '@/components/ui/button'
+import { CHAT_STEER, useFeatureEnabled } from '@/lib/hooks/use-feature-settings'
 import { cn } from '@/lib/utils'
 import { ContextWindowGauge } from '@/components/chat/context-window-gauge'
 import { ImeSafeComposerInput } from '@/components/chat/ime-safe-composer-input'
@@ -90,6 +91,7 @@ export function ThreadComposer({
 }: ThreadComposerProps) {
   const t = useTranslations('chat.input')
   const tMsg = useTranslations('chat.message')
+  const steerAllowed = useFeatureEnabled(CHAT_STEER)
   const tFiles = useTranslations('chat.files')
   const tFollowup = useTranslations('chat.followup')
   const tQueue = useTranslations('chat.queue')
@@ -403,16 +405,14 @@ export function ThreadComposer({
               {formatComposerCost(tokenUsage.cost)}
             </span>
           )}
-          {enableRunSteer &&
-            conversationId &&
-            process.env.NEXT_PUBLIC_CHAT_STEER_ENABLED === 'true' && (
-              <RunSteerSend
-                key={conversationId}
-                conversationId={conversationId}
-                hasResourceContext={resourceContext.references.length > 0}
-                submissionPending={isSubmitting}
-              />
-            )}
+          {enableRunSteer && conversationId && steerAllowed && (
+            <RunSteerSend
+              key={conversationId}
+              conversationId={conversationId}
+              hasResourceContext={resourceContext.references.length > 0}
+              submissionPending={isSubmitting}
+            />
+          )}
           <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend}>
             <ComposerPrimitive.Send asChild>
               <Button type="submit" size="icon-sm" className="rounded-full">

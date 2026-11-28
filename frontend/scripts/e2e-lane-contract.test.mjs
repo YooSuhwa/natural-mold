@@ -1065,6 +1065,12 @@ describe('E2E lane contract', () => {
       E2E_LLM_MODEL: 'gpt-test',
     })
 
+    // The E2E company allows chat steering; only scripted-full leaves it running.
+    expect(buildLaneEnvironment('scripted', {}, 'scripted-smoke').CHAT_STEER_ENABLED).toBe('false')
+    expect(live.CHAT_STEER_ENABLED).toBe('false')
+    expect(buildLaneEnvironment('scripted', {}, 'scripted-full').CHAT_STEER_ENABLED).toBe('true')
+    expect(scripted.NEXT_PUBLIC_CHAT_STEER_ENABLED).toBeUndefined()
+
     // When: each lane derives the auth state passed to config, setup, and raw capture contexts.
     const scriptedAuthPath = getE2EAuthStatePath('scripted', scripted)
     const liveAuthPath = getE2EAuthStatePath('live', live)

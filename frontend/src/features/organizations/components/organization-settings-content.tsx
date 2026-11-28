@@ -11,6 +11,7 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { OrganizationFeaturesSection } from '@/features/feature-settings/components/feature-settings-section'
 import {
   useArchiveTenantOrganization,
   useOrganizationInfo,
@@ -58,6 +59,7 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
         onError={setRenameError}
       />
       <OrgPolicySection view={view} canEdit={access.canManagePolicy} />
+      <OrganizationFeaturesSection orgId={view.id} canEdit={access.canManagePolicy} />
       <OrgRetentionSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canViewUsage ? (
         <OrgLimitsSection
