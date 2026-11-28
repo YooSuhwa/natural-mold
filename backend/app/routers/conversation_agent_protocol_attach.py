@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker, broker_for_run_owner
 from app.agent_runtime.event_broker import registry as broker_registry
+from app.authz.conversation_scope import load_private_conversation
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import tenant_session
@@ -51,14 +52,20 @@ async def _broker_owner_state(
     broker: EventBroker,
     conversation_id: uuid.UUID,
     context: OrgContext,
+    *,
+    fixed: bool,
 ) -> tuple[bool, bool]:
     """Whether this broker may emit, and whether its generation is permanently zero."""
     try:
-        run_id = uuid.UUID(broker.run_id)
-    except ValueError:
-        return (broker.owner_generation == 0, True)
-    try:
         async with tenant_session(context, maker=conversation_stream_service.async_session) as db:
+            if await load_private_conversation(db, conversation_id, context) is None:
+                return False, fixed
+            if fixed:
+                return True, True
+            try:
+                run_id = uuid.UUID(broker.run_id)
+            except ValueError:
+                return broker.owner_generation == 0, True
             run = await conversation_run_service.get_run_for_user(
                 db, conversation_id=conversation_id, run_id=run_id, context=context
             )
@@ -83,26 +90,18 @@ async def while_broker_owner[T](
 ) -> AsyncGenerator[T, None]:
     """End a live response if another worker takes ownership, even during silence."""
     async with aclosing(source):
-        if not broker.owner_generation and not settings.chat_run_recovery_enabled:
-            async for item in source:
-                yield item
-            return
-
+        # A fixed generation can skip the run ownership lookup, but access can still change.
+        fixed = not broker.owner_generation and not settings.chat_run_recovery_enabled
         pending: asyncio.Future[T] | None = None
         loop = asyncio.get_running_loop()
         next_check = loop.time()
         try:
             while True:
                 if loop.time() >= next_check:
-                    valid, fixed = await _broker_owner_state(broker, conversation_id, context)
+                    valid, fixed = await _broker_owner_state(
+                        broker, conversation_id, context, fixed=fixed
+                    )
                     if not valid:
-                        return
-                    if fixed:
-                        if pending is not None:
-                            yield await pending
-                            pending = None
-                        async for item in source:
-                            yield item
                         return
                     next_check = loop.time() + _RUN_OWNER_POLL_SECONDS
                 if pending is None:

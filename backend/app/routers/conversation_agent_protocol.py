@@ -48,6 +48,7 @@ from app.routers.conversation_agent_protocol_state_snapshot import (
 from app.routers.conversation_agent_protocol_thread_stream import (
     needs_thread_stream,
     protocol_thread_stream_generator,
+    until_view_revoked,
 )
 from app.schemas.conversation_history_protocol import RunMetadata, ThreadStateResponse
 from app.services import conversation_run_service
@@ -317,16 +318,16 @@ async def subscribe_thread_events(
     after_id = last_event_id or last_event_id_header
     params = request.as_params()
     if needs_thread_stream(params):
+        stream = protocol_thread_stream_generator(
+            context=context,
+            conversation_id=conversation.id,
+            thread_id=str(conversation.id),
+            params=params,
+            after_id=after_id,
+            is_disconnected=http_request.is_disconnected,
+        )
         return sse_response(
-            protocol_thread_stream_generator(
-                context=context,
-                conversation_id=conversation.id,
-                thread_id=str(conversation.id),
-                params=params,
-                after_id=after_id,
-                is_disconnected=http_request.is_disconnected,
-            ),
-            extra_headers=protocol_headers(mode="thread"),
+            until_view_revoked(stream), extra_headers=protocol_headers(mode="thread")
         )
 
     readable_run_ids = await conversation_run_service.readable_conversation_run_ids(

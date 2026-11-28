@@ -22,6 +22,7 @@ from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.org_context import OrgContext
 from app.database import tenant_session
 from app.error_codes import conversation_not_found
+from app.exceptions import AppError
 from app.jobs import wake
 from app.routers.conversation_agent_protocol_attach import broker_events_while_owned
 from app.routers.conversation_agent_protocol_replay import (
@@ -182,6 +183,17 @@ async def _yield_broker_events(
                     next_cursor,
                     next_seq,
                 )
+
+
+async def until_view_revoked(frames: AsyncGenerator[str, None]) -> AsyncGenerator[str, None]:
+    async with aclosing(frames):
+        try:
+            async for frame in frames:
+                yield frame
+        except AppError as exc:
+            # Headers are already sent. A reconnect will authorize the subscription again.
+            if exc.status not in {401, 403, 404} and exc.code != "no_organization":
+                raise
 
 
 async def protocol_thread_stream_generator(

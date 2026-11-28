@@ -10,10 +10,14 @@ from httpx import AsyncClient
 from app.agent_runtime.event_broker import EventBroker
 from app.agent_runtime.event_broker import registry as broker_registry
 from app.agent_runtime.protocol_events import stored_protocol_event
+from app.authz.org_context import OrgContext
+from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
+from app.models.organization import OrganizationMember
 from app.routers import conversation_agent_protocol_attach as attach
+from app.routers import conversation_agent_protocol_thread_stream as thread_stream
 from tests.conftest import TestSession
 from tests.integration._seed import seed_conversation_with_agent
 
@@ -157,3 +161,61 @@ async def test_live_protocol_attach_closes_after_silent_owner_change(
     assert response.headers["x-resume-mode"] == "live"
     assert response.text.count("from-local") == 1
     assert not broker.is_closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recovery_enabled", [False, True])
+async def test_fixed_local_broker_stops_after_membership_revocation(
+    client: AsyncClient,
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
+    monkeypatch: pytest.MonkeyPatch,
+    recovery_enabled: bool,
+) -> None:
+    conversation_id, run_id, broker = owned_broker
+    broker.owner_generation = 0
+    async with TestSession() as db:
+        run = await db.get(ConversationRun, run_id)
+        assert run is not None
+        run.owner_generation = 0
+        membership_key = (run.org_id, run.user_id)
+        await db.commit()
+
+    monkeypatch.setattr(attach.settings, "chat_run_recovery_enabled", recovery_enabled)
+    monkeypatch.setattr(attach, "_RUN_OWNER_POLL_SECONDS", 0.02)
+
+    async def revoke() -> None:
+        await broker.wait_until_subscribed()
+        async with TestSession() as db:
+            member = await db.get(OrganizationMember, membership_key)
+            assert member is not None
+            member.status = "suspended"
+            await db.commit()
+
+    response, _ = await asyncio.wait_for(
+        asyncio.gather(
+            client.post(_url(conversation_id), json={"channels": ["messages"]}), revoke()
+        ),
+        timeout=3,
+    )
+    assert response.status_code == 200
+    assert response.text.count("from-local") == 1
+    assert not broker.is_closed
+
+
+@pytest.mark.asyncio
+async def test_thread_replay_ends_cleanly_after_view_is_revoked(
+    client: AsyncClient,
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation_id, _, _ = owned_broker
+
+    async def revoked(scope_id: uuid.UUID, context: OrgContext) -> None:
+        assert scope_id == conversation_id
+        raise AppError(code="forbidden", message="view revoked", status=403)
+
+    monkeypatch.setattr(thread_stream, "_load_replay_events", revoked)
+    response = await client.post(_url(conversation_id), json={})
+    assert response.status_code == 200
+    assert response.headers["x-resume-mode"] == "thread"
+    assert response.content == b""
