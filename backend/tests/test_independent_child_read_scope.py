@@ -140,6 +140,33 @@ async def test_initial_and_resumed_history_share_a_read_only_boundary(
     assert not (db.dirty or db.deleted)
 
 
+async def test_followed_legacy_run_rechecks_child_delegation_and_run_lineage(
+    db: AsyncSession, delegation: Delegation
+) -> None:
+    from app.exceptions import AppError
+    from app.routers.chat_run_handoff import _target
+
+    context, _, child, job = delegation
+    target = _target(job.child_conversation_id, child.id, context)
+    await target.authorize(db)
+    unrelated = _child_run(db, job, source="start", parent_id=None)
+    await db.commit()
+    with pytest.raises(AppError) as outside_lineage:
+        await _target(job.child_conversation_id, unrelated.id, context).authorize(db)
+    assert outside_lineage.value.status == 404
+
+    await db.execute(
+        delete(AgentSubAgentLink).where(
+            AgentSubAgentLink.parent_agent_id == job.parent_agent_id,
+            AgentSubAgentLink.sub_agent_id == job.child_agent_id,
+        )
+    )
+    await db.commit()
+    with pytest.raises(AppError) as no_longer_delegated:
+        await target.authorize(db)
+    assert no_longer_delegated.value.status == 404
+
+
 async def test_canceled_child_is_still_readable_to_its_owner(
     db: AsyncSession, delegation: Delegation
 ) -> None:

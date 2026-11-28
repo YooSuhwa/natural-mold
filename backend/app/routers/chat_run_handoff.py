@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import event_names
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.streaming import format_sse
-from app.authz.conversation_scope import resolve_conversation_actor
+from app.authz.conversation_scope import can_read_conversation_run_id, load_private_conversation
 from app.authz.org_context import OrgContext
 from app.conversation_runs import commands, committed
 from app.conversation_runs.jobs import enqueue_stored_run
@@ -124,8 +124,10 @@ def _target(
     conversation_id: uuid.UUID, run_id: uuid.UUID, context: OrgContext
 ) -> committed.CommittedRun:
     async def authorize(db: AsyncSession) -> None:
-        fresh = await resolve_conversation_actor(db, conversation_id, context.user_id)
-        if (fresh.org_id, fresh.tenant_id) != (context.org_id, context.tenant_id):
+        conversation = await load_private_conversation(db, conversation_id, context)
+        if conversation is None or not await can_read_conversation_run_id(
+            db, conversation, run_id, context
+        ):
             raise conversation_not_found()
 
     return committed.CommittedRun(
