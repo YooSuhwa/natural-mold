@@ -215,3 +215,32 @@ async def test_decimal_cost_precision_preserved(queue: DailySpendUpdateQueue) ->
         assert len(rows) == 1
         # 0.00000037 + 0.00000063 = 0.00000100
         assert rows[0].total_cost_usd == Decimal("0.00000100")
+
+
+@pytest.mark.asyncio
+async def test_stop_waits_for_an_in_flight_database_write(
+    queue: DailySpendUpdateQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    flush = queue._flush_batch
+    user_id = uuid.uuid4()
+
+    async def slow_flush(entries: list[SpendEntry]) -> None:
+        started.set()
+        await release.wait()
+        await flush(entries)
+
+    monkeypatch.setattr(queue, "_flush_batch", slow_flush)
+    await queue.start()
+    queue.add(_entry(user_id))
+    await asyncio.wait_for(started.wait(), 5)
+    stopping = asyncio.create_task(queue.stop())
+    # Let shutdown start while the entry is already out of the queue.
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(stopping, 5)
+
+    async with TestSession() as db:
+        row = await db.scalar(select(DailySpendUser).where(DailySpendUser.user_id == user_id))
+        assert row is not None and row.request_count == 1

@@ -104,7 +104,6 @@ class DailySpendUpdateQueue:
         # ``Queue`` is created lazily so module import doesn't bind to a loop.
         self._queue: asyncio.Queue[SpendEntry] | None = None
         self._task: asyncio.Task[None] | None = None
-        self._stopping = asyncio.Event()
         # Tests mock this with their own ``async_sessionmaker``.
         self._session_factory: Callable[[], AsyncSession] | None = None
 
@@ -141,7 +140,6 @@ class DailySpendUpdateQueue:
 
         if self._task is not None and not self._task.done():
             return
-        self._stopping.clear()
         self._ensure_queue()
         self._task = asyncio.create_task(self._loop(), name="spend_writer_loop")
         logger.info(
@@ -151,18 +149,22 @@ class DailySpendUpdateQueue:
         )
 
     async def stop(self) -> None:
-        """Drain remaining entries, then cancel the background task."""
+        """Finish queued and in-flight database writes before stopping the consumer."""
 
-        self._stopping.set()
+        task = self._task
+        if task is not None:
+            if not task.done():
+                await self._ensure_queue().join()
+                task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+            self._task = None
         try:
             await self._flush_remaining()
         except Exception:  # noqa: BLE001 — shutdown path
             logger.warning("final spend flush raised", exc_info=True)
-        if self._task is not None:
-            self._task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._task
-            self._task = None
+        if self._queue is not None and self._queue.empty():
+            self._queue = None
         logger.info("spend writer stopped")
 
     # -- private -------------------------------------------------------------
@@ -179,7 +181,7 @@ class DailySpendUpdateQueue:
         """Drain the queue in batches until ``stop`` is requested."""
 
         assert self._queue is not None  # noqa: S101 — start() creates the queue before _loop (type narrowing)
-        while not self._stopping.is_set():
+        while True:
             entries: list[SpendEntry] = []
             try:
                 # Wait for at least one entry, bounded by the flush interval.
@@ -198,7 +200,7 @@ class DailySpendUpdateQueue:
                     break
 
             try:
-                await self._flush_batch(entries)
+                await self._flush_dequeued(entries)
             except Exception:  # noqa: BLE001 — preserve the loop
                 logger.warning("spend batch flush raised", exc_info=True)
 
@@ -214,7 +216,16 @@ class DailySpendUpdateQueue:
             except asyncio.QueueEmpty:
                 break
         if entries:
+            await self._flush_dequeued(entries)
+
+    async def _flush_dequeued(self, entries: list[SpendEntry]) -> None:
+        """Signal completion after the database finishes with every dequeued entry."""
+        queue = self._ensure_queue()
+        try:
             await self._flush_batch(entries)
+        finally:
+            for _ in entries:
+                queue.task_done()
 
     async def _flush_batch(self, entries: list[SpendEntry]) -> None:
         """UPSERT a batch into the three aggregate tables, one company at a time."""
