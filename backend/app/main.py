@@ -70,6 +70,7 @@ from app.authz.runtime import open_authz_runtime
 from app.config import settings
 from app.database import platform_session
 from app.hooks import register_default_hooks
+from app.jobs import wake
 from app.models.model import Model
 from app.models.template import Template
 from app.rate_limit import limiter
@@ -217,6 +218,8 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     # Spend writer — drain queue in the background so spend rows accumulate
     # without blocking agent runs. Must start before any hook is invoked.
     await spend_queue.start()
+    # Readers of runs that execute in another process wake on its commits.
+    wake.start()
 
     # One backend owns shared jobs at a time. Every process keeps checking the
     # PostgreSQL advisory lock so leadership fails over and DB-authored trigger

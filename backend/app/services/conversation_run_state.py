@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import uuid
 
+from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.base import NO_VALUE
 
+from app.jobs import wake
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, RUN_TERMINAL_STATUSES, ConversationRun
 from app.services.conversation_run_creation import ALLOWED_TRANSITIONS, RunStatus, utc_now_naive
 from app.services.conversation_run_envelope_projection import project_owned_envelopes
@@ -93,6 +96,12 @@ async def transition_run(
         await clear_private_delivery(db, run)
     await project_owned_envelopes(db, run)
     await db.flush()
+    # Readers wait on the run or on its conversation. Cleanup paths load identity-only
+    # rows, so the conversation is announced only when it is at hand.
+    await wake.announce(db, run.id)
+    conversation_id = inspect(run).attrs.conversation_id.loaded_value
+    if conversation_id is not NO_VALUE:
+        await wake.announce(db, conversation_id)
     return run
 
 

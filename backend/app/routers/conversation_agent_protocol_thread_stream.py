@@ -22,6 +22,7 @@ from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.org_context import OrgContext
 from app.database import tenant_session
 from app.error_codes import conversation_not_found
+from app.jobs import wake
 from app.routers.conversation_agent_protocol_attach import broker_events_while_owned
 from app.routers.conversation_agent_protocol_replay import (
     _events_after_cursor,
@@ -33,6 +34,8 @@ from app.services import conversation_run_service, conversation_stream_service
 _THREAD_STREAM_POLL_SECONDS = 0.05
 _THREAD_STREAM_REPLAY_POLL_SECONDS = 1.0
 _THREAD_STREAM_REPLAY_MAX_SECONDS = 30.0
+# A woken replay reloads the conversation's events: not more often than this.
+_THREAD_STREAM_WAKE_GAP_SECONDS = 0.25
 _THREAD_STREAM_HEARTBEAT_SECONDS = 10.0
 _THREAD_STREAM_OWNER_POLL_SECONDS = 1.0
 _THREAD_STREAM_CHANNELS = {"lifecycle", "input"}
@@ -205,6 +208,7 @@ async def protocol_thread_stream_generator(
 
     last_candidate: EventBroker | None = None
     next_owner_check = 0.0
+    last_replay_at = loop.time()
     while not await is_disconnected():
         candidate = _latest_live_broker(conversation_id)
         now = loop.time()
@@ -235,6 +239,7 @@ async def protocol_thread_stream_generator(
         now = asyncio.get_running_loop().time()
         if now >= next_replay_at:
             replayed = False
+            last_replay_at = now
             replay_events = await _load_replay_events_or_empty(conversation_id, context)
             last_seq = max(last_seq, _max_event_seq(replay_events))
             for event in _iter_replay_events(replay_events, params=params, cursor=cursor):
@@ -252,4 +257,8 @@ async def protocol_thread_stream_generator(
         if now >= next_heartbeat_at:
             next_heartbeat_at = now + _THREAD_STREAM_HEARTBEAT_SECONDS
             yield ": heartbeat\n\n"
-        await asyncio.sleep(_THREAD_STREAM_POLL_SECONDS)
+        # A run that executes in another process has no broker here: its committed events
+        # are replayed as soon as its writer commits, not when the backoff timer fires.
+        if await wake.wait(conversation_id, _THREAD_STREAM_POLL_SECONDS):
+            replay_delay = _THREAD_STREAM_REPLAY_POLL_SECONDS
+            next_replay_at = min(next_replay_at, last_replay_at + _THREAD_STREAM_WAKE_GAP_SECONDS)

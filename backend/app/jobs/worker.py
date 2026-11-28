@@ -23,7 +23,7 @@ from typing import Any
 
 from app.conversation_runs.site import RUN_JOB, serve_runs, stop_serving
 from app.database import SessionTenant, platform_session, tenant_sessions
-from app.jobs import builtin, registry, service
+from app.jobs import builtin, registry, service, wake
 from app.jobs.context import JobContext
 from app.jobs.registry import JobCanceled, JobFailed
 from app.models.job import Job
@@ -89,6 +89,7 @@ class Worker:
 
     def stop(self) -> None:
         self._stop.set()
+        wake.wake_here(wake.JOBS)
 
     async def stopping(self) -> None:
         """Wait until the worker was told to stop."""
@@ -117,11 +118,17 @@ class Worker:
     async def run_forever(self) -> None:
         logger.info("job worker %s started for %s", self.worker_id, self.types)
         try:
-            while not self._stop.is_set():
-                await self._beat_worker()
-                await self.run_once()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._stop.wait(), self.poll_seconds)
+            loop = asyncio.get_running_loop()
+            next_beat = 0.0
+            with wake.Waiter(wake.JOBS) as woken:
+                while not self._stop.is_set():
+                    if loop.time() >= next_beat:
+                        await self._beat_worker()
+                        next_beat = loop.time() + self.poll_seconds
+                    await self.run_once()
+                    # An enqueue wakes the claim at once; the timer covers a missed wake,
+                    # jobs that become due later and leases that run out.
+                    await woken.wait(self.poll_seconds)
         finally:
             await self.drain()
             async with self._platform() as db:
@@ -300,6 +307,7 @@ async def serve(worker: Worker) -> None:
 
     await open_authz_runtime(FastAPI())
     await spend_queue.start()
+    wake.start()
     runs = RUN_JOB in worker.types
     serve_runs(runs)
     stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
@@ -311,6 +319,7 @@ async def serve(worker: Worker) -> None:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await stopping
         serve_runs(False)
+        await wake.close()
         await spend_queue.stop()
         await close_authz_runtime()
         await shutdown_checkpointer()

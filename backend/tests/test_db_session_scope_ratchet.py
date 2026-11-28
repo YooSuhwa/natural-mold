@@ -101,10 +101,13 @@ UNBOUND_TENANT_SITES: Counter[str] = Counter(
     }
 )
 
-# (file, call) -> count. 8.8: advisory-lock leader election and migrations.
+# (file, call) -> count. 8.8: advisory-lock leader election and migrations. The wake
+# listener holds one connection per process for LISTEN: it reads no table and its payload
+# is a key, never data.
 ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
     {
         ("scheduler.py", "engine.connect"): 1,
+        ("jobs/wake.py", "engine.connect"): 1,
         ("services/skill_evaluation_worker_leader.py", "engine.connect"): 1,
         ("authz/cli.py", "create_async_engine"): 1,
         ("authz/cli.py", "AsyncSession"): 1,

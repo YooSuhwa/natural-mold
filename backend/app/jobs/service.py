@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -22,11 +23,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.exceptions import NotFoundError
+from app.jobs import wake
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 # Retry delays grow with each attempt and stop growing at the last one.
 _BACKOFF_SECONDS: Final = (10, 60, 300, 900)
 _MESSAGE_LIMIT: Final = 500
+# Between two reads of a job someone waits for: while wakes arrive, and while they do not.
+_WAIT_HEARD_SECONDS: Final = 5.0
+_WAIT_UNHEARD_SECONDS: Final = 1.0
 
 
 def is_finished(state: str) -> bool:
@@ -100,6 +105,7 @@ async def enqueue(
         if existing is None:
             raise
         return existing
+    await wake.announce(db, wake.JOBS)
     return job
 
 
@@ -157,6 +163,7 @@ async def claim(
             return None
         if job.state == "running" and job.attempts >= job.max_attempts:
             _finish(job, "failed", code="lease_expired", message="the worker stopped responding")
+            await wake.announce(db, wake.job_key(job.id))
             await db.commit()
             continue
         if job.cancel_requested:
@@ -254,6 +261,7 @@ async def succeed(
         await db.commit()
         return False
     _finish(job, "succeeded", result=result)
+    await wake.announce(db, wake.job_key(job.id))
     await db.commit()
     return True
 
@@ -283,6 +291,7 @@ async def fail(
         job.error_message = message[:_MESSAGE_LIMIT]
     else:
         _finish(job, "failed", code=code, message=message)
+        await wake.announce(db, wake.job_key(job.id))
     state = job.state
     await db.commit()
     return state
@@ -296,6 +305,7 @@ async def canceled(
         await db.commit()
         return False
     _finish(job, "canceled")
+    await wake.announce(db, wake.job_key(job.id))
     await db.commit()
     return True
 
@@ -306,10 +316,32 @@ async def request_cancel(db: AsyncSession, job: Job) -> Job:
         return job
     if job.state == "queued":
         _finish(job, "canceled")
+        await wake.announce(db, wake.job_key(job.id))
     else:
         job.cancel_requested = True
     await db.flush()
     return job
+
+
+async def wait_job(db: AsyncSession, job: Job, *, seconds: float | None = None) -> Job:
+    """``job`` once it has ended, or as it stands after ``seconds`` (``None``: no limit).
+
+    The caller's session must not hold uncommitted work: each read ends its transaction
+    so the wait does not pin a snapshot or a row.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = None if seconds is None else loop.time() + seconds
+    with wake.Waiter(wake.job_key(job.id)) as waiter:
+        while True:
+            await db.refresh(job)
+            await db.commit()
+            if job.state in TERMINAL_STATES:
+                return job
+            remaining = None if deadline is None else deadline - loop.time()
+            if remaining is not None and remaining <= 0:
+                return job
+            pause = wake.poll_seconds(_WAIT_UNHEARD_SECONDS, _WAIT_HEARD_SECONDS)
+            await waiter.wait(pause if remaining is None else min(pause, remaining))
 
 
 async def record_worker(

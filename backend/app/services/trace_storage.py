@@ -28,6 +28,7 @@ from app.agent_runtime.journal_continuity import JOURNAL_GAP_BEFORE
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
 from app.guardrails.detectors import mask_secret_spans
+from app.jobs import wake
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_event import MessageEvent, MessageEventChunk
 
@@ -193,6 +194,7 @@ async def append_events(
         )
         if event_ids:
             record.last_event_id = event_ids[-1]
+        await wake.announce(db, conversation_id)
     record.status = status
     # ``onupdate=`` 가 ORM flush 시 updated_at을 갱신.
     return record
@@ -331,6 +333,7 @@ async def finalize_turn(
         record.external_trace_provider = external_trace_provider
         record.external_trace_id = external_trace_id
         record.external_trace_url = external_trace_url
+    await wake.announce(db, record.conversation_id)
     return record
 
 
