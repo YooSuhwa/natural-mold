@@ -310,6 +310,24 @@
     }
   },
   "orgAdmin": {
+    "researchSearch": {
+      "title": "리서치 검색 제공자",
+      "description": "조사할 때 검색어를 보낼 제공자와 호출 순서를 정합니다.",
+      "unconfigured": "아직 정책을 저장하지 않았습니다. 기존 Tavily 도구는 운영자 설정을 따릅니다. 허용 안 함으로 저장하면 기존 도구도 검색을 멈춥니다.",
+      "providers": "제공자와 호출 순서",
+      "orders": {
+        "off": "허용 안 함",
+        "tavily": "Tavily",
+        "searxng": "SearXNG",
+        "tavilyFirst": "Tavily 먼저, 실패 시 SearXNG",
+        "searxngFirst": "SearXNG 먼저, 실패 시 Tavily"
+      },
+      "endpoint": "SearXNG 검색 주소(HTTPS)",
+      "limit": "월 호출 한도",
+      "limitHint": "대체 제공자 호출도 한 번으로 셉니다. 0이면 검색을 중지합니다.",
+      "save": "검색 정책 저장",
+      "saved": "조직 검색 정책을 저장했습니다."
+    },
     "requests": {
       "title": "접근 요청",
       "description": "내가 관리하는 자원에 들어온 권한 요청을 처리하고, 내가 보낸 요청을 확인합니다.",

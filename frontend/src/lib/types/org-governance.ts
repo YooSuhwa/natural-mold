@@ -45,6 +45,18 @@ export interface OrgRetentionWrite {
   policy: OrgRetentionView
 }
 
+export type ResearchSearchProvider = 'tavily' | 'searxng'
+export interface ResearchSearchPolicy {
+  providers: ResearchSearchProvider[]
+  searxng_endpoint: string | null
+  monthly_attempt_limit: number
+}
+
+export interface ResearchSearchPolicyView {
+  policy: ResearchSearchPolicy | null
+  updated_at: string
+}
+
 export type LimitScope = 'tenant' | 'org' | 'user' | 'agent'
 
 /** Backend `UsageLimitView`; amounts are decimal strings. */

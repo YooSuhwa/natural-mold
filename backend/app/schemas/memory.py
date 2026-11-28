@@ -495,6 +495,7 @@ class MemoryVectorStatusOut(BaseModel):
 
 
 class MemoryVectorUpdate(BaseModel):
+    expected_org_id: uuid.UUID | None = None
     model_id: uuid.UUID | None = None
     # The number of memories the screen said would be embedded again.
     confirm_count: int = Field(ge=0)

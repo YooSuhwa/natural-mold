@@ -310,6 +310,24 @@
     }
   },
   "orgAdmin": {
+    "researchSearch": {
+      "title": "Research search providers",
+      "description": "Choose which providers receive research queries and in what order.",
+      "unconfigured": "No policy has been saved. Existing Tavily tools use the operator configuration. Saving “Allow none” also stops those tools.",
+      "providers": "Providers and order",
+      "orders": {
+        "off": "Allow none",
+        "tavily": "Tavily",
+        "searxng": "SearXNG",
+        "tavilyFirst": "Tavily, then SearXNG",
+        "searxngFirst": "SearXNG, then Tavily"
+      },
+      "endpoint": "SearXNG search URL (HTTPS)",
+      "limit": "Monthly call limit",
+      "limitHint": "Fallback attempts count as calls. Set to zero to pause searches.",
+      "save": "Save search policy",
+      "saved": "Organization search policy saved."
+    },
     "requests": {
       "title": "Access requests",
       "description": "Decide requests for resources you manage and track the requests you sent.",

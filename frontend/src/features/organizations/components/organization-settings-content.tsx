@@ -24,6 +24,8 @@ import { useOrgErrorMessage } from '../lib/error-message'
 import { OrgLimitsSection } from './org-limits-section'
 import { OrgPageFrame } from './org-page-frame'
 import { OrgPolicySection } from './org-policy-section'
+import { OrgMemoryRecallSection } from './org-memory-recall-section'
+import { OrgResearchSearchSection } from './org-research-search-section'
 import { OrgRetentionSection } from './org-retention-section'
 
 export function OrganizationSettingsContent() {
@@ -60,6 +62,8 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
       />
       <OrgPolicySection view={view} canEdit={access.canManagePolicy} />
       <OrganizationFeaturesSection orgId={view.id} canEdit={access.canManagePolicy} />
+      {access.canManagePolicy && <OrgResearchSearchSection orgId={view.id} />}
+      <OrgMemoryRecallSection orgId={view.id} canEdit={access.canManagePolicy} />
       <OrgRetentionSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canViewUsage ? (
         <OrgLimitsSection

@@ -29,6 +29,28 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     orgAdminApi.get.mockResolvedValue(makeOrgView())
   })
 
+  it('saves the configured search order, endpoint and monthly budget against its version', async () => {
+    const policy = {
+      providers: ['searxng', 'tavily'],
+      searxng_endpoint: 'https://search.example.com/search',
+      monthly_attempt_limit: 250,
+    }
+    api.getResearchSearch.mockResolvedValue({ policy, updated_at: VERSION })
+    render(<OrganizationSettingsContent />)
+    expect(await screen.findByLabelText('제공자와 호출 순서')).toHaveTextContent('SearXNG 먼저')
+    const endpoint = screen.getByLabelText('SearXNG 검색 주소(HTTPS)')
+    expect(endpoint).toHaveValue(policy.searxng_endpoint)
+    const limit = screen.getByLabelText('월 호출 한도')
+    await userEvent.clear(limit)
+    await userEvent.type(limit, '40')
+    await userEvent.click(screen.getByRole('button', { name: '검색 정책 저장' }))
+    expect(api.putResearchSearch).toHaveBeenCalledWith(
+      'org-1',
+      { ...policy, monthly_attempt_limit: 40 },
+      VERSION,
+    )
+  })
+
   it('saves the public-link policy with the organization version', async () => {
     orgAdminApi.update.mockResolvedValue(makeOrgView())
     render(<OrganizationSettingsContent />)

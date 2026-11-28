@@ -18,7 +18,7 @@ from app.models.audit_event import AuditEvent
 from app.models.job import Job
 from app.models.memory import MemoryEmbedding
 from app.models.model import Model
-from app.models.organization import Tenant
+from app.models.organization import OrganizationRoleGrant, Tenant
 from app.schemas.agent import AgentUpdate
 from app.schemas.model import ModelCreate, ModelUpdate
 from app.services import (
@@ -32,7 +32,7 @@ from app.services import (
 from app.services.agent_binding_service import _validate_agent_binding_ids
 from app.services.memory_service import MemoryShape
 from tests.authz.tenant_invitation_fixture import grant_tenant_admin
-from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, seed_agent
 
 
@@ -319,6 +319,40 @@ async def test_vector_routes_show_status_and_need_a_company_admin_to_change(
     assert [row["id"] for row in listed.json()] == [str(model.id)]
     assert str(model.id) not in [row["id"] for row in (await client.get("/api/models")).json()]
     assert await db.scalar(select(func.count()).select_from(Job)) == 1
+
+
+@pytest.mark.asyncio
+async def test_org_recall_update_preserves_company_authority(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await seed_agent(db)
+    route = "/api/me/memory-vector"
+    body = {
+        "model_id": None,
+        "confirm_count": 0,
+        "recall_mode": "off",
+        "expected_org_id": str(TEST_ORG_ID),
+    }
+    assert (await client.put(route, json=body)).status_code == 403
+    db.add(
+        OrganizationRoleGrant(
+            org_id=TEST_ORG_ID,
+            tenant_id=TEST_TENANT_ID,
+            role="admin",
+            principal_type="user",
+            principal_id=TEST_USER_ID,
+        )
+    )
+    await db.commit()
+    result = await client.put(route, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()["can_manage"] is False
+    for unsafe, status in (
+        ({"drop_vectors": True}, 403),
+        ({"model_id": str(uuid.uuid4())}, 422),
+        ({"expected_org_id": str(uuid.uuid4())}, 422),
+    ):
+        assert (await client.put(route, json={**body, **unsafe})).status_code == status
 
 
 @pytest.mark.asyncio

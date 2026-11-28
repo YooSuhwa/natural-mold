@@ -471,6 +471,7 @@ export interface MemoryVectorStatus {
 }
 
 export interface MemoryVectorUpdate {
+  expected_org_id?: string
   model_id: string | null
   /** Displayed company-wide candidate count (0 when changing only the mode or turning off). */
   confirm_count: number

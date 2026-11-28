@@ -49,6 +49,8 @@ export function makeOrgView(overrides: Partial<OrganizationView> = {}): Organiza
 export const governanceApiMock = {
   orgGovernanceApi: {
     getRetention: vi.fn(),
+    getResearchSearch: vi.fn(),
+    putResearchSearch: vi.fn(),
     putRetention: vi.fn(),
     getLimits: vi.fn(),
     putMemberDefault: vi.fn(),
@@ -84,6 +86,7 @@ export function makeLimitView(overrides: Partial<UsageLimitView> = {}): UsageLim
 /** Defaults for screens that render governance sections next to the one under test. */
 export function resetGovernanceMocks(): void {
   const api = governanceApiMock.orgGovernanceApi
+  api.getResearchSearch.mockResolvedValue({ policy: null, updated_at: '2026-10-16T00:00:00Z' })
   api.getRetention.mockResolvedValue({
     conversation_days: null,
     agent_trash_days: 30,

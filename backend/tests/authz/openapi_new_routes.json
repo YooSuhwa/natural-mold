@@ -49981,6 +49981,18 @@
           "title": "Drop Vectors",
           "type": "boolean"
         },
+        "expected_org_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Org Id"
+        },
         "model_id": {
           "anyOf": [
             {

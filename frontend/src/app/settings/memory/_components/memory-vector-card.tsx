@@ -19,7 +19,6 @@ import { formatDisplayNumber } from '@/lib/utils/display-format'
 import { SelectField } from './memory-form-fields'
 
 const OFF = 'off'
-const RECALL_MODES = ['off', 'shadow', 'serve'] as const
 
 type PendingChange =
   | { kind: 'choose'; model: MemoryVectorModel; count: number; recounted: boolean }
@@ -44,24 +43,6 @@ export function MemoryVectorCard() {
   const { data: user } = useSession()
   const [pending, setPending] = useState<PendingChange | null>(null)
   const data = status.data
-  const recallMode = data?.recall_mode ?? OFF
-  const editableRecallModel = data?.can_manage && data.quality_floor != null ? data.model : null
-
-  function handleRecallMode(value: string) {
-    const mode = RECALL_MODES.find((candidate) => candidate === value)
-    if (!editableRecallModel || !mode || mode === recallMode) return
-    update.mutate(
-      { model_id: editableRecallModel.id, confirm_count: 0, recall_mode: mode },
-      {
-        onSuccess: () => toast.success(t('recallSaved')),
-        onError: (error) => {
-          toast.error(error instanceof Error ? error.message : t('failed'))
-          void status.refetch()
-        },
-      },
-    )
-  }
-
   function handleSelect(value: string) {
     if (!data) return
     if (value === OFF) {
@@ -158,15 +139,6 @@ export function MemoryVectorCard() {
             ]}
             disabled={!data.can_manage || data.candidates.length === 0 || update.isPending}
             onChange={handleSelect}
-          />
-          <SelectField
-            id="memory-vector-recall-mode"
-            label={t('recallLabel')}
-            description={data.quality_floor != null ? t(`recallHelp.${recallMode}`) : undefined}
-            value={recallMode}
-            options={RECALL_MODES.map((mode) => ({ value: mode, label: t(`recallModes.${mode}`) }))}
-            disabled={!editableRecallModel || update.isPending}
-            onChange={handleRecallMode}
           />
           {data.candidates.length === 0 ? (
             <p className="text-sm text-muted-foreground" data-testid="memory-vector-no-models">
