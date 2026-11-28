@@ -225,7 +225,7 @@ def _argument_slots(
     return found
 
 
-def _without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMessage:
+def without_streamed_arguments(message: AIMessage, call_ids: set[str]) -> AIMessage:
     """Drop the raw streamed JSON of a refused call; the parsed arguments carry the rest."""
     raw_calls = message.additional_kwargs.get("tool_calls")
     if isinstance(raw_calls, list) and any(
@@ -346,7 +346,7 @@ def viewer_copy(
                 if isinstance(call_id, str):
                     refused_calls.add(call_id)
             if refused_calls:
-                safe[index] = _without_streamed_arguments(
+                safe[index] = without_streamed_arguments(
                     cast("AIMessage", safe[index]), refused_calls
                 )
     return safe

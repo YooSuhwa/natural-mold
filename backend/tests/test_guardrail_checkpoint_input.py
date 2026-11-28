@@ -63,3 +63,43 @@ async def test_input_fork_stays_masked_and_refuses_before_model(db: AsyncSession
     assert BLOCKED_INPUT_TEXT in _text(model.seen[0])
     assert SECRET not in _text(model.seen[0])
     assert [row.action for row in await _rows() if row.conversation_id == conversation] == ["block"]
+
+
+async def test_tool_call_secret_is_absent_from_pending_tasks_and_replay() -> None:
+    from langchain_core.tools import tool
+
+    called = []
+
+    @tool
+    def lookup(query: str) -> str:
+        """Look up one value."""
+        called.append(query)
+        return "Found"
+
+    model = _model(
+        AIMessage(
+            content="",
+            tool_calls=[{"name": "lookup", "id": "lookup1", "args": {"query": SECRET}}],
+            additional_kwargs={
+                "tool_calls": [
+                    {"id": "lookup1", "function": {"name": "lookup", "arguments": SECRET}}
+                ]
+            },
+        ),
+        AIMessage(content="Done"),
+    )
+    saver = InMemorySaver()
+    agent = build_agent(
+        model, [lookup], "Test", checkpointer=saver, guard=Guard(KR_DEFAULT, uuid4())
+    )
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid4())}}
+    await agent.ainvoke({"messages": [HumanMessage(content="Use lookup")]}, config)
+    states = [state async for state in agent.aget_state_history(config)]
+    before_tool = next(s for s in states if "tools" in s.next)
+    assert all(SECRET not in str(state.values) for state in states)
+    assert SECRET.encode() not in repr((saver.blobs, saver.writes)).encode()
+    assert not called
+    assert "가드레일 정책(secrets)" in _text(model.seen[-1])
+    replayed = await agent.ainvoke(None, before_tool.config)
+    assert any(m.type == "tool" and m.status == "error" for m in replayed["messages"])
+    assert not called

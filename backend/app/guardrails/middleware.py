@@ -55,6 +55,7 @@ from app.guardrails.actions import (
 )
 from app.guardrails.approval import approval_entities
 from app.guardrails.checkpoint_input import checkpoint_refusal
+from app.guardrails.checkpoint_tool_calls import pending_call_refusal, protect_tool_calls
 from app.guardrails.detectors import Finding, mask_secret_spans
 from app.guardrails.events import EventLog, RunScope, trace
 from app.guardrails.history import (
@@ -419,6 +420,9 @@ class GuardrailMiddleware(AgentMiddleware):
         changed = False
         for message in response.result:
             if isinstance(message, AIMessage):
+                protected = await protect_tool_calls(self.guard, message)
+                changed |= protected is not message
+                message = protected
                 slots = [
                     (slot, text) for slot, text in message_texts(0, message) if slot.kind != "arg"
                 ]
@@ -460,6 +464,8 @@ class GuardrailMiddleware(AgentMiddleware):
             await self.guard.flush()
 
     async def _guard_tool_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
+        if (denial := pending_call_refusal(request)) is not None:
+            return denial
         call = request.tool_call
         arg_leaves = leaves(call.get("args"))
         restored = [await self.guard.restore(text, for_tools=True) for _, text in arg_leaves]
