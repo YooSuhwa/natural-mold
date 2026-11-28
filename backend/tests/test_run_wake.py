@@ -255,3 +255,17 @@ async def test_a_job_nobody_can_take_is_taken_back(db: AsyncSession) -> None:
     ended = await asyncio.wait_for(waiting, 5)
     assert ended is not None and ended.state == "succeeded"
     site.forget_workers()
+
+
+async def test_only_committed_savepoint_keys_wake_local_readers(db: AsyncSession) -> None:
+    rolled_back, released = uuid.uuid4(), uuid.uuid4()
+    with wake.Waiter(rolled_back) as discarded, wake.Waiter(released) as committed:
+        savepoint = await db.begin_nested()
+        await wake.announce(db, rolled_back)
+        await savepoint.rollback()
+        async with db.begin_nested():
+            await wake.announce(db, released)
+        assert not await committed.wait(0.05)
+        await db.commit()
+        assert await committed.wait(0.05)
+        assert not await discarded.wait(0.05)

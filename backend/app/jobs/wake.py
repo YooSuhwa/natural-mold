@@ -16,10 +16,11 @@ import asyncio
 import logging
 from types import TracebackType
 from typing import Any, Final
+from uuid import uuid4
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 
 from app import database
 
@@ -68,42 +69,52 @@ def _wake_all() -> None:
 
 
 def _pending(db: AsyncSession) -> set[str]:
-    """Keys announced in the open transaction (one wake per key and commit)."""
-    keys = db.info.get(_PENDING)
-    if keys is not None:
-        return keys
-    keys = db.info[_PENDING] = set()
-    local = not database.is_postgres(db)
+    """Collect keys per savepoint. Only committed savepoints join the outer transaction."""
+    sync = db.sync_session
+    groups: dict[SessionTransaction, set[str]]
+    if _PENDING in sync.info:
+        groups = sync.info[_PENDING]
+    else:
+        groups = sync.info[_PENDING] = {}
 
-    # Both events also fire when a savepoint ends: only the outermost transaction counts.
-    def committed(session: Session) -> None:
-        if session.in_nested_transaction():
-            return
-        if local:
-            for key in keys:
-                wake_here(key)
-        keys.clear()
+        def before_commit(session: Session) -> None:
+            root = session.get_transaction()
+            if root is None or session.in_nested_transaction():
+                return
+            keys = groups.get(root)
+            if keys:
+                # Bypass ORM autoflush; the notification and pending writes commit together.
+                session.connection().execute(
+                    text(
+                        "SELECT pg_notify(:channel, key) FROM unnest(CAST(:keys AS text[])) AS key"
+                    ),
+                    {"channel": CHANNEL, "keys": sorted(keys)},
+                )
 
-    def rolled_back(session: Session) -> None:
-        if not session.in_nested_transaction():
-            keys.clear()
+        def committed(session: Session) -> None:
+            child = session.get_nested_transaction()
+            if child is not None and child.parent is not None:
+                if keys := groups.get(child):
+                    groups.setdefault(child.parent, set()).update(keys)
+            elif local and (root := session.get_transaction()) is not None:
+                for key in groups.get(root, ()):
+                    wake_here(key)
 
-    event.listen(db.sync_session, "after_commit", committed)
-    event.listen(db.sync_session, "after_rollback", rolled_back)
-    return keys
+        def ended(_session: Session, transaction: SessionTransaction) -> None:
+            groups.pop(transaction, None)
+
+        local = not database.is_postgres(db)
+        if not local:
+            event.listen(sync, "before_commit", before_commit)
+        event.listen(sync, "after_commit", committed)
+        event.listen(sync, "after_transaction_end", ended)
+    transaction = sync.get_nested_transaction() or sync.get_transaction() or sync.begin()
+    return groups.setdefault(transaction, set())
 
 
 async def announce(db: AsyncSession, key: object) -> None:
     """Wake the readers of ``key`` when the caller's transaction commits."""
-    name = str(key)
-    keys = _pending(db)
-    if name in keys:
-        return
-    keys.add(name)
-    if database.is_postgres(db):
-        await db.execute(
-            text("SELECT pg_notify(:channel, :key)"), {"channel": CHANNEL, "key": name}
-        )
+    _pending(db).add(str(key))
 
 
 class Waiter:
@@ -153,32 +164,46 @@ async def _hold_listener() -> None:
     async with database.engine.connect() as connection:
         raw = await connection.get_raw_connection()
         driver: Any = raw.driver_connection
+        # Detaching releases the pool slot and closes this physical connection at context exit.
+        await connection.run_sync(lambda conn: conn.detach())
         echoed = asyncio.Event()
+        terminated = asyncio.Event()
+        probe = ""
+
+        def disconnected(_connection: Any) -> None:
+            terminated.set()
+            echoed.set()
 
         def received(_connection: Any, _pid: int, _channel: str, payload: str) -> None:
-            if payload == KEEPALIVE:
+            if payload == probe:
                 echoed.set()
-            else:
+            elif not payload.startswith(KEEPALIVE):
                 wake_here(payload)
 
-        await driver.add_listener(CHANNEL, received)
+        driver.add_termination_listener(disconnected)
         try:
+            await asyncio.wait_for(driver.add_listener(CHANNEL, received), _ECHO_SECONDS)
             while True:
                 # The listener counts as up only while its own notification comes back: a
                 # pooler that does not forward LISTEN, or a half-open connection, must
                 # not slow the readers' timers.
+                probe = f"{KEEPALIVE}:{uuid4().hex}"
                 echoed.clear()
                 await asyncio.wait_for(
-                    driver.execute("SELECT pg_notify($1, $2)", CHANNEL, KEEPALIVE),
+                    driver.execute("SELECT pg_notify($1, $2)", CHANNEL, probe),
                     _ECHO_SECONDS,
                 )
                 await asyncio.wait_for(echoed.wait(), _ECHO_SECONDS)
+                if terminated.is_set():
+                    return
                 _listening = True
-                await asyncio.sleep(_KEEPALIVE_SECONDS)
+                try:
+                    await asyncio.wait_for(terminated.wait(), _KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    continue
+                return
         finally:
             _listening = False
-            # The connection goes back to the pool: it must not keep listening.
-            await connection.invalidate()
 
 
 async def _listen() -> None:
