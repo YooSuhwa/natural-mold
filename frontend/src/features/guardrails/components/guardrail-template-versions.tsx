@@ -96,7 +96,14 @@ export function GuardrailTemplateVersions({
                       </Button>
                     )}
                   </div>
-                  {open === item.version ? <GuardrailRuleList rules={item.rules} /> : null}
+                  {open === item.version ? (
+                    <>
+                      <p className="moldy-ui-caption text-muted-foreground">
+                        {t(item.replace_warning_history ? 'warningsReplaced' : 'warningsKept')}
+                      </p>
+                      <GuardrailRuleList rules={item.rules} />
+                    </>
+                  ) : null}
                 </li>
               )
             })}

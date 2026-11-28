@@ -78,6 +78,7 @@ from app.guardrails.model_pack import detect_texts
 from app.guardrails.pseudonyms import Pseudonyms
 from app.guardrails.rules import RuleSet, Stage
 from app.guardrails.stream import GuardrailStreamTransformer
+from app.guardrails.warning_history import replace_prior_warnings
 from app.security import key_provider
 
 logger = logging.getLogger(__name__)
@@ -345,6 +346,7 @@ class Guard:
         readable = (viewer_copy if aligned else model_copy)(request.messages)
         messages, decisions, refused = await self.guard_messages(readable)
         if not refused:
+            messages = await replace_prior_warnings(self, readable, messages)
             return await handler(request.override(messages=messages))
         refused_indices = {slot.message for slot, _, _ in refused}
         denied_inputs = [

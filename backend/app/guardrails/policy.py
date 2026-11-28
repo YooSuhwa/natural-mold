@@ -138,7 +138,12 @@ async def template_rules(db: AsyncSession, tenant_id: uuid.UUID, ref: str) -> Ru
     )
     if version is None:
         return None
-    return RuleSet(ref, version.version, rules_from_json(version.rules))
+    return RuleSet(
+        ref,
+        version.version,
+        rules_from_json(version.rules),
+        replace_warning_history=version.replace_warning_history,
+    )
 
 
 def apply_overrides(

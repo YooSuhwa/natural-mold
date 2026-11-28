@@ -489,6 +489,11 @@
         "conversation_days": {
           "label": "Conversation retention (days)"
         },
+        "archive_days": {
+          "label": "Pre-summary archive retention (days)",
+          "help": "Keep new copies for 1–3650 days, or set to 0 to stop creating copies. Existing copies keep their original retention period.",
+          "paused": "The operator has paused archiving. This period applies to copies created after archiving resumes."
+        },
         "agent_trash_days": {
           "label": "Agent trash period (days)"
         },
@@ -2383,6 +2388,7 @@
     }
   },
   "conversationExport": {
+    "waiting": "You can export the conversation when the current response finishes.",
     "title": "Export conversation",
     "description": "Save this conversation to a file.",
     "loading": "Loading messages...",
@@ -4428,6 +4434,8 @@
         "title": "Versions of {name}",
         "description": "Published versions never change. Reverting publishes that version's rules again as a new version and makes them the draft. Runs in progress keep their rules.",
         "current": "Published now",
+        "warningsReplaced": "Warned content uses a placeholder on later turns",
+        "warningsKept": "Warned content stays unchanged on later turns",
         "meta": "{date} · {count} rules",
         "showRules": "Show rules",
         "hideRules": "Hide rules",
@@ -4454,6 +4462,8 @@
         "stages": "Checked at",
         "style": "Pseudonym form",
         "restoreForTools": "Give tools the real values",
+        "replaceWarnings": "Replace warned content on subsequent turns",
+        "replaceWarningsHint": "The model receives the original on the current turn. When enabled, later model requests use a placeholder. The conversation history keeps the original.",
         "restoreForToolsHint": "Pseudonymized names and addresses are restored in tool arguments.",
         "removeRule": "Remove rule {rule}",
         "needStage": "Choose at least one stage.",

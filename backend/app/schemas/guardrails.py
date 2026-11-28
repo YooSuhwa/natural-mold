@@ -32,6 +32,7 @@ class GuardrailTemplateChoice(BaseModel):
     kind: Literal["builtin", "company"]
     version: int
     rules: list[GuardrailRuleOut]
+    replace_warning_history: bool = False
 
 
 class GuardrailPolicyOut(BaseModel):
@@ -66,6 +67,7 @@ class GuardrailTemplateOut(BaseModel):
     description: str
     status: Literal["draft", "published", "archived"]
     draft_rules: list[dict[str, Any]]
+    replace_warning_history: bool = False
     published_version: int | None
     updated_at: datetime
 
@@ -76,12 +78,14 @@ class GuardrailTemplateCreate(BaseModel):
     # Start from another template's rules ("builtin:kr-default") or from ``rules``.
     copy_from: str | None = Field(default=None, max_length=80)
     rules: list[dict[str, Any]] | None = None
+    replace_warning_history: bool | None = None
 
 
 class GuardrailTemplateUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     description: str | None = Field(default=None, max_length=500)
     rules: list[dict[str, Any]] | None = None
+    replace_warning_history: bool | None = None
 
 
 class GuardrailTemplateVersionOut(BaseModel):
@@ -89,6 +93,7 @@ class GuardrailTemplateVersionOut(BaseModel):
 
     version: int
     rules: list[GuardrailRuleOut]
+    replace_warning_history: bool = False
     published_at: datetime
     published_by: uuid.UUID | None
 

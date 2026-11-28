@@ -1,6 +1,6 @@
 # Moldy — TASKS
 
-<!-- project-current-source: migration=i56_steer_approval_binding; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i57_guardrail_warning_history; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source-aligned snapshot: Alembic head `m77_side_chat_link`. The

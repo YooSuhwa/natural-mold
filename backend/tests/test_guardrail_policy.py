@@ -520,7 +520,11 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
     v1 = (await client.post(f"{url}/publish", headers=_version(created))).json()
     rules = v1["draft_rules"]
     next(rule for rule in rules if rule["id"] == "secrets")["action"] = "warn"
-    edited = (await client.patch(url, json={"rules": rules}, headers=_version(v1))).json()
+    edited = (
+        await client.patch(
+            url, json={"rules": rules, "replace_warning_history": True}, headers=_version(v1)
+        )
+    ).json()
     v2 = (await client.post(f"{url}/publish", headers=_version(edited))).json()
 
     current = await client.post(f"{url}/revert", json={"version": 2}, headers=_version(v2))
@@ -531,6 +535,8 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
     assert current.json()["error"]["code"] == "GUARDRAIL_TEMPLATE_VERSION_CURRENT"
     assert missing.status_code == 404
     assert reverted.status_code == 200, reverted.text
+    assert v2["replace_warning_history"] is True
+    assert reverted.json()["replace_warning_history"] is False
     assert reverted.json()["published_version"] == 3
     secrets = {r["id"]: r["action"] for r in reverted.json()["draft_rules"]}["secrets"]
     assert secrets == "block"
@@ -539,6 +545,7 @@ async def test_an_earlier_version_is_published_again_as_the_next_one(
     assert rules_now is not None and rules_now.version == 3
     assert {r.id: r.action for r in rules_now.rules}["secrets"] == "block"
     versions = (await client.get(f"{url}/versions")).json()
+    assert [v["replace_warning_history"] for v in versions] == [False, True, False]
 
     def secrets_action(rules: list[dict[str, Any]]) -> str:
         return {r["id"]: r["action"] for r in rules}["secrets"]

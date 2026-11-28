@@ -46,6 +46,7 @@ def rules_to_json(rules: RuleSet) -> dict[str, Any]:
     return {
         "template": rules.template,
         "version": rules.version,
+        "replace_warning_history": rules.replace_warning_history,
         "rules": [rule_to_json(rule) for rule in rules.rules],
     }
 
@@ -107,7 +108,12 @@ def rules_from_json(items: Any) -> tuple[Rule, ...]:
 
 def snapshot_from_json(data: dict[str, Any]) -> RuleSet:
     """A run's pinned rule set, as ``rules_to_json`` stored it."""
-    return RuleSet(str(data["template"]), int(data["version"]), rules_from_json(data["rules"]))
+    return RuleSet(
+        str(data["template"]),
+        int(data["version"]),
+        rules_from_json(data["rules"]),
+        replace_warning_history=data.get("replace_warning_history") is True,
+    )
 
 
 def company_ref(template_id: uuid.UUID) -> str:
