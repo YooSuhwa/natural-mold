@@ -25,7 +25,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, func, literal, null, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,48 +105,59 @@ class _Read:
 
 
 async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Read:
-    # The run first: events committed together with its end are then in this read.
-    run = (
-        await db.execute(
-            select(ConversationRun.status, ConversationRun.is_active).where(
+    # One snapshot covers the run state and the journal tail. An outer join from a
+    # single row also represents the interval before the first event has been stored.
+    order = (MessageEventChunk.seq_start, MessageEventChunk.created_at)
+    prefix = (
+        case((func.row_number().over(order_by=order) == 1, MessageEvent.events))
+        if cursor.first
+        else null()
+    )
+    rows = await db.execute(
+        select(
+            ConversationRun.status,
+            ConversationRun.is_active,
+            MessageEvent.id.label("record_id"),
+            prefix.label("legacy_events"),
+            MessageEventChunk.seq_end,
+            MessageEventChunk.events,
+        )
+        .select_from(select(literal(1)).subquery())
+        .outerjoin(
+            ConversationRun,
+            and_(
                 ConversationRun.id == target.run_id,
                 ConversationRun.conversation_id == target.conversation_id,
-            )
+            ),
         )
-    ).one_or_none()
-    record = (
-        await db.execute(
-            select(MessageEvent.id, MessageEvent.events).where(
+        .outerjoin(
+            MessageEvent,
+            and_(
                 MessageEvent.assistant_msg_id == target.trace_id,
                 MessageEvent.conversation_id == target.conversation_id,
-            )
+            ),
         )
-    ).one_or_none()
+        .outerjoin(
+            MessageEventChunk,
+            and_(
+                MessageEventChunk.message_event_id == MessageEvent.id,
+                MessageEventChunk.conversation_id == MessageEvent.conversation_id,
+                MessageEventChunk.assistant_msg_id == MessageEvent.assistant_msg_id,
+                MessageEventChunk.seq_start > cursor.watermark,
+            ),
+        )
+        .order_by(*order)
+    )
     events: list[dict[str, Any]] = []
     watermark = cursor.watermark
-    if record is not None:
-        if cursor.first:
-            events.extend(record.events or [])
-        chunks = await db.execute(
-            select(MessageEventChunk.seq_end, MessageEventChunk.events)
-            .where(
-                MessageEventChunk.message_event_id == record.id,
-                MessageEventChunk.conversation_id == target.conversation_id,
-                MessageEventChunk.assistant_msg_id == target.trace_id,
-                MessageEventChunk.seq_start > cursor.watermark,
-            )
-            .order_by(MessageEventChunk.seq_start, MessageEventChunk.created_at)
-        )
-        for seq_end, chunk in chunks:
-            events.extend(chunk or [])
-            watermark = max(watermark, seq_end)
-    return _Read(
-        events,
-        watermark,
-        record is not None,
-        None if run is None else run.status,
-        bool(run is not None and run.is_active),
-    )
+    batch = rows.all()
+    head = batch[0]
+    events.extend(head.legacy_events or [])
+    for row in batch:
+        if row.seq_end is not None:
+            events.extend(row.events or [])
+            watermark = max(watermark, row.seq_end)
+    return _Read(events, watermark, head.record_id is not None, head.status, bool(head.is_active))
 
 
 async def follow(
