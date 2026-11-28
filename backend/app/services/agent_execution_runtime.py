@@ -80,6 +80,8 @@ async def finish(runtime: OwnedRuntime, outcome: TerminalOutcome) -> bool:
                 runtime.worker_instance_id if terminal == "canceled" else None
             ),
         )
+        if terminal == "completed" and runtime.request.write_completion is not None:
+            await runtime.request.write_completion(db)
         await db.commit()
         return True
 

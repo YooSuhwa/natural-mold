@@ -296,21 +296,21 @@ class _Frames:
         self._lock = asyncio.Lock()
         self._timer: asyncio.Task[None] | None = None
 
-    def _append(self, name: str, data: dict[str, Any]) -> None:
+    def _event(self, name: str, data: dict[str, Any]) -> dict[str, Any]:
         self._count += 1
         ident = f"{self._trace_id}-{self._context.attempt}-{self._count}"
-        self._buffer.append({"id": ident, "event": name, "data": data})
+        return {"id": ident, "event": name, "data": data}
 
     async def start(self) -> None:
         """The run begins: the request stops waiting for a worker and follows from here."""
-        self._append(_STARTED, {})
+        self._buffer.append(self._event(_STARTED, {}))
         await self._flush()
 
     async def add(self, chunk: str) -> None:
         name, data = _parse_internal_sse(chunk)
         if name not in _STORED_EVENTS:
             return
-        self._append(name, data)
+        self._buffer.append(self._event(name, data))
         if len(self._buffer) >= _FLUSH_EVENTS:
             await self._flush()
         elif self._timer is None:
@@ -324,51 +324,57 @@ class _Frames:
             # failure that lasts fails the run there.
             await self._flush()
 
+    async def _write(
+        self, db: AsyncSession, events: list[dict[str, Any]], end: trace_storage.TraceStatus | None
+    ) -> None:
+        if events:
+            await trace_storage.append_events(
+                db,
+                conversation_id=self._conversation_id,
+                assistant_msg_id=self._trace_id,
+                events_chunk=events,
+                known_event_ids=self._stored,
+            )
+        if end is not None:
+            await trace_storage.finalize_turn(db, assistant_msg_id=self._trace_id, status=end)
+
     async def _flush(self, end: trace_storage.TraceStatus | None = None) -> None:
         async with self._lock:
             events = list(self._buffer)
             if not events and end is None:
                 return
             async with self._context.session() as db:
-                if events:
-                    await trace_storage.append_events(
-                        db,
-                        conversation_id=self._conversation_id,
-                        assistant_msg_id=self._trace_id,
-                        events_chunk=events,
-                        known_event_ids=self._stored,
-                    )
-                if end is not None:
-                    await trace_storage.finalize_turn(
-                        db, assistant_msg_id=self._trace_id, status=end
-                    )
+                await self._write(db, events, end)
                 await db.commit()
-            # Only frames that were committed leave the buffer.
             del self._buffer[: len(events)]
             self._stored.update(event["id"] for event in events)
 
-    async def _close(self, end: trace_storage.TraceStatus) -> None:
+    async def _stop_timer(self) -> None:
         timer, self._timer = self._timer, None
         if timer is not None:
             timer.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await timer
-        await self._flush(end)
 
-    async def end(self) -> None:
-        """The stream's last frame: the request closes its stream normally."""
-        self._append(_FINISHED, {})
-        await self._close("completed")
+    async def end(self, db: AsyncSession) -> None:
+        """Publish the tail and closing frame in the owner's successful terminal transaction."""
+        await self._stop_timer()
+        async with self._lock:
+            # Keep the pending frames if the owner's transaction rolls back. The failure
+            # path can then persist them together with the actual error.
+            events = [*self._buffer, self._event(_FINISHED, {})]
+            await self._write(db, events, "completed")
 
     async def fail(self, message: str) -> None:
         """The stream's last frame: the request answers with this message."""
-        self._append(_ERROR, {"message": message})
-        await self._close("failed")
+        self._buffer.append(self._event(_ERROR, {"message": message}))
+        await self._stop_timer()
+        await self._flush("failed")
 
 
 async def _store_stream(execution: runtime_service.ApiOwnedExecution, frames: _Frames) -> None:
     await frames.start()
-    stream = runtime_service.stream_owned_run(execution)
+    stream = runtime_service.stream_owned_run(replace(execution, write_completion=frames.end))
     try:
         async for chunk in stream:
             await frames.add(chunk)
@@ -527,8 +533,9 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 await db.refresh(run)
             else:
                 await _store_stream(execution, frames)
-                await runtime_service.mark_run_succeeded(db, run, output={})
-                await frames.end()
+                await db.refresh(run)
+                if run.status == "canceled":
+                    await frames.fail(_STOPPED)
         except asyncio.CancelledError:
             # The run was stopped and recorded its own end. The job reports it now instead
             # of holding its lease until it expires.

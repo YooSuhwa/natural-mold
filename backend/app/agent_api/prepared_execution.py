@@ -135,6 +135,7 @@ def _ownership(request: ApiOwnedExecution) -> owned.RuntimeOwnershipRequest:
         request.conversation_id,
         request.root_agent_id,
         request.context,
+        write_completion=request.write_completion,
     )
 
 

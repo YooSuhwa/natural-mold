@@ -29,6 +29,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.schemas.conversation_refs import JsonValue
 from app.services import chat_service
+from app.services.agent_execution_lifecycle import CompletionWriter
 from app.services.agent_execution_runtime import (
     RuntimeOwnershipRequest,
     run_owned_execution,
@@ -67,6 +68,7 @@ class ApiOwnedExecution:
     # BLOCKED; ``wait`` (a native wait call of an inbox deployment) pauses for the inbox.
     api_run_id: uuid.UUID | None = None
     approval: Literal["wait", "block"] = "block"
+    write_completion: CompletionWriter | None = None
 
 
 def approval_mode(deployment: AgentDeployment, *, native_wait: bool) -> Literal["wait", "block"]:
@@ -160,6 +162,7 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
         request.conversation_id,
         request.root_agent_id,
         request.context,
+        write_completion=request.write_completion,
     )
 
     async def operation() -> AsyncGenerator[str, None]:

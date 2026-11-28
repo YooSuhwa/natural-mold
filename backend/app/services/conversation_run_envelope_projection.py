@@ -77,6 +77,7 @@ async def project_owned_envelopes(
                 AgentApiRun.id,
                 AgentApiRun.conversation_run_id,
                 AgentApiRun.status,
+                AgentApiRun.mode,
                 raiseload=True,
             ),
             noload(AgentApiRun.deployment),
@@ -117,9 +118,11 @@ async def project_owned_envelopes(
         step.status = workflow_step_status_for_run(run.status)
     if api_run is not None:
         api_run.status = api_status_for_run(run.status)
-        if run.status == "completed" and api_answer is not None:
-            # A wait caller can observe success as soon as this transaction commits.
-            api_run.output = {"answer": api_answer}
+        if run.status == "completed" and (
+            api_answer is not None or api_run.mode in {"stream", "openai_stream"}
+        ):
+            # A caller can observe success as soon as this transaction commits.
+            api_run.output = {"answer": api_answer} if api_answer is not None else {}
             api_run.finished_at = run.completed_at
         if run.status == "canceled":
             # A canceled run needs no worker slot to report its outcome to the HTTP waiter.

@@ -513,7 +513,8 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     await frames.add(_chunk("content_delta", content="d"))  # the third buffered frame
 
     assert await stored() == ["run_started"] + ["content_delta"] * 4
-    await frames.end()
+    await frames.end(db)
+    await db.commit()
     async with TestSession() as other:
         record = await trace_storage.get_trace_by_msg_id(other, trace)
     assert record is not None and record.status == "completed"
@@ -521,3 +522,45 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     assert [event["data"].get("content") for event in record.events[1:5]] == ["a", "b", "c", "d"]
     # IDs carry the claim: a second claim never collides with the first one's frames.
     assert all(event["id"].startswith(f"{trace}-2-") for event in record.events)
+
+
+async def test_worker_commits_the_stream_tail_with_the_successful_run(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import agent_execution_runtime
+    from app.services.agent_execution_lifecycle import OwnedRuntime, TerminalOutcome
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    _executor(monkeypatch)
+    finish = agent_execution_runtime.finish
+    at_commit: list[tuple[str, str | None, list[str]]] = []
+
+    async def observe(runtime: OwnedRuntime, outcome: TerminalOutcome) -> bool:
+        result = await finish(runtime, outcome)
+        if outcome == "completed":
+            async with TestSession() as reader:
+                run = (await reader.scalars(select(AgentApiRun))).one()
+                trace = await trace_storage.get_trace_by_msg_id(reader, str(runtime.request.run_id))
+                assert trace is not None and run.finished_at is not None
+                at_commit.append((run.status, trace.status, [e["event"] for e in trace.events]))
+        return result
+
+    monkeypatch.setattr(agent_execution_runtime, "finish", observe)
+    response = await _streamed(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        ),
+        await _worker(),
+        _gate(monkeypatch),
+    )
+    assert response.status_code == 200
+    assert at_commit == [
+        (
+            "succeeded",
+            "completed",
+            ["run_started", "content_delta", "content_delta", "tool_call_start", "run_finished"],
+        )
+    ]
