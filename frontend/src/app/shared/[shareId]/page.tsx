@@ -268,9 +268,13 @@ function DividerLabel({ children }: { children: React.ReactNode }) {
 }
 
 function UserMessageItem({ message }: { message: Message }) {
+  const t = useTranslations('chat.runSteer')
   return (
     <li className="flex justify-end">
       <div className="moldy-chat-card max-w-[85%] px-4 py-3 text-sm text-foreground">
+        {message.is_steer && (
+          <span className="text-xs text-muted-foreground">{t('bubbleLabel')}</span>
+        )}
         <p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p>
       </div>
     </li>

@@ -30,6 +30,7 @@ from app.agent_runtime.chat_steer_model_delivery import (
     run_receipt,
     steer_message_id,
 )
+from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_input_receipt import text_digest
 from app.agent_runtime.prepared_run_write_capability import (
     PreparedRunWriteCapability,
@@ -38,7 +39,11 @@ from app.agent_runtime.prepared_run_write_capability import (
 )
 from app.config import settings
 from app.database import SessionTenant, tenant_session
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, STEER_RECEIPTS_CHANNEL
+from app.schemas.conversation_graph_input import (
+    STEER_INPUT_MARKER,
+    STEER_POSITION,
+    STEER_RECEIPTS_CHANNEL,
+)
 
 if TYPE_CHECKING:
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
@@ -127,11 +132,24 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                     run_id=run.run_id,
                     checkpointed_ids=seen,
                 )
+                position: dict[str, str | int | None] = {"message_id": None, "offset": 0}
+                if rows:
+                    for previous in reversed(state["messages"]):
+                        if isinstance(previous, AIMessage):
+                            position = {
+                                "message_id": previous.id,
+                                "offset": len(content_to_text(previous.content)),
+                            }
+                            break
+                        if isinstance(
+                            previous, HumanMessage
+                        ) and not previous.response_metadata.get(STEER_INPUT_MARKER):
+                            break
                 messages = [
                     HumanMessage(
                         content=row.text,
                         id=steer_message_id(row.id),
-                        response_metadata={STEER_INPUT_MARKER: True},
+                        response_metadata={STEER_INPUT_MARKER: True, STEER_POSITION: position},
                     )
                     for row in rows
                 ]

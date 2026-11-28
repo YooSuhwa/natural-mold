@@ -433,7 +433,13 @@ function publicTranscript(
             )
       messages.push(
         message.role === 'user'
-          ? { ...identity, role: 'user', content }
+          ? {
+              ...identity,
+              role: 'user',
+              content,
+              ...(message.name === 'moldy_steer' &&
+                !message.subagentRunId && { name: 'moldy_steer' }),
+            }
           : { ...identity, role: 'tool', content, toolCallId: message.toolCallId },
       )
     }

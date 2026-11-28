@@ -15,7 +15,7 @@ import orjson
 from app.agent_runtime import event_names
 from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.model_input_receipt import text_digest
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, validated_steer_metadata
 
 
 class RecoveryOutputStarted(ValueError):
@@ -209,11 +209,12 @@ def _verified_steer_message(
         or not isinstance(message_id, str)
         or message_id not in expected
         or data["additional_kwargs"] != {}
-        or data["response_metadata"] != {STEER_INPUT_MARKER: True}
+        or not validated_steer_metadata(data["response_metadata"])
         or not isinstance(content, str)
         or text_digest(content) != expected[message_id]
         or not isinstance(metadata, Mapping)
-        or metadata.get("langgraph_node") != "RunSteerMiddleware.before_model"
+        or metadata.get("langgraph_node")
+        not in {"RunSteerMiddleware.before_model", "RunSteerMiddleware.after_agent"}
         or metadata.get("thread_id") != thread_id
         or metadata.get("moldy_run_id", run_id) != run_id
     ):

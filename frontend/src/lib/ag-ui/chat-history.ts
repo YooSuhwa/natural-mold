@@ -28,6 +28,7 @@ export interface AgUiChatSessionState {
   readonly snapshot: WireChatSnapshot | null
   readonly activities: readonly AgUiActivitySnapshot[]
   readonly nativeActivities: readonly RunActivity[]
+  readonly liveSteerIds: ReadonlySet<string>
   readonly liveActivityIds: ReadonlySet<string>
   readonly subagents: readonly AgUiHistoryChild[]
   readonly messageLinks: readonly AgUiMessageLink[]
@@ -60,6 +61,7 @@ const initialState = (): AgUiChatSessionState => ({
   snapshot: null,
   activities: [],
   nativeActivities: [],
+  liveSteerIds: new Set<string>(),
   liveActivityIds: new Set<string>(),
   subagents: [],
   messageLinks: [],
@@ -247,6 +249,11 @@ export function createAgUiChatSession({
           snapshot.activeRunId === state.attachBlockedRunId ? state.attachBlockedRunId : null,
         activities,
         nativeActivities: restoreAgUiNativeActivities(snapshot),
+        liveSteerIds: new Set(
+          snapshot.messages
+            .filter((m) => m.role === 'user' && m.name === 'moldy_steer')
+            .map((m) => m.id),
+        ),
         liveActivityIds: retainFresh,
         subagents: snapshot.subagents,
         messageLinks: snapshot.messageLinks,
@@ -560,6 +567,9 @@ export function createAgUiChatSession({
         return finishChild(event)
       case 'TEXT_MESSAGE_START': {
         const messageId = id(event.messageId)
+        if (!lane && messageId && event.role === 'user' && event.name === 'moldy_steer') {
+          publish({ liveSteerIds: new Set([...state.liveSteerIds, messageId]) })
+        }
         if (messageId && (!event.role || event.role === 'assistant'))
           assistantByLane.set(lane, messageId)
         return

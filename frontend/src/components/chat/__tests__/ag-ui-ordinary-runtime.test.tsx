@@ -89,6 +89,40 @@ it('sends once, reopens the pending approval by GET, then resumes the current in
   expect(api.commands[1].runId).not.toBe(api.commands[0].runId)
 })
 
+it('shows a live user supplement between two answers and restores the same order', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ textOnly: true, withSteer: true })
+  const first = openChat()
+  await userEvent.setup().type(await screen.findByRole('textbox'), question + '{Enter}')
+  const assertBubbles = async () => {
+    await waitFor(() => {
+      const firstAnswer = screen.getByText('첫 답변입니다.').closest('[data-moldy-message-role]')
+      const supplement = screen.getByText('표로 정리해줘').closest('[data-moldy-message-role]')
+      const lastAnswer = screen.getByText(answer).closest('[data-moldy-message-role]')
+      if (!firstAnswer || !supplement || !lastAnswer) throw new Error('Missing chat bubble')
+      expect(firstAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
+      expect(supplement).toHaveAttribute('data-moldy-message-role', 'user')
+      expect(supplement).toHaveTextContent('보충')
+      expect(lastAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
+      expect(
+        firstAnswer.compareDocumentPosition(supplement) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        supplement.compareDocumentPosition(lastAnswer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+  }
+  try {
+    await assertBubbles()
+  } finally {
+    api.finishStream()
+  }
+  await waitFor(() => expect(api.observedCompletedSnapshot).toHaveBeenCalled())
+  first.unmount()
+  openChat()
+  await assertBubbles()
+})
+
 it('replays another tab’s running answer without submitting a run or generating a new suggestion', async () => {
   const api = installChatApi({ activeRunId: 'original-active-run' })
   openChat()

@@ -3,7 +3,13 @@
 import { Suspense, useContext } from 'react'
 import { MessagePrimitive, useAuiState } from '@assistant-ui/react'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
-import { storedChatMessageId, wireChatMessageId } from '@/lib/ag-ui/chat-message-identity'
+import {
+  AgUiSteerMessageContext,
+  hasLaterSteeredAnswer,
+  isSteerBubble,
+  storedChatMessageId,
+  wireChatMessageId,
+} from '@/lib/ag-ui/chat-message-identity'
 import { AlertTriangleIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
@@ -56,6 +62,9 @@ function UserMessage() {
   const { isBuilder, readOnlyConversation, showMessageTimestamp, user } =
     useAssistantThreadDynamicContext()
   const { messageId, wireId } = useTranscriptAnchor()
+  const t = useTranslations('chat.runSteer')
+  const liveSteerIds = useContext(AgUiSteerMessageContext)
+  const isSteer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
   const text = useAuiState((s) =>
     s.message.content
       .filter((part) => part.type === 'text')
@@ -66,7 +75,7 @@ function UserMessage() {
   const metaRow = (
     <MessageMetaRow>
       {!readOnlyConversation && <BranchPicker />}
-      {!readOnlyConversation && <EditButton />}
+      {!readOnlyConversation && !isSteer && <EditButton />}
       <CopyButton />
       {showMessageTimestamp && <MessageTimestamp />}
     </MessageMetaRow>
@@ -78,7 +87,7 @@ function UserMessage() {
       </Suspense>
     )
   }
-  if (quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
+  if (!isSteer && quotedResources) return <QuotedResourceMessage quotes={quotedResources} />
   return (
     <div
       className="group relative flex justify-end gap-3"
@@ -88,6 +97,7 @@ function UserMessage() {
       tabIndex={-1}
     >
       <div className="flex w-full max-w-[80%] flex-col items-end">
+        {isSteer && <span className="text-xs text-muted-foreground">{t('bubbleLabel')}</span>}
         <div
           className="moldy-chat-bubble-user px-4 py-2.5 text-sm leading-relaxed"
           data-chat-quote-text
@@ -140,15 +150,23 @@ function AssistantMessage() {
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const liveSteerIds = useContext(AgUiSteerMessageContext)
+  const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
+  const followedBySteer = useAuiState((s) =>
+    hasLaterSteeredAnswer(s.thread.messages, s.message.index, liveSteerIds),
+  )
+  // The SDK streams TEXT_MESSAGE frames into assistant slots even for a user frame.
+  // Use the root user event or restored profile to identify supplemental instructions.
+  if (steer) return <UserMessage />
   const isFailedNotice = terminalNotice === 'failed'
   const metaRow = isFailedNotice ? null : (
     <MessageMetaRow>
       {!readOnlyConversation && <BranchPicker />}
       <CopyButton />
       <PinSummaryButton />
-      {!readOnlyConversation && <RegenerateButton />}
+      {!readOnlyConversation && !followedBySteer && <RegenerateButton />}
       <FeedbackButtons />
-      <TokenUsagePopover />
+      {!followedBySteer && <TokenUsagePopover />}
       {showMessageTimestamp && <MessageTimestamp />}
     </MessageMetaRow>
   )
@@ -198,7 +216,7 @@ function AssistantMessage() {
             <AssistantMessageParts />
             <AssistantArtifactCards />
             <AssistantCompactionMarker />
-            <MessageRunSummary />
+            {!followedBySteer && <MessageRunSummary />}
           </>
         )}
         {metaRow}

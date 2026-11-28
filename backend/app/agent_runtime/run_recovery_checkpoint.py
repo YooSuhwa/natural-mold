@@ -21,7 +21,11 @@ from app.agent_runtime.model_input_receipt import text_digest
 from app.agent_runtime.recovery_stream import recovery_stream_cursor
 from app.agent_runtime.runtime_config import AgentConfig
 from app.chat_recovery.fence import current_run_fence
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, STEER_RECEIPTS_CHANNEL
+from app.schemas.conversation_graph_input import (
+    STEER_INPUT_MARKER,
+    STEER_RECEIPTS_CHANNEL,
+    validated_steer_metadata,
+)
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 RECOVER_GRAPH_HEAD = object()
@@ -140,8 +144,7 @@ def turn_tools(
                 raise RecoveryCheckpointBlocked()
             if (
                 names.keys() != completed
-                or message.response_metadata.keys() != {STEER_INPUT_MARKER}
-                or message.response_metadata.get(STEER_INPUT_MARKER) is not True
+                or not validated_steer_metadata(message.response_metadata)
                 or message.additional_kwargs
                 or message.name is not None
                 or message.id != supplement[0]

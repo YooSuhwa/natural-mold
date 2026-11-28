@@ -7,6 +7,7 @@ import type { Message, MessagesEnvelope, ToolCallInfo } from '@/lib/types'
  */
 
 export interface ExportLabels {
+  readonly steer: string
   readonly roleUser: string
   readonly roleAssistant: string
   readonly roleTool: string
@@ -35,7 +36,10 @@ function attachmentsToMarkdown(
 }
 
 function messageToMarkdown(message: Message, labels: ExportLabels): string {
-  const parts: string[] = [`## ${roleLabel(message.role, labels)} · ${message.created_at}`]
+  const label = message.is_steer
+    ? `${labels.roleUser} · ${labels.steer}`
+    : roleLabel(message.role, labels)
+  const parts: string[] = [`## ${label} · ${message.created_at}`]
   const content = message.content.trim()
   if (content) parts.push(content)
   if (message.tool_calls && message.tool_calls.length > 0) {

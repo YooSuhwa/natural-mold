@@ -9,6 +9,7 @@ import {
 
 const labels: ExportLabels = {
   roleUser: '사용자',
+  steer: '보충',
   roleAssistant: '어시스턴트',
   roleTool: '도구',
   toolCalls: '도구 호출',
@@ -35,6 +36,8 @@ describe('conversationToMarkdown', () => {
       [
         msg({ role: 'user', content: '안녕' }),
         msg({ id: 'm2', role: 'assistant', content: '반가워요' }),
+        msg({ id: 'm3', content: '짧게 부탁해요', is_steer: true }),
+        msg({ id: 'm4', role: 'assistant', content: '반가워!' }),
       ],
       { title: '테스트 대화', exportedAt: '2026-07-02T00:00:00Z', labels },
     )
@@ -42,7 +45,7 @@ describe('conversationToMarkdown', () => {
     expect(md).toContain('## 사용자 · 2026-07-02T00:00:00Z')
     expect(md).toContain('안녕')
     expect(md).toContain('## 어시스턴트')
-    expect(md).toContain('반가워요')
+    expect(md).toMatch(/반가워요[\s\S]+## 사용자 · 보충[\s\S]+짧게 부탁해요[\s\S]+반가워!/)
   })
 
   it('tool_calls와 attachments를 렌더한다', () => {

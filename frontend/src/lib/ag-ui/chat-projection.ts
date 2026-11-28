@@ -71,7 +71,7 @@ function rootedIds(records: ReadonlyMap<string, SavedRecord>): Set<string> {
 
 function isReplayed({ message, link }: SavedRecord, snapshot: WireChatSnapshot): boolean {
   return (
-    message.role !== 'user' &&
+    (message.role !== 'user' || message.name === 'moldy_steer') &&
     snapshot.activeRunId !== null &&
     (link.runId === snapshot.activeRunId ||
       (snapshot.physicalRunId !== null && link.physicalRunId === snapshot.physicalRunId))
@@ -184,6 +184,8 @@ function restoredRoot(
     : (row?.branch_index ?? checkpoints?.indexOf(checkpointId ?? '') ?? -1)
   const custom = {
     ...like.metadata?.custom,
+    ...(record.message.role === 'user' &&
+      record.message.name === 'moldy_steer' && { isSteer: true }),
     ...(approvals && { moldyToolApprovalDecisions: Object.fromEntries(approvals) }),
     ...(selectedCheckpoint && { moldySelectedCheckpointId: selectedCheckpoint }),
     ...(link.uiMessageId && { publicMessageId: link.uiMessageId }),

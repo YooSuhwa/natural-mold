@@ -1,16 +1,41 @@
 """Graph inputs accepted from chat clients."""
 
+from collections.abc import Mapping
 from typing import Annotated, Final, TypeVar
 
 from pydantic import AfterValidator
 
 OMITTED_MEDIA_KEY: Final = "moldy_omitted_media"
 STEER_INPUT_MARKER: Final = "moldy_steer_input"
+STEER_POSITION: Final = "moldy_steer_position"
+STEER_AUTHOR: Final = "moldy_steer"
 STEER_RECEIPTS_CHANNEL: Final = "moldy_run_steer_receipts"
 CHILD_RECEIPTS_CHANNEL: Final = "moldy_child_model_receipts"
 PRIVATE_STEER_CHANNELS: Final[frozenset[str]] = frozenset(
     (STEER_RECEIPTS_CHANNEL, CHILD_RECEIPTS_CHANNEL)
 )
+
+
+def public_steer_metadata(metadata: object) -> bool:
+    """Recognize the positioned root-chat input, distinct from private child instructions."""
+    if not isinstance(metadata, Mapping) or metadata.get(STEER_INPUT_MARKER) is not True:
+        return False
+    position = metadata.get(STEER_POSITION)
+    return (
+        isinstance(position, Mapping)
+        and position.keys() == {"message_id", "offset"}
+        and (position["message_id"] is None or isinstance(position["message_id"], str))
+        and type(position["offset"]) is int
+        and position["offset"] >= 0
+    )
+
+
+def validated_steer_metadata(metadata: object) -> bool:
+    if not isinstance(metadata, Mapping):
+        return False
+    return (metadata.keys() == {STEER_INPUT_MARKER} and metadata[STEER_INPUT_MARKER] is True) or (
+        metadata.keys() == {STEER_INPUT_MARKER, STEER_POSITION} and public_steer_metadata(metadata)
+    )
 
 
 def is_omitted_user_message(message: object) -> bool:
@@ -34,6 +59,8 @@ def _check_public_channels[T](values: dict[str, T]) -> dict[str, T]:
     while pending:
         item = pending.pop()
         if isinstance(item, dict):
+            if STEER_POSITION in item:
+                raise ValueError("Steer positioning is managed by the runtime")
             if OMITTED_MEDIA_KEY in item:
                 raise ValueError("Media omission metadata is managed by the runtime")
             # Content blocks are data. Only message/envelope fields can mint

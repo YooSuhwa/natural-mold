@@ -60,8 +60,10 @@ function ExportDialogBody({
   const t = useTranslations('conversationExport')
   const { data: envelope, isLoading, isError } = useMessagesEnvelope(conversationId)
 
+  const tSteer = useTranslations('chat.runSteer')
   const labels: ExportLabels = {
     roleUser: t('role.user'),
+    steer: tSteer('bubbleLabel'),
     roleAssistant: t('role.assistant'),
     roleTool: t('role.tool'),
     toolCalls: t('toolCalls'),

@@ -141,6 +141,16 @@ export function convertMoldyLangChainMessage(
   const terminalNotice = terminalNoticeFromMessage(message)
   const uiData = (message as BaseMessage & { uiData?: UIDataItem[] | null }).uiData ?? null
   const converted = convertLangChainBaseMessage(message, metadata)
+  if (
+    converted.role === 'user' &&
+    isRecord(message.response_metadata) &&
+    isRecord(message.response_metadata.moldy_steer_position)
+  ) {
+    return {
+      ...converted,
+      metadata: { ...converted.metadata, custom: { ...converted.metadata?.custom, isSteer: true } },
+    }
+  }
   return attachTerminalNoticeBoundary(
     attachUIDataParts(
       attachTerminalNoticeMetadata(
