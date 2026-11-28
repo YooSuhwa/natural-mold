@@ -293,6 +293,7 @@ class _Frames:
         self._buffer: list[dict[str, Any]] = []
         self._stored: set[str] = set()
         self._count = 0
+        self._first_text = True
         self._lock = asyncio.Lock()
         self._timer: asyncio.Task[None] | None = None
 
@@ -311,6 +312,13 @@ class _Frames:
         if name not in _STORED_EVENTS:
             return
         self._buffer.append(self._event(name, data))
+        if self._first_text and name == "content_delta":
+            self._first_text = False
+            # Later frames are batched. A remote reader can display the first one immediately.
+            with contextlib.suppress(SQLAlchemyError):
+                await self._flush()
+            if not self._buffer:
+                return
         if len(self._buffer) >= _FLUSH_EVENTS:
             await self._flush()
         elif self._timer is None:

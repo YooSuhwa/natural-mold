@@ -491,9 +491,7 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     await frames.start()
     assert await stored() == ["run_started"]
     await frames.add(_chunk("content_delta", content="a"))
-    assert await stored() == ["run_started"]  # buffered until the timer
-    await asyncio.sleep(0.15)
-    assert await stored() == ["run_started", "content_delta"]
+    assert await stored() == ["run_started", "content_delta"]  # first text commits immediately
 
     # A flush that fails keeps its frames for the next one.
     real, failing = trace_storage.append_events, True
