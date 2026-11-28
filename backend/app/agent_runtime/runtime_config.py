@@ -205,6 +205,13 @@ class AgentConfig:
 
 
 @dataclass
+class OrganizationChatConfig(AgentConfig):
+    """Org policy for an ordinary conversation, retained when its run config is cloned."""
+
+    archive_days: int = field(kw_only=True)
+
+
+@dataclass
 class RuntimeComponents:
     model_candidates: list[BaseChatModel]
     model: BaseChatModel

@@ -96,6 +96,7 @@ class ScopedOffloadBackend(CompositeBackend):
             self._current_run_root = safe_dir(self._spill_conversation_root, (self._run,))
             self._current_spill_root = safe_dir(self._current_run_root, (self._actor,))
         artifacts_root = f"{VIRTUAL_ROOT}/{self._owner}/{self._conversation}/{self._actor}"
+        self.archive_days: int | None = None
         self._archive_owner_id = archive_owner_id
         archive_scope = OffloadMutationScope(
             internal, token("owner", archive_owner_id or identity.owner_id), self._conversation
@@ -125,9 +126,11 @@ class ScopedOffloadBackend(CompositeBackend):
 
     def for_actor(self, actor_id: UUID | str) -> ScopedOffloadBackend:
         """Build an actor sibling while retaining the trusted request scope."""
-        return ScopedOffloadBackend(
+        sibling = ScopedOffloadBackend(
             self._data_dir, self._identity, actor_id, archive_owner_id=self._archive_owner_id
         )
+        sibling.archive_days = self.archive_days
+        return sibling
 
     def _history_leaf(self, path: str) -> str:
         prefix = f"{self.artifacts_root}/conversation_history/"
@@ -190,6 +193,7 @@ class ScopedOffloadBackend(CompositeBackend):
             messages,
             previous=self._history_leaf(previous_file_path) if previous_file_path else None,
             read_legacy=read_legacy,
+            retention_days=self.archive_days,
         )
         return f"{self.artifacts_root}/conversation_history/{leaf}"
 

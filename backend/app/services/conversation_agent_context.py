@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
@@ -19,7 +20,7 @@ from app.agent_runtime.identity import (
     resolve_agent_run_identity,
 )
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_policy import (
     SKILL_BUILDER_RUNTIME_POLICY,
     ResolvedRuntimePolicy,
@@ -34,6 +35,8 @@ from app.exceptions import ConflictError
 from app.feature_settings import CHAT_STEER, effective_setting
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
+from app.models.organization import Organization
+from app.schemas.retention import org_retention
 from app.services import chat_service
 from app.services.authorized_runtime import prepare_authorized_runtime
 from app.services.conversation_run_steers import CONVERSATION_STEERS
@@ -146,7 +149,15 @@ async def resolve_agent_context(
         conv.source != INDEPENDENT_JOB_SOURCE
         and (await effective_setting(db, CHAT_STEER, context)).value is True
     )
-    cfg = AgentConfig(
+    archive_days = org_retention(
+        await db.scalar(
+            select(Organization.settings).where(
+                Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
+            )
+        )
+    ).archive_days
+    cfg = OrganizationChatConfig(
+        archive_days=archive_days,
         org_context=context,
         provider=agent.model.provider,
         independent_job=conv.source == INDEPENDENT_JOB_SOURCE,

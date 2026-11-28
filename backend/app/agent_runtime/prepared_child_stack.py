@@ -52,6 +52,7 @@ from langchain.agents.middleware import AgentMiddleware, ModelRefusalMiddleware
 from app.agent_runtime.deep_agent_factory import actor_backend_impl
 from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
+from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 
 type _Middleware = AgentMiddleware[Any, Any, Any]
 
@@ -96,6 +97,7 @@ def prepared_child_spec(
     backend: Any,
     interrupt_on: dict[str, Any] | None = None,
     skills: list[str] | None = None,
+    private_summary_history: bool = False,
     parent_middleware: Sequence[_Middleware] = (),
     head: Sequence[_Middleware] = (),
     tail: Sequence[_Middleware] = (),
@@ -121,7 +123,9 @@ def prepared_child_spec(
             custom_tool_descriptions=profile.tool_description_overrides,
             permissions=permissions,
         ),
-        create_summarization_middleware(model, child_backend),
+        (private_chat_summarizer if private_summary_history else create_summarization_middleware)(
+            model, child_backend
+        ),
         PatchToolCallsMiddleware(),
     ]
     core_names = {m.name for m in stack}

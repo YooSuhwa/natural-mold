@@ -23,6 +23,7 @@ class LeaderSchedulerJobId(StrEnum):
     AUTHZ_EXPIRY = "authz_expiry_cleanup"
     AUTHZ_ALERT = "authz_backlog_alert"
     AUTHZ_DELEGATION_VALIDATE = "authz_delegation_validate"
+    CHAT_ARCHIVE_EXPIRY = "chat_archive_expiry"
     RETENTION_SWEEP = "retention_sweep"
     TENANT_PURGE = "tenant_purge"
     TENANT_EXPORT_GC = "tenant_export_gc"

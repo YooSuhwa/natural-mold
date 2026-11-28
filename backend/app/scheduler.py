@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -1040,6 +1041,27 @@ async def retention_sweep_run() -> None:
         await job.run_retention_sweep(still_leader=scheduler_leader_is_healthy)
     except Exception:  # noqa: BLE001 — keep cron alive
         logger.exception("retention sweep failed; will retry next run")
+
+
+async def expire_chat_archives() -> None:
+    from app.agent_runtime.history_archive_retention import purge_expired_archive_chunks
+    from app.agent_runtime.runtime_config import runtime_data_dir
+
+    count = await asyncio.to_thread(
+        purge_expired_archive_chunks, runtime_data_dir(), int(datetime.now(UTC).timestamp())
+    )
+    if count:
+        logger.info("Removed %d expired chat archive chunks", count)
+
+
+def register_archive_expiry_job() -> None:
+    # Independent of the optional sweep that deletes whole conversations and accounts.
+    _register_cron_job(
+        job_id=LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY,
+        cron_expr=settings.retention_sweep_cron,
+        cron_setting_name="retention_sweep_cron",
+        log_label="chat archive expiry",
+    )
 
 
 def register_retention_sweep_job() -> None:

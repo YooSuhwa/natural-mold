@@ -152,6 +152,7 @@ async def materialize_prepared_lease(
             "projector": PreparedStateProjector(),
             "interrupt_on": mcp_interrupt_on(inputs, mcp),
             "skills": inputs.skills,
+            "private_summary_history": inputs.private_summary_history,
         }
         root_common = {
             **common,

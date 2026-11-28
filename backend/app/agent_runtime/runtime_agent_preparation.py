@@ -22,7 +22,7 @@ from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
 from app.agent_runtime.runtime.goal_run import goal_setup_allowed
-from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
+from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig, RuntimeComponents
 from app.agent_runtime.runtime_facade_bindings import runtime_attr
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_preparation import (
@@ -302,7 +302,11 @@ async def _prepare_agent(
 
     build_started = time.perf_counter()
     archive_scope = (
-        chat_archive_build(components.backend, writes_enabled=settings.chat_archive_writes_enabled)
+        chat_archive_build(
+            components.backend,
+            writes_enabled=settings.chat_archive_writes_enabled,
+            retention_days=cfg.archive_days if isinstance(cfg, OrganizationChatConfig) else None,
+        )
         if isinstance(components.backend, ScopedOffloadBackend)
         and cfg.archive_owner_user_id is not None
         and cfg.run_path == "chat"

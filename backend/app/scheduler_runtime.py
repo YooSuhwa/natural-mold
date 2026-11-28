@@ -23,6 +23,7 @@ from app.scheduler import (
     cleanup_skill_runtime_roots,
     draft_conversation_gc_run,
     evict_expired_brokers,
+    expire_chat_archives,
     fire_workflow_schedules,
     get_scheduler,
     get_trigger_job_next_run_at,
@@ -33,6 +34,7 @@ from app.scheduler import (
     recover_conversation_queue,
     refresh_token_gc_run,
     register_approval_sweep_job,
+    register_archive_expiry_job,
     register_authz_jobs,
     register_broker_eviction_job,
     register_catalog_update_job,
@@ -128,6 +130,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await resume_workflow_chats()
         case LeaderSchedulerJobId.WORKFLOW_SCHEDULES:
             await fire_workflow_schedules()
+        case LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY:
+            await expire_chat_archives()
         case LeaderSchedulerJobId.RETENTION_SWEEP:
             await retention_sweep_run()
         case LeaderSchedulerJobId.TENANT_PURGE:
@@ -228,6 +232,7 @@ async def activate_scheduler() -> None:
     register_goal_sandbox_maintenance_job()
     register_authz_jobs()
     register_retention_sweep_job()
+    register_archive_expiry_job()
     register_tenant_purge_job()
     register_tenant_export_gc_job()
     register_approval_sweep_job()

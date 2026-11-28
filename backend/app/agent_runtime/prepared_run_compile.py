@@ -37,6 +37,7 @@ from app.agent_runtime.prepared_task_middleware import (
     compiled_subagent_entries,
 )
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.guardrails.middleware import Guard, guard_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
 
@@ -104,6 +105,7 @@ def compile_children(
     parent_middleware: Sequence[Middleware],
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
+    private_summary_history: bool = False,
     child_controls: Mapping[str, ChildTaskLifecycle] | None = None,
 ) -> tuple[Mapping[RunnableKey, Any], Mapping[str, tuple[str, ...]]]:
     """Compile every ``(child_id, variant)`` bottom-up; ``None`` compiler means probe."""
@@ -141,6 +143,7 @@ def compile_children(
             interrupt_on=inherited[child.parent_path],
             skills=skills,
             parent_middleware=parent_middleware,
+            private_summary_history=private_summary_history,
             head=head,
             tail=tail,
         )
@@ -207,6 +210,7 @@ def compile_root(
     memory: list[str] | None,
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
+    private_summary_history: bool = False,
     child_controls: Mapping[str, ChildTaskLifecycle] | None = None,
 ) -> Any:
     """Compile the root with ``[interceptor, *app_middleware]`` as the app slice."""
@@ -228,7 +232,11 @@ def compile_root(
         model,
         list(tools),
         system_prompt,
-        middleware=list(app_middleware),
+        middleware=(
+            [*app_middleware, private_chat_summarizer(model, backend)]
+            if private_summary_history
+            else list(app_middleware)
+        ),
         interrupt_on=interrupt_on,
         checkpointer=checkpointer,
         backend=backend,

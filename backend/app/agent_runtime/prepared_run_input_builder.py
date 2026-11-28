@@ -45,7 +45,7 @@ from app.agent_runtime.runtime.model_refusal import (
 )
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
@@ -339,6 +339,7 @@ def build_preparation_inputs(
     if cfg.memory_recall_block:
         root_middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
     return PreparationInputs(
+        private_summary_history=isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat",
         independent_job=cfg.independent_job,
         thread_id=cfg.thread_id,
         system_prompt=prompt,

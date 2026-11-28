@@ -423,7 +423,7 @@ class Settings(AuthzSettings):
     compaction_marker_enabled: bool = True
     # Write immutable original-message archives on standard chat roots. Prepared leases
     # only authorize run-local storage. Existing archive reads survive disabling writes.
-    chat_archive_writes_enabled: bool = False
+    chat_archive_writes_enabled: bool = True
     child_tasks_enabled: bool = False
     # Parent Task 10 — opt-in gate for executing runs through a prepared lease
     # (materialize under the canonical locks, then dispatch the frozen graph).

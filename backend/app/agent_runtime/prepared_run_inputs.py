@@ -139,6 +139,7 @@ class PreparationInputs:
     guardrails: PreparedGuardrails | None = None
     # Transient preparation resources closed before the marker is written.
     transient_closers: tuple[Closer, ...] = ()
+    private_summary_history: bool = field(default=False, kw_only=True)
     independent_job: bool = field(default=False, kw_only=True)
 
 
