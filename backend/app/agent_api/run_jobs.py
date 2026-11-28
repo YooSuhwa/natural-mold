@@ -126,12 +126,12 @@ class Handoff:
         )
 
 
-async def _prepare(
-    db: AsyncSession, context: JobContext, run: AgentApiRun
+async def prepare_accepted_wait(
+    db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun, *, native: bool
 ) -> runtime_service.ApiOwnedExecution:
-    if run.api_key_id is None or run.deployment_id is None or run.conversation_run_id is None:
+    """Reauthorize accepted work in whichever process takes it after the wait."""
+    if run.deployment_id is None or run.conversation_run_id is None:
         raise AppError(FAILED, "Agent run is no longer available", 409)
-    principal = await stored_api_key_principal(db, run.api_key_id, context)
     deployment = (
         await runtime_service.authorize_deployment(db, principal, run.deployment_id)
     ).deployment
@@ -157,9 +157,7 @@ async def _prepare(
         config=config,
         messages=list((run.input or {}).get("messages") or []),
         api_run_id=run.id,
-        approval=runtime_service.approval_mode(
-            deployment, native_wait=bool(context.payload.get("native"))
-        ),
+        approval=runtime_service.approval_mode(deployment, native_wait=native),
     )
 
 
@@ -169,7 +167,7 @@ async def _status(context: JobContext, run_id: uuid.UUID) -> str:
     return status or "missing"
 
 
-async def _close_unstarted(db: AsyncSession, execution_id: uuid.UUID | None) -> None:
+async def close_unstarted(db: AsyncSession, execution_id: uuid.UUID | None) -> None:
     """End an accepted run that never began (the worker refused or could not prepare it).
 
     A run that began records its own end. One that is still queued would otherwise stay
@@ -224,7 +222,12 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             return {"status": run.status, "repeated": True}
         execution_id = run.conversation_run_id  # read now: a rollback expires the row
         try:
-            execution = await _prepare(db, context, run)
+            if run.api_key_id is None:
+                raise AppError(FAILED, "Agent run is no longer available", 409)
+            principal = await stored_api_key_principal(db, run.api_key_id, context)
+            execution = await prepare_accepted_wait(
+                db, principal, run, native=bool(context.payload.get("native"))
+            )
             await db.commit()  # nothing is held open while the agent works
             await runtime_service.execute_owned_wait(execution)
             await db.refresh(run)
@@ -238,7 +241,7 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
         except Exception as error:  # noqa: BLE001 - the run records its failure; the job reports it
             await db.rollback()
             failure = _failure(error)
-            await _close_unstarted(db, execution_id)
+            await close_unstarted(db, execution_id)
             # The stored message is the error's own text, as the request path stored it.
             message = failure["message"] if isinstance(error, AppError) else str(error)
             await runtime_service.mark_run_failed(db, run, code=failure["code"], message=message)

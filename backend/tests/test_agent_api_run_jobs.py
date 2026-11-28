@@ -18,7 +18,7 @@ from app.conversation_runs.site import API_JOB
 from app.exceptions import ValidationError
 from app.jobs import registry, service
 from app.jobs.worker import Worker
-from app.models.agent_api import AgentApiKey, AgentApiRun
+from app.models.agent_api import AgentApiKey, AgentApiRun, AgentDeployment
 from app.models.audit_event import AuditEvent
 from app.models.job import Job
 from tests.conftest import TestSession
@@ -314,8 +314,12 @@ async def test_a_compatible_call_never_answers_with_an_unfinished_run(
     assert response.json()["error"]["code"] == "AGENT_API_RUN_TIMEOUT"
 
 
-async def test_a_run_whose_workers_left_is_taken_back_and_executed_by_the_request(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("deployment_still_active", [True, False])
+async def test_a_run_whose_workers_left_is_taken_back_by_the_request(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    deployment_still_active: bool,
 ) -> None:
     from sqlalchemy import delete
 
@@ -337,14 +341,24 @@ async def test_a_run_whose_workers_left_is_taken_back_and_executed_by_the_reques
     await asyncio.wait_for(waiting.wait(), 10)
     async with TestSession() as other:  # the last run worker is gone before it claimed
         await other.execute(delete(JobWorker))
+        if not deployment_still_active:
+            stored = await other.get(AgentDeployment, deployment.id)
+            assert stored is not None
+            stored.status = "disabled"
         await other.commit()
     site.forget_workers()
 
     response = await asyncio.wait_for(request, 20)
 
-    assert response.status_code == 200, response.text
-    assert response.json()["output"] == {"answer": "Hello from the request"}
-    assert len(seen) == 1
+    if deployment_still_active:
+        assert response.status_code == 200, response.text
+        assert response.json()["output"] == {"answer": "Hello from the request"}
+        assert len(seen) == 1
+    else:
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "AGENT_DEPLOYMENT_NOT_FOUND"
+        assert (await _run()).status == "failed"
+        assert seen == []
     [job] = await _jobs()
     assert job.state == "canceled"
 
@@ -428,3 +442,34 @@ async def test_a_stopped_run_ends_its_job_at_once(
     assert job.result is not None and job.result["stopped"] is True
     assert response.status_code == 200, response.text
     assert response.json()["status"] == job.result["status"] != "succeeded"
+
+
+async def test_cancel_before_a_worker_slot_releases_the_blocking_request(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.conversation_run_service import request_cancel_run, transition_run
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    await _worker()
+    entered = waiting_for_job(monkeypatch)
+    request = asyncio.create_task(
+        client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {cleartext}"},
+            json={"model": deployment.public_id, "messages": BODY["input"]["messages"]},
+        )
+    )
+    await asyncio.wait_for(entered.wait(), 10)
+    async with TestSession() as other:
+        run = (await other.scalars(select(ConversationRun).with_for_update())).one()
+        assert run.status == "queued" and run.worker_instance_id is None
+        await request_cancel_run(other, run)
+        await transition_run(other, run, "canceled", allow_workerless_cancellation_ack=True)
+        await other.commit()
+
+    response = await asyncio.wait_for(request, 5)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "AGENT_API_RUN_CANCELED"
+    [job] = await _jobs()
+    assert (job.state, job.result, job.attempts) == ("succeeded", {"status": "canceled"}, 0)

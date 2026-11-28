@@ -18,7 +18,11 @@ from app.agent_api.sse_adapter import (
     adapt_internal_stream_to_openai,
     format_openai_data_sse,
 )
-from app.authz.agent_api_access import bind_agent_api_authz, deployable_agent_ids
+from app.authz.agent_api_access import (
+    bind_agent_api_authz,
+    deployable_agent_ids,
+    fresh_decision_scope,
+)
 from app.authz.agent_api_scope import private_deployment_predicate
 from app.authz.policies import KEY, PUBLIC, authz_policy
 from app.dependencies import get_db
@@ -417,19 +421,29 @@ async def _run_wait_response(
             worker_result,
             thread_id=thread.public_id if thread is not None else None,
         )
-    # Not handed over, or taken back because no run worker is left: it executes here.
-    owned_execution = runtime_service.ApiOwnedExecution(
-        conversation_run_id=run.conversation_run_id,
-        conversation_id=run.conversation_id,
-        root_agent_id=deployment.agent_id,
-        context=principal.context,
-        public_run_id=run.public_id,
-        config=cfg,
-        messages=messages,
-        api_run_id=run.id,
-        approval=runtime_service.approval_mode(deployment, native_wait=native),
-    )
     try:
+        if handoff is not None:
+            # The queue wait outlives the request's original authorization decision.
+            try:
+                with fresh_decision_scope():
+                    owned_execution = await run_jobs.prepare_accepted_wait(
+                        db, principal, run, native=native
+                    )
+            except AppError:
+                await run_jobs.close_unstarted(db, run.conversation_run_id)
+                raise
+        else:
+            owned_execution = runtime_service.ApiOwnedExecution(
+                conversation_run_id=run.conversation_run_id,
+                conversation_id=run.conversation_id,
+                root_agent_id=deployment.agent_id,
+                context=principal.context,
+                public_run_id=run.public_id,
+                config=cfg,
+                messages=messages,
+                api_run_id=run.id,
+                approval=runtime_service.approval_mode(deployment, native_wait=native),
+            )
         await runtime_service.execute_owned_wait(owned_execution)
         await db.refresh(run)
         await _record_agent_api_run_audit(
