@@ -22,6 +22,7 @@ from app.error_codes import (
     trigger_not_found,
 )
 from app.models.agent_trigger import AgentTrigger
+from app.models.agent_trigger_run import AgentTriggerRun
 from app.schemas.trigger import (
     TriggerCreate,
     TriggerResponse,
@@ -199,7 +200,9 @@ async def run_trigger_now(
         # A run worker executes it when one serves trigger firings; otherwise it runs here.
         handled, run = await trigger_jobs.run_now(db, context, trigger_id)
         if not handled:
-            run = await execute_trigger(str(trigger_id), force=True)
+            executed = await execute_trigger(str(trigger_id), force=True)
+            # Execution uses its own session and can return a partially loaded run.
+            run = await db.get(AgentTriggerRun, executed.id) if executed is not None else None
     except trigger_service.TriggerRunInFlightError:
         raise trigger_already_running() from None
     if run is None:
