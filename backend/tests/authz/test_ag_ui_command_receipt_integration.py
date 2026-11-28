@@ -463,4 +463,7 @@ async def test_unpinned_claim_remains_available_without_selected_ag_ui_receipt(
         claimed = await claim_next_input(db, conversation_id=conversation, context=context)
         assert claimed is not None and claimed.input.id == input_id
         assert claimed.input.checkpoint_id is None
+        assert (claimed.run.metadata_json or {}).get("ag_ui_default_branch_at_claim") is (
+            True if bound else None
+        )
         await db.commit()
