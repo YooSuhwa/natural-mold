@@ -412,8 +412,10 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
     const { result: queued } = z
       .object({ result: z.object({ input_id: z.string(), run_id: z.null().nullish() }) })
       .parse(await apiJson(queuedResponse, 'v3 queued input'))
+    const queuedIds = (await queueState(request, conversationId)).items.map((row) => row.id).sort()
+    expect(queuedIds).toContain(queued.input_id)
     const runUrl = `${base}/runs/${runId}/steers`
-    const steerText = `작업 중 보충 ${randomUUID()}`
+    const steerText = `E2E_DAILY_GREETING 작업 중 보충 ${randomUUID()}`
     await page.locator('textarea[data-moldy-composer-input="true"]').last().fill(steerText)
     await page.locator('[data-moldy-queue-steer-new]').click()
     const [accepted] = await Promise.all([
@@ -431,30 +433,43 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
     const readSteers = async () => z.array(steerSchema).parse(await apiGetJson(request, runUrl))
     await expect
       .poll(async () => (await readSteers()).map((item) => [item.id, item.status]), polling)
-      .toEqual([[steer.id, 'queued']])
-    const [rolled] = await readSteers()
-    expect(rolled).toMatchObject({
+      .toEqual([[steer.id, 'applied']])
+    const [applied] = await readSteers()
+    expect(applied).toMatchObject({
+      run_id: runId,
+      queued_input_id: null,
       sequence: steer.sequence,
       client_request_id: steer.client_request_id,
     })
-    expect(rolled.queued_input_id).not.toBeNull()
-    expect(rolled.queued_input_id).not.toBe(queued.input_id)
     const visibleReceipt = page
-      .locator('[data-moldy-run-steer-status="queued"]')
+      .locator('[data-moldy-run-steer-status="applied"]')
       .filter({ hasText: steerText })
-    await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
+    const expectAppliedTurn = async () => {
+      await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
+      const bubble = page.locator('[data-moldy-message-role="user"]').filter({ hasText: steerText })
+      await expect(bubble.getByText('보충', { exact: true })).toBeVisible()
+      const timeline = page.locator('[data-moldy-message-role]')
+      await expect
+        .poll(async () => {
+          const contents = await timeline.allTextContents()
+          const original = contents.findIndex((text) => text.includes('E2E visual stream fixture'))
+          const supplement = contents.findIndex((text) => text.includes(steerText))
+          const followup = contents.findIndex((text) => text.includes('일상을 도와드리는 비서예요'))
+          return original >= 0 && original < supplement && supplement < followup
+        }, polling)
+        .toBe(true)
+    }
+    await expectAppliedTurn()
     await page.goto(previousUrl)
     await expect(page.locator('#conversation-goal')).toContainText(goalTitle)
-    await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
-    expect(await readSteers()).toEqual([rolled])
+    await expectAppliedTurn()
+    expect(await readSteers()).toEqual([applied])
     const currentGoal = goalSchema.parse(await apiGetJson(request, `${base}/goal`))
     expect(currentGoal.goal).toEqual(paused.goal)
     const queue = await queueState(request, conversationId)
-    for (const inputId of [queued.input_id, rolled.queued_input_id]) {
-      expect(queue.items.filter((item) => item.id === inputId)).toHaveLength(1)
-    }
+    expect(queue.items.map((item) => item.id).sort()).toEqual(queuedIds)
     const observed = databaseState(conversationId)
-    expect(observed.runs.length).toBeLessThanOrEqual(3)
+    expect(observed.runs.length).toBeLessThanOrEqual(2)
     expect(observed.inputs.map((item) => item.id).sort()).toEqual(
       queue.items.map((item) => item.id).sort(),
     )
@@ -467,7 +482,7 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
         goalId: paused.goal.id,
         goalRevision: paused.goal.revision,
         steerId: steer.id,
-        movedInputId: rolled.queued_input_id,
+        appliedRunId: applied.run_id,
         nextInputId: queued.input_id,
         physicalRuns: observed.runs,
       }),
