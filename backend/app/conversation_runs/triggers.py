@@ -19,7 +19,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -38,7 +38,9 @@ from app.models.job import Job
 from app.services.trigger_schedule_service import TriggerRunInFlightError
 
 
-def _request(trigger_id: uuid.UUID, *, force: bool) -> service.EnqueueRequest:
+def _request(
+    trigger_id: uuid.UUID, *, force: bool, occurrence: str | None = None
+) -> service.EnqueueRequest:
     return service.EnqueueRequest(
         TRIGGER_JOB,
         {
@@ -47,6 +49,7 @@ def _request(trigger_id: uuid.UUID, *, force: bool) -> service.EnqueueRequest:
             "fired_at": datetime.now(UTC).isoformat(),
         },
         resource_id=str(trigger_id),
+        idempotency_key=f"{trigger_id}:{occurrence}" if occurrence is not None else None,
         # A second claim only finds out what the first one did (see the module docstring).
         max_attempts=2,
     )
@@ -61,11 +64,22 @@ async def _handed() -> bool:
     return await site.runs_on_worker(sessions, TRIGGER_JOB)
 
 
-async def hand_firing_to_workers(trigger_id: uuid.UUID) -> uuid.UUID | None:
+async def hand_firing_to_workers(
+    trigger_id: uuid.UUID, *, occurrence: str | None = None
+) -> uuid.UUID | None:
     """Record a scheduled firing for the run workers. ``None``: it runs in this process."""
-    if not await _handed():
+    handed = await _handed()
+    if not handed and occurrence is None:
         return None
+    request = _request(trigger_id, force=False, occurrence=occurrence)
     async with platform_session("scheduler.trigger_dispatch", maker=async_session) as db:
+        if not handed:
+            # A previously admitted date still belongs to its job during a worker rollback.
+            return await db.scalar(
+                select(Job.id).where(
+                    Job.type == TRIGGER_JOB, Job.idempotency_key == request.idempotency_key
+                )
+            )
         owner = (
             await db.execute(
                 select(AgentTrigger.tenant_id, AgentTrigger.org_id, AgentTrigger.user_id).where(
@@ -76,9 +90,7 @@ async def hand_firing_to_workers(trigger_id: uuid.UUID) -> uuid.UUID | None:
         if owner is None:
             return None  # the executor logs and skips a trigger that is gone
         context = OrgContext(org_id=owner.org_id, tenant_id=owner.tenant_id, user_id=owner.user_id)
-        job = await service.enqueue(
-            db, context, _request(trigger_id, force=False), actor_id=owner.user_id
-        )
+        job = await service.enqueue(db, context, request, actor_id=owner.user_id)
         await db.commit()
         return job.id
 
@@ -142,7 +154,7 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
     async with context.session() as db:
         state = (
             await db.execute(
-                select(Job.progress_note, Job.created_at, func.now()).where(
+                select(Job.progress_note, Job.created_at, func.now(), Job.idempotency_key).where(
                     Job.id == context.job_id,
                     Job.state == "running",
                     Job.attempts == context.attempt,
@@ -151,7 +163,7 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
         ).one_or_none()
         if state is None:
             return {"status": "superseded"}
-        note, enqueued_at, now = state
+        note, enqueued_at, now, occurrence_key = state
         if note is None or not note.startswith(_NOTE):
             # An older worker could have invoked a tool and died before writing its note.
             # Guessing by trigger and timestamp can select another firing or invoke twice.
@@ -169,6 +181,21 @@ async def run_trigger_job(context: JobContext) -> dict[str, Any]:
                 "trigger_firing_uncertain", "The recorded trigger run is unavailable.", retry=False
             )
         if not force and now - enqueued_at > _LATE:
+            # A missed date has no next firing. Leave a subsequently edited or paused
+            # schedule alone, including old jobs whose date cannot be identified.
+            if occurrence_key is not None:
+                await db.execute(
+                    update(AgentTrigger)
+                    .where(
+                        AgentTrigger.id == trigger_id,
+                        AgentTrigger.status == "active",
+                        AgentTrigger.trigger_type == "one_time",
+                        AgentTrigger.schedule_config["scheduled_at"].as_string()
+                        == occurrence_key.removeprefix(f"{trigger_id}:"),
+                    )
+                    .values(status="completed", last_status="skipped", next_run_at=None)
+                )
+                await db.commit()
             return {"trigger_run_id": None, "status": "skipped", "reason": "late"}
     try:
         run = await execute_trigger(str(trigger_id), force=force, firing_id=firing_id)

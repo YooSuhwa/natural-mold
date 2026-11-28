@@ -5,7 +5,7 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -27,6 +27,7 @@ from app.schemas.conversation_scope import DraftConversationCleanup
 
 logger = logging.getLogger(__name__)
 
+_DATE_MISFIRE_GRACE_SECONDS = 1
 _scheduler: AsyncIOScheduler | None = None
 _scheduler_leader_connection: AsyncConnection | None = None
 _scheduler_leader_guard: anyio.Lock | None = None
@@ -253,7 +254,7 @@ def get_trigger_job_schedule_fingerprint(trigger_id: uuid.UUID) -> str | None:
             return None
 
 
-async def execute_scheduled_trigger(trigger_id: str, _schedule_fingerprint: str) -> None:
+async def execute_scheduled_trigger(trigger_id: str, schedule_fingerprint: str) -> None:
     """Fence a scheduled trigger immediately when this process loses leadership."""
 
     if not await scheduler_leader_is_healthy():
@@ -264,7 +265,16 @@ async def execute_scheduled_trigger(trigger_id: str, _schedule_fingerprint: str)
 
     # The scheduler only records that the trigger fired; a run worker executes it. With
     # no such worker (or the operator's switch off) it runs here, as before.
-    if await hand_firing_to_workers(uuid.UUID(trigger_id)) is None:
+    # A date job can be submitted again within its misfire grace while its first
+    # worker is queued. The persisted schedule gives both submissions the same key.
+    try:
+        definition = json.loads(schedule_fingerprint)
+    except ValueError:
+        definition = None
+    occurrence = None
+    if isinstance(definition, dict) and definition.get("trigger_type") == "one_time":
+        occurrence = definition["schedule_config"].get("scheduled_at")
+    if await hand_firing_to_workers(uuid.UUID(trigger_id), occurrence=occurrence) is None:
         await execute_trigger(trigger_id)
 
 
@@ -317,9 +327,19 @@ def add_trigger_job(
         run_at = datetime.fromisoformat(str(raw_run_at).replace("Z", "+00:00"))
         if run_at.tzinfo is None:
             run_at = run_at.replace(tzinfo=timezone)
+        if run_at < datetime.now(UTC) - timedelta(seconds=_DATE_MISFIRE_GRACE_SECONDS):
+            # The scheduler removes a date job as soon as it fires. Its worker may
+            # still be queued when reconciliation sees the active trigger again.
+            existing = scheduler.get_job(job_id)
+            if existing is not None:
+                if get_trigger_job_schedule_fingerprint(trigger_id) == schedule_fingerprint:
+                    return _naive_utc(existing.next_run_time)
+                scheduler.remove_job(job_id)
+            return None
         job = scheduler.add_job(
             execute_scheduled_trigger,
             DateTrigger(run_date=run_at, timezone=timezone),
+            misfire_grace_time=_DATE_MISFIRE_GRACE_SECONDS,
             id=job_id,
             args=[str(trigger_id), schedule_fingerprint],
             replace_existing=True,

@@ -91,6 +91,17 @@ async def test_add_cron_trigger(running_scheduler: AsyncIOScheduler):
 
 
 @pytest.mark.asyncio
+async def test_a_fired_date_is_not_registered_again(running_scheduler: AsyncIOScheduler) -> None:
+    trigger_id = uuid.uuid4()
+    due = _fixture_datetime.now(_FIXTURE_UTC) - timedelta(seconds=30)
+    config = {"scheduled_at": due.isoformat()}
+
+    # Reconciliation cannot revive a date beyond the scheduler's misfire grace.
+    assert add_trigger_job(trigger_id, "one_time", config) is None
+    assert running_scheduler.get_job(f"trigger_{trigger_id}") is None
+
+
+@pytest.mark.asyncio
 async def test_add_interval_default_minutes(running_scheduler: AsyncIOScheduler):
     """Default interval_minutes is 10 when not specified."""
     trigger_id = uuid.uuid4()
