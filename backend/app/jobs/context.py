@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ class JobContext:
     # A session in the job's company only (RLS); the handler never sees another company.
     session: Callable[[], AsyncSession]
     _progress: Callable[[int, str | None], Any] = field(repr=False)
+    lease_lost: asyncio.Event = field(default_factory=asyncio.Event, init=False, repr=False)
     _cancel_requested: bool = field(default=False, repr=False)
 
     async def progress(self, percent: int, note: str | None = None) -> None:

@@ -8,9 +8,12 @@ stays with the workers: the job, not the setting, says who owns it.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 from typing import Any, Final
 
@@ -29,6 +32,25 @@ _CACHE_SECONDS: Final = 5.0
 _in_worker = False
 _stopping = False
 _seen: tuple[float, bool] | None = None
+
+
+_lease_loss: ContextVar[tuple[uuid.UUID, asyncio.Event] | None] = ContextVar(
+    "chat_job_lease_loss", default=None
+)
+
+
+@contextmanager
+def holding_job_lease(run_id: uuid.UUID, lost: asyncio.Event) -> Iterator[None]:
+    token = _lease_loss.set((run_id, lost))
+    try:
+        yield
+    finally:
+        _lease_loss.reset(token)
+
+
+def current_lease_loss(run_id: uuid.UUID) -> asyncio.Event | None:
+    current = _lease_loss.get()
+    return current[1] if current is not None and current[0] == run_id else None
 
 
 def serving_runs() -> bool:
@@ -81,9 +103,6 @@ async def run_worker_alive(platform: Callable[[], Any]) -> bool:
 
 async def runs_on_worker(platform: Callable[[], Any]) -> bool:
     """Whether a run accepted now is handed to a worker instead of started here."""
-    if _in_worker:
-        # A worker keeps its conversations: what follows a run it executed is its job too.
-        return True
     if settings.chat_run_execution != "worker":
         return False
     return await run_worker_alive(platform)

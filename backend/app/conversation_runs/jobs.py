@@ -7,20 +7,19 @@ run is started exactly as it would have been in the process that accepted it.
 The job lease says which worker is responsible for the run; the run's own owner
 generation still decides who may call the model, call tools and store. When a worker
 dies its lease runs out, another worker claims the job and either starts the run (it
-never began), takes it over (it was enrolled for recovery and went stale), or waits for
-the stale sweep to end it.
+never began), takes it over (it was enrolled for recovery and went stale), or closes it
+without replaying a run whose previous work cannot be recovered.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -31,6 +30,7 @@ from app.jobs import registry, service
 from app.jobs.context import JobContext
 from app.jobs.registry import JobFailed
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.job import Job
 
 logger = logging.getLogger(__name__)
@@ -62,27 +62,49 @@ async def enqueue_run(
             idempotency_key=str(run_id),
             # Starting over is the run's own business (its recovery attempts); the job only
             # needs enough claims to outlive the workers that die while holding it.
-            max_attempts=settings.chat_run_recovery_max_attempts + 4,
+            max_attempts=settings.chat_run_recovery_max_attempts + 1,
         ),
         actor_id=context.user_id,
     )
 
 
-async def _state(context: JobContext, run_id: uuid.UUID) -> tuple[str, bool, datetime] | None:
-    async with context.session() as db:
-        row = (
-            await db.execute(
-                select(
-                    ConversationRun.status,
-                    ConversationRun.is_active,
-                    func.coalesce(
-                        ConversationRun.heartbeat_at,
-                        ConversationRun.started_at,
-                        ConversationRun.created_at,
-                    ),
-                ).where(ConversationRun.id == run_id)
+async def _state(
+    context: JobContext,
+    run_id: uuid.UUID,
+    input_id: uuid.UUID | None,
+) -> tuple[str, bool, datetime] | None:
+    run = ConversationRun
+    query = select(
+        run.status, run.is_active, func.coalesce(run.heartbeat_at, run.started_at, run.created_at)
+    ).where(
+        run.id == run_id,
+        run.user_id == context.actor_id,
+        run.org_id == context.org_id,
+        run.tenant_id == context.tenant_id,
+        select(Job.id)
+        .where(
+            Job.id == context.job_id,
+            Job.type == RUN_JOB,
+            Job.idempotency_key == str(run_id),
+            Job.state == "running",
+            Job.attempts == context.attempt,
+        )
+        .exists(),
+    )
+    if input_id is not None:
+        bound_input = (
+            select(ConversationRunInput.id)
+            .where(
+                ConversationRunInput.id == input_id,
+                ConversationRunInput.run_id == run.id,
+                ConversationRunInput.user_id == run.user_id,
+                ConversationRunInput.conversation_id == run.conversation_id,
             )
-        ).one_or_none()
+            .exists()
+        )
+        query = query.where(or_(run.is_active.is_(False), bound_input))
+    async with context.session() as db:
+        row = (await db.execute(query)).one_or_none()
     return None if row is None else (row[0], bool(row[1]), row[2])
 
 
@@ -98,61 +120,87 @@ async def _start(run_id: uuid.UUID, input_id: uuid.UUID | None) -> None:
 
 
 async def _take_over(run_id: uuid.UUID) -> None:
+    from app.services.conversation_run_creation_persistence import mark_stale_active_runs
+    from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
     from app.services.conversation_run_queue_worker import _session_factory
     from app.services.conversation_run_recovery import recover_stale_chat_runs
 
     stale_before = datetime.now(UTC).replace(tzinfo=None) - timedelta(
-        seconds=settings.chat_run_stale_after_seconds
+        seconds=settings.chat_run_job_lease_seconds
     )
-    await recover_stale_chat_runs(
-        session_factory=_session_factory(), stale_before=stale_before, run_id=run_id
-    )
+    sessions = _session_factory()
+    if await recover_stale_chat_runs(
+        session_factory=sessions, stale_before=stale_before, run_id=run_id
+    ):
+        return
+    if await terminalize_orphaned_prepared_runs(
+        session_factory=sessions, stale_before=stale_before, run_id=run_id
+    ):
+        return
+    async with sessions() as db:
+        await mark_stale_active_runs(
+            db,
+            stale_before=stale_before,
+            worker_instance_id=None,
+            include_workerless=False,
+            worker_run_id=run_id,
+        )
+        await db.commit()
 
 
 async def run_job(context: JobContext) -> dict[str, Any]:
+    # Graph tasks inherit this specific claim, including when dispatch or takeover
+    # finishes after its worker has already lost database connectivity.
+    run_id = uuid.UUID(str(context.payload["run_id"]))
+    with site.holding_job_lease(run_id, context.lease_lost):
+        return await _hold_run(context, run_id)
+
+
+async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
     from app.services.conversation_run_worker import get_run_task_registry
 
-    run_id = uuid.UUID(str(context.payload["run_id"]))
     raw_input = context.payload.get("input_id")
     input_id = uuid.UUID(str(raw_input)) if raw_input else None
     tasks = get_run_task_registry()
     starts = 0
+    next_takeover = 0.0
     while True:
         task = tasks.get(run_id)
         if task is not None:
             # The run records its own outcome; its task's exception is not the job's.
-            with contextlib.suppress(Exception):
-                await asyncio.wait({task})
+            if site.stopping():
+                tasks.request_cancel(run_id, reason="shutdown")
+            if context.lease_lost.is_set():
+                return {"status": "lease_lost"}
+            await asyncio.wait({task}, timeout=_POLL_SECONDS)
             continue
-        if site.stopping():
-            # Nothing of this run executes here: let a worker that stays take the job.
-            raise JobFailed("worker_stopping", "the worker is shutting down", retry=True)
-        state = await _state(context, run_id)
+        if context.lease_lost.is_set():
+            return {"status": "lease_lost"}
+        state = await _state(context, run_id, input_id)
         if state is None:
             return {"status": "missing"}
         status, active, beat = state
         if not active:
             return {"status": status}
+        if context.lease_lost.is_set():
+            return {"status": "lease_lost"}
+        if site.stopping():
+            raise JobFailed("worker_stopping", "the worker is shutting down", retry=True)
         if status == "queued":
             if starts >= _START_TRIES:
                 raise JobFailed("run_not_started", "the run could not be started", retry=True)
             starts += 1
             await _start(run_id, input_id)
-            if site.stopping() and tasks.get(run_id) is not None:
-                # Started while the worker was already ending its runs: end this one too.
-                tasks.request_cancel(run_id, reason="shutdown")
             if tasks.get(run_id) is None:
                 await asyncio.sleep(_POLL_SECONDS)
             continue
         # Running or stopping somewhere else: the worker that held this job before us.
         stale_before = datetime.now(UTC).replace(tzinfo=None) - timedelta(
-            seconds=settings.chat_run_stale_after_seconds
+            seconds=settings.chat_run_job_lease_seconds
         )
-        if beat <= stale_before:
+        if beat <= stale_before and asyncio.get_running_loop().time() >= next_takeover:
             await _take_over(run_id)
-            if tasks.get(run_id) is not None:
-                continue
-            await asyncio.sleep(_TAKEOVER_SECONDS)
+            next_takeover = asyncio.get_running_loop().time() + _TAKEOVER_SECONDS
             continue
         await asyncio.sleep(_POLL_SECONDS)
 
@@ -164,6 +212,6 @@ def register_jobs() -> None:
                 RUN_JOB,
                 run_job,
                 lease_seconds=settings.chat_run_job_lease_seconds,
-                max_attempts=settings.chat_run_recovery_max_attempts + 4,
+                max_attempts=settings.chat_run_recovery_max_attempts + 1,
             )
         )

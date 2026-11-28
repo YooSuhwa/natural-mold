@@ -27,6 +27,7 @@ from app.models.conversation_run import (
 )
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
+from app.models.job import Job
 from app.services import trace_storage
 from app.services.artifact_service import finalize_artifacts_for_run
 from app.services.conversation_audit_service import record_conversation_run_audit
@@ -150,6 +151,48 @@ def _unstarted_independent_handoff() -> ColumnElement[bool]:
     )
 
 
+def _worker_job_for_run() -> ColumnElement[bool]:
+    from app.conversation_runs.site import RUN_JOB
+
+    run = ConversationRun
+    return (
+        select(Job.id)
+        .where(
+            Job.type == RUN_JOB,
+            Job.tenant_id == run.tenant_id,
+            Job.org_id == run.org_id,
+            func.replace(Job.idempotency_key, "-", "")
+            == func.replace(cast(run.id, String), "-", ""),
+        )
+        .correlate(run)
+        .exists()
+    )
+
+
+def accepted_worker_delivery() -> ColumnElement[bool]:
+    """A worker handoff whose unstarted delivery the API can still pick up."""
+    from app.services.ag_ui_delivery_scope import recoverable_private_delivery
+
+    run = ConversationRun
+    claimed = (
+        select(ConversationRunInput.id)
+        .where(
+            ConversationRunInput.run_id == run.id,
+            ConversationRunInput.status == "claimed",
+            ConversationRunInput.user_id == run.user_id,
+            ConversationRunInput.conversation_id == run.conversation_id,
+        )
+        .correlate(run)
+        .exists()
+    )
+    return and_(
+        run.status == "queued",
+        run.worker_instance_id.is_(None),
+        _worker_job_for_run(),
+        or_(claimed, recoverable_private_delivery()),
+    )
+
+
 async def mark_stale_active_runs(
     db: AsyncSession,
     *,
@@ -158,6 +201,7 @@ async def mark_stale_active_runs(
     include_workerless: bool,
     protected_run_ids: Sequence[uuid.UUID] | None = None,
     conversation_id: uuid.UUID | None = None,
+    worker_run_id: uuid.UUID | None = None,
 ) -> int:
     reference_time = func.coalesce(
         ConversationRun.heartbeat_at,
@@ -168,9 +212,38 @@ async def mark_stale_active_runs(
         ConversationRun.is_active.is_(True),
         ConversationRun.status.in_(RUN_ACTIVE_STATUSES),
         reference_time <= stale_before,
-        ConversationRun.status != "canceling",
         _unstarted_independent_handoff().is_not(True),
     ]
+    if worker_run_id is None:
+        # An expired worker cannot acknowledge a cancellation. Once no live worker
+        # holds the job, release that slot as stale without manufacturing an ACK.
+        conditions.append(
+            or_(
+                ConversationRun.status != "canceling",
+                and_(ConversationRun.worker_instance_id.is_not(None), _worker_job_for_run()),
+            )
+        )
+        conditions.append(~accepted_worker_delivery())
+    else:
+        # Use the queue's conversation -> run lock order. Only pause pending inputs
+        # after the stale heartbeat was rechecked under the run lock.
+        await db.scalar(
+            select(Conversation.id)
+            .where(
+                Conversation.id
+                == select(ConversationRun.conversation_id)
+                .where(ConversationRun.id == worker_run_id)
+                .scalar_subquery()
+            )
+            .with_for_update()
+        )
+        conditions.extend(
+            (
+                ConversationRun.id == worker_run_id,
+                ConversationRun.status.in_(("running", "canceling")),
+                ConversationRun.runtime_materialized_at.is_(None),
+            )
+        )
     # Enrolled owners and their cancellation state belong to the fenced recovery sweep,
     # including the first sweep after an administrator disables new takeovers.
     conditions.append(ConversationRun.owner_generation == 0)
@@ -194,6 +267,10 @@ async def mark_stale_active_runs(
     runs = list(result.scalars().all())
     marked = 0
     for run in runs:
+        if worker_run_id is not None:
+            await _pause_uncertain_owned_run_queues(
+                db, stale_before=stale_before, protected_run_ids=(), worker_run_id=run.id
+            )
         try:
             await transition_run(
                 db,
@@ -227,6 +304,7 @@ async def _pause_uncertain_owned_run_queues(
     *,
     stale_before: datetime,
     protected_run_ids: Sequence[uuid.UUID],
+    worker_run_id: uuid.UUID | None = None,
 ) -> None:
     reference_time = func.coalesce(
         ConversationRun.heartbeat_at,
@@ -248,6 +326,8 @@ async def _pause_uncertain_owned_run_queues(
         pending_input_exists,
     ]
     conditions.append(ConversationRun.owner_generation == 0)
+    if worker_run_id is not None:
+        conditions.append(ConversationRun.id == worker_run_id)
     if protected_run_ids:
         conditions.append(ConversationRun.id.notin_(list(protected_run_ids)))
     conversation_ids = list(
@@ -274,18 +354,22 @@ async def _pause_uncertain_owned_run_queues(
     await db.flush()
 
 
-async def _queued_for_workers(
+async def _stale_runs_held_by_workers(
     db: AsyncSession, stale_before: datetime, platform: Callable[[], AsyncSession]
 ) -> set[uuid.UUID]:
-    """Accepted runs that wait for a worker slot: old, but not lost."""
+    """Let a worker decide what to do with a stale run whose job it still holds."""
     from app.conversation_runs.site import runs_held_by_workers
 
     waiting = list(
         await db.scalars(
             select(ConversationRun.id).where(
                 ConversationRun.is_active.is_(True),
-                ConversationRun.status == "queued",
-                ConversationRun.created_at <= stale_before,
+                func.coalesce(
+                    ConversationRun.heartbeat_at,
+                    ConversationRun.started_at,
+                    ConversationRun.created_at,
+                )
+                <= stale_before,
             )
         )
     )
@@ -320,20 +404,21 @@ async def sweep_stale_conversation_runs(
         await recover_stale_chat_runs(session_factory=session_factory, stale_before=stale_before)
         async with session_factory() as db:
             registry = get_run_task_registry()
+            protected = (
+                *registry.active_run_ids(),
+                *await _stale_runs_held_by_workers(db, stale_before, session_factory),
+            )
             await _pause_uncertain_owned_run_queues(
                 db,
                 stale_before=stale_before,
-                protected_run_ids=tuple(registry.active_run_ids()),
+                protected_run_ids=protected,
             )
             marked = await mark_stale_active_runs(
                 db,
                 stale_before=stale_before,
                 worker_instance_id=None,
                 include_workerless=True,
-                protected_run_ids=(
-                    *registry.active_run_ids(),
-                    *await _queued_for_workers(db, stale_before, session_factory),
-                ),
+                protected_run_ids=protected,
             )
             await db.commit()
         if marked:

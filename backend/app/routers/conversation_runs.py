@@ -7,6 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
@@ -118,12 +119,22 @@ def _run_is_stale(run: ConversationRun) -> bool:
 
 async def _waits_for_worker(db: AsyncSession, run: ConversationRun) -> bool:
     """An accepted run a worker is responsible for is waiting its turn, not lost."""
-    if run.status != "queued":
-        return False
     from app.conversation_runs.site import runs_held_by_workers
     from app.services.conversation_run_queue_worker import _session_factory
 
-    return bool(await runs_held_by_workers(db, [run.id], _session_factory()))
+    if await runs_held_by_workers(db, [run.id], _session_factory()):
+        return True
+    if run.status != "queued":
+        return False
+    from app.services.conversation_run_creation_persistence import accepted_worker_delivery
+
+    return bool(
+        await db.scalar(
+            select(ConversationRun.id).where(
+                ConversationRun.id == run.id, accepted_worker_delivery()
+            )
+        )
+    )
 
 
 def _retryable_attach_error() -> HTTPException:

@@ -99,7 +99,7 @@ class Worker:
         started = 0
         types = self.types
         lease = {name: registry.get(name).lease_seconds for name in types}  # type: ignore[union-attr]
-        while len(self._running) < self.concurrency:
+        while not self._stop.is_set() and len(self._running) < self.concurrency:
             async with self._platform() as db:
                 claim = await service.claim(db, worker_id=self.worker_id, types=types, lease=lease)
             if claim is None:
@@ -149,18 +149,34 @@ class Worker:
             job = await db.get(Job, claim.job_id)
             payload = dict(job.payload) if job is not None else {}
 
+        loop = asyncio.get_running_loop()
+        expiry: asyncio.TimerHandle | None = None
+
+        def watch_deadline(deadline: float) -> None:
+            nonlocal expiry
+            if claim.type == RUN_JOB:
+                if expiry is not None:
+                    expiry.cancel()
+                expiry = loop.call_at(deadline, context.lease_lost.set)
+
         async def beat(progress: int | None = None, note: str | None = None) -> None:
+            deadline = loop.time() + job_type.lease_seconds
             async with company() as db:
                 answer = await service.heartbeat(
                     db,
                     claim.job_id,
                     self.worker_id,
                     lease_seconds=job_type.lease_seconds,
+                    attempt=claim.attempt,
                     progress=progress,
                     note=note,
                 )
-            if answer:
-                context._cancel_requested = True  # noqa: SLF001
+            if answer is None:
+                context.lease_lost.set()
+            else:
+                watch_deadline(deadline)
+                if answer:
+                    context._cancel_requested = True  # noqa: SLF001
 
         context = JobContext(
             job_id=claim.job_id,
@@ -173,12 +189,13 @@ class Worker:
             session=company,
             _progress=beat,
         )
+        watch_deadline(loop.time() + (claim.lease_until - service.now()).total_seconds())
         keeper = asyncio.create_task(self._keep_lease(beat, job_type.lease_seconds))
         try:
             result = await job_type.handler(context)
         except JobCanceled:
             async with company() as db:
-                await service.canceled(db, claim.job_id, self.worker_id)
+                await service.canceled(db, claim.job_id, self.worker_id, attempt=claim.attempt)
             return
         except JobFailed as exc:
             async with company() as db:
@@ -186,6 +203,7 @@ class Worker:
                     db,
                     claim.job_id,
                     self.worker_id,
+                    attempt=claim.attempt,
                     code=exc.code,
                     message=str(exc),
                     retry=exc.retry,
@@ -198,17 +216,22 @@ class Worker:
                     db,
                     claim.job_id,
                     self.worker_id,
+                    attempt=claim.attempt,
                     code="handler_error",
                     message=type(exc).__name__,
                     retry=True,
                 )
             return
         finally:
+            if expiry is not None:
+                expiry.cancel()
             keeper.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await keeper
+        if context.lease_lost.is_set():
+            return
         async with company() as db:
-            await service.succeed(db, claim.job_id, self.worker_id, result)
+            await service.succeed(db, claim.job_id, self.worker_id, result, attempt=claim.attempt)
 
     @staticmethod
     async def _keep_lease(beat: Callable[..., Any], lease_seconds: int) -> None:

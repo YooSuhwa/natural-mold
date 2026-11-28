@@ -286,7 +286,12 @@ async def _transition_to_running(
 
 
 def _heartbeat_interval_seconds() -> float:
-    return max(1.0, min(30.0, settings.chat_run_stale_after_seconds / 3))
+    from app.conversation_runs.site import serving_runs
+
+    stale = settings.chat_run_stale_after_seconds
+    if serving_runs():
+        stale = min(stale, settings.chat_run_job_lease_seconds)
+    return max(1.0, min(30.0, stale / 3))
 
 
 async def _heartbeat_until_terminal(

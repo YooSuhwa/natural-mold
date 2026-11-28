@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncGenerator, Iterator
 from datetime import timedelta
@@ -456,12 +457,12 @@ async def test_a_run_waiting_for_a_worker_slot_is_not_swept_as_stale(
     await db.refresh(run)
     assert run.status == "queued" and run.is_active
     assert await _waits_for_worker(db, run) is True
-    # With no run worker left nobody will ever start it: it is an ordinary lost run again.
+    # The last worker is gone, but the durable input is still available for API recovery.
     await _no_run_worker(db)
-    assert await _waits_for_worker(db, run) is False
+    assert await _waits_for_worker(db, run) is True
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     await db.refresh(run)
-    assert run.status == "stale"
+    assert run.status == "queued"
 
 
 async def test_the_api_starts_a_handed_run_itself_once_no_run_worker_is_left(
@@ -539,19 +540,31 @@ async def test_an_accepted_resume_goes_back_to_the_api_when_no_run_worker_is_lef
     start.assert_awaited_once()
 
 
-async def test_a_worker_keeps_the_next_message_even_after_the_switch_went_back(
+async def test_draining_worker_leaves_pending_input_for_the_api_after_rollback(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The setting says "api", but this process is the run worker that just finished a run.
     await _alive(_run_worker())
     site.serve_runs(True)
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
     conversation_id, input_id = await _queued(db)
 
-    await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
+    assert (
+        await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id) is None
+    )
+    assert not await _jobs()
+    item = await db.get(ConversationRunInput, input_id)
+    assert item is not None and item.run_id is None
 
-    [job] = await _jobs()
-    assert job.payload["input_id"] == str(input_id)
-    assert conversation_run_worker.get_run_task_registry().active_run_ids() == set()
+    site.serve_runs(False)
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    seen: list[Any] = []
+    _executor(seen, monkeypatch)
+    assert await conversation_run_queue_worker.recover_conversation_queue() == 1
+    [task_id] = conversation_run_worker.get_run_task_registry().active_run_ids()
+    task = conversation_run_worker.get_run_task_registry().get(task_id)
+    assert task is not None
+    await task
+    assert len(seen) == 1 and not await _jobs()
 
 
 async def test_a_stopping_worker_gives_back_the_job_of_a_run_it_only_watches(
@@ -627,3 +640,70 @@ async def test_the_worker_that_claims_a_dead_workers_job_takes_the_stale_run_ove
     [job] = await _jobs()
     assert (job.state, job.result) == ("succeeded", {"status": "completed"})
     assert taken == [run.id]
+
+
+async def test_shutdown_keeps_a_task_registered_during_the_shutdown_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = conversation_run_worker.RunTaskRegistry()
+    saving, saved = asyncio.Event(), asyncio.Event()
+
+    async def hold_intent(_: list[Any]) -> None:
+        saving.set()
+        await saved.wait()
+
+    monkeypatch.setattr(conversation_run_worker, "_persist_shutdown_intent", hold_intent)
+    shutdown = asyncio.create_task(registry.shutdown())
+    await saving.wait()
+    run_id = uuid.uuid4()
+
+    async def waits() -> None:
+        await asyncio.Event().wait()
+
+    late = asyncio.create_task(waits())
+    registry.start(run_id, late)
+    saved.set()
+    await shutdown
+
+    assert registry.get(run_id) is late
+    assert registry.request_cancel(run_id, reason="shutdown")
+    with pytest.raises(asyncio.CancelledError):
+        await late
+
+
+async def test_a_run_job_cannot_be_canceled_independently_from_its_run(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.exceptions import ConflictError
+    from app.routers.jobs import cancel_job
+
+    run, job = await _handed(db, monkeypatch)
+    with pytest.raises(ConflictError, match="채팅"):
+        await cancel_job(job.id, db, None, OWNER)
+    persisted = await db.get(Job, job.id)
+    await db.refresh(run)
+    assert persisted is not None and persisted.state == "queued" and not persisted.cancel_requested
+    assert run.status == "queued" and run.cancel_requested_at is None
+
+
+async def test_a_chat_task_stops_at_lease_loss_and_late_dispatch_cannot_start() -> None:
+    registry = conversation_run_worker.RunTaskRegistry()
+    lost = asyncio.Event()
+    started: list[uuid.UUID] = []
+
+    async def body(run_id: uuid.UUID) -> None:
+        started.append(run_id)
+        await asyncio.Event().wait()
+
+    first, late = uuid.uuid4(), uuid.uuid4()
+    with site.holding_job_lease(first, lost):
+        task = asyncio.create_task(body(first))
+        registry.start(first, task)
+        await asyncio.sleep(0)
+        lost.set()
+        late_task = asyncio.create_task(body(late))
+        registry.start(first, late_task)
+        await asyncio.gather(task, late_task, return_exceptions=True)
+    assert task.cancelled() and late_task.cancelled()
+    assert started == [first] and not registry.active_run_ids()

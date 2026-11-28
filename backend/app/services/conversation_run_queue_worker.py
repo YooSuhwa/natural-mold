@@ -14,7 +14,7 @@ from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_runs.jobs import enqueue_run
-from app.conversation_runs.site import runs_on_worker
+from app.conversation_runs.site import runs_on_worker, serving_runs
 from app.database import SessionTenant, platform_session, platform_sessions, tenant_session
 from app.database import async_session as database_session
 from app.exceptions import AppError
@@ -74,6 +74,11 @@ async def dispatch_next_for_conversation(
     conversation_id: uuid.UUID,
 ) -> ConversationRunInput | None:
     """Claim, commit, then launch the next input for one conversation."""
+    # Only an API process admits new runs. A worker may still be draining jobs from
+    # before a rollback and cannot know the API's current routing setting. Its pending
+    # successor stays in the inbox for the API's five-second queue recovery.
+    if serving_runs():
+        return None
     scope = await _company_of(
         select(Conversation.tenant_id, Conversation.user_id).where(
             Conversation.id == conversation_id

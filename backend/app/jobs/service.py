@@ -176,11 +176,20 @@ async def claim(
         return result
 
 
-async def _held(db: AsyncSession, job_id: uuid.UUID, worker_id: str) -> Job | None:
+async def _held(
+    db: AsyncSession, job_id: uuid.UUID, worker_id: str, attempt: int | None
+) -> Job | None:
     """The job if this worker still holds it (a recovered lease belongs to someone else)."""
-    return await db.scalar(
-        select(Job).where(Job.id == job_id, Job.locked_by == worker_id, Job.state == "running")
-    )
+    query = select(Job).where(Job.id == job_id, Job.locked_by == worker_id, Job.state == "running")
+    if attempt is not None:
+        query = query.where(Job.attempts == attempt)
+    job = await db.scalar(query.with_for_update().execution_options(populate_existing=True))
+    if job is not None and attempt is not None:
+        # Waiting for the row lock may itself consume the final seconds of the lease.
+        until = _aware(job.lease_until)
+        if until is None or until <= now():
+            return None
+    return job
 
 
 async def heartbeat(
@@ -189,6 +198,7 @@ async def heartbeat(
     worker_id: str,
     *,
     lease_seconds: int,
+    attempt: int | None = None,
     progress: int | None = None,
     note: str | None = None,
 ) -> bool | None:
@@ -196,7 +206,7 @@ async def heartbeat(
 
     Returns whether someone asked to cancel the job.
     """
-    job = await _held(db, job_id, worker_id)
+    job = await _held(db, job_id, worker_id, attempt)
     if job is None:
         await db.commit()
         return None
@@ -232,9 +242,14 @@ def _finish(
 
 
 async def succeed(
-    db: AsyncSession, job_id: uuid.UUID, worker_id: str, result: dict[str, Any] | None
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    worker_id: str,
+    result: dict[str, Any] | None,
+    *,
+    attempt: int | None = None,
 ) -> bool:
-    job = await _held(db, job_id, worker_id)
+    job = await _held(db, job_id, worker_id, attempt)
     if job is None:
         await db.commit()
         return False
@@ -251,9 +266,10 @@ async def fail(
     code: str,
     message: str,
     retry: bool,
+    attempt: int | None = None,
 ) -> str | None:
     """Queue another attempt after a delay, or end the job. Returns the new state."""
-    job = await _held(db, job_id, worker_id)
+    job = await _held(db, job_id, worker_id, attempt)
     if job is None:
         await db.commit()
         return None
@@ -272,8 +288,10 @@ async def fail(
     return state
 
 
-async def canceled(db: AsyncSession, job_id: uuid.UUID, worker_id: str) -> bool:
-    job = await _held(db, job_id, worker_id)
+async def canceled(
+    db: AsyncSession, job_id: uuid.UUID, worker_id: str, *, attempt: int | None = None
+) -> bool:
+    job = await _held(db, job_id, worker_id, attempt)
     if job is None:
         await db.commit()
         return False
