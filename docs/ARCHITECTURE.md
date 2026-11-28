@@ -302,8 +302,18 @@ Cancellation is written to the run row and observed by whichever process execute
 | Agent API, scheduled triggers | accepting process (not moved yet) |
 | Builder, Assistant | accepting API process (out of scope) |
 
-The default is `api`. The worker path is covered by tests on the test database only; it
-has not been exercised on PostgreSQL with separate processes or in a browser.
+The default is `CHAT_RUN_EXECUTION=api`. When routed to a worker, a queued input acquires
+a job at promotion.
+An AG-UI edit, regeneration or approval resume acquires its job in the transaction that
+seals the command and binds the run, before any local dispatch. Replaying an accepted
+command preserves its original binding. A job carries only the run and optional input IDs.
+After a worker finishes, any next pending input stays in the inbox until an API promotes
+it. The leader checks every five seconds. During a rolling change the API that wins the
+promotion chooses its execution mode. Existing jobs can finish on their original workers.
+
+The PostgreSQL suite covers claim rollback and retries. Multi-process Chromium checks
+exercise AG-UI delivery, approval and reconnection across API replicas. Worker processes
+recheck authorization before execution and write usage against the original run.
 
 ### Past conversations
 
@@ -313,8 +323,10 @@ four read-only tools (`backend/app/conversation_reference/`): `search_conversati
 through the resource-context resolver the user's own attachments use. The reach is the same
 organization, the same owner and the same agent, ordinary conversations only. It is the
 `chat.past_conversations` feature setting (company, organization, then the user's own
-switch) and can be disconnected per agent in its runtime policy (`reference`). Message
-bodies are not searched.
+switch) and can be disconnected per agent in its runtime policy (`reference`). A conversation
+captures that agent policy at creation. A subsequent lookup refreshes membership, agent
+authorization and the company, organization and user setting. Prepared runs and child
+agents do not inherit these tools.
 
 Recent frontend refactors:
 
