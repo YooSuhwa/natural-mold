@@ -41,6 +41,7 @@ from app.agent_api.dependencies import (
     stored_api_key_principal,
 )
 from app.agent_api.sse_adapter import _parse_internal_sse
+from app.agent_runtime.stream_dispatch_guard import guard_stream_dispatch
 from app.agent_runtime.streaming import format_sse
 from app.authz.agent_api_access import fresh_decision_scope
 from app.config import settings
@@ -57,6 +58,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.job import Job
 from app.services import trace_storage
 from app.services.agent_execution_lifecycle import RuntimeOwnershipConflict
+from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_state import request_cancel_run, transition_run
 
 FAILED = "AGENT_API_RUN_FAILED"
@@ -281,6 +283,10 @@ def _failure(error: Exception) -> dict[str, Any]:
     return {"status": "failed", "code": FAILED, "message": "Agent run failed", "http_status": 500}
 
 
+class StreamClaimLost(RuntimeError):
+    """The stream moved to a later attempt before this writer could publish."""
+
+
 class _Frames:
     """The frames of a streaming run, stored for the request that follows them.
 
@@ -327,14 +333,24 @@ class _Frames:
     async def _later(self) -> None:
         await asyncio.sleep(_FLUSH_SECONDS)
         self._timer = None  # from here on the flush is not cancelled by ``_close``
-        with contextlib.suppress(SQLAlchemyError):
+        with contextlib.suppress(SQLAlchemyError, StreamClaimLost):
             # A failed timed flush keeps its frames: the next flush stores them, and a
             # failure that lasts fails the run there.
             await self._flush()
 
+    async def require_attempt(self, db: AsyncSession) -> None:
+        # Serialize each publication with claim transfer. A suspended writer can resume
+        # after its job was reclaimed; it must not append even a failure to the old log.
+        attempt = await db.scalar(
+            select(Job.attempts).where(Job.id == self._context.job_id).with_for_update(read=True)
+        )
+        if attempt != self._context.attempt:
+            raise StreamClaimLost("stream job reclaimed")
+
     async def _write(
         self, db: AsyncSession, events: list[dict[str, Any]], end: trace_storage.TraceStatus | None
     ) -> None:
+        await self.require_attempt(db)
         if events:
             await trace_storage.append_events(
                 db,
@@ -514,6 +530,25 @@ async def stop_stream(principal: ApiKeyPrincipal, execution_id: uuid.UUID | None
             await db.commit()
 
 
+async def _finish_lost_stream(db: AsyncSession, run: AgentApiRun) -> None:
+    """Stop the previous claim's stream when its replacement finds it already started."""
+    physical = await db.get(ConversationRun, run.conversation_run_id, with_for_update=True)
+    if physical is not None and physical.is_active and physical.status in {"running", "canceling"}:
+        await transition_run(
+            db,
+            physical,
+            "stale",
+            error_code="stream_worker_lost",
+            error_message="The worker executing the stream lost its lease.",
+        )
+        await finalize_run_outputs_for_status(db, physical, "stale")
+        run.error_code = STREAM_FAILED
+        run.error_message = "Agent run failed"
+        run.finished_at = physical.completed_at
+        await db.commit()
+    await db.refresh(run)
+
+
 async def run_wait_job(context: JobContext) -> dict[str, Any]:
     run_id = uuid.UUID(str(context.payload["api_run_id"]))
     async with context.session() as db:
@@ -529,6 +564,12 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             return {"status": "missing"}
         if run.status != "pending":
             # It began under an earlier claim: report it, never start it over.
+            if (
+                context.attempt > 1
+                and run.mode in STREAM_MODES
+                and run.status in {"running", "canceling"}
+            ):
+                await _finish_lost_stream(db, run)
             return {"status": run.status, "repeated": True}
         execution_id = run.conversation_run_id  # read now: a rollback expires the row
         frames = None
@@ -546,7 +587,9 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 await runtime_service.execute_owned_wait(execution)
                 await db.refresh(run)
             else:
-                await _store_stream(execution, frames)
+                clock = asyncio.get_running_loop().time
+                with guard_stream_dispatch(lambda: context.owns_lease(clock())):
+                    await _store_stream(execution, frames)
                 await db.refresh(run)
                 if run.status == "canceled":
                     await frames.fail(_STOPPED)
@@ -554,13 +597,19 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             # The run was stopped and recorded its own end. The job reports it now instead
             # of holding its lease until it expires.
             if frames is not None:
-                await asyncio.shield(frames.fail(_STOPPED))
+                with contextlib.suppress(StreamClaimLost):
+                    await asyncio.shield(frames.fail(_STOPPED))
             return {"status": await asyncio.shield(_status(context, run_id)), "stopped": True}
-        except RuntimeOwnershipConflict:
+        except (RuntimeOwnershipConflict, StreamClaimLost):
             # Another process executes this run (it took it while this claim prepared).
             return {"status": await _status(context, run_id), "repeated": True}
         except Exception as error:  # noqa: BLE001 - the run records its failure; the job reports it
             await db.rollback()
+            if frames is not None:
+                try:
+                    await frames.require_attempt(db)
+                except StreamClaimLost:
+                    return {"status": await _status(context, run_id), "repeated": True}
             failure = _failure(error)
             await close_unstarted(db, execution_id)
             # The stored message is the error's own text, as the request path stored it.

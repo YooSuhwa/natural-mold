@@ -175,6 +175,7 @@ class Worker:
 
         def watch_deadline(deadline: float) -> None:
             nonlocal expiry
+            context.lease_deadline = deadline
             if claim.type == RUN_JOB:
                 if expiry is not None:
                     expiry.cancel()

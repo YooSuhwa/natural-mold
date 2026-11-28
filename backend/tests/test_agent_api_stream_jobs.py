@@ -479,6 +479,18 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
         session=TestSession,
         _progress=progress,
     )
+    db.add(
+        Job(
+            id=context.job_id,
+            type=API_JOB,
+            tenant_id=context.tenant_id,
+            org_id=context.org_id,
+            state="running",
+            attempts=context.attempt,
+            run_after=utc_now_naive(),
+        )
+    )
+    await db.commit()
     monkeypatch.setattr(run_jobs, "_FLUSH_SECONDS", 0.05)
     monkeypatch.setattr(run_jobs, "_FLUSH_EVENTS", 3)
     frames = run_jobs._Frames(context, conversation.id, trace)  # noqa: SLF001
@@ -562,3 +574,50 @@ async def test_worker_commits_the_stream_tail_with_the_successful_run(
             ["run_started", "content_delta", "content_delta", "tool_call_start", "run_finished"],
         )
     ]
+
+
+async def test_a_reclaimed_started_stream_ends_without_dispatching_again(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+
+    from app.jobs import service
+    from app.services.conversation_run_state import transition_run
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    seen = _executor(monkeypatch)
+    worker = await _worker()
+    accepted, release = _gate(monkeypatch)
+    request = asyncio.create_task(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        )
+    )
+    await asyncio.wait_for(accepted.wait(), 10)
+    async with TestSession() as owner:
+        claim = await service.claim(owner, worker_id="lost", types=(API_JOB,), lease={API_JOB: 30})
+        assert claim is not None
+        execution = (await owner.scalars(select(ConversationRun))).one()
+        await transition_run(owner, execution, "running", worker_instance_id="lost-instance")
+        job = await owner.get(Job, claim.job_id)
+        assert job is not None
+        job.lease_until = service.now() - timedelta(seconds=1)
+        await owner.commit()
+
+    assert await worker.run_once() == 1
+    await worker.drain()
+    release.set()
+    response = await asyncio.wait_for(request, 10)
+    assert [name for name, _ in _frames(response.text)] == ["run_start", "error"]
+    assert seen == []
+    run = await _run()
+    assert (run.status, run.error_code, (await _execution(run)).status) == (
+        "failed",
+        "AGENT_API_STREAM_FAILED",
+        "stale",
+    )
+    assert run.finished_at is not None
+    assert (await _job()).attempts == 2
