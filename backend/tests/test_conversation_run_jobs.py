@@ -707,3 +707,35 @@ async def test_a_chat_task_stops_at_lease_loss_and_late_dispatch_cannot_start() 
         await asyncio.gather(task, late_task, return_exceptions=True)
     assert task.cancelled() and late_task.cancelled()
     assert started == [first] and not registry.active_run_ids()
+
+
+async def test_shutdown_cannot_acknowledge_a_run_while_its_lost_owner_unwinds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = conversation_run_worker.RunTaskRegistry()
+    run_id = uuid.uuid4()
+    unwinding, released = asyncio.Event(), asyncio.Event()
+    intent = AsyncMock()
+    monkeypatch.setattr(conversation_run_worker, "_persist_shutdown_intent", intent)
+
+    async def body() -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            unwinding.set()
+            await released.wait()
+
+    old = asyncio.create_task(body())
+    registry.start(run_id, old)
+    await asyncio.sleep(0)
+    assert registry.request_cancel(run_id, reason="ownership_lost")
+    await unwinding.wait()
+    shutdown = asyncio.create_task(registry.shutdown())
+    await asyncio.sleep(0)
+    assert not shutdown.done()
+    assert not registry.request_cancel(run_id, reason="shutdown")
+    assert registry.cancel_reason(run_id) == "ownership_lost"
+    intent.assert_awaited_once_with([])
+    released.set()
+    await shutdown
+    assert old.done()

@@ -64,6 +64,8 @@ class RunTaskRegistry:
         if existing is not None and not existing.done():
             task.cancel()
             raise RunTaskAlreadyRegisteredError(f"run task already exists: {run_id}")
+        if existing is not None:
+            self.discard(run_id)
         self._tasks[run_id] = task
 
         async def stop_on_lease_loss(signal: asyncio.Event) -> None:
@@ -119,7 +121,12 @@ class RunTaskRegistry:
 
     def request_cancel(self, run_id: uuid.UUID, *, reason: CancelReason) -> bool:
         task = self._tasks.get(run_id)
-        if task is None or task.done() or run_id in self._finishing:
+        if (
+            task is None
+            or task.done()
+            or run_id in self._finishing
+            or self._cancel_reasons.get(run_id) == "ownership_lost"
+        ):
             return False
         self._cancel_reasons[run_id] = reason
         if task.cancelling() == 0:
@@ -137,13 +144,14 @@ class RunTaskRegistry:
 
     async def shutdown(self, timeout_seconds: float = 10.0) -> None:
         items = [(run_id, task) for run_id, task in self._tasks.items() if not task.done()]
+        owned = [item for item in items if self.cancel_reason(item[0]) != "ownership_lost"]
         try:
             await worker_attr("_persist_shutdown_intent")(
-                [self._fences.get(run_id, run_id) for run_id, _task in items]
+                [self._fences.get(run_id, run_id) for run_id, _task in owned]
             )
         except SQLAlchemyError:
             logger.exception("failed to persist conversation run shutdown intent")
-        for run_id, task in items:
+        for run_id, task in owned:
             if self.get(run_id) is task:
                 self.request_cancel(run_id, reason="shutdown")
         tasks = [task for _, task in items]
