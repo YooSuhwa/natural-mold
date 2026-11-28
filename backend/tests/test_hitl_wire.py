@@ -414,6 +414,18 @@ class TestInterruptToStandardChunk:
             "options": intr_value["options"],
         }
 
+    def test_workflow_wait_names_the_run_the_scheduler_will_resume(self) -> None:
+        value = {
+            "type": "workflow_wait",
+            "workflow_run_id": "workflow-run",
+            "workflow_id": "workflow",
+            "workflow_name": "Review",
+        }
+        assert _interrupt_to_standard_chunk("wait-id", value) == {
+            "interrupt_id": "wait-id",
+            **value,
+        }
+
     def test_unknown_shape_returns_none(self):
         """알 수 없는 dict shape은 skip (None)."""
         assert _interrupt_to_standard_chunk("ns", {"random": "stuff"}) is None

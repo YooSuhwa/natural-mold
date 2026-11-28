@@ -222,9 +222,8 @@ def _interrupt_to_standard_chunk(
                 }
             ],
         }
-    if intr_value.get("type") == "auth_required":
-        # F-07 ConnectionGuard: kept discriminated (``type``) with its ``attempt`` so the
-        # legacy SSE card, reconnect synthesis and the checkpoint fallback see it (G-05).
+    if intr_value.get("type") in {"auth_required", "workflow_wait"}:
+        # Preserve native waits in SSE and checkpoint replay so their parent stays interrupted.
         return {"interrupt_id": intr_id, **intr_value}
     return None
 
