@@ -173,8 +173,16 @@ test.describe('same-run chat instructions', () => {
       expect(applied.queued_input_id).toBeNull()
       const messages = await rootMessages(request, setup.conversationId)
       expect(messages.filter((message) => message.content === lateText)).toHaveLength(1)
-      const queue = await queueState(request, setup.conversationId)
-      expect(queue.items.filter((row) => row.id === nextInputId)).toHaveLength(1)
+      const queuedItem = async () =>
+        (await queueState(request, setup.conversationId)).items.filter(
+          (row) => row.id === nextInputId,
+        )
+      await expect
+        .poll(queuedItem, { timeout: 30_000 })
+        .toMatchObject([{ status: 'claimed', run_id: expect.any(String) }])
+      const [{ run_id: nextRunId }] = await queuedItem()
+      if (!nextRunId || nextRunId === runId) throw new Error('Expected a separate queued run')
+      await waitForRunStatus(request, setup.conversationId, nextRunId, 'completed')
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)
