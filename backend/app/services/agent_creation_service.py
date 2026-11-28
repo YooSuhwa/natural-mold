@@ -32,6 +32,7 @@ from app.models.template import Template
 from app.models.tool import Tool
 from app.schemas.agent import AgentCreate
 from app.services.agent_binding_service import _build_tool_links, _validate_agent_binding_ids
+from app.services.company_execution_settings import validate_agent_capabilities
 
 logger = logging.getLogger("app.services.agent_service")
 
@@ -133,6 +134,7 @@ async def create_agent(db: AsyncSession, data: AgentCreate, context: OrgContext)
     # Parent creation gate: Tenant -> Organization -> owner memberships -> User,
     # freshly revalidated, before the Agent insert (archived org denies).
     await require_execution_prefix(db, context)
+    await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
     await _validate_agent_binding_ids(db, data, context)
     fallback_ids = data.model_fallback_ids or []
     actor = context.user_id  # F-02: delegator of every link created here

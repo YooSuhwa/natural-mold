@@ -1003,6 +1003,23 @@
           "description": "{min}~{max}일 사이로 정합니다. 기본값은 365일입니다.",
           "invalid": "{min}~{max}일 사이의 정수를 입력해 주세요."
         },
+        "execution": {
+          "timezone": "회사 시간대",
+          "zoneHint": "월 사용량을 집계할 시간대를 입력하세요. 예: Asia/Seoul",
+          "schedules": "사용자당 일정 수",
+          "scheduleHint": "비워 두면 운영자가 정한 기본 한도를 따릅니다.",
+          "registration": "가입 정책",
+          "inherit": "설치 기본값 따름",
+          "default_org": "기본 조직에 가입",
+          "invite_only": "초대 필요",
+          "closed": "가입 중지",
+          "runtimeHint": "새 대화의 첫 실행부터 적용됩니다.",
+          "artifact_write": "산출물 파일 쓰기",
+          "todo": "할 일 목록 사용",
+          "enabled": "기본 허용",
+          "opt_in": "에이전트에서 켜면 허용",
+          "disabled": "회사에서 차단"
+        },
         "refusalRetry": {
           "label": "모델이 거부한 요청 다시 보내기",
           "description": "모델 제공사가 정책상 답변을 거부한 요청을 대체 모델로 한 번 더 보낼지 정합니다. 다시 보내면 거부된 내용이 그 모델의 제공사로 전달됩니다.",

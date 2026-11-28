@@ -23,6 +23,7 @@ import type {
   TenantPublishPolicy,
 } from '@/lib/types/tenant-admin'
 import { CompanyAdminGate, type CompanyScope } from './company-admin-gate'
+import { CompanyExecutionFields } from './company-execution-fields'
 import { CompanyPublicationRequests } from './company-publication-requests'
 
 const PUBLISH_POLICIES: readonly TenantPublishPolicy[] = ['disabled', 'open', 'approval']
@@ -71,6 +72,13 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
     null,
   )
   const [refusalRetry, setRefusalRetry] = useState<ModelRefusalRetry>(policies.model_refusal_retry)
+  const [execution, setExecution] = useState(policies.execution)
+  const executionDirty = JSON.stringify(execution) !== JSON.stringify(policies.execution)
+  const limit = execution?.schedules_max_per_user
+  const executionValid =
+    !execution ||
+    (execution.timezone.trim().length > 0 &&
+      (limit == null || (Number.isSafeInteger(limit) && limit >= 1)))
   const days = Number(retention)
   const retentionValid = Number.isInteger(days) && days >= MIN_RETENTION && days <= MAX_RETENTION
   // The server keeps only the providers of `allowed_providers`, in sorted order.
@@ -85,7 +93,8 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
   const dirty =
     publish !== policies.marketplace_tenant_publish ||
     days !== policies.audit_retention_days ||
-    retryDirty
+    retryDirty ||
+    executionDirty
   const readOnly = !scope.isAdmin
 
   function save(confirm: boolean) {
@@ -95,6 +104,7 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
           marketplace_tenant_publish: publish,
           audit_retention_days: days,
           ...(retryDirty ? { model_refusal_retry: retry } : {}),
+          ...(executionDirty ? { execution } : {}),
           confirm,
         },
         version: policies.updated_at,
@@ -182,9 +192,14 @@ function PolicyForm({ scope, policies }: { scope: CompanyScope; policies: Tenant
             />
           ) : null}
         </fieldset>
+        {execution && (
+          <CompanyExecutionFields value={execution} onChange={setExecution} readOnly={readOnly} />
+        )}
         {readOnly ? null : (
           <Button
-            disabled={!dirty || !retentionValid || !retryValid || update.isPending}
+            disabled={
+              !dirty || !retentionValid || !retryValid || !executionValid || update.isPending
+            }
             onClick={() => save(false)}
           >
             {t('save')}

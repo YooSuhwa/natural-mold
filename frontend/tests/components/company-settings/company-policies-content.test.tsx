@@ -27,6 +27,12 @@ const policies = (overrides = {}) => ({
   marketplace_tenant_publish: 'approval',
   audit_retention_days: 365,
   model_refusal_retry: { mode: 'off', providers: [] },
+  execution: {
+    timezone: 'Asia/Seoul',
+    schedules_max_per_user: null,
+    registration_policy: null,
+    runtime: { artifact_write: 'enabled', todo: 'enabled' },
+  },
   updated_at: VERSION,
   ...overrides,
 })
@@ -85,6 +91,26 @@ describe('CompanyPoliciesContent (S05 정책·공개 승인)', () => {
     expect(screen.getByText('필요한 자격증명 유형: openai')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '보고서 스킬 승인' }))
     expect(api.approvePublication).toHaveBeenCalledWith('tenant-1', 'item-1')
+  })
+
+  it('saves company execution caps and the per-user schedule limit', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    api.putPolicies.mockResolvedValue(policies())
+    render(<CompanyPoliciesContent />)
+    await userEvent.selectOptions(await screen.findByLabelText('산출물 파일 쓰기'), 'disabled')
+    await userEvent.type(screen.getByLabelText('사용자당 일정 수'), '4')
+    await userEvent.click(screen.getByRole('button', { name: '정책 저장' }))
+    expect(api.putPolicies).toHaveBeenCalledWith(
+      'tenant-1',
+      expect.objectContaining({
+        execution: {
+          ...policies().execution,
+          schedules_max_per_user: 4,
+          runtime: { artifact_write: 'disabled', todo: 'enabled' },
+        },
+      }),
+      VERSION,
+    )
   })
 
   it('lets a company admin allow one resend of a refused request within the same provider', async () => {

@@ -31,6 +31,7 @@ from app.models.tool import AgentToolLink
 from app.schemas.agent import AgentUpdate
 from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
 from app.services.agent_query_service import get_agent
+from app.services.company_execution_settings import validate_agent_capabilities
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -107,6 +108,7 @@ async def update_agent(
     if data.middleware_configs is not None:
         agent.middleware_configs = [mc.model_dump() for mc in data.middleware_configs]
     if "runtime_policy" in data.model_fields_set:
+        await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
         before = _tool_approval_json(agent.runtime_policy)
         agent.runtime_policy = (
             runtime_policy_to_json(data.runtime_policy) if data.runtime_policy is not None else None

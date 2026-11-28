@@ -28,6 +28,7 @@ from app.schemas.tenant_publication import (
     TenantPoliciesUpdate,
 )
 from app.services import audit_service
+from app.services.company_execution_settings import execution_settings, store_execution_settings
 from app.services.retention.targets import count, expired_audit, expired_guardrail_events
 from app.services.tenants.versioning import bump_timestamp, require_current_version, utc_timestamp
 from app.tenancy.admin_context import (
@@ -86,6 +87,7 @@ def tenant_policies(tenant: Tenant, preview: RetentionPreview | None = None) -> 
         marketplace_tenant_publish=publish_policy(tenant),
         audit_retention_days=audit_retention_days(tenant.settings),
         model_refusal_retry=refusal_retry(tenant),
+        execution=execution_settings(tenant),
         updated_at=utc_timestamp(tenant.updated_at),
         preview=preview,
     )
@@ -130,7 +132,14 @@ async def update_tenant_policies(
         if payload.model_refusal_retry is None
         else await _checked_refusal_retry(db, tenant, payload.model_refusal_retry),
     )
-    if publish[0] == publish[1] and days[0] == days[1] and retry[0] == retry[1]:
+    previous = execution_settings(tenant)
+    updated = previous.merged_with(payload.execution)
+    if (
+        publish[0] == publish[1]
+        and days[0] == days[1]
+        and retry[0] == retry[1]
+        and previous == updated
+    ):
         return tenant_policies(tenant)
     if days[1] < days[0] and not payload.confirm:
         now = datetime.now(UTC)
@@ -153,6 +162,14 @@ async def update_tenant_policies(
             tenant.settings = {**(tenant.settings or {}), RETRY_SETTING: stored}
             change = (retry[0].model_dump(mode="json"), stored)
             await _audit(mutation, tenant, audit_actions.POLICY_MODEL_REFUSAL_RETRY_UPDATE, change)
+        if updated != previous:
+            store_execution_settings(tenant, updated)
+            await _audit(
+                mutation,
+                tenant,
+                audit_actions.POLICY_EXECUTION_UPDATE,
+                (previous.model_dump(mode="json"), updated.model_dump(mode="json")),
+            )
         tenant.updated_at = bump_timestamp(tenant.updated_at)
         result = tenant_policies(tenant)
         await db.commit()

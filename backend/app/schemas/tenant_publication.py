@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from app.schemas.company_execution import CompanyExecutionSettings
 from app.schemas.retention import AuditRetentionDays, RetentionPreview
 
 TenantPublishPolicy = Literal["disabled", "open", "approval"]
@@ -37,6 +38,7 @@ class TenantPolicies(BaseModel):
     marketplace_tenant_publish: TenantPublishPolicy
     audit_retention_days: int  # E-08, 14.1 (default 365)
     model_refusal_retry: ModelRefusalRetry = ModelRefusalRetry()
+    execution: CompanyExecutionSettings = CompanyExecutionSettings()
     updated_at: datetime
     # ``PUT`` only: a shortened audit retention was not saved; resend with ``confirm``.
     preview: RetentionPreview | None = None
@@ -53,6 +55,7 @@ class TenantPoliciesUpdate(BaseModel):
     marketplace_tenant_publish: TenantPublishPolicy
     audit_retention_days: AuditRetentionDays | None = None
     model_refusal_retry: ModelRefusalRetry | None = None
+    execution: CompanyExecutionSettings | None = None
     confirm: bool = False
 
 

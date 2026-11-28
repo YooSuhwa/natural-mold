@@ -1003,6 +1003,23 @@
           "description": "Between {min} and {max} days. The default is 365 days.",
           "invalid": "Enter a whole number between {min} and {max}."
         },
+        "execution": {
+          "timezone": "Company time zone",
+          "zoneHint": "Enter an IANA time zone for monthly usage, such as Asia/Seoul.",
+          "schedules": "Schedules per user",
+          "scheduleHint": "Leave empty to use the deployment limit.",
+          "registration": "Registration policy",
+          "inherit": "Use deployment default",
+          "default_org": "Join the default organization",
+          "invite_only": "Invitation required",
+          "closed": "Registration closed",
+          "runtimeHint": "Applies when a new conversation first runs.",
+          "artifact_write": "Write artifact files",
+          "todo": "Use the task list",
+          "enabled": "Enabled by default",
+          "opt_in": "Allow agents to opt in",
+          "disabled": "Blocked by the company"
+        },
         "refusalRetry": {
           "label": "Resend a request a model refused",
           "description": "Whether a request that a model provider refused on policy grounds is sent once more to a fallback model. Resending passes the refused content to that model's provider.",
