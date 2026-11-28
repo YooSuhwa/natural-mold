@@ -5,6 +5,7 @@ from typing import Annotated, Final, TypeVar
 
 from pydantic import AfterValidator
 
+CHECKPOINT_TOOL_BLOCK_MARKER: Final = "moldy_blocked_tool_calls"
 CHECKPOINT_BLOCK_MARKER: Final = "moldy_blocked_checkpoint_input"
 OMITTED_MEDIA_KEY: Final = "moldy_omitted_media"
 STEER_INPUT_MARKER: Final = "moldy_steer_input"
@@ -60,7 +61,7 @@ def _check_public_channels[T](values: dict[str, T]) -> dict[str, T]:
     while pending:
         item = pending.pop()
         if isinstance(item, dict):
-            if CHECKPOINT_BLOCK_MARKER in item:
+            if CHECKPOINT_BLOCK_MARKER in item or CHECKPOINT_TOOL_BLOCK_MARKER in item:
                 raise ValueError("Guardrail checkpoint decisions are managed by the runtime")
             if STEER_POSITION in item:
                 raise ValueError("Steer positioning is managed by the runtime")

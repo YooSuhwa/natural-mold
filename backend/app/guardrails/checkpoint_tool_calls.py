@@ -17,11 +17,10 @@ from app.guardrails.history import (
     rebuild,
     without_streamed_arguments,
 )
+from app.schemas.conversation_graph_input import CHECKPOINT_TOOL_BLOCK_MARKER
 
 if TYPE_CHECKING:
     from app.guardrails.middleware import Guard
-
-_RECORD = "moldy_blocked_tool_calls"
 
 
 async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
@@ -68,7 +67,10 @@ async def protect_tool_calls(guard: Guard, message: AIMessage) -> AIMessage:
         masked_message = masked_message.model_copy(update={"tool_call_chunks": chunks})
     return masked_message.model_copy(
         update={
-            "response_metadata": {**masked_message.response_metadata, _RECORD: records},
+            "response_metadata": {
+                **masked_message.response_metadata,
+                CHECKPOINT_TOOL_BLOCK_MARKER: records,
+            },
         }
     )
 
@@ -85,7 +87,7 @@ def pending_call_refusal(request: Any) -> ToolMessage | None:
         # A call ID may reappear on a later turn. Only its current issuer may deny it.
         if not any(t.get("id") == call["id"] for t in message.tool_calls):
             return None
-        records = message.response_metadata.get(_RECORD)
+        records = message.response_metadata.get(CHECKPOINT_TOOL_BLOCK_MARKER)
         entry = records.get(call["id"]) if isinstance(records, Mapping) else None
         if not isinstance(entry, Mapping):
             return None

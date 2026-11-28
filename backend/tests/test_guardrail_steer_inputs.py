@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import chat_steer_middleware as steer
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
 from app.agent_runtime.runtime_agent_builder import build_agent
+from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.guardrails.middleware import Guard
-from app.guardrails.rules import Rule, RuleSet
+from app.guardrails.rules import BUILTIN_TEMPLATES, Rule, RuleSet
 from app.models.conversation import Conversation
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services import conversation_run_service
@@ -26,9 +27,10 @@ from app.services.conversation_run_steers import CONVERSATION_STEERS, admit_stee
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import company_default_on
 from tests.integration._seed import seed_conversation_with_agent
 from tests.sqlite_test_engine import TestSession
-from tests.test_guardrail_middleware import RecordingModel
+from tests.test_guardrail_middleware import SECRET, RecordingModel
 
 EMAIL = "sample@example.org"
 DIRECTIVE = f"Include {EMAIL} in the report."
@@ -48,9 +50,22 @@ def _steer(text: str) -> HumanMessage:
     return HumanMessage(content=text, id=str(uuid4()), response_metadata={STEER_INPUT_MARKER: True})
 
 
+@pytest.mark.parametrize(
+    ("rules", "directive", "denied_rule", "stored"),
+    [
+        (INPUT_ONLY, DIRECTIVE, "email-input", DIRECTIVE),
+        (BUILTIN_TEMPLATES["kr-default"], f"Use {SECRET}", "secrets", "Use [비밀값]"),
+    ],
+)
 async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    rules: RuleSet,
+    directive: str,
+    denied_rule: str,
+    stored: str,
 ) -> None:
+    company_default_on(monkeypatch)
     monkeypatch.setattr(steer, "tenant_session", lambda _: TestSession())
     context = unit_context(TEST_USER_ID)
     conversation_id = await seed_conversation_with_agent()
@@ -74,17 +89,31 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
             client_request_id=uuid4(),
             text=text,
         )
-        for text in (DIRECTIVE, PUBLIC)
+        for text in (directive, PUBLIC)
     ]
     await db.commit()
     saver = InMemorySaver()
     model = _model()
+    cfg = AgentConfig(
+        "openai",
+        "unit",
+        None,
+        None,
+        "Test",
+        [],
+        str(conversation_id),
+        org_context=context,
+        user_id=str(TEST_USER_ID),
+        agent_id=str(conversation.agent_id),
+        guardrail_resolved=True,
+        guardrail_rules=rules,
+    )
     graph = build_agent(
         model,
         [],
         "research",
-        middleware=[steer.RunSteerMiddleware(CONVERSATION_STEERS)],
-        guard=Guard(INPUT_ONLY, context.tenant_id),
+        middleware=[steer.RunSteerMiddleware(CONVERSATION_STEERS, config=cfg)],
+        guard=Guard(rules, context.tenant_id),
         checkpointer=saver,
     )
     config: RunnableConfig = {
@@ -94,7 +123,7 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
         {"messages": [HumanMessage(content="Research transit options.")]}, config, durability="sync"
     )
     assert model.seen == []
-    assert "email-input" in result["messages"][-1].text
+    assert denied_rule in result["messages"][-1].text
     assert (
         await confirmed_steer_ids(
             conversation_id,
@@ -114,7 +143,7 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
         model,
         [],
         "research",
-        guard=Guard(INPUT_ONLY, context.tenant_id),
+        guard=Guard(rules, context.tenant_id),
         checkpointer=saver,
     )
     next_config: RunnableConfig = {
@@ -126,15 +155,17 @@ async def test_blocked_steer_never_earns_delivery_and_a_fresh_run_can_continue(
     sent = [message.text for message in model.seen[0]]
     assert followup in sent and PUBLIC in sent
     assert all(EMAIL not in text for text in sent)
-    assert DIRECTIVE in [message.text for message in saved["messages"]]
+    assert stored in [message.text for message in saved["messages"]]
+    assert SECRET not in repr((saver.blobs, saver.writes))
 
 
 async def test_shared_guard_reuses_denial_for_concurrent_and_repeated_inputs() -> None:
     guard = Guard(INPUT_ONLY, uuid4())
     model = _model()
     handler = AsyncMock()
-    root = ModelRequest(model=model, messages=[_steer(DIRECTIVE), _steer(PUBLIC)])
-    child = ModelRequest(model=model, messages=[_steer(DIRECTIVE)])
+    shared = _steer(DIRECTIVE)
+    root = ModelRequest(model=model, messages=[shared, _steer(PUBLIC)])
+    child = ModelRequest(model=model, messages=[shared])
     first, second = await asyncio.gather(
         guard.guard_request(root, handler), guard.guard_request(child, handler)
     )

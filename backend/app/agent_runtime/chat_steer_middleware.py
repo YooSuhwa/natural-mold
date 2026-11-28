@@ -39,6 +39,7 @@ from app.agent_runtime.prepared_run_write_capability import (
 )
 from app.config import settings
 from app.database import SessionTenant, tenant_session
+from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.schemas.conversation_graph_input import (
     STEER_INPUT_MARKER,
     STEER_POSITION,
@@ -101,10 +102,15 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
     state_schema = RunSteerState
 
     def __init__(
-        self, store: ChatSteerStore, capability: PreparedRunWriteCapability | None = None
+        self,
+        store: ChatSteerStore,
+        capability: PreparedRunWriteCapability | None = None,
+        *,
+        config: AgentConfig | None = None,
     ) -> None:
         super().__init__()
         self._store = store
+        self._config = config
         self._capability = capability
         # Only an optimization: a fresh worker always consults the durable saver.
         self._confirmed: set[UUID] = set()
@@ -160,6 +166,12 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
             return None
         if not messages:
             return None
+        if self._config is not None:
+            # A supplement has its own receipt. Blocking one must not mark its siblings.
+            messages = [
+                (await protect_checkpoint_input(self._config, [message], str(run.run_id)))[0]
+                for message in messages
+            ]
         # The private channel and stable messages share the same graph update.
         return {
             "messages": messages,
@@ -266,5 +278,5 @@ def root_steer_middleware(
                     output_root=prepared_output_root,
                 )
             )
-        return (RunSteerMiddleware(cfg.steer_store, capability),)
+        return (RunSteerMiddleware(cfg.steer_store, capability, config=cfg),)
     return ()
