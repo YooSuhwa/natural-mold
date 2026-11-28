@@ -346,6 +346,8 @@ def viewer_copy(
             continue
         # The refusal saw the request's copy of the message, whose blocks may be numbered
         # differently from the stored one: a text is found by what it says, then by where.
+        if not refs and not (denied_args and isinstance(message, AIMessage)):
+            continue
         digests = {ref.get("digest") for ref in refs}
         places = {(str(ref.get("kind")), tuple(ref.get("key") or ())) for ref in refs}
         wanted = (
