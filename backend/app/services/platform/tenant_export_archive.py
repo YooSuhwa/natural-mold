@@ -26,8 +26,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.organization import TenantMember
 from app.services.platform.tenant_data_scope import company_tables, metadata, secret_columns
+from app.services.platform.tenant_export_conversations import (
+    artifact_paths,
+    protected_conversations,
+    safe_files,
+    safe_sources,
+)
 from app.services.platform.tenant_export_redaction import USER_COLUMNS, clean_row
-from app.services.platform.tenant_files import CompanyFiles, company_files, export_entries
+from app.services.platform.tenant_files import CompanyFiles, company_files
 
 Progress = Callable[[int], Awaitable[None]]
 FORMAT_VERSION = 1
@@ -90,6 +96,10 @@ async def _write(
     tenant_id: UUID,
     progress: Progress | None,
 ) -> tuple[dict[str, int], int]:
+    protected_query = protected_conversations(tenant_id)
+    protected = set(await db.scalars(protected_query))
+    if protected:
+        sources = safe_sources(sources, protected_query)
     counts: dict[str, int] = {}
     redacted: dict[str, list[str]] = {}
     with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -105,7 +115,8 @@ async def _write(
                 redacted[table.name] = sorted(hidden)
             if progress is not None:
                 await progress(min(90, index * 90 // len(sources)))
-        entries = await run_sync(lambda: list(export_entries(files)))
+        artifacts = await artifact_paths(db, tenant_id, protected_query)
+        entries = await run_sync(lambda: safe_files(files, protected, artifacts))
 
         def copy_files() -> None:
             for entry, path in entries:
@@ -117,6 +128,7 @@ async def _write(
             "tenant_id": str(tenant_id),
             "exported_at": datetime.now(UTC).isoformat(),
             "row_counts": counts,
+            "withheld_conversation_count": len(protected),
             "redacted_columns": redacted,
             "file_count": len(entries),
         }
