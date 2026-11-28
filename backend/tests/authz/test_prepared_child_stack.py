@@ -148,6 +148,19 @@ def _nested_catalog(spec: dict[str, Any], root_model: Any):
 
 
 @pytest.mark.asyncio
+async def test_child_refusal_finishes_the_tool_call_and_the_parent_continues() -> None:
+    child = model(AIMessage(content_blocks=[{"type": "refusal", "refusal": "private detail"}]))
+    root = model(task_call("researcher", "call-r"), AIMessage(content="done"))
+    graph, _, _ = build_prepared_root(
+        _nested_catalog(_researcher(child), root), root, RecordingAdmission(), tools=[]
+    )
+    result = await graph.ainvoke({"messages": [("user", "hi")]})
+    notice = tool_messages(result)["call-r"]
+    assert "모델 제공사의 정책" in notice and "private detail" not in notice
+    assert result["messages"][-1].content == "done"
+
+
+@pytest.mark.asyncio
 async def test_interceptor_precedes_a_nested_lease_leaf_guard() -> None:
     census = EffectiveCapabilityCensus("root/researcher", (), frozenset(), {})
     guard = LeaseBoundToolMiddleware(

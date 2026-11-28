@@ -1,6 +1,6 @@
 """The shared operating memo in runs once ``agent`` is enforced (plan 11.8; F-09).
 
-``legacy``/``shadow`` keep today's behaviour (``AGENTS.md`` as a writable deepagents
+``legacy``/``shadow`` keep today's behaviour (``AGENTS.md`` as a read-only deepagents
 memory source). Governed runs never write it and never mount it: when the agent has
 switched the memo on (``agent_memory_settings.shared_memo_enabled``) its text is put in
 the system prompt as untrusted reference material, framed like the long-term memory

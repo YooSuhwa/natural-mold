@@ -185,10 +185,28 @@ CASES: dict[str, tuple[dict[str, Any], str]] = {
     "fallback": ({"fallback": True}, "model_fallback"),
     "child_provider": ({"mutate": _provider}, "child:{child}:provider:bedrock"),
     "child_key": ({"child_key": None}, "child:{child}:llm_credential_missing"),
-    "agent_memory_file_write": ({"policy": LEGACY_RUNTIME_POLICY}, ":agent_memory_file_write"),
     "attachment_input": ({"mutate": _attachment}, ":attachment_input"),
     # guardrail_policy (approval rules only): tests/authz/test_prepared_guardrails.py
 }
+
+
+@pytest.mark.asyncio
+async def test_legacy_shared_memo_can_be_materialized_read_only(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db, policy=LEGACY_RUNTIME_POLICY)
+    data_dir = tmp_path / "data"
+    monkeypatch.setattr("app.services.prepared_run_adapter.runtime_data_dir", lambda: data_dir)
+    source = data_dir / "agents" / str(seeded.graph.agent_id) / "AGENTS.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("Shared notes")
+    prepare = akit.resolver(seeded, tmp_path, akit.Memory())
+    lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded))
+    virtual = f"/agents/{seeded.graph.agent_id}/AGENTS.md"
+    assert lease.snapshots["catalog"].read_bytes(virtual) == b"Shared notes"
+    await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
 @pytest.mark.asyncio

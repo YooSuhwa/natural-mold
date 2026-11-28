@@ -32,6 +32,7 @@ from langgraph.types import Command
 from app.agent_runtime.chat_steer_middleware import RunSteerMiddleware
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.prepared_child_launch import ChildLaunchKey, ChildLaunchReservation
+from app.agent_runtime.runtime.model_refusal import classify_refusal, refusal_notice
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 
 EXCLUDED_STATE_KEYS = frozenset(
@@ -142,6 +143,12 @@ async def run_prepared_child(
         if reservation.terminalized and (current is None or current.cancelling() == 0):
             raise DispatchDeniedError(TERMINALIZED) from None
         raise
+    except Exception as exc:
+        refusal = classify_refusal(exc)
+        if refusal is None:
+            raise
+        # Keep the refused child turn out of the parent, preserving its tool-call pair.
+        result = {"messages": [AIMessage(content=refusal_notice(refusal))]}
     finally:
         if not child.done():
             child.cancel()
