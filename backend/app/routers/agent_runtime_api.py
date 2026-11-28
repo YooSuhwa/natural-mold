@@ -429,6 +429,8 @@ async def _run_wait_response(
                     owned_execution = await run_jobs.prepare_accepted_wait(
                         db, principal, run, native=native
                     )
+                # The executor reacquires the authorization locks in its own session.
+                await db.commit()
             except AppError:
                 await run_jobs.close_unstarted(db, run.conversation_run_id)
                 raise
