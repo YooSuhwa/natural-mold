@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Mapping
 from uuid import UUID, uuid5
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
-from langgraph.channels.delta import DeltaChannel
-from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_config
 from langgraph.constants import CONFIG_KEY_CHECKPOINTER
-from langgraph.graph.message import _messages_delta_reducer
 
+from app.agent_runtime.checkpoint_messages import checkpoint_messages
 from app.authz.org_context import OrgContext
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
@@ -21,25 +19,6 @@ from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 def child_instruction_message_id(instruction_id: UUID) -> str:
     return str(uuid5(instruction_id, "moldy.chat.child-instruction.message.v1"))
-
-
-async def _checkpoint_messages(
-    saver: BaseCheckpointSaver[Any], saved: CheckpointTuple
-) -> Sequence[Any]:
-    # Match the pinned DeepAgentState reducer. Reading only ancestor writes would
-    # count a message later removed by a fork overwrite or summary; consulting
-    # pending writes of this checkpoint could instead count an uncommitted step.
-    reducer = DeltaChannel(lambda base, writes: _messages_delta_reducer(base, list(writes)))
-    direct = saved.checkpoint["channel_values"].get("messages")
-    if direct is not None:
-        return reducer.from_checkpoint(direct).get()
-    histories = await saver.aget_delta_channel_history(config=saved.config, channels=["messages"])
-    history = histories.get("messages")
-    if history is None:
-        return ()
-    channel = reducer.from_checkpoint(history.get("seed"))
-    channel.replay_writes(history["writes"])
-    return channel.get()
 
 
 async def saved_child_step(
@@ -118,7 +97,7 @@ async def saved_child_step(
     candidates = {child_instruction_message_id(key): key for key in messages_by_id}
     seen_by_model: set[str] = set()
     confirmed: set[UUID] = set()
-    for msg in reversed(await _checkpoint_messages(saver, saved)):
+    for msg in reversed(await checkpoint_messages(saver, saved)):
         if isinstance(msg, AIMessage):
             receipts = outputs.get(msg.id)
             if isinstance(receipts, list):

@@ -123,6 +123,7 @@ async def _continue(db: AsyncSession, run: WorkflowRun, context: OrgContext, key
 async def _answer(
     db: AsyncSession, step: WorkflowStepRun, node: AgentNode, context: OrgContext
 ) -> Any:
+    from app.agent_runtime.checkpoint_messages import checkpoint_messages
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 
     if step.conversation_id is None:
@@ -131,6 +132,8 @@ async def _answer(
     saver = await conversation_checkpointer(thread, context, db=db)
     found = await saver.aget_tuple({"configurable": {"thread_id": thread}})
     channels: dict[str, Any] = (found.checkpoint.get("channel_values") or {}) if found else {}
+    if found and channels.get("structured_response") is None:
+        channels = {**channels, "messages": await checkpoint_messages(saver, found)}
     return structured_outcome(channels, node.output_schema)
 
 

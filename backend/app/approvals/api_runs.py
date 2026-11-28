@@ -25,7 +25,6 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,6 +77,7 @@ async def final_answer(
     secret_values: Iterable[str],
 ) -> str:
     """The conversation's last message as the wait endpoint answers it (projected, masked)."""
+    from app.agent_runtime.checkpoint_messages import checkpoint_messages
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
     from app.agent_runtime.message_utils import content_to_text
     from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
@@ -85,8 +85,7 @@ async def final_answer(
 
     saver = await conversation_checkpointer(str(conversation_id), tenant, db=db)
     found = await saver.aget_tuple({"configurable": {"thread_id": str(conversation_id)}})
-    channels: dict[str, Any] = (found.checkpoint.get("channel_values") or {}) if found else {}
-    messages = channels.get("messages") or []
+    messages = await checkpoint_messages(saver, found) if found else []
     if not messages or not hasattr(messages[-1], "content"):
         return ""
     content = project_offload_egress_data(messages[-1].content)

@@ -15,7 +15,7 @@ from langgraph.pregel._algo import _uuid5_str, _xxhash_str
 from langgraph.pregel._task_status import read_task_statuses
 from langgraph.types import Interrupt, Send
 
-from app.agent_runtime.delegated_child_checkpoint import _checkpoint_messages
+from app.agent_runtime.checkpoint_messages import checkpoint_messages
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 
@@ -73,7 +73,7 @@ async def _issuing_message(
     saver: BaseCheckpointSaver[Any], saved: CheckpointTuple
 ) -> AIMessage | None:
     try:
-        history = await _checkpoint_messages(saver, saved)
+        history = await checkpoint_messages(saver, saved)
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         # An unreadable retained reducer cannot establish a delegated identity.
         return None

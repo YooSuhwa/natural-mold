@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
@@ -157,10 +158,16 @@ async def test_a_valid_resumed_answer_completes_the_run(
     run, step = await _waiting_step(client, db, fake)
     resumed = await _resumed(db, step, "completed")
 
-    async def answer(*_: Any) -> Any:
-        return structured_outcome(_answer({"category": "bug", "urgent": False}), CLASSIFY_SCHEMA)
-
-    monkeypatch.setattr(tool_waits, "_answer", answer)
+    saver = AsyncMock()
+    saver.aget_tuple.return_value = SimpleNamespace(
+        checkpoint={"channel_values": {}, "channel_versions": {"messages": "v2"}},
+        config={"configurable": {"thread_id": str(step.conversation_id), "checkpoint_id": "end"}},
+    )
+    messages = _answer({"category": "bug", "urgent": False})["messages"]
+    saver.aget_delta_channel_history.return_value = {
+        "messages": {"seed": [], "writes": [("model", "messages", messages)]}
+    }
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
     await tool_waits.settle(resumed.id, "interrupted", unit_context(TEST_USER_ID))
     await db.refresh(step)
     assert step.status == "waiting"  # waiting again: nothing moves

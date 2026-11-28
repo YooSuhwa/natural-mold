@@ -349,8 +349,9 @@ async def test_reading_a_run_needs_its_owner_and_a_read_or_invoke_scope(
     assert refused.status_code == 403
 
 
+@pytest.mark.parametrize("delta", [False, True])
 async def test_the_answer_is_the_last_message_with_its_secrets_masked(
-    client, db, monkeypatch
+    client, db, monkeypatch, delta: bool
 ) -> None:
     from app.agent_runtime import checkpointer
 
@@ -361,8 +362,32 @@ async def test_the_answer_is_the_last_message_with_its_secrets_masked(
     class Saver:
         async def aget_tuple(self, config: dict[str, Any]) -> Any:
             assert config["configurable"]["thread_id"] == str(conversation_id)
-            message = AIMessage(content="보냈습니다 sk-live-123")
-            return SimpleNamespace(checkpoint={"channel_values": {"messages": [message]}})
+            message = AIMessage(id="answer", content="보냈습니다 sk-live-123")
+            if not delta:
+                return SimpleNamespace(checkpoint={"channel_values": {"messages": [message]}})
+            exact = {"configurable": {**config["configurable"], "checkpoint_id": "end"}}
+            return SimpleNamespace(
+                checkpoint={"channel_values": {}, "channel_versions": {"messages": "v2"}},
+                config=exact,
+            )
+
+        async def aget_delta_channel_history(
+            self, *, config: dict[str, Any], channels: list[str]
+        ) -> Any:
+            assert delta and config["configurable"]["checkpoint_id"] == "end"
+            assert channels == ["messages"]
+            return {
+                "messages": {
+                    "seed": [AIMessage(id="answer", content="초안")],
+                    "writes": [
+                        (
+                            "node",
+                            "messages",
+                            [AIMessage(id="answer", content="보냈습니다 sk-live-123")],
+                        )
+                    ],
+                }
+            }
 
     monkeypatch.setattr(checkpointer, "get_checkpointer", Saver)
 
