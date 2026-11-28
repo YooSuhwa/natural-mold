@@ -280,36 +280,87 @@ general StoreBackend-backed memory and async subagent execution remain separate 
 ### Where a chat run executes
 
 The API accepts input and delivers results; a run can execute in a separate job worker
-(`backend/app/conversation_runs/`). `CHAT_RUN_EXECUTION=worker` hands an accepted run to
-the `conversation.run` job type: the run and its job commit together, one job per run, and
-a worker started with `python -m app.jobs.worker --types conversation.run` holds the job
-until the run has ended. Run workers have their own concurrency
-(`CHAT_RUN_WORKER_CONCURRENCY`); the default worker never takes run jobs, so workflow and
-memory jobs keep their slots. While no run worker is alive, runs execute in the accepting
-process as before. A run that has a job stays with the workers even if the setting changes,
-as long as a worker holds the job's lease or a run worker is alive to take it: the API's
-recovery and stale sweeps leave it alone, and a run that waits for a worker slot is not
-treated as lost. When no run worker is left, the accepting process starts the run itself.
-A run worker opens the same authorization service and spend writer as the API.
-Cancellation is written to the run row and observed by whichever process executes it.
+(`backend/app/conversation_runs/`). `CHAT_RUN_EXECUTION=worker` hands accepted work to
+three job types, one job per run or firing: `conversation.run` (chat runs), `trigger.run`
+(scheduled and "run now" trigger firings) and `agent_api.run` (blocking Agent API calls).
+A run worker is started with
+`python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run` and has its
+own concurrency (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker takes none of these
+types, so workflow and memory jobs keep their slots. The decision is made per job type:
+work is handed over only while a worker that takes its type is alive, otherwise it
+executes in the accepting process as before. A chat run that has a job stays with the
+workers even if the setting changes, as long as a worker holds the job's lease or a run
+worker is alive to take it: the API's recovery and stale sweeps leave it alone, and a run
+that waits for a worker slot is not treated as lost. When no run worker is left, the
+accepting process starts the run itself. A run worker opens the same authorization
+service and spend writer as the API. Cancellation is written to the run row and observed
+by whichever process executes it.
 
 | Path | Executes in |
 | --- | --- |
 | Default chat (AG-UI): new and queued messages, goal follow-ups | worker when switched |
 | Default chat (AG-UI): approval resume, edit, regenerate | worker when switched |
-| Agent Protocol (v3) requests, legacy send / edit / regenerate / resume routes | accepting API process |
-| Approval inbox and workflow chat resume | accepting process (API, or the workflow job worker) |
-| Agent API, scheduled triggers | accepting process (not moved yet) |
+| Agent Protocol (v3): queued messages and direct messages (`run.start` without a checkpoint) | worker when switched |
+| Scheduled triggers and "run now" | worker when switched |
+| Agent API blocking calls (`/v1/runs/wait`, thread wait, the compatible blocking endpoints) | worker when switched |
+| Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), approval response (`input.respond`) | accepting API process: the input is not stored as a reference yet |
+| Legacy send / start / edit / regenerate / resume routes | accepting API process: no stored input and a response stream bound to the process |
+| Approval inbox and workflow chat resume | accepting process (API, or the workflow job worker): the decision is not stored as a run reference yet |
+| Agent API streaming calls | accepting API process: the stream is produced by the executing process, not read from committed events |
 | Builder, Assistant | accepting API process (out of scope) |
 
-The default is `CHAT_RUN_EXECUTION=api`. When routed to a worker, a queued input acquires
-a job at promotion.
-An AG-UI edit, regeneration or approval resume acquires its job in the transaction that
-seals the command and binds the run, before any local dispatch. Replaying an accepted
-command preserves its original binding. A job carries only the run and optional input IDs.
-After a worker finishes, any next pending input stays in the inbox until an API promotes
-it. The leader checks every five seconds. During a rolling change the API that wins the
-promotion chooses its execution mode. Existing jobs can finish on their original workers.
+The default is `CHAT_RUN_EXECUTION=api`, and handover recovery (`CHAT_RUN_RECOVERY_ENABLED`)
+stays off by default: both defaults change only after every path in this table has been
+moved and verified on two API processes and two run workers.
+
+Acceptance. A job is issued in the transaction that accepts the work and carries stored
+references only. A queued input acquires its job at promotion. An AG-UI edit, regeneration
+or approval resume acquires its job in the transaction that seals the command and binds
+the run. A direct Agent Protocol message stores its input with the run and acquires its
+job at the end of that transaction, after the last step that uses the execution proof
+(issuing a job opens a savepoint). A blocking Agent API call commits the run row, its
+execution envelope and the job together; the job names the run, and the worker reloads the
+key, deployment, conversation and thread and builds the configuration through the same
+authorizing path. A trigger firing is recorded as a job that names the trigger; the worker
+claims, materializes, invokes and delivers it.
+After a worker finishes a chat run, any next pending input stays in the inbox until an API
+promotes it. The leader checks every five seconds. During a rolling change the API that
+wins the promotion chooses its execution mode. Existing jobs can finish on their original
+workers.
+
+Starting over. Two guarantees are separate. Committed answers and usage are recorded once
+(the run's owner generation fences every store). External calls are a different matter: a
+chat run enrolled for recovery may send its model request again after its worker died. A
+trigger firing and an Agent API run are therefore started at most once: a second claim
+starts work that never began and otherwise only reports what the first worker left, and
+the queue never retries a failed execution. A run that began and was lost is closed by
+the run's stale sweep.
+
+Waiting and waking (`backend/app/jobs/wake.py`, `conversation_runs/lifecycle.py`). A
+writer announces a key (a conversation, a run, a job, the job queue) with `pg_notify` in
+its own transaction, so the wake is sent at commit and reaches every API and worker
+process; each process keeps one listening connection. A wake carries a key and never
+data: the reader answers it by reading again through its own authorized query, and it
+also wakes on a timer, so a wake that never arrives (the listener dropped, a pooler that
+does not forward `LISTEN`) costs latency and nothing else. `wait_run` reads the run row
+until it has ended; `wait_job` does the same for a job. The AG-UI committed read, the
+Agent Protocol thread replay and the job worker's claim use it instead of short polling.
+A blocking Agent API call waits up to `AGENT_API_WAIT_SECONDS` (300); past it the answer
+is the run as it stands, in the shape of `GET /runs/{id}`.
+
+Internal interface. The names are where the rest of the app enters this structure.
+
+| Function | Responsibility | Today |
+| --- | --- | --- |
+| `post_to_inbox` | Record an input for a conversation; the conversation's state decides between a new run, the running one and holding it for after an approval | `conversation_run_queue_service.enqueue_input` (next-run inputs) and `conversation_run_steers` (inputs for the running run); the single write function arrives with C2-b |
+| `create_run(target, input, strategy)` | Store the run and its job in one transaction; `reject`, `enqueue` or `interrupt` when a run is active | queue promotion (`dispatch_next_for_conversation`), AG-UI command admission (`ag_ui_submission`), the direct Agent Protocol start, `agent_api/run_acceptance.create_run_row`, `conversation_runs/triggers` |
+| `cancel_run` | Write the cancel request to the run row; the executing process cleans up and records the end | `conversation_run_service.request_cancel_run`, the one function every cancel path calls |
+| `wait_run` | Read the final state; woken by commits, confirmed by reading | `conversation_runs/lifecycle.wait_run` |
+| `conversation_status` | `idle`, `busy`, `interrupted`, `error` from runs and approval requests | `conversation_runs/status.conversation_status` |
+
+The company's concurrent-run limit (`tenants.limits.concurrent_run_limit`) counts every
+active run of the company, whatever accepted it: chat, Agent API and trigger runs are all
+created through the same admission, and a run that waits for a worker holds its slot.
 
 The PostgreSQL suite covers claim rollback and retries. Multi-process Chromium checks
 exercise AG-UI delivery, approval and reconnection across API replicas. Worker processes
