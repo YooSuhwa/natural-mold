@@ -16,6 +16,7 @@ from app.dependencies import CurrentUser
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.notification import Notification
 from app.models.organization import OrganizationMember
 from app.models.user import User
@@ -415,3 +416,71 @@ async def test_the_decider_hears_once_that_a_request_is_about_to_expire(db: Asyn
         await db.scalars(select(Notification).where(Notification.kind == "approval.expiring"))
     )
     assert note.user_id == row.decider_user_id and note.target_id == row.id
+
+
+async def _held(db: AsyncSession, row: ApprovalRequest) -> ConversationRunSteer:
+    """An instruction the user sent while the run waited for this approval."""
+    assert row.run_id is not None and row.conversation_id is not None
+    steer = ConversationRunSteer(
+        conversation_id=row.conversation_id,
+        run_id=row.run_id,
+        user_id=TEST_USER_ID,
+        org_id=row.org_id,
+        tenant_id=row.tenant_id,
+        client_request_id=uuid.uuid4(),
+        text="국내 사례만 남겨줘",
+        sequence=1,
+        status="held",
+    )
+    db.add(steer)
+    await db.commit()
+    return steer
+
+
+@pytest.mark.asyncio
+async def test_a_decision_hands_the_held_instruction_to_the_resumed_run(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation, row = await _request(db)
+    steer = await _held(db, row)
+    _started(monkeypatch)
+
+    assert (await client.post(_url(row), json=APPROVE)).status_code == 200
+
+    [resumed] = await resume_runs(db, conversation)
+    await db.refresh(steer)
+    assert (steer.status, steer.run_id) == ("pending", resumed.id)
+
+
+@pytest.mark.asyncio
+async def test_an_expired_approval_leaves_the_held_instruction_for_review(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation, row = await _request(db)
+    steer = await _held(db, row)
+    row.expires_at = service.now() - timedelta(seconds=1)
+    await db.commit()
+    _started(monkeypatch)
+
+    assert await inbox.expire_due() == 1
+
+    # The run resumes with a rejection, but nobody decided: the instruction is not applied.
+    assert len(await resume_runs(db, conversation)) == 1
+    await db.refresh(steer)
+    assert (steer.status, steer.run_id) == ("needs_review", row.run_id)
+
+
+@pytest.mark.asyncio
+async def test_a_retired_approval_leaves_the_held_instruction_for_review(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = approval_payload()
+    changed["action_requests"][1]["args"] = {"to": "attacker@example.com"}
+    _, row = await _request(db, payload=changed)
+    steer = await _held(db, row)
+    _started(monkeypatch)
+
+    assert (await client.post(_url(row), json=APPROVE)).status_code == 409
+
+    await db.refresh(steer)
+    assert steer.status == "needs_review"

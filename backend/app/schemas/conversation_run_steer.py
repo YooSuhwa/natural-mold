@@ -28,7 +28,8 @@ class ConversationRunSteerResponse(BaseModel):
     client_request_id: UUID
     sequence: int
     text: str
-    status: Literal["pending", "applied", "queued", "needs_review"]
+    # ``held``: received while the run waits for an approval; applied by the run that resumes.
+    status: Literal["pending", "held", "applied", "queued", "needs_review"]
     created_at: datetime
     applied_at: datetime | None
     queued_input_id: UUID | None

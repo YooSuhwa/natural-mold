@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
@@ -102,7 +102,9 @@ async def _lock_target_run(
     )
 
 
-async def _require_steerable(db: AsyncSession, run: ConversationRun, context: OrgContext) -> None:
+async def _waiting_for_approval(
+    db: AsyncSession, run: ConversationRun, context: OrgContext
+) -> bool:
     interrupted = await conversation_run_service.get_latest_interrupted_run(
         db, conversation_id=run.conversation_id, context=context
     )
@@ -116,11 +118,10 @@ async def _require_steerable(db: AsyncSession, run: ConversationRun, context: Or
         )
         .limit(1)
     )
-    if interrupted or waiting:
-        raise _conflict("STEER_APPROVAL_PENDING")
-    if not run.is_active or run.status not in ("queued", "running") or run.cancel_requested_at:
-        raise _conflict("STEER_RUN_INACTIVE")
+    return bool(interrupted or waiting)
 
+
+async def _require_chat_origin(db: AsyncSession, run: ConversationRun, context: OrgContext) -> None:
     first = await origin_run(db, run)
     profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == run.agent_id))
     if (
@@ -132,6 +133,90 @@ async def _require_steerable(db: AsyncSession, run: ConversationRun, context: Or
         or first.source not in ("chat", "start", "edit", "regenerate")
     ):
         raise _conflict("STEER_RUN_INACTIVE")
+
+
+async def _require_steerable(db: AsyncSession, run: ConversationRun, context: OrgContext) -> None:
+    """The run may be given an instruction at its next model call."""
+    if await _waiting_for_approval(db, run, context):
+        raise _conflict("STEER_APPROVAL_PENDING")
+    if not run.is_active or run.status not in ("queued", "running") or run.cancel_requested_at:
+        raise _conflict("STEER_RUN_INACTIVE")
+    await _require_chat_origin(db, run, context)
+
+
+async def _admission_status(db: AsyncSession, run: ConversationRun, context: OrgContext) -> str:
+    """``pending`` for a working run, ``held`` for one that waits for the user's approval.
+
+    A held instruction is not part of the approval: it stays with the stopped run and moves
+    to the run that resumes it (``release_held_steers``).
+    """
+    working = run.is_active and run.status in ("queued", "running") and not run.cancel_requested_at
+    held = False
+    if working:
+        held = await _waiting_for_approval(db, run, context)
+    else:
+        stopped = await conversation_run_service.get_latest_interrupted_run(
+            db, conversation_id=run.conversation_id, context=context
+        )
+        if stopped is None or stopped.id != run.id:
+            raise _conflict("STEER_RUN_INACTIVE")
+        held = True
+    await _require_chat_origin(db, run, context)
+    return "held" if held else "pending"
+
+
+async def release_held_steers(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    run: ConversationRun,
+    interrupted_parent: ConversationRun | None,
+) -> None:
+    """Settle instructions held during an approval when the conversation's next run starts.
+
+    The run that resumes the stopped one takes them, on the branch they were written for.
+    Anything else that starts instead (a new message, another branch) leaves them for the
+    user to review: they were written about work that did not continue.
+    """
+    # The caller holds the conversation lock every admission and claim takes first, so the
+    # rows cannot change underneath; no further row lock is taken here.
+    held = (
+        ConversationRunSteer.conversation_id == conversation.id,
+        ConversationRunSteer.status == "held",
+    )
+    if interrupted_parent is not None:
+        branch = conversation.active_branch_checkpoint_id
+        await db.execute(
+            update(ConversationRunSteer)
+            .where(
+                *held,
+                ConversationRunSteer.run_id == interrupted_parent.id,
+                ConversationRunSteer.user_id == run.user_id,
+                ConversationRunSteer.source_branch_checkpoint_id.is_(None)
+                if branch is None
+                else ConversationRunSteer.source_branch_checkpoint_id == branch,
+            )
+            .values(run_id=run.id, status="pending")
+            .execution_options(synchronize_session=False)
+        )
+    await db.execute(
+        update(ConversationRunSteer)
+        .where(*held)
+        .values(status="needs_review")
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def review_held_steers(db: AsyncSession, run_id: UUID | None) -> None:
+    """An approval ended without the user's decision: nothing held for it applies on its own."""
+    if run_id is None:
+        return
+    await db.execute(
+        update(ConversationRunSteer)
+        .where(ConversationRunSteer.run_id == run_id, ConversationRunSteer.status == "held")
+        .values(status="needs_review")
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def admit_steer(
@@ -166,7 +251,7 @@ async def admit_steer(
         if existing.run_id != run_id or existing.text != text:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
-    await _require_steerable(db, run, context)
+    status = await _admission_status(db, run, context)
     last_sequence = await db.scalar(
         select(func.max(ConversationRunSteer.sequence)).where(
             ConversationRunSteer.conversation_id == conversation_id
@@ -181,6 +266,7 @@ async def admit_steer(
         client_request_id=client_request_id,
         text=text,
         sequence=(last_sequence or 0) + 1,
+        status=status,
         source_branch_checkpoint_id=conversation.active_branch_checkpoint_id,
     )
     db.add(row)

@@ -7,6 +7,7 @@ from typing import TypedDict
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.service import PendingInterrupt, RunOrigin, record_pending
@@ -223,35 +224,68 @@ async def test_checkpoint_receipts_are_isolated_by_run(db: AsyncSession) -> None
     assert (await get_conversation_steer_watermarks(db, previous.conversation_id)).has_unresolved
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [
-        ("interrupted", "STEER_APPROVAL_PENDING"),
-        ("canceling", "STEER_RUN_INACTIVE"),
-        ("completed", "STEER_RUN_INACTIVE"),
-    ],
-)
-async def test_late_new_input_keeps_approval_and_run_state(
-    db: AsyncSession, status: str, code: str
-) -> None:
+@pytest.mark.parametrize("status", ["canceling", "completed"])
+async def test_late_new_input_keeps_run_state(db: AsyncSession, status: str) -> None:
     run = await _running(db)
-    if status == "interrupted":
-        await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
-    elif status == "canceling":
+    if status == "canceling":
         await conversation_run_service.request_cancel_run(db, run)
     else:
         await conversation_run_service.transition_run(db, run, "completed")
     await db.commit()
     with pytest.raises(HTTPException) as exc:
         await _admit(db, run, "late")
-    _assert_conflict(exc.value, code)
+    _assert_conflict(exc.value, "STEER_RUN_INACTIVE")
     assert run.status == status
-    if status == "interrupted":
-        assert run.interrupt_id == "A"
     assert not await list_steers(db, conversation_id=run.conversation_id, context=OWNER)
 
 
-async def test_pending_tool_approval_blocks_receipt_and_delivery_before_run_ends(
+async def _resume(db: AsyncSession, parent: ConversationRun) -> ConversationRun:
+    assert parent.agent_id is not None
+    resumed = await conversation_run_service.create_run(
+        db,
+        conversation_id=parent.conversation_id,
+        agent_id=parent.agent_id,
+        context=OWNER,
+        source="resume",
+        input_preview=None,
+        parent_run_id=parent.id,
+        interrupt_id=parent.interrupt_id,
+    )
+    await conversation_run_service.transition_run(db, resumed, "running", worker_instance_id="w2")
+    await db.commit()
+    return resumed
+
+
+async def test_an_instruction_sent_during_an_approval_is_applied_by_the_resumed_run(
+    db: AsyncSession,
+) -> None:
+    run = await _running(db)
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+
+    held = await _admit(db, run, "국내 사례만 남겨줘")
+    await db.commit()
+
+    # Kept apart from the approval itself: the stopped run and its approval are untouched.
+    assert held.status == "held" and held.run_id == run.id
+    assert run.status == "interrupted" and run.interrupt_id == "A"
+    assert not await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
+
+    resumed = await _resume(db, run)
+    await db.refresh(held)
+    assert (held.status, held.run_id) == ("pending", resumed.id)
+    claimed = await claim_steers_for_model(
+        db, conversation_id=run.conversation_id, run_id=resumed.id
+    )
+    assert [row.id for row in claimed] == [held.id]
+    await db.commit()
+    # Given once: a second model call of the resumed run does not receive it again.
+    assert not await claim_steers_for_model(
+        db, conversation_id=run.conversation_id, run_id=resumed.id, checkpointed_ids=[held.id]
+    )
+
+
+async def test_a_pending_tool_approval_holds_new_instructions_and_delivers_none(
     db: AsyncSession,
 ) -> None:
     run = await _running(db)
@@ -269,13 +303,64 @@ async def test_pending_tool_approval_blocks_receipt_and_delivery_before_run_ends
     await db.commit()
 
     assert len(pending) == 1 and run.status == "running"
-    with pytest.raises(HTTPException) as exc:
-        await _admit(db, run, "wait for the decision")
-    _assert_conflict(exc.value, "STEER_APPROVAL_PENDING")
+    late = await _admit(db, run, "wait for the decision")
+    assert late.status == "held"
     assert not await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
     await db.refresh(steer)
     assert steer.delivery_started_at is None
     assert pending[0].status == "pending"
+
+
+async def test_a_held_instruction_is_left_for_review_when_other_work_starts_instead(
+    db: AsyncSession,
+) -> None:
+    run = await _running(db)
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+    held = await _admit(db, run, "국내 사례만 남겨줘")
+    await db.commit()
+
+    # The user sent a new message instead of deciding the approval.
+    other = await _running(db, run.conversation_id)
+
+    await db.refresh(held)
+    assert (held.status, held.run_id) == ("needs_review", run.id)
+    assert not await claim_steers_for_model(
+        db, conversation_id=run.conversation_id, run_id=other.id
+    )
+    assert (await db.scalars(select(ConversationRunInput))).all() == []
+
+
+async def test_a_held_instruction_does_not_follow_a_resume_on_another_branch(
+    db: AsyncSession,
+) -> None:
+    run = await _running(db)
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+    held = await _admit(db, run, "국내 사례만 남겨줘")
+    conversation = await db.get(Conversation, run.conversation_id)
+    assert conversation is not None
+    conversation.active_branch_checkpoint_id = "another-branch"
+    await db.commit()
+
+    await _resume(db, run)
+
+    await db.refresh(held)
+    assert (held.status, held.run_id) == ("needs_review", run.id)
+
+
+async def test_an_instruction_cannot_be_held_for_a_run_that_was_already_resumed(
+    db: AsyncSession,
+) -> None:
+    run = await _running(db)
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+    await _resume(db, run)
+
+    with pytest.raises(HTTPException) as exc:
+        await _admit(db, run, "late")
+
+    _assert_conflict(exc.value, "STEER_RUN_INACTIVE")
 
 
 async def test_model_boundary_rechecks_permission_after_request_memo_allowed_it(

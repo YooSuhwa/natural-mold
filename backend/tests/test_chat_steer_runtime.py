@@ -17,6 +17,7 @@ from app.agent_runtime import chat_steer_middleware as steer
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.models.conversation import Conversation
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.services import conversation_run_service
 from app.services.conversation_run_steers import CONVERSATION_STEERS, admit_steer
 from app.tenancy.checkpoint_audit import run_configurable
@@ -150,6 +151,82 @@ async def test_two_inflight_steers_are_delivered_in_order_and_survive_compaction
         saver=saver,
         tenant_id=context.tenant_id,
     ) == set(ids)
+
+
+async def test_an_instruction_sent_during_the_final_answer_is_applied_in_the_same_run(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(steer, "tenant_session", lambda _: TestSession())
+    context = unit_context(TEST_USER_ID)
+    conversation_id = await seed_conversation_with_agent()
+    conversation = await db.get(Conversation, conversation_id)
+    assert conversation is not None
+    run = await conversation_run_service.create_run(
+        db,
+        conversation_id=conversation_id,
+        agent_id=require_conversation_agent_id(conversation),
+        context=context,
+        source="chat",
+        input_preview="summarize",
+    )
+    await conversation_run_service.transition_run(db, run, "running", worker_instance_id="test")
+    await db.commit()
+    inputs: list[list[BaseMessage]] = []
+    admitted: list[Any] = []
+
+    class AnsweringModel(FakeMessagesListChatModel):
+        def bind_tools(self, tools: Any, **kwargs: Any) -> AnsweringModel:
+            return self
+
+        async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+            inputs.append([m for m in messages if m.type != "system"])
+            if len(inputs) == 1:
+                # The user writes while the first answer is still being produced.
+                async with TestSession() as other:
+                    row = await admit_steer(
+                        other,
+                        conversation_id=conversation_id,
+                        run_id=run.id,
+                        context=context,
+                        client_request_id=uuid4(),
+                        text="표로 정리해줘",
+                    )
+                    await other.commit()
+                    admitted.append(row.id)
+            return self._generate(messages, *args, **kwargs)
+
+    saver = InMemorySaver()
+    graph = create_deep_agent(
+        model=AnsweringModel(
+            responses=[AIMessage(content="요약입니다."), AIMessage(content="표입니다.")]
+        ),
+        middleware=[steer.RunSteerMiddleware(CONVERSATION_STEERS)],
+        checkpointer=saver,
+    )
+    config: RunnableConfig = {
+        "configurable": run_configurable(str(conversation_id), run.id, context.tenant_id)
+    }
+
+    result = await graph.ainvoke({"messages": [HumanMessage(content="요약해줘")]}, config)
+
+    # The first answer stays; the instruction follows it and gets its own answer.
+    assert [(m.type, m.content) for m in result["messages"]] == [
+        ("human", "요약해줘"),
+        ("ai", "요약입니다."),
+        ("human", "표로 정리해줘"),
+        ("ai", "표입니다."),
+    ]
+    assert [[m.content for m in call] for call in inputs] == [
+        ["요약해줘"],
+        ["요약해줘", "요약입니다.", "표로 정리해줘"],
+    ]
+    assert result["messages"][2].id == steer.steer_message_id(admitted[0])
+    assert await confirmed_steer_ids(
+        conversation_id, run.id, admitted, saver=saver, tenant_id=context.tenant_id
+    ) == set(admitted)
+    async with TestSession() as check:
+        row = await check.get(ConversationRunSteer, admitted[0])
+        assert row is not None and row.status == "applied"
 
 
 def test_directives_wait_for_all_sibling_tool_results() -> None:

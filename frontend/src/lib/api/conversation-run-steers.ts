@@ -8,7 +8,7 @@ const receiptSchema = z.object({
   client_request_id: z.string(),
   sequence: z.number().int().positive(),
   text: z.string(),
-  status: z.enum(['pending', 'applied', 'queued', 'needs_review']),
+  status: z.enum(['pending', 'held', 'applied', 'queued', 'needs_review']),
   created_at: z.string(),
   applied_at: z.string().nullable(),
   queued_input_id: z.string().nullable(),

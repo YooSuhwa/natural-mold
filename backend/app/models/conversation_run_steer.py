@@ -23,7 +23,7 @@ class ConversationRunSteer(RequiredOrgScope, Base):
         CheckConstraint("sequence >= 1", name="ck_run_steers_sequence"),
         CheckConstraint("length(text) BETWEEN 1 AND 12000", name="ck_run_steers_text_length"),
         CheckConstraint(
-            "status IN ('pending', 'applied', 'queued', 'needs_review')",
+            "status IN ('pending', 'held', 'applied', 'queued', 'needs_review')",
             name="ck_run_steers_status",
         ),
         CheckConstraint(

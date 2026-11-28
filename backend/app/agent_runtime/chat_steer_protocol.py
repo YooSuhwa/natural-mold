@@ -64,6 +64,7 @@ def valid_stored_steer(event: StoredProtocolEvent, *, conversation_id: UUID, run
     steer_id = payload["steer_id"]
     if not isinstance(steer_id, str) or payload["status"] not in (
         "pending",
+        "held",
         "applied",
         "queued",
         "needs_review",

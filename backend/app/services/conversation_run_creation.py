@@ -274,4 +274,9 @@ async def create_run_from_locked_proof(
     await capture_new_run(
         db, conversation=conversation, run=run, interrupted_parent=interrupted_parent
     )
+    from app.services.conversation_run_steers import release_held_steers
+
+    await release_held_steers(
+        db, conversation=conversation, run=run, interrupted_parent=interrupted_parent
+    )
     return run

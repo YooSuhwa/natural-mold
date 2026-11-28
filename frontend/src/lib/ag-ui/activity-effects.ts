@@ -263,7 +263,7 @@ export function useMoldyAgUiActivityEffects(
           content.conversation_id === conversationId &&
           physicalRunId &&
           content.run_id === physicalRunId &&
-          ['pending', 'applied', 'queued', 'needs_review'].includes(status) &&
+          ['pending', 'held', 'applied', 'queued', 'needs_review'].includes(status) &&
           changed([steerId, status])
         )
           steersChanged = true

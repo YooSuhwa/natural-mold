@@ -39249,6 +39249,7 @@
         "status": {
           "enum": [
             "pending",
+            "held",
             "applied",
             "queued",
             "needs_review"

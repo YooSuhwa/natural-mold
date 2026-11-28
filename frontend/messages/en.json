@@ -2889,6 +2889,7 @@
       "retry": "Retry instruction",
       "history": "Recent run instructions",
       "pending": "Received",
+      "held": "Applied after approval",
       "applied": "Applied",
       "queued": "Moved to next request",
       "needs_review": "Delivery needs review",

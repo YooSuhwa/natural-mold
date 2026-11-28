@@ -7,7 +7,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
@@ -46,7 +46,14 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
         .join(ConversationRun, ConversationRun.id == ConversationRunSteer.run_id)
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
         .where(
-            ConversationRunSteer.status == "pending",
+            # A held instruction waits with its stopped run until that run is resumed.
+            or_(
+                ConversationRunSteer.status == "pending",
+                and_(
+                    ConversationRunSteer.status == "held",
+                    ConversationRun.status != "interrupted",
+                ),
+            ),
             steer_run_parent_scope(),
             ConversationRun.status.in_(RUN_TERMINAL_STATUSES),
             ConversationRun.is_active.is_(False),
@@ -129,7 +136,7 @@ async def _reconcile(
         ConversationRunSteer.conversation_id == conversation_id,
         ConversationRunSteer.run_id == run_id,
         private_scope_predicate(ConversationRunSteer, context),
-        ConversationRunSteer.status == "pending",
+        ConversationRunSteer.status.in_(("pending", "held")),
     )
     try:
         agent_id = await lock_steer_conversation(db, conversation_id, context)
@@ -169,6 +176,9 @@ async def _reconcile(
             row.applied_at = utc_now_naive()
         elif row.delivery_started_at is not None:
             row.status = "needs_review"
+        elif run.status == "interrupted":
+            # The run stopped for an approval: the run that resumes it takes the instruction.
+            row.status = "held"
         else:
             await _queue_at_end(db, row, context)
 

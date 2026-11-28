@@ -15,6 +15,7 @@ from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
     PrivateStateAttr,
+    hook_config,
 )
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -112,10 +113,8 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                 raise RunWriteCapabilityDeniedError("tenant")
         return run
 
-    async def abefore_model(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
-        run = self._bound_run()
-        if run is None or not tool_results_complete(state["messages"]):
-            return None
+    async def _stage(self, run: _Run, state: RunSteerState) -> dict[str, Any] | None:
+        """Claim what is waiting for this run and hand it to the graph as user messages."""
         receipt = run_receipt(state.get("moldy_run_steer_receipts"), run.run_id)
         if receipt is None:
             return None
@@ -149,6 +148,12 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
             STEER_RECEIPTS_CHANNEL: receipt,
         }
 
+    async def abefore_model(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
+        run = self._bound_run()
+        if run is None or not tool_results_complete(state["messages"]):
+            return None
+        return await self._stage(run, state)
+
     async def awrap_model_call(
         self,
         request: ModelRequest,
@@ -162,16 +167,31 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
             return await handler(request)
         return await observe_model_delivery(request, handler, receipt)
 
-    async def aafter_model(self, state: RunSteerState, runtime: Runtime) -> None:
+    @hook_config(can_jump_to=["model"])
+    async def aafter_model(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
         run = self._bound_run()
         if run is None:
-            return
+            return None
         receipt = run_receipt(state.get("moldy_run_steer_receipts"), run.run_id)
         if not receipt:
-            return
+            return None
         outstanding = {UUID(raw) for raw in receipt["ids"]}.difference(self._confirmed)
         if outstanding:
             await self._confirm(run, outstanding)
+        return await self._at_end_boundary(run, state)
+
+    async def _at_end_boundary(self, run: _Run, state: RunSteerState) -> dict[str, Any] | None:
+        """An answer is final only once nothing is waiting for the run that wrote it.
+
+        The model just answered without asking for a tool, so the run is about to end. What
+        the user sent while that answer was being written goes back to the model in this
+        run; what arrives after the run has ended becomes the next input (rollover).
+        """
+        last = state["messages"][-1] if state["messages"] else None
+        if not isinstance(last, AIMessage) or last.tool_calls:
+            return None
+        staged = await self._stage(run, state)
+        return {**staged, "jump_to": "model"} if staged else None
 
     async def _confirm(self, run: _Run, outstanding: Collection[UUID]) -> None:
         # The graph's in-memory view can lead its async saver. Never acknowledge a
