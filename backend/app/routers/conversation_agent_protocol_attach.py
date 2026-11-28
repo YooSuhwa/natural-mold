@@ -87,6 +87,7 @@ async def while_broker_owner[T](
     broker: EventBroker,
     conversation_id: uuid.UUID,
     context: OrgContext,
+    authorize_publications: bool = False,
 ) -> AsyncGenerator[T, None]:
     """End a live response if another worker takes ownership, even during silence."""
     async with aclosing(source):
@@ -95,12 +96,20 @@ async def while_broker_owner[T](
         pending: asyncio.Future[T] | None = None
         loop = asyncio.get_running_loop()
         checked_publications = broker.published_count
-        valid, fixed = await _broker_owner_state(broker, conversation_id, context, fixed=fixed)
-        if not valid:
-            return
+        if authorize_publications or not fixed:
+            valid, fixed = await _broker_owner_state(broker, conversation_id, context, fixed=fixed)
+            if not valid:
+                return
         next_check = loop.time() + _RUN_OWNER_POLL_SECONDS
         try:
             while True:
+                if fixed and not authorize_publications:
+                    if pending is not None:
+                        yield await pending
+                        pending = None
+                    async for item in source:
+                        yield item
+                    return
                 if pending is None:
                     pending = asyncio.ensure_future(anext(source))
                 if not pending.done():
@@ -109,7 +118,10 @@ async def while_broker_owner[T](
                 # Only authorize frames that were ready before this check. Newer publications
                 # trigger another check. Older buffered frames can share the same scoped read.
                 publications = broker.published_count
-                if loop.time() >= next_check or (ready and publications != checked_publications):
+                new_output = (
+                    authorize_publications and ready and publications != checked_publications
+                )
+                if loop.time() >= next_check or new_output:
                     valid, fixed = await _broker_owner_state(
                         broker, conversation_id, context, fixed=fixed
                     )
@@ -137,4 +149,5 @@ def broker_events_while_owned(
         broker=broker,
         conversation_id=conversation_id,
         context=context,
+        authorize_publications=True,
     )

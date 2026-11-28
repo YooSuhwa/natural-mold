@@ -360,7 +360,11 @@ async def subscribe_thread_events(
             )
             return sse_response(
                 while_broker_owner(
-                    stream, broker=broker, conversation_id=conversation.id, context=context
+                    stream,
+                    broker=broker,
+                    conversation_id=conversation.id,
+                    context=context,
+                    authorize_publications=True,
                 ),
                 extra_headers=protocol_headers(mode="live", run_id=str(current_run.id)),
             )
