@@ -301,24 +301,80 @@ by whichever process executes it.
 | Default chat (AG-UI): new and queued messages, goal follow-ups | worker when switched |
 | Default chat (AG-UI): approval resume, edit, regenerate | worker when switched |
 | Agent Protocol (v3): queued messages and direct messages (`run.start` without a checkpoint) | worker when switched |
+| Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), interrupt answers (`input.respond`) | worker when switched |
+| Approval inbox decisions, expired approvals, a finished workflow that a chat waits for | recorded by the API (a request or the leader's sweep), resumed run executes in a worker when switched |
+| Legacy send / start / edit / regenerate / resume routes and their reattachment | worker when switched; a resume of a trace that has no run row stays in the accepting process |
 | Scheduled triggers and "run now" | worker when switched |
 | Agent API blocking calls (`/v1/runs/wait`, thread wait, the compatible blocking endpoints) | worker when switched |
-| Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), approval response (`input.respond`) | accepting API process: the input is not stored as a reference yet |
-| Legacy send / start / edit / regenerate / resume routes | accepting API process: no stored input and a response stream bound to the process |
-| Approval inbox and workflow chat resume | accepting process (API, or the workflow job worker): the decision is not stored as a run reference yet |
-| Agent API streaming calls | accepting API process: the stream is produced by the executing process, not read from committed events |
+| Agent API streaming calls (`/v1/runs/stream`, thread stream, the compatible streams) | worker when switched |
+| Workflow agent steps | the workflow job worker that runs the step (`workflow.run`); a step's approved tool call resumes as a chat run (row above) |
 | Builder, Assistant | accepting API process (out of scope) |
 
 The default is `CHAT_RUN_EXECUTION=api`, and handover recovery (`CHAT_RUN_RECOVERY_ENABLED`)
-stays off by default: both defaults change only after every path in this table has been
-moved and verified on two API processes and two run workers.
+stays off by default. Every path in this table can now execute in a worker; the defaults
+change after the paths moved last (the Agent Protocol and legacy edit, regenerate and
+resume paths, the inbox and workflow resumes, the Agent API streams) have been verified
+on PostgreSQL with two API processes and two run workers.
+
+Stored commands (`backend/app/conversation_runs/commands.py`). A plain message is stored
+as it is. An edit, a regeneration and an interrupt answer start from a checkpoint and
+from what the client sent, so the accepting transaction seals what was sent (bound to
+the tenant, organization, user, conversation, run, source, parent run and checkpoint) and
+stores it with the run as a claimed input; the job names the run and that input. The
+process that starts the run opens the command, authorizes the run again and rebuilds the
+fork input or the answer from the checkpoint. Tool arguments the client only saw masked
+are stored masked and restored from the checkpoint at that point. A command that no
+longer matches (the answered run stopped waiting, the blob belongs to another run) fails
+the run with `run_command_unavailable`. The sealed command is discarded when its run
+ends, and it is not a queue item. Every way of answering an interrupt goes through the
+same acceptance: the chat, the approval inbox, the expiry sweep and the sweep that
+resumes a chat once the workflow it started has ended record the decision in an API
+process and hand the resumed run to a worker.
+
+Legacy SSE routes. A run these routes hand over is marked in its metadata
+(`protocol: "sse"`), so the worker uses the legacy executor and the routes' own input
+rules (the message list, the fork without attachment tracking, the decisions as they were
+submitted, checked by the route's own rule), and the stored events are the frames these
+routes have always sent. The response follows the stored events
+(`conversation_runs/committed.py`): the same frames, IDs and headers. A chat run stores
+its closing frame in the transaction that ends the run, so the response ends once the run
+is no longer active; the run row is read before the events, which puts everything
+committed with the run's end into the same read. A run that went stale, or ended without
+storing anything, ends the response with the `stale` frame. A reattachment
+(`GET /stream`) to a run these routes handed over and a worker holds follows the same
+events after the last received ID on any API instance. Frames reach the caller when the
+worker commits them (its partial flush), not token by token.
+
+Agent API streams. The worker stores a start marker, the frames the stream adapters read
+(text, tool updates, a blocked interrupt) and a closing frame: finished, or an error when
+the run failed or was stopped. It commits them when 32 wait or a quarter of a second
+after the first of them; frames of a flush that failed stay for the next one. Frame IDs
+carry the job's attempt. The request sends its opening frame at once, then waits for a
+worker to take the job and follows the stored frames in the key's company, checking the
+key on every read, through the same adapters: the frames, their order and the closing or
+error frame are those of a run executed in the request. The worker ends the run before it
+stores its last frames, so the request waits for the closing frame (up to fifteen
+seconds after the run ended, at once for a stale run) and answers with an error when
+there is none: a trace the stale sweep closed is not a normal end. Stored text passes the
+trace storage's secret masking. The worker records the run's end; a stream that does not
+end well for its caller (it disconnected, also while no worker had taken the job yet, or
+its key was revoked) stops the run. The frames stay with the conversation's trace until
+the conversation is deleted.
+
+A command that waits for a worker was accepted against the branch as it is: switching
+the branch or rewriting the thread state is refused until the run has started
+(`AG_UI_BRANCH_IN_USE`). When the worker refuses a stored interrupt answer, whatever
+waits for that decision (a schedule, an API run, a workflow step) is settled as failed,
+as it is when a started resume fails.
 
 Acceptance. A job is issued in the transaction that accepts the work and carries stored
 references only. A queued input acquires its job at promotion. An AG-UI edit, regeneration
 or approval resume acquires its job in the transaction that seals the command and binds
 the run. A direct Agent Protocol message stores its input with the run and acquires its
 job at the end of that transaction, after the last step that uses the execution proof
-(issuing a job opens a savepoint). A blocking Agent API call commits the run row, its
+(issuing a job opens a savepoint); an Agent Protocol edit, regeneration or interrupt
+answer and the legacy routes do the same with their stored message or sealed command. An
+Agent API call, blocking or streaming, commits the run row, its
 execution envelope and the job together; the job names the run, and the worker reloads the
 key, deployment, conversation and thread and builds the configuration through the same
 authorizing path. A trigger firing is recorded as a job that names the trigger; the worker
@@ -329,9 +385,11 @@ wins the promotion chooses its execution mode. Existing jobs can finish on their
 workers.
 
 No worker to take it. A chat run whose job nobody can take goes back to the accepting
-process (above). A request that waits for a job ("run now", a blocking Agent API call)
-checks every few seconds that a worker for its job type is still alive; when none is and
-the job was never claimed, the request takes the job back and executes the work itself. A
+process (above): the API's queue recovery starts a stored message or command itself. A
+legacy SSE response keeps following and delivers what that API then stores. A request
+that waits for a job ("run now", a blocking or streaming Agent API call) checks that a
+worker for its job type is still alive; when none is and the job was never claimed, the
+request takes the job back, authorizes the run again and executes the work itself. A
 scheduled firing that no worker took within the stale threshold
 (`CHAT_RUN_STALE_AFTER_SECONDS`) is skipped when it is finally claimed, as the scheduler
 skips a firing it missed: a backlog of old firings never runs one after another. A

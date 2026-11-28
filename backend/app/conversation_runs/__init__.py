@@ -5,10 +5,14 @@
 * ``jobs`` is the ``conversation.run`` job: one chat run is one job, held by a worker's
   lease.
 * ``triggers`` is the ``trigger.run`` job: one trigger firing, executed at most once.
+* ``commands`` stores what an edit, a regeneration or an interrupt answer needs (sealed,
+  with the run) so that a worker can start it.
+* ``committed`` follows a run's stored events from a process that does not execute it.
 * ``lifecycle`` waits for a run to end (``wait_run``).
 * ``status`` answers what a conversation is doing right now.
 
-A blocking Agent API call is the ``agent_api.run`` job (``app.agent_api.run_jobs``).
+An Agent API call, blocking or streaming, is the ``agent_api.run`` job
+(``app.agent_api.run_jobs``).
 
 The API accepts input and delivers results; execution belongs to the worker. Until a path
 is moved, it keeps executing where it was accepted and says so (``site``). Readers of a
