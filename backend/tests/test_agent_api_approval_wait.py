@@ -74,7 +74,9 @@ async def _api_run(public_id: str) -> AgentApiRun:
         return row
 
 
-async def _resume(row: ApprovalRequest, *decisions: str, channel: str = "inbox") -> uuid.UUID:
+async def _resume(
+    row: ApprovalRequest, *decisions: str, channel: str = "inbox", active: bool = False
+) -> uuid.UUID:
     async with TestSession() as db:
         parent = await db.get(ConversationRun, row.run_id)
         assert parent is not None
@@ -84,8 +86,8 @@ async def _resume(row: ApprovalRequest, *decisions: str, channel: str = "inbox")
             user_id=parent.user_id,
             parent_run_id=parent.id,
             source="resume",
-            status="completed",
-            is_active=False,
+            status="running" if active else "completed",
+            is_active=active,
             tenant_id=parent.tenant_id,
             org_id=parent.org_id,
         )
@@ -207,6 +209,62 @@ async def test_the_caller_reads_the_answer_once_the_resumed_run_ends(
     assert (done["status"], done["output"]) == ("succeeded", {"answer": "메일을 보냈습니다"})
     assert done["pending_approvals"] == [] and done["error"] is None
     assert done["finished_at"] is not None
+
+
+async def test_completed_resume_commits_only_its_masked_api_result_with_the_run(
+    client, db, monkeypatch
+) -> None:
+    from functools import partial
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.agent_runtime.run_metrics import RunMetricsAccumulator
+    from app.approvals.waiters import persist_completed_outputs
+    from app.services.conversation_run_transitions import _transition
+
+    body, _headers, _ = await _wait(client, db, monkeypatch)
+    child = await _resume(await _request(), "approve", "approve", active=True)
+    secret = "retired-local-credential"
+    checkpoint = {"channel_values": {"messages": [AIMessage(content=f"result {secret}")]}}
+    saver = AsyncMock()
+    saver.aget_tuple.return_value = SimpleNamespace(checkpoint=checkpoint)
+    monkeypatch.setattr(
+        "app.agent_runtime.conversation_checkpointer.conversation_checkpointer",
+        AsyncMock(return_value=saver),
+    )
+    persist = partial(persist_completed_outputs, child, CONTEXT, [secret])
+
+    async def interrupted_commit(session: AsyncSession) -> None:
+        await persist(session)
+        raise RuntimeError("interrupted before commit")
+
+    with pytest.raises(RuntimeError, match="before commit"):
+        await _transition(
+            child,
+            "completed",
+            tenant=CONTEXT,
+            model_name="test",
+            run_metrics=RunMetricsAccumulator(started_at=None),
+            persist_resume_outputs=interrupted_commit,
+        )
+    assert (await _api_run(body["id"])).status == "waiting"
+    async with TestSession() as reader:
+        assert (
+            await reader.scalar(select(ConversationRun.status).where(ConversationRun.id == child))
+            == "running"
+        )
+
+    await _transition(
+        child,
+        "completed",
+        tenant=CONTEXT,
+        model_name="test",
+        run_metrics=RunMetricsAccumulator(started_at=None),
+        persist_resume_outputs=persist,
+    )
+    result = await _api_run(body["id"])
+    assert (result.status, result.output) == ("succeeded", {"answer": "result <redacted>"})
 
 
 async def test_an_expired_request_fails_the_api_run(client, db, monkeypatch) -> None:

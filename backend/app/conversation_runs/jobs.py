@@ -197,16 +197,12 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
             return {"status": "missing"}
         status, active, beat, source = state
         if not active:
-            if (
-                source == "resume"
-                and status in {"stale", "failed", "canceled"}
-                and context.actor_id is not None
-            ):
+            if source == "resume" and context.actor_id is not None:
                 # The executor died before its finally block. Reconcile from the durable
                 # terminal state before acknowledging the job, including on a retry.
-                from app.approvals.waiters import settle
+                from app.approvals.waiters import settle_reclaimed
 
-                await settle(
+                await settle_reclaimed(
                     run_id,
                     status,
                     OrgContext(

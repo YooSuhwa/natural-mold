@@ -76,21 +76,31 @@ async def settle(
     if status == "interrupted":
         return  # waiting again: the new requests carry the step on
     async with tenant_session(context, maker=async_session) as db:
-        resumed = await db.get(ConversationRun, run_id)
-        if resumed is None:
-            return
-        step = await _step_for(db, resumed)
-        if step is None or step.status != "waiting":
-            return
-        step = await db.get(WorkflowStepRun, step.id, with_for_update=True)
-        run = await db.get(WorkflowRun, step.run_id, with_for_update=True) if step else None
-        node = await _node(db, step) if step else None
-        if step is None or run is None or node is None or step.status != "waiting":
-            return
-        answer = await _answer(db, step, node, context) if status == "completed" else None
-        _record(step, status, answer, secret_values)
-        await _continue(db, run, context, f"{run.id}:{run_id}")
+        await settle_in_transaction(db, run_id, status, context, secret_values)
         await db.commit()
+
+
+async def settle_in_transaction(
+    db: AsyncSession,
+    run_id: uuid.UUID,
+    status: str,
+    context: OrgContext,
+    secret_values: Iterable[str],
+) -> None:
+    resumed = await db.get(ConversationRun, run_id)
+    if resumed is None:
+        return
+    step = await _step_for(db, resumed)
+    if step is None or step.status != "waiting":
+        return
+    step = await db.get(WorkflowStepRun, step.id, with_for_update=True)
+    run = await db.get(WorkflowRun, step.run_id, with_for_update=True) if step else None
+    node = await _node(db, step) if step else None
+    if step is None or run is None or node is None or step.status != "waiting":
+        return
+    answer = await _answer(db, step, node, context) if status == "completed" else None
+    _record(step, status, answer, secret_values)
+    await _continue(db, run, context, f"{run.id}:{run_id}")
 
 
 async def _continue(db: AsyncSession, run: WorkflowRun, context: OrgContext, key: str) -> None:

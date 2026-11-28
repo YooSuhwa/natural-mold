@@ -10,12 +10,22 @@ import logging
 import uuid
 from collections.abc import Iterable
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.approvals import api_runs, triggers
 from app.authz.org_context import OrgContext
 from app.database import TenantScoped
 from app.workflows import tool_waits
 
 logger = logging.getLogger(__name__)
+
+
+async def persist_completed_outputs(
+    run_id: uuid.UUID, context: OrgContext, secret_values: Iterable[str], db: AsyncSession
+) -> None:
+    """Project the checkpoint with the executor's exact redaction values before it disappears."""
+    await api_runs.settle_in_transaction(db, run_id, "completed", context, secret_values)
+    await tool_waits.settle_in_transaction(db, run_id, "completed", context, secret_values)
 
 
 async def settle(
@@ -27,11 +37,27 @@ async def settle(
     await tool_waits.settle(run_id, status, context, secret_values)
 
 
+async def settle_reclaimed(run_id: uuid.UUID, status: str, context: OrgContext) -> None:
+    if status == "completed":
+        # API/step outputs commit with the resume. A schedule needs only the status.
+        await triggers.settle(run_id, status, context)
+    elif status in {"stale", "failed", "canceled"}:
+        await settle(run_id, status, context)
+
+
 async def settle_best_effort(
-    run_id: uuid.UUID, status: str, context: OrgContext, secret_values: Iterable[str] = ()
+    run_id: uuid.UUID,
+    status: str,
+    context: OrgContext,
+    secret_values: Iterable[str] = (),
+    *,
+    completed_outputs_committed: bool = False,
 ) -> None:
     try:
-        await settle(run_id, status, context, secret_values)
+        if completed_outputs_committed:
+            await triggers.settle(run_id, status, context)
+        else:
+            await settle(run_id, status, context, secret_values)
     except Exception:
         logger.exception("approval waiter settle failed run_id=%s", run_id)
 

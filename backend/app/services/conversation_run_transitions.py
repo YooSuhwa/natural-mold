@@ -6,10 +6,11 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_types import TerminalRunState
@@ -92,6 +93,7 @@ async def _transition(
     llm_credential_scope: str | None = None,
     partial_output: PartialOutput | None = None,
     fork_target: WorkerConversationTarget | None = None,
+    persist_resume_outputs: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> tuple[ConversationRun | None, TerminalRunState]:
     async with _tenant_session(tenant) as session:
         fork_conversation = (
@@ -164,6 +166,8 @@ async def _transition(
                     **(run.metadata_json or {}),
                     PARTIAL_OUTPUT_KEY: partial_output.model_dump(mode="json"),
                 }
+            if effective_status == "completed" and persist_resume_outputs is not None:
+                await persist_resume_outputs(session)
             if job is not None:
                 await project_job_terminal(session, run, job)
             await persist_run_metrics_and_usage(

@@ -20,7 +20,7 @@ from app.agent_runtime.run_metrics_types import TerminalRunState
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_error_messages import public_stream_error_message
 from app.approvals.recording import record_interrupted_run_best_effort
-from app.approvals.waiters import settle_best_effort
+from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
@@ -297,8 +297,10 @@ async def _run_conversation(
             except Exception:
                 logger.exception("conversation run trace finalization failed run_id=%s", run_id)
 
+        terminal_status_committed = False
+
         async def _finalize_run_status() -> TerminalRunState:
-            nonlocal has_goal_attempt
+            nonlocal has_goal_attempt, terminal_status_committed
             sealed_fork = (
                 moldy_source in {"edit", "regenerate"}
                 and start is not None
@@ -334,12 +336,25 @@ async def _run_conversation(
                         if final_status == "failed" and error_code == PARTIAL_STREAM_ERROR
                         else {}
                     ),
+                    **(
+                        {
+                            "persist_resume_outputs": partial(
+                                persist_completed_outputs,
+                                run_id,
+                                cfg.org_context,
+                                cfg.secret_values,
+                            )
+                        }
+                        if moldy_source == "resume"
+                        else {}
+                    ),
                     terminal_event_for_status=(
                         lambda status: terminal_delivery.terminal_events_for_status(status)[1]
                     )
                     if executor_exhausted_normally
                     else None,
                 )
+                terminal_status_committed = final_run is not None
                 has_goal_attempt = final_run is not None and bool(
                     (final_run.metadata_json or {}).get("goal_attempt_id")
                 )
@@ -384,10 +399,14 @@ async def _run_conversation(
 
                 if fence is None and final_status != "interrupted":
                     effective_status = await _finalize_run_status()
-                if moldy_source == "resume":
-                    # A schedule or API run that waited for the inbox ends with its resume (17.3).
+                if moldy_source == "resume" and terminal_status_committed:
+                    # Successful API/step outputs were masked in the terminal transaction.
                     await settle_best_effort(
-                        run_id, effective_status, cfg.org_context, cfg.secret_values
+                        run_id,
+                        effective_status,
+                        cfg.org_context,
+                        cfg.secret_values,
+                        completed_outputs_committed=effective_status == "completed",
                     )
 
                 if refused_input or refused_input.steer_message_ids:
