@@ -30,6 +30,7 @@ from app.agent_runtime.tools.memory import build_memory_tools
 from app.authz import runtime
 from app.authz.runtime import legacy_service
 from app.models.memory import AgentMemorySettings, MemoryProposal
+from app.models.organization import Tenant
 from tests.authz.e01_support import seed
 from tests.authz.f05_support import CALLER, OWNER, enforce, shared_agent
 from tests.authz.unit_scope_fixture import unit_context
@@ -177,6 +178,21 @@ async def test_propose_agent_memo_files_a_proposal_for_editors(
     event = memory_event_from_tool_result("propose_agent_memo", result)
     assert event is not None and event[0] == "agent_memo_proposed"
 
+    # The same tool instance must honor a company change while its run is still open.
+    tenant = await db.get(Tenant, agent.tenant_id)
+    assert tenant is not None
+    tenant.settings = {**tenant.settings, "memory": {"shared_memo_proposals": False}}
+    await db.commit()
+    denied = json.loads(await tool.ainvoke({"content": "Another team note"}))
+    assert (denied["memory_event"], denied["reason"]) == (
+        "memory_rejected",
+        "AGENT_MEMO_PROPOSALS_DISABLED",
+    )
+    rows = (
+        await db.scalars(select(MemoryProposal).where(MemoryProposal.agent_id == agent.id))
+    ).all()
+    assert [proposal.id for proposal in rows] == [row.id]
+
 
 def test_memo_proposal_events_and_args_are_redacted() -> None:
     custom = {"name": "agent_memo_proposed", "payload": {"content": "secret", "reason": "why"}}
@@ -237,7 +253,6 @@ async def test_a_run_may_propose_only_where_the_memo_is_on_and_the_company_allow
     db: AsyncSession, memo_on: bool, company_allows: bool, expected: bool
 ) -> None:
     from app.agent_runtime.runtime.shared_memo import memo_proposals_enabled
-    from app.models.organization import Tenant
 
     await seed(db)
     agent = await shared_agent(db)

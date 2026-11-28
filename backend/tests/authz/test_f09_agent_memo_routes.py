@@ -19,10 +19,12 @@ from app.authz import runtime
 from app.authz.runtime import get_authz, legacy_service
 from app.authz.service import AuthzService
 from app.models.audit_event import AuditEvent
+from app.models.organization import Tenant
 from app.services import agent_memo_service
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.authz.e01_support import audit_event, seed
 from tests.authz.f05_support import CALLER, shared_agent
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
 from tests.conftest import TestSession
 
 ME = f"user:{CALLER}"
@@ -113,6 +115,22 @@ async def test_runners_read_and_propose_editors_write_and_decide(
     assert {u.actor_user_id for u in updates} == {CALLER} != {updates[0].owner_user_id}
     decide = await audit_event(agent_id, "agent_memo.proposal_decide")
     assert decide.event_metadata == {"proposal_id": proposal_id, "decision": "approved"}
+
+
+async def test_company_can_stop_new_memo_proposals(client: AsyncClient, install) -> None:
+    agent_id = await _agent()
+    url = f"/api/agents/{agent_id}/memo"
+    install(_enforce(agent_id, "can_run", "can_edit"))
+    assert (await client.put(url, json={"enabled": True})).status_code == 200
+    async with TestSession() as db:
+        tenant = await db.get(Tenant, TEST_TENANT_ID)
+        assert tenant is not None
+        tenant.settings = {**tenant.settings, "memory": {"shared_memo_proposals": False}}
+        await db.commit()
+
+    denied = await client.post(f"{url}/proposals", json={"content": "Add a team note"})
+    assert denied.status_code == 409 and _code(denied) == "AGENT_MEMO_PROPOSALS_DISABLED"
+    assert (await client.get(f"{url}/proposals")).json() == []
 
 
 async def test_memo_routes_are_owner_only_in_legacy_and_fail_closed(

@@ -21,9 +21,11 @@ from app.authz.org_context import OrgContext
 from app.exceptions import ConflictError, ValidationError
 from app.models.agent import Agent
 from app.models.memory import AgentMemorySettings, MemoryProposal
+from app.models.organization import Tenant
 from app.schemas.agent_memo import MAX_AGENT_MEMO_LENGTH
 from app.services import audit_service, memory_service
 from app.services.agent_memo_files import commit_then_write, memo_path, read_memo
+from app.services.memory_policy import tenant_memory_policy
 from app.services.memory_service import AGENT_MEMO_SCOPE
 
 __all__ = ["memo_path", "read_memo"]
@@ -109,6 +111,15 @@ async def create_memo_proposal(
     memory_service.validate_memory_text(reason)
     if not await memo_enabled(db, agent.id):
         raise _disabled()
+    # A run can still hold its proposal tool after a company administrator disables it.
+    # Share the tenant row lock with other writers of proposals until admission commits.
+    settings = await db.scalar(
+        select(Tenant.settings).where(Tenant.id == context.tenant_id).with_for_update(read=True)
+    )
+    if settings is None or not tenant_memory_policy(settings).shared_memo_proposals:
+        raise ConflictError(
+            "AGENT_MEMO_PROPOSALS_DISABLED", "회사가 공유 메모 제안을 꺼 두었습니다"
+        )
     await memory_service.validate_source_conversation(
         db, conversation_id=conversation_id, context=context, shared=shared_ids(agent, context)
     )
