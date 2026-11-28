@@ -339,6 +339,11 @@ blocking Agent API run that waits for a free worker slot is left alone by the st
 while a worker can still take its job. Run jobs cannot be canceled through the jobs API;
 the run is stopped instead.
 
+PostgreSQL supplies the queue clock for immediate jobs, leases, retry delays and worker
+heartbeats. A worker measures its own lease timer with a monotonic clock. Older workers in
+a mixed rollout can still write timestamps from their host clocks until upgraded; previously
+written timestamps keep their original deadlines.
+
 A run that executes in a run worker renews its own liveness mark (`heartbeat_at`): the
 API's stale sweep runs in another process and cannot see the worker's tasks. A run that is
 stopped (by the user, or by a worker shutting down) ends its job at once and the job

@@ -44,7 +44,7 @@ async def get_system_status(
                 job_types=list(row.job_types),
                 started_at=row.started_at,
                 heartbeat_at=row.heartbeat_at,
-                live=jobs.heartbeat_age(row).total_seconds() <= limit,
+                live=jobs.heartbeat_age(row, at=found.checked_at).total_seconds() <= limit,
             )
             for row in found.workers
         ],

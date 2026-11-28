@@ -210,7 +210,7 @@ class Worker:
             session=company,
             _progress=beat,
         )
-        watch_deadline(loop.time() + (claim.lease_until - service.now()).total_seconds())
+        watch_deadline(claim.lease_deadline)
         keeper = asyncio.create_task(self._keep_lease(beat, job_type.lease_seconds))
         try:
             result = await job_type.handler(context)

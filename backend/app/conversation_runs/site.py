@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.jobs import service
-from app.models.job import TERMINAL_STATES, Job
+from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 RUN_JOB: Final = "conversation.run"
 TRIGGER_JOB: Final = "trigger.run"
@@ -89,11 +89,12 @@ def forget_workers() -> None:
 
 async def worker_alive(db: AsyncSession, job_type: str = RUN_JOB) -> bool:
     """A worker that takes ``job_type`` has reported recently (platform session)."""
-    moment = service.now()
-    return any(
-        job_type in (row.job_types or []) and service.heartbeat_age(row, at=moment) <= _ALIVE
-        for row in await service.workers(db)
+    rows = await db.scalars(
+        select(JobWorker.job_types).where(
+            JobWorker.heartbeat_at >= service.queue_clock(db, offset=-_ALIVE)
+        )
     )
+    return any(job_type in types for types in rows)
 
 
 async def run_worker_alive(platform: Callable[[], Any], job_type: str = RUN_JOB) -> bool:
@@ -132,7 +133,10 @@ async def runs_held_by_workers(
     rows = (
         await db.execute(
             select(
-                Job.type, Job.idempotency_key, Job.resource_id, Job.state, Job.lease_until
+                Job.type,
+                Job.idempotency_key,
+                Job.resource_id,
+                and_(Job.state == "running", Job.lease_until > service.queue_clock(db)),
             ).where(
                 Job.state.notin_(TERMINAL_STATES),
                 or_(
@@ -144,14 +148,9 @@ async def runs_held_by_workers(
     ).all()
     if not rows:
         return set()
-    moment = service.now()
     held = set()
-    for job_type, key, resource, state, lease_until in rows:
+    for job_type, key, resource, leased in rows:
         run_key = key if job_type == RUN_JOB else resource
-        lease = lease_until if lease_until is None or lease_until.tzinfo else None
-        if lease is None and lease_until is not None:  # SQLite: stored in UTC without a zone
-            lease = lease_until.replace(tzinfo=moment.tzinfo)
-        leased = state == "running" and lease is not None and lease > moment
         if run_key and (leased or await run_worker_alive(platform, job_type)):
             held.add(uuid.UUID(run_key))
     return held

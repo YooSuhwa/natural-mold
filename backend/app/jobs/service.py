@@ -17,11 +17,26 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, cast
 
-from sqlalchemy import CursorResult, and_, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    CursorResult,
+    DateTime,
+    and_,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.authz.org_context import OrgContext
+from app.database import is_postgres
 from app.exceptions import NotFoundError
 from app.jobs import registry, wake
 from app.models.job import TERMINAL_STATES, Job, JobWorker
@@ -57,6 +72,14 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
+def queue_clock(db: AsyncSession, *, offset: timedelta = timedelta()) -> ColumnElement[datetime]:
+    """The shared clock for a queue statement, including due and liveness predicates."""
+    if is_postgres(db):
+        clock = func.statement_timestamp(type_=DateTime(timezone=True))
+        return clock + offset if offset else clock
+    return literal(now() + offset, type_=DateTime(timezone=True))
+
+
 def _aware(value: datetime | None) -> datetime | None:
     """SQLite gives timestamps back without a zone; they were written in UTC."""
     if value is None or value.tzinfo is not None:
@@ -82,7 +105,7 @@ async def enqueue(
         existing = await _by_key(db, context.tenant_id, request.type, request.idempotency_key)
         if existing is not None:
             return existing
-    job = Job(
+    create = insert(Job).values(
         tenant_id=context.tenant_id,
         org_id=context.org_id,
         actor_id=actor_id,
@@ -91,12 +114,11 @@ async def enqueue(
         idempotency_key=request.idempotency_key,
         payload=request.payload,
         max_attempts=request.max_attempts,
-        run_after=request.run_after or now(),
+        run_after=request.run_after or queue_clock(db),
     )
     try:
         async with db.begin_nested():
-            db.add(job)
-            await db.flush()
+            job = (await db.scalars(create.returning(Job))).one()
     except IntegrityError:
         # Another request enqueued the same key at the same time: return that one.
         if request.idempotency_key is None:
@@ -127,7 +149,7 @@ class Claim:
     actor_id: uuid.UUID | None
     type: str
     attempt: int
-    lease_until: datetime
+    lease_deadline: float  # this process's monotonic deadline for the confirmed lease
 
 
 async def claim(
@@ -145,33 +167,43 @@ async def claim(
     """
     if not types:
         return None
-    moment = at or now()
+    clock = literal(at) if at is not None else queue_clock(db)
     due = or_(
-        and_(Job.state == "queued", Job.run_after <= moment),
-        and_(Job.state == "running", Job.lease_until < moment),
+        and_(Job.state == "queued", Job.run_after <= clock),
+        and_(Job.state == "running", Job.lease_until < clock),
     )
     while True:
-        job = await db.scalar(
-            select(Job)
+        started = asyncio.get_running_loop().time()
+        selected = await db.execute(
+            select(Job, clock)
             .where(Job.type.in_(types), due)
             .order_by(Job.run_after, Job.created_at, Job.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )
-        if job is None:
+        row = selected.one_or_none()
+        if row is None:
             await db.commit()
             return None
+        job, moment = row
         if job.state == "running" and job.attempts >= job.max_attempts:
-            _finish(job, "failed", code="lease_expired", message="the worker stopped responding")
+            _finish(
+                job,
+                "failed",
+                at=moment,
+                code="lease_expired",
+                message="the worker stopped responding",
+            )
             await wake.announce(db, wake.job_key(job.id))
             await db.commit()
             continue
         if job.cancel_requested:
-            _finish(job, "canceled")
+            _finish(job, "canceled", at=moment)
             await wake.announce(db, wake.job_key(job.id))
             await db.commit()
             continue
-        lease_until = moment + timedelta(seconds=lease.get(job.type, 120))
+        seconds = lease.get(job.type, 120)
+        lease_until = moment + timedelta(seconds=seconds)
         job.state = "running"
         job.attempts += 1
         if job.attempts == 1:
@@ -182,7 +214,13 @@ async def claim(
         job.lease_until = lease_until
         job.heartbeat_at = moment
         result = Claim(
-            job.id, job.tenant_id, job.org_id, job.actor_id, job.type, job.attempts, lease_until
+            job.id,
+            job.tenant_id,
+            job.org_id,
+            job.actor_id,
+            job.type,
+            job.attempts,
+            started + seconds,
         )
         await db.commit()
         return result
@@ -190,18 +228,27 @@ async def claim(
 
 async def _held(
     db: AsyncSession, job_id: uuid.UUID, worker_id: str, attempt: int | None
-) -> Job | None:
-    """The job if this worker still holds it (a recovered lease belongs to someone else)."""
+) -> tuple[Job, datetime] | None:
+    """Lock the claim, then sample the clock: waiting for this lock can exhaust the lease."""
     query = select(Job).where(Job.id == job_id, Job.locked_by == worker_id, Job.state == "running")
     if attempt is not None:
         query = query.where(Job.attempts == attempt)
-    job = await db.scalar(query.with_for_update().execution_options(populate_existing=True))
-    if job is not None and attempt is not None:
-        # Waiting for the row lock may itself consume the final seconds of the lease.
-        until = _aware(job.lease_until)
-        if until is None or until <= now():
-            return None
-    return job
+    locked = aliased(Job, query.with_for_update().cte("locked_job"))
+    # In PostgreSQL the row-locking CTE executes before the outer clock_timestamp().
+    clock = (
+        func.clock_timestamp(type_=DateTime(timezone=True)) if is_postgres(db) else queue_clock(db)
+    )
+    row = (
+        await db.execute(select(locked, clock).execution_options(populate_existing=True))
+    ).one_or_none()
+    if row is None:
+        return None
+    job, moment = row
+    moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+    until = _aware(job.lease_until)
+    if attempt is not None and (until is None or until <= moment):
+        return None
+    return job, moment
 
 
 async def heartbeat(
@@ -218,11 +265,11 @@ async def heartbeat(
 
     Returns whether someone asked to cancel the job.
     """
-    job = await _held(db, job_id, worker_id, attempt)
-    if job is None:
+    held = await _held(db, job_id, worker_id, attempt)
+    if held is None:
         await db.commit()
         return None
-    moment = now()
+    job, moment = held
     job.heartbeat_at = moment
     job.lease_until = moment + timedelta(seconds=lease_seconds)
     if progress is not None:
@@ -238,6 +285,7 @@ def _finish(
     job: Job,
     state: str,
     *,
+    at: datetime | None = None,
     result: dict[str, Any] | None = None,
     code: str | None = None,
     message: str | None = None,
@@ -245,7 +293,7 @@ def _finish(
     job.state = state
     job.locked_by = None
     job.lease_until = None
-    job.finished_at = now()
+    job.finished_at = at or now()
     if state == "succeeded":
         job.progress = 100
         job.result = result
@@ -261,11 +309,12 @@ async def succeed(
     *,
     attempt: int | None = None,
 ) -> bool:
-    job = await _held(db, job_id, worker_id, attempt)
-    if job is None:
+    held = await _held(db, job_id, worker_id, attempt)
+    if held is None:
         await db.commit()
         return False
-    _finish(job, "succeeded", result=result)
+    job, moment = held
+    _finish(job, "succeeded", at=moment, result=result)
     await wake.announce(db, wake.job_key(job.id))
     await db.commit()
     return True
@@ -282,20 +331,21 @@ async def fail(
     attempt: int | None = None,
 ) -> str | None:
     """Queue another attempt after a delay, or end the job. Returns the new state."""
-    job = await _held(db, job_id, worker_id, attempt)
-    if job is None:
+    held = await _held(db, job_id, worker_id, attempt)
+    if held is None:
         await db.commit()
         return None
+    job, moment = held
     if retry and job.attempts < job.max_attempts and not job.cancel_requested:
         delay = _BACKOFF_SECONDS[min(job.attempts - 1, len(_BACKOFF_SECONDS) - 1)]
         job.state = "queued"
         job.locked_by = None
         job.lease_until = None
-        job.run_after = now() + timedelta(seconds=delay)
+        job.run_after = moment + timedelta(seconds=delay)
         job.error_code = code
         job.error_message = message[:_MESSAGE_LIMIT]
     else:
-        _finish(job, "failed", code=code, message=message)
+        _finish(job, "failed", at=moment, code=code, message=message)
         await wake.announce(db, wake.job_key(job.id))
     state = job.state
     await db.commit()
@@ -305,11 +355,12 @@ async def fail(
 async def canceled(
     db: AsyncSession, job_id: uuid.UUID, worker_id: str, *, attempt: int | None = None
 ) -> bool:
-    job = await _held(db, job_id, worker_id, attempt)
-    if job is None:
+    held = await _held(db, job_id, worker_id, attempt)
+    if held is None:
         await db.commit()
         return False
-    _finish(job, "canceled")
+    job, moment = held
+    _finish(job, "canceled", at=moment)
     await wake.announce(db, wake.job_key(job.id))
     await db.commit()
     return True
@@ -333,7 +384,7 @@ async def withdraw_queued(db: AsyncSession, job: Job) -> bool:
     result = await db.execute(
         update(Job)
         .where(Job.id == job.id, Job.state == "queued")
-        .values(state="canceled", finished_at=now(), locked_by=None, lease_until=None)
+        .values(state="canceled", finished_at=queue_clock(db), locked_by=None, lease_until=None)
         .execution_options(synchronize_session=False)
     )
     withdrawn = cast("CursorResult[Any]", result).rowcount == 1
@@ -368,21 +419,23 @@ async def record_worker(
     db: AsyncSession, worker_id: str, *, hostname: str, types: tuple[str, ...], started: datetime
 ) -> None:
     """The worker's own heartbeat row (platform session; commits)."""
-    row = await db.get(JobWorker, worker_id)
-    moment = now()
-    if row is None:
-        db.add(
-            JobWorker(
-                worker_id=worker_id,
-                hostname=hostname,
-                job_types=list(types),
-                started_at=started,
-                heartbeat_at=moment,
-            )
-        )
-    else:
-        row.heartbeat_at = moment
-        row.job_types = list(types)
+    write = pg_insert if is_postgres(db) else sqlite_insert
+    clock = queue_clock(db)
+    statement = write(JobWorker).values(
+        worker_id=worker_id,
+        hostname=hostname,
+        job_types=list(types),
+        started_at=started,
+        heartbeat_at=clock,
+    )
+    upsert = statement.on_conflict_do_update(
+        index_elements=[JobWorker.worker_id],
+        set_={"heartbeat_at": clock, "job_types": statement.excluded.job_types},
+    )
+    # Callers can already hold this worker in the session's identity map.
+    (
+        await db.scalars(upsert.returning(JobWorker), execution_options={"populate_existing": True})
+    ).one()
     await db.commit()
 
 
