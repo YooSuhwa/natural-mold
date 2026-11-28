@@ -74,6 +74,8 @@ TENANT_LLM_SETTINGS_UPDATE: Final = "tenant.llm_settings_update"
 POLICY_RETENTION_UPDATE: Final = "policy.retention_update"
 # Whether a request a model provider refused may be resent, and to which providers.
 POLICY_MODEL_REFUSAL_RETRY_UPDATE: Final = "policy.model_refusal_retry_update"
+# A company or organization turned a registered feature on or off (``app.feature_settings``).
+FEATURE_SETTING_UPDATE: Final = "feature.setting_update"
 # H-06 usage limits (14.1 "정책·한도"): any tier's limit or the member default changed.
 POLICY_LIMITS_UPDATE: Final = "policy.limits_update"
 RETENTION_PURGE: Final = "retention.purge"

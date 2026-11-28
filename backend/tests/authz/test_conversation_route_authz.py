@@ -20,6 +20,7 @@ from app.main import create_app
 from app.models.conversation import Conversation
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import company_default_on
 from tests.test_conversations_router import _seed_agent
 from tests.test_trace_debug_api import _seed_conversation, _seed_trace
 
@@ -265,6 +266,7 @@ async def test_steer_rechecks_revoked_agent_run_permission(
     client: AsyncClient, install, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     agent_id, _ = await _seed_agent()
     created = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "c"})
     conversation_id = created.json()["id"]

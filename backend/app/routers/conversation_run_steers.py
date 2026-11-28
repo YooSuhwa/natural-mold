@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
-from app.config import settings
 from app.dependencies import get_db, get_org_context, owned_conversation, verify_csrf
+from app.feature_settings import CHAT_STEER, effective_setting
 from app.schemas.conversation_run_steer import (
     ConversationRunSteerCreate,
     ConversationRunSteerResponse,
@@ -30,7 +30,8 @@ async def submit_run_steer(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ConversationRunSteerResponse:
-    if not settings.chat_steer_enabled:
+    # Read on every submission: turning the feature off stops new instructions at once.
+    if (await effective_setting(db, CHAT_STEER, context)).value is not True:
         raise HTTPException(status_code=404, detail="Run steering is disabled")
     item = await conversation_run_steers.admit_steer(
         db,

@@ -39,12 +39,14 @@ def include_app_routers(app: FastAPI) -> None:
         mcp_apps,
         me_installation,
         me_orgs,
+        me_settings,
         memory,
         models,
         notifications,
         org_assignments,
         org_audit,
         org_catalog,
+        org_features,
         org_group_members,
         org_groups,
         org_invitations,
@@ -78,6 +80,7 @@ def include_app_routers(app: FastAPI) -> None:
         tenant_audit,
         tenant_catalog,
         tenant_credentials,
+        tenant_features,
         tenant_guardrails,
         tenant_invitations,
         tenant_members,
@@ -123,6 +126,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(agent_memo.router)
     app.include_router(me_installation.router)
     app.include_router(me_orgs.router)
+    app.include_router(me_settings.router)
     app.include_router(mcp.router)
     app.include_router(mcp.catalog_router)
     app.include_router(mcp_apps.router)
@@ -130,6 +134,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(orgs.router)
     app.include_router(org_catalog.router)
     app.include_router(org_research_search.router)
+    app.include_router(org_features.router)
     app.include_router(org_retention.router)
     app.include_router(org_search.router)
     app.include_router(org_usage.router)
@@ -142,6 +147,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(org_assignments.router)
     app.include_router(tenant_overview.router)
     app.include_router(tenant_policies.router)
+    app.include_router(tenant_features.router)
     app.include_router(tenant_sso.router)
     app.include_router(tenant_sso_connections.router)
     app.include_router(tenant_catalog.router)

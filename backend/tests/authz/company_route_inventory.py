@@ -98,6 +98,11 @@ E08_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_R}": CompanyRoute("SELF", 200, False),
     f"PUT {_R}": CompanyRoute("GOVERNANCE", 200, True),
 }
+# Registered feature settings the company turns on or off (``app.feature_settings``).
+FEATURE_ROUTES: Final[dict[str, CompanyRoute]] = {
+    f"GET {_T}/features": CompanyRoute("SELF", 200, False),
+    f"PUT {_T}/features/{{key}}": CompanyRoute("GOVERNANCE", 200, True),
+}
 # H-03 company activity (9.7, 14.1, S26); daily export stays later work.
 H03_ROUTES: Final[dict[str, CompanyRoute]] = {
     f"GET {_T}/audit-events": CompanyRoute("SELF", 200, False),
@@ -184,6 +189,7 @@ COMPANY_ROUTES: Final = {
     **E09_ROUTES,
     **E07_ROUTES,
     **E08_ROUTES,
+    **FEATURE_ROUTES,
     **H03_ROUTES,
     **H06_ROUTES,
     **H08_ROUTES,

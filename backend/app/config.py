@@ -412,8 +412,9 @@ class Settings(AuthzSettings):
     independent_chat_jobs_enabled: bool = False
     chat_run_stale_after_seconds: int = 300
     chat_run_stale_sweep_interval_seconds: int = 60
-    # Admit text instructions for the next model call of an existing chat run.
-    chat_steer_enabled: bool = False
+    # Emergency stop for instructions sent to a running chat. Who may use them is the
+    # ``chat.steer`` feature setting (company, then organization), not this flag.
+    chat_steer_enabled: bool = True
     # Auto-compaction marker (dev-plan-context-compaction-marker.md). When on, the
     # v3 stream suppresses deepagents summarization tokens (leak guard) and emits a
     # ``moldy.compaction`` side-channel event (running/done) so the chat UI can show

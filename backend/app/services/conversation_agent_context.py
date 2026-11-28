@@ -30,6 +30,7 @@ from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
+from app.feature_settings import CHAT_STEER, effective_setting
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.services import chat_service
@@ -136,6 +137,11 @@ async def resolve_agent_context(
         user,
     )
 
+    # Decided once per run: a run keeps the graph it was built with (``app.feature_settings``).
+    steerable = (
+        conv.source != INDEPENDENT_JOB_SOURCE
+        and (await effective_setting(db, CHAT_STEER, context)).value is True
+    )
     cfg = AgentConfig(
         org_context=context,
         provider=agent.model.provider,
@@ -173,7 +179,7 @@ async def resolve_agent_context(
         agent_owner_user_id=str(agent.user_id),
         caller_user_id=str(user.id),
         archive_owner_user_id=str(conv.user_id),
-        steer_store=CONVERSATION_STEERS if conv.source != INDEPENDENT_JOB_SOURCE else None,
+        steer_store=CONVERSATION_STEERS if steerable else None,
         credential_subject_user_id=str(identity.credential_subject_user_id),
         identity_mode=identity.identity_mode,
         agent_runtime_name=identity.runtime_name,

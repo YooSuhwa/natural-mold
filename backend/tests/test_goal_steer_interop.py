@@ -32,6 +32,7 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import company_default_on
 from tests.sqlite_test_engine import TestSession
 from tests.test_conversation_goal_worker import _accept
 from tests.test_conversation_goals import _recorder
@@ -121,6 +122,7 @@ async def pending_steer(
     context = unit_context(TEST_USER_ID)
     monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset({context.org_id}))
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
     monkeypatch.setattr(chat_steer_middleware, "tenant_session", lambda _: TestSession())
     conversation_id, _ = await seed_artifact_conversation()

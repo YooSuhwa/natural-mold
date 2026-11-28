@@ -31,6 +31,7 @@ from app.models.organization import Organization, OrganizationMember, Tenant, Te
 from app.services import conversation_run_service
 from app.services.conversation_run_steer_rollover import reconcile_terminal_steers
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
+from tests.feature_setting_helpers import company_default_on
 from tests.integration.test_conversation_queue_concurrency import (
     _postgres_session_factory,
     _seed_conversation,
@@ -84,6 +85,7 @@ async def active_chat(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ActiveCh
 
         app.dependency_overrides[get_db] = isolated_db
         monkeypatch.setattr(settings, "chat_steer_enabled", True)
+        company_default_on(monkeypatch)
         csrf = create_csrf_token(user_id)
         async with AsyncClient(
             transport=ASGITransport(app=app),

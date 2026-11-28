@@ -1,0 +1,273 @@
+"""Company and organization feature screens, and the user's own settings.
+
+Every write goes through ``check_storable`` and leaves an audit event; the screens read the
+change history back from those events.
+"""
+
+from collections.abc import Mapping
+from dataclasses import asdict
+from typing import Final
+from uuid import UUID
+
+from fastapi import Request
+from pydantic import JsonValue
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz import audit_actions
+from app.authz.org_context import OrgContext
+from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_write_control
+from app.dependencies import CurrentUser
+from app.feature_settings import (
+    FEATURES_KEY,
+    REGISTRY,
+    Layer,
+    Stored,
+    allowed_above,
+    check_storable,
+    decide,
+    load_stored,
+    stored_values,
+)
+from app.models.audit_event import AuditEvent
+from app.models.organization import Organization, Tenant
+from app.models.user import User
+from app.schemas.feature_settings import (
+    FeatureChange,
+    FeatureRow,
+    FeatureSettingsView,
+    MySetting,
+    MySettings,
+)
+from app.services import audit_service
+from app.services.orgs.info import OrgMutationRequest
+from app.services.orgs.versioning import bump_version
+from app.services.orgs.versioning import require_current_version as require_org_version
+from app.services.tenants.policies import TenantPolicyMutation
+from app.services.tenants.versioning import bump_timestamp, require_current_version, utc_timestamp
+from app.tenancy.admin_context import (
+    TenantAdminContext,
+    TenantAdminTarget,
+    load_tenant_admin_context,
+)
+
+_HISTORY: Final = 20
+
+
+def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
+    rows = []
+    for setting in REGISTRY.values():
+        if layer not in setting.layers or not setting.is_switch:
+            continue
+        saved = stored.at(layer, setting)
+        rows.append(
+            FeatureRow(
+                **asdict(decide(setting.key, stored)),
+                stored=saved if isinstance(saved, bool) else None,
+                allowed_above=allowed_above(setting, layer, stored),
+            )
+        )
+    return tuple(rows)
+
+
+async def _history(
+    db: AsyncSession, *, target_type: str, target_id: UUID, tenant_id: UUID
+) -> tuple[FeatureChange, ...]:
+    events = await db.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.action == audit_actions.FEATURE_SETTING_UPDATE,
+            AuditEvent.tenant_id == tenant_id,
+            AuditEvent.target_type == target_type,
+            AuditEvent.target_id == str(target_id),
+        )
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(_HISTORY)
+    )
+    changes = []
+    for event in events:
+        detail = event.event_metadata or {}
+        changes.append(
+            FeatureChange(
+                key=str(detail.get("key")),
+                before=detail.get("before"),
+                after=detail.get("after"),
+                actor_email=event.actor_email_snapshot,
+                at=utc_timestamp(event.created_at),
+            )
+        )
+    return tuple(changes)
+
+
+def _with_feature(
+    container: Mapping[str, JsonValue] | None, key: str, value: bool | str | None
+) -> dict[str, JsonValue]:
+    current = (container or {}).get(FEATURES_KEY)
+    features = dict(current) if isinstance(current, dict) else {}
+    if value is None:
+        features.pop(key, None)
+    else:
+        features[key] = value
+    return {**(container or {}), FEATURES_KEY: features}
+
+
+async def company_features(db: AsyncSession, tenant: Tenant) -> FeatureSettingsView:
+    return FeatureSettingsView(
+        features=_rows("company", stored_values(tenant.settings)),
+        history=await _history(db, target_type="tenant", target_id=tenant.id, tenant_id=tenant.id),
+        updated_at=utc_timestamp(tenant.updated_at),
+    )
+
+
+async def update_company_feature(
+    mutation: TenantPolicyMutation, context: TenantAdminContext, key: str, value: bool | None
+) -> FeatureSettingsView:
+    db = mutation.db
+    fresh = await load_tenant_admin_context(
+        db, context.actor, TenantAdminTarget(context.tenant.id, permission="can_manage_tenant")
+    )
+    tenant = fresh.tenant
+    require_current_version(tenant.updated_at, mutation.expected_version)
+    stored = stored_values(tenant.settings)
+    after = check_storable(key, "company", value, stored)
+    before = stored.at("company", REGISTRY[key])
+    if before != after:
+        tenant.settings = _with_feature(tenant.settings, key, after)
+        tenant.updated_at = bump_timestamp(tenant.updated_at)
+        await _audit(
+            db,
+            mutation.request,
+            mutation.actor,
+            target=("tenant", tenant.id, tenant.name),
+            scope=(tenant.id, None),
+            change=(key, before, after),
+        )
+    view = await company_features(db, tenant)
+    await db.commit()
+    return view
+
+
+async def _org_stored(db: AsyncSession, organization: Organization) -> Stored:
+    tenant_settings = await db.scalar(
+        select(Tenant.settings).where(Tenant.id == organization.tenant_id)
+    )
+    return stored_values(tenant_settings, organization.settings)
+
+
+async def organization_features(
+    db: AsyncSession, organization: Organization
+) -> FeatureSettingsView:
+    return FeatureSettingsView(
+        features=_rows("organization", await _org_stored(db, organization)),
+        history=await _history(
+            db,
+            target_type="organization",
+            target_id=organization.id,
+            tenant_id=organization.tenant_id,
+        ),
+        updated_at=utc_timestamp(organization.updated_at),
+    )
+
+
+async def update_organization_feature(
+    mutation: OrgMutationRequest, context: OrgControlContext, key: str, value: bool | None
+) -> FeatureSettingsView:
+    db = mutation.db
+    context = await load_org_write_control(
+        db,
+        context.actor,
+        OrgControlTarget(context.organization.id, "can_manage_policy"),
+        context.organization.tenant_id,
+    )
+    organization = context.organization
+    require_org_version(organization, mutation.expected_version)
+    stored = await _org_stored(db, organization)
+    after = check_storable(key, "organization", value, stored)
+    before = stored.at("organization", REGISTRY[key])
+    if before != after:
+        organization.settings = _with_feature(organization.settings, key, after)
+        bump_version(organization)
+        await _audit(
+            db,
+            mutation.request,
+            context.actor,
+            target=("organization", organization.id, organization.name),
+            scope=(organization.tenant_id, organization.id),
+            change=(key, before, after),
+        )
+    view = await organization_features(db, organization)
+    await db.commit()
+    return view
+
+
+async def _audit(
+    db: AsyncSession,
+    request: Request,
+    actor: object,
+    *,
+    target: tuple[str, UUID, str],
+    scope: tuple[UUID, UUID | None],
+    change: tuple[str, object, object],
+) -> None:
+    await audit_service.record_event(
+        db,
+        actor_type="user",
+        actor_user_id=getattr(actor, "id", None),
+        actor_email_snapshot=getattr(actor, "email", None),
+        owner_user_id=getattr(actor, "id", None),
+        action=audit_actions.FEATURE_SETTING_UPDATE,
+        target_type=target[0],
+        target_id=target[1],
+        target_name_snapshot=target[2],
+        outcome="success",
+        request=request,
+        tenant_id=scope[0],
+        org_id=scope[1],
+        metadata={"key": change[0], "before": change[1], "after": change[2]},
+    )
+
+
+def _mine(stored: Stored) -> MySettings:
+    return MySettings(
+        settings=tuple(
+            MySetting(
+                **asdict(decide(setting.key, stored)),
+                choices=setting.choices,
+                editable="user" in setting.layers,
+            )
+            for setting in REGISTRY.values()
+        )
+    )
+
+
+async def my_settings(db: AsyncSession, context: OrgContext) -> MySettings:
+    return _mine(await load_stored(db, context))
+
+
+async def update_my_settings(
+    db: AsyncSession,
+    user: CurrentUser,
+    context: OrgContext,
+    values: Mapping[str, bool | str | None],
+) -> MySettings:
+    stored = await load_stored(db, context)
+    row = await db.scalar(select(User).where(User.id == user.id).with_for_update())
+    if row is None:  # the session's own user; unreachable behind authentication
+        return _mine(stored)
+    preferences = dict(row.preferences or {})
+    for key, value in values.items():
+        checked = check_storable(key, "user", value, stored)
+        if checked is None:
+            preferences.pop(key, None)
+        else:
+            preferences[key] = checked
+    row.preferences = preferences
+    await db.commit()
+    return _mine(
+        Stored(
+            kind=stored.kind,
+            company=stored.company,
+            organization=stored.organization,
+            user=preferences,
+        )
+    )

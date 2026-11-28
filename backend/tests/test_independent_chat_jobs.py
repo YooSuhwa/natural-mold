@@ -27,6 +27,7 @@ from app.services.agent_execution_acceptance import OwnedExecutionRequest, accep
 from app.services.conversation_run_state import transition_run
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import company_default_on
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
 
 
@@ -399,6 +400,7 @@ async def test_independent_room_rejects_goals_and_root_steer(
     context = unit_context(TEST_USER_ID)
     monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset({context.org_id}))
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     job = await job_request.create(client)
     base = f"/api/conversations/{job.child_conversation_id}"
     steer = f"{base}/runs/{job.child_run_id}/steers"
@@ -442,6 +444,7 @@ async def test_independent_steer_history_filters_run_lineage_before_pagination(
 
     monkeypatch.setattr(database, "async_session", TestSession)
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     issued = await job_request.create(client)
     job = await db.get(IndependentChatJob, issued.id)
     initial = await db.get(ConversationRun, issued.child_run_id)

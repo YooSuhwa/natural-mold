@@ -1,0 +1,217 @@
+"""Feature settings: one registry, one function that says what applies and why.
+
+A setting is stored at most once per layer and the layers narrow from the top:
+
+* operator      — the installation's emergency stop (an environment flag, no screen)
+* company       — ``tenants.settings["features"]``
+* organization  — ``organizations.settings["features"]``
+* user          — ``users.preferences``
+
+A switch is on only when every layer above leaves it on, so a lower layer can turn a
+feature off but never on; saving a value the layer above does not allow is refused
+(``check_storable``). Company and personal tenants share the keys and differ only in the
+default. A choice (a value picked from a list) takes the lowest layer that stored one.
+
+When a setting changes: a running run keeps what it was built with, the next run and every
+new request read the current value.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Final, Literal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.org_context import OrgContext
+from app.config import settings
+from app.exceptions import ValidationError
+from app.models.organization import Organization, Tenant
+from app.models.user import User
+
+Layer = Literal["operator", "company", "organization", "user"]
+TenantKind = Literal["company", "personal"]
+Value = bool | str
+FEATURES_KEY: Final = "features"  # in ``tenants.settings`` and ``organizations.settings``
+_STORED_LAYERS: Final[tuple[Layer, ...]] = ("company", "organization", "user")
+_SWITCH: Final[tuple[Value, ...]] = (False, True)
+
+
+@dataclass(frozen=True, slots=True)
+class Setting:
+    key: str
+    layers: tuple[Layer, ...]  # where a value may be stored, top first
+    defaults: Mapping[TenantKind, Value]
+    choices: tuple[Value, ...] = _SWITCH
+    requires: tuple[str, ...] = ()  # switches that must be on for this one to be on
+    stop_flag: str | None = None  # ``config.settings`` flag: false stops it everywhere
+
+    @property
+    def is_switch(self) -> bool:
+        return self.choices == _SWITCH
+
+
+CHAT_STEER: Final = "chat.steer"
+CHAT_RUNNING_ENTER: Final = "chat.running_enter"
+
+REGISTRY: Final[Mapping[str, Setting]] = {
+    item.key: item
+    for item in (
+        Setting(
+            CHAT_STEER,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": False},
+            stop_flag="chat_steer_enabled",
+        ),
+        # What Enter does while the agent is working; Cmd+Enter does the other one.
+        Setting(
+            CHAT_RUNNING_ENTER,
+            layers=("user",),
+            defaults={"personal": "queue", "company": "queue"},
+            choices=("queue", "steer"),
+        ),
+    )
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Stored:
+    """What each layer has saved, for one user in one organization."""
+
+    kind: TenantKind = "company"
+    company: Mapping[str, object] = field(default_factory=dict)
+    organization: Mapping[str, object] = field(default_factory=dict)
+    user: Mapping[str, object] = field(default_factory=dict)
+
+    def at(self, layer: Layer, setting: Setting) -> Value | None:
+        """The layer's saved value, or ``None`` when it saved nothing usable."""
+        if layer not in setting.layers or layer == "operator":
+            return None
+        value = getattr(self, layer).get(setting.key)
+        # ``1 == True``: only a real bool or string is a stored value.
+        return value if isinstance(value, (bool, str)) and value in setting.choices else None
+
+
+@dataclass(frozen=True, slots=True)
+class Effective:
+    key: str
+    value: Value
+    source: Layer | Literal["default"]  # the layer whose value decided it
+    blocked_by: Layer | None = None  # for a switch that is off: the layer that turned it off
+    reason: str | None = None  # ``operator_stop`` | ``<layer>_off`` | ``requires:<key>``
+
+
+def tenant_kind(tenant_settings: Mapping[str, object] | None) -> TenantKind:
+    return "personal" if (tenant_settings or {}).get("kind") == "personal" else "company"
+
+
+def _features(container: Mapping[str, object] | None) -> Mapping[str, object]:
+    stored = (container or {}).get(FEATURES_KEY)
+    return stored if isinstance(stored, Mapping) else {}
+
+
+def stored_values(
+    tenant_settings: Mapping[str, object] | None,
+    org_settings: Mapping[str, object] | None = None,
+    user_preferences: Mapping[str, object] | None = None,
+) -> Stored:
+    return Stored(
+        kind=tenant_kind(tenant_settings),
+        company=_features(tenant_settings),
+        organization=_features(org_settings),
+        user=user_preferences or {},
+    )
+
+
+def _first_off(setting: Setting, stored: Stored) -> tuple[Layer | None, Layer | None]:
+    """The topmost layer that has the switch off, and the lowest layer that stored a value."""
+    saved: Layer | None = None
+    for layer in _STORED_LAYERS:
+        value = stored.at(layer, setting)
+        if value is not None:
+            saved = layer
+        elif layer == "company":
+            value = setting.defaults[stored.kind]
+        if value is False:
+            return layer, saved
+    return None, saved
+
+
+def allowed_above(setting: Setting, layer: Layer, stored: Stored) -> bool:
+    """Whether the layers above ``layer`` leave the switch on (the operator stop aside)."""
+    if layer == "company":
+        return True
+    above = Stored(
+        kind=stored.kind,
+        company=stored.company,
+        organization=stored.organization if layer == "user" else {},
+    )
+    return _first_off(setting, above)[0] is None
+
+
+def decide(
+    key: str, stored: Stored, *, registry: Mapping[str, Setting] = REGISTRY, _depth: int = 0
+) -> Effective:
+    """The value that applies, the layer that decided it and, when off, what blocks it."""
+    setting = registry[key]
+    if not setting.is_switch:
+        for layer in reversed(_STORED_LAYERS):
+            if (value := stored.at(layer, setting)) is not None:
+                return Effective(key, value, layer)
+        return Effective(key, setting.defaults[stored.kind], "default")
+    if setting.stop_flag is not None and not getattr(settings, setting.stop_flag):
+        return Effective(key, False, "operator", "operator", "operator_stop")
+    for needed in setting.requires:
+        # A registry with a dependency loop is a programming error; stop instead of recursing.
+        above = decide(needed, stored, registry=registry, _depth=_depth + 1) if _depth < 8 else None
+        if above is None or above.value is not True:
+            blocked = above.blocked_by if above is not None else None
+            return Effective(key, False, blocked or "default", blocked, f"requires:{needed}")
+    off, saved = _first_off(setting, stored)
+    if off is not None:
+        return Effective(key, False, saved or "default", off, f"{off}_off")
+    return Effective(key, True, saved or "default")
+
+
+def check_storable(
+    key: str,
+    layer: Layer,
+    value: object,
+    stored: Stored,
+    *,
+    registry: Mapping[str, Setting] = REGISTRY,
+) -> Value | None:
+    """``value`` as it will be stored at ``layer`` (``None`` clears it), or a 422.
+
+    Turning a switch on below a layer that has it off is refused: the value would not take
+    effect now, and would silently start to when the layer above changes its mind.
+    """
+    setting = registry.get(key)
+    if setting is None or layer not in setting.layers or layer == "operator":
+        raise ValidationError("SETTING_UNKNOWN", "이 계층에서 바꿀 수 없는 설정입니다")
+    if value is None:
+        return None
+    if not isinstance(value, (bool, str)) or value not in setting.choices:
+        raise ValidationError("SETTING_VALUE_INVALID", "설정에 넣을 수 없는 값입니다")
+    if value is True and not allowed_above(setting, layer, stored):
+        raise ValidationError("SETTING_EXCEEDS_PARENT", "상위 설정에서 꺼 둔 기능은 켤 수 없습니다")
+    return value
+
+
+async def load_stored(db: AsyncSession, context: OrgContext) -> Stored:
+    mine = select(User.preferences).where(User.id == context.user_id).scalar_subquery()
+    row = (
+        await db.execute(
+            select(Tenant.settings, Organization.settings, mine)
+            .join(Organization, Organization.tenant_id == Tenant.id)
+            .where(Tenant.id == context.tenant_id, Organization.id == context.org_id)
+        )
+    ).one_or_none()
+    return stored_values(*row) if row is not None else Stored()
+
+
+async def effective_setting(db: AsyncSession, key: str, context: OrgContext) -> Effective:
+    """What applies to this user in this organization right now."""
+    return decide(key, await load_stored(db, context))

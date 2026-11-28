@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -6,16 +7,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.config import settings
+from app.dependencies import CurrentUser
+from app.feature_settings import CHAT_STEER
 from app.models.conversation import Conversation
-from app.services import conversation_run_service
-from tests.authz.unit_scope_fixture import unit_context
+from app.models.organization import Organization, Tenant
+from app.schemas.conversation_scope import ConversationPolicyTarget
+from app.services import conversation_run_service, conversation_stream_service
+from app.services.conversation_run_steers import CONVERSATION_STEERS
+from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, register_session
+from tests.feature_setting_helpers import company_default_on
 from tests.integration._seed import seed_conversation_with_agent
 
 
 @pytest.fixture
 def enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
 
 
 async def active_run(db: AsyncSession) -> tuple[UUID, UUID]:
@@ -106,3 +115,61 @@ async def test_steer_requires_authenticated_actor_and_csrf(raw_client: AsyncClie
     session.apply(raw_client)
     assert (await raw_client.post(path, json=payload)).status_code == 403
     assert (await raw_client.post(path, headers=session.headers(), json=payload)).status_code == 404
+
+
+async def _allow(db: AsyncSession, *, company: bool | None, organization: bool | None) -> None:
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    org = await db.get(Organization, TEST_ORG_ID)
+    assert tenant is not None and org is not None
+    tenant.settings = {} if company is None else {"features": {CHAT_STEER: company}}
+    org.settings = {} if organization is None else {"features": {CHAT_STEER: organization}}
+    await db.commit()
+
+
+async def test_an_instruction_is_taken_only_where_the_feature_is_on(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    conversation_id, run_id = await active_run(db)
+    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
+
+    def request() -> dict[str, str]:
+        return {"client_request_id": str(uuid4()), "text": "국내 사례만"}
+
+    # A company has it off until its administrator turns it on.
+    assert (await client.post(path, json=request())).status_code == 404
+    await _allow(db, company=True, organization=None)
+    assert (await client.post(path, json=request())).status_code == 200
+    await _allow(db, company=True, organization=False)
+    assert (await client.post(path, json=request())).status_code == 404
+    await _allow(db, company=True, organization=True)
+    monkeypatch.setattr(settings, "chat_steer_enabled", False)
+    assert (await client.post(path, json=request())).status_code == 404
+
+
+async def test_a_run_is_built_to_take_instructions_only_where_the_feature_is_on(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    conversation_id = await seed_conversation_with_agent()
+    context = unit_context(TEST_USER_ID)
+    await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation_id, context))
+    await db.commit()
+    monkeypatch.setattr(
+        conversation_stream_service,
+        "resolve_llm_api_key_for_agent",
+        AsyncMock(return_value="sk-test"),
+    )
+    user = CurrentUser(id=TEST_USER_ID, email="test@test.com", name="T")
+
+    async def store() -> object:
+        cfg = await conversation_stream_service.resolve_agent_context(
+            db, conversation_id, user, context=context
+        )
+        return cfg.steer_store
+
+    assert await store() is None
+    await _allow(db, company=True, organization=None)
+    assert await store() is CONVERSATION_STEERS
+    await _allow(db, company=True, organization=False)
+    assert await store() is None

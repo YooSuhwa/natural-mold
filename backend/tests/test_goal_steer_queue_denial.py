@@ -28,6 +28,7 @@ from app.services.conversation_run_steer_rollover import reconcile_terminal_stee
 from tests.authz.test_conversation_route_authz import _service
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import company_default_on
 from tests.integration._seed import seed_conversation_with_agent
 from tests.sqlite_test_engine import TestSession
 from tests.test_conversation_goal_worker import _accept
@@ -51,6 +52,7 @@ async def waiting(
     monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset({OWNER.org_id}))
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     room = await db.get(Conversation, await seed_conversation_with_agent())
     assert room is not None and room.agent_id is not None
     original = await _accept(db, room)
