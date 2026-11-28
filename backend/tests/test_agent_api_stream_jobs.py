@@ -27,7 +27,7 @@ from app.conversation_runs import site
 from app.conversation_runs.site import API_JOB
 from app.jobs import registry
 from app.jobs.worker import Worker
-from app.models.agent_api import AgentApiKey, AgentApiRun
+from app.models.agent_api import AgentApiKey, AgentApiRun, AgentDeployment
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job, JobWorker
 from app.models.message_event import MessageEvent
@@ -271,6 +271,40 @@ async def test_a_key_revoked_before_the_worker_starts_ends_the_stream_with_an_er
     assert names == ["run_start", "error"] and seen == []
     run = await _run()
     assert (run.status, run.error_code) == ("failed", "AGENT_API_STREAM_FAILED")
+
+
+@pytest.mark.parametrize("worker_finished", [False, True])
+async def test_disabling_streaming_is_honored_by_the_worker_and_its_reader(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, worker_finished: bool
+) -> None:
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    seen = _executor(monkeypatch)
+    accepted, release = _gate(monkeypatch)
+    worker = await _worker()
+    sending = asyncio.create_task(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        )
+    )
+    await asyncio.wait_for(accepted.wait(), 10)
+    if worker_finished:
+        assert await worker.run_once() == 1
+        await worker.drain()
+    async with TestSession() as admin:
+        deployed = await admin.get(AgentDeployment, deployment.id)
+        assert deployed is not None
+        deployed.allow_streaming = False
+        await admin.commit()
+    if not worker_finished:
+        assert await worker.run_once() == 1
+        await worker.drain()
+    release.set()
+    response = await asyncio.wait_for(sending, 20)
+    assert [name for name, _ in _frames(response.text)] == ["run_start", "error"]
+    assert len(seen) == int(worker_finished)
 
 
 async def test_a_stream_nobody_can_take_is_taken_back_and_executed_by_the_request(

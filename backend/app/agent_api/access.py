@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.agent_api.dependencies import ApiKeyPrincipal, refresh_api_key_principal
 from app.authz.agent_api_access import require_can_deploy
 from app.authz.agent_api_scope import private_deployment_predicate
-from app.exceptions import NotFoundError
+from app.exceptions import ForbiddenError, NotFoundError
 from app.models.agent_api import AgentDeployment
 
 
@@ -18,6 +18,16 @@ from app.models.agent_api import AgentDeployment
 class AuthorizedDeployment:
     principal: ApiKeyPrincipal
     deployment: AgentDeployment
+
+
+def require_deployment_scope(
+    principal: ApiKeyPrincipal, deployment: AgentDeployment, scope: str
+) -> None:
+    principal.require_scope(scope)
+    if scope == "stream" and not deployment.allow_streaming:
+        raise ForbiddenError("AGENT_API_STREAM_DISABLED", "streaming is disabled")
+    if scope == "background" and not deployment.allow_background:
+        raise ForbiddenError("AGENT_API_BACKGROUND_DISABLED", "background is disabled")
 
 
 def ensure_key_can_access_deployment(

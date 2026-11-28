@@ -9,7 +9,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_api.access import authorize_deployment
+from app.agent_api.access import authorize_deployment, require_deployment_scope
 from app.agent_api.dependencies import ApiKeyPrincipal
 from app.agent_api.service import utc_now_naive
 from app.agent_runtime.message_utils import RuntimeMessage
@@ -201,7 +201,7 @@ async def build_config_for_run(
 ):
     authorized = await authorize_deployment(db, principal, deployment.id)
     principal, deployment = authorized.principal, authorized.deployment
-    principal.require_scope(required_scope)
+    require_deployment_scope(principal, deployment, required_scope)
     scoped_conversation = await db.scalar(
         private_scoped(
             select(Conversation).where(Conversation.id == conversation.id),

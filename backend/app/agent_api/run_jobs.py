@@ -35,9 +35,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
+from app.agent_api.access import require_deployment_scope
 from app.agent_api.dependencies import (
     ApiKeyPrincipal,
-    refresh_api_key_principal,
     stored_api_key_principal,
 )
 from app.agent_api.sse_adapter import _parse_internal_sse
@@ -116,6 +116,14 @@ class WaitResult:
     details: dict[str, Any] | None = None
 
 
+async def _authorize_stream(db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun) -> None:
+    if run.deployment_id is None:
+        raise AppError("AGENT_DEPLOYMENT_NOT_FOUND", "deployment not found", 404)
+    with fresh_decision_scope():
+        access = await runtime_service.authorize_deployment(db, principal, run.deployment_id)
+    require_deployment_scope(access.principal, access.deployment, "stream")
+
+
 class Handoff:
     """One accepted run's job: issued inside the accepting transaction, then waited for."""
 
@@ -126,7 +134,7 @@ class Handoff:
     async def issue(self, run: AgentApiRun) -> None:
         self._job = await enqueue_wait(self._db, self._principal, run, native=self._native)
 
-    async def started(self, conversation_id: uuid.UUID | None) -> bool:
+    async def started(self, run: AgentApiRun) -> bool:
         """Whether a worker took the job, for a call that follows the run's stored frames.
 
         ``False``: no worker that takes these jobs is left and nobody had claimed this
@@ -137,9 +145,11 @@ class Handoff:
             raise RuntimeError("the run's job was not issued")
         platform = platform_sessions("conversation_run.queue", maker=async_session)
         # The worker's first stored frame wakes this wait; the timer covers a lost wake.
-        with wake.Waiter(wake.job_key(job.id), conversation_id) as woken:
+        with wake.Waiter(wake.job_key(job.id), run.conversation_id) as woken:
             while True:
                 await self._db.refresh(job)
+                if job.state == "queued":
+                    await _authorize_stream(self._db, self._principal, run)
                 await self._db.commit()
                 if job.state != "queued":
                     return True
@@ -383,7 +393,7 @@ async def stored_stream(principal: ApiKeyPrincipal, run: AgentApiRun) -> AsyncGe
     async def authorize(db: AsyncSession) -> None:
         nonlocal denied
         try:
-            await refresh_api_key_principal(db, principal)
+            await _authorize_stream(db, principal, run)
         except AppError:
             denied = True
             raise
@@ -441,7 +451,7 @@ def open_stream(
     source = StreamSource(_no_frames(), stored=True)
 
     async def frames() -> AsyncGenerator[str, None]:
-        if await handoff.started(run.conversation_id):
+        if await handoff.started(run):
             stream = stored_stream(principal, run)
         else:
             # Nobody can take the job. The wait outlived the request's authorization.
