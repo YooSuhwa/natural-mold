@@ -5,11 +5,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { featureSettingsApi } from '@/lib/api/feature-settings'
 import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
-import type { MySettings, SettingValue } from '@/lib/types/feature-settings'
+import type { MySetting, MySettings, SettingValue } from '@/lib/types/feature-settings'
 import { useTenantMutation } from './use-tenant-admin'
 
 export const CHAT_STEER = 'chat.steer'
 export const CHAT_RUNNING_ENTER = 'chat.running_enter'
+export const CHAT_PAST_CONVERSATIONS = 'chat.past_conversations'
 
 export const featureSettingKeys = {
   mine: ['me', 'settings'] as const,
@@ -37,6 +38,11 @@ function valueOf(settings: MySettings | undefined, key: string): SettingValue | 
 export function useFeatureEnabled(key: string): boolean {
   const query = useMySettings()
   return !query.isError && valueOf(query.data, key) === true
+}
+
+/** One setting as it applies to me, with the layer that blocks it when it is off. */
+export function useMySetting(key: string): MySetting | undefined {
+  return useMySettings().data?.settings.find((item) => item.key === key)
 }
 
 export function useMySettingValue(key: string): SettingValue | undefined {

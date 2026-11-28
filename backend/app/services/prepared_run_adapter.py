@@ -215,6 +215,8 @@ class PreparedRunResolver:
         memory_prompt, recalled = await self._memory.context(cfg, db)
         # A lease carries no ``search_memory`` yet (it would need a snapshot-safe tool).
         cfg.memory_search_scopes = None
+        # Nor the tools that read earlier conversations: they open their own sessions.
+        cfg.past_conversations = False
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)

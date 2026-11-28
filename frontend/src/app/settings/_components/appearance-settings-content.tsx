@@ -7,6 +7,7 @@ import { useTheme } from 'next-themes'
 import {
   CheckIcon,
   GlobeIcon,
+  HistoryIcon,
   KeyboardIcon,
   MonitorIcon,
   MoonIcon,
@@ -18,8 +19,11 @@ import { toast } from 'sonner'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { isSupportedLocale, SUPPORTED_LOCALES } from '@/i18n/locales'
 import { persistLocaleCookie } from '@/i18n/client-locale'
+import { Switch } from '@/components/ui/switch'
 import {
+  CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
+  useMySetting,
   useMySettingValue,
   useUpdateMySettings,
 } from '@/lib/hooks/use-feature-settings'
@@ -66,6 +70,7 @@ export function AppearanceSettingsContent() {
         <ThemeCard />
         <LanguageCard />
         <ChatInputCard />
+        <PastConversationsCard />
       </div>
     </div>
   )
@@ -217,6 +222,46 @@ function ChatInputCard() {
             </button>
           )
         })}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** My own switch for the agent reading my earlier conversations, where it is allowed at all. */
+function PastConversationsCard() {
+  const t = useTranslations('appSettings.appearance.pastConversations')
+  const setting = useMySetting(CHAT_PAST_CONVERSATIONS)
+  const update = useUpdateMySettings()
+  // Off because of the company or the organization: there is nothing for me to choose.
+  const blocked = setting?.value === false && setting.blocked_by !== 'user'
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <HistoryIcon className="size-4" aria-hidden />
+          {t('title')}
+        </CardTitle>
+        <CardDescription>{t('description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <label className="flex items-center justify-between gap-3 text-sm font-medium">
+          {t('label')}
+          <Switch
+            aria-label={t('label')}
+            checked={setting?.value === true}
+            disabled={!setting || blocked || update.isPending}
+            data-testid="past-conversations-switch"
+            onCheckedChange={(checked) =>
+              update.mutate(
+                // On again means "follow what the organization allows", not a value of my own.
+                { [CHAT_PAST_CONVERSATIONS]: checked ? null : false },
+                { onError: () => toast.error(t('failed')) },
+              )
+            }
+          />
+        </label>
+        {blocked ? <p className="text-xs text-muted-foreground">{t('blocked')}</p> : null}
       </CardContent>
     </Card>
   )

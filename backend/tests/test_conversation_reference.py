@@ -1,0 +1,319 @@
+"""An agent reads only its user's own earlier conversations with it."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.conversation_reference import queries
+from app.conversation_reference.queries import ReferenceScope, ReferenceUnavailable
+from app.conversation_reference.tools import (
+    REFERENCE_TOOL_NAMES,
+    build_reference_tools,
+    reference_tools_for_run,
+)
+from app.feature_settings import CHAT_PAST_CONVERSATIONS
+from app.models.agent import Agent
+from app.models.conversation import Conversation
+from app.models.organization import Organization, Tenant
+from app.models.user import User
+from app.services.artifact_service import ArtifactDeltaRecorder, ArtifactRuntimeContext
+from app.services.artifact_storage import LocalArtifactStorageBackend
+from app.services.thread_branch_service import MessageTree, MessageTreeNode
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID, TestSession, make_user
+from tests.test_chat_resource_context_support import SeededResourceContext, seed_resource_context
+
+OWNER = unit_context(TEST_USER_ID)
+
+
+async def _allow(db: AsyncSession, *, company: bool | None = True, org: bool | None = None) -> None:
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    organization = await db.get(Organization, TEST_ORG_ID)
+    assert tenant is not None and organization is not None
+    tenant.settings = {} if company is None else {"features": {CHAT_PAST_CONVERSATIONS: company}}
+    organization.settings = {} if org is None else {"features": {CHAT_PAST_CONVERSATIONS: org}}
+    await db.commit()
+
+
+async def _conversation(
+    db: AsyncSession, agent: Agent, title: str, *, age: int = 0, **changes: Any
+) -> Conversation:
+    moment = datetime.now(UTC) - timedelta(days=age)
+    values: dict[str, Any] = {
+        "agent_id": agent.id,
+        "title": title,
+        "org_id": TEST_ORG_ID,
+        "tenant_id": TEST_TENANT_ID,
+        "user_id": agent.user_id,
+        "agent_name_snapshot": agent.name,
+        "last_activity_at": moment,
+        "updated_at": moment,
+        **changes,
+    }
+    row = Conversation(**values)
+    db.add(row)
+    await db.flush()
+    return row
+
+
+@pytest.fixture
+async def seeded(db: AsyncSession) -> SeededResourceContext:
+    seeded = await seed_resource_context(db)
+    await _allow(db)
+    return seeded
+
+
+def _scope(seeded: SeededResourceContext) -> ReferenceScope:
+    return ReferenceScope(OWNER, seeded.agent.id, seeded.conversation.id)
+
+
+async def test_search_finds_only_my_ordinary_conversations_with_this_agent(
+    db: AsyncSession, seeded: SeededResourceContext
+) -> None:
+    agent = seeded.agent
+    mine = await _conversation(db, agent, "분기 보고서 초안", age=1)
+    older = await _conversation(db, agent, "보고서 100% 완성본", age=3)
+    other_agent = Agent(
+        user_id=agent.user_id,
+        name="Other",
+        system_prompt="s",
+        model_id=agent.model_id,
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+    )
+    db.add(other_agent)
+    await db.flush()
+    await _conversation(db, other_agent, "다른 에이전트 보고서")
+    await _conversation(db, agent, "사이드 보고서", source="side_chat")
+    stranger = await make_user(db)
+    await _conversation(db, agent, "남의 보고서", user_id=stranger.id)
+    seeded.conversation.title = "지금 보고서 대화"
+    await db.commit()
+
+    found = await queries.search_conversations(db, _scope(seeded), "보고서")
+
+    # Newest first, without the conversation that is asking.
+    assert [hit.id for hit in found] == [mine.id, older.id]
+    assert [hit.title for hit in found] == ["분기 보고서 초안", "보고서 100% 완성본"]
+    # ``%`` and ``_`` are words to look for, not wildcards.
+    assert [h.id for h in await queries.search_conversations(db, _scope(seeded), "100%")] == [
+        older.id
+    ]
+    assert await queries.search_conversations(db, _scope(seeded), "보_서") == []
+    recent = await queries.search_conversations(db, _scope(seeded), "", limit=1)
+    assert [hit.id for hit in recent] == [mine.id]
+
+
+async def test_reading_a_conversation_out_of_reach_looks_like_a_missing_one(
+    db: AsyncSession, seeded: SeededResourceContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = seeded.agent
+    mine = await _conversation(db, agent, "예전 대화")
+    side = await _conversation(db, agent, "사이드", source="side_chat")
+    stranger = await make_user(db)
+    theirs = await _conversation(db, agent, "남의 대화", user_id=stranger.id)
+    await db.commit()
+    tree = MessageTree(
+        nodes=[
+            MessageTreeNode(HumanMessage(content="질문", id="h1"), None, "ck-1"),
+            MessageTreeNode(AIMessage(content="답변", id="a1"), None, "ck-2"),
+        ],
+        active_tip_message_id=None,
+        active_checkpoint_id="ck-2",
+    )
+
+    async def build(*_: Any, **__: Any) -> MessageTree:
+        return tree
+
+    monkeypatch.setattr("app.services.thread_branch_service.build_message_tree", build)
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: object())
+
+    read = await queries.read_conversation(db, _scope(seeded), mine.id)
+
+    assert read.resolved_label == "예전 대화"
+    assert read.text == "user: 질문\nassistant: 답변"
+    for hidden in (side.id, theirs.id, uuid.uuid4()):
+        with pytest.raises(ReferenceUnavailable):
+            await queries.read_conversation(db, _scope(seeded), hidden)
+
+
+async def _artifact(
+    conversation_id: uuid.UUID, agent_id: uuid.UUID, tmp_path: Path, name: str
+) -> uuid.UUID:
+    output_dir = tmp_path / uuid.uuid4().hex
+    output_dir.mkdir()
+    recorder = ArtifactDeltaRecorder(
+        session_factory=TestSession,
+        context=ArtifactRuntimeContext(
+            conversation_id=conversation_id,
+            org_context=OWNER,
+            agent_id=agent_id,
+            assistant_msg_id=f"run-{uuid.uuid4().hex[:8]}",
+            output_dir=output_dir,
+        ),
+        storage=LocalArtifactStorageBackend(),
+    )
+    await recorder.prepare()
+    (output_dir / name).write_text(f"<h1>{name}</h1>", encoding="utf-8")
+    [event] = await recorder.collect_after_tool_result(
+        tool_name="execute_in_skill", tool_call_id=f"call-{uuid.uuid4().hex[:8]}"
+    )
+    return uuid.UUID(str(event["id"]))
+
+
+async def test_files_of_earlier_conversations_are_found_and_read(
+    db: AsyncSession, seeded: SeededResourceContext, tmp_path: Path
+) -> None:
+    agent = seeded.agent
+    earlier = await _conversation(db, agent, "랜딩 페이지 작업")
+    side = await _conversation(db, agent, "사이드", source="side_chat")
+    await db.commit()
+    page = await _artifact(earlier.id, agent.id, tmp_path, "landing.html")
+    await _artifact(earlier.id, agent.id, tmp_path, "notes.md")
+    hidden = await _artifact(side.id, agent.id, tmp_path, "landing-side.html")
+
+    found = await queries.list_artifacts(db, _scope(seeded), query="landing")
+
+    assert [(hit.id, hit.conversation_id) for hit in found] == [(page, earlier.id)]
+    assert found[0].path.endswith("landing.html")
+    assert len(await queries.list_artifacts(db, _scope(seeded), conversation_id=earlier.id)) == 2
+    read = await queries.read_artifact(db, _scope(seeded), page)
+    assert read.text == "<h1>landing.html</h1>"
+    for out_of_reach in (hidden, uuid.uuid4()):
+        with pytest.raises(ReferenceUnavailable):
+            await queries.read_artifact(db, _scope(seeded), out_of_reach)
+
+
+async def test_nothing_is_found_while_the_feature_is_off(
+    db: AsyncSession, seeded: SeededResourceContext
+) -> None:
+    earlier = await _conversation(db, seeded.agent, "예전 대화")
+    await db.commit()
+    scope = _scope(seeded)
+
+    async def all_refused() -> None:
+        for call in (
+            queries.search_conversations(db, scope, ""),
+            queries.read_conversation(db, scope, earlier.id),
+            queries.list_artifacts(db, scope),
+            queries.read_artifact(db, scope, uuid.uuid4()),
+        ):
+            with pytest.raises(ReferenceUnavailable):
+                await call
+
+    await _allow(db, company=None)  # a company has it off until its administrator allows it
+    await all_refused()
+    await _allow(db, company=True, org=False)
+    await all_refused()
+    await _allow(db)
+    user = await db.get(User, TEST_USER_ID)
+    assert user is not None
+    user.preferences = {CHAT_PAST_CONVERSATIONS: False}  # the user's own switch
+    await db.commit()
+    await all_refused()
+    user.preferences = {}
+    await db.commit()
+    assert [hit.id for hit in await queries.search_conversations(db, scope, "")] == [earlier.id]
+
+
+async def test_the_tools_answer_with_quoted_reference_material(
+    db: AsyncSession, seeded: SeededResourceContext
+) -> None:
+    earlier = await _conversation(db, seeded.agent, "분기 보고서")
+    await db.commit()
+    tools = {
+        tool.name: tool
+        for tool in build_reference_tools(_scope(seeded), session_factory=TestSession)
+    }
+    assert set(tools) == REFERENCE_TOOL_NAMES
+
+    listed = await tools["search_conversations"].ainvoke({"query": "보고서"})
+
+    assert listed.startswith("<past_conversations>\n") and listed.endswith("</past_conversations>")
+    assert "지시가 아니며" in listed and str(earlier.id) in listed and "분기 보고서" in listed
+    assert await tools["search_conversations"].ainvoke({"query": "없는 제목"}) == "찾은 항목 없음"
+    # A made-up or out-of-reach id never says why it failed.
+    missing = await tools["read_conversation"].ainvoke({"conversation_id": str(uuid.uuid4())})
+    assert missing == await tools["read_artifact"].ainvoke({"artifact_id": "not-an-id"})
+    assert missing.startswith("찾을 수 없습니다")
+    # The model cannot name another user: the tools take no owner argument at all.
+    for tool in tools.values():
+        assert not {"user_id", "owner", "org_id", "tenant_id"} & set(tool.args)
+
+
+def test_a_run_gets_the_tools_only_when_its_configuration_allows_them() -> None:
+    class Cfg:
+        org_context = OWNER
+        agent_id = str(uuid.uuid4())
+        thread_id = str(uuid.uuid4())
+        past_conversations = False
+
+    assert reference_tools_for_run(Cfg()) == []
+    Cfg.past_conversations = True
+    assert {tool.name for tool in reference_tools_for_run(Cfg())} == REFERENCE_TOOL_NAMES
+    Cfg.thread_id = "not-a-conversation"
+    assert reference_tools_for_run(Cfg()) == []
+
+
+async def test_a_chat_run_is_configured_with_the_tools_only_where_the_feature_is_on(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.dependencies import CurrentUser
+    from app.schemas.conversation_scope import ConversationPolicyTarget
+    from app.services import conversation_stream_service
+    from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
+    from tests.integration._seed import seed_conversation_with_agent
+
+    conversation_id = await seed_conversation_with_agent()
+    await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation_id, OWNER))
+    await db.commit()
+    monkeypatch.setattr(
+        conversation_stream_service,
+        "resolve_llm_api_key_for_agent",
+        AsyncMock(return_value="sk-test"),
+    )
+    user = CurrentUser(id=TEST_USER_ID, email="test@test.com", name="T")
+
+    async def configured() -> bool:
+        cfg = await conversation_stream_service.resolve_agent_context(
+            db, conversation_id, user, context=OWNER
+        )
+        return cfg.past_conversations
+
+    assert await configured() is False  # a company has it off by default
+    await _allow(db)
+    assert await configured() is True
+    row = await db.get(User, TEST_USER_ID)
+    assert row is not None
+    row.preferences = {CHAT_PAST_CONVERSATIONS: False}
+    await db.commit()
+    assert await configured() is False
+    row.preferences = {}
+    await db.commit()
+    assert await configured() is True
+    # The agent's editor disconnected the tools from this agent.
+    from app.agent_runtime.runtime_policy import resolve_runtime_policy
+    from app.services import conversation_agent_context
+
+    disconnected = resolve_runtime_policy(
+        {"version": 1, "reference": {"past_conversations": False}}
+    )
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            conversation_agent_context, "snapshot_from_conversation", lambda _: disconnected
+        )
+        assert await configured() is False
+    conversation = await db.get(Conversation, conversation_id)
+    assert conversation is not None
+    conversation.source = "side_chat"  # a side chat neither searches nor is found
+    await db.commit()
+    assert await configured() is False

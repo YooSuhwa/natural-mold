@@ -102,6 +102,37 @@ describe('RuntimePolicySettings', () => {
     expect(screen.getByRole('button', { name: '균형' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('disconnects and reconnects past conversations without storing the default', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    const custom: RuntimePolicyV1 = {
+      version: 1,
+      filesystem: { mode: 'artifact_write' },
+      todo: { enabled: true },
+      summarization: { mode: 'auto' },
+    }
+    const { rerender } = render(
+      <RuntimePolicySettings {...DEFAULT_PROPS} value={custom} onValueChange={onValueChange} />,
+    )
+    const toggle = screen.getByRole('switch', { name: '과거 대화 참조 연결' })
+    expect(toggle).toBeChecked()
+
+    await user.click(toggle)
+    const disconnected = { ...custom, reference: { past_conversations: false } }
+    expect(onValueChange).toHaveBeenLastCalledWith(disconnected)
+
+    rerender(
+      <RuntimePolicySettings
+        {...DEFAULT_PROPS}
+        value={disconnected}
+        onValueChange={onValueChange}
+      />,
+    )
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    expect(onValueChange).toHaveBeenLastCalledWith(custom)
+  })
+
   it('groups each mutually exclusive runtime choice under its visible purpose', async () => {
     const user = userEvent.setup()
 

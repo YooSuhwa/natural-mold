@@ -205,6 +205,27 @@ describe('agent settings draft helpers', () => {
     expect(isAgentSettingsDraftDirty(merged, refetched)).toBe(false)
   })
 
+  it('keeps a disconnected past-conversations policy through reload and save, and treats unset as connected', () => {
+    const base = {
+      version: 1 as const,
+      filesystem: { mode: 'artifact_write' as const },
+      todo: { enabled: true },
+      summarization: { mode: 'auto' as const },
+    }
+    const disconnected = { ...base, reference: { past_conversations: false } }
+    const stored = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: disconnected }))
+    const plain = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: base }))
+
+    expect(buildAgentUpdateRequest(stored).runtime_policy).toEqual(disconnected)
+    expect(isAgentSettingsDraftDirty(stored, plain)).toBe(true)
+    // The server stores neither "unset" nor "connected": they are the same policy.
+    const connected = {
+      ...plain,
+      runtimePolicy: { ...base, reference: { past_conversations: true } },
+    }
+    expect(isAgentSettingsDraftDirty(connected, plain)).toBe(false)
+  })
+
   it('keeps a locally changed runtime policy when a refetch merges untouched fields', () => {
     const baseline = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: null }))
     const localPolicy = {

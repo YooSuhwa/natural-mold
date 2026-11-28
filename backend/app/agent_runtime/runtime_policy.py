@@ -112,6 +112,19 @@ class ToolApprovalPolicyV1(BaseModel):
         return self.paths == ToolApprovalPathsV1() and not self.tools
 
 
+class ReferencePolicyV1(BaseModel):
+    """What the agent may look up on its own. Connected unless the agent's editor turns it
+    off; whether it is available at all is the organization's and the user's setting."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    past_conversations: bool = True
+
+    @property
+    def is_default(self) -> bool:
+        return self.past_conversations
+
+
 class RuntimePolicyV1(BaseModel):
     """Strict persisted runtime behavior policy, discriminated by version."""
 
@@ -125,6 +138,13 @@ class RuntimePolicyV1(BaseModel):
     tool_approval: ToolApprovalPolicyV1 | None = Field(
         default=None, exclude_if=lambda value: value is None or value.is_default
     )
+    reference: ReferencePolicyV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None or value.is_default
+    )
+
+    @property
+    def past_conversations(self) -> bool:
+        return self.reference is None or self.reference.past_conversations
 
     @field_validator("version", mode="before")
     @classmethod
@@ -159,6 +179,8 @@ def runtime_policy_to_json(policy: RuntimePolicyV1) -> JsonObject:
     }
     if policy.tool_approval is not None and not policy.tool_approval.is_default:
         result["tool_approval"] = policy.tool_approval.model_dump(mode="json", exclude_none=True)
+    if not policy.past_conversations:
+        result["reference"] = {"past_conversations": False}
     return result
 
 

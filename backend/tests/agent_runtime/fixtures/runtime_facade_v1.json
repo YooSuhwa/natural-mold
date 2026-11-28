@@ -650,6 +650,12 @@
           "default": "none",
           "kind": "keyword_only",
           "name": "output_schema"
+        },
+        {
+          "annotation": "bool",
+          "default": "value:bool",
+          "kind": "keyword_only",
+          "name": "past_conversations"
         }
       ],
       "return": "None"

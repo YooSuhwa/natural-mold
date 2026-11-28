@@ -174,6 +174,9 @@ async def prepare_runtime_components_impl(
         from app.workflows.chat_tool import workflow_tools_for_run
 
         langchain_tools.extend(workflow_tools_for_run(cfg, run_id))
+        from app.conversation_reference.tools import reference_tools_for_run
+
+        langchain_tools.extend(reference_tools_for_run(cfg))
     mark_timing("tools_ms")
 
     configured_middleware_types = {

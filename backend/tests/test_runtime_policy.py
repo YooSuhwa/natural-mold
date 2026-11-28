@@ -117,3 +117,23 @@ def test_canonical_json_and_hash_are_deterministic_for_equivalent_input_order() 
     )
     assert left_resolved.policy_hash == hashlib.sha256(encoded).hexdigest()
     assert canonical_runtime_policy_json(left_resolved.effective) == left_resolved.canonical_json
+
+
+def test_an_agent_is_connected_to_past_conversations_unless_its_policy_says_no() -> None:
+    plain = resolve_runtime_policy({"version": 1})
+    connected = resolve_runtime_policy({"version": 1, "reference": {"past_conversations": True}})
+    off = resolve_runtime_policy({"version": 1, "reference": {"past_conversations": False}})
+
+    assert plain.effective.past_conversations and connected.effective.past_conversations
+    assert off.effective.past_conversations is False
+    # The default is not stored: existing policies keep their canonical JSON and hash.
+    assert "reference" not in plain.canonical_json
+    assert connected.canonical_json == plain.canonical_json
+    assert connected.policy_hash == plain.policy_hash != off.policy_hash
+    assert '"reference":{"past_conversations":false}' in off.canonical_json
+    assert off.effective.model_dump(mode="json")["reference"] == {"past_conversations": False}
+    assert "reference" not in plain.effective.model_dump(mode="json")
+    with pytest.raises(ValidationError):
+        resolve_runtime_policy({"version": 1, "reference": {"past_conversations": "no"}})
+    with pytest.raises(ValidationError):
+        resolve_runtime_policy({"version": 1, "reference": {"projects": True}})

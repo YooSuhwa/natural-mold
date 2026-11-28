@@ -37,6 +37,7 @@ function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): Runtime
         ? { mode: 'auto' }
         : { mode: 'preset', preset: policy.summarization.preset },
     ...(policy.tool_approval ? { tool_approval: structuredClone(policy.tool_approval) } : {}),
+    ...(policy.reference ? { reference: { ...policy.reference } } : {}),
   }
 }
 
@@ -50,7 +51,9 @@ function runtimePoliciesEqual(
     left.filesystem.mode !== right.filesystem.mode ||
     left.todo.enabled !== right.todo.enabled ||
     left.summarization.mode !== right.summarization.mode ||
-    JSON.stringify(left.tool_approval ?? null) !== JSON.stringify(right.tool_approval ?? null)
+    JSON.stringify(left.tool_approval ?? null) !== JSON.stringify(right.tool_approval ?? null) ||
+    // Unset and "connected" are the same policy: the server stores neither.
+    (left.reference?.past_conversations ?? true) !== (right.reference?.past_conversations ?? true)
   ) {
     return false
   }

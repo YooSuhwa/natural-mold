@@ -190,6 +190,9 @@ class AgentConfig:
     # Workflow W0 (plan 3.2): the JSON the root agent must answer with, inside the subset
     # ``structured_output.check_output_schema`` accepts. ``None``: a plain text answer.
     output_schema: dict[str, Any] | None = field(default=None, kw_only=True)
+    # The root chat run may look up the runner's earlier conversations with this agent
+    # (``app.conversation_reference``); decided when the chat config is built.
+    past_conversations: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         # ADR-016 §6 — 프로덕션 callsite(``conversations`` 라우터,

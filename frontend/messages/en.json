@@ -2007,6 +2007,11 @@
           "description": "Keep work steps visible in the conversation.",
           "label": "Use task list"
         },
+        "pastConversations": {
+          "title": "Past conversations",
+          "description": "The agent can find and read the user's earlier conversations with it and the files made in them. Works only where the organization and the user allow it.",
+          "label": "Connect past conversations"
+        },
         "filesystem": {
           "title": "File work",
           "description": "Choose the agent's file-work scope during a conversation.",
@@ -6965,6 +6970,13 @@
         "queue": "Queue it and wait its turn",
         "steer": "Apply to the running work now",
         "failed": "Could not save the setting."
+      },
+      "pastConversations": {
+        "title": "Past conversations",
+        "description": "Let the agent find and read my earlier conversations and the files made in them. Only conversations with the same agent.",
+        "label": "Use past conversations",
+        "blocked": "Turned off in the company or organization settings.",
+        "failed": "Could not save the setting."
       }
     },
     "agentApi": {
@@ -8513,6 +8525,10 @@
         "steer": {
           "label": "Add instructions to running work",
           "description": "Messages sent while the agent is answering are applied to the same run. When off, the running work is stopped and a new one starts."
+        },
+        "past_conversations": {
+          "label": "Past conversations",
+          "description": "The agent can find and read the user's earlier conversations and the files made in them, by title and name. Only conversations of the same user with the same agent."
         }
       }
     },

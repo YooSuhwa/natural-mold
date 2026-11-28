@@ -32,7 +32,7 @@ from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
-from app.feature_settings import CHAT_STEER, effective_setting
+from app.feature_settings import CHAT_PAST_CONVERSATIONS, CHAT_STEER, effective_setting
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.organization import Organization
@@ -202,6 +202,13 @@ async def resolve_agent_context(
     from app.workflows.chat_tool import specs_for_agent
 
     cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
+    # Ordinary conversations only: a side chat or the hidden room of independent work
+    # neither searches nor is found.
+    cfg.past_conversations = (
+        conv.source == "ui"
+        and runtime_policy.effective.past_conversations
+        and (await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True
+    )
     from app.approvals.tool_grants import live as live_tool_grants
 
     cfg.tool_grants = await live_tool_grants(db, conversation_id)

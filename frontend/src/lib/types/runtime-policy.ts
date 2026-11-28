@@ -54,10 +54,16 @@ export interface ToolApprovalPolicyV1 {
   tools?: Record<string, ToolApprovalToolV1>
 }
 
+/** What the agent may look up on its own; unset keeps it connected. */
+export interface ReferencePolicyV1 {
+  past_conversations: boolean
+}
+
 export interface RuntimePolicyV1 {
   version: 1
   filesystem: RuntimePolicyFilesystemV1
   todo: RuntimePolicyTodoV1
   summarization: RuntimePolicySummarizationV1
   tool_approval?: ToolApprovalPolicyV1
+  reference?: ReferencePolicyV1
 }

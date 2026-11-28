@@ -55,6 +55,7 @@ class Setting:
 
 CHAT_STEER: Final = "chat.steer"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
+CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
 
 REGISTRY: Final[Mapping[str, Setting]] = {
     item.key: item
@@ -64,6 +65,13 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
             stop_flag="chat_steer_enabled",
+        ),
+        # The agent may look up the user's earlier conversations with it. The user can turn
+        # it off for themselves where the company and the organization allow it.
+        Setting(
+            CHAT_PAST_CONVERSATIONS,
+            layers=("company", "organization", "user"),
+            defaults={"personal": True, "company": False},
         ),
         # What Enter does while the agent is working; Cmd+Enter does the other one.
         Setting(

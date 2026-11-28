@@ -302,6 +302,17 @@ Cancellation is written to the run row and observed by whichever process execute
 The default is `api`. The worker path is covered by tests on the test database only; it
 has not been exercised on PostgreSQL with separate processes or in a browser.
 
+### Past conversations
+
+A root chat run can look up its user's earlier conversations with the same agent through
+four read-only tools (`backend/app/conversation_reference/`): `search_conversations` and
+`list_artifacts` match titles and file names, `read_conversation` and `read_artifact` read
+through the resource-context resolver the user's own attachments use. The reach is the same
+organization, the same owner and the same agent, ordinary conversations only. It is the
+`chat.past_conversations` feature setting (company, organization, then the user's own
+switch) and can be disconnected per agent in its runtime policy (`reference`). Message
+bodies are not searched.
+
 Recent frontend refactors:
 
 - `6770ba7` extracted agent settings draft state to

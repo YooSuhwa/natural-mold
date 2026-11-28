@@ -45,6 +45,13 @@ function updateTodo(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 
   return { ...policy, todo: { enabled } }
 }
 
+function updatePastConversations(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 {
+  // Connected is the default and is not stored, so the key is removed instead of set to true.
+  const rest = { ...policy }
+  delete rest.reference
+  return enabled ? rest : { ...rest, reference: { past_conversations: false } }
+}
+
 function updateSummarization(
   policy: RuntimePolicyV1,
   mode: RuntimePolicyV1['summarization'],
@@ -84,6 +91,11 @@ export function RuntimePolicySettings({
   function changeTodo(enabled: boolean) {
     if (!value) return
     onValueChange(updateTodo(value, enabled))
+  }
+
+  function changePastConversations(enabled: boolean) {
+    if (!value) return
+    onValueChange(updatePastConversations(value, enabled))
   }
 
   function changeSummarization(mode: RuntimePolicyV1['summarization']) {
@@ -141,6 +153,20 @@ export function RuntimePolicySettings({
                 checked={value?.todo.enabled ?? true}
                 onCheckedChange={changeTodo}
                 aria-label={t('todo.label')}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('pastConversations.title')}</span>
+            <div className="flex items-center justify-between gap-3">
+              <p className="moldy-ui-caption text-muted-foreground">
+                {t('pastConversations.description')}
+              </p>
+              <Switch
+                checked={value?.reference?.past_conversations ?? true}
+                onCheckedChange={changePastConversations}
+                aria-label={t('pastConversations.label')}
               />
             </div>
           </div>
