@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_runs import site
+from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import RUN_JOB
 from app.conversation_runs.status import conversation_status
 from app.jobs import registry, service
@@ -309,6 +310,7 @@ async def test_an_accepted_resume_or_edit_is_handed_to_the_worker_once(
     await _alive(worker)
     scope = private_scopes.first
     case = await seed_deferred(db, scope, saver=saver)
+    await enqueue_run(db, scope, run_id=case.run_id)
     await db.commit()
     started: list[uuid.UUID] = []
 
@@ -402,6 +404,7 @@ async def test_an_accepted_run_whose_job_gave_up_is_started_by_the_api_again(
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     await _alive(_run_worker())
     case = await seed_deferred(db, private_scopes.first, saver=saver)
+    await enqueue_run(db, case.context, run_id=case.run_id)
     await db.commit()
     start = AsyncMock()
     monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)
@@ -519,6 +522,7 @@ async def test_an_accepted_resume_goes_back_to_the_api_when_no_run_worker_is_lef
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     await _alive(_run_worker())
     case = await seed_deferred(db, private_scopes.first, saver=saver)
+    await enqueue_run(db, case.context, run_id=case.run_id)
     await db.commit()
     start = AsyncMock()
     monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", start)

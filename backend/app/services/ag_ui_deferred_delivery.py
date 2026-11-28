@@ -18,12 +18,10 @@ from app.authz.conversation_scope import require_private_conversation, resolve_c
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
-from app.conversation_runs.jobs import enqueue_run
-from app.conversation_runs.site import runs_held_by_workers, runs_on_worker
+from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
-from app.jobs.service import is_finished
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -236,58 +234,33 @@ async def _company(run_id: UUID) -> SessionTenant | None:
     )
 
 
-async def _hand_to_worker(scope: SessionTenant, run_id: UUID) -> bool:
-    """Whether the accepted run is (now) the workers' to start instead of this process's.
-
-    Reads identifiers only: the worker that takes the job reauthorizes before it opens the
-    private command, exactly as this process would.
-    """
-    handed = await runs_on_worker(queue_sessions())
-    async with queue_company_session(scope) as db:
-        row = (
-            await db.execute(
-                bound_deliveries()
-                .where(ConversationRun.id == run_id)
-                .with_only_columns(Conversation.org_id, Conversation.user_id)
-            )
-        ).one_or_none()
-        if row is None:
-            return False
-        if await runs_held_by_workers(db, [run_id], queue_sessions()):
-            return True
-        if not handed:
-            return False
-        context = OrgContext(org_id=row.org_id, tenant_id=scope.tenant_id, user_id=row.user_id)
-        job = await enqueue_run(db, context, run_id=run_id)
-        if is_finished(job.state):
-            # Its job already gave up (no worker could start it): start it here instead of
-            # leaving an accepted run that nobody is responsible for.
-            return False
-        await db.commit()
-        return True
-
-
 async def dispatch_ag_ui_run(
     run_id: UUID, *, registry: RunTaskRegistry | None = None
 ) -> ConversationRun | None:
-    """Schedule this accepted run: hand it to the workers, or start it in this process.
-
-    ``None`` when nothing was started here, which includes a run handed to the workers.
-    """
+    """Start an accepted run locally when no worker owns its delivery."""
     scope = await _company(run_id)
-    if scope is None or await _hand_to_worker(scope, run_id):
+    if scope is None:
         return None
-    return await dispatch_ag_ui_run_here(run_id, registry=registry)
+    async with queue_company_session(scope) as db:
+        if await runs_held_by_workers(db, [run_id], queue_sessions()):
+            return None
+    return await _start_delivery(scope, run_id, registry)
 
 
 async def dispatch_ag_ui_run_here(
     run_id: UUID, *, registry: RunTaskRegistry | None = None
 ) -> ConversationRun | None:
     """Start the run in this process. Its worker acquires the exclusive execution claim."""
-    registry = registry or queue_worker.get_run_task_registry()
     scope = await _company(run_id)
     if scope is None:
         return None
+    return await _start_delivery(scope, run_id, registry)
+
+
+async def _start_delivery(
+    scope: SessionTenant, run_id: UUID, registry: RunTaskRegistry | None
+) -> ConversationRun | None:
+    registry = registry or queue_worker.get_run_task_registry()
     try:
         with fresh_run_decision_scope():
             async with queue_company_session(scope) as db:
