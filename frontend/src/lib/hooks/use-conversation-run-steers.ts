@@ -73,7 +73,15 @@ function isAmbiguous(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || error.status === 408
 }
 
-export function useRunSteerSubmission(conversationId: string, hasResourceContext: boolean) {
+/**
+ * Sending the composer's draft to the run that is working now. `enabled` is false where the
+ * feature is off or there is no conversation yet; `ready` says the draft can go right now.
+ */
+export function useRunSteerSubmission(
+  conversationId: string,
+  hasResourceContext: boolean,
+  enabled = true,
+) {
   const aui = useAui()
   const client = useQueryClient()
   const isRunning = useAuiState((state) => state.thread.isRunning)
@@ -83,8 +91,8 @@ export function useRunSteerSubmission(conversationId: string, hasResourceContext
   const active = useQuery({
     queryKey: conversationRunKeys.active(conversationId),
     queryFn: () => conversationRunsApi.active(conversationId),
-    enabled: isRunning && hasDraft,
-    refetchInterval: isRunning && hasDraft ? REFRESH_MS : false,
+    enabled: enabled && isRunning && hasDraft,
+    refetchInterval: enabled && isRunning && hasDraft ? REFRESH_MS : false,
     retry: false,
   })
   const busy = useRef(false)
@@ -149,6 +157,7 @@ export function useRunSteerSubmission(conversationId: string, hasResourceContext
   const textOnly = !hasAttachments && !hasResourceContext
   const overLimit = Array.from(draft.trim()).length > MAX_STEER_CHARS
   const disabled =
+    !enabled ||
     (!retryOriginal && (!isRunning || !canSteer)) ||
     submit.isPending ||
     !textOnly ||
@@ -167,17 +176,16 @@ export function useRunSteerSubmission(conversationId: string, hasResourceContext
   const errorMessage =
     !submit.isError || submit.variables.text !== draft
       ? null
-      : error instanceof ApiError && error.code === 'STEER_APPROVAL_PENDING'
-        ? 'approvalPending'
-        : error instanceof ApiError && error.status === 404
-          ? 'unavailable'
-          : error instanceof ApiError && error.code === 'STEER_RUN_INACTIVE'
-            ? 'inactive'
-            : 'failed'
+      : error instanceof ApiError && error.status === 404
+        ? 'unavailable'
+        : error instanceof ApiError && error.code === 'STEER_RUN_INACTIVE'
+          ? 'inactive'
+          : 'failed'
   return {
     send,
     disabled,
-    visible: isRunning || retryOriginal,
+    ready: !disabled,
+    visible: enabled && (isRunning || retryOriginal),
     retryOriginal,
     textOnly,
     overLimit,

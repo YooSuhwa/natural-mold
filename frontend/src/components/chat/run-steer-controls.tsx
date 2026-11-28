@@ -1,12 +1,14 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import { useAuiState } from '@assistant-ui/react'
+import { FastForwardIcon, XIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import {
   MAX_STEER_CHARS,
   useRunSteerHistory,
-  useRunSteerSubmission,
+  type useRunSteerSubmission,
 } from '@/lib/hooks/use-conversation-run-steers'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
@@ -109,42 +111,99 @@ export function RunSteerHistory({ conversationId }: { readonly conversationId: s
   )
 }
 
-export function RunSteerSend({
-  conversationId,
-  hasResourceContext,
-  submissionPending = false,
+/**
+ * One way to act on running work. The confirmation says what will happen: the draft goes to
+ * the same run when it can, and stopping the run to start over is always the other choice.
+ */
+export function ApplyNowControl({
+  open,
+  onOpenChange,
+  steer,
+  onInterrupt,
+  pending,
 }: {
-  readonly conversationId: string
-  readonly hasResourceContext: boolean
-  readonly submissionPending?: boolean
+  readonly open: boolean
+  readonly onOpenChange: (open: boolean) => void
+  readonly steer: ReturnType<typeof useRunSteerSubmission>
+  readonly onInterrupt: () => void
+  readonly pending: boolean
 }) {
-  const t = useTranslations('chat.runSteer')
-  const { visible, disabled, send, retryOriginal, overLimit, textOnly, errorMessage } =
-    useRunSteerSubmission(conversationId, hasResourceContext)
-  const reason = !textOnly
-    ? t('textOnly')
-    : overLimit
-      ? t('tooLong', { limit: MAX_STEER_CHARS })
-      : null
+  const t = useTranslations('chat.applyNow')
+  const tSteer = useTranslations('chat.runSteer')
+  const isEmpty = useAuiState((state) => state.composer.isEmpty)
+  const reason = !steer.visible
+    ? null
+    : !steer.textOnly
+      ? tSteer('textOnly')
+      : steer.overLimit
+        ? tSteer('tooLong', { limit: MAX_STEER_CHARS })
+        : null
+
   return (
     <>
-      {visible && (
+      {open ? (
+        <div className="flex flex-wrap items-center gap-1" data-moldy-queue-steer-confirmation>
+          {steer.visible && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={steer.disabled || pending}
+              title={reason ?? t('sameRun')}
+              data-moldy-run-steer-send
+              onClick={() => {
+                steer.send()
+                onOpenChange(false)
+              }}
+            >
+              {steer.retryOriginal ? tSteer('retry') : t('sameRun')}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant={steer.ready ? 'outline' : 'default'}
+            disabled={isEmpty || pending}
+            aria-label={t('restart')}
+            data-moldy-queue-send-now-new
+            // Arrived here from the keyboard: Enter confirms the only way left.
+            autoFocus={!steer.ready}
+            onClick={() => {
+              onInterrupt()
+              onOpenChange(false)
+            }}
+          >
+            <FastForwardIcon className="size-3.5" />
+            {t('restart')}
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('cancel')}
+            onClick={() => onOpenChange(false)}
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+          {reason && <span className="text-xs text-muted-foreground">{reason}</span>}
+        </div>
+      ) : (
         <Button
           type="button"
-          size="sm"
+          size="icon-sm"
           variant="outline"
-          data-moldy-run-steer-send
-          disabled={disabled || submissionPending}
-          title={reason ?? t('send')}
-          onClick={send}
+          className="rounded-full"
+          disabled={isEmpty || pending}
+          aria-label={t('label')}
+          title={t('label')}
+          data-moldy-queue-steer-new
+          onClick={() => onOpenChange(true)}
         >
-          {retryOriginal ? t('retry') : t('send')}
+          <FastForwardIcon className="size-4" />
         </Button>
       )}
-      {visible && reason && <span className="text-xs text-muted-foreground">{reason}</span>}
-      {errorMessage && (
+      {steer.errorMessage && (
         <span role="status" className="text-xs text-destructive">
-          {t(errorMessage)}
+          {tSteer(steer.errorMessage)}
         </span>
       )}
     </>

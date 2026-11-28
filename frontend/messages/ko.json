@@ -2878,6 +2878,12 @@
         "failed": "음성 입력을 시작하지 못했습니다. 마이크 권한과 브라우저 상태를 확인한 뒤 다시 시도하세요."
       }
     },
+    "applyNow": {
+      "label": "지금 반영",
+      "sameRun": "진행 중인 작업에 반영",
+      "restart": "중단하고 새로 시작",
+      "cancel": "지금 반영 취소"
+    },
     "runSteer": {
       "olderHistory": "이전 보충 지시",
       "older": "이전 지시 보기",
@@ -2885,7 +2891,6 @@
       "recent": "최근 지시 보기",
       "noOlder": "이전 지시가 없습니다.",
       "loading": "이전 지시를 불러오는 중",
-      "send": "진행 중 작업에 보충",
       "retry": "보충 지시 다시 보내기",
       "history": "최근 보충 지시",
       "pending": "접수됨",
@@ -2897,7 +2902,6 @@
       "appliedAt": "반영 {time}",
       "textOnly": "보충 지시는 첨부와 참조를 제외한 텍스트만 보낼 수 있어요.",
       "tooLong": "보충 지시는 {limit}자까지 보낼 수 있어요.",
-      "approvalPending": "승인 요청을 먼저 처리해 주세요.",
       "inactive": "대상 작업이 끝났습니다. 입력한 내용은 다음 요청으로 보낼 수 있어요.",
       "unavailable": "이 작업에는 보충 지시를 보낼 수 없어요.",
       "failed": "보충 지시의 접수 여부를 확인하지 못했어요.",
@@ -2914,11 +2918,10 @@
       "save": "저장",
       "cancelEdit": "수정 취소",
       "remove": "대기 메시지 삭제",
-      "steer": "현재 응답을 중단하고 먼저 실행",
-      "steerAction": "중단 후 실행",
-      "steerNew": "현재 응답을 중단하고 바로 전송",
-      "sendNow": "지금 보내기",
-      "cancelSteer": "즉시 전송 취소",
+      "steer": "지금 반영",
+      "steerAction": "지금 반영",
+      "sendNow": "중단하고 새로 시작",
+      "cancelSteer": "지금 반영 취소",
       "moreActions": "대기 메시지 작업 더보기",
       "moveUp": "위로 이동",
       "moveDown": "아래로 이동",
@@ -6897,6 +6900,13 @@
         "description": "Moldy에서 사용할 표시 언어를 선택합니다.",
         "ko": "한국어",
         "en": "English"
+      },
+      "chatInput": {
+        "title": "채팅 입력",
+        "description": "에이전트가 작업하는 동안 Enter를 누르면 할 동작입니다. ⌘/Ctrl+Enter는 항상 반대로 동작합니다.",
+        "queue": "대기열에 넣고 차례를 기다리기",
+        "steer": "진행 중인 작업에 지금 반영",
+        "failed": "설정을 저장하지 못했습니다."
       }
     },
     "agentApi": {

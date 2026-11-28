@@ -4,11 +4,25 @@ import { useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { useTheme } from 'next-themes'
-import { CheckIcon, GlobeIcon, MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  GlobeIcon,
+  KeyboardIcon,
+  MonitorIcon,
+  MoonIcon,
+  PaletteIcon,
+  SunIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { isSupportedLocale, SUPPORTED_LOCALES } from '@/i18n/locales'
 import { persistLocaleCookie } from '@/i18n/client-locale'
+import {
+  CHAT_RUNNING_ENTER,
+  useMySettingValue,
+  useUpdateMySettings,
+} from '@/lib/hooks/use-feature-settings'
 import { cn } from '@/lib/utils'
 
 const hydrationSubscribers = new Set<() => void>()
@@ -51,6 +65,7 @@ export function AppearanceSettingsContent() {
       <div className="grid gap-4 md:grid-cols-2">
         <ThemeCard />
         <LanguageCard />
+        <ChatInputCard />
       </div>
     </div>
   )
@@ -139,6 +154,57 @@ function LanguageCard() {
               type="button"
               aria-pressed={active}
               onClick={() => changeLocale(option)}
+              className={cn(
+                'flex h-10 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-[background-color,border-color,color]',
+                active
+                  ? 'border-primary bg-primary/10 text-primary-foreground'
+                  : 'border-border bg-background text-foreground hover:bg-muted',
+              )}
+            >
+              <span>{t(option)}</span>
+              {active ? <CheckIcon className="size-4" aria-hidden /> : null}
+            </button>
+          )
+        })}
+      </CardContent>
+    </Card>
+  )
+}
+
+const RUNNING_ENTER = ['queue', 'steer'] as const
+
+/** What Enter does while the agent is working; Cmd/Ctrl+Enter always does the other one. */
+function ChatInputCard() {
+  const t = useTranslations('appSettings.appearance.chatInput')
+  const current = useMySettingValue(CHAT_RUNNING_ENTER)
+  const update = useUpdateMySettings()
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <KeyboardIcon className="size-4" aria-hidden />
+          {t('title')}
+        </CardTitle>
+        <CardDescription>{t('description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {RUNNING_ENTER.map((option) => {
+          const active = current === option
+          return (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={active}
+              disabled={current === undefined || update.isPending}
+              data-testid={`running-enter-${option}`}
+              onClick={() => {
+                if (active) return
+                update.mutate(
+                  { [CHAT_RUNNING_ENTER]: option },
+                  { onError: () => toast.error(t('failed')) },
+                )
+              }}
               className={cn(
                 'flex h-10 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-[background-color,border-color,color]',
                 active

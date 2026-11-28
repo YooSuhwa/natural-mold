@@ -2878,6 +2878,12 @@
         "failed": "Voice input could not start. Check microphone permission and your browser state, then try again."
       }
     },
+    "applyNow": {
+      "label": "Apply now",
+      "sameRun": "Apply to the running work",
+      "restart": "Stop and start over",
+      "cancel": "Cancel apply now"
+    },
     "runSteer": {
       "olderHistory": "Earlier run instructions",
       "older": "View earlier instructions",
@@ -2885,7 +2891,6 @@
       "recent": "View recent instructions",
       "noOlder": "No earlier instructions.",
       "loading": "Loading earlier instructions",
-      "send": "Add to current run",
       "retry": "Retry instruction",
       "history": "Recent run instructions",
       "pending": "Received",
@@ -2897,7 +2902,6 @@
       "appliedAt": "Applied {time}",
       "textOnly": "Run instructions support plain text. Remove attachments and references to continue.",
       "tooLong": "An instruction can contain up to {limit} characters.",
-      "approvalPending": "Resolve the pending approval first.",
       "inactive": "This run has ended. You can send your draft as the next request.",
       "unavailable": "Instructions are unavailable for this run.",
       "failed": "Could not confirm receipt of this instruction.",
@@ -2914,11 +2918,10 @@
       "save": "Save",
       "cancelEdit": "Cancel editing",
       "remove": "Remove queued message",
-      "steer": "Stop the current response and run this next",
-      "steerAction": "Stop and run next",
-      "steerNew": "Stop the current response and send now",
-      "sendNow": "Send now",
-      "cancelSteer": "Cancel immediate send",
+      "steer": "Apply now",
+      "steerAction": "Apply now",
+      "sendNow": "Stop and start over",
+      "cancelSteer": "Cancel apply now",
       "moreActions": "More queued message actions",
       "moveUp": "Move up",
       "moveDown": "Move down",
@@ -6897,6 +6900,13 @@
         "description": "Choose the display language for Moldy.",
         "ko": "Korean",
         "en": "English"
+      },
+      "chatInput": {
+        "title": "Chat input",
+        "description": "What Enter does while the agent is working. ⌘/Ctrl+Enter always does the other one.",
+        "queue": "Queue it and wait its turn",
+        "steer": "Apply to the running work now",
+        "failed": "Could not save the setting."
       }
     },
     "agentApi": {

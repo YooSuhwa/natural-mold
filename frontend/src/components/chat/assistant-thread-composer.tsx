@@ -2,19 +2,17 @@
 
 import { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { AuiIf, ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
-import {
-  CoinsIcon,
-  FastForwardIcon,
-  FolderOpenIcon,
-  PaperclipIcon,
-  SendIcon,
-  WandSparklesIcon,
-  XIcon,
-} from 'lucide-react'
+import { CoinsIcon, FolderOpenIcon, PaperclipIcon, SendIcon, WandSparklesIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useAtom, useAtomValue, useSetAtom } from 'jotai'
 import { Button } from '@/components/ui/button'
-import { CHAT_STEER, useFeatureEnabled } from '@/lib/hooks/use-feature-settings'
+import { useRunSteerSubmission } from '@/lib/hooks/use-conversation-run-steers'
+import {
+  CHAT_RUNNING_ENTER,
+  CHAT_STEER,
+  useFeatureEnabled,
+  useMySettingValue,
+} from '@/lib/hooks/use-feature-settings'
 import { cn } from '@/lib/utils'
 import { ContextWindowGauge } from '@/components/chat/context-window-gauge'
 import { ImeSafeComposerInput } from '@/components/chat/ime-safe-composer-input'
@@ -30,7 +28,7 @@ import { formatComposerCost, TokenBar } from '@/components/chat/assistant-compos
 import { AttachmentChip } from '@/components/chat/assistant-composer-attachment'
 import { ComposerDictationControl } from '@/components/chat/composer-dictation-control'
 import type { DictationAvailability } from '@/components/chat/use-browser-dictation'
-import { RunSteerHistory, RunSteerSend } from '@/components/chat/run-steer-controls'
+import { ApplyNowControl, RunSteerHistory } from '@/components/chat/run-steer-controls'
 import { ServerMessageQueuePanel } from '@/components/chat/message-queue/server-message-queue-panel'
 import { followupEnabledAtom } from '@/lib/stores/chat-followup'
 import {
@@ -131,6 +129,24 @@ export function ThreadComposer({
     if (serverQueueSend) void serverQueueSend(steer)
     else aui.composer.send({ steer })
   }
+  // "지금 반영": the running work takes the draft when it can; otherwise the user is shown
+  // that the work will be stopped and confirms it.
+  const runSteer = useRunSteerSubmission(
+    conversationId ?? '',
+    resourceContext.references.length > 0,
+    enableRunSteer && Boolean(conversationId) && steerAllowed,
+  )
+  const [applyNowOpen, setApplyNowOpen] = useState(false)
+  const applyNow = () => {
+    if (runSteer.ready) runSteer.send()
+    else setApplyNowOpen(true)
+  }
+  const runtimeQueue = useAuiState((s) => s.thread.isRunning && s.thread.capabilities.queue)
+  const runningEnter = useMySettingValue(CHAT_RUNNING_ENTER) === 'steer' ? 'steer' : 'queue'
+  const keySend =
+    serverQueueSend || runtimeQueue
+      ? (now: boolean) => (now ? applyNow() : sendToQueue(false))
+      : undefined
   const resourceCandidates = useResourceContextCandidates({ conversationId, linkedSkills })
   useFollowupSuggestion(conversationId)
   const [followupEnabled, setFollowupEnabled] = useAtom(followupEnabledAtom)
@@ -290,7 +306,8 @@ export function ThreadComposer({
               autoFocusKey={focusKey}
               placeholder={ghostVisible ? '' : t('placeholder')}
               submitMode="enter"
-              queueSend={serverQueueSend}
+              queueSend={keySend}
+              runningEnter={runningEnter}
               onKeyDown={(event) => {
                 if (
                   event.key === 'Enter' &&
@@ -405,14 +422,6 @@ export function ThreadComposer({
               {formatComposerCost(tokenUsage.cost)}
             </span>
           )}
-          {enableRunSteer && conversationId && steerAllowed && (
-            <RunSteerSend
-              key={conversationId}
-              conversationId={conversationId}
-              hasResourceContext={resourceContext.references.length > 0}
-              submissionPending={isSubmitting}
-            />
-          )}
           <AuiIf condition={(s) => !s.thread.isRunning && !serverQueueSend}>
             <ComposerPrimitive.Send asChild>
               <Button type="submit" size="icon-sm" className="rounded-full">
@@ -432,11 +441,11 @@ export function ThreadComposer({
                 onSend={sendToQueue}
                 pending={isSubmitting}
               />
-              <QueueSteerButton
-                label={tQueue('steerNew')}
-                sendNowLabel={tQueue('sendNow')}
-                cancelLabel={tQueue('cancelSteer')}
-                onSend={sendToQueue}
+              <ApplyNowControl
+                open={applyNowOpen}
+                onOpenChange={setApplyNowOpen}
+                steer={runSteer}
+                onInterrupt={() => sendToQueue(true)}
                 pending={isSubmitting}
               />
             </>
@@ -470,67 +479,6 @@ function QueueSendButton({
     >
       <SendIcon className="size-4" />
       <span className="sr-only">{label}</span>
-    </Button>
-  )
-}
-
-function QueueSteerButton({
-  label,
-  sendNowLabel,
-  cancelLabel,
-  onSend,
-  pending,
-}: QueueButtonAction & {
-  readonly label: string
-  readonly sendNowLabel: string
-  readonly cancelLabel: string
-}) {
-  const isEmpty = useAuiState((state) => state.composer.isEmpty)
-  const [armed, setArmed] = useState(false)
-
-  if (armed) {
-    return (
-      <div className="flex items-center gap-1" data-moldy-queue-steer-confirmation>
-        <Button
-          type="button"
-          size="sm"
-          disabled={isEmpty || pending}
-          aria-label={sendNowLabel}
-          data-moldy-queue-send-now-new
-          onClick={() => {
-            onSend(true)
-            setArmed(false)
-          }}
-        >
-          <FastForwardIcon className="size-3.5" />
-          {sendNowLabel}
-        </Button>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          aria-label={cancelLabel}
-          onClick={() => setArmed(false)}
-        >
-          <XIcon className="size-3.5" />
-        </Button>
-      </div>
-    )
-  }
-
-  return (
-    <Button
-      type="button"
-      size="icon-sm"
-      variant="outline"
-      className="rounded-full"
-      disabled={isEmpty || pending}
-      aria-label={label}
-      title={label}
-      data-moldy-queue-steer-new
-      onClick={() => setArmed(true)}
-    >
-      <FastForwardIcon className="size-4" />
     </Button>
   )
 }

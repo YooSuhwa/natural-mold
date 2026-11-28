@@ -415,6 +415,7 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
     const runUrl = `${base}/runs/${runId}/steers`
     const steerText = `작업 중 보충 ${randomUUID()}`
     await page.locator('textarea[data-moldy-composer-input="true"]').last().fill(steerText)
+    await page.locator('[data-moldy-queue-steer-new]').click()
     const [accepted] = await Promise.all([
       page.waitForResponse((res) => res.request().method() === 'POST' && res.url() === runUrl),
       page.locator('[data-moldy-run-steer-send]').click(),

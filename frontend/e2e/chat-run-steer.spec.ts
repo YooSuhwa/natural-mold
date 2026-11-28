@@ -35,6 +35,8 @@ async function rootMessages(request: APIRequestContext, conversationId: string) 
 async function submitSteer(page: Page, runUrl: string, text: string) {
   const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
   await composer.fill(text)
+  // "지금 반영" opens the choice; the running work takes the instruction.
+  await page.locator('[data-moldy-queue-steer-new]').click()
   const [response] = await Promise.all([
     page.waitForResponse((res) => res.url() === runUrl && res.request().method() === 'POST'),
     page.locator('[data-moldy-run-steer-send]').click(),
@@ -195,16 +197,27 @@ test.describe('same-run chat instructions', () => {
       await expect(approval).toBeVisible()
       await expect(page.locator('[data-moldy-run-steer-send]:enabled')).toHaveCount(0)
       const runUrl = `${base}/runs/${runId}/steers`
-      const refused = await request.post(runUrl, {
+      // An instruction sent during the approval is held with the stopped run...
+      const held = await request.post(runUrl, {
         headers: setup.csrfHeaders,
         data: { client_request_id: randomUUID(), text: 'This must wait for approval.' },
       })
-      expect(refused.status()).toBe(409)
-      expect(await apiGetJson(request, runUrl)).toEqual([])
+      expect(held.status()).toBe(200)
+      expect((await held.json()).status).toBe('held')
       await page.reload()
       await expect(approval).toBeVisible()
       const resumedRunId = await approveExecuteInSkill(page)
       await waitForRunStatus(request, setup.conversationId, resumedRunId, 'completed')
+      // ...and the run that resumes it applies it.
+      await expect
+        .poll(
+          async () => {
+            const rows = await apiGetJson(request, `${base}/runs/${resumedRunId}/steers`)
+            return Array.isArray(rows) ? rows.map((row) => row.status) : rows
+          },
+          { timeout: 15_000 },
+        )
+        .toEqual(['applied'])
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.parentAgentId}`, setup.csrfHeaders)
       await apiDeleteOk(request, `${API_BASE}/api/agents/${setup.childAgentId}`, setup.csrfHeaders)

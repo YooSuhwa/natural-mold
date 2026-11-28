@@ -15,7 +15,8 @@ import { queuedInput } from '@/lib/chat/message-queue/__tests__/server-message-q
 import { conversationRunsApi } from '@/lib/api/conversation-runs'
 import { conversationRunSteersApi, type RunSteerReceipt } from '@/lib/api/conversation-run-steers'
 import type { ConversationRun } from '@/lib/types'
-import { RunSteerHistory, RunSteerSend } from '../run-steer-controls'
+import { useRunSteerSubmission } from '@/lib/hooks/use-conversation-run-steers'
+import { ApplyNowControl, RunSteerHistory } from '../run-steer-controls'
 
 vi.mock('@/lib/api/conversation-runs')
 vi.mock('@/lib/api/conversation-run-steers')
@@ -79,16 +80,32 @@ function Runtime({ children, running = true }: PropsWithChildren<{ running?: boo
   return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>
 }
 
+const onInterrupt = vi.fn()
+
+/** The confirmation step of "지금 반영", kept open so each state can be read. */
+function Send({ hasResourceContext }: { hasResourceContext: boolean }) {
+  const submission = useRunSteerSubmission(conversationId, hasResourceContext)
+  return (
+    <ApplyNowControl
+      open
+      onOpenChange={() => {}}
+      steer={submission}
+      onInterrupt={onInterrupt}
+      pending={false}
+    />
+  )
+}
+
 function renderSend(hasResourceContext = false) {
   return render(
     <Runtime>
       <ComposerPrimitive.Input />
-      <RunSteerSend conversationId={conversationId} hasResourceContext={hasResourceContext} />
+      <Send hasResourceContext={hasResourceContext} />
     </Runtime>,
   )
 }
 
-const steer = () => screen.getByRole('button', { name: '진행 중 작업에 보충' })
+const steer = () => screen.getByRole('button', { name: '진행 중인 작업에 반영' })
 
 beforeEach(() => {
   vi.resetAllMocks()
