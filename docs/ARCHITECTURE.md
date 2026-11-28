@@ -270,7 +270,10 @@ Moldy uses `@assistant-ui/react` 0.15.38. The `ag_ui` chat runtime uses
 `@assistant-ui/react-ag-ui` 0.1.13 and `@ag-ui/client` 1.0.5. Migration
 `i51_ag_ui_commands` binds public run IDs to executions and queued inputs. M73~M76
 persist queued inputs, run metrics, MCP Apps provenance and pinned summaries.
-Queued priority input can cancel and restart a run; it is not same-run Steer.
+A message sent while a run works waits in the queue by default. "Apply now" gives it to the
+running run at its next model call when the `chat.steer` feature setting allows it (operator
+stop, company, organization; `app/feature_settings.py`); otherwise it cancels and restarts
+the run. An instruction sent during an approval is held and applied by the resumed run.
 `ScopedOffloadBackend` already subclasses CompositeBackend for scoped offloads;
 general StoreBackend-backed memory and async subagent execution remain separate work.
 
