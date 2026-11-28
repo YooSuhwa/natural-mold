@@ -18,6 +18,9 @@ from app.approvals.recording import claim_resume
 from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
+from app.conversation_runs.commands import store_respond
+from app.conversation_runs.jobs import enqueue_stored_run
+from app.conversation_runs.site import runs_on_worker
 from app.dependencies import CurrentUser
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
@@ -68,13 +71,19 @@ def _commands_attr(name: str) -> Any:
     return getattr(conversation_agent_protocol_commands, name)
 
 
-async def seed_run_start(
-    entry: RunStartEntry, validated: RunStartValidated
-) -> tuple[dict[str, Any], RunSource]:
+def run_start_source(validated: RunStartValidated) -> RunSource:
+    """``chat``, or for a start from a checkpoint ``edit`` (new input) or ``regenerate``."""
+    if not validated.resolved_checkpoint_id:
+        return validated.run_source
+    appended = _messages_from_protocol_input(validated.runtime_input_payload)
+    return "edit" if appended or validated.attachment_ids else "regenerate"
+
+
+async def seed_run_start(entry: RunStartEntry, validated: RunStartValidated) -> dict[str, Any]:
+    """The input the run starts from: for a fork, rebuilt from its checkpoint."""
     conversation, resolved_checkpoint_id = entry.conversation, validated.resolved_checkpoint_id
     runtime_input_payload: dict[str, Any] = validated.runtime_input_payload
     attachment_ids, direct_context = validated.attachment_ids, validated.direct_context
-    run_source = validated.run_source
     if resolved_checkpoint_id:
         append_messages = _messages_from_protocol_input(runtime_input_payload)
         runtime_input_payload = await _commands_attr("_fork_overwrite_input")(
@@ -89,8 +98,7 @@ async def seed_run_start(
             runtime_input_payload = apply_frozen_resource_context(
                 runtime_input_payload, direct_context
             )
-        run_source = "edit" if append_messages or attachment_ids else "regenerate"
-    return runtime_input_payload, run_source
+    return runtime_input_payload
 
 
 async def _fork_overwrite_input(
@@ -245,6 +253,12 @@ async def _handle_input_respond_command(
     # 순번 23 W2c: a workflow step keeps its output schema and keeps waiting for the inbox.
     await adapt_workflow_resume(db, parent_run, cfg)
     await db.commit()
+    # Decided before the acceptance writes anything: a run worker starts the resumed run
+    # from the answer stored with it, whoever recorded the decision (the chat, the approval
+    # inbox, the expiry sweep, a finished workflow).
+    from app.services import conversation_run_queue_worker
+
+    handed = await runs_on_worker(conversation_run_queue_worker._session_factory())  # noqa: SLF001
 
     try:
         accepted = await accept_owned_execution(
@@ -310,17 +324,28 @@ async def _handle_input_respond_command(
         },
     )
     run_id = accepted.run_id
+    if handed:
+        # The answer is stored as it was submitted and the job is issued with the run. The
+        # job is the transaction's last step (issuing it opens a savepoint).
+        resumed = await conversation_run_service.get_run_for_user(
+            db, conversation_id=conversation.id, run_id=run_id, context=context
+        )
+        if resumed is None:
+            raise RuntimeError("accepted conversation run was not persisted")
+        await store_respond(db, context, resumed, params=command.params)
+        await enqueue_stored_run(db, context, run_id)
     await db.commit()
 
-    await start_run(
-        run_id=run_id,
-        conversation_id=conversation.id,
-        cfg=cfg,
-        user=user,
-        input_payload=input_payload,
-        moldy_source="resume",
-        executor_fn=executor_fn,
-    )
+    if not handed:
+        await start_run(
+            run_id=run_id,
+            conversation_id=conversation.id,
+            cfg=cfg,
+            user=user,
+            input_payload=input_payload,
+            moldy_source="resume",
+            executor_fn=executor_fn,
+        )
     return command_success(
         command,
         conversation=conversation,

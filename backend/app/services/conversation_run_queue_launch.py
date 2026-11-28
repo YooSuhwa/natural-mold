@@ -11,8 +11,10 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import conversation_input_parent
+from app.authz.conversation_scope import require_private_conversation
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.conversation_runs import commands
 from app.conversation_runs.site import runs_held_by_workers
 from app.exceptions import AppError
 from app.models.conversation import Conversation
@@ -125,30 +127,49 @@ async def _launch_claimed_input(
         queued, selected = row
         context = target.context
         current_user = metadata.queue_current_user(user)
-        input_payload = queued.input_payload
+        input_payload: Any = queued.input_payload
+        # An edit, a regeneration or an interrupt answer was stored as a sealed command.
+        command = None
         try:
-            from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
+            if commands.is_command(queued.source):
+                command = await commands.load_command(db, context, queued, run.id)
+            else:
+                from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
 
-            await validate_ag_ui_queue_delivery(
-                db, context, queued, selected_checkpoint_id=selected
+                await validate_ag_ui_queue_delivery(
+                    db, context, queued, selected_checkpoint_id=selected
+                )
+            restricted = queued.source == "goal_followup" or (
+                command is not None and command.restricted
             )
-            cfg = await facade_attr("resolve_agent_context")(
+            resolved: AgentConfig = await facade_attr("resolve_agent_context")(
                 db,
                 queued.conversation_id,
                 current_user,
                 context=context,
                 checkpoint_id=queued.checkpoint_id,
-                **({"include_subagents": False} if queued.source == "goal_followup" else {}),
+                **({"include_subagents": False} if restricted else {}),
             )
+            cfg = resolved
+            if command is not None:
+                conversation = await require_private_conversation(
+                    db, queued.conversation_id, context
+                )
+                input_payload = await commands.command_input(
+                    db, command, conversation=conversation, context=context, cfg=resolved
+                )
         except (AppError, HTTPException, ValueError) as exc:
             logger.warning("queued input rehydration failed input_id=%s", input_id, exc_info=True)
-            error_code = (
-                exc.code
-                if isinstance(exc, AppError)
-                and exc.code in {"independent_job_unsupported", "queue_branch_unpinned"}
-                else "queue_rehydrate_failed"
-            )
-        if error_code is None:
+            if isinstance(exc, commands.CommandUnavailable):
+                error_code = "run_command_unavailable"
+            elif isinstance(exc, AppError) and exc.code in {
+                "independent_job_unsupported",
+                "queue_branch_unpinned",
+            }:
+                error_code = exc.code
+            else:
+                error_code = "queue_rehydrate_failed"
+        if error_code is None and command is None:
             try:
                 input_payload = await reauthorize_resource_context_payload(
                     db,
@@ -170,6 +191,11 @@ async def _launch_claimed_input(
         conversation_id = queued.conversation_id
         run_id = run.id
         source = "chat" if queued.source in {"steer", "goal_followup"} else queued.source
+        executor = (
+            "resume_agent_stream_langgraph"
+            if queued.source == "resume"
+            else "execute_agent_stream_langgraph"
+        )
 
     if error_code is not None:
         await _fail_claimed_input(input_id, error_code=error_code)
@@ -189,7 +215,7 @@ async def _launch_claimed_input(
             user=current_user,
             input_payload=input_payload,
             moldy_source=source,
-            executor_fn=facade_attr("execute_agent_stream_langgraph"),
+            executor_fn=facade_attr(executor),
             registry=registry,
             attachment_ids=attachment_ids,
         )

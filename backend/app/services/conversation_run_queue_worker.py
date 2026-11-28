@@ -6,7 +6,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy import Select, select
 
-from app.agent_runtime.executor import execute_agent_stream_langgraph
+from app.agent_runtime.executor import execute_agent_stream_langgraph, resume_agent_stream_langgraph
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_input_scope import conversation_input_parent
@@ -132,4 +132,4 @@ __all__ += ["_fail_claimed_input", "conversation_input_parent", "conversation_ru
 __all__ += ["execute_agent_stream_langgraph", "finalize_workerless_cancel_before_start"]
 __all__ += ["get_run_task_registry", "load_agent_tree_for_execution", "metadata"]
 __all__ += ["private_parent_scoped", "reauthorize_resource_context_payload"]
-__all__ += ["resolve_agent_context", "start_conversation_run"]
+__all__ += ["resolve_agent_context", "resume_agent_stream_langgraph", "start_conversation_run"]

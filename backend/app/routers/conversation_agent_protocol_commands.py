@@ -56,6 +56,7 @@ from app.routers.conversation_protocol_fork import (
     _fork_overwrite_input,
     _handle_input_respond_command,
     _wait_for_interrupted_parent_run,
+    run_start_source,
     seed_run_start,
 )
 from app.routers.conversation_protocol_messages import (
@@ -171,25 +172,29 @@ async def _handle_run_start_command(
     validated = await validate_run_start(entry)
     if isinstance(validated, JSONResponse):
         return validated
-    runtime_input_payload, run_source = await seed_run_start(entry, validated)
+    run_source = run_start_source(validated)
     preview = input_preview(validated.input_payload)
     cfg = await lock_run_start(entry, validated.resolved_checkpoint_id)
     if isinstance(cfg, JSONResponse):
         return cfg
     if validated.strategy != "reject":
         queued_start = await persist_queued_run_start(
-            entry, validated, runtime_input_payload, preview, cfg
+            entry, validated, validated.runtime_input_payload, preview, cfg
         )
         if isinstance(queued_start, JSONResponse):
             return queued_start
         return await dispatch_queued_run_start(entry, validated.strategy, queued_start)
-    # A plain message has a stored input, so a run worker can start it. An edit or a
-    # regeneration (a checkpoint) keeps its input in this process and runs here.
-    handed = validated.resolved_checkpoint_id is None and await runs_on_worker(
+    # A run worker starts a direct run from what is stored with it: the message, or for an
+    # edit or a regeneration the submitted input and its checkpoint. Only a run that
+    # starts in this process has its fork input built here.
+    handed = await runs_on_worker(
         conversation_run_queue_worker._session_factory()  # noqa: SLF001
     )
+    runtime_input_payload = (
+        validated.runtime_input_payload if handed else await seed_run_start(entry, validated)
+    )
     run = await persist_direct_run_start(
-        entry, validated, run_source, preview, runtime_input_payload
+        entry, validated, run_source, preview, runtime_input_payload, handed=handed
     )
     if isinstance(run, JSONResponse):
         return run

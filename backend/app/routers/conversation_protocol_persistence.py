@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
+from app.conversation_runs.commands import store_fork
 from app.exceptions import ConflictError
 from app.routers.conversation_agent_protocol_contracts import command_error
 from app.routers.conversation_agent_protocol_runtime import cfg_agent_uuid
@@ -120,7 +121,11 @@ async def persist_direct_run_start(
     run_source: RunSource,
     preview: str | None,
     runtime_input_payload: dict[str, Any],
+    *,
+    handed: bool = False,
 ) -> ConversationRun | JSONResponse:
+    """Accept the run. ``handed``: a run worker starts it, so an edit or a regeneration
+    stores what was submitted with the run (a plain message always does)."""
     conversation, command, db, context = entry.conversation, entry.command, entry.db, entry.context
     resolved_checkpoint_id, attachment_ids = (
         validated.resolved_checkpoint_id,
@@ -159,6 +164,15 @@ async def persist_direct_run_start(
                 run=run,
                 client_request_id=command.params.client_request_id or str(uuid.uuid4()),
                 input_payload=runtime_input_payload,
+                attachment_ids=attachment_ids,
+            )
+        elif handed:
+            await store_fork(
+                db,
+                context,
+                run,
+                input_payload=validated.runtime_input_payload,
+                checkpoint_id=resolved_checkpoint_id,
                 attachment_ids=attachment_ids,
             )
     except ConflictError as exc:

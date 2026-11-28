@@ -1,7 +1,8 @@
-"""Storage boundary for private AG-UI command receipts.
+"""Storage boundary for private commands accepted for a run.
 
-Both formats authenticate the fixed receipt purpose and its server-issued coordinates.
-Callers supply the command identity; this boundary owns the keys and associated data.
+Both formats authenticate the command's purpose (an AG-UI command receipt by default) and
+its server-issued coordinates. Callers supply the command identity; this boundary owns
+the keys and associated data.
 """
 
 from __future__ import annotations
@@ -29,13 +30,15 @@ class DeliveryIdentity:
     source: str
     parent_run_id: UUID | None
     checkpoint_id: str
+    # Where the sealed command is stored: a blob sealed for one place opens nowhere else.
+    purpose: str = "ag_ui_command_receipts.delivery_encrypted.v1"
 
 
 def _binding(identity: DeliveryIdentity) -> str:
     # Ordered JSON keeps opaque public IDs and checkpoint IDs unambiguous.
     return json.dumps(
         [
-            "ag_ui_command_receipts.delivery_encrypted.v1",
+            identity.purpose,
             str(identity.tenant_id),
             str(identity.org_id),
             str(identity.user_id),

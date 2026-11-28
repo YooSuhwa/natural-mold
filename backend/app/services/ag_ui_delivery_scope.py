@@ -102,3 +102,8 @@ async def clear_private_delivery(db: AsyncSession, run: ConversationRun) -> None
         .values(delivery_encrypted=None)
         .execution_options(synchronize_session=False)
     )
+    # A command sealed for another process to start (an Agent Protocol edit, regeneration
+    # or interrupt answer) is bound to the run as an input: discard it the same way.
+    from app.conversation_runs.commands import discard_command
+
+    await discard_command(db, run.id)

@@ -150,8 +150,10 @@ async def persist_direct_input(
     client_request_id: str,
     input_payload: dict[str, JsonValue],
     attachment_ids: list[uuid.UUID],
+    source: str = "chat",
+    checkpoint_id: str | None = None,
 ) -> ConversationRunInput:
-    """Bind an accepted direct chat input to its already-created run."""
+    """Bind an accepted direct input (a message, or a stored command) to its created run."""
     conversation = await lock_owned_conversation(
         db, conversation_id=run.conversation_id, context=context
     )
@@ -176,14 +178,14 @@ async def persist_direct_input(
         user_id=run.user_id,
         run_id=run.id,
         client_request_id=client_request_id,
-        source="chat",
+        source=source,
         status="claimed",
         priority=0,
         position=(max_position or 0) + 1,
         revision=1,
         input_payload=input_payload,
         attachment_ids=[str(item) for item in attachment_ids],
-        checkpoint_id=None,
+        checkpoint_id=checkpoint_id,
         claimed_at=utc_now_naive(),
     )
     db.add(persisted)
