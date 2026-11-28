@@ -27,7 +27,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any, NamedTuple
+from typing import Any
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -42,15 +42,33 @@ from langchain_core.messages import (
     AIMessage,
     AnyMessage,
     BaseMessage,
-    HumanMessage,
     ToolMessage,
 )
 from langgraph.types import Command
 
-from app.guardrails.actions import Applied, Decision, apply, approval_refusal, block_notice
+from app.guardrails.actions import (
+    Applied,
+    Decision,
+    apply,
+    approval_refusal,
+    block_notice,
+    label,
+)
 from app.guardrails.approval import approval_entities
 from app.guardrails.detectors import Finding
 from app.guardrails.events import EventLog, RunScope, trace
+from app.guardrails.history import (
+    BLOCKED_ARGS,
+    BLOCKED_INPUTS,
+    BLOCKED_SLOTS,
+    Slot,
+    current_inputs,
+    leaves,
+    message_texts,
+    model_copy,
+    rebuild,
+    replace_leaf,
+)
 from app.guardrails.model_pack import detect_texts
 from app.guardrails.pseudonyms import Pseudonyms
 from app.guardrails.rules import RuleSet, Stage
@@ -62,9 +80,6 @@ logger = logging.getLogger(__name__)
 
 SUMMARIZATION_MIDDLEWARE_NAME = "SummarizationMiddleware"
 _CACHE_SIZE = 2048
-_SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
-_BLOCKED_INPUTS = "moldy_guardrail_blocked_inputs"
-_BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
 _SYNC_REFUSAL = "guardrails run on the async agent API only (ainvoke / astream)"
 
 
@@ -81,121 +96,29 @@ def hash_key(tenant_id: uuid.UUID | None) -> bytes:
     )
 
 
-class _Slot(NamedTuple):
-    message: int
-    kind: str  # "content", "block", "arg"
-    key: tuple[Any, ...]
+def _masked_secrets(
+    messages: Sequence[AnyMessage], refused: Sequence[tuple[Slot, Applied]]
+) -> list[AnyMessage]:
+    """The stored messages with a refused secret masked, so it is not kept in clear.
 
-
-def _leaves(value: Any, path: tuple[Any, ...] = ()) -> list[tuple[tuple[Any, ...], str]]:
-    if isinstance(value, str):
-        return [(path, value)]
-    if isinstance(value, dict):
-        return [leaf for k, v in value.items() for leaf in _leaves(v, (*path, k))]
-    if isinstance(value, list | tuple):
-        return [leaf for i, v in enumerate(value) for leaf in _leaves(v, (*path, i))]
-    return []
-
-
-def _replace_leaf(value: Any, path: tuple[Any, ...], text: str) -> Any:
-    if not path:
-        return text
-    head, rest = path[0], path[1:]
-    if isinstance(value, dict):
-        return {**value, head: _replace_leaf(value[head], rest, text)}
-    items = list(value)
-    items[head] = _replace_leaf(items[head], rest, text)
-    return items if isinstance(value, list) else tuple(items)
-
-
-def _message_texts(index: int, message: BaseMessage) -> list[tuple[_Slot, str]]:
-    found: list[tuple[_Slot, str]] = []
-    content = message.content
-    if isinstance(content, str):
-        found.append((_Slot(index, "content", ()), content))
-    elif isinstance(content, list):
-        for i, block in enumerate(content):
-            if isinstance(block, str):
-                found.append((_Slot(index, "block", (i,)), block))
-            elif isinstance(block, dict) and block.get("type") not in _SKIPPED_BLOCKS:
-                if isinstance(block.get("text"), str):
-                    found.append((_Slot(index, "block", (i, "text")), block["text"]))
-                if isinstance(block.get("input"), dict):  # Anthropic tool_use blocks
-                    for path, text in _leaves(block["input"]):
-                        found.append((_Slot(index, "block", (i, "input", *path)), text))
-    if isinstance(message, AIMessage):
-        for c, call in enumerate(message.tool_calls):
-            for path, text in _leaves(call.get("args")):
-                found.append((_Slot(index, "arg", (c, *path)), text))
-    return found
-
-
-def _rebuild[M: BaseMessage](message: M, changes: dict[_Slot, str]) -> M:
-    update: dict[str, Any] = {}
-    content = message.content
-    for slot, text in changes.items():
-        if slot.kind == "content":
-            content = text
-        elif slot.kind == "block":
-            blocks = list(content) if isinstance(content, list) else []
-            i, *path = slot.key
-            blocks[i] = text if not path else _replace_leaf(blocks[i], tuple(path), text)
-            content = blocks
-    if content is not message.content:
-        update["content"] = content
-    if isinstance(message, AIMessage):
-        calls: list[Any] = list(message.tool_calls)
-        for slot, text in changes.items():
-            if slot.kind == "arg":
-                c, *path = slot.key
-                calls[c] = {**calls[c], "args": _replace_leaf(calls[c]["args"], tuple(path), text)}
-        if any(slot.kind == "arg" for slot in changes):
-            update["tool_calls"] = calls
-    return message.model_copy(update=update)
-
-
-def _current_inputs(
-    messages: Sequence[AnyMessage], *, end: int | None = None
-) -> list[tuple[int, HumanMessage]]:
-    """The last ordinary user request and any steers at the same model boundary."""
-    group: list[tuple[int, HumanMessage]] = []
-    found_ordinary = False
-    for index in reversed(range(len(messages) if end is None else end)):
-        message = messages[index]
-        if isinstance(message, HumanMessage):
-            if message.response_metadata.get(STEER_INPUT_MARKER) is True:
-                group.append((index, message))
-            elif not found_ordinary:
-                group.append((index, message))
-                found_ordinary = True
-        elif group:
-            break
-    return list(reversed(group))
-
-
-def _omit_refused_history(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
-    """Keep checkpoint originals. Exclude a denied input from later provider requests."""
-    safe = list(messages)
-    denied_ids: set[str] = set()
-    for index in reversed(range(len(messages))):
-        message = messages[index]
-        if isinstance(message, AIMessage):
-            refs = message.response_metadata.get(_BLOCKED_INPUTS)
-            if not isinstance(refs, list):
-                continue
-            denied_ids.update(ref for ref in refs if isinstance(ref, str))
-            # Graph messages have stable IDs. A direct caller may pass unkeyed
-            # messages, so its refusal identifies those within the same input group.
-            offsets = {ref for ref in refs if type(ref) is int}
-            if offsets:
-                group = _current_inputs(messages, end=index)
-                for offset, (pos, human) in enumerate(group):
-                    if offset in offsets:
-                        safe[pos] = HumanMessage(content=_BLOCKED_INPUT_TEXT, id=human.id)
-        elif isinstance(message, HumanMessage) and message.id in denied_ids:
-            # Rebuild the model's copy so attachments cannot carry the denied input either.
-            safe[index] = HumanMessage(content=_BLOCKED_INPUT_TEXT, id=message.id)
-    return safe
+    A steer is left as written: its delivery proof compares the stored text.
+    """
+    edits: dict[int, dict[Slot, str]] = {}
+    for slot, result in refused:
+        message = messages[slot.message]
+        if message.id is None or message.response_metadata.get(STEER_INPUT_MARKER) is True:
+            continue
+        text = dict(message_texts(slot.message, message))[slot]
+        spans = sorted(
+            (d for d in result.decisions if d.action == "block" and d.entity == "SECRET"),
+            key=lambda d: d.start,
+            reverse=True,
+        )
+        for d in spans:
+            text = f"{text[: d.start]}[{label(d.entity)}]{text[d.end :]}"
+        if spans:
+            edits.setdefault(slot.message, {})[slot] = text
+    return [rebuild(messages[index], changes) for index, changes in edits.items()]
 
 
 @dataclass
@@ -310,18 +233,24 @@ class Guard:
 
     async def guard_messages(
         self, messages: Sequence[AnyMessage]
-    ) -> tuple[list[Any], tuple[Decision, ...]]:
-        """② Return a changed copy of ``messages`` and the decisions; the input is untouched."""
-        slots = [pair for i, m in enumerate(messages) for pair in _message_texts(i, m)]
+    ) -> tuple[list[Any], tuple[Decision, ...], list[tuple[Slot, Applied]]]:
+        """② Return a changed copy of ``messages``, the decisions and the refused texts.
+
+        The input is untouched.
+        """
+        slots = [pair for i, m in enumerate(messages) for pair in message_texts(i, m)]
         results = await self.check([text for _, text in slots], "llm_send")
-        changes: dict[int, dict[_Slot, str]] = {}
+        changes: dict[int, dict[Slot, str]] = {}
         decisions: list[Decision] = []
+        refused: list[tuple[Slot, Applied]] = []
         for (slot, text), result in zip(slots, results, strict=True):
             decisions.extend(result.decisions)
+            if result.blocked:
+                refused.append((slot, result))
             if result.text != text:
                 changes.setdefault(slot.message, {})[slot] = result.text
-        guarded = [_rebuild(m, changes[i]) if i in changes else m for i, m in enumerate(messages)]
-        return guarded, tuple(decisions)
+        guarded = [rebuild(m, changes[i]) if i in changes else m for i, m in enumerate(messages)]
+        return guarded, tuple(decisions), refused
 
     async def check_input(
         self, messages: Sequence[AnyMessage]
@@ -331,8 +260,8 @@ class Guard:
             return [], ()
         inputs: list[tuple[str | int, str]] = []
         texts: dict[str, str] = {}
-        for offset, (_index, human) in enumerate(_current_inputs(messages)):
-            text = "\n".join(value for _, value in _message_texts(0, human))
+        for offset, (_index, human) in enumerate(current_inputs(messages)):
+            text = "\n".join(value for _, value in message_texts(0, human))
             if text:
                 digest = hashlib.sha256(text.encode()).hexdigest()
                 inputs.append((human.id or offset, digest))
@@ -361,13 +290,31 @@ class Guard:
         blocked_ids, attempted = await self.check_input(request.messages)
         if blocked_ids:
             refusal = AIMessage(
-                content=block_notice(attempted), response_metadata={_BLOCKED_INPUTS: blocked_ids}
+                content=block_notice(attempted), response_metadata={BLOCKED_INPUTS: blocked_ids}
             )
             return ModelResponse(result=[refusal])
-        messages, decisions = await self.guard_messages(_omit_refused_history(request.messages))
-        if any(d.action == "block" for d in decisions):
-            return ModelResponse(result=[AIMessage(content=block_notice(decisions))])
-        return await handler(request.override(messages=messages))
+        readable = model_copy(request.messages)
+        messages, decisions, refused = await self.guard_messages(readable)
+        if not refused:
+            return await handler(request.override(messages=messages))
+        # Later requests read the history through ``model_copy``, which leaves these texts out.
+        notice = AIMessage(
+            content=block_notice(decisions),
+            response_metadata={
+                BLOCKED_SLOTS: [
+                    {"id": readable[slot.message].id, "kind": slot.kind, "key": list(slot.key)}
+                    for slot, _ in refused
+                    if readable[slot.message].id is not None
+                ]
+            },
+        )
+        response = ModelResponse(result=[notice])
+        masked = _masked_secrets(readable, refused)
+        if not masked:
+            return response
+        return ExtendedModelResponse(
+            model_response=response, command=Command(update={"messages": masked})
+        )
 
 
 class GuardrailMiddleware(AgentMiddleware):
@@ -411,7 +358,7 @@ class GuardrailMiddleware(AgentMiddleware):
         for message in response.result:
             if isinstance(message, AIMessage):
                 slots = [
-                    (slot, text) for slot, text in _message_texts(0, message) if slot.kind != "arg"
+                    (slot, text) for slot, text in message_texts(0, message) if slot.kind != "arg"
                 ]
                 # Pseudonyms the model wrote come back as the values before the output check.
                 restored = [await self.guard.restore(text) for _, text in slots]
@@ -427,7 +374,7 @@ class GuardrailMiddleware(AgentMiddleware):
                         if r.text != text
                     }
                     if edits:
-                        message = _rebuild(message, edits)
+                        message = rebuild(message, edits)
                         changed = True
             result.append(message)
         if not changed:
@@ -445,8 +392,8 @@ class GuardrailMiddleware(AgentMiddleware):
 
     async def _guard_tool_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
         call = request.tool_call
-        leaves = _leaves(call.get("args"))
-        restored = [await self.guard.restore(text, for_tools=True) for _, text in leaves]
+        arg_leaves = leaves(call.get("args"))
+        restored = [await self.guard.restore(text, for_tools=True) for _, text in arg_leaves]
         results = await self.guard.check(restored, "tool_args")
         decisions = tuple(d for r in results for d in r.decisions)
         if any(d.action == "block" for d in decisions):
@@ -455,6 +402,14 @@ class GuardrailMiddleware(AgentMiddleware):
                 tool_call_id=call["id"],
                 name=call.get("name"),
                 status="error",
+                # The model reads this refusal next; its copy of the call drops these leaves.
+                response_metadata={
+                    BLOCKED_ARGS: [
+                        list(path)
+                        for (path, _), result in zip(arg_leaves, results, strict=True)
+                        if result.blocked
+                    ]
+                },
             )
         if any(d.action == "approval" for d in decisions) and not (
             self.guard.interactive and approval_entities(self.guard.rules, call.get("args"))
@@ -467,9 +422,9 @@ class GuardrailMiddleware(AgentMiddleware):
                 status="error",
             )
         args = call.get("args")
-        for (path, text), result in zip(leaves, results, strict=True):
+        for (path, text), result in zip(arg_leaves, results, strict=True):
             if result.text != text:
-                args = _replace_leaf(args, path, result.text)
+                args = replace_leaf(args, path, result.text)
         if args is not call.get("args"):
             # A new call: the dict in the state's AIMessage.tool_calls stays as the model wrote it.
             request = request.override(tool_call={**call, "args": args})
@@ -494,7 +449,7 @@ class GuardrailMiddleware(AgentMiddleware):
         return response
 
     async def _guard_tool_message(self, message: ToolMessage) -> ToolMessage:
-        slots = _message_texts(0, message)
+        slots = message_texts(0, message)
         results = await self.guard.check([text for _, text in slots], "tool_result")
         if any(r.blocked for r in results):
             notice = block_notice(tuple(d for r in results for d in r.decisions))
@@ -504,7 +459,7 @@ class GuardrailMiddleware(AgentMiddleware):
             for (slot, text), result in zip(slots, results, strict=True)
             if result.text != text
         }
-        return _rebuild(message, changes) if changes else message
+        return rebuild(message, changes) if changes else message
 
 
 class GuardedSummarizationMiddleware(AgentMiddleware):

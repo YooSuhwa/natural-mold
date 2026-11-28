@@ -1,0 +1,198 @@
+"""What a guardrail refused stays out of later model input.
+
+Stored messages keep what the user saw. Anything that feeds a model reads the history
+through ``model_copy``: a refused value is replaced by a placeholder, and the notice the user
+was shown is left out. The stored list is never changed.
+
+A refusal is recorded on the message that answered it:
+
+* ``BLOCKED_INPUTS`` on the notice: the user inputs refused before dispatch (stage ①).
+* ``BLOCKED_SLOTS`` on the notice: the texts refused on the way to the model (stage ②).
+* ``BLOCKED_ARGS`` on the refusing tool message: the argument leaves refused (stage ③).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any, NamedTuple
+
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    BaseMessage,
+    HumanMessage,
+    ToolMessage,
+)
+
+from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+
+BLOCKED_INPUTS = "moldy_guardrail_blocked_inputs"
+BLOCKED_SLOTS = "moldy_guardrail_blocked_slots"
+BLOCKED_ARGS = "moldy_guardrail_blocked_args"
+BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
+PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
+_SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
+
+
+class Slot(NamedTuple):
+    message: int
+    kind: str  # "content", "block", "arg"
+    key: tuple[Any, ...]
+
+
+def leaves(value: Any, path: tuple[Any, ...] = ()) -> list[tuple[tuple[Any, ...], str]]:
+    if isinstance(value, str):
+        return [(path, value)]
+    if isinstance(value, dict):
+        return [leaf for k, v in value.items() for leaf in leaves(v, (*path, k))]
+    if isinstance(value, list | tuple):
+        return [leaf for i, v in enumerate(value) for leaf in leaves(v, (*path, i))]
+    return []
+
+
+def replace_leaf(value: Any, path: tuple[Any, ...], text: str) -> Any:
+    if not path:
+        return text
+    head, rest = path[0], path[1:]
+    if isinstance(value, dict):
+        return {**value, head: replace_leaf(value[head], rest, text)}
+    items = list(value)
+    items[head] = replace_leaf(items[head], rest, text)
+    return items if isinstance(value, list) else tuple(items)
+
+
+def message_texts(index: int, message: BaseMessage) -> list[tuple[Slot, str]]:
+    found: list[tuple[Slot, str]] = []
+    content = message.content
+    if isinstance(content, str):
+        found.append((Slot(index, "content", ()), content))
+    elif isinstance(content, list):
+        for i, block in enumerate(content):
+            if isinstance(block, str):
+                found.append((Slot(index, "block", (i,)), block))
+            elif isinstance(block, dict) and block.get("type") not in _SKIPPED_BLOCKS:
+                if isinstance(block.get("text"), str):
+                    found.append((Slot(index, "block", (i, "text")), block["text"]))
+                if isinstance(block.get("input"), dict):  # Anthropic tool_use blocks
+                    for path, text in leaves(block["input"]):
+                        found.append((Slot(index, "block", (i, "input", *path)), text))
+    if isinstance(message, AIMessage):
+        for c, call in enumerate(message.tool_calls):
+            for path, text in leaves(call.get("args")):
+                found.append((Slot(index, "arg", (c, *path)), text))
+    return found
+
+
+def rebuild[M: BaseMessage](message: M, changes: dict[Slot, str]) -> M:
+    update: dict[str, Any] = {}
+    content = message.content
+    for slot, text in changes.items():
+        if slot.kind == "content":
+            content = text
+        elif slot.kind == "block":
+            blocks = list(content) if isinstance(content, list) else []
+            i, *path = slot.key
+            blocks[i] = text if not path else replace_leaf(blocks[i], tuple(path), text)
+            content = blocks
+    if content is not message.content:
+        update["content"] = content
+    if isinstance(message, AIMessage):
+        calls: list[Any] = list(message.tool_calls)
+        for slot, text in changes.items():
+            if slot.kind == "arg":
+                c, *path = slot.key
+                calls[c] = {**calls[c], "args": replace_leaf(calls[c]["args"], tuple(path), text)}
+        if any(slot.kind == "arg" for slot in changes):
+            update["tool_calls"] = calls
+    return message.model_copy(update=update)
+
+
+def current_inputs(
+    messages: Sequence[AnyMessage], *, end: int | None = None
+) -> list[tuple[int, HumanMessage]]:
+    """The last ordinary user request and any steers at the same model boundary."""
+    group: list[tuple[int, HumanMessage]] = []
+    found_ordinary = False
+    for index in reversed(range(len(messages) if end is None else end)):
+        message = messages[index]
+        if isinstance(message, HumanMessage):
+            if message.response_metadata.get(STEER_INPUT_MARKER) is True:
+                group.append((index, message))
+            elif not found_ordinary:
+                group.append((index, message))
+                found_ordinary = True
+        elif group:
+            break
+    return list(reversed(group))
+
+
+def is_block_notice(message: BaseMessage) -> bool:
+    """The answer shown instead of a model call that a guardrail refused."""
+    if not isinstance(message, AIMessage):
+        return False
+    meta = message.response_metadata
+    return isinstance(meta.get(BLOCKED_INPUTS), list) or isinstance(meta.get(BLOCKED_SLOTS), list)
+
+
+def _argument_slots(
+    index: int, message: AIMessage, paths: dict[str, list[tuple[Any, ...]]]
+) -> list[Slot]:
+    """Where the refused argument leaves of ``message``'s tool calls sit in the message."""
+    found: list[Slot] = []
+    for c, call in enumerate(message.tool_calls):
+        for path in paths.get(call.get("id") or "", []):
+            found.append(Slot(index, "arg", (c, *path)))
+    if isinstance(message.content, list):
+        for i, block in enumerate(message.content):
+            if isinstance(block, dict) and isinstance(block.get("input"), dict):
+                for path in paths.get(block.get("id") or "", []):
+                    found.append(Slot(index, "block", (i, "input", *path)))
+    return found
+
+
+def model_copy(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
+    """``messages`` as a model may read them: refused values replaced, notices left out."""
+    denied_humans: set[str] = set()
+    denied_slots: dict[str, list[tuple[str, tuple[Any, ...]]]] = {}
+    denied_args: dict[str, list[tuple[Any, ...]]] = {}
+    notices: set[int] = set()
+    safe: list[AnyMessage] = list(messages)
+
+    for index, message in enumerate(messages):
+        if isinstance(message, ToolMessage):
+            paths = message.response_metadata.get(BLOCKED_ARGS)
+            if isinstance(paths, list):
+                denied_args[message.tool_call_id] = [tuple(p) for p in paths]
+        if not is_block_notice(message):
+            continue
+        notices.add(index)
+        refs = message.response_metadata.get(BLOCKED_INPUTS)
+        if isinstance(refs, list):
+            denied_humans.update(ref for ref in refs if isinstance(ref, str))
+            # Graph messages have stable IDs. A direct caller may pass unkeyed
+            # messages, so its refusal identifies those within the same input group.
+            offsets = {ref for ref in refs if type(ref) is int}
+            if offsets:
+                for offset, (pos, human) in enumerate(current_inputs(messages, end=index)):
+                    if offset in offsets:
+                        safe[pos] = HumanMessage(content=BLOCKED_INPUT_TEXT, id=human.id)
+        for ref in message.response_metadata.get(BLOCKED_SLOTS) or []:
+            if isinstance(ref, dict) and isinstance(ref.get("id"), str):
+                denied_slots.setdefault(ref["id"], []).append(
+                    (str(ref.get("kind")), tuple(ref.get("key") or ()))
+                )
+
+    for index, message in enumerate(messages):
+        if isinstance(message, HumanMessage):
+            # Rebuild the model's copy so attachments cannot carry the denied input either.
+            if message.id in denied_humans:
+                safe[index] = HumanMessage(content=BLOCKED_INPUT_TEXT, id=message.id)
+            elif message.id in denied_slots:
+                safe[index] = HumanMessage(content=PLACEHOLDER, id=message.id)
+            continue
+        slots = [Slot(index, kind, key) for kind, key in denied_slots.get(message.id or "", [])]
+        if isinstance(message, AIMessage) and denied_args:
+            slots.extend(_argument_slots(index, message, denied_args))
+        if slots:
+            safe[index] = rebuild(message, dict.fromkeys(slots, PLACEHOLDER))
+    return [message for index, message in enumerate(safe) if index not in notices]
