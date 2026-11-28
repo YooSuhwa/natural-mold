@@ -51,6 +51,7 @@ interface AgUiRuntimeSectionProps {
 export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const { conversationId, agentId, serverMessages, threadProps } = props
   const t = useTranslations('chat.page')
+  const tReconnect = useTranslations('chat.reconnect')
   const { agent, session } = useChatSession(props)
   const readSnapshot = useCallback(
     (signal?: AbortSignal) => agent.readSnapshot({ signal }),
@@ -138,15 +139,28 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
 
   const fallbackNotice = props.serverLatestRun && terminalRunNotice(props.serverLatestRun)
   const currentFailure = state.failedPhysicalRunId ?? undefined
+  const isStale =
+    !!currentFailure &&
+    currentFailure === activityRunId &&
+    !state.activeRunId &&
+    state.nativeActivities.some(
+      (entry) => entry.runId === currentFailure && entry.terminalRunStatus === 'stale',
+    )
   const matchingNotice = fallbackNotice?.id === currentFailure ? fallbackNotice : null
   return (
     <RuntimeFrame
       runtime={runtime}
       threadProps={{
         ...threadProps,
+        emptyContent: isStale ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
+            {isStale && (
+              <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+                {tReconnect('stale')}
+              </p>
+            )}
             {!threadProps.readOnlyConversation && (
               <AgUiChildPendingForms
                 conversationId={conversationId}

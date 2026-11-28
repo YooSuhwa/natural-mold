@@ -183,7 +183,9 @@ function finishRun(current: Entries, event: Record<string, unknown>, runId: stri
   const kind = status === 'error' ? 'error' : status === 'requires_action' ? 'interrupt' : 'done'
   const terminalRunStatus =
     status === 'error'
-      ? 'failed'
+      ? event.code === 'worker_lost'
+        ? 'stale'
+        : 'failed'
       : status === 'cancelled'
         ? 'canceled'
         : status === 'requires_action'

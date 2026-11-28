@@ -186,12 +186,7 @@ export function restoreAgUiNativeActivities(snapshot: WireChatSnapshot): readonl
     status === 'stale' ||
     status === 'failed'
   ) {
-    apply({ type: 'RUN_ERROR' })
-    if (status === 'stale') {
-      result = result.map((entry) =>
-        entry.terminalRunStatus === 'failed' ? { ...entry, terminalRunStatus: 'stale' } : entry,
-      )
-    }
+    apply({ type: 'RUN_ERROR', code: status === 'stale' ? 'worker_lost' : undefined })
   } else if (finished || status === 'canceled') {
     apply({ type: 'RUN_FINISHED', outcome: { type: finished ? 'success' : 'cancelled' } })
   }
