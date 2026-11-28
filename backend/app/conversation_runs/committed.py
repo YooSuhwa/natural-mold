@@ -63,6 +63,7 @@ class CommittedRun:
 @dataclass(slots=True)
 class _Cursor:
     after_id: str | None
+    wait_for_cursor: bool = False
     watermark: int = 0
     first: bool = True
     seen: set[str] = field(default_factory=set)
@@ -86,7 +87,9 @@ class _Cursor:
             if event.get("id") == self.after_id:
                 self.after_id = None
                 return out[index + 1 :]
-        if first:
+        # A live SSE consumer can have a real run cursor that is still buffered by
+        # the writer. Never replay the prefix just because the database is behind.
+        if first or self.wait_for_cursor:
             return []
         self.after_id = None
         return out
@@ -155,7 +158,9 @@ async def follow(
     when the run ended without the end of its stream. A reader whose access was revoked
     gets no further event.
     """
-    cursor = _Cursor(after_id)
+    cursor = _Cursor(
+        after_id, wait_for_cursor=bool(after_id and after_id.startswith(f"{target.trace_id}-"))
+    )
     loop = asyncio.get_running_loop()
     closing_until: float | None = None
     failures = 0

@@ -150,6 +150,21 @@ async def test_a_reattachment_skips_what_the_reader_already_has(db: AsyncSession
     await asyncio.wait_for(reader.task, 5)
 
 
+async def test_a_live_cursor_ahead_of_storage_waits_through_earlier_batches(
+    db: AsyncSession,
+) -> None:
+    conversation, run_id = await _running(db)
+    reader = _Reader(_target(conversation, run_id), after_id=f"{run_id}-3")
+    await asyncio.sleep(0.05)
+    await _commit(db, conversation, run_id, 1, 2)
+    await asyncio.sleep(0.05)
+    await _commit(db, conversation, run_id, 3, 4, 5)
+    assert await reader.next(2) == ["4", "5"]
+    await _finalize(db, conversation, run_id)
+    await asyncio.wait_for(reader.task, 5)
+    assert reader.queue.empty()
+
+
 async def test_an_unknown_cursor_replays_nothing_but_still_follows(db: AsyncSession) -> None:
     conversation, run_id = await _running(db)
     await _commit(db, conversation, run_id, 1)
