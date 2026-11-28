@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import resolved_llm_credential_scope
+from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import AgentIdentityError
 from app.agent_runtime.run_error_codes import denial_error_code
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
@@ -80,6 +81,9 @@ async def invoke_trigger_run(
     )
     llm_credential_scope = resolved_llm_credential_scope()
     fallback_chain = await _executor_attr("_resolve_fallback_chain")(db, agent.model_fallback_list)
+    fallback_chain = await bind_fallback_credentials(
+        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+    )
     cfg = build_trigger_agent_config(
         TriggerConfigSource(
             agent=agent,

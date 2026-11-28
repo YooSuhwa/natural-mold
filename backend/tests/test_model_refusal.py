@@ -318,7 +318,12 @@ def test_real_model_candidates_carry_their_provider() -> None:
     cfg = _cfg()
     cfg.api_key = "sk-test-not-a-real-key"
     cfg.model_fallback_chain = [
-        {"provider": "anthropic", "model_name": "claude-sonnet-4-5", "base_url": None},
+        {
+            "provider": "anthropic",
+            "model_name": "claude-sonnet-4-5",
+            "base_url": None,
+            "api_key": "sk-fallback-test",
+        },
         {"provider": "openai", "model_name": "gpt-4o-mini", "base_url": None},
     ]
 
@@ -419,3 +424,13 @@ def test_a_gemini_block_reason_is_read_by_its_name() -> None:
 
     assert refusal_in_message(blocked) == Refusal("content_filter", "safety")
     assert refusal_in_message(unspecified) is None
+
+
+async def test_same_provider_policy_does_not_cross_custom_endpoints() -> None:
+    first = _model("openai_compatible", _refused())
+    other = _model("openai_compatible", AIMessage(content="unexpected"))
+    object.__setattr__(first, "_moldy_refusal_endpoint", "https://one.test/v1")
+    object.__setattr__(other, "_moldy_refusal_endpoint", "https://two.test/v1")
+    agent, config = await _ask([first, other], retry=RefusalRetry("same_provider"))
+    assert other.seen == []
+    assert "모델 제공사의 정책" in str((await _last(agent, config)).content)

@@ -65,7 +65,9 @@ async def update_agent(
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
     heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))  # F-03 (10.6)
-    await _validate_agent_binding_ids(db, _without_kept_broken(data, agent, heal), context)
+    await _validate_agent_binding_ids(
+        db, _without_kept_broken(data, agent, heal), context, current=agent
+    )
     # D17 (E-06): added account resources need can_share; a shared agent re-confirms.
     await require_attachable(
         db,

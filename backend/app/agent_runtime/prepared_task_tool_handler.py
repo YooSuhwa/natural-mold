@@ -32,7 +32,11 @@ from langgraph.types import Command
 from app.agent_runtime.chat_steer_middleware import RunSteerMiddleware
 from app.agent_runtime.lease_dispatch_permit import DispatchDeniedError
 from app.agent_runtime.prepared_child_launch import ChildLaunchKey, ChildLaunchReservation
-from app.agent_runtime.runtime.model_refusal import classify_refusal, refusal_notice
+from app.agent_runtime.runtime.model_refusal import (
+    classify_refusal,
+    refusal_in_message,
+    refusal_notice,
+)
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL
 
 EXCLUDED_STATE_KEYS = frozenset(
@@ -114,6 +118,8 @@ def _content(result: Mapping[str, Any]) -> str:
         return json.dumps(structured)
     for message in reversed(result["messages"]):
         if isinstance(message, AIMessage):
+            if (refusal := refusal_in_message(message)) is not None:
+                return refusal_notice(refusal)
             text = message.text.rstrip() if message.text else ""
             if text:
                 return text

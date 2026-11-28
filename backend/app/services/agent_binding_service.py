@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime.model_refusal import retry_from_settings
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.attach_candidates import shared_attachable
 from app.authz.audit_actions import DELEGATION_REATTACH
@@ -21,6 +22,7 @@ from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.model import Model
+from app.models.organization import Tenant
 from app.models.tool import AgentToolLink, Tool
 from app.schemas.agent import AgentCreate, AgentUpdate
 from app.services import audit_service
@@ -198,8 +200,50 @@ async def _validate_skill_ids_owned(
         )
 
 
+async def _validate_fallback_policy(
+    db: AsyncSession, data: AgentCreate | AgentUpdate, context: OrgContext, current: Agent | None
+) -> None:
+    if data.model_id is None and data.model_fallback_ids is None:
+        return
+    fallbacks = data.model_fallback_ids
+    if fallbacks is None and current and current.model_fallback_list:
+        fallbacks = [uuid.UUID(value) for value in current.model_fallback_list]
+    if not fallbacks:
+        return
+    raw = await db.scalar(select(Tenant.settings).where(Tenant.id == context.tenant_id))
+    policy = retry_from_settings(raw)
+    # When refusal retries are off, transient failures can still use the normal fallback list.
+    if policy.mode == "off":
+        return
+    primary = data.model_id or (current.model_id if current else None)
+    models = {
+        row.id: row
+        for row in await db.scalars(
+            select(Model).where(Model.id.in_([primary, *fallbacks]), model_scope(context.tenant_id))
+        )
+    }
+    source = models.get(primary) if primary else None
+    if any(
+        target is None
+        or not policy.allows(
+            source.provider if source else None,
+            target.provider,
+            source_url=source.base_url if source else None,
+            destination_url=target.base_url,
+        )
+        for target in (models.get(fid) for fid in fallbacks)
+    ):
+        raise HTTPException(
+            status_code=422, detail="Fallback provider exceeds company refusal retry policy"
+        )
+
+
 async def _validate_agent_binding_ids(
-    db: AsyncSession, data: AgentCreate | AgentUpdate, context: OrgContext
+    db: AsyncSession,
+    data: AgentCreate | AgentUpdate,
+    context: OrgContext,
+    *,
+    current: Agent | None = None,
 ) -> None:
     """Validate the complete requested graph before mutating an Agent or its links."""
     with db.no_autoflush:
@@ -217,6 +261,7 @@ async def _validate_agent_binding_ids(
                 raise HTTPException(status_code=400, detail="Unknown model_id")
         if data.model_fallback_ids:
             await _validate_model_fallback_ids(db, data.model_fallback_ids, context.tenant_id)
+        await _validate_fallback_policy(db, data, context, current)
         if data.tool_ids:
             await _validate_tool_ids_owned(db, data.tool_ids, context)
         if data.mcp_tool_ids:

@@ -53,6 +53,7 @@ async def collect_conversation_secret_values(
     heuristics-only rather than failing the read.
     """
 
+    from app.agent_runtime.fallback_credentials import bind_fallback_credentials
     from app.services.conversation_stream_service import resolve_fallback_chain
 
     conversation = await require_private_conversation(db, conversation.id, context)
@@ -117,9 +118,13 @@ async def collect_conversation_secret_values(
     # read/poll path must match. One bounded ``select(Model) where id in (...)``.
     try:
         fallback_chain = await resolve_fallback_chain(db, agent.model_fallback_list)
+        fallback_chain = await bind_fallback_credentials(
+            db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+        )
         for entry in fallback_chain or []:
             if isinstance(entry, dict):
                 collect_url_userinfo(entry.get("base_url"), secrets)
+                secrets.update(collect_secret_values(entry.get("api_key")))
     except Exception:  # noqa: BLE001
         logger.debug("secret-collect fallback chain skipped for %s", conversation.id, exc_info=True)
 

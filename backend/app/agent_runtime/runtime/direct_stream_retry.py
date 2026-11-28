@@ -14,6 +14,12 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 
 from app.agent_runtime.lease_provider_retry_policy import is_retryable_provider_error
+from app.agent_runtime.runtime.model_refusal import (
+    RefusalRetry,
+    ResendObserver,
+    classify_refusal,
+    provider_of,
+)
 from app.agent_runtime.runtime.model_response_content import has_visible_ai_content
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_retry_authority import (
@@ -128,11 +134,15 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
         max_attempts: int = 3,
         check_authority: Callable[[], Awaitable[None]] = check_stream_attempt,
         initial_delay: float = 1.0,
+        refusal_retry: RefusalRetry | None = None,
+        on_resend: ResendObserver | None = None,
     ) -> None:
         self.fallbacks = tuple(fallbacks)
         self.max_attempts = min(3, max(1, max_attempts))
         self.check_authority = check_authority
         self.initial_delay = initial_delay
+        self.refusal_retry = refusal_retry or RefusalRetry()
+        self.on_resend = on_resend
 
     async def awrap_model_call(
         self,
@@ -181,6 +191,7 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
         candidates = (request.model, *self.fallbacks)
         candidate_index = 0
         gateway: _GatewayResend | None = None
+        policy_resend: tuple[str | None, str] | None = None
         for number in range(1, self.max_attempts + 1):
             candidate = candidates[candidate_index]
             attempt_request = (
@@ -190,6 +201,8 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 getattr(request.runtime, "execution_info", None), self.max_attempts
             ):
                 await self._admit(number, gateway, candidate)
+            if policy_resend is not None and self.on_resend is not None:
+                await self.on_resend(*policy_resend)
             boundary = _OutputBoundary()
             attempt_request = attempt_request.override(model=boundary.attach(candidate))
             try:
@@ -205,10 +218,29 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
                 outcome: AttemptOutcome
                 if boundary.started:
                     outcome = "partial"
+                elif policy_resend is not None or number >= self.max_attempts:
+                    outcome = "exhausted"
+                elif classify_refusal(exc) is not None:
+                    source = provider_of(candidate)
+                    for index in range(candidate_index + 1, len(candidates)):
+                        destination = provider_of(candidates[index])
+                        if destination and self.refusal_retry.allows(
+                            source,
+                            destination,
+                            source_url=getattr(candidate, "_moldy_refusal_endpoint", None),
+                            destination_url=getattr(
+                                candidates[index], "_moldy_refusal_endpoint", None
+                            ),
+                        ):
+                            candidate_index = index
+                            policy_resend = source, destination
+                            gateway = None
+                            break
+                    if policy_resend is not None:
+                        continue
+                    outcome = "unclassified"
                 elif not _retryable_direct_error(candidate, exc):
                     outcome = "unclassified"
-                elif number == self.max_attempts:
-                    outcome = "exhausted"
                 else:
                     next_index = min(candidate_index + 1, len(candidates) - 1)
                     gateway = _GatewayResend(candidate, exc) if gateway_stream_status(exc) else None

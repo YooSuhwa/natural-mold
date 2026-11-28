@@ -2930,6 +2930,7 @@
       "cancel": "Cancel apply now"
     },
     "runSteer": {
+      "bubbleLabel": "Supplement",
       "olderHistory": "Earlier run instructions",
       "older": "View earlier instructions",
       "newer": "View newer instructions",
@@ -3417,6 +3418,7 @@
       "reconnecting": "Reconnecting stream",
       "done": "Done",
       "error": "Something went wrong",
+      "refusalRetried": "Retried with another model",
       "summaryAria": "Run summary",
       "elapsedUnknown": "Time unavailable",
       "durationSeconds": "{count}s",

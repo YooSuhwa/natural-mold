@@ -148,8 +148,17 @@ def _nested_catalog(spec: dict[str, Any], root_model: Any):
 
 
 @pytest.mark.asyncio
-async def test_child_refusal_finishes_the_tool_call_and_the_parent_continues() -> None:
-    child = model(AIMessage(content_blocks=[{"type": "refusal", "refusal": "private detail"}]))
+@pytest.mark.parametrize(
+    "response",
+    [
+        AIMessage(content_blocks=[{"type": "refusal", "refusal": "private detail"}]),
+        AIMessage(content="", response_metadata={"finish_reason": "content_filter"}),
+    ],
+)
+async def test_child_refusal_finishes_the_tool_call_and_the_parent_continues(
+    response: AIMessage,
+) -> None:
+    child = model(response)
     root = model(task_call("researcher", "call-r"), AIMessage(content="done"))
     graph, _, _ = build_prepared_root(
         _nested_catalog(_researcher(child), root), root, RecordingAdmission(), tools=[]

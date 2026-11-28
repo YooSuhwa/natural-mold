@@ -110,6 +110,7 @@ export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
           <NetworkIcon className="size-3.5" aria-hidden />
           {t('subagentTotal', { count: countText(subagentTotal) })}
         </span>
+        {summary.refusalRetried && <span>{t('refusalRetried')}</span>}
         {currentActivityText ? (
           <span
             className="min-w-0 truncate text-foreground"

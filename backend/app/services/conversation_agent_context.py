@@ -12,6 +12,7 @@ from app.agent_runtime.credential_resolution import (
     resolved_llm_credential_id,
     resolved_llm_credential_scope,
 )
+from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import (
     AgentRunSource,
     make_agent_runtime_name,
@@ -128,6 +129,9 @@ async def resolve_agent_context(
     )
 
     fallback_chain = await stream_attr("resolve_fallback_chain")(db, agent.model_fallback_list)
+    fallback_chain = await bind_fallback_credentials(
+        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+    )
     provider_api_keys: dict[str, str | None] | None = (
         {agent.model.provider: api_key} if api_key else None
     )

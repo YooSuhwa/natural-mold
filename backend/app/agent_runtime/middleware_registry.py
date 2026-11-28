@@ -432,13 +432,16 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
         # model_retry: a provider's policy refusal is neither resent nor reworded as a
         # failure; it propagates to the refusal chain, which answers it with a notice.
         if middleware_type == "model_retry":
-            from app.agent_runtime.runtime.model_refusal import classify_refusal
+            from app.agent_runtime.runtime.model_refusal import (
+                classify_refusal,
+                resending_refused_request,
+            )
 
             def _retry_unless_refused(exc: Exception) -> bool:
-                return classify_refusal(exc) is None
+                return not resending_refused_request.get() and classify_refusal(exc) is None
 
             def _on_failure_reraise_refusal(exc: Exception) -> str:
-                if classify_refusal(exc) is not None:
+                if resending_refused_request.get() or classify_refusal(exc) is not None:
                     raise exc
                 return f"Model call failed after retries with {type(exc).__name__}: {exc}"
 

@@ -2930,6 +2930,7 @@
       "cancel": "지금 반영 취소"
     },
     "runSteer": {
+      "bubbleLabel": "보충",
       "olderHistory": "이전 보충 지시",
       "older": "이전 지시 보기",
       "newer": "더 최근 지시 보기",
@@ -3417,6 +3418,7 @@
       "reconnecting": "스트림을 다시 연결하는 중",
       "done": "완료됨",
       "error": "문제가 발생했습니다",
+      "refusalRetried": "다른 모델로 다시 시도함",
       "summaryAria": "실행 요약",
       "elapsedUnknown": "시간 정보 없음",
       "durationSeconds": "{count}초",

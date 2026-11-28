@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.worker_conversation_scope import WorkerConversationTarget
@@ -519,7 +520,7 @@ async def _run_once(
         seen = history._refused_input.get()
         assert seen is not None  # the worker watches every run
         if refused:
-            seen.append(True)
+            seen.append(prompt[:500])
         if False:  # pragma: no cover - async generator 형태 유지
             yield ""
 
@@ -618,3 +619,86 @@ async def test_a_refused_approval_resume_clears_the_request_on_the_run_it_contin
         origin = await db.get(ConversationRun, first_id)
         assert origin is not None
         assert origin.input_preview == REFUSED_INPUT_PREVIEW
+
+
+@pytest.mark.asyncio
+async def test_regenerate_refusal_clears_matching_run_preview_and_auto_title() -> None:
+    from app.services.conversation_run_delivery import REFUSED_INPUT_PREVIEW, _forget_refused_input
+
+    conversation_id = await seed_conversation_with_agent()
+    preview = "request refused on regeneration"
+    async with TestSession() as db:
+        conv = await db.get(Conversation, conversation_id)
+        assert conv is not None
+        conv.title = preview
+        first = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=require_conversation_agent_id(conv),
+            context=unit_context(TEST_USER_ID),
+            source="chat",
+            input_preview=preview,
+        )
+        await conversation_run_service.transition_run(db, first, "running")
+        await conversation_run_service.transition_run(db, first, "completed")
+        regen = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=require_conversation_agent_id(conv),
+            context=unit_context(TEST_USER_ID),
+            source="regenerate",
+            input_preview=None,
+        )
+        await db.commit()
+        first_id, regen_id = first.id, regen.id
+
+    await _forget_refused_input(
+        WorkerConversationTarget(conversation_id, unit_context(TEST_USER_ID)), regen_id, preview
+    )
+
+    async with TestSession() as db:
+        original = await db.get(ConversationRun, first_id)
+        conversation = await db.get(Conversation, conversation_id)
+        assert original and original.input_preview == REFUSED_INPUT_PREVIEW
+        assert conversation and conversation.title == "새 대화"
+
+
+@pytest.mark.asyncio
+async def test_refusal_resend_records_only_provider_names_and_exposes_a_run_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.database import tenant_session
+    from app.guardrails import refusal_audit
+    from app.models.audit_event import AuditEvent
+    from app.schemas.conversation_run import ConversationRunResponse
+
+    context = unit_context(TEST_USER_ID)
+    conversation_id = await seed_conversation_with_agent()
+    async with TestSession() as db:
+        conv = await db.get(Conversation, conversation_id)
+        assert conv is not None
+        first = await conversation_run_service.create_run(
+            db,
+            conversation_id=conversation_id,
+            agent_id=require_conversation_agent_id(conv),
+            context=context,
+            source="chat",
+            input_preview="private request",
+        )
+        await db.commit()
+        run_id = first.id
+    monkeypatch.setattr(
+        refusal_audit, "tenant_session", lambda ctx: tenant_session(ctx, maker=TestSession)
+    )
+    await refusal_audit.record_refusal_resend(
+        context, str(conversation_id), str(run_id), "one", "two"
+    )
+    async with TestSession() as db:
+        run = await db.get(ConversationRun, run_id)
+        assert run is not None
+        assert ConversationRunResponse.model_validate(run).refusal_retried
+        audit = await db.scalar(
+            select(AuditEvent).where(AuditEvent.action == "model.refusal_retry")
+        )
+        assert audit and audit.run_id == str(run_id)
+        assert audit.event_metadata == {"source_provider": "one", "destination_provider": "two"}

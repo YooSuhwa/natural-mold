@@ -166,6 +166,7 @@ def collect_cfg_secret_values(cfg: AgentConfig, *, extra: object = None) -> set[
     collect_url_userinfo(cfg.base_url, secrets)
     for entry in cfg.model_fallback_chain or []:
         if isinstance(entry, Mapping):
+            secrets.update(collect_secret_values(entry.get("api_key")))
             collect_url_userinfo(entry.get("base_url"), secrets)
     for tool_config in cfg.tools_config or []:
         if not isinstance(tool_config, Mapping):

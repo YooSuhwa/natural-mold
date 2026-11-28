@@ -123,7 +123,12 @@ def test_executor_chain_uses_fallback_when_primary_fails() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None}
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            }
         ],
     )
     with patch("app.agent_runtime.runtime_component_builder.create_chat_model", side_effect=fake):
@@ -192,8 +197,18 @@ def test_executor_chain_re_raises_when_all_fail() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None},
-            {"provider": "google", "model_name": "gemini-pro", "base_url": None},
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
+            {
+                "provider": "google",
+                "model_name": "gemini-pro",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
         ],
     )
     with (
@@ -220,7 +235,12 @@ def test_executor_chain_skips_fallback_for_unrecoverable_errors() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None}
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            }
         ],
     )
     with (
@@ -266,8 +286,18 @@ def test_executor_builds_primary_and_runtime_fallback_candidates() -> None:
         tools_config=[],
         thread_id="t",
         model_fallback_chain=[
-            {"provider": "anthropic", "model_name": "claude-sonnet", "base_url": None},
-            {"provider": "google", "model_name": "gemini-pro", "base_url": None},
+            {
+                "provider": "anthropic",
+                "model_name": "claude-sonnet",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
+            {
+                "provider": "google",
+                "model_name": "gemini-pro",
+                "base_url": None,
+                "api_key": "test-fallback-only",
+            },
         ],
     )
 

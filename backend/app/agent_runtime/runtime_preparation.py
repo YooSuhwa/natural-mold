@@ -7,6 +7,7 @@ reverse import from the implementation boundary.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from langchain_core.tools import BaseTool
@@ -27,6 +28,7 @@ from app.agent_runtime.runtime.model_refusal import (
     RefusalNoticeMiddleware,
     load_refusal_retry,
 )
+from app.agent_runtime.runtime.models import single_send_candidate
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
@@ -35,6 +37,7 @@ from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_N
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.guardrails.legacy import covered_by_guardrails
+from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
 from app.tools.risk import unattended_interrupt_policy
@@ -199,10 +202,6 @@ async def prepare_runtime_components_impl(
             configured_types=configured_middleware_types,
         )
     )
-    for item in middleware:
-        if isinstance(item, RefusalAwareFallbackMiddleware):
-            # The company decides whether a refused request may be sent to a fallback model.
-            item.retry = await load_refusal_retry(cfg)
     middleware += bindings.build_middleware_instances(resolved_middleware)
     middleware += bindings.get_provider_middleware(cfg.provider)
     if guarded_retry:
@@ -215,6 +214,30 @@ async def prepare_runtime_components_impl(
         # The default chain carries these itself; the direct stream chain replaces it.
         middleware.insert(0, RefusalNoticeMiddleware())
         middleware.append(ProviderRefusalMiddleware())
+    if len(model_candidates) > 1 or cfg.model_fallback_chain:
+        retry = await load_refusal_retry(cfg)
+        for item in middleware:
+            if isinstance(item, RefusalNoticeMiddleware):
+                item.retry_key_missing = len(model_candidates) == 1 and any(
+                    "api_key" in entry
+                    and not entry["api_key"]
+                    and retry.allows(
+                        cfg.provider,
+                        entry.get("provider"),
+                        source_url=cfg.base_url,
+                        destination_url=entry.get("base_url"),
+                    )
+                    for entry in cfg.model_fallback_chain or ()
+                )
+            elif isinstance(item, (DirectStreamRetryMiddleware, RefusalAwareFallbackMiddleware)):
+                if isinstance(item, DirectStreamRetryMiddleware):
+                    item.refusal_retry = retry
+                else:
+                    item.retry = retry
+                    item.single_send_model = partial(single_send_candidate, cfg)
+                item.on_resend = partial(
+                    record_refusal_resend, cfg.org_context, cfg.thread_id, run_id
+                )
     mark_timing("middleware_ms")
 
     backend = (

@@ -13,6 +13,7 @@ from app.agent_runtime.credential_resolution import (
     resolve_llm_api_key_for_agent,
     resolved_llm_credential_scope,
 )
+from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import (
     AGENT_IDENTITY_FIXED,
     AgentRunSource,
@@ -215,6 +216,9 @@ async def build_agent_config_for_loaded_agent(
         agent, path="api", context=context, db=db, identity=identity, conversation_id=thread_id
     )
     fallback_chain = await resolve_fallback_chain(db, agent.model_fallback_list)
+    fallback_chain = await bind_fallback_credentials(
+        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+    )
     effective_prompt = _with_user_display_name_context(
         chat_service.build_effective_prompt(agent),
         current_user,

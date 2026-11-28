@@ -34,6 +34,7 @@ export interface RunSummaryActivity {
 }
 
 export interface RunSummary {
+  readonly refusalRetried?: boolean
   readonly runId: string
   readonly recoveryError?: RecoveryErrorCode
   readonly status: ConversationRunStatus
@@ -72,9 +73,11 @@ export function buildPersistedRunSummary(
   status: ConversationRunStatus,
   metrics: ConversationRunMetrics | null,
   errorCode?: string | null,
+  refusalRetried?: boolean,
 ): RunSummary {
   const recoveryError = status === 'failed' ? recoveryErrorCode(errorCode) : undefined
   return {
+    ...(refusalRetried && { refusalRetried }),
     ...(recoveryError && { recoveryError }),
     runId,
     status,

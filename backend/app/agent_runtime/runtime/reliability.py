@@ -12,6 +12,7 @@ from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
+    resending_refused_request,
 )
 from app.agent_runtime.runtime.model_response_content import (
     has_visible_ai_content as _has_visible_ai_content,
@@ -45,7 +46,8 @@ class EmptyContentRetryMiddleware(AgentMiddleware):
             for attempt in range(self.max_retries + 1):
                 response = await handler(request)
                 if (
-                    (observation is not None and observation.started)
+                    resending_refused_request.get()
+                    or (observation is not None and observation.started)
                     or _has_visible_ai_content(response)
                     or attempt >= self.max_retries
                 ):

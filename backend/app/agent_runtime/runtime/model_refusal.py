@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -66,11 +67,22 @@ class RefusalRetry:
     mode: RefusalRetryMode = "off"
     providers: frozenset[str] = frozenset()
 
-    def allows(self, refused_by: str | None, candidate: str | None) -> bool:
+    def allows(
+        self,
+        refused_by: str | None,
+        candidate: str | None,
+        *,
+        source_url: str | None = None,
+        destination_url: str | None = None,
+    ) -> bool:
         if candidate is None:
             return False
         if self.mode == "same_provider":
-            return refused_by is not None and candidate == refused_by
+            return (
+                refused_by is not None
+                and candidate == refused_by
+                and (source_url or "").rstrip("/") == (destination_url or "").rstrip("/")
+            )
         if self.mode == "allowed_providers":
             return candidate in self.providers
         return False
@@ -118,11 +130,6 @@ def _text(value: object) -> str | None:
 
 def refusal_in_message(message: BaseMessage) -> Refusal | None:
     """The refusal a response carries, whether as a standard block or provider metadata."""
-    for block in message.content_blocks:
-        if block["type"] == "refusal":
-            extras = block.get("extras")
-            category = extras.get("category") if isinstance(extras, dict) else None
-            return Refusal("refusal", _text(category), _text(block.get("refusal")))
     meta = message.response_metadata
     finish = meta.get("finish_reason") or meta.get("stop_reason")
     if isinstance(finish, str) and finish.lower() in _FILTERED_FINISH:
@@ -134,6 +141,18 @@ def refusal_in_message(message: BaseMessage) -> Refusal | None:
     name = str(getattr(reason, "name", reason)).rsplit(".", 1)[-1].lower()
     if reason is not None and name not in _UNSPECIFIED_BLOCK:
         return Refusal("content_filter", name)
+    explicit = _text(message.additional_kwargs.get("refusal"))
+    if explicit:
+        return Refusal("refusal", explanation=explicit)
+    # A partially streamed Anthropic tool block can lack fields required by the
+    # content-block translator. Provider finish metadata above stays authoritative.
+    if isinstance(message, AIMessage) and message.tool_calls:
+        return None
+    for block in message.content_blocks:
+        if block["type"] == "refusal":
+            extras = block.get("extras")
+            category = extras.get("category") if isinstance(extras, dict) else None
+            return Refusal("refusal", _text(category), _text(block.get("refusal")))
     return None
 
 
@@ -188,7 +207,7 @@ class ProviderRefusalMiddleware(AgentMiddleware):
 def _raise_if_filtered(response: Any) -> Any:
     result = getattr(getattr(response, "model_response", response), "result", None)
     for message in result if isinstance(result, list) else [response]:
-        if not isinstance(message, AIMessage) or message.tool_calls:
+        if not isinstance(message, AIMessage):
             continue
         if (refusal := refusal_in_message(message)) is not None:
             raise ModelRefusalError(
@@ -196,6 +215,11 @@ def _raise_if_filtered(response: Any) -> Any:
                 raw_message=message,
             )
     return response
+
+
+# Inner empty-response and transient retries share the single company-authorized resend.
+resending_refused_request: ContextVar[bool] = ContextVar("resending_refused_request", default=False)
+type ResendObserver = Callable[[str | None, str], Awaitable[None]]
 
 
 class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
@@ -214,34 +238,72 @@ class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
     ) -> None:
         super().__init__(first_model, *additional_models)
         self.retry = retry or RefusalRetry()
+        self.on_resend: ResendObserver | None = None
+        self.single_send_model: Callable[[BaseChatModel], BaseChatModel] | None = None
+
+    def wrap_model_call(self, request: Any, handler: Any) -> Any:
+        # Synchronous callers cannot establish an audited policy exception.
+        refused: Exception | None = None
+
+        def once(attempt: ModelRequest) -> Any:
+            nonlocal refused
+            if refused is not None:
+                raise refused
+            try:
+                return handler(attempt)
+            except Exception as exc:
+                if classify_refusal(exc) is not None:
+                    refused = exc
+                raise
+
+        return super().wrap_model_call(request, once)
 
     async def awrap_model_call(
         self,
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse | AIMessage:
-        refused: list[tuple[Exception, str | None]] = []
+        refused: list[tuple[Exception, BaseChatModel]] = []
         resent = False
 
         async def once(attempt: ModelRequest) -> ModelResponse:
             nonlocal resent
             if refused:
                 error, refused_by = refused[0]
-                if resent or not self.retry.allows(refused_by, provider_of(attempt.model)):
+                candidate = provider_of(attempt.model)
+                if (
+                    resent
+                    or candidate is None
+                    or not self.retry.allows(
+                        provider_of(refused_by),
+                        candidate,
+                        source_url=getattr(refused_by, "_moldy_refusal_endpoint", None),
+                        destination_url=getattr(attempt.model, "_moldy_refusal_endpoint", None),
+                    )
+                ):
                     raise error
                 resent = True
+                if self.single_send_model is not None:
+                    attempt = attempt.override(model=self.single_send_model(attempt.model))
+                if self.on_resend is not None:
+                    await self.on_resend(provider_of(refused_by), candidate)
+            token = resending_refused_request.set(resent)
             try:
                 return await handler(attempt)
             except Exception as exc:
                 if classify_refusal(exc) is not None:
-                    refused.insert(0, (exc, provider_of(attempt.model)))
+                    refused.insert(0, (exc, attempt.model))
                 raise
+            finally:
+                resending_refused_request.reset(token)
 
         return await super().awrap_model_call(request, once)
 
 
 class RefusalNoticeMiddleware(AgentMiddleware):
     """Answer a final refusal with a notice and keep the refused inputs out of later requests."""
+
+    retry_key_missing: bool = False
 
     @property
     def name(self) -> str:
@@ -258,9 +320,12 @@ class RefusalNoticeMiddleware(AgentMiddleware):
             if refusal is None:
                 raise
             notice, first_call = _notice(refusal, request.messages)
+            if self.retry_key_missing:
+                hint = "대체 모델에 사용할 수 있는 자격증명을 연결해 주세요."
+                notice.content = f"{notice.content} {hint}"
             if first_call:
                 # Later in the turn the cause may be a tool result, not what the user wrote.
-                note_refused_input()
+                note_refused_input(request.messages)
             return ModelResponse(result=[notice])
 
 
