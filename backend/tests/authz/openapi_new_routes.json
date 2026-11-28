@@ -7440,6 +7440,20 @@
               "title": "Conversation Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "owner",
+              "enum": [
+                "owner",
+                "export"
+              ],
+              "title": "View",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -37484,6 +37498,82 @@
       "title": "Clause",
       "type": "object"
     },
+    "CompanyExecutionSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "registration_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "default_org",
+                "invite_only",
+                "closed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Registration Policy"
+        },
+        "runtime": {
+          "$ref": "#/components/schemas/CompanyRuntimeSettings",
+          "default": {
+            "artifact_write": "enabled",
+            "todo": "enabled"
+          }
+        },
+        "schedules_max_per_user": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Schedules Max Per User"
+        },
+        "timezone": {
+          "default": "Asia/Seoul",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "CompanyExecutionSettings",
+      "type": "object"
+    },
+    "CompanyRuntimeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_write": {
+          "default": "enabled",
+          "enum": [
+            "enabled",
+            "opt_in",
+            "disabled"
+          ],
+          "title": "Artifact Write",
+          "type": "string"
+        },
+        "todo": {
+          "default": "enabled",
+          "enum": [
+            "enabled",
+            "opt_in",
+            "disabled"
+          ],
+          "title": "Todo",
+          "type": "string"
+        }
+      },
+      "title": "CompanyRuntimeSettings",
+      "type": "object"
+    },
     "CompanySharedCredentialResponse": {
       "description": "A company shared credential the caller's organization may use (never its values).",
       "properties": {
@@ -38512,6 +38602,11 @@
           ],
           "title": "Parent Run Id"
         },
+        "refusal_retried": {
+          "default": false,
+          "title": "Refusal Retried",
+          "type": "boolean"
+        },
         "runtime_policy_hash": {
           "anyOf": [
             {
@@ -38563,6 +38658,17 @@
         "status": {
           "title": "Status",
           "type": "string"
+        },
+        "steer_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Steer Enabled"
         },
         "updated_at": {
           "title": "Updated At",
@@ -38641,6 +38747,18 @@
           "minimum": 1.0,
           "title": "Expected Revision",
           "type": "integer"
+        },
+        "target_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Run Id"
         }
       },
       "required": [
@@ -39157,6 +39275,11 @@
           ],
           "title": "Parent Run Id"
         },
+        "refusal_retried": {
+          "default": false,
+          "title": "Refusal Retried",
+          "type": "boolean"
+        },
         "runtime_policy_hash": {
           "anyOf": [
             {
@@ -39209,6 +39332,17 @@
           "title": "Status",
           "type": "string"
         },
+        "steer_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Steer Enabled"
+        },
         "updated_at": {
           "title": "Updated At",
           "type": "string"
@@ -39244,6 +39378,11 @@
           "format": "uuid",
           "title": "Client Request Id",
           "type": "string"
+        },
+        "queue_if_completed": {
+          "default": false,
+          "title": "Queue If Completed",
+          "type": "boolean"
         },
         "text": {
           "maxLength": 12000,
@@ -43327,6 +43466,11 @@
           "title": "Ref",
           "type": "string"
         },
+        "replace_warning_history": {
+          "default": false,
+          "title": "Replace Warning History",
+          "type": "boolean"
+        },
         "rules": {
           "items": {
             "$ref": "#/components/schemas/GuardrailRuleOut"
@@ -43374,6 +43518,17 @@
           "minLength": 1,
           "title": "Name",
           "type": "string"
+        },
+        "replace_warning_history": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Replace Warning History"
         },
         "rules": {
           "anyOf": [
@@ -43434,6 +43589,11 @@
         "ref": {
           "title": "Ref",
           "type": "string"
+        },
+        "replace_warning_history": {
+          "default": false,
+          "title": "Replace Warning History",
+          "type": "boolean"
         },
         "status": {
           "enum": [
@@ -43505,6 +43665,17 @@
           ],
           "title": "Name"
         },
+        "replace_warning_history": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Replace Warning History"
+        },
         "rules": {
           "anyOf": [
             {
@@ -43543,6 +43714,11 @@
             }
           ],
           "title": "Published By"
+        },
+        "replace_warning_history": {
+          "default": false,
+          "title": "Replace Warning History",
+          "type": "boolean"
         },
         "rules": {
           "items": {
@@ -50364,6 +50540,11 @@
           "title": "Id",
           "type": "string"
         },
+        "is_steer": {
+          "default": false,
+          "title": "Is Steer",
+          "type": "boolean"
+        },
         "parent_id": {
           "anyOf": [
             {
@@ -50501,6 +50682,17 @@
             }
           ],
           "title": "Conversation Source"
+        },
+        "export_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Export Title"
         },
         "latest_run": {
           "anyOf": [
@@ -52036,6 +52228,13 @@
           "title": "Agent Trash Days",
           "type": "integer"
         },
+        "archive_days": {
+          "default": 0,
+          "maximum": 3650.0,
+          "minimum": 0.0,
+          "title": "Archive Days",
+          "type": "integer"
+        },
         "confirm": {
           "default": false,
           "title": "Confirm",
@@ -52093,6 +52292,17 @@
           "title": "Agent Trash Days",
           "type": "integer"
         },
+        "archive_days": {
+          "default": 0,
+          "maximum": 3650.0,
+          "minimum": 0.0,
+          "title": "Archive Days",
+          "type": "integer"
+        },
+        "archive_writes_available": {
+          "title": "Archive Writes Available",
+          "type": "boolean"
+        },
         "conversation_days": {
           "anyOf": [
             {
@@ -52138,6 +52348,7 @@
         }
       },
       "required": [
+        "archive_writes_available",
         "updated_at"
       ],
       "title": "OrgRetentionView",
@@ -62231,6 +62442,16 @@
           "title": "Audit Retention Days",
           "type": "integer"
         },
+        "execution": {
+          "$ref": "#/components/schemas/CompanyExecutionSettings",
+          "default": {
+            "runtime": {
+              "artifact_write": "enabled",
+              "todo": "enabled"
+            },
+            "timezone": "Asia/Seoul"
+          }
+        },
         "marketplace_tenant_publish": {
           "enum": [
             "disabled",
@@ -62292,6 +62513,16 @@
           "default": false,
           "title": "Confirm",
           "type": "boolean"
+        },
+        "execution": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/CompanyExecutionSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "marketplace_tenant_publish": {
           "enum": [
