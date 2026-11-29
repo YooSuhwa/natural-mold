@@ -50881,6 +50881,11 @@
           "title": "Id",
           "type": "string"
         },
+        "is_inbox_input": {
+          "default": false,
+          "title": "Is Inbox Input",
+          "type": "boolean"
+        },
         "is_steer": {
           "default": false,
           "title": "Is Steer",
