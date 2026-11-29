@@ -9,6 +9,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -29,6 +30,7 @@ from app.agent_runtime.run_recovery_checkpoint import (
 )
 from app.agent_runtime.runtime_config import AgentConfig
 from app.chat_recovery.fence import claim_run_owner, run_fence_scope
+from app.database import tenant_session
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.message_event import MessageEvent
@@ -156,6 +158,11 @@ async def test_recover_current_graph_after_steer_boundary(
     # Replace the suite's SQLite unit-session override with this lane's real PG pool.
     monkeypatch.setattr("app.database.async_session", chat.sessions)
     monkeypatch.setattr("app.chat_recovery.fence.async_session", chat.sessions)
+    recovery_session = partial(tenant_session, maker=chat.sessions)
+    monkeypatch.setattr("app.agent_runtime.chat_steer_middleware.tenant_session", recovery_session)
+    monkeypatch.setattr(
+        "app.services.conversation_run_steer_events.tenant_session", recovery_session
+    )
     root = str(chat.conversation_id)
     context = unit_context(chat.user_id)
     config: RunnableConfig = {

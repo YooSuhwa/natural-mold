@@ -510,14 +510,17 @@ async def test_interrupt_event_finalizes_run_as_interrupted(
     assert "conversation.run_interrupted" in await _audit_actions_for_run(run_id)
 
 
+@pytest.mark.parametrize("inbox_at_admission", [False, True], ids=["inbox-off", "inbox-on"])
 @pytest.mark.parametrize("scheduler_jobs", [False, True], ids=["owners", "leader-sweeps"])
 @pytest.mark.asyncio
 async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     monkeypatch: pytest.MonkeyPatch,
     scheduler_jobs: bool,
+    inbox_at_admission: bool,
 ) -> None:
     from functools import partial
 
+    from app.config import settings
     from app.database import platform_sessions, tenant_session
     from app.services import conversation_run_recovery
     from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
@@ -532,16 +535,20 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         # The actual worker is exercised elsewhere. Capture what the scheduler hands off
         # after its independent PG transaction, including its no-new-input guarantee.
         assert input_payload is None
-        assert kwargs["cfg"].steer_store is None
+        has_steer_store = kwargs["cfg"].steer_store is not None
+        assert has_steer_store is inbox_at_admission
         assert kwargs["cfg"].checkpoint_id is not None
         assert kwargs["registry"].worker_instance_id == recovery_fence.worker_instance_id
         launched.append(recovery_fence)
 
     monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", record_handoff)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", inbox_at_admission)
     async with stale_chat(monkeypatch) as dead:
         await save_model_boundary(dead.fence)
-        # A new run would now enable steering, but takeover must rebuild the original graph.
-        company_default_on(monkeypatch)
+        # Change what a new run would get. Takeover must rebuild the original graph.
+        monkeypatch.setattr(settings, "inbox_agent_sources_enabled", not inbox_at_admission)
+        if not inbox_at_admission:
+            company_default_on(monkeypatch)
         if scheduler_jobs:
             # Both registered jobs run with separate transactions against the same owner.
             monkeypatch.setattr(
