@@ -474,6 +474,11 @@ def _args_text(args: Any) -> str:
         return str(args)[:2000]
 
 
+def _approval_config(entry: Any, tool: BaseTool | str) -> Mapping[str, Any]:
+    """Use the tool's approval decisions when a legacy interrupt uses boolean shorthand."""
+    return entry if isinstance(entry, Mapping) and entry else approval_entry(tool)
+
+
 def _described(entry: Mapping[str, Any], reason: str) -> dict[str, Any]:
     """An ask that says why (the approval card and the inbox show the description)."""
 
@@ -589,7 +594,7 @@ def apply(
         if decision.kind == "hidden":
             result.pop(name, None)
             continue
-        base = result.get(name) or approval_entry(tool)
+        base = _approval_config(result.get(name), tool)
         parts = parts_of(tool)
         by_part = (
             {slug: plan.decide_part(part, tool) for slug, part in parts.items()}
@@ -654,7 +659,7 @@ def _tightened(
             _set_parts(
                 result,
                 tool.name,
-                result.get(tool.name) or approval_entry(tool),
+                _approval_config(result.get(tool.name), tool),
                 settled,
                 _child_part(decision, kept),
             )
@@ -664,7 +669,7 @@ def _tightened(
             continue  # the company step already set the rest
         if decision.kind == "ask":
             result[tool.name] = _described(
-                result.get(tool.name) or approval_entry(tool), decision.reason
+                _approval_config(result.get(tool.name), tool), decision.reason
             )
         elif decision.kind == "when" and decision.rule is not None:
             if company or not result.get(tool.name):

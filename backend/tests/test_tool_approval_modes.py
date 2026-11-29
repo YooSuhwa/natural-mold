@@ -260,6 +260,15 @@ def test_apply_lifts_conditions_and_records_what_runs_unasked(
     }
 
 
+def test_explicit_file_approval_accepts_a_boolean_interrupt() -> None:
+    plan = ToolApprovalPlan("chat", settings=_settings(tools={"edit_file": {"mode": "always"}}))
+    applied = tool_modes.apply({"edit_file": True}, [], plan)
+    assert applied.interrupt_on is not None
+    edit = applied.interrupt_on["edit_file"]
+    assert edit["allowed_decisions"] == ["approve", "edit", "reject"]
+    assert "승인이 필요합니다" in edit["description"]({"name": "edit_file"}, None, None)
+
+
 def test_runs_with_relaxing_settings_take_the_ordinary_path() -> None:
     from app.agent_runtime.prepared_run_input_policy import is_legacy_fallback
 
