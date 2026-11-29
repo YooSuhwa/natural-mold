@@ -375,6 +375,31 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
         scheduler.shutdown(wait=False)
 
 
+@pytest.mark.asyncio
+async def test_reconciliation_keeps_registered_schedule_after_store_read_failure(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = importlib.import_module("app.scheduler_runtime")
+    active = await _seed_trigger(db, status="active")
+    scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
+    scheduler.start()
+    monkeypatch.setattr("app.scheduler.get_scheduler", lambda: scheduler)
+    monkeypatch.setattr(runtime, "get_scheduler", lambda: scheduler)
+    monkeypatch.setattr(runtime, "async_session", TestSession)
+
+    def failed_lookup(trigger_id: uuid.UUID) -> str:
+        raise SQLAlchemyError("transient store failure")
+
+    try:
+        assert await runtime.reconcile_trigger_jobs() == 1
+        monkeypatch.setattr(runtime, "get_trigger_job_schedule_fingerprint", failed_lookup)
+        with pytest.raises(SQLAlchemyError, match="transient store failure"):
+            await runtime.reconcile_trigger_jobs()
+        assert scheduler.get_job(f"trigger_{active.id}") is not None
+    finally:
+        scheduler.shutdown(wait=False)
+
+
 def test_scheduler_uses_installed_postgres_driver_for_the_libpq_dsn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

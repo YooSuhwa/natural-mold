@@ -203,6 +203,9 @@ async def reconcile_trigger_jobs() -> int:
                         trigger.trigger_type,
                         schedule_config,
                     )
+                except CONNECTION_ERRORS:
+                    # A failed store read says nothing about the validity of this schedule.
+                    raise
                 except Exception:  # noqa: BLE001 — one bad schedule must not stop the others
                     # A bad cron, timezone or date (legacy rows, hand edits) would otherwise
                     # abort activation and leave every job paused. Left active so a fix
