@@ -160,6 +160,9 @@ async def test_single_notice_drain_filters_tenant_id_and_due_state(
     first, second, deferred = _notice(tenant_id), _notice(tenant_id), _notice(tenant_id, due=False)
     db.add_all([first, second, deferred])
     await db.commit()
+    monkeypatch.setattr(
+        chat_notification_outbox, "work_notices_permitted", AsyncMock(return_value=True)
+    )
     resolve = AsyncMock(return_value=None)
     monkeypatch.setattr(chat_notification_access, "resolve_work_destination", resolve)
 

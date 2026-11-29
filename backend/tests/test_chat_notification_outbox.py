@@ -16,6 +16,7 @@ from app.services import chat_notification_access
 from app.services import chat_notification_outbox as delivery
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import enable_company_work_notifications
 from tests.integration._seed import seed_conversation_with_agent
 
 
@@ -29,7 +30,7 @@ class NoticeSource(TypedDict):
 
 @pytest.fixture
 async def source(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> NoticeSource:
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     conversation_id = await seed_conversation_with_agent()
     run = ConversationRun(
         conversation_id=conversation_id,

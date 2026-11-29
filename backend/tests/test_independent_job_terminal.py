@@ -14,6 +14,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.organization import OrganizationMember
 from app.services import independent_job_notifications as delivery
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.feature_setting_helpers import enable_company_work_notifications
 
 pytestmark = pytest.mark.asyncio
 
@@ -28,7 +29,7 @@ async def _outbox(db: AsyncSession) -> list[ChatNotificationOutbox]:
 async def test_only_completed_child_or_its_resume_enqueues_once(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, delegation: Delegation, source: str
 ) -> None:
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     context, parent, child, job = delegation
     parent.status, parent.is_active = "completed", False
     child.status, child.is_active = ("completed" if source == "initial" else "interrupted"), False
@@ -67,7 +68,7 @@ async def test_only_completed_child_or_its_resume_enqueues_once(
 async def test_rollback_restores_previous_run_without_any_notice_or_marker(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, delegation: Delegation, terminal: str
 ) -> None:
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     _, _, child, job = delegation
     job_id, child_id = job.id, child.id
     child.status, child.is_active = terminal, False
@@ -97,7 +98,7 @@ async def test_terminal_completion_suppressed_for_canceled_job_or_revoked_recipi
     delegation: Delegation,
     change: str,
 ) -> None:
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     context, _, child, job = delegation
     if change == "cancel":
         job.cancel_requested_at = datetime.now(UTC)
@@ -228,7 +229,7 @@ async def test_worker_terminal_transition_commits_job_completion_together_with_r
     from tests.sqlite_test_engine import TestSession
 
     monkeypatch.setattr(conversation_run_worker, "async_session", TestSession)
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     context, _, child, job = delegation
     child.status, child.is_active = "running", True
     child.worker_instance_id = "finishing-worker"

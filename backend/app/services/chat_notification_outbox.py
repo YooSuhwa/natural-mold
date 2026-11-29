@@ -13,8 +13,10 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.notifications import Target, notify
+from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
+from app.feature_settings import work_notices_permitted
 from app.models.chat_notification_outbox import ChatNotificationOutbox
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -36,6 +38,10 @@ class _Transition:
     goal_id: UUID | None = None
     goal_version: int | None = None
     goal_revision: int | None = None
+
+
+def _recipient(ref: _Transition | ChatNotificationOutbox) -> OrgContext:
+    return OrgContext(tenant_id=ref.tenant_id, org_id=ref.org_id, user_id=ref.user_id)
 
 
 async def _enqueue(
@@ -66,6 +72,8 @@ async def _enqueue(
         "independent_job",
         "completed",
     ):
+        return
+    if not await work_notices_permitted(db, _recipient(intent)):
         return
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     statement = insert(ChatNotificationOutbox).values(asdict(intent))
@@ -189,6 +197,11 @@ async def drain_chat_notification_outbox(
         processed += 1
         try:
             async with db.begin_nested():
+                # Preferences may have changed since enqueue, including while a retry waited.
+                if not await work_notices_permitted(db, _recipient(row)):
+                    row.status = "suppressed"
+                    row.finished_at = now
+                    continue
                 notification = None
                 if row.kind == "chat_goal.approval_requested":
                     from app.services.chat_notification_approval import publish_goal_approval

@@ -345,3 +345,9 @@ async def load_stored(db: AsyncSession, context: OrgContext) -> Stored:
 async def effective_setting(db: AsyncSession, key: str, context: OrgContext) -> Effective:
     """What applies to this user in this organization right now."""
     return decide(key, await load_stored(db, context))
+
+
+async def work_notices_permitted(db: AsyncSession, context: OrgContext) -> bool:
+    """Check local delivery policy even when the installation is draining old work."""
+    off, _ = _first_off(REGISTRY[CHAT_WORK_NOTIFICATIONS], await load_stored(db, context))
+    return off is None

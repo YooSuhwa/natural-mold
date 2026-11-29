@@ -550,6 +550,10 @@ Moldy's.
   require an execution surface the lease does not supply. Such a target remains
   available for synchronous delegation. The worker also verifies credentials, tool approvals
   and current execution authority when preparing the run.
+- **Work notifications.** Company and organization preferences apply when a work notice
+  is queued and again before delivery. Muting suppresses pending and new work notices.
+  The installation switch stops new admissions while honoring earlier commitments within
+  those preferences. Approval requests and results owed to the parent have separate lifecycles.
 - **Execution.** The child run is accepted with the task and handed to a run worker in
   the same transaction (`conversation.run` job). The task keeps running after the parent
   has answered. During a run worker outage, its initial run, follow-ups and approved

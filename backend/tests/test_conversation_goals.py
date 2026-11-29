@@ -32,6 +32,7 @@ from app.services.conversation_run_queue_claim import claim_next_input
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import enable_company_work_notifications
 
 CONDITION = {"kind": "nonempty_file", "logical_path": "comparison.csv"}
 
@@ -465,7 +466,7 @@ async def test_completed_goal_pins_verified_version_after_artifact_rewrite(
 ) -> None:
     await _goal(client, conversation)
     run = await _start(db, conversation)
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
     output_dir = tmp_path / "results"
     recorder = await _recorder(conversation, run, output_dir)

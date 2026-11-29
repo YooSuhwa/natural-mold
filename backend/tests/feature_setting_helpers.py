@@ -5,7 +5,8 @@ from typing import cast
 
 import pytest
 
-from app.feature_settings import CHAT_STEER, REGISTRY, Setting
+from app.config import settings
+from app.feature_settings import CHAT_STEER, CHAT_WORK_NOTIFICATIONS, REGISTRY, Setting
 
 
 def company_default_on(monkeypatch: pytest.MonkeyPatch, key: str = CHAT_STEER) -> None:
@@ -15,6 +16,11 @@ def company_default_on(monkeypatch: pytest.MonkeyPatch, key: str = CHAT_STEER) -
         key,
         replace(setting, defaults={"personal": True, "company": True}),
     )
+
+
+def enable_company_work_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    company_default_on(monkeypatch, CHAT_WORK_NOTIFICATIONS)
 
 
 @pytest.fixture

@@ -26,6 +26,7 @@ from app.services import chat_notification_outbox as delivery
 from app.services.artifact_storage import LocalArtifactStorageBackend
 from tests.authz.d04_support import Unavailable
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.feature_setting_helpers import enable_company_work_notifications
 
 pytestmark = pytest.mark.asyncio
 
@@ -106,7 +107,7 @@ async def test_independent_result_requires_its_parent_and_completed_resume_chain
     invalidation: str,
 ) -> None:
     context, _, run, job = delegation
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "storage"))
     run.status, run.is_active = "completed", False
     if invalidation == "wrong_run":
@@ -161,7 +162,7 @@ async def test_notice_hides_misattributed_file_in_the_same_child_chat(
     invalidation: str,
 ) -> None:
     context, parent_run, run, job = delegation
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "storage"))
     run.status, run.is_active = "completed", False
     content, _ = await _queue_result(db, context, job, run, tmp_path)
@@ -195,7 +196,7 @@ async def test_independent_notice_returns_pinned_version_after_later_rewrite(
     delegation: Delegation,
 ) -> None:
     context, _, run, job = delegation
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "storage"))
     run.status, run.is_active = "completed", False
     content, name = await _queue_result(db, context, job, run, tmp_path)
@@ -245,7 +246,7 @@ async def test_authz_outage_retries_pending_delivery_and_masks_existing_result(
     tmp_path: Path,
 ) -> None:
     context, _, run, job = delegation
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "storage"))
     run.status, run.is_active = "completed", False
     content, _ = await _queue_result(db, context, job, run, tmp_path)

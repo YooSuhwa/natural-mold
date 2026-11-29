@@ -22,6 +22,7 @@ from app.authz.notifications import _lock_key
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import SessionTenant, tenant_session
+from app.feature_settings import CHAT_WORK_NOTIFICATIONS
 from app.models.approval_request import ApprovalRequest
 from app.models.chat_notification_outbox import ChatNotificationOutbox
 from app.models.conversation import Conversation
@@ -29,7 +30,7 @@ from app.models.conversation_goal import ConversationGoal, GoalAttempt
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.notification import Notification
-from app.models.organization import OrganizationMember
+from app.models.organization import Organization, OrganizationMember, Tenant
 from app.schemas.conversation_goal import GoalActionRequest
 from app.schemas.independent_chat_job import IndependentJobCreate
 from app.services import chat_notification_outbox as outbox
@@ -64,6 +65,17 @@ async def sessions(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         await engine.dispose()
 
 
+async def _set_notice_policy(db: AsyncSession, group: Tenant | Organization, allowed: bool) -> None:
+    current = group.settings or {}
+    features = current.get("features", {})
+    assert isinstance(features, dict)
+    group.settings = {
+        **current,
+        "features": {**features, CHAT_WORK_NOTIFICATIONS: allowed},
+    }
+    await db.commit()
+
+
 @pytest.fixture
 async def completed_job(
     lab: RlsLab, monkeypatch: pytest.MonkeyPatch
@@ -75,6 +87,9 @@ async def completed_job(
     try:
         ctx, parent_id, parent_run_id, target_id = await _accepted_parent(admin)
         async with admin() as db:
+            company = await db.get(Tenant, ctx.tenant_id)
+            assert company is not None
+            await _set_notice_policy(db, company, True)
             parent = await db.get(Conversation, parent_id)
             assert parent is not None
             accepted = await accept_independent_job(
@@ -255,6 +270,9 @@ async def completed_run(lab: RlsLab) -> AsyncIterator[tuple[OrgContext, UUID, UU
     try:
         ctx, conversation_id, run_id, _ = await _accepted_parent(admin)
         async with admin() as db:
+            company = await db.get(Tenant, ctx.tenant_id)
+            assert company is not None
+            await _set_notice_policy(db, company, True)
             try:
                 yield ctx, conversation_id, run_id
             finally:
@@ -401,6 +419,62 @@ async def blocked_goal(
             )
         ).one()
         return ctx, notice
+
+
+@pytest.mark.parametrize("layer", ["company", "organization"])
+async def test_muting_work_notices_suppresses_pending_and_new_transitions(
+    sessions: Sessions, blocked_goal: tuple[OrgContext, ChatNotificationOutbox], layer: str
+) -> None:
+    ctx, ref = blocked_goal
+    async with tenant_session(ctx, maker=sessions) as writer:
+        group = (
+            await writer.get(Tenant, ctx.tenant_id)
+            if layer == "company"
+            else await writer.get(Organization, ctx.org_id)
+        )
+        assert group is not None
+        original = group.settings
+        await _set_notice_policy(writer, group, False)
+        try:
+            assert ref.goal_id and ref.goal_version is not None and ref.goal_revision is not None
+            await outbox.enqueue_goal_transition(
+                writer,
+                goal_intent_id=uuid4(),
+                goal_id=ref.goal_id,
+                version=ref.goal_version,
+                revision=ref.goal_revision,
+                kind="blocked",
+                tenant_id=ctx.tenant_id,
+                org_id=ctx.org_id,
+                user_id=ctx.user_id,
+                conversation_id=ref.conversation_id,
+                run_id=ref.run_id,
+            )
+            await writer.commit()
+            async with tenant_session(SessionTenant(ctx.tenant_id), maker=sessions) as worker:
+                assert (
+                    await outbox.drain_chat_notification_outbox(worker, tenant_id=ctx.tenant_id)
+                    == 1
+                )
+                await worker.commit()
+            [receipt] = (
+                await writer.scalars(
+                    select(ChatNotificationOutbox).where(
+                        ChatNotificationOutbox.goal_id == ref.goal_id
+                    )
+                )
+            ).all()
+            assert (receipt.id, receipt.status, receipt.notification_id) == (
+                ref.id,
+                "suppressed",
+                None,
+            )
+            assert not await writer.scalar(
+                select(Notification.id).where(Notification.target_id == ref.id)
+            )
+        finally:
+            group.settings = original
+            await writer.commit()
 
 
 async def _cancel_goal(db: AsyncSession, ctx: OrgContext, receipt: ChatNotificationOutbox) -> None:

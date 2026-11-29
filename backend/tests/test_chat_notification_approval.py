@@ -25,6 +25,7 @@ from app.services.conversation_goal_service import block_goal
 from tests.authz.g03_support import auth_payload
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, make_user
+from tests.feature_setting_helpers import enable_company_work_notifications
 from tests.integration._seed import seed_conversation_with_agent
 
 INTERRUPT = "goal-approval"
@@ -44,7 +45,7 @@ def _payload(name: str = "send_mail") -> dict[str, Any]:
 async def waiting_goal(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[ConversationGoal, ConversationRun]:
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     cid = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, cid)
     assert conversation is not None
