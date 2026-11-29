@@ -52,6 +52,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        bind.execute(sa.text("SET LOCAL app.scope = 'platform'"))
+        bind.execute(
+            sa.text(
+                "LOCK TABLE conversation_run_inputs, conversation_run_steers "
+                "IN ACCESS EXCLUSIVE MODE"
+            )
+        )
+    if bind.scalar(
+        sa.text("""
+        SELECT EXISTS (SELECT 1 FROM conversation_run_inputs WHERE reply_state IS NOT NULL)
+            OR EXISTS (SELECT 1 FROM conversation_run_steers WHERE reply_state IS NOT NULL)
+    """)
+    ):
+        raise RuntimeError("Cannot downgrade while the inbox retains expected or sent replies.")
     for table, index in _SENT:
         op.drop_index(index, table_name=table)
     for table, index in _TABLES:

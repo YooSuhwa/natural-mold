@@ -54,6 +54,33 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        bind.execute(sa.text("SET LOCAL app.scope = 'platform'"))
+        bind.execute(
+            sa.text(
+                "LOCK TABLE conversation_run_inputs, conversation_run_steers "
+                "IN ACCESS EXCLUSIVE MODE"
+            )
+        )
+    # Inputs bound to a newly started child also carry provenance even when source is chat.
+    if bind.scalar(
+        sa.text("""
+        SELECT EXISTS (
+            SELECT 1 FROM conversation_run_inputs
+            WHERE source IN ('subagent_result', 'parent_instruction', 'conversation_message',
+                             'conversation_reply')
+               OR sender_conversation_id IS NOT NULL OR sender_run_id IS NOT NULL
+               OR sender_task_id IS NOT NULL OR delivery_key IS NOT NULL
+        ) OR EXISTS (
+            SELECT 1 FROM conversation_run_steers
+            WHERE source <> 'user_steer'
+               OR sender_conversation_id IS NOT NULL OR sender_run_id IS NOT NULL
+               OR sender_task_id IS NOT NULL OR delivery_key IS NOT NULL
+        )
+    """)
+    ):
+        raise RuntimeError("Cannot downgrade while the inbox retains inputs from agents.")
     op.drop_index("uq_run_steers_delivery", table_name=_STEERS)
     op.drop_constraint("ck_run_steers_source", _STEERS, type_="check")
     op.drop_index("uq_conversation_run_inputs_delivery", table_name=_INPUTS)

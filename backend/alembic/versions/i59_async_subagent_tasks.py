@@ -87,6 +87,21 @@ def _keep_work_allowed() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        bind.execute(sa.text("SET LOCAL app.scope = 'platform'"))
+        bind.execute(sa.text("LOCK TABLE independent_chat_jobs IN ACCESS EXCLUSIVE MODE"))
+    if bind.scalar(
+        sa.text("""
+        SELECT EXISTS (
+            SELECT 1 FROM independent_chat_jobs
+            WHERE origin <> 'user' OR tool_call_id IS NOT NULL OR notify_parent
+               OR update_strategy <> 'enqueue' OR result_owed
+               OR result_delivered_run_id IS NOT NULL OR timed_out_at IS NOT NULL
+        )
+    """)
+    ):
+        raise RuntimeError("Cannot downgrade while jobs retain agent task or delivery state.")
     op.drop_index("ix_independent_chat_jobs_result", table_name=_TABLE)
     op.drop_constraint("ck_independent_chat_jobs_update_strategy", _TABLE, type_="check")
     op.drop_constraint("ck_independent_chat_jobs_origin", _TABLE, type_="check")
