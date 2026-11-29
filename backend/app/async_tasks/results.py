@@ -208,21 +208,44 @@ async def deliver_after_run(run_id: uuid.UUID, context: OrgContext) -> None:
 
 
 async def _stop_overdue(db: AsyncSession, job: IndependentChatJob, context: OrgContext) -> None:
-    minutes = await effective_limit(db, ASYNC_MAX_MINUTES, context)
+    budget = timedelta(minutes=await effective_limit(db, ASYNC_MAX_MINUTES, context))
     run = await current_job_run(db, job, context)
     if run is None or not run.is_active or run.status not in ("queued", "running"):
         return
-    started = run.started_at or run.created_at
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=UTC)
-    if datetime.now(UTC) - started < timedelta(minutes=minutes):
-        return
+    # ConversationRun timestamps are UTC without timezone; job creation uses timestamptz.
+    now = datetime.now(UTC).replace(tzinfo=None)
+    elapsed = now - (run.started_at or run.created_at)
+    if elapsed < budget:
+        if now - job.created_at.replace(tzinfo=None) < budget:
+            return
+        # A resume or follow-up must not reset the task's budget. Count execution in its
+        # earlier runs, excluding idle gaps between them (including approval waits).
+        from app.services.independent_job_runs import job_run_lineage
+
+        chain = job_run_lineage(context, [job.id])
+        intervals = await db.execute(
+            select(ConversationRun.started_at, ConversationRun.completed_at)
+            .join(chain, chain.c.run_id == ConversationRun.id)
+            .where(
+                ConversationRun.id != run.id,
+                ConversationRun.started_at.is_not(None),
+                ConversationRun.completed_at.is_not(None),
+            )
+        )
+        for begin, end in intervals:
+            if begin is not None and end is not None:
+                elapsed += max(end - begin, timedelta())
+        if elapsed < budget:
+            return
     locked = await lock_query(
         db,
         LockClass.RUN,
-        select(ConversationRun).where(ConversationRun.id == run.id).with_for_update(),
+        select(ConversationRun)
+        .where(ConversationRun.id == run.id)
+        .with_for_update()
+        .execution_options(populate_existing=True),
     )
-    if locked is None or not locked.is_active:
+    if locked is None or not locked.is_active or locked.status not in ("queued", "running"):
         return
     job.timed_out_at = datetime.now(UTC)
     await drop_follow_ups(db, job)

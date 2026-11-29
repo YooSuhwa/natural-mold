@@ -20,6 +20,7 @@ from app.exceptions import AppError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.independent_chat_job import IndependentChatJob
 from app.services import conversation_run_service
 from app.services.ag_ui_queue_branch import (
     DEFAULT_BRANCH_AT_CLAIM,
@@ -92,6 +93,18 @@ async def claim_next_input(
         conversation.queue_paused_at = conversation.queue_paused_at or utc_now_naive()
         await db.flush()
         return None
+
+    if conversation.source == INDEPENDENT_JOB_SOURCE:
+        # A task can be stopped between runs. Serialize with cancellation before either
+        # side locks its pending inputs, then keep the job locked through run admission.
+        job = await db.scalar(
+            select(IndependentChatJob)
+            .where(IndependentChatJob.child_conversation_id == conversation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if job is None or job.cancel_requested_at is not None or job.timed_out_at is not None:
+            return None
 
     # Past its limit of runs nobody typed for, the conversation starts only what its
     # user sent; an agent's input waits for the user's next run.

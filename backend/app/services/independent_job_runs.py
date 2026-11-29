@@ -230,6 +230,13 @@ async def describe_job(
 def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) -> IndependentJobOut:
     status: JobStatus
     match run.status:
+        case "completed" | "failed" | "stale" if (
+            job.cancel_requested_at is not None
+            and run.completed_at is not None
+            and run.completed_at <= job.cancel_requested_at.replace(tzinfo=None)
+        ):
+            # This run had finished before the still-pending follow-up was canceled.
+            status = "canceled"
         case "interrupted":
             status = "canceled" if job.cancel_requested_at else "waiting_for_approval"
         case "failed" if run.error_code == "prepared_run_lease_missing":

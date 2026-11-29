@@ -245,7 +245,6 @@ async def cancel_task(
 ) -> tuple[TaskView, uuid.UUID | None]:
     view = await get_task(db, scope, task_id, lock=True)
     stopped = await request_job_cancellation(db, view.job, scope.context)
-    view.job.result_owed = False
     await db.flush()
     return await get_task(db, scope, task_id), stopped
 
