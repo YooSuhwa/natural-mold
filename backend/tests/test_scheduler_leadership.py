@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -331,15 +332,16 @@ async def test_reconciliation_replaces_job_after_remote_schedule_change(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["timezone", "null_config"])
 async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
+    broken: str,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given two active triggers, one with a timezone that does not exist.
+    # Both jobs are registered before one schedule becomes unreadable.
     runtime = importlib.import_module("app.scheduler_runtime")
     good = await _seed_trigger(db, status="active")
     bad = await _seed_trigger(db, status="active")
-    bad.timezone = "Nowhere/Invalid"
     await db.commit()
     scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
     scheduler.start()
@@ -348,7 +350,15 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
     monkeypatch.setattr(runtime, "async_session", TestSession)
 
     try:
-        # When the leader reconciles.
+        assert await runtime.reconcile_trigger_jobs() == 2
+        if broken == "timezone":
+            bad.timezone = "Nowhere/Invalid"
+        else:
+            # JSON null is representable even when the SQL column is NOT NULL.
+            await db.execute(
+                update(AgentTrigger).where(AgentTrigger.id == bad.id).values(schedule_config=None)
+            )
+        await db.commit()
         count = await runtime.reconcile_trigger_jobs()
 
         # Then the good trigger is scheduled, the bad one is skipped but left active.

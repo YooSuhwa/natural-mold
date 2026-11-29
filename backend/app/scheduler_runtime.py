@@ -182,15 +182,15 @@ async def reconcile_trigger_jobs() -> int:
         unscheduled = 0
         for trigger in triggers:
             if _is_schedulable(trigger, now):
-                schedule_config = {**trigger.schedule_config, "timezone": trigger.timezone}
-                schedule_fingerprint = build_trigger_schedule_fingerprint(
-                    trigger.trigger_type,
-                    schedule_config,
-                )
-                if get_trigger_job_schedule_fingerprint(trigger.id) == schedule_fingerprint:
-                    trigger.next_run_at = get_trigger_job_next_run_at(trigger.id)
-                    continue
                 try:
+                    schedule_config = {**trigger.schedule_config, "timezone": trigger.timezone}
+                    schedule_fingerprint = build_trigger_schedule_fingerprint(
+                        trigger.trigger_type,
+                        schedule_config,
+                    )
+                    if get_trigger_job_schedule_fingerprint(trigger.id) == schedule_fingerprint:
+                        trigger.next_run_at = get_trigger_job_next_run_at(trigger.id)
+                        continue
                     trigger.next_run_at = add_trigger_job(
                         trigger.id,
                         trigger.trigger_type,
@@ -203,6 +203,9 @@ async def reconcile_trigger_jobs() -> int:
                     logger.exception(
                         "Trigger %s has an unusable schedule; not scheduled", trigger.id
                     )
+                    job_id = _job_id(trigger.id)
+                    if scheduler.get_job(job_id) is not None:
+                        scheduler.remove_job(job_id)
                     trigger.next_run_at = None
                     unscheduled += 1
                 continue
