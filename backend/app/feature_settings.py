@@ -10,7 +10,8 @@ A setting is stored at most once per layer and the layers narrow from the top:
 A switch is on only when every layer above leaves it on, so a lower layer can turn a
 feature off but never on; saving a value the layer above does not allow is refused
 (``check_storable``). Company and personal tenants share the keys and differ only in the
-default. A choice (a value picked from a list) takes the lowest layer that stored one.
+default. A numeric limit can be narrowed by the organization. Other choices take the
+lowest layer that stored one.
 
 When a setting changes: a running run keeps what it was built with, the next run and every
 new request read the current value.
@@ -25,6 +26,7 @@ from typing import Final, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.error_codes import authorization_error
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.exceptions import ValidationError
@@ -47,6 +49,7 @@ class Setting:
     choices: tuple[Value, ...] = _SWITCH
     requires: tuple[str, ...] = ()  # switches that must be on for this one to be on
     stop_flag: str | None = None  # ``config.settings`` flag: false stops it everywhere
+    is_limit: bool = False  # numeric choices the organization may only narrow
 
     @property
     def is_switch(self) -> bool:
@@ -118,12 +121,14 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": "3", "company": "3"},
             choices=("1", "2", "3", "5", "10"),
+            is_limit=True,
         ),
         Setting(
             ASYNC_MAX_MINUTES,
             layers=("company", "organization"),
             defaults={"personal": "30", "company": "30"},
             choices=("10", "30", "60", "120"),
+            is_limit=True,
         ),
         # Runs the parent conversation may start in a row for results nobody typed for.
         Setting(
@@ -131,6 +136,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": "5", "company": "5"},
             choices=("1", "3", "5", "10"),
+            is_limit=True,
         ),
         # An agent may send a request to another conversation of the same user. The
         # receiving side is the user's own choice.
@@ -238,11 +244,32 @@ def allowed_above(
     return _first_off(setting, above)[0] is None
 
 
+def _company_limit(setting: Setting, stored: Stored) -> Effective:
+    value = stored.at("company", setting)
+    if value is None:
+        return Effective(setting.key, setting.defaults[stored.kind], "default")
+    return Effective(setting.key, value, "company")
+
+
+def limit_choices(setting: Setting, layer: Layer, stored: Stored) -> tuple[str, ...]:
+    choices = tuple(str(value) for value in setting.choices)
+    if layer == "organization" and setting.is_limit:
+        ceiling = int(_company_limit(setting, stored).value)
+        return tuple(value for value in choices if int(value) <= ceiling)
+    return choices
+
+
 def decide(
     key: str, stored: Stored, *, registry: Mapping[str, Setting] = REGISTRY, _depth: int = 0
 ) -> Effective:
     """The value that applies, the layer that decided it and, when off, what blocks it."""
     setting = registry[key]
+    if setting.is_limit:
+        ceiling = _company_limit(setting, stored)
+        org = stored.at("organization", setting)
+        if org is not None and int(org) <= int(ceiling.value):
+            return Effective(key, org, "organization")
+        return ceiling
     if not setting.is_switch:
         for layer in reversed(_STORED_LAYERS):
             if (value := stored.at(layer, setting)) is not None:
@@ -282,23 +309,21 @@ def check_storable(
         return None
     if not isinstance(value, (bool, str)) or value not in setting.choices:
         raise ValidationError("SETTING_VALUE_INVALID", "설정에 넣을 수 없는 값입니다")
+    if setting.is_limit and layer == "organization":
+        ceiling = int(_company_limit(setting, stored).value)
+        if int(value) > ceiling:
+            raise authorization_error(
+                "limit_exceeds_parent",
+                {"scope": "org", "parent_scope": "tenant", "parent_limit": ceiling},
+            )
     if value is True and not allowed_above(setting, layer, stored, registry=registry):
         raise ValidationError("SETTING_EXCEEDS_PARENT", "상위 설정에서 꺼 둔 기능은 켤 수 없습니다")
     return value
 
 
 def numeric_limit(key: str, stored: Stored) -> int:
-    """A numeric choice as it applies: the smallest value a layer saved, else the default.
-
-    An organization can lower what its company set and cannot raise it.
-    """
-    setting = REGISTRY[key]
-    saved = [
-        int(value)
-        for layer in ("company", "organization")
-        if isinstance(value := stored.at(layer, setting), str)
-    ]
-    return min(saved) if saved else int(str(setting.defaults[stored.kind]))
+    """Read the same effective cap the settings APIs return."""
+    return int(decide(key, stored).value)
 
 
 async def effective_limit(db: AsyncSession, key: str, context: OrgContext) -> int:

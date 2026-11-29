@@ -254,6 +254,11 @@ function LimitField({
         data-testid={`limit-${row.key}`}
       >
         <option value="">{t(`limits.inherit.${layer}`)}</option>
+        {row.stored !== null && !row.choices.includes(row.stored) ? (
+          <option value={row.stored} disabled>
+            {row.stored}
+          </option>
+        ) : null}
         {row.choices.map((choice) => (
           <option key={choice} value={choice}>
             {choice}

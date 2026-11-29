@@ -26,8 +26,8 @@ from app.feature_settings import (
     allowed_above,
     check_storable,
     decide,
+    limit_choices,
     load_stored,
-    numeric_limit,
     stored_values,
 )
 from app.models.audit_event import AuditEvent
@@ -86,14 +86,9 @@ def _limits(layer: Layer, stored: Stored) -> tuple[LimitRow, ...]:
         state = decide(setting.key, stored)
         rows.append(
             LimitRow(
-                key=setting.key,
-                # A numeric limit applies as the smallest value a layer saved.
-                value=str(numeric_limit(setting.key, stored))
-                if all(str(choice).isdigit() for choice in setting.choices)
-                else state.value,
-                source=state.source,
+                **asdict(state),
                 stored=saved if isinstance(saved, str) else None,
-                choices=tuple(str(choice) for choice in setting.choices),
+                choices=limit_choices(setting, layer, stored),
             )
         )
     return tuple(rows)

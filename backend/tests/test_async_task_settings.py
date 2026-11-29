@@ -8,7 +8,7 @@ from typing import cast
 import pytest
 
 from app.config import settings
-from app.exceptions import ValidationError
+from app.exceptions import AppError, ValidationError
 from app.feature_settings import (
     AGENTS_ASYNC_SUBAGENTS,
     ASYNC_MAX_CONCURRENT,
@@ -23,7 +23,7 @@ from app.feature_settings import (
     decide,
     numeric_limit,
 )
-from app.services.feature_settings_admin import _limits, _rows
+from app.services.feature_settings_admin import _limits, _mine, _rows
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +89,25 @@ def test_an_organization_can_lower_a_limit_its_company_set_and_not_raise_it() ->
     )
     assert numeric_limit(ASYNC_MAX_CONCURRENT, lowered) == 1
     assert numeric_limit(ASYNC_MAX_CONCURRENT, raised) == 2
+    for source, stored, cap in (
+        ("company", raised, "2"),
+        ("default", Stored(organization=raised.organization), "3"),
+    ):
+        state = decide(ASYNC_MAX_CONCURRENT, stored)
+        mine = next(row for row in _mine(stored).settings if row.key == ASYNC_MAX_CONCURRENT)
+        admin = next(
+            row for row in _limits("organization", stored) if row.key == ASYNC_MAX_CONCURRENT
+        )
+        assert (
+            (state.value, state.source)
+            == (mine.value, mine.source)
+            == (admin.value, admin.source)
+            == (cap, source)
+        )
+        assert admin.stored == "10" and admin.stored not in admin.choices
+        with pytest.raises(AppError) as exc:
+            check_storable(ASYNC_MAX_CONCURRENT, "organization", "5", stored)
+        assert (exc.value.status, exc.value.code) == (422, "limit_exceeds_parent")
     # A value outside the list was never stored.
     assert numeric_limit(ASYNC_MAX_CONCURRENT, Stored(company={ASYNC_MAX_CONCURRENT: "99"})) == 3
 
@@ -100,7 +119,7 @@ def test_the_admin_screens_list_switches_and_limits_apart() -> None:
 
     assert AGENTS_ASYNC_SUBAGENTS in switches and ASYNC_MAX_CONCURRENT not in switches
     row = limits[ASYNC_MAX_CONCURRENT]
-    assert (row.value, row.stored, row.choices) == ("2", None, ("1", "2", "3", "5", "10"))
+    assert (row.value, row.stored, row.choices) == ("2", None, ("1", "2"))
     assert check_storable(ASYNC_MAX_CONCURRENT, "organization", "1", stored) == "1"
     with pytest.raises(ValidationError):
         check_storable(ASYNC_MAX_CONCURRENT, "organization", "4", stored)

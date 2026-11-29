@@ -191,6 +191,29 @@ describe('feature settings sections', () => {
     expect(api.putOrganization).toHaveBeenLastCalledWith('org-1', limit.key, null, VERSION)
   })
 
+  it('shows an older organization limit above the current company cap until it is reset', async () => {
+    const key = 'agents.async_subagents.max_concurrent'
+    const row: LimitRow = {
+      key,
+      value: '2',
+      source: 'company',
+      blocked_by: null,
+      reason: null,
+      stored: '5',
+      choices: ['1', '2'],
+    }
+    api.organization.mockResolvedValue({ ...view({}), limits: [row] })
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const select = await screen.findByTestId(`limit-${key}`)
+    expect(select).toHaveValue('5')
+    expect(screen.getByRole('option', { name: '5' })).toBeDisabled()
+    expect(screen.getByTestId(`limit-${key}-applied`)).toHaveTextContent('현재 적용: 2')
+
+    await userEvent.selectOptions(select, '')
+    expect(api.putOrganization).toHaveBeenCalledWith('org-1', key, null, VERSION)
+  })
+
   it('is read-only for members', async () => {
     api.company.mockResolvedValue(view({ value: true, source: 'company', stored: true, own: true }))
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit={false} />)
