@@ -316,7 +316,7 @@ class _Frames:
         self._context, self._conversation_id, self._trace_id = context, conversation_id, trace_id
         self._buffer: list[dict[str, Any]] = []
         self.spend: list[SpendEntry] = []
-        self._stored: set[str] = set()
+        self._uncertain_flush = False
         self._count = 0
         self._first_text = True
         self._lock = asyncio.Lock()
@@ -376,7 +376,9 @@ class _Frames:
                 conversation_id=self._conversation_id,
                 assistant_msg_id=self._trace_id,
                 events_chunk=events,
-                known_event_ids=self._stored,
+                # IDs are unique within this attempt. After an ambiguous commit
+                # the pending prefix may already be durable; check its stored IDs.
+                known_event_ids=None if self._uncertain_flush else set(),
             )
         if end is not None:
             if self.spend:
@@ -388,11 +390,17 @@ class _Frames:
             events = list(self._buffer)
             if not events and end is None:
                 return
-            async with self._context.session() as db:
-                await self._write(db, events, end)
-                await db.commit()
+            # Clear only after both the commit and session exit have succeeded.
+            # Cancellation or a lost acknowledgement leaves the buffer for retry.
+            try:
+                async with self._context.session() as db:
+                    await self._write(db, events, end)
+                    await db.commit()
+            except BaseException:
+                self._uncertain_flush = True
+                raise
+            self._uncertain_flush = False
             del self._buffer[: len(events)]
-            self._stored.update(event["id"] for event in events)
 
     async def _stop_timer(self) -> None:
         timer, self._timer = self._timer, None

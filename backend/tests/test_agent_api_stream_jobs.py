@@ -457,8 +457,9 @@ async def test_a_lost_worker_ends_the_stream_with_an_error_not_with_a_normal_end
     assert frames[-1][1] == {"message": "Agent run failed"}
 
 
+@pytest.mark.parametrize("lost_ack", [False, True])
 async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flush(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, lost_ack: bool
 ) -> None:
     from app.jobs.context import JobContext
 
@@ -508,15 +509,18 @@ async def test_frames_are_stored_while_the_run_goes_on_and_survive_a_failed_flus
     # A flush that fails keeps its frames for the next one.
     real, failing = trace_storage.append_events, True
 
-    async def append(*args: Any, **kwargs: Any) -> Any:
+    async def append(db: AsyncSession, **kwargs: Any) -> Any:
         if failing:
+            if lost_ack:
+                await real(db, **kwargs)
+                await db.commit()
             raise OperationalError("insert", {}, Exception("connection lost"))
-        return await real(*args, **kwargs)
+        return await real(db, **kwargs)
 
     monkeypatch.setattr(trace_storage, "append_events", append)
     await frames.add(_chunk("content_delta", content="b"))
     await asyncio.sleep(0.15)
-    assert len(await stored()) == 2
+    assert len(await stored()) == (3 if lost_ack else 2)
     failing = False
     await frames.add(_chunk("message_start", id="ignored"))  # not a frame the adapters read
     await frames.add(_chunk("content_delta", content="c"))
