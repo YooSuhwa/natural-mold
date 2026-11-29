@@ -121,10 +121,14 @@ class ReferencePolicyV1(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     past_conversations: bool = True
+    # The agent may send a request to another conversation its user has with it. Off
+    # unless the agent's editor connects it.
+    # Stored only when on, so a policy from before the tool keeps its JSON and hash.
+    conversation_messages: bool = Field(default=False, exclude_if=lambda value: value is False)
 
     @property
     def is_default(self) -> bool:
-        return self.past_conversations
+        return self.past_conversations and not self.conversation_messages
 
 
 class AsyncSubagentV1(BaseModel):
@@ -178,6 +182,10 @@ class RuntimePolicyV1(BaseModel):
     def past_conversations(self) -> bool:
         return self.reference is None or self.reference.past_conversations
 
+    @property
+    def conversation_messages(self) -> bool:
+        return self.reference is not None and self.reference.conversation_messages
+
     @field_validator("version", mode="before")
     @classmethod
     def _require_exact_integer_version(cls, value: JsonValue) -> int:
@@ -211,8 +219,13 @@ def runtime_policy_to_json(policy: RuntimePolicyV1) -> JsonObject:
     }
     if policy.tool_approval is not None and not policy.tool_approval.is_default:
         result["tool_approval"] = policy.tool_approval.model_dump(mode="json", exclude_none=True)
+    reference: JsonObject = {}
     if not policy.past_conversations:
-        result["reference"] = {"past_conversations": False}
+        reference["past_conversations"] = False
+    if policy.conversation_messages:
+        reference["conversation_messages"] = True
+    if reference:
+        result["reference"] = reference
     if policy.async_subagents is not None and not policy.async_subagents.is_default:
         result["async_subagents"] = policy.async_subagents.model_dump(mode="json")
     return result

@@ -219,6 +219,7 @@ class PreparedRunResolver:
         cfg.past_conversations = False
         # Nor background subagents: their tools open their own sessions too.
         cfg.async_subagents = ()
+        cfg.conversation_messages = False
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)

@@ -478,6 +478,10 @@ async def _run_conversation(
                     await reconcile_committed_goal(run_id, conversation_id, cfg.org_context)
                 except Exception:
                     logger.exception("goal decision pending recovery run_id=%s", run_id)
+            from app.conversation_messages.service import reply_after_run
+
+            # A request another conversation sent, handled by this run, is answered once.
+            await reply_after_run(run_id, cfg.org_context)
             if cfg.independent_job:
                 # The conversation that started this work is given its end (best effort
                 # here; the queue recovery settles what a stopped worker leaves).

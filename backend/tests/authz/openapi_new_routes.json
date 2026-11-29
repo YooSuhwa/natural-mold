@@ -55100,6 +55100,11 @@
       "additionalProperties": false,
       "description": "What the agent may look up on its own. Connected unless the agent's editor turns it\noff; whether it is available at all is the organization's and the user's setting.",
       "properties": {
+        "conversation_messages": {
+          "default": false,
+          "title": "Conversation Messages",
+          "type": "boolean"
+        },
         "past_conversations": {
           "default": true,
           "title": "Past Conversations",

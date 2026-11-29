@@ -42,6 +42,7 @@ from app.feature_settings import (
     AGENTS_ASYNC_SUBAGENTS,
     CHAT_PAST_CONVERSATIONS,
     CHAT_STEER,
+    CONVERSATION_MESSAGES,
     effective_setting,
 )
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER
@@ -219,6 +220,13 @@ async def resolve_agent_context(
         conv.source == "ui"
         and runtime_policy.effective.past_conversations
         and (await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True
+    )
+    # The same conversations the agent can look up; the target's side is the user's choice.
+    cfg.conversation_messages = (
+        conv.source == "ui"
+        and runtime_policy.effective.conversation_messages
+        and settings.inbox_agent_sources_enabled
+        and (await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True
     )
     from app.approvals.tool_grants import live as live_tool_grants
 

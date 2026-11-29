@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i59_async_subagent_tasks; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i60_conversation_message_replies; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents==0.7.42` (lock: 0.7.42) |
-| Database | PostgreSQL 16, Alembic head `i59_async_subagent_tasks` |
+| Database | PostgreSQL 16, Alembic head `i60_conversation_message_replies` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -194,7 +194,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i59_async_subagent_tasks`. The ORM groups tables as follows:
+Alembic head is `i60_conversation_message_replies`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -563,6 +563,34 @@ Moldy's.
   (`agents.async_subagents.max_concurrent`), minutes a task may run
   (`agents.async_subagents.max_minutes`, reported as `timeout`), and the inbox's limit on
   runs the parent starts without its user.
+
+### Requests between conversations
+
+An agent can pass work on to another conversation its user has with it
+(`backend/app/conversation_messages/`): "tell the earlier session to add the research and
+update the page". It finds the conversation with `search_conversations` and sends the
+request with `send_to_conversation(conversation_id, message, expect_reply)`.
+
+- **Reach.** The same conversations the agent can look up: ordinary conversations of the
+  same owner with the same agent in the same organization, other than the one it is in.
+  The owner may still have to be allowed to run the agent (the inbox checks it).
+- **Not the user.** The request is recorded in the target's inbox as
+  `conversation_message`, labelled as coming from another conversation. Whatever it leads
+  the target's agent to do needs the approvals it would need from the user.
+- **One reply.** With `expect_reply`, the request carries `reply_state = "expected"`.
+  When the run that handled it ends (the run it started, the run that took it at a model
+  call, or the run that resumed the approval it was held for), the answer is recorded in
+  the sender's inbox as `conversation_reply` and the request becomes `sent`. A reply
+  never expects a reply.
+- **No loops.** A run that an agent's input started (`inbox_source` on the run) cannot
+  send requests, a run sends at most three, and the inbox's limit on runs nobody typed for
+  applies to both sides.
+- **Settings.** The organization allows it with `chat.conversation_messages`; the
+  agent's editor connects the tool with `runtime_policy.reference.conversation_messages`
+  (off by default); the user can refuse requests with
+  `chat.conversation_messages.receive`. `INBOX_AGENT_SOURCES_ENABLED` stops it everywhere.
+- **Audit.** `conversation.message_send` and `conversation.message_reply` record the two
+  conversations, the run and where the input was placed.
 
 ### Past conversations
 

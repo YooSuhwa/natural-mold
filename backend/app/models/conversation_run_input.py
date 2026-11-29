@@ -59,6 +59,22 @@ class ConversationRunInput(Base):
             sqlite_where=text("delivery_key IS NOT NULL"),
             postgresql_where=text("delivery_key IS NOT NULL"),
         ),
+        CheckConstraint(
+            "reply_state IS NULL OR reply_state IN ('expected', 'sent')",
+            name="ck_conversation_run_inputs_reply_state",
+        ),
+        Index(
+            "ix_conversation_run_inputs_sender_run",
+            "sender_run_id",
+            sqlite_where=text("sender_run_id IS NOT NULL"),
+            postgresql_where=text("sender_run_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_conversation_run_inputs_reply",
+            "conversation_id",
+            sqlite_where=text("reply_state = 'expected'"),
+            postgresql_where=text("reply_state = 'expected'"),
+        ),
         Index(
             "ix_conversation_run_inputs_pending_order",
             "conversation_id",
@@ -99,6 +115,9 @@ class ConversationRunInput(Base):
     sender_run_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     sender_task_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     delivery_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # For a request from another conversation: ``expected`` until the run that handled
+    # it ends and its answer is sent back, then ``sent``. NULL expects no reply.
+    reply_state: Mapped[str | None] = mapped_column(String(10), nullable=True)
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), default=utc_now_naive, nullable=False

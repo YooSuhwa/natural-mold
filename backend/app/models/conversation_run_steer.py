@@ -46,6 +46,22 @@ class ConversationRunSteer(RequiredOrgScope, Base):
             "'conversation_message', 'conversation_reply')",
             name="ck_run_steers_source",
         ),
+        CheckConstraint(
+            "reply_state IS NULL OR reply_state IN ('expected', 'sent')",
+            name="ck_conversation_run_steers_reply_state",
+        ),
+        Index(
+            "ix_run_steers_sender_run",
+            "sender_run_id",
+            sqlite_where=sql_text("sender_run_id IS NOT NULL"),
+            postgresql_where=sql_text("sender_run_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_run_steers_reply",
+            "conversation_id",
+            sqlite_where=sql_text("reply_state = 'expected'"),
+            postgresql_where=sql_text("reply_state = 'expected'"),
+        ),
         Index("ix_run_steers_delivery", "run_id", "status", "sequence"),
         Index(
             "uq_run_steers_delivery",
@@ -75,6 +91,7 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     sender_run_id: Mapped[UUID | None]
     sender_task_id: Mapped[UUID | None]
     delivery_key: Mapped[str | None] = mapped_column(String(200))
+    reply_state: Mapped[str | None] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     created_at: Mapped[datetime] = mapped_column(default=utc_now_naive)
     # A claim commits before the middleware supplies any text to the graph. An unfinished

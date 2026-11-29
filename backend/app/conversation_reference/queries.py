@@ -129,6 +129,23 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     )
 
 
+async def message_target(
+    db: AsyncSession, scope: ReferenceScope, conversation_id: uuid.UUID
+) -> str | None:
+    """The title of a conversation the runner's agent may send a request to, or ``None``.
+
+    The same reach as what it can find: an ordinary conversation of this owner with this
+    agent, other than the one it is in. Unlike reading, the target may be working.
+    """
+    return await db.scalar(
+        select(Conversation.title).where(
+            Conversation.id == conversation_id,
+            Conversation.id != scope.conversation_id,
+            *_ordinary(scope),
+        )
+    )
+
+
 async def _require_on(db: AsyncSession, scope: ReferenceScope) -> None:
     """The runner is still an active member and the feature is still on for them."""
     try:

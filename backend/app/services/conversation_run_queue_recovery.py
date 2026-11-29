@@ -47,6 +47,12 @@ async def recover_conversation_queue() -> int:
         await recover_task_results()
     except Exception:  # noqa: BLE001 - never block queue recovery
         logger.exception("background task result recovery failed")
+    from app.conversation_messages.service import recover_replies
+
+    try:
+        await recover_replies()
+    except Exception:  # noqa: BLE001 - never block queue recovery
+        logger.exception("conversation reply recovery failed")
     async with facade_attr("_session_factory")()() as db:
         claimed_result = await db.execute(
             select(ConversationRunInput.id, ConversationRunInput.run_id)
