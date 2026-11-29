@@ -59,6 +59,7 @@ from app.services.conversation_run_steers import (
 )
 from app.services.independent_job_runs import current_job_run
 from app.services.independent_jobs import jobs_allowed
+from app.tools.risk import ToolRiskLevel, get_tool_risk
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import company_allows_independent_work
@@ -587,6 +588,11 @@ async def test_the_tools_speak_for_the_run_and_refuse_what_is_not_theirs(
 ) -> None:
     tools = {tool.name: tool for tool in build_async_task_tools(parent.scope, (parent.target,))}
     assert set(tools) == ASYNC_TASK_TOOL_NAMES
+    assert {
+        name
+        for name, tool in tools.items()
+        if get_tool_risk(tool).risk_level == ToolRiskLevel.WRITE_INTERNAL
+    } == {"start_async_task", "update_async_task", "cancel_async_task"}
     assert all(isinstance(tool, AsyncTaskTool) for tool in tools.values())
     # A subagent never gets them: it cannot start background work of its own.
     assert _child_tools(list(tools.values())) == []

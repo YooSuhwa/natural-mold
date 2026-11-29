@@ -223,7 +223,7 @@ def build_async_task_tools(
             start_async_task,
             _Start,
             _START_DESCRIPTION.format(available_agents=available),
-            ToolRiskLevel.READ_ONLY,
+            ToolRiskLevel.WRITE_INTERNAL,
         ),
         tool(
             CHECK_ASYNC_TASK,
@@ -239,14 +239,14 @@ def build_async_task_tools(
             _Update,
             "Send follow-up instructions to an async subagent task. The subagent keeps what "
             "it has done and continues with the new instructions.",
-            ToolRiskLevel.READ_ONLY,
+            ToolRiskLevel.WRITE_INTERNAL,
         ),
         tool(
             CANCEL_ASYNC_TASK,
             cancel_async_task,
             _Cancel,
             "Cancel a running async subagent task. Use this when a task is no longer needed.",
-            ToolRiskLevel.READ_ONLY,
+            ToolRiskLevel.WRITE_INTERNAL,
         ),
         tool(
             LIST_ASYNC_TASKS,
