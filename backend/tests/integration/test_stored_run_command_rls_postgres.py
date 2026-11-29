@@ -186,3 +186,37 @@ async def test_first_commands_share_no_uncommitted_company_key(
     async with tenant_session(context, maker=maker) as reader:
         cleared = await reader.get(ConversationRunInput, input_id)
         assert cleared is not None and cleared.input_payload == {}
+
+
+async def test_committed_stream_grants_under_the_application_role(companies: Companies) -> None:
+    """The normal read grants must succeed for their owner under FORCE RLS."""
+    from sqlalchemy import select
+
+    from app.agent_api import service
+    from app.agent_api.access import require_stream_grant
+    from app.agent_api.dependencies import ApiKeyPrincipal
+    from app.authz.conversation_scope import conversation_read_predicate
+    from app.exceptions import AppError
+    from app.schemas.agent_api import AgentApiKeyCreate, AgentDeploymentCreate
+
+    maker, owner, foreign = companies
+    async with tenant_session(owner.context, maker=maker) as writer:
+        deployment = await service.create_deployment(
+            writer, owner.context, AgentDeploymentCreate(agent_id=owner.agent_id)
+        )
+        key, _ = await service.create_api_key(
+            writer,
+            owner.context,
+            AgentApiKeyCreate(name="reader", scopes=["stream"], deployment_ids=[deployment.id]),
+        )
+    for actor in (owner, foreign):
+        async with tenant_session(actor.context, maker=maker) as reader:
+            grant = conversation_read_predicate(owner.conversation_ids[0], actor.context)
+            assert grant is not None
+            assert await reader.scalar(select(grant)) is (actor is owner)
+            principal = ApiKeyPrincipal(key, actor.context.user_id, actor.context)
+            if actor is owner:
+                await require_stream_grant(reader, principal, deployment.id)
+            else:
+                with pytest.raises(AppError, match="Agent API key is invalid"):
+                    await require_stream_grant(reader, principal, deployment.id)

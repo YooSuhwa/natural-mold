@@ -10,9 +10,11 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
+@pytest.mark.parametrize("failed_check", [False, True], ids=["release", "discard"])
 @pytest.mark.asyncio
 async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
     monkeypatch: pytest.MonkeyPatch,
+    failed_check: bool,
 ) -> None:
     # Given two backend engines connected to one disposable PostgreSQL database.
     raw_url = os.environ.get("INTEGRATION_DATABASE_URL")
@@ -48,7 +50,17 @@ async def test_scheduler_leadership_is_exclusive_and_released_for_takeover(
 
             # Then the second backend is fenced until the first releases the lock.
             assert blocked is False
-            await scheduler.release_scheduler_leader()
+            if failed_check:
+                # A statement error leaves a live backend holding its session lock.
+                from sqlalchemy.exc import DBAPIError
+
+                holder = scheduler._scheduler_leader_connection
+                assert holder is not None
+                with pytest.raises(DBAPIError):
+                    await holder.execute(text("select 1/0"))
+                assert not await scheduler.scheduler_leader_is_healthy()
+            else:
+                await scheduler.release_scheduler_leader()
             acquired_after_release = bool(
                 (
                     await contender.execute(

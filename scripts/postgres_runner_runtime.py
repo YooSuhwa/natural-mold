@@ -33,6 +33,7 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
     "tests/integration/test_worker_checkpoint_startup.py",
     "tests/integration/test_committed_stream_postgres.py",
     "tests/integration/test_stored_run_command_rls_postgres.py",
+    "tests/integration/test_scheduler_leadership.py",
     "tests/integration/test_agent_stream_delivery_postgres.py",
     "tests/integration/test_run_capacity_concurrency.py",
     "tests/integration/test_chat_steer_concurrency.py",
