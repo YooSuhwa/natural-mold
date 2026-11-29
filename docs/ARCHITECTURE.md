@@ -377,11 +377,9 @@ answer and the legacy routes do the same with their stored message or sealed com
 Agent API call, blocking or streaming, commits the run row, its
 execution envelope and the job together; the job names the run, and the worker reloads the
 key, deployment, conversation and thread and builds the configuration through the same
-authorizing path, authorizing the key and the deployment once. A streaming call handed to
-a worker does not build the configuration in the request: it proves under the execution
-locks that the run may be accepted, and a run the worker cannot configure ends its stream
-with the error frame (a request that executes the run itself still answers with the HTTP
-error). A trigger firing is recorded as a job that names the trigger; the worker
+authorizing path, authorizing the key and the deployment once. Both execution modes validate the configuration before opening the HTTP stream.
+A configuration error at admission returns its HTTP status. The worker reloads the
+configuration under its own authorization when it starts. A trigger firing is recorded as a job that names the trigger; the worker
 claims, materializes, invokes and delivers it.
 After a worker finishes a chat run, any next pending input stays in the inbox until an API
 promotes it. The leader checks every five seconds. During a rolling change the API that

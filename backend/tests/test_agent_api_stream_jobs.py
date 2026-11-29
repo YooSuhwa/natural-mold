@@ -667,10 +667,10 @@ async def test_a_reclaimed_started_stream_ends_without_dispatching_again(
     assert (await _job()).attempts == 2
 
 
-async def test_a_handed_stream_is_configured_once_by_the_worker_under_one_authorization(
+async def test_a_handed_stream_validates_at_admission_and_reauthorizes_on_the_worker(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The request only proves the run may be accepted. The worker reads the key once,
+    """The request validates the configuration before accepting. The worker reads the key once,
     authorizes the deployment once and builds the configuration from that decision."""
     from app.agent_api import access, dependencies, runtime_service
 
@@ -696,7 +696,7 @@ async def test_a_handed_stream_is_configured_once_by_the_worker_under_one_author
         )
     )
     await asyncio.wait_for(accepted.wait(), 10)
-    assert builds == []  # accepted without a configuration
+    assert builds == [False]  # admission validated the configuration
 
     refreshed: list[str] = []
     real_refresh = dependencies.refresh_api_key_principal
@@ -714,47 +714,36 @@ async def test_a_handed_stream_is_configured_once_by_the_worker_under_one_author
 
     assert response.status_code == 200, response.text
     assert [name for name, _ in _frames(response.text)][-1] == "run_end"
-    assert builds == [True]
+    assert builds == [False, True]
     # The worker loaded the key itself in that transaction; it is not read a second time.
     assert worker_refreshes == []
 
 
-async def test_a_handed_stream_that_cannot_be_configured_ends_with_the_error_frame(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("path", ["/v1/runs/stream", "/v1/chat/completions"])
+async def test_unconfigurable_worker_stream_returns_an_http_error(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     from app.agent_api import runtime_service
     from app.exceptions import AppError
 
     _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
-    seen, gate = _executor(monkeypatch), _gate(monkeypatch)
-    worker = await _worker()
+    await _worker()
 
     async def unconfigurable(*_: Any, **__: Any) -> Any:
         raise AppError("MODEL_CREDENTIAL_MISSING", "model credential is missing", 409)
 
     monkeypatch.setattr(runtime_service, "build_config_for_run", unconfigurable)
-
-    response = await _streamed(
-        _post(
-            client,
-            cleartext,
-            "/v1/runs/stream",
-            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
-        ),
-        worker,
-        gate,
+    payload = (
+        {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}}
+        if path == "/v1/runs/stream"
+        else {"model": deployment.public_id, "messages": MESSAGES, "stream": True}
     )
-
-    assert response.status_code == 200, response.text
-    frames = _frames(response.text)
-    assert [name for name, _ in frames] == ["run_start", "error"]
-    assert frames[-1][1]["message"] == "model credential is missing"
-    assert seen == []  # the model was never called
-    run = await _run()
-    assert (run.status, run.error_code) == ("failed", run_jobs.STREAM_FAILED)
+    response = await _post(client, cleartext, path, payload)
+    assert response.status_code == 409, response.text
+    assert "model credential is missing" in response.text
     async with TestSession() as other:
-        execution = await other.get(ConversationRun, run.conversation_run_id)
-        assert execution is not None and execution.status == "failed"
+        assert await other.scalar(select(AgentApiRun)) is None
+        assert await other.scalar(select(Job).where(Job.type == API_JOB)) is None
 
 
 async def test_a_handed_stream_is_refused_before_acceptance_when_it_may_not_run(

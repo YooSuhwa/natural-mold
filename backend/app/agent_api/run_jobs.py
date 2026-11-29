@@ -58,7 +58,7 @@ from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
-from app.services import chat_service, trace_storage
+from app.services import trace_storage
 from app.services.agent_execution_lifecycle import RuntimeOwnershipConflict
 from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_state import request_cancel_run, transition_run
@@ -494,17 +494,8 @@ async def stream_config(
     conversation: Conversation,
     external_user: str | None,
 ) -> AgentConfig | None:
-    """The configuration of a streaming run this request executes itself.
-
-    ``None`` for a run handed to a worker: the worker builds the configuration from the
-    accepted run under its own authorization, and a run that cannot be configured ends
-    its stream with the error frame. The request then only proves, under the same
-    execution locks, that the run may be accepted.
-    """
-    if handoff is not None:
-        await chat_service.require_executable_conversation(db, conversation.id, principal.context)
-        return None
-    return await runtime_service.build_config_for_run(
+    """Validate before opening an HTTP stream. The worker builds its own current config."""
+    config = await runtime_service.build_config_for_run(
         db,
         principal=principal,
         deployment=deployment,
@@ -512,6 +503,7 @@ async def stream_config(
         external_user=external_user,
         required_scope="stream",
     )
+    return config if handoff is None else None
 
 
 def open_stream(
