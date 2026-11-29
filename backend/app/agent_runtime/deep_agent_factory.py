@@ -31,7 +31,10 @@ from app.agent_runtime.deep_agent_middleware_factory import (
     with_moldy_deepagents_compatibility_impl as with_moldy_deepagents_compatibility_impl,
 )
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
-from app.agent_runtime.runtime.connection_guard_order import order_connection_guard
+from app.agent_runtime.runtime.connection_guard_order import (
+    order_connection_guard,
+    settle_connection_guard_approval,
+)
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
@@ -463,6 +466,10 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+        # The guarded approval step asks what the steps above settled, not the first draft.
+        compatible_middleware = settle_connection_guard_approval(
+            compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
+        )
     # A prepared task interceptor may execute a child without calling the next wrapper.
     # Put the goal restriction ahead of it and of application tool emulators in both graphs.
     goal_checks = [item for item in middleware or () if isinstance(item, GoalRunMiddleware)]
