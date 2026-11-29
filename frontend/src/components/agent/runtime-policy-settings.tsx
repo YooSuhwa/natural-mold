@@ -1,11 +1,21 @@
 'use client'
 
+import { useId } from 'react'
 import { useTranslations } from 'next-intl'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import {
+  SettingBlockNote,
+  useMySettingBlock,
+} from '@/features/feature-settings/components/setting-block-note'
 import { hasPositiveContextWindow } from '@/lib/agents/runtime-policy-validation'
+import {
+  AGENTS_ASYNC_SUBAGENTS,
+  CHAT_CONVERSATION_MESSAGES,
+  CHAT_PAST_CONVERSATIONS,
+} from '@/lib/hooks/use-feature-settings'
 import type {
   AsyncSubagentV1,
   ReferencePolicyV1,
@@ -110,6 +120,16 @@ export function RuntimePolicySettings({
   const invalidBalancedSelection = balancedSelected && !contextWindowAvailable
   const controlDisabled = isRecommended
   const balancedHelpId = 'runtime-policy-balanced-help'
+  // A feature the organization does not have on: the control is locked and says why, and the
+  // agent's saved value stays as it is so it works again once the feature is turned on.
+  const pastBlock = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'agent')
+  const messagesBlock = useMySettingBlock(CHAT_CONVERSATION_MESSAGES, 'agent')
+  const asyncBlock = useMySettingBlock(AGENTS_ASYNC_SUBAGENTS, 'agent')
+  const pastNoteId = useId()
+  const messagesNoteId = useId()
+  const asyncNoteId = useId()
+  const asyncDisabled = controlDisabled || asyncBlock !== null
+  const asyncDescribedBy = asyncBlock ? asyncNoteId : undefined
 
   function selectCustomPolicy() {
     if (!isRecommended) return
@@ -207,12 +227,16 @@ export function RuntimePolicySettings({
                 {t('pastConversations.description')}
               </p>
               <Switch
-                disabled={controlDisabled}
+                disabled={controlDisabled || pastBlock !== null}
                 checked={value?.reference?.past_conversations ?? true}
                 onCheckedChange={(enabled) => changeReference({ past_conversations: enabled })}
                 aria-label={t('pastConversations.label')}
+                aria-describedby={pastBlock ? pastNoteId : undefined}
               />
             </div>
+            {pastBlock ? (
+              <SettingBlockNote id={pastNoteId} block={pastBlock} className="moldy-ui-caption" />
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -222,12 +246,20 @@ export function RuntimePolicySettings({
                 {t('conversationMessages.description')}
               </p>
               <Switch
-                disabled={controlDisabled}
+                disabled={controlDisabled || messagesBlock !== null}
                 checked={value?.reference?.conversation_messages ?? false}
                 onCheckedChange={(enabled) => changeReference({ conversation_messages: enabled })}
                 aria-label={t('conversationMessages.label')}
+                aria-describedby={messagesBlock ? messagesNoteId : undefined}
               />
             </div>
+            {messagesBlock ? (
+              <SettingBlockNote
+                id={messagesNoteId}
+                block={messagesBlock}
+                className="moldy-ui-caption"
+              />
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -235,6 +267,9 @@ export function RuntimePolicySettings({
             <p className="moldy-ui-caption text-muted-foreground">
               {t('asyncSubagents.description')}
             </p>
+            {asyncBlock ? (
+              <SettingBlockNote id={asyncNoteId} block={asyncBlock} className="moldy-ui-caption" />
+            ) : null}
             {subAgents.length === 0 ? (
               <p className="moldy-ui-caption text-muted-foreground">{t('asyncSubagents.empty')}</p>
             ) : (
@@ -253,7 +288,8 @@ export function RuntimePolicySettings({
                         <span className="flex shrink-0 items-center gap-2 moldy-ui-caption">
                           {t('asyncSubagents.allow')}
                           <Switch
-                            disabled={controlDisabled}
+                            disabled={asyncDisabled}
+                            aria-describedby={asyncDescribedBy}
                             checked={Boolean(entry)}
                             onCheckedChange={(allowed) =>
                               changeAsyncSubagent(
@@ -270,7 +306,8 @@ export function RuntimePolicySettings({
                           <div className="flex items-center justify-between gap-3 moldy-ui-caption">
                             {t('asyncSubagents.notifyParent')}
                             <Switch
-                              disabled={controlDisabled}
+                              disabled={asyncDisabled}
+                              aria-describedby={asyncDescribedBy}
                               checked={entry.notify_parent !== false}
                               onCheckedChange={(notify) =>
                                 changeAsyncSubagent(agent.id, { ...entry, notify_parent: notify })
@@ -288,7 +325,8 @@ export function RuntimePolicySettings({
                                 name: agent.name,
                               })}
                               className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-                              disabled={controlDisabled}
+                              disabled={asyncDisabled}
+                              aria-describedby={asyncDescribedBy}
                               value={
                                 entry.update_strategy === 'interrupt' ? 'interrupt' : 'enqueue'
                               }

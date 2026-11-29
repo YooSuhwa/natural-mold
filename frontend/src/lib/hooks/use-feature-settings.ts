@@ -11,7 +11,9 @@ import { useTenantMutation } from './use-tenant-admin'
 export const CHAT_STEER = 'chat.steer'
 export const CHAT_RUNNING_ENTER = 'chat.running_enter'
 export const CHAT_PAST_CONVERSATIONS = 'chat.past_conversations'
+export const CHAT_CONVERSATION_MESSAGES = 'chat.conversation_messages'
 export const CHAT_CONVERSATION_MESSAGES_RECEIVE = 'chat.conversation_messages.receive'
+export const AGENTS_ASYNC_SUBAGENTS = 'agents.async_subagents'
 
 export const featureSettingKeys = {
   mine: ['me', 'settings'] as const,

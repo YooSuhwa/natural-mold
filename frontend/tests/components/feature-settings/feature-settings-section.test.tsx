@@ -40,6 +40,59 @@ function view(row: Partial<FeatureRow>, history: FeatureSettingsView['history'] 
   } satisfies FeatureSettingsView
 }
 
+const ASYNC = 'agents.async_subagents'
+const USER_STARTED = 'agents.async_subagents.user_started'
+const NOTICES = 'chat.work_notifications'
+const MAX_CONCURRENT = 'agents.async_subagents.max_concurrent'
+
+function feature(row: Partial<FeatureRow> & { key: string }): FeatureRow {
+  return {
+    value: true,
+    source: 'default',
+    blocked_by: null,
+    reason: null,
+    stored: null,
+    own: true,
+    allowed_above: true,
+    ...row,
+  }
+}
+
+/** A switch this layer has off itself, with nothing above in the way. */
+function offHere(key: string, layer: 'company' | 'organization'): FeatureRow {
+  return feature({ key, value: false, blocked_by: layer, reason: `${layer}_off`, own: false })
+}
+
+/** A switch that needs `needed`, which `by` has off. */
+function needs(key: string, needed: string, by: FeatureRow['blocked_by']): FeatureRow {
+  return feature({
+    key,
+    value: false,
+    blocked_by: by,
+    reason: `requires:${needed}`,
+    allowed_above: false,
+  })
+}
+
+function limit(row: Partial<LimitRow> = {}): LimitRow {
+  return {
+    key: MAX_CONCURRENT,
+    value: '3',
+    source: 'default',
+    blocked_by: null,
+    reason: null,
+    stored: null,
+    choices: ['1', '2', '3', '5', '10'],
+    applies_to: [ASYNC],
+    active: true,
+    ...row,
+  }
+}
+
+function screenOf(features: FeatureRow[], limits: LimitRow[] = []): FeatureSettingsView {
+  return { features, limits, history: [], updated_at: VERSION }
+}
+
 describe('feature settings sections', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -68,9 +121,10 @@ describe('feature settings sections', () => {
 
     const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)
     expect(toggle).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(
-      '회사 설정에서 꺼져 있습니다.',
-    )
+    const reason =
+      '회사 정책 → 기능에서 ‘진행 중인 작업에 지시 추가’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.'
+    expect(screen.getByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(reason)
+    expect(toggle).toHaveAccessibleDescription(reason)
   })
 
   it('shows the operator stop and lets the organization go back to the company setting', async () => {
@@ -82,6 +136,7 @@ describe('feature settings sections', () => {
           blocked_by: 'operator',
           reason: 'operator_stop',
           stored: false,
+          allowed_above: false,
         },
         [
           {
@@ -98,8 +153,9 @@ describe('feature settings sections', () => {
     render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
 
     expect(await screen.findByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(
-      '운영자가 이 기능을 일시 중지했습니다.',
+      '설치 운영자가 ‘진행 중인 작업에 지시 추가’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.',
     )
+    expect(screen.getByTestId(`feature-${CHAT_STEER}`)).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText(/admin@example\.test.*기본값 → 끔/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '회사 설정 따르기' }))
 
@@ -121,27 +177,287 @@ describe('feature settings sections', () => {
 
     const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)
     expect(toggle).not.toBeChecked()
-    expect(screen.getByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(
-      '운영자가 이 기능을 일시 중지했습니다.',
-    )
+    const reason =
+      '설치 운영자가 ‘진행 중인 작업에 지시 추가’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.'
+    expect(screen.getByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(reason)
+    expect(toggle).toHaveAccessibleDescription(reason)
   })
 
-  it('says which feature has to be on first, at the layer that has it off too', async () => {
+  it('tells a company admin to turn the required feature on in this screen', async () => {
     api.company.mockResolvedValue(
-      view({
-        key: 'agents.async_subagents',
-        blocked_by: 'company',
-        reason: 'requires:chat.work_notifications',
-        allowed_above: false,
-      }),
+      screenOf([offHere(ASYNC, 'company'), needs(USER_STARTED, ASYNC, 'company')]),
     )
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
 
-    const toggle = await screen.findByTestId('feature-agents.async_subagents')
-    expect(screen.getByText('백그라운드 서브에이전트')).toBeInTheDocument()
+    const toggle = await screen.findByTestId(`feature-${USER_STARTED}`)
     expect(toggle).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByTestId('feature-agents.async_subagents-reason')).toHaveTextContent(
-      '먼저 ‘작업 종료 알림’ 기능을 켜야 합니다.',
+    const reason = '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.'
+    expect(screen.getByTestId(`feature-${USER_STARTED}-reason`)).toHaveTextContent(reason)
+    expect(toggle).toHaveAccessibleDescription(reason)
+    // The feature that is only off at this layer is how it is turned on: no reason, enabled.
+    expect(screen.getByTestId(`feature-${ASYNC}`)).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByTestId(`feature-${ASYNC}-reason`)).not.toBeInTheDocument()
+  })
+
+  it('sends an organization admin to the company screen for a feature the company has off', async () => {
+    api.organization.mockResolvedValue(
+      screenOf([
+        feature({
+          key: ASYNC,
+          value: false,
+          blocked_by: 'company',
+          reason: 'company_off',
+          allowed_above: false,
+        }),
+        needs(USER_STARTED, ASYNC, 'company'),
+      ]),
+    )
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const reason =
+      '회사 정책 → 기능에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.'
+    for (const key of [ASYNC, USER_STARTED]) {
+      const toggle = await screen.findByTestId(`feature-${key}`)
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+      expect(toggle).toHaveAccessibleDescription(reason)
+      // Never "turn it on here" or "in the organization settings": the company has it off.
+      expect(screen.getByTestId(`feature-${key}-reason`)).not.toHaveTextContent(/이 화면|조직 설정/)
+    }
+  })
+
+  it('tells an organization admin to turn on here what only the organization has off', async () => {
+    api.organization.mockResolvedValue(
+      screenOf([offHere(ASYNC, 'organization'), needs(USER_STARTED, ASYNC, 'organization')]),
+    )
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    expect(await screen.findByTestId(`feature-${USER_STARTED}-reason`)).toHaveTextContent(
+      '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.',
+    )
+    expect(screen.getByTestId(`feature-${ASYNC}`)).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByTestId(`feature-${ASYNC}-reason`)).not.toBeInTheDocument()
+  })
+
+  it('names the operator, not a setting, when the required feature is paused', async () => {
+    api.company.mockResolvedValue(
+      screenOf([
+        feature({
+          key: ASYNC,
+          value: false,
+          source: 'operator',
+          blocked_by: 'operator',
+          reason: 'operator_stop',
+          allowed_above: false,
+        }),
+        needs(USER_STARTED, ASYNC, 'operator'),
+      ]),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const reason =
+      '설치 운영자가 ‘백그라운드 서브에이전트’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.'
+    for (const key of [ASYNC, USER_STARTED]) {
+      const toggle = await screen.findByTestId(`feature-${key}`)
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+      expect(toggle).toHaveAccessibleDescription(reason)
+    }
+  })
+
+  it('tells a read-only viewer that an administrator has to change it', async () => {
+    api.company.mockResolvedValue(
+      screenOf([offHere(ASYNC, 'company'), needs(USER_STARTED, ASYNC, 'company')]),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit={false} />)
+
+    const blocked = await screen.findByTestId(`feature-${USER_STARTED}`)
+    expect(blocked).toHaveAccessibleDescription(
+      '회사 관리자가 이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다.',
+    )
+    expect(screen.queryByText(/먼저 켜 주세요/)).not.toBeInTheDocument()
+    // A row with nothing else in the way points at the section's notice.
+    const plain = screen.getByTestId(`feature-${ASYNC}`)
+    expect(plain).toHaveAttribute('aria-disabled', 'true')
+    expect(plain).toHaveAccessibleDescription('회사 관리자만 바꿀 수 있습니다.')
+    expect(screen.getAllByText('회사 관리자만 바꿀 수 있습니다.')).toHaveLength(1)
+  })
+
+  it('names the organization administrator on the organization screen', async () => {
+    api.organization.mockResolvedValue(
+      screenOf([offHere(ASYNC, 'organization'), needs(USER_STARTED, ASYNC, 'organization')]),
+    )
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit={false} />)
+
+    expect(await screen.findByTestId(`feature-${USER_STARTED}`)).toHaveAccessibleDescription(
+      '조직 관리자가 이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다.',
+    )
+    expect(screen.getByTestId(`feature-${ASYNC}`)).toHaveAccessibleDescription(
+      '조직 관리자만 바꿀 수 있습니다.',
+    )
+  })
+
+  it('still explains a switch the server locks without naming a reason', async () => {
+    api.company.mockResolvedValue(screenOf([feature({ key: ASYNC, allowed_above: false })]))
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const toggle = await screen.findByTestId(`feature-${ASYNC}`)
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).toHaveAccessibleDescription('다른 설정 때문에 사용할 수 없습니다.')
+  })
+
+  it('keeps work-end notices and background subagents independent of each other', async () => {
+    api.company.mockResolvedValue(
+      screenOf([feature({ key: NOTICES, stored: true }), offHere(ASYNC, 'company')]),
+    )
+    const first = render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const notices = await screen.findByTestId(`feature-${NOTICES}`)
+    expect(notices).toBeChecked()
+    expect(notices).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByTestId(`feature-${ASYNC}`)).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByTestId(`feature-${NOTICES}-reason`)).not.toBeInTheDocument()
+    await userEvent.click(notices)
+    expect(api.putCompany).toHaveBeenCalledExactlyOnceWith('tenant-1', NOTICES, false, VERSION)
+    first.unmount()
+
+    api.company.mockResolvedValue(
+      screenOf([offHere(NOTICES, 'company'), feature({ key: ASYNC, stored: true })]),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const subagents = await screen.findByTestId(`feature-${ASYNC}`)
+    expect(subagents).toBeChecked()
+    expect(subagents).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByTestId(`feature-${NOTICES}`)).not.toHaveAttribute('aria-disabled', 'true')
+    expect(screen.queryByTestId(`feature-${ASYNC}-reason`)).not.toBeInTheDocument()
+    // Neither description says one needs the other.
+    expect(screen.queryByText(/작업 종료 알림이 켜져 있어야/)).not.toBeInTheDocument()
+  })
+
+  it('writes only the feature that was switched, and leaves what depends on it as stored', async () => {
+    const child = feature({ key: USER_STARTED, stored: true })
+    const on = screenOf(
+      [feature({ key: ASYNC, stored: true }), child],
+      [limit({ value: '2', source: 'organization', stored: '2' })],
+    )
+    const off = screenOf(
+      [
+        feature({ ...offHere(ASYNC, 'organization'), stored: false }),
+        { ...needs(USER_STARTED, ASYNC, 'organization'), stored: true },
+      ],
+      [
+        limit({
+          value: '2',
+          source: 'organization',
+          stored: '2',
+          active: false,
+          blocked_by: 'organization',
+          reason: `requires:${ASYNC}`,
+        }),
+      ],
+    )
+    api.organization.mockResolvedValueOnce(on).mockResolvedValueOnce(off).mockResolvedValue(on)
+    api.putOrganization.mockResolvedValueOnce(off).mockResolvedValue(on)
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const parent = await screen.findByTestId(`feature-${ASYNC}`)
+    const select = screen.getByTestId(`limit-${MAX_CONCURRENT}`)
+    expect(select).toHaveValue('2')
+    await userEvent.click(parent)
+
+    await waitFor(() => expect(select).toBeDisabled())
+    // The stored limit stays selected while it has nothing to limit.
+    expect(select).toHaveValue('2')
+    expect(screen.getByTestId(`feature-${USER_STARTED}`)).toHaveAttribute('aria-disabled', 'true')
+    expect(api.putOrganization).toHaveBeenCalledExactlyOnceWith('org-1', ASYNC, false, VERSION)
+
+    await userEvent.click(parent)
+    await waitFor(() => expect(select).toBeEnabled())
+    expect(select).toHaveValue('2')
+    expect(screen.getByTestId(`feature-${USER_STARTED}`)).toBeChecked()
+    expect(api.putOrganization.mock.calls).toEqual([
+      ['org-1', ASYNC, false, VERSION],
+      ['org-1', ASYNC, true, VERSION],
+    ])
+  })
+
+  it('says which features a limit applies to', async () => {
+    api.company.mockResolvedValue(
+      screenOf(
+        [feature({ key: ASYNC })],
+        [
+          limit(),
+          limit({
+            key: 'agents.async_subagents.parent_auto_runs',
+            value: '5',
+            choices: ['1', '3', '5', '10'],
+            applies_to: [ASYNC, 'chat.conversation_messages'],
+          }),
+        ],
+      ),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    expect(await screen.findByTestId(`limit-${MAX_CONCURRENT}-applies-to`)).toHaveTextContent(
+      '적용 대상: 백그라운드 서브에이전트',
+    )
+    expect(
+      screen.getByTestId('limit-agents.async_subagents.parent_auto_runs-applies-to'),
+    ).toHaveTextContent('적용 대상: 백그라운드 서브에이전트, 다른 대화에 요청 보내기')
+    // In use: the choice works as before and carries no reason.
+    const select = screen.getByTestId(`limit-${MAX_CONCURRENT}`)
+    expect(select).toBeEnabled()
+    expect(select).not.toHaveAccessibleDescription()
+    expect(screen.queryByTestId(`limit-${MAX_CONCURRENT}-reason`)).not.toBeInTheDocument()
+    await userEvent.selectOptions(select, '5')
+    expect(api.putCompany).toHaveBeenCalledExactlyOnceWith('tenant-1', MAX_CONCURRENT, '5', VERSION)
+  })
+
+  it('locks a limit whose feature is off, keeps its stored choice and says what to turn on', async () => {
+    api.company.mockResolvedValue(
+      screenOf(
+        [offHere(ASYNC, 'company')],
+        [
+          limit({
+            value: '5',
+            source: 'company',
+            stored: '5',
+            active: false,
+            blocked_by: 'company',
+            reason: `requires:${ASYNC}`,
+          }),
+        ],
+      ),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const select = await screen.findByTestId(`limit-${MAX_CONCURRENT}`)
+    expect(select).toBeDisabled()
+    expect(select).toHaveValue('5')
+    const reason = '이 화면에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜 주세요.'
+    expect(screen.getByTestId(`limit-${MAX_CONCURRENT}-reason`)).toHaveTextContent(reason)
+    expect(select).toHaveAccessibleDescription(reason)
+    // What is stored is kept, and the row does not claim it is in effect.
+    expect(screen.getByTestId(`limit-${MAX_CONCURRENT}-applied`)).toHaveTextContent(
+      '지금은 쓰이지 않습니다. 기능을 켜면 5이(가) 적용됩니다.',
+    )
+    expect(api.putCompany).not.toHaveBeenCalled()
+  })
+
+  it('keeps an organization limit on "follow the company" while the company has the feature off', async () => {
+    api.organization.mockResolvedValue(
+      screenOf(
+        [needs(USER_STARTED, ASYNC, 'company')],
+        [limit({ active: false, blocked_by: 'company', reason: `requires:${ASYNC}` })],
+      ),
+    )
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const select = await screen.findByTestId(`limit-${MAX_CONCURRENT}`)
+    expect(select).toBeDisabled()
+    expect(select).toHaveValue('')
+    expect(select).toHaveDisplayValue('회사 설정 따르기')
+    expect(select).toHaveAccessibleDescription(
+      '회사 정책 → 기능에서 ‘백그라운드 서브에이전트’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
     )
   })
 
@@ -271,6 +587,7 @@ describe('feature settings sections', () => {
     const toggle = await screen.findByTestId(`feature-${CHAT_STEER}`)
     expect(toggle).toBeChecked()
     expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(toggle).toHaveAccessibleDescription('회사 관리자만 바꿀 수 있습니다.')
     expect(screen.queryByRole('button', { name: '기본값으로 되돌리기' })).not.toBeInTheDocument()
   })
 })

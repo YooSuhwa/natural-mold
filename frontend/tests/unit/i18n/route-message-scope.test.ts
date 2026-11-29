@@ -96,12 +96,16 @@ function missing(): string[] {
 }
 
 describe('route message scope', () => {
-  it.each(['settings/company/policies/page.tsx', 'settings/organization/page.tsx'])(
-    'provides translations for the nested feature controls in %s',
-    (route) => {
-      expect(scopeOf(join(APP, route))).toContain('featureSettings')
-    },
-  )
+  it.each([
+    'settings/company/policies/page.tsx',
+    'settings/organization/page.tsx',
+    // The user's settings and the agent editor explain a locked control with the same copy.
+    'settings/appearance/page.tsx',
+    'agents/[agentId]/settings/page.tsx',
+    'agents/new/manual/page.tsx',
+  ])('provides translations for the nested feature controls in %s', (route) => {
+    expect(scopeOf(join(APP, route))).toContain('featureSettings')
+  })
 
   it('gives every route the namespaces its components ask for', () => {
     expect(missing()).toEqual([])

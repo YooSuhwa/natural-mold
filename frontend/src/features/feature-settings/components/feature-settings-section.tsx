@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
@@ -24,31 +25,10 @@ import type {
   SettingValue,
 } from '@/lib/types/feature-settings'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
+import { type AdminLayer, OTHER_BLOCK, settingBlock } from '../lib/setting-block'
+import { KNOWN_FEATURES, SettingBlockNote, useFeatureLabel } from './setting-block-note'
 
-/** Feature keys the screens have copy for; an unknown key is shown by its key. */
-const KNOWN = new Set([
-  'chat.steer',
-  'chat.past_conversations',
-  'chat.goals',
-  'chat.work_notifications',
-  'chat.conversation_messages',
-  'agents.async_subagents',
-  'agents.async_subagents.user_started',
-  'agents.async_subagents.max_concurrent',
-  'agents.async_subagents.max_open',
-  'agents.async_subagents.max_minutes',
-  'agents.async_subagents.parent_auto_runs',
-])
-const REASONS = new Set(['operator_stop', 'company_off', 'organization_off', 'user_off'])
-/** `requires:<key>`: the switch is off because the feature it depends on is off. */
-const REQUIRES = 'requires:'
-
-function useFeatureLabel() {
-  const t = useTranslations('featureSettings')
-  return (key: string) => (KNOWN.has(key) ? t(`features.${key}.label`) : key)
-}
-
-type Layer = 'company' | 'organization'
+type Layer = AdminLayer
 
 interface FeatureQuery {
   data: FeatureSettingsView | undefined
@@ -104,8 +84,11 @@ function FeatureSection({
 }) {
   const t = useTranslations('featureSettings')
   const errorMessage = useOrgErrorMessage()
+  const readOnlyId = useId()
   const view = query.data
 
+  // Only the key that was touched is written: a feature turned off leaves what depends on it
+  // stored as it was, so turning it on again brings the same values back.
   function change(key: string, value: SettingValue | null) {
     if (!view) return
     save.mutate(
@@ -120,7 +103,13 @@ function FeatureSection({
   return (
     <SettingsSectionCard
       title={t('title')}
-      description={canEdit ? t(`description.${layer}`) : t('readOnly')}
+      description={
+        canEdit ? (
+          t(`description.${layer}`)
+        ) : (
+          <SettingBlockNote id={readOnlyId} block={{ kind: 'read_only', layer }} />
+        )
+      }
     >
       {query.isLoading ? (
         <Skeleton className="h-20 w-full" />
@@ -131,7 +120,9 @@ function FeatureSection({
               key={row.key}
               row={row}
               layer={layer}
-              disabled={!canEdit || save.isPending}
+              canEdit={canEdit}
+              saving={save.isPending}
+              readOnlyId={readOnlyId}
               onChange={change}
             />
           ))}
@@ -140,7 +131,9 @@ function FeatureSection({
               key={row.key}
               row={row}
               layer={layer}
-              disabled={!canEdit || save.isPending}
+              canEdit={canEdit}
+              saving={save.isPending}
+              readOnlyId={readOnlyId}
               onChange={change}
             />
           ))}
@@ -153,43 +146,42 @@ function FeatureSection({
   )
 }
 
+/** What a row needs to say why its control is unavailable to this viewer. */
+interface RowAccess {
+  layer: Layer
+  canEdit: boolean
+  saving: boolean
+  /** The section's "only administrators change this" notice, for a row with no other reason. */
+  readOnlyId: string
+}
+
 function FeatureField({
   row,
   layer,
-  disabled,
+  canEdit,
+  saving,
+  readOnlyId,
   onChange,
-}: {
+}: RowAccess & {
   row: FeatureRow
-  layer: Layer
-  disabled: boolean
   onChange: (key: string, value: boolean | null) => void
 }) {
   const t = useTranslations('featureSettings')
-  const featureLabel = useFeatureLabel()
-  const known = KNOWN.has(row.key)
-  const label = featureLabel(row.key)
-  // The switch shows what this layer itself says; a layer above that has it off is the reason.
-  const blocked = row.value === false && row.blocked_by !== null && row.blocked_by !== layer
-  // A missing dependency is the reason at every layer, this one included.
-  const needed =
-    row.value === false && row.reason?.startsWith(REQUIRES)
-      ? row.reason.slice(REQUIRES.length)
-      : null
-  const reason = needed
-    ? t('reason.requires', { feature: featureLabel(needed) })
-    : !blocked
-      ? null
-      : row.reason && REASONS.has(row.reason)
-        ? t(`reason.${row.reason}`)
-        : t('reason.other')
+  const label = useFeatureLabel()(row.key)
+  const noteId = useId()
+  const disabled = !canEdit || saving
+  // A switch that is only off at this layer has no reason: it is how the layer turns it on.
+  const block = settingBlock(row, layer, canEdit) ?? (row.allowed_above ? null : OTHER_BLOCK)
 
   return (
     <FormFieldShell
       label={label}
       description={
         <span className="flex flex-col items-start gap-1">
-          {known ? <span>{t(`features.${row.key}.description`)}</span> : null}
-          {reason ? <span data-testid={`feature-${row.key}-reason`}>{reason}</span> : null}
+          {KNOWN_FEATURES.has(row.key) ? <span>{t(`features.${row.key}.description`)}</span> : null}
+          {block ? (
+            <SettingBlockNote id={noteId} block={block} testId={`feature-${row.key}-reason`} />
+          ) : null}
           {row.stored !== null && !disabled ? (
             <Button
               size="sm"
@@ -207,6 +199,7 @@ function FeatureField({
     >
       <Switch
         aria-label={label}
+        aria-describedby={block ? noteId : canEdit ? undefined : readOnlyId}
         checked={row.own && row.allowed_above}
         disabled={disabled || !row.allowed_above}
         onCheckedChange={(checked) => onChange(row.key, checked)}
@@ -220,17 +213,24 @@ function FeatureField({
 function LimitField({
   row,
   layer,
-  disabled,
+  canEdit,
+  saving,
+  readOnlyId,
   onChange,
-}: {
+}: RowAccess & {
   row: LimitRow
-  layer: Layer
-  disabled: boolean
   onChange: (key: string, value: string | null) => void
 }) {
   const t = useTranslations('featureSettings')
-  const label = useFeatureLabel()(row.key)
+  const featureLabel = useFeatureLabel()
+  const label = featureLabel(row.key)
   const id = `feature-limit-${row.key}`
+  const noteId = useId()
+  const appliesTo = row.applies_to ?? []
+  // None of the features the limit belongs to is on: it has nothing to limit. What is stored
+  // stays selected and is not rewritten, so it applies again once a feature is turned on.
+  const inactive = row.active === false
+  const block = inactive ? (settingBlock(row, layer, canEdit) ?? OTHER_BLOCK) : null
 
   return (
     <FormFieldShell
@@ -238,10 +238,18 @@ function LimitField({
       label={label}
       description={
         <span className="flex flex-col items-start gap-1">
-          {KNOWN.has(row.key) ? <span>{t(`features.${row.key}.description`)}</span> : null}
+          {KNOWN_FEATURES.has(row.key) ? <span>{t(`features.${row.key}.description`)}</span> : null}
+          {appliesTo.length > 0 ? (
+            <span data-testid={`limit-${row.key}-applies-to`}>
+              {t('limits.appliesTo', { features: appliesTo.map(featureLabel).join(', ') })}
+            </span>
+          ) : null}
           <span data-testid={`limit-${row.key}-applied`}>
-            {t('limits.applied', { value: String(row.value) })}
+            {t(inactive ? 'limits.notInUse' : 'limits.applied', { value: String(row.value) })}
           </span>
+          {block ? (
+            <SettingBlockNote id={noteId} block={block} testId={`limit-${row.key}-reason`} />
+          ) : null}
         </span>
       }
       className="rounded-lg border border-border/70 bg-background p-3"
@@ -249,7 +257,8 @@ function LimitField({
       <select
         id={id}
         className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-        disabled={disabled}
+        aria-describedby={block ? noteId : canEdit ? undefined : readOnlyId}
+        disabled={!canEdit || saving || inactive}
         value={row.stored ?? ''}
         onChange={(event) => onChange(row.key, event.target.value || null)}
         data-testid={`limit-${row.key}`}

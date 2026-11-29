@@ -7026,14 +7026,12 @@
         "title": "과거 대화 참조",
         "description": "에이전트가 내 이전 대화와 거기서 만든 파일을 찾아 읽도록 허용합니다. 같은 에이전트와 나눈 대화만 대상입니다.",
         "label": "과거 대화 참조 사용",
-        "blocked": "회사 또는 조직 설정에서 꺼져 있어 사용할 수 없습니다.",
         "failed": "설정을 저장하지 못했습니다."
       },
       "conversationMessages": {
         "title": "다른 대화의 요청 받기",
         "description": "에이전트가 내 다른 대화에서 보낸 요청을 받도록 허용합니다. 끄면 내 대화는 다른 대화의 요청을 받지 않습니다.",
         "label": "다른 대화의 요청 받기",
-        "blocked": "회사 또는 조직 설정에서 꺼져 있어 사용할 수 없습니다.",
         "failed": "설정을 저장하지 못했습니다."
       }
     },
@@ -8576,7 +8574,6 @@
       "company": "회사에서 쓸 수 있는 기능을 정합니다. 조직은 여기서 켠 기능만 쓸 수 있습니다.",
       "organization": "회사가 허용한 기능 중 이 조직에서 쓸 기능을 정합니다."
     },
-    "readOnly": "관리자만 바꿀 수 있습니다.",
     "saved": "기능 설정을 저장했습니다",
     "features": {
       "chat": {
@@ -8594,7 +8591,7 @@
         },
         "work_notifications": {
           "label": "작업 종료 알림",
-          "description": "보고 있지 않은 작업이 끝나면 알림함에 알려 줍니다."
+          "description": "보고 있지 않은 작업이 끝났을 때 사용자의 알림함에 남기는 알림만 켜고 끕니다. 꺼 두어도 작업 결과는 작업을 시작한 대화에 그대로 도착합니다."
         },
         "conversation_messages": {
           "label": "다른 대화에 요청 보내기",
@@ -8604,7 +8601,7 @@
       "agents": {
         "async_subagents": {
           "label": "백그라운드 서브에이전트",
-          "description": "에이전트가 연결된 서브에이전트를 대화와 별도로 실행하고 결과를 받습니다. 작업 종료 알림이 켜져 있어야 합니다.",
+          "description": "에이전트가 연결된 서브에이전트를 대화와 별도로 실행하고 결과를 받습니다.",
           "user_started": {
             "label": "사용자가 별도 작업 시작",
             "description": "사용자가 채팅 화면에서 직접 별도 작업을 시작할 수 있습니다."
@@ -8633,14 +8630,26 @@
         "company": "기본값",
         "organization": "회사 설정 따르기"
       },
-      "applied": "현재 적용: {value}"
+      "applied": "현재 적용: {value}",
+      "notInUse": "지금은 쓰이지 않습니다. 기능을 켜면 {value}이(가) 적용됩니다.",
+      "appliesTo": "적용 대상: {features}"
     },
-    "reason": {
-      "operator_stop": "운영자가 이 기능을 일시 중지했습니다.",
-      "company_off": "회사 설정에서 꺼져 있습니다.",
-      "organization_off": "조직 설정에서 꺼져 있습니다.",
-      "user_off": "사용자가 꺼 두었습니다.",
+    "unavailable": {
+      "operator": "설치 운영자가 ‘{feature}’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.",
+      "here": "이 화면에서 ‘{feature}’ 기능을 먼저 켜 주세요.",
+      "hereAdmin": {
+        "company": "회사 관리자가 이 화면에서 ‘{feature}’ 기능을 먼저 켜야 합니다.",
+        "organization": "조직 관리자가 이 화면에서 ‘{feature}’ 기능을 먼저 켜야 합니다."
+      },
+      "above": {
+        "company": "{screen} → {section}에서 ‘{feature}’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.",
+        "organization": "{screen} → {section}에서 ‘{feature}’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요."
+      },
       "requires": "먼저 ‘{feature}’ 기능을 켜야 합니다.",
+      "readOnly": {
+        "company": "회사 관리자만 바꿀 수 있습니다.",
+        "organization": "조직 관리자만 바꿀 수 있습니다."
+      },
       "other": "다른 설정 때문에 사용할 수 없습니다."
     },
     "reset": {

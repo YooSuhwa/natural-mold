@@ -7026,14 +7026,12 @@
         "title": "Past conversations",
         "description": "Let the agent find and read my earlier conversations and the files made in them. Only conversations with the same agent.",
         "label": "Use past conversations",
-        "blocked": "Turned off in the company or organization settings.",
         "failed": "Could not save the setting."
       },
       "conversationMessages": {
         "title": "Requests from other conversations",
         "description": "Let my conversations receive requests an agent sends from another conversation of mine. When off, my conversations take no such requests.",
         "label": "Receive requests from other conversations",
-        "blocked": "Turned off in the company or organization settings.",
         "failed": "Could not save the setting."
       }
     },
@@ -8576,7 +8574,6 @@
       "company": "Choose which features the company can use. Organizations can only use what is turned on here.",
       "organization": "Choose which of the company's allowed features this organization uses."
     },
-    "readOnly": "Only administrators can change these.",
     "saved": "Feature settings saved",
     "features": {
       "chat": {
@@ -8594,7 +8591,7 @@
         },
         "work_notifications": {
           "label": "Work finished notices",
-          "description": "Leaves a notice in the inbox when work the user is not watching ends."
+          "description": "Controls only the notice left in the user's notification inbox when work they are not watching ends. Results still arrive in the conversation that started the work, even when this is off."
         },
         "conversation_messages": {
           "label": "Requests to other conversations",
@@ -8604,7 +8601,7 @@
       "agents": {
         "async_subagents": {
           "label": "Background subagents",
-          "description": "The agent runs a connected subagent apart from the conversation and gets its result. Needs work finished notices to be on.",
+          "description": "The agent runs a connected subagent apart from the conversation and gets its result.",
           "user_started": {
             "label": "Background work started by the user",
             "description": "The user can start background work from the chat screen."
@@ -8633,14 +8630,26 @@
         "company": "Default",
         "organization": "Follow the company setting"
       },
-      "applied": "In effect: {value}"
+      "applied": "In effect: {value}",
+      "notInUse": "Not in use now. {value} applies once the feature is on.",
+      "appliesTo": "Applies to: {features}"
     },
-    "reason": {
-      "operator_stop": "The operator has paused this feature.",
-      "company_off": "Turned off in the company settings.",
-      "organization_off": "Turned off in the organization settings.",
-      "user_off": "Turned off by the user.",
-      "requires": "Turn on “{feature}” first.",
+    "unavailable": {
+      "operator": "The installation operator has paused “{feature}”. Contact the operator.",
+      "here": "Turn on “{feature}” on this screen first.",
+      "hereAdmin": {
+        "company": "A company administrator has to turn on “{feature}” on this screen first.",
+        "organization": "An organization administrator has to turn on “{feature}” on this screen first."
+      },
+      "above": {
+        "company": "“{feature}” has to be turned on first in {screen} → {section}. Ask a company administrator.",
+        "organization": "“{feature}” has to be turned on first in {screen} → {section}. Ask an organization administrator."
+      },
+      "requires": "“{feature}” has to be turned on first.",
+      "readOnly": {
+        "company": "Only company administrators can change this.",
+        "organization": "Only organization administrators can change this."
+      },
       "other": "Unavailable because of another setting."
     },
     "reset": {

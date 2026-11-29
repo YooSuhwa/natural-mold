@@ -4,7 +4,9 @@ import {
   CHAT_CONVERSATION_MESSAGES_RECEIVE,
   CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
+  CHAT_STEER,
 } from '@/lib/hooks/use-feature-settings'
+import type { MySetting, SettingLayer } from '@/lib/types/feature-settings'
 
 const api = vi.hoisted(() => ({ mine: vi.fn(), patchMine: vi.fn() }))
 
@@ -13,7 +15,21 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: vi.fn() }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
-function mine(value: string) {
+/** The steer feature as it applies to me: on, or off because of `blockedBy`. */
+function steerFeature(blockedBy: SettingLayer | null): MySetting {
+  return {
+    key: CHAT_STEER,
+    value: blockedBy === null,
+    source: blockedBy ?? 'default',
+    blocked_by: blockedBy,
+    reason:
+      blockedBy === null ? null : blockedBy === 'operator' ? 'operator_stop' : `${blockedBy}_off`,
+    choices: [false, true],
+    editable: false,
+  }
+}
+
+function mine(value: string, steerBlockedBy: SettingLayer | null = null) {
   return {
     settings: [
       {
@@ -25,6 +41,7 @@ function mine(value: string) {
         choices: ['queue', 'steer'],
         editable: true,
       },
+      steerFeature(steerBlockedBy),
     ],
   }
 }
@@ -58,6 +75,49 @@ describe('채팅 입력 설정', () => {
     await userEvent.click(queue)
 
     expect(api.patchMine).not.toHaveBeenCalled()
+  })
+
+  it('offers both choices with no reason while the steer feature is on', async () => {
+    render(<AppearanceSettingsContent />)
+
+    const steer = await screen.findByTestId('running-enter-steer')
+    await waitFor(() => expect(steer).toBeEnabled())
+    expect(steer).not.toHaveAccessibleDescription()
+    expect(screen.queryByTestId('running-enter-steer-reason')).not.toBeInTheDocument()
+  })
+
+  it('locks the steer choice, keeps my saved choice shown and says where steer is turned on', async () => {
+    api.mine.mockResolvedValue(mine('steer', 'organization'))
+    render(<AppearanceSettingsContent />)
+
+    const steer = await screen.findByTestId('running-enter-steer')
+    await waitFor(() => expect(steer).toHaveAttribute('aria-pressed', 'true'))
+    expect(steer).toBeDisabled()
+    const reason =
+      '조직 설정 → 기능에서 ‘진행 중인 작업에 지시 추가’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요.'
+    expect(screen.getByTestId('running-enter-steer-reason')).toHaveTextContent(reason)
+    expect(steer).toHaveAccessibleDescription(reason)
+    // The other choice still works, and nothing was written to get here.
+    expect(screen.getByTestId('running-enter-queue')).toBeEnabled()
+    expect(api.patchMine).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'company',
+      '회사 정책 → 기능에서 ‘진행 중인 작업에 지시 추가’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
+    ],
+    [
+      'operator',
+      '설치 운영자가 ‘진행 중인 작업에 지시 추가’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.',
+    ],
+  ] as const)('names the %s when it has steer off', async (blockedBy, reason) => {
+    api.mine.mockResolvedValue(mine('queue', blockedBy))
+    render(<AppearanceSettingsContent />)
+
+    const steer = await screen.findByTestId('running-enter-steer')
+    await waitFor(() => expect(steer).toHaveAccessibleDescription(reason))
+    expect(steer).toBeDisabled()
   })
 })
 
@@ -108,11 +168,37 @@ describe('과거 대화 참조 설정', () => {
     render(<AppearanceSettingsContent />)
 
     const toggle = await screen.findByTestId('past-conversations-switch')
-    await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'true'))
+    await waitFor(() =>
+      expect(toggle).toHaveAccessibleDescription(
+        '회사 정책 → 기능에서 ‘과거 대화 참조’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
+      ),
+    )
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
     expect(toggle).not.toBeChecked()
-    expect(
-      screen.getByText('회사 또는 조직 설정에서 꺼져 있어 사용할 수 없습니다.'),
-    ).toBeInTheDocument()
+    expect(api.patchMine).not.toHaveBeenCalled()
+  })
+
+  it('points at the organization settings when the organization has it off', async () => {
+    api.mine.mockResolvedValue(past(false, 'organization'))
+    render(<AppearanceSettingsContent />)
+
+    const toggle = await screen.findByTestId('past-conversations-switch')
+    await waitFor(() =>
+      expect(toggle).toHaveAccessibleDescription(
+        '조직 설정 → 기능에서 ‘과거 대화 참조’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요.',
+      ),
+    )
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('stays my own choice, with no reason, when I turned it off myself', async () => {
+    api.mine.mockResolvedValue(past(false, 'user'))
+    render(<AppearanceSettingsContent />)
+
+    const toggle = await screen.findByTestId('past-conversations-switch')
+    await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(toggle).not.toBeChecked()
+    expect(toggle).not.toHaveAccessibleDescription()
   })
 })
 
@@ -165,10 +251,40 @@ describe('다른 대화의 요청 받기 설정', () => {
     render(<AppearanceSettingsContent />)
 
     const toggle = await screen.findByTestId('conversation-messages-receive-switch')
-    await waitFor(() => expect(toggle).toHaveAttribute('aria-disabled', 'true'))
+    await waitFor(() =>
+      expect(toggle).toHaveAccessibleDescription(
+        '회사 정책 → 기능에서 ‘다른 대화에 요청 보내기’ 기능을 먼저 켜야 합니다. 회사 관리자에게 요청해 주세요.',
+      ),
+    )
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
     expect(toggle).not.toBeChecked()
-    expect(
-      screen.getByText('회사 또는 조직 설정에서 꺼져 있어 사용할 수 없습니다.'),
-    ).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'organization',
+      '조직 설정 → 기능에서 ‘다른 대화에 요청 보내기’ 기능을 먼저 켜야 합니다. 조직 관리자에게 요청해 주세요.',
+    ],
+    [
+      'operator',
+      '설치 운영자가 ‘다른 대화에 요청 보내기’ 기능을 일시 중지했습니다. 운영자에게 문의해 주세요.',
+    ],
+  ] as const)('names the %s that has the feature off', async (blockedBy, reason) => {
+    api.mine.mockResolvedValue(receive(false, blockedBy, 'requires:chat.conversation_messages'))
+    render(<AppearanceSettingsContent />)
+
+    const toggle = await screen.findByTestId('conversation-messages-receive-switch')
+    await waitFor(() => expect(toggle).toHaveAccessibleDescription(reason))
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(api.patchMine).not.toHaveBeenCalled()
+  })
+
+  it('is mine to turn on, with no reason, while the feature is on', async () => {
+    api.mine.mockResolvedValue(receive(false, 'user', 'user_off'))
+    render(<AppearanceSettingsContent />)
+
+    const toggle = await screen.findByTestId('conversation-messages-receive-switch')
+    await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'))
+    expect(toggle).not.toHaveAccessibleDescription()
   })
 })

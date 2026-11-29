@@ -1,6 +1,6 @@
 'use client'
 
-import { useSyncExternalStore } from 'react'
+import { useId, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { useTheme } from 'next-themes'
@@ -22,9 +22,14 @@ import { isSupportedLocale, SUPPORTED_LOCALES } from '@/i18n/locales'
 import { persistLocaleCookie } from '@/i18n/client-locale'
 import { Switch } from '@/components/ui/switch'
 import {
+  SettingBlockNote,
+  useMySettingBlock,
+} from '@/features/feature-settings/components/setting-block-note'
+import {
   CHAT_CONVERSATION_MESSAGES_RECEIVE,
   CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
+  CHAT_STEER,
   useMySetting,
   useMySettingValue,
   useUpdateMySettings,
@@ -186,6 +191,9 @@ function ChatInputCard() {
   const t = useTranslations('appSettings.appearance.chatInput')
   const current = useMySettingValue(CHAT_RUNNING_ENTER)
   const update = useUpdateMySettings()
+  // Applying to the running work needs the feature; my saved choice stays shown either way.
+  const steerBlock = useMySettingBlock(CHAT_STEER, 'user')
+  const steerNoteId = useId()
 
   return (
     <Card>
@@ -199,12 +207,14 @@ function ChatInputCard() {
       <CardContent className="space-y-2">
         {RUNNING_ENTER.map((option) => {
           const active = current === option
+          const blocked = option === 'steer' && steerBlock !== null
           return (
             <button
               key={option}
               type="button"
               aria-pressed={active}
-              disabled={current === undefined || update.isPending}
+              aria-describedby={blocked ? steerNoteId : undefined}
+              disabled={current === undefined || update.isPending || blocked}
               data-testid={`running-enter-${option}`}
               onClick={() => {
                 if (active) return
@@ -214,7 +224,7 @@ function ChatInputCard() {
                 )
               }}
               className={cn(
-                'flex h-10 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-[background-color,border-color,color]',
+                'flex h-10 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-[background-color,border-color,color] disabled:cursor-not-allowed disabled:opacity-60',
                 active
                   ? 'border-primary bg-primary/10 text-primary-foreground'
                   : 'border-border bg-background text-foreground hover:bg-muted',
@@ -225,6 +235,14 @@ function ChatInputCard() {
             </button>
           )
         })}
+        {steerBlock ? (
+          <SettingBlockNote
+            id={steerNoteId}
+            block={steerBlock}
+            className="text-xs"
+            testId="running-enter-steer-reason"
+          />
+        ) : null}
       </CardContent>
     </Card>
   )
@@ -235,8 +253,9 @@ function PastConversationsCard() {
   const t = useTranslations('appSettings.appearance.pastConversations')
   const setting = useMySetting(CHAT_PAST_CONVERSATIONS)
   const update = useUpdateMySettings()
-  // Off because of the company or the organization: there is nothing for me to choose.
-  const blocked = setting?.value === false && setting.blocked_by !== 'user'
+  // Off because of the company, the organization or the operator: nothing for me to choose.
+  const block = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'user')
+  const noteId = useId()
 
   return (
     <Card>
@@ -252,8 +271,9 @@ function PastConversationsCard() {
           {t('label')}
           <Switch
             aria-label={t('label')}
+            aria-describedby={block ? noteId : undefined}
             checked={setting?.value === true}
-            disabled={!setting || blocked || update.isPending}
+            disabled={!setting || block !== null || update.isPending}
             data-testid="past-conversations-switch"
             onCheckedChange={(checked) =>
               update.mutate(
@@ -264,7 +284,7 @@ function PastConversationsCard() {
             }
           />
         </label>
-        {blocked ? <p className="text-xs text-muted-foreground">{t('blocked')}</p> : null}
+        {block ? <SettingBlockNote id={noteId} block={block} className="text-xs" /> : null}
       </CardContent>
     </Card>
   )
@@ -275,8 +295,9 @@ function ConversationMessagesCard() {
   const t = useTranslations('appSettings.appearance.conversationMessages')
   const setting = useMySetting(CHAT_CONVERSATION_MESSAGES_RECEIVE)
   const update = useUpdateMySettings()
-  // Off because the company or the organization has the feature off: nothing for me to choose.
-  const blocked = setting?.value === false && setting.blocked_by !== 'user'
+  // The feature it depends on is off above me: nothing for me to choose.
+  const block = useMySettingBlock(CHAT_CONVERSATION_MESSAGES_RECEIVE, 'user')
+  const noteId = useId()
 
   return (
     <Card>
@@ -292,8 +313,9 @@ function ConversationMessagesCard() {
           {t('label')}
           <Switch
             aria-label={t('label')}
+            aria-describedby={block ? noteId : undefined}
             checked={setting?.value === true}
-            disabled={!setting || blocked || update.isPending}
+            disabled={!setting || block !== null || update.isPending}
             data-testid="conversation-messages-receive-switch"
             onCheckedChange={(checked) =>
               update.mutate(
@@ -303,7 +325,7 @@ function ConversationMessagesCard() {
             }
           />
         </label>
-        {blocked ? <p className="text-xs text-muted-foreground">{t('blocked')}</p> : null}
+        {block ? <SettingBlockNote id={noteId} block={block} className="text-xs" /> : null}
       </CardContent>
     </Card>
   )

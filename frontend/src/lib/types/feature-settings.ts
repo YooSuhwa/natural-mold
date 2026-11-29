@@ -29,6 +29,10 @@ export interface FeatureRow extends SettingState {
   stored: boolean | null
   /** What this layer says by itself: its saved value, else what it follows. */
   own: boolean
+  /**
+   * `false`: this layer cannot turn it on now. The operator stopped it, a feature it
+   * requires is off, or a layer above has it off.
+   */
   allowed_above: boolean
 }
 
@@ -37,6 +41,13 @@ export interface LimitRow extends SettingState {
   /** What this layer saved; `null` follows the layer above. */
   stored: string | null
   choices: string[]
+  /** The features the limit belongs to. Older servers omit it. */
+  applies_to?: string[]
+  /**
+   * `false` while none of those features is on: the row then carries `requires:<key>` and
+   * the layer that has it off. Older servers omit it, which means in use.
+   */
+  active?: boolean
 }
 
 export interface FeatureChange {
