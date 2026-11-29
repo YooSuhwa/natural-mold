@@ -32,6 +32,8 @@ consumes the activated lease without this module importing it).
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -55,6 +57,8 @@ PrepareInputs = Callable[[AsyncSession, ConversationRun], Awaitable[PreparationI
 MarkRunning = Callable[[AsyncSession, ConversationRun], Awaitable[Any]]
 FailRunning = Callable[[AsyncSession, ConversationRun, str], Awaitable[Any]]
 Schedule = Callable[[PreparedRunLease], Awaitable[None]]
+
+logger = logging.getLogger(__name__)
 
 
 class PreparedRunTransactionError(RuntimeError):
@@ -114,6 +118,8 @@ async def materialize_and_activate(
 ) -> PreparedRunLease:
     """Materialize, mark and commit atomically, then activate and schedule."""
 
+    timer = _PhaseTimer(trace)
+    trace = timer.mark
     registry = get_prepared_run_registry()
     transient = OnceCloser()
     lease: PreparedRunLease | None = None
@@ -175,4 +181,34 @@ async def materialize_and_activate(
         finally:
             await bounded_cleanup(fail(code, lease.digest), label="durable_fail")
         raise
+    timer.log(target.run_id)
     return lease
+
+
+class _PhaseTimer:
+    """Milliseconds per lease phase, logged like ``agent_prepare_timing`` (D1).
+
+    The compile phases (``probe_compile``, ``compile_children``, ``compile_root``) are what
+    a graph cache would save; this is how a real deployment measures them first.
+    """
+
+    def __init__(self, trace: Trace) -> None:
+        self._trace = trace
+        self._started = self._last = time.perf_counter()
+        self.timings: dict[str, int] = {}
+
+    def mark(self, phase: str) -> None:
+        now = time.perf_counter()
+        self.timings[f"{phase}_ms"] = int((now - self._last) * 1000)
+        self._last = now
+        self._trace(phase)
+
+    def log(self, run_id: object) -> None:
+        total = int((time.perf_counter() - self._started) * 1000)
+        payload = " ".join(
+            f"{key}={value}" for key, value in {**self.timings, "total_ms": total}.items()
+        )
+        message = f"prepared_lease_timing run_id={run_id} {payload}"
+        logger.debug(message)
+        if total >= 250:
+            logger.info(message)
