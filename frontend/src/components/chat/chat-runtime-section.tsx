@@ -313,6 +313,7 @@ function LangGraphRuntimeSection({
     messageQueue,
     retryFailedInput,
     threadRunNotice,
+    canRespondTo,
     onResumeDecisions,
     registerDecision,
   } = useMoldyLangGraphStream({
@@ -332,8 +333,8 @@ function LangGraphRuntimeSection({
   const isRunning = runtimeIsRunning ?? stream.isLoading
   const wasRunningRef = useRef(false)
   const hitlValue = useMemo(
-    () => ({ onResumeDecisions, registerDecision, agentId }),
-    [onResumeDecisions, registerDecision, agentId],
+    () => ({ onResumeDecisions, registerDecision, canRespondTo, agentId }),
+    [onResumeDecisions, registerDecision, canRespondTo, agentId],
   )
   usePublishSubagentRuntime(conversationId, stream)
 

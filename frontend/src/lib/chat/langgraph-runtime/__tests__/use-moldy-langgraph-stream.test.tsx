@@ -289,6 +289,7 @@ describe('useMoldyLangGraphStream', () => {
       'activities',
       'approvalRunId',
       'assistantRuntime',
+      'canRespondTo',
       'deepAgentsState',
       'messageQueue',
       'onResumeDecisions',
@@ -2572,7 +2573,8 @@ describe('useMoldyLangGraphStream', () => {
       }),
       new AIMessage({ id: 'assistant-preface-mount', content: '네, 골라봐요!' }),
     ]
-    mocks.apiFetch.mockResolvedValueOnce({
+    const hydration = Promise.withResolvers<void>()
+    const snapshot = {
       values: {
         messages: [
           {
@@ -2613,9 +2615,10 @@ describe('useMoldyLangGraphStream', () => {
           ],
         },
       ],
-    })
+    }
+    mocks.apiFetch.mockReturnValueOnce(hydration.promise.then(() => snapshot))
 
-    renderHook(
+    const { result } = renderHook(
       () =>
         useMoldyLangGraphStream({
           agentId: 'agent-ask-user-state',
@@ -2624,7 +2627,12 @@ describe('useMoldyLangGraphStream', () => {
       { wrapper: createQueryWrapper() },
     )
 
+    expect(result.current.canRespondTo('intr-ask-user-mount', 0)).toBe(false)
+    await act(async () => hydration.resolve())
     await waitFor(() => {
+      expect(result.current.canRespondTo('intr-ask-user-mount', 0)).toBe(true)
+      expect(result.current.canRespondTo('another-interrupt', 0)).toBe(false)
+      expect(result.current.canRespondTo('intr-ask-user-mount', 1)).toBe(false)
       expect(mocks.apiFetch).toHaveBeenCalledWith(
         `/api/conversations/${conversationId}/langgraph/threads/${conversationId}/state`,
       )

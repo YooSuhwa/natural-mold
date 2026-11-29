@@ -293,6 +293,16 @@ export function useMoldyLangGraphStream({
   )
 
   const refreshLifecycle = useCallback(() => refreshThreadLifecycleStream(stream), [stream])
+  // History can render a form before its interrupted task is available to the controller.
+  const activeInterrupts = interruptView.payloadsById
+  const canRespondTo = useCallback(
+    (interruptId?: string | null, actionIndex?: number) =>
+      !!interruptId &&
+      actionIndex !== undefined &&
+      Number.isInteger(actionIndex) &&
+      !!activeInterrupts.get(interruptId)?.action_requests[actionIndex],
+    [activeInterrupts],
+  )
   const { onResumeDecisions, registerDecision } = useHitlDecisionController({
     conversationId,
     stream,
@@ -336,6 +346,7 @@ export function useMoldyLangGraphStream({
     activities,
     deepAgentsState,
     sendMessage,
+    canRespondTo,
     onResumeDecisions,
     registerDecision,
     messageQueue,
