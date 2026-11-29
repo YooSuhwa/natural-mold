@@ -36,6 +36,7 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.user import User
 from app.services import conversation_run_queue_service, conversation_run_service
+from app.services.chat_resource_context import UNTITLED_CONVERSATION
 from app.services.conversation_run_creation import RunSource
 from app.tools.risk import ToolRiskLevel, get_tool_risk
 from tests.authz.unit_scope_fixture import unit_context
@@ -170,7 +171,7 @@ async def test_a_request_starts_the_other_conversation_and_its_answer_comes_back
     )
     text = cast("list[dict[str, str]]", queued.input_payload["messages"])[0]["content"]
     assert text.startswith("Another conversation of the same user sent a request.")
-    assert "<from-title>오늘 대화</from-title>" in text and "MDA 리서치" in text
+    assert f"<from-title>{UNTITLED_CONVERSATION}</from-title>" in text and "MDA 리서치" in text
     assert "still needs the approvals" in text and "sent back to that conversation once" in text
     messages_on.assert_awaited_once_with(target)
     sent = (
@@ -208,6 +209,26 @@ async def test_a_request_starts_the_other_conversation_and_its_answer_comes_back
         await db.scalars(select(AuditEvent).where(AuditEvent.action == service.REPLY_ACTION))
     ).all()
     assert len(replied) == 1
+
+
+async def test_send_returns_only_a_title_safe_for_another_conversation(db: AsyncSession) -> None:
+    scope, target = await _pair(db)
+    room = await db.get(Conversation, target)
+    assert room is not None
+    room.title = None
+    await db.commit()
+    _, title = await service.send(
+        db, scope, target, "request", expect_reply=False, tool_call_id="1"
+    )
+    assert title == ""  # An ordinary, untitled conversation is reachable.
+    await db.commit()
+    room.title = "Protected title"
+    await db.commit()
+    await _run(db, target)
+    _, title = await service.send(
+        db, scope, target, "request", expect_reply=False, tool_call_id="2"
+    )
+    assert title == UNTITLED_CONVERSATION
 
 
 @pytest.mark.parametrize("state", ["working", "waiting"])

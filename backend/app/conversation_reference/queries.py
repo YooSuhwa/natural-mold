@@ -129,6 +129,17 @@ def _files(scope: ReferenceScope) -> tuple[ColumnElement[bool], ...]:
     )
 
 
+def visible_title(context: OrgContext) -> ColumnElement[str]:
+    """A title safe to copy into another conversation, including during an unchecked run."""
+    return case(
+        (
+            Conversation.id.in_(protected_conversations(context.tenant_id)),
+            UNTITLED_CONVERSATION,
+        ),
+        else_=func.coalesce(Conversation.title, ""),
+    ).label("title")
+
+
 async def message_target(
     db: AsyncSession, scope: ReferenceScope, conversation_id: uuid.UUID
 ) -> str | None:
@@ -138,7 +149,7 @@ async def message_target(
     agent, other than the one it is in. Unlike reading, the target may be working.
     """
     return await db.scalar(
-        select(Conversation.title).where(
+        select(visible_title(scope.context)).where(
             Conversation.id == conversation_id,
             Conversation.id != scope.conversation_id,
             *_ordinary(scope),
@@ -177,13 +188,7 @@ async def search_conversations(
     """Earlier conversations whose title contains ``query`` (titles only, newest first)."""
     await _require_on(db, scope)
     filters = list(_in_reach(scope))
-    title = case(
-        (
-            Conversation.id.in_(protected_conversations(scope.context.tenant_id)),
-            UNTITLED_CONVERSATION,
-        ),
-        else_=func.coalesce(Conversation.title, ""),
-    ).label("title")
+    title = visible_title(scope.context)
     term = query.strip()
     if term:
         filters.append(func.lower(title).like(_like(term), escape="\\"))
