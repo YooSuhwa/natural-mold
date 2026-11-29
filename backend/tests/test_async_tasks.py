@@ -238,6 +238,30 @@ async def test_an_agent_starts_only_as_many_tasks_as_its_organization_allows(
     assert (await _start(db, parent, call="call-2")).id != first.id
 
 
+async def test_one_child_waiting_for_approval_does_not_hold_nine_sibling_results(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = REGISTRY[ASYNC_MAX_CONCURRENT]
+    monkeypatch.setitem(
+        cast("dict[str, Setting]", REGISTRY),
+        ASYNC_MAX_CONCURRENT,
+        replace(limit, defaults={"personal": "10", "company": "10"}),
+    )
+    jobs = [await _start(db, parent, call=f"research-{index}") for index in range(10)]
+    waiting, *siblings = jobs
+    await _end(db, waiting.child_run_id, "interrupted", interrupt_id="review")
+    for sibling in siblings:
+        await _end(db, sibling.child_run_id)
+        await results.deliver_job_result(sibling.id, OWNER)
+
+    inputs, steers = await _inbox(db, parent.scope.conversation_id)
+    assert inputs == [] and len(steers) == len(siblings)
+    assert {row.sender_task_id for row in steers} == {job.id for job in siblings}
+    assert all(row.run_id == parent.run_id and row.status == "pending" for row in steers)
+    assert (await _run(db, parent.run_id)).status == "running"
+    assert (await _run(db, waiting.child_run_id)).status == "interrupted"
+
+
 @pytest.mark.parametrize("state", ["idle", "working", "waiting"])
 async def test_the_parent_is_given_the_result_once_whatever_it_is_doing(
     db: AsyncSession, parent: Parent, background_work_on: AsyncMock, state: str
