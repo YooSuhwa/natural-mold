@@ -189,7 +189,10 @@ async def run_broker_events(
                 cursor = event["id"] or cursor
                 last_event = event
             yield event
-    if broker.owner_generation and not (last_event and is_root_terminal(last_event, broker.run_id)):
+    # With enrollment enabled, even a generation-zero run may have finished
+    # between route selection and the first ownership check.
+    checked_owner = bool(broker.owner_generation) or settings.chat_run_recovery_enabled
+    if checked_owner and not (last_event and is_root_terminal(last_event, broker.run_id)):
         from app.services.conversation_run_broker_tail import terminal_broker_tail
 
         for event in await terminal_broker_tail(

@@ -31,7 +31,10 @@ async def terminal_broker_tail(
     delivered: bool,
     include_cursor: bool,
 ) -> list[BrokeredEvent]:
-    run_id = uuid.UUID(broker.run_id)
+    try:
+        run_id = uuid.UUID(broker.run_id)
+    except ValueError:
+        return []  # Older local streams can have no durable run.
     try:
         async with tenant_session(context, maker=conversation_stream_service.async_session) as db:
             conversation = await load_private_conversation(db, conversation_id, context)

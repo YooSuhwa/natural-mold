@@ -400,16 +400,20 @@ async def test_displaced_owner_cannot_send_an_evicted_cursor_notice(
     assert [frame async for frame in stream] == []
 
 
+@pytest.mark.parametrize("generation", [0, 2])
 @pytest.mark.parametrize("ag_ui", [False, True])
 async def test_commit_before_first_broker_read_respects_evicted_resume_cursor(
     owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
     ag_ui: bool,
+    generation: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.routers.conversation_ag_ui import _broker_ag_ui_generator
     from app.routers.conversation_runs import _broker_run_generator
 
     cid, rid, broker = owned_broker
-    broker.owner_generation = 2
+    broker.owner_generation = generation
+    monkeypatch.setattr(attach.settings, "chat_run_recovery_enabled", True)
     context = unit_context(TEST_USER_ID)
     prefix = {"id": "prefix", "event": "content_delta", "data": {"delta": "do-not-replay"}}
     middle = {
@@ -425,6 +429,7 @@ async def test_commit_before_first_broker_read_respects_evicted_resume_cursor(
     async with TestSession() as db:
         run = await db.get(ConversationRun, rid)
         assert run is not None
+        run.owner_generation = generation
         run.status, run.is_active, run.last_event_id = "completed", False, "last"
         db.add(
             MessageEvent(
