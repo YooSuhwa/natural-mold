@@ -26,7 +26,7 @@ from app.error_codes import conversation_not_found, resume_interrupt_pending, re
 from app.models.message_event import MessageEvent
 from app.routers import chat_run_handoff
 from app.routers.chat_run_entries import _broker_resume_generator, _replay_resume_generator
-from app.routers.conversation_agent_protocol_attach import while_broker_owner
+from app.routers.conversation_agent_protocol_attach import run_broker_events
 from app.routers.conversation_agent_protocol_interrupts import require_allowed_rest_resume
 from app.schemas.conversation import ResumeRequest
 from app.services import chat_service, conversation_run_service, trace_storage
@@ -155,11 +155,16 @@ async def stream_resume(
             after_id,
         )
         return sse_response(
-            while_broker_owner(
-                _broker_resume_generator(broker, after_id, secret_values=secrets),
-                broker=broker,
-                conversation_id=conversation_id,
-                context=context,
+            _broker_resume_generator(
+                broker,
+                after_id,
+                secret_values=secrets,
+                events=run_broker_events(
+                    broker,
+                    after_id=after_id,
+                    conversation_id=conversation_id,
+                    context=context,
+                ),
             ),
             extra_headers={
                 "X-Run-Id": run_id_str,

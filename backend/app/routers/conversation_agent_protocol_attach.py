@@ -17,6 +17,7 @@ from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service, conversation_stream_service
+from app.services.conversation_run_terminal_delivery import is_root_terminal
 
 _RUN_ATTACH_SETTLE_SECONDS = 1.0
 _RUN_ATTACH_SETTLE_INTERVAL_SECONDS = 0.05
@@ -151,3 +152,52 @@ def broker_events_while_owned(
         context=context,
         authorize_publications=True,
     )
+
+
+async def run_broker_events(
+    broker: EventBroker,
+    *,
+    after_id: str | None,
+    conversation_id: uuid.UUID,
+    context: OrgContext,
+    gap: BrokeredEvent | None = None,
+    resume_cursor: str | None = None,
+    include_cursor: bool = False,
+    authorize_publications: bool = False,
+) -> AsyncGenerator[BrokeredEvent, None]:
+    """Drain a same-owner terminal commit if its local publication lost the race."""
+
+    async def subscribe() -> AsyncGenerator[BrokeredEvent, None]:
+        if gap is not None:
+            yield gap
+        async with aclosing(broker.subscribe(after_id=after_id)) as source:
+            async for event in source:
+                yield event
+
+    cursor = resume_cursor or after_id
+    last_event: BrokeredEvent | None = None
+    live = while_broker_owner(
+        subscribe(),
+        broker=broker,
+        conversation_id=conversation_id,
+        context=context,
+        authorize_publications=authorize_publications,
+    )
+    async with aclosing(live):
+        async for event in live:
+            if event is not gap:
+                cursor = event["id"] or cursor
+                last_event = event
+            yield event
+    if broker.owner_generation and not (last_event and is_root_terminal(last_event, broker.run_id)):
+        from app.services.conversation_run_broker_tail import terminal_broker_tail
+
+        for event in await terminal_broker_tail(
+            broker,
+            conversation_id,
+            context,
+            cursor=cursor,
+            delivered=last_event is not None,
+            include_cursor=include_cursor and last_event is None,
+        ):
+            yield event

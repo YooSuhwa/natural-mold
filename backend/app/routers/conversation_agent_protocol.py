@@ -16,8 +16,8 @@ from app.dependencies import CurrentUser, get_current_user, get_db, get_org_cont
 from app.routers import conversation_agent_protocol_state as state_api
 from app.routers.conversation_agent_protocol_attach import (
     live_broker_for_run,
+    run_broker_events,
     wait_for_live_broker_or_terminal,
-    while_broker_owner,
 )
 from app.routers.conversation_agent_protocol_commands import handle_thread_command
 from app.routers.conversation_agent_protocol_contracts import (
@@ -355,16 +355,16 @@ async def subscribe_thread_events(
                 extra_headers=protocol_headers(mode="replay"),
             )
         if broker is not None:
-            stream = protocol_broker_generator(
-                broker, thread_id=str(conversation.id), params=params, after_id=after_id
+            live_events = run_broker_events(
+                broker,
+                after_id=after_id,
+                conversation_id=conversation.id,
+                context=context,
+                authorize_publications=True,
             )
             return sse_response(
-                while_broker_owner(
-                    stream,
-                    broker=broker,
-                    conversation_id=conversation.id,
-                    context=context,
-                    authorize_publications=True,
+                protocol_broker_generator(
+                    broker, thread_id=str(conversation.id), params=params, events=live_events
                 ),
                 extra_headers=protocol_headers(mode="live", run_id=str(current_run.id)),
             )

@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
-from app.agent_runtime.event_broker import EventBroker, slice_events_after
+from app.agent_runtime.event_broker import BrokeredEvent, EventBroker, slice_events_after
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.streaming import format_sse
 from app.authz.conversation_agent_checks import require_scoped_agent_permission
@@ -153,9 +153,10 @@ async def _broker_resume_generator(
     broker: EventBroker,
     after_id: str | None,
     *,
+    events: AsyncGenerator[BrokeredEvent, None] | None = None,
     secret_values: Iterable[str] | None = None,
 ) -> AsyncGenerator[str, None]:
-    async for evt in broker.subscribe(after_id=after_id):
+    async for evt in events if events is not None else broker.subscribe(after_id=after_id):
         yield format_sse(
             evt["event"],
             project_and_redact_protocol_data(

@@ -10,7 +10,7 @@ from app.agent_runtime.run_metrics_types import TerminalRunState
 _TERMINAL_STATUSES = frozenset({"completed", "canceled", "failed", "interrupted", "stale"})
 
 
-def _status(event: Mapping[str, object]) -> str | None:
+def terminal_event_status(event: Mapping[str, object]) -> str | None:
     if event.get("event") == event_names.MESSAGE_END:
         data = event.get("data")
         value = data.get("status") if isinstance(data, Mapping) else None
@@ -28,8 +28,8 @@ def _status(event: Mapping[str, object]) -> str | None:
     return value if value in _TERMINAL_STATUSES else None
 
 
-def _is_root_terminal(event: Mapping[str, object], run_id: str) -> bool:
-    if _status(event) is None:
+def is_root_terminal(event: Mapping[str, object], run_id: str) -> bool:
+    if terminal_event_status(event) is None:
         return False
     event_run_id = event.get("run_id")
     if isinstance(event_run_id, str):
@@ -73,7 +73,7 @@ class OwnerTerminalDelivery:
         await self._broker.wait_until_subscribed()
 
     def publish_nowait(self, event: BrokeredEvent) -> None:
-        if _is_root_terminal(event, self.run_id):
+        if is_root_terminal(event, self.run_id):
             self._live_terminal = event
             return
         self._broker.publish_nowait(event)
@@ -81,7 +81,7 @@ class OwnerTerminalDelivery:
     async def persist(self, events: list[dict[str, Any]]) -> None:
         nonterminal: list[dict[str, Any]] = []
         for event in events:
-            if _is_root_terminal(event, self.run_id):
+            if is_root_terminal(event, self.run_id):
                 self._persisted_terminal = event
             else:
                 nonterminal.append(event)
@@ -93,14 +93,14 @@ class OwnerTerminalDelivery:
 
     def remove_staged_terminal_from_trace(self) -> None:
         self._trace_sink[:] = [
-            event for event in self._trace_sink if not _is_root_terminal(event, self.run_id)
+            event for event in self._trace_sink if not is_root_terminal(event, self.run_id)
         ]
 
     def terminal_events_for_status(
         self,
         status: TerminalRunState,
     ) -> tuple[BrokeredEvent, dict[str, Any]]:
-        staged_status = _status(self._persisted_terminal or {})
+        staged_status = terminal_event_status(self._persisted_terminal or {})
         if (
             status != "canceled"
             and staged_status == status

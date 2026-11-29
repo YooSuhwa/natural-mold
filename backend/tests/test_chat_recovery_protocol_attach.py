@@ -4,6 +4,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from typing import Literal
 
 import pytest
 from httpx import AsyncClient
@@ -247,3 +248,207 @@ async def test_broker_checks_new_publication_before_the_next_periodic_read(
         broker.publish_nowait({"id": "", "event": "message", "data": {"chunk": "new output"}})
         with pytest.raises(StopAsyncIteration):
             await asyncio.wait_for(anext(stream), timeout=2)
+
+
+@pytest.mark.parametrize(
+    ("route", "status"),
+    [("run", "completed"), ("resume", "canceled"), ("ag-ui", "completed"), ("v3", "stale")],
+)
+async def test_same_owner_commit_before_publication_delivers_tail_once(
+    client: AsyncClient,
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    status: Literal["completed", "canceled", "stale"],
+) -> None:
+    from app.services import conversation_run_service, trace_storage
+
+    conversation_id, run_id, broker = owned_broker
+    broker.owner_generation = 2
+    after_commit = asyncio.Event()
+    monkeypatch.setattr(attach, "_RUN_OWNER_POLL_SECONDS", 0.03)
+    payload = stored_protocol_event(
+        run_id=str(run_id),
+        thread_id=str(conversation_id),
+        seq=2,
+        method="messages",
+        data={"chunk": "durable-tail"},
+        event_id="second",
+    )
+
+    async def finish() -> None:
+        await broker.wait_until_subscribed()
+        async with TestSession() as db:
+            run = await db.get(ConversationRun, run_id)
+            assert run is not None
+            await trace_storage.append_events(
+                db,
+                conversation_id=conversation_id,
+                assistant_msg_id=str(run_id),
+                events_chunk=[
+                    {"id": "buffered", "event": "message", "data": {"chunk": "from-local"}},
+                    dict(payload),
+                ],
+            )
+            await conversation_run_service.finalize_run_outputs_for_status(
+                db,
+                run,
+                status,
+                terminal_event={
+                    "id": f"{run_id}-{status}",
+                    "event": "message_end",
+                    "data": {"usage": {}, "content": "", "status": status},
+                },
+            )
+            run.status, run.is_active = status, False
+            await db.commit()
+        after_commit.set()
+        # The local worker may even disappear before publishing the terminal event.
+
+    path = f"/api/conversations/{conversation_id}"
+    match route:
+        case "run":
+            request = client.get(f"{path}/runs/{run_id}/stream")
+        case "resume":
+            request = client.get(f"{path}/stream", params={"run_id": str(run_id)})
+        case "ag-ui":
+            request = client.get(f"{path}/runs/{run_id}/ag-ui-stream")
+        case _:
+            request = client.post(_url(conversation_id), json={"channels": ["messages"]})
+
+    response, _ = await asyncio.wait_for(asyncio.gather(request, finish()), timeout=4)
+    assert after_commit.is_set()
+    assert response.status_code == 200
+    assert response.headers["x-resume-mode"] == "live"
+    if route == "ag-ui":
+        assert response.text.count("event: RUN_FINISHED\n") == 1
+    else:
+        assert response.text.count("from-local") == 1
+        assert response.text.count("durable-tail") == 1
+        if route != "v3":
+            assert response.text.count("id: " + f"{run_id}-{status}\n") == 1
+
+
+@pytest.mark.parametrize("deny", ["other-generation", "revoked", "rolled-back"])
+async def test_local_attach_excludes_unavailable_terminal(
+    client: AsyncClient,
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
+    monkeypatch: pytest.MonkeyPatch,
+    deny: str,
+) -> None:
+    conversation_id, run_id, broker = owned_broker
+    broker.owner_generation = 2
+    monkeypatch.setattr(attach, "_RUN_OWNER_POLL_SECONDS", 0.03)
+
+    async def stop() -> None:
+        await broker.wait_until_subscribed()
+        async with TestSession() as db:
+            run = await db.get(ConversationRun, run_id)
+            assert run is not None
+            run.status, run.is_active = "completed", False
+            db.add(
+                MessageEvent(
+                    conversation_id=conversation_id,
+                    assistant_msg_id=str(run_id),
+                    events=[
+                        {"id": "hidden", "event": "message_end", "data": {"status": "completed"}}
+                    ],
+                    status="completed",
+                    last_event_id="hidden",
+                )
+            )
+            if deny == "other-generation":
+                run.owner_generation += 1
+            if deny == "revoked":
+                member = await db.get(OrganizationMember, (run.org_id, run.user_id))
+                assert member is not None
+                member.status = "suspended"
+            if deny == "rolled-back":
+                await db.rollback()
+            else:
+                await db.commit()
+        broker.close()
+
+    response, _ = await asyncio.wait_for(
+        asyncio.gather(
+            client.get(f"/api/conversations/{conversation_id}/runs/{run_id}/stream"), stop()
+        ),
+        timeout=4,
+    )
+    assert response.status_code == 200
+    assert "hidden" not in response.text
+
+
+@pytest.mark.parametrize("ag_ui", [False, True])
+async def test_displaced_owner_cannot_send_an_evicted_cursor_notice(
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
+    ag_ui: bool,
+) -> None:
+    from app.routers.conversation_ag_ui import _broker_ag_ui_generator
+    from app.routers.conversation_runs import _broker_run_generator
+
+    conversation_id, run_id, broker = owned_broker
+    context = unit_context(TEST_USER_ID)
+    if ag_ui:
+        stream = _broker_ag_ui_generator(
+            broker, "evicted:ag:0", conversation_id=conversation_id, run_id=run_id, context=context
+        )
+    else:
+        stream = _broker_run_generator(
+            broker, "evicted", conversation_id=conversation_id, context=context
+        )
+    assert [frame async for frame in stream] == []
+
+
+@pytest.mark.parametrize("ag_ui", [False, True])
+async def test_commit_before_first_broker_read_respects_evicted_resume_cursor(
+    owned_broker: tuple[uuid.UUID, uuid.UUID, EventBroker],
+    ag_ui: bool,
+) -> None:
+    from app.routers.conversation_ag_ui import _broker_ag_ui_generator
+    from app.routers.conversation_runs import _broker_run_generator
+
+    cid, rid, broker = owned_broker
+    broker.owner_generation = 2
+    context = unit_context(TEST_USER_ID)
+    prefix = {"id": "prefix", "event": "content_delta", "data": {"delta": "do-not-replay"}}
+    middle = {
+        "id": "middle",
+        "event": "message_start",
+        "data": {"id": str(rid), "role": "assistant"},
+    }
+    end = {
+        "id": "last",
+        "event": "message_end",
+        "data": {"content": "", "usage": {}, "status": "completed"},
+    }
+    async with TestSession() as db:
+        run = await db.get(ConversationRun, rid)
+        assert run is not None
+        run.status, run.is_active, run.last_event_id = "completed", False, "last"
+        db.add(
+            MessageEvent(
+                conversation_id=cid,
+                assistant_msg_id=str(rid),
+                events=[prefix, middle, end],
+                last_event_id="last",
+                status="completed",
+            )
+        )
+        await db.commit()
+    if ag_ui:
+        stream = _broker_ag_ui_generator(
+            broker, "middle:ag:0", conversation_id=cid, run_id=rid, context=context
+        )
+    else:
+        stream = _broker_run_generator(broker, "middle", conversation_id=cid, context=context)
+    frames = "".join([frame async for frame in stream])
+    assert "do-not-replay" not in frames
+    assert "broker_gap" not in frames
+    if ag_ui:
+        assert "id: middle:ag:0\n" not in frames
+        assert frames.count("id: middle:ag:1\n") == 1
+        assert frames.count("event: RUN_FINISHED\n") == 1
+    else:
+        assert "id: middle\n" not in frames
+        assert frames.count("id: last\n") == 1
