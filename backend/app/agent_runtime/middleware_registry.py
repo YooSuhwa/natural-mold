@@ -455,18 +455,19 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
     return instances
 
 
+def provider_middleware_types(provider: str) -> tuple[str, ...]:
+    """Middleware the provider requires in addition to the Deep Agents stack."""
+    # Deep Agents already injects Anthropic prompt caching.
+    return ("openai_moderation",) if provider == "openai" else ()
+
+
 def get_provider_middleware(provider: str) -> list:
     """Return auto-applied middleware instances for a given model provider.
 
     E.g. Anthropic models automatically get prompt caching middleware.
     Returns an empty list if the middleware classes are not importable.
     """
-    provider_map: dict[str, list[str]] = {
-        # DeepAgents injects Anthropic prompt caching itself.
-        "anthropic": [],
-        "openai": ["openai_moderation"],
-    }
-    types = provider_map.get(provider, [])
+    types = provider_middleware_types(provider)
     if not types:
         return []
     return build_middleware_instances([{"type": t, "params": {}} for t in types])

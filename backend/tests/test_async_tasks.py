@@ -38,12 +38,14 @@ from app.feature_settings import (
     Stored,
     decide,
 )
+from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.memory import AgentMemorySettings
+from app.models.model import Model
 from app.services import conversation_run_queue_service
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
@@ -116,6 +118,9 @@ async def _parent_run(db: AsyncSession, conversation: Conversation) -> Conversat
 @pytest.fixture
 async def parent(db: AsyncSession) -> Parent:
     _root, child, conversation = await _seed_execution_tree(db)
+    model = await db.get(Model, child.model_id)
+    assert model is not None
+    model.provider = "openai_compatible"
     child.runtime_policy = {"version": 1}
     db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
     await db.commit()
@@ -670,6 +675,39 @@ async def test_only_an_ordinary_conversation_names_subagents_to_start(
     conversation.source = "ui"
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
+
+
+@pytest.mark.parametrize("unsupported", ["native_moderation", "memory_writes"])
+async def test_an_unsupported_target_is_not_offered_and_a_stale_offer_cannot_launch(
+    db: AsyncSession, parent: Parent, unsupported: str
+) -> None:
+    conversation = await db.get(Conversation, parent.scope.conversation_id)
+    assert conversation is not None
+    agent_id = parent.target.agent_id
+    child = await db.get(Agent, uuid.UUID(agent_id))
+    assert child is not None
+    model = await db.get(Model, child.model_id)
+    assert model is not None
+    if unsupported == "native_moderation":
+        model.provider = "openai"
+    else:
+        memory = await db.get(AgentMemorySettings, child.id)
+        assert memory is not None
+        memory.memory_policy_override = "inherit"
+    await db.commit()
+    policy = RuntimePolicyV1.model_validate(
+        {"version": 1, "async_subagents": {"agents": {agent_id: {}}}}
+    )
+    spec = {"name": "child", "_moldy_actor_id": agent_id}
+
+    assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
+    with pytest.raises(TaskRefused):
+        await _start(db, parent)
+    assert await db.scalar(select(IndependentChatJob.id)) is None
+    assert (
+        await db.scalar(select(Conversation.id).where(Conversation.source == "independent_job"))
+        is None
+    )
 
 
 async def test_a_company_allows_background_work_before_its_agents_use_it(

@@ -12,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import AgentRunSource
+from app.async_tasks.targets import prepared_target_ids
 from app.authz.independent_job_authority import (
     authorize_independent_target,
     list_independent_targets,
@@ -147,6 +148,12 @@ async def _accept_authorized_job(
     if run.status not in {"running", "completed", "interrupted"}:
         raise HTTPException(409, "Parent run cannot start an independent job")
     if started_by is not None:
+        if not await prepared_target_ids(db, context, (data.target_id,)):
+            raise AppError(
+                "independent_job_unsupported_agent",
+                "이 에이전트의 모델 또는 실행 설정은 백그라운드 작업을 지원하지 않습니다",
+                status=409,
+            )
         # The execution proof already holds this parent conversation. Check after the
         # replay lookup so parallel starts share one limit and a retry uses no slot.
         limit = await effective_limit(db, ASYNC_MAX_CONCURRENT, context)

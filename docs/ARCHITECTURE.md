@@ -541,7 +541,13 @@ Moldy's.
   the agent's editor listed in `runtime_policy.async_subagents`. The organization allows
   it with `agents.async_subagents` (which needs `chat.work_notifications`); the
   installation with `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` and
-  `INBOX_AGENT_SOURCES_ENABLED`. A subagent never gets the tools.
+  `INBOX_AGENT_SOURCES_ENABLED`. A subagent never gets the tools. A background task needs
+  a prepared execution lease. The parent offers eligible targets and checks their stored
+  configuration again before accepting a new task. In particular, native OpenAI requires
+  a separate moderation request which the lease cannot authorize. Chat memory writes also
+  require an execution surface the lease does not supply. Such a target remains
+  available for synchronous delegation. The worker also verifies credentials, tool approvals
+  and current execution authority when preparing the run.
 - **Execution.** The child run is accepted with the task and handed to a run worker in
   the same transaction (`conversation.run` job); without a worker the API's queue
   recovery starts it. It keeps running after the parent has answered.

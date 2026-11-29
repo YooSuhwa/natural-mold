@@ -32,7 +32,9 @@ from app.agent_runtime.runtime_policy import (
     RuntimePolicyV1,
 )
 from app.agent_runtime.subagents import build_subagents_config
+from app.async_tasks.targets import prepared_target_ids
 from app.authz.conversation_scope import require_private_conversation
+from app.authz.independent_job_authority import supports_independent_chat_memory
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.dependencies import CurrentUser
@@ -380,6 +382,16 @@ async def async_subagent_targets(
         _MOLDY_ACTOR_ID_KEY as MOLDY_ACTOR_ID_KEY,
     )
 
+    candidates = {
+        uuid.UUID(str(spec[MOLDY_ACTOR_ID_KEY]))
+        for spec in subagents
+        if str(spec.get(MOLDY_ACTOR_ID_KEY)) in chosen
+    }
+    eligible = {
+        str(agent_id)
+        for agent_id in await prepared_target_ids(db, context, candidates)
+        if await supports_independent_chat_memory(db, context, agent_id)
+    }
     return tuple(
         AsyncSubagentTarget(
             agent_id=str(spec[MOLDY_ACTOR_ID_KEY]),
@@ -389,5 +401,5 @@ async def async_subagent_targets(
             update_strategy=chosen[str(spec[MOLDY_ACTOR_ID_KEY])].update_strategy,
         )
         for spec in subagents
-        if str(spec.get(MOLDY_ACTOR_ID_KEY)) in chosen
+        if str(spec.get(MOLDY_ACTOR_ID_KEY)) in eligible
     )

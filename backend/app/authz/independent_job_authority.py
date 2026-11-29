@@ -88,6 +88,23 @@ def _check_snapshot(conversation: Conversation, run: ConversationRun) -> None:
         )
 
 
+async def supports_independent_chat_memory(
+    db: AsyncSession, context: OrgContext, agent_id: UUID
+) -> bool:
+    """An independent CHAT root uses the chat caller's memory policy, even with fixed identity."""
+    if not memory_access("chat").write_tools:
+        return True
+    try:
+        policy = await resolve_effective_policy(
+            db, context=context, agent_id=agent_id, persist_defaults=False
+        )
+    except AppError as denied:
+        if denied.status in (403, 404):
+            return False
+        raise
+    return policy.write_policy == "off"
+
+
 async def _admitted_targets(
     db: AsyncSession, parent: ConversationRun, context: OrgContext, selected_agent_id: UUID | None
 ) -> list[Agent]:
@@ -147,24 +164,11 @@ async def _admitted_targets(
             continue
         if await stop_for_agent(db, tenant_id=context.tenant_id, agent_id=child.id):
             continue
-        # The delegated target becomes a new CHAT root. Its private memory settings
-        # follow the authenticated chat caller even for a fixed-identity agent.
         if (
             child.runtime_profile != "standard"
             or child.model_fallback_list
             or child.runtime_policy is None
-            or (
-                memory_access("chat").write_tools
-                and (
-                    await resolve_effective_policy(
-                        db,
-                        context=context,
-                        agent_id=child.id,
-                        persist_defaults=False,
-                    )
-                ).write_policy
-                != "off"
-            )
+            or not await supports_independent_chat_memory(db, context, child.id)
         ):
             if selected_agent_id == child.id:
                 raise AppError(
