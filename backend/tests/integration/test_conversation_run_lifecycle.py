@@ -510,10 +510,15 @@ async def test_interrupt_event_finalizes_run_as_interrupted(
     assert "conversation.run_interrupted" in await _audit_actions_for_run(run_id)
 
 
+@pytest.mark.parametrize("scheduler_jobs", [False, True], ids=["owners", "leader-sweeps"])
 @pytest.mark.asyncio
 async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     monkeypatch: pytest.MonkeyPatch,
+    scheduler_jobs: bool,
 ) -> None:
+    from functools import partial
+
+    from app.database import platform_sessions, tenant_session
     from app.services import conversation_run_recovery
     from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
     from tests.feature_setting_helpers import company_default_on
@@ -537,9 +542,24 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         await save_model_boundary(dead.fence)
         # A new run would now enable steering, but takeover must rebuild the original graph.
         company_default_on(monkeypatch)
-        results = await asyncio.gather(dead.sweep("next-a"), dead.sweep("next-b"))
-
-        assert sorted(results) == [0, 1]
+        if scheduler_jobs:
+            # Both registered jobs run with separate transactions against the same owner.
+            monkeypatch.setattr(
+                conversation_run_recovery,
+                "recover_stale_chat_runs",
+                partial(
+                    conversation_run_recovery.recover_stale_chat_runs,
+                    company_session=partial(tenant_session, maker=dead.sessions),
+                ),
+            )
+            factory = platform_sessions("conversation_run.lifecycle", maker=dead.sessions)
+            await asyncio.gather(
+                conversation_run_recovery.sweep_recoverable_chat_runs(session_factory=factory),
+                conversation_run_service.sweep_stale_conversation_runs(session_factory=factory),
+            )
+        else:
+            results = await asyncio.gather(dead.sweep("next-a"), dead.sweep("next-b"))
+            assert sorted(results) == [0, 1]
         assert len(launched) == 1
         replacement = launched[0]
         assert replacement.run_id == dead.fence.run_id
