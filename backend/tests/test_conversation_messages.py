@@ -105,6 +105,9 @@ async def _run(
 async def _pair(db: AsyncSession) -> tuple[SendScope, uuid.UUID]:
     """A working sender conversation and an idle earlier conversation with the same agent."""
     sender = await seed_conversation_with_agent(conv_title="오늘 대화")
+    owner = await db.get(User, TEST_USER_ID)
+    assert owner is not None
+    owner.preferences = {CONVERSATION_MESSAGES_RECEIVE: True}
     target = await _sibling(db, sender, "지난 세션")
     run = await _run(db, sender)
     assert run.agent_id is not None
@@ -301,6 +304,10 @@ async def test_the_user_can_turn_requests_from_other_conversations_off(
         await _send(db, scope, target)
 
     owner.preferences = {}
+    await db.commit()
+    with pytest.raises(SendRefused):
+        await _send(db, scope, target)
+    owner.preferences = {CONVERSATION_MESSAGES_RECEIVE: True}
     await db.commit()
     assert (await _send(db, scope, target)).created is True
     # The organization's switch closes it for everyone in it.

@@ -137,7 +137,7 @@ describe('다른 대화의 요청 받기 설정', () => {
     vi.clearAllMocks()
   })
 
-  it('lets me stop receiving, and receive again by clearing my own value', async () => {
+  it('records my explicit choice when enabling and disabling requests', async () => {
     api.mine.mockResolvedValue(receive(true, null))
     api.patchMine
       .mockResolvedValueOnce(receive(false, 'user', 'user_off'))
@@ -155,7 +155,7 @@ describe('다른 대화의 요청 받기 설정', () => {
 
     await userEvent.click(toggle)
     expect(api.patchMine).toHaveBeenLastCalledWith(
-      { [CHAT_CONVERSATION_MESSAGES_RECEIVE]: null },
+      { [CHAT_CONVERSATION_MESSAGES_RECEIVE]: true },
       expect.anything(),
     )
   })

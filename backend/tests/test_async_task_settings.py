@@ -69,7 +69,12 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
 
 def test_a_user_chooses_whether_other_conversations_may_send_requests() -> None:
     allowed = Stored(kind="company", company={CONVERSATION_MESSAGES: True})
-    assert decide(CONVERSATION_MESSAGES_RECEIVE, allowed).value is True
+    assert decide(CONVERSATION_MESSAGES_RECEIVE, allowed).value is False
+    assert check_storable(CONVERSATION_MESSAGES_RECEIVE, "user", True, allowed) is True
+    opted_in = Stored(
+        kind="company", company=allowed.company, user={CONVERSATION_MESSAGES_RECEIVE: True}
+    )
+    assert decide(CONVERSATION_MESSAGES_RECEIVE, opted_in).value is True
     declined = Stored(
         kind="company", company=allowed.company, user={CONVERSATION_MESSAGES_RECEIVE: False}
     )

@@ -297,8 +297,7 @@ function ConversationMessagesCard() {
             data-testid="conversation-messages-receive-switch"
             onCheckedChange={(checked) =>
               update.mutate(
-                // On again means "follow the default", not a value of my own.
-                { [CHAT_CONVERSATION_MESSAGES_RECEIVE]: checked ? null : false },
+                { [CHAT_CONVERSATION_MESSAGES_RECEIVE]: checked },
                 { onError: () => toast.error(t('failed')) },
               )
             }

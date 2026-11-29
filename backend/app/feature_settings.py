@@ -149,7 +149,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
         Setting(
             CONVERSATION_MESSAGES_RECEIVE,
             layers=("user",),
-            defaults={"personal": True, "company": True},
+            defaults={"personal": False, "company": False},
             requires=(CONVERSATION_MESSAGES,),
         ),
         # What Enter does while the agent is working; Cmd+Enter does the other one.
@@ -219,7 +219,7 @@ def _first_off(setting: Setting, stored: Stored) -> tuple[Layer | None, Layer | 
         value = stored.at(layer, setting)
         if value is not None:
             saved = layer
-        elif layer == "company":
+        elif layer == setting.layers[0]:
             value = setting.defaults[stored.kind]
         if value is False:
             return layer, saved
@@ -234,7 +234,7 @@ def allowed_above(
         return False
     if any(decide(key, stored, registry=registry).value is not True for key in setting.requires):
         return False
-    if layer == "company":
+    if layer == setting.layers[0]:
         return True
     above = Stored(
         kind=stored.kind,
