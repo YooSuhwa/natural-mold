@@ -189,3 +189,84 @@ async def test_follow_up_waits_for_result_delivery_without_locking_the_task_firs
         assert updated.result() != delivered.queued.id
         await courier.refresh(job)
         assert job.result_owed and job.result_delivered_run_id == first.id
+
+
+async def test_cancel_parent_with_children_while_a_completed_child_delivers(family: Family) -> None:
+    from fastapi import Request
+    from sqlalchemy import text
+
+    from app.dependencies import CurrentUser
+    from app.models.conversation import Conversation
+    from app.models.conversation_run import ConversationRun
+    from app.routers.conversation_run_cancel import cancel_owned_conversation_run
+    from app.services.agent_execution_acceptance import (
+        OwnedExecutionRequest,
+        accept_owned_execution,
+    )
+    from app.services.conversation_run_state import transition_run
+    from app.services.conversation_run_steers import lock_steer_conversation
+
+    ctx = family.scope.context
+    async with tenant_session(ctx, maker=family.sessions) as courier:
+        room = await courier.get(Conversation, family.scope.conversation_id)
+        assert room and room.agent_id
+        accepted = await accept_owned_execution(
+            courier,
+            OwnedExecutionRequest(
+                conversation_id=room.id,
+                root_agent_id=room.agent_id,
+                context=ctx,
+                source="chat",
+                input_preview="Research",
+            ),
+        )
+        parent = await courier.get(ConversationRun, accepted.run_id)
+        assert parent
+        await transition_run(courier, parent, "running", worker_instance_id="parent-worker")
+        await courier.commit()
+        scope = TaskScope(ctx, room.id, parent.id)
+        finished, _ = await service.start_task(courier, scope, family.target, "Research A", "one")
+        await courier.commit()
+        remaining, _ = await service.start_task(courier, scope, family.target, "Research B", "two")
+        await courier.commit()
+        first = await courier.get(ConversationRun, finished.job.child_run_id)
+        assert first
+        await transition_run(courier, first, "running", worker_instance_id="worker-a")
+        await transition_run(courier, first, "failed")
+        await courier.commit()
+
+        await lock_steer_conversation(courier, room.id, ctx)
+        backend_pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+
+        async def stop_parent() -> str:
+            async with tenant_session(ctx, maker=family.sessions) as other:
+                backend_pid.set_result(
+                    (await other.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+                )
+                result = await cancel_owned_conversation_run(
+                    db=other,
+                    conversation_id=room.id,
+                    run_id=parent.id,
+                    user=CurrentUser(id=ctx.user_id, email="owner@example.test", name="Owner"),
+                    context=ctx,
+                    request=Request({"type": "http", "headers": []}),
+                    cancel_independent_jobs=True,
+                )
+                return result.run.status
+
+        async with asyncio.timeout(20), asyncio.TaskGroup() as group:
+            cancel = group.create_task(stop_parent())
+            pid = await backend_pid
+            while not await courier.scalar(  # noqa: ASYNC110 - observe the database lock wait
+                text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}
+            ):
+                assert not cancel.done()
+                await asyncio.sleep(0.02)
+            receipt = await results.deliver_result(courier, finished.job, ctx)
+            assert receipt and receipt.created
+            await courier.commit()
+        assert cancel.result() == "canceling"
+        await courier.refresh(remaining.job)
+        assert remaining.job.cancel_requested_at is not None
+        await courier.refresh(finished.job)
+        assert finished.job.result_delivered_run_id == first.id and not finished.job.result_owed
