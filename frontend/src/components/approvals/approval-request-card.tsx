@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { useFormatter, useTranslations } from 'next-intl'
+import { useFormatter, useNow, useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
@@ -56,6 +56,7 @@ export function ApprovalRequestCard({
 }) {
   const t = useTranslations('approvals')
   const format = useFormatter()
+  const now = useNow({ updateInterval: 60_000 })
   const decide = useDecideApproval()
   const pending = request.status === 'pending'
   const [choices, setChoices] = useState<ApprovalDecisionType[]>(() =>
@@ -111,9 +112,11 @@ export function ApprovalRequestCard({
         <Badge variant="outline">{t(`source.${request.source}`)}</Badge>
         <Badge variant={pending ? 'secondary' : 'outline'}>{t(`status.${request.status}`)}</Badge>
         {pending ? (
-          <span>{t('expires', { when: format.relativeTime(new Date(request.expires_at)) })}</span>
+          <span>
+            {t('expires', { when: format.relativeTime(new Date(request.expires_at), now) })}
+          </span>
         ) : request.decided_at ? (
-          <span>{format.relativeTime(new Date(request.decided_at))}</span>
+          <span>{format.relativeTime(new Date(request.decided_at), now)}</span>
         ) : null}
         {request.attempt > 1 ? <span>{t('attempt', { n: request.attempt })}</span> : null}
         {request.reason ? <span>{t(`reasons.${request.reason}`)}</span> : null}
