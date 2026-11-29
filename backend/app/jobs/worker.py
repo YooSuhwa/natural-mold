@@ -21,6 +21,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
 from app.conversation_runs.site import RUN_JOB, RUN_JOBS, serve_runs, stop_serving
@@ -184,8 +185,17 @@ class Worker:
         assert job_type is not None  # noqa: S101 - claimed only for registered types
         company = self._company(claim)
         async with company() as db:
-            job = await db.get(Job, claim.job_id)
-            payload = dict(job.payload) if job is not None else {}
+            payload = await db.scalar(
+                select(Job.payload).where(
+                    Job.id == claim.job_id,
+                    Job.state == "running",
+                    Job.locked_by == self.worker_id,
+                    Job.attempts == claim.attempt,
+                    Job.lease_until > service.queue_clock(db),
+                )
+            )
+            if payload is None:
+                return  # This process lost its claim before the handler started.
 
         loop = asyncio.get_running_loop()
         expiry: asyncio.TimerHandle | None = None

@@ -206,7 +206,10 @@ async def test_a_job_whose_worker_died_is_taken_again() -> None:
         row.lease_until = service.now() - timedelta(seconds=1)
         await db.commit()
 
+    # The old process may resume before or after another worker takes the row.
+    await _worker("dead")._run(dead)  # noqa: SLF001
     await _run_all(_worker("alive"))
+    await _worker("dead")._run(dead)  # noqa: SLF001
 
     job = await _job(job_id)
     assert CALLS == ["try 2"]

@@ -33,7 +33,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, defer
 
 from app.authz.org_context import OrgContext
 from app.database import is_postgres
@@ -193,6 +193,8 @@ async def claim_batch(
             .where(Job.type.in_(types), due)
             .order_by(Job.run_after, Job.created_at, Job.id)
             .limit(limit)
+            # Handlers load the payload under the company's RLS scope after commit.
+            .options(defer(Job.payload, raiseload=True), defer(Job.result, raiseload=True))
             .with_for_update(skip_locked=True)
         )
     ).all()
