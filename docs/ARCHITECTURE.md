@@ -597,8 +597,8 @@ request with `send_to_conversation(conversation_id, message, expect_reply)`.
   applies to both sides.
 - **Settings.** The organization allows it with `chat.conversation_messages`; the
   agent's editor connects the tool with `runtime_policy.reference.conversation_messages`
-  (off by default); the user can refuse requests with
-  `chat.conversation_messages.receive`. `INBOX_AGENT_SOURCES_ENABLED` stops it everywhere.
+  (off by default). The owner must opt in to receiving requests from other conversations
+  with `chat.conversation_messages.receive`. `INBOX_AGENT_SOURCES_ENABLED` stops it everywhere.
 - **Audit.** `conversation.message_send` and `conversation.message_reply` record the two
   conversations, the run and where the input was placed.
 
