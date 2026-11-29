@@ -152,6 +152,7 @@ async def test_the_short_sweep_is_scheduled_only_while_recovery_is_on(
     local.start(paused=True)
     try:
         with patch("app.scheduler.get_scheduler", return_value=local):
+            monkeypatch.setattr(settings, "chat_run_recovery_enabled", False)
             scheduler.register_conversation_run_stale_sweep_job()
             assert local.get_job(scheduler.CHAT_RUN_RECOVERY_SWEEP_JOB_ID) is None
             general = local.get_job(scheduler.CONVERSATION_RUN_STALE_SWEEP_JOB_ID)
