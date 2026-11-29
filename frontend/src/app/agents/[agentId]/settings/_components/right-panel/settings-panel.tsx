@@ -12,6 +12,7 @@ import type { AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
 import { AgentGuardrailCard } from '@/features/guardrails/components/agent-guardrail-card'
 import { ToolApprovalSettings } from '@/features/tool-approval/components/tool-approval-settings'
 import { AgentMemorySettingsSection } from './agent-memory-settings-section'
+import { AgentMemoSection } from './agent-memo-section'
 import { IdentitySettingsSection } from './identity-settings-section'
 
 interface SettingsPanelProps {
@@ -23,6 +24,7 @@ interface SettingsPanelProps {
   runtimePolicy: RuntimePolicyV1 | null
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow: number | null
+  showSharedMemo: boolean
   /** The draft's connected subagents, for the background-run settings. */
   subAgentIds?: ReadonlySet<string>
 }
@@ -36,6 +38,7 @@ export function SettingsPanel({
   runtimePolicy,
   onRuntimePolicyChange,
   modelContextWindow,
+  showSharedMemo,
   subAgentIds,
 }: SettingsPanelProps) {
   const t = useTranslations('agent.settings')
@@ -119,6 +122,7 @@ export function SettingsPanel({
         />
       ) : null}
       <AgentMemorySettingsSection agentId={agentId} />
+      {showSharedMemo ? <AgentMemoSection key={agentId} agentId={agentId} /> : null}
       <AgentGuardrailCard agentId={agentId} />
     </div>
   )

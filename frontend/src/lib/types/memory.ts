@@ -98,6 +98,21 @@ export type AgentMemorySettingsUpdate = Partial<
   Omit<AgentMemorySettings, 'company_records_ceiling'>
 >
 
+export interface AgentMemo {
+  agent_id: string
+  content: string
+  enabled: boolean
+}
+
+export interface AgentMemoProposal {
+  id: string
+  content: string
+  reason: string | null
+  flags?: Record<string, boolean>
+}
+
+export type AgentMemoDecision = 'approve' | 'reject'
+
 export interface MemoryRecord {
   id: string
   user_id: string

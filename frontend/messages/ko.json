@@ -1860,6 +1860,24 @@
         },
         "emptyKeys": "배포 후 설정 > Agent API에서 키를 만들어 주세요."
       },
+      "sharedMemo": {
+        "title": "공유 메모",
+        "notice": "다른 사용자가 남긴 내용이 포함될 수 있습니다. 승인한 제안은 이 에이전트가 참고하는 공유 메모에 추가됩니다.",
+        "enabled": "공유 메모 변경 제안 받기",
+        "currentMemo": "현재 공유 메모 보기",
+        "pending": "검토 대기 중인 제안",
+        "empty": "검토할 제안이 없습니다.",
+        "loading": "불러오는 중입니다.",
+        "loadMemoFailed": "공유 메모를 불러오지 못했습니다.",
+        "loadProposalsFailed": "제안 목록을 불러오지 못했습니다.",
+        "changeFailed": "공유 메모 설정을 바꾸지 못했습니다.",
+        "decisionFailed": "제안을 처리하지 못했습니다. 최신 목록에서 다시 확인해 주세요.",
+        "reason": "제안 이유 · {reason}",
+        "approve": "승인",
+        "reject": "거절",
+        "approved": "공유 메모에 제안을 추가했습니다.",
+        "rejected": "제안을 거절했습니다."
+      },
       "memory": {
         "title": "메모리 정책",
         "description": "이 에이전트에만 적용할 메모리 저장 상한을 정합니다.",

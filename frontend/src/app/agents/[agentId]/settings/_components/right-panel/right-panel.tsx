@@ -179,6 +179,7 @@ export function RightPanel({
               runtimePolicy={runtimePolicy ?? null}
               onRuntimePolicyChange={onRuntimePolicyChange}
               modelContextWindow={modelContextWindow ?? null}
+              showSharedMemo={canEdit && tab === 'settings'}
               subAgentIds={subAgentIds}
             />
           </fieldset>

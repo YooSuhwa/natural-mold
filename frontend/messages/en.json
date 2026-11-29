@@ -1860,6 +1860,24 @@
         },
         "emptyKeys": "Create a key from Settings > Agent API after deployment."
       },
+      "sharedMemo": {
+        "title": "Shared memo",
+        "notice": "This memo may include notes from other users. Approved suggestions are added to the shared memo this agent uses for reference.",
+        "enabled": "Accept suggestions for the shared memo",
+        "currentMemo": "View the current shared memo",
+        "pending": "Suggestions awaiting review",
+        "empty": "There are no suggestions to review.",
+        "loading": "Loading.",
+        "loadMemoFailed": "Could not load the shared memo.",
+        "loadProposalsFailed": "Could not load the suggestions.",
+        "changeFailed": "Could not change the shared memo setting.",
+        "decisionFailed": "Could not review the suggestion. Check the latest list and try again.",
+        "reason": "Reason · {reason}",
+        "approve": "Approve",
+        "reject": "Reject",
+        "approved": "Added the suggestion to the shared memo.",
+        "rejected": "Rejected the suggestion."
+      },
       "memory": {
         "title": "Memory policy",
         "description": "Choose a stricter memory policy for this agent.",
