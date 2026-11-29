@@ -20,13 +20,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from deepagents.graph import _merge_fs_interrupt_on
-from deepagents.middleware._fs_interrupt import _build_interrupt_on_from_permissions
 from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain.agents.middleware.human_in_the_loop import InterruptOnConfig
 from langchain_core.messages import ToolMessage
 from langchain_core.messages.tool import ToolCall
 
+from app.agent_runtime.deepagents_private import (
+    _build_interrupt_on_from_permissions,
+    _merge_fs_interrupt_on,
+)
 from app.agent_runtime.runtime.connection_guard import GUARD_NAME, ConnectionGuardMiddleware
 
 HITL_SLOT = "HumanInTheLoopMiddleware"

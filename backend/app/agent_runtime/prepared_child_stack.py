@@ -19,24 +19,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from deepagents._excluded_middleware import (
-    _apply_excluded_middleware,
-    _validate_excluded_middleware_config,
-    _verify_excluded_middleware_coverage,
-)
-from deepagents._models import resolve_model
-from deepagents._tools import _apply_tool_description_overrides
-from deepagents.graph import (
-    _REQUIRED_MIDDLEWARE_CLASSES,
-    _REQUIRED_MIDDLEWARE_NAMES,
-    _apply_custom_middleware,
-    _bind_backend,
-    _merge_fs_interrupt_on,
-    _passed_skills_sources,
-)
-from deepagents.middleware._fs_interrupt import _build_interrupt_on_from_permissions
-from deepagents.middleware._prompt_caching import append_prompt_caching_middleware
-from deepagents.middleware._tool_exclusion import _ToolExclusionMiddleware
 from deepagents.middleware.filesystem import FilesystemMiddleware
 from deepagents.middleware.patch_tool_calls import PatchToolCallsMiddleware
 from deepagents.middleware.skills import SkillsMiddleware
@@ -44,12 +26,28 @@ from deepagents.middleware.summarization import create_summarization_middleware
 from deepagents.profiles.harness.harness_profiles import (
     GeneralPurposeSubagentProfile,
     HarnessProfile,
-    _apply_profile_prompt,
-    _harness_profile_for_model,
 )
 from langchain.agents.middleware import AgentMiddleware, ModelRefusalMiddleware
 
 from app.agent_runtime.deep_agent_factory import actor_backend_impl
+from app.agent_runtime.deepagents_private import (
+    _REQUIRED_MIDDLEWARE_CLASSES,
+    _REQUIRED_MIDDLEWARE_NAMES,
+    _apply_custom_middleware,
+    _apply_excluded_middleware,
+    _apply_profile_prompt,
+    _apply_tool_description_overrides,
+    _bind_backend,
+    _build_interrupt_on_from_permissions,
+    _harness_profile_for_model,
+    _merge_fs_interrupt_on,
+    _passed_skills_sources,
+    _ToolExclusionMiddleware,
+    _validate_excluded_middleware_config,
+    _verify_excluded_middleware_coverage,
+    append_prompt_caching_middleware,
+    resolve_model,
+)
 from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
 from app.agent_runtime.prepared_subagent_catalog import ACTOR_ID_KEY, PreparedChild
 from app.agent_runtime.private_chat_summarization import private_chat_summarizer

@@ -7,11 +7,12 @@ import asyncio
 from deepagents.backends import BackendProtocol
 from deepagents.middleware.summarization import (
     SummarizationMiddleware,
-    _extract_data_url,
     compute_summarization_defaults,
 )
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage
+
+from app.agent_runtime.deepagents_private import _extract_data_url
 
 
 class PolicyAwareSummarizer(SummarizationMiddleware):

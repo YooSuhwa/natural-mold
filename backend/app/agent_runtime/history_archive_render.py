@@ -8,12 +8,13 @@ from collections.abc import Callable, Iterable
 
 from deepagents.backends.protocol import ReadResult
 from deepagents.backends.utils import EMPTY_CONTENT_WARNING, normalize_read_bounds
-from deepagents.middleware.summarization import (
+from langchain_core.messages import AnyMessage, get_buffer_string
+
+from app.agent_runtime.deepagents_private import (
     _decode_data_url,
     _extract_data_url,
     _rewrite_data_url_blocks,
 )
-from langchain_core.messages import AnyMessage, get_buffer_string
 
 # str.splitlines treats these as line endings in addition to CR and LF.
 _LINE_ENDS = ("\r", "\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
