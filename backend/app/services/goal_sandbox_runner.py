@@ -56,7 +56,7 @@ async def run_if_eligible(
             return None
         claim = await leases.acquire(db, scope, ttl=timedelta(seconds=timeout_seconds + 240))
         if claim is None:
-            raise SkillSandboxError("this goal workspace is currently in use.")
+            raise SkillSandboxError("this conversation workspace is currently in use.")
         await db.commit()
 
     sandbox: Sandbox | None = None
@@ -74,13 +74,13 @@ async def run_if_eligible(
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
             if authorized != scope:
-                raise SkillSandboxError("goal workspace authorization or lease changed.")
+                raise SkillSandboxError("conversation workspace authorization or lease changed.")
             if claim.action == "create":
                 attached = await leases.bind_provider(db, claim, sandbox.id)
             else:
                 attached = claim.provider_id == sandbox.id and await leases.lock_writer(db, claim)
             if not attached:
-                raise SkillSandboxError("goal workspace authorization or lease changed.")
+                raise SkillSandboxError("conversation workspace authorization or lease changed.")
             await db.commit()
         timer.mark("open")
         await provider.prepare_workspace(
@@ -90,7 +90,9 @@ async def run_if_eligible(
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
             if authorized != scope or not await leases.lock_writer(db, claim):
-                raise SkillSandboxError("goal workspace authorization changed before execution.")
+                raise SkillSandboxError(
+                    "conversation workspace authorization changed before execution."
+                )
             await db.commit()
         run = await skill_sandbox.run_command(
             sandbox, args, {**env, "MOLDY_GOAL_WORK_DIR": provider.WORK_DIR}, timeout_seconds
@@ -104,7 +106,7 @@ async def run_if_eligible(
                     db, claim, manifest=manifest, run_id=UUID(ctx.goal_sandbox_run_id)
                 ):
                     raise SkillSandboxError(
-                        "goal workspace lease expired before output collection."
+                        "conversation workspace lease expired before output collection."
                     )
                 await db.commit()
             async with tenant_session(actor) as db:
@@ -113,7 +115,7 @@ async def run_if_eligible(
                 )
                 if authorized != scope or not await leases.lock_writer(db, claim):
                     raise SkillSandboxError(
-                        "goal workspace authorization changed before publishing."
+                        "conversation workspace authorization changed before publishing."
                     )
                 await check_goal_output_destinations(
                     db, scope=scope, run_id=UUID(ctx.goal_sandbox_run_id), manifest=manifest
@@ -129,7 +131,9 @@ async def run_if_eligible(
                     manifest=manifest,
                 )
                 if not await leases.finish(db, claim, manifest=manifest):
-                    raise SkillSandboxError("goal workspace lease expired before publication.")
+                    raise SkillSandboxError(
+                        "conversation workspace lease expired before publication."
+                    )
                 await db.commit()
                 released = True
             timer.mark("publish")
@@ -139,7 +143,7 @@ async def run_if_eligible(
         )
     except SandboxException as exc:
         logger.warning("goal sandbox request failed: %s", type(exc).__name__)
-        raise SkillSandboxError("goal workspace is unavailable.") from exc
+        raise SkillSandboxError("conversation workspace is unavailable.") from exc
     finally:
         try:
             if not released:

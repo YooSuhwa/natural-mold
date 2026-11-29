@@ -2,9 +2,9 @@
 
 A workspace used to belong to one goal version, so editing the goal started a new one.
 It now belongs to the conversation: ``goal_id`` and ``goal_version`` stay as optional
-attributes, both set or both empty. A workspace left ``unresolved`` no longer holds the
-conversation's only live slot, because a conversation-scoped fingerprint would otherwise
-stay blocked by it for good.
+attributes, both set or both empty. A workspace that waits for a person (``unresolved``)
+or for its deletion (``retiring``, ``deleting``) no longer holds the conversation's only
+live slot, because a conversation-scoped fingerprint would otherwise stay blocked by it.
 """
 
 import sqlalchemy as sa
@@ -44,7 +44,7 @@ def upgrade() -> None:
         "AND ((goal_id IS NULL) = (goal_version IS NULL))",
     )
     op.drop_index(_LIVE, table_name=_TABLE)
-    _live_index("state NOT IN ('deleted', 'unresolved')")
+    _live_index("state NOT IN ('deleted', 'unresolved', 'retiring', 'deleting')")
 
 
 def downgrade() -> None:
@@ -63,7 +63,7 @@ def downgrade() -> None:
         )
     )
     if shadowed:
-        raise RuntimeError("Cannot downgrade while an unresolved workspace shares a live scope.")
+        raise RuntimeError("Cannot downgrade while a released workspace shares a live scope.")
     op.drop_index(_LIVE, table_name=_TABLE)
     _live_index("state <> 'deleted'")
     op.drop_constraint(_CHECK, _TABLE, type_="check")

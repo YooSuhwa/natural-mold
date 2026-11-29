@@ -21,9 +21,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
-# A live workspace holds its scope; an unresolved one waits for a person without
-# blocking a new workspace for the same conversation (D2).
-LIVE_SCOPE_WHERE = "state NOT IN ('deleted', 'unresolved')"
+# A live workspace holds its scope. One that waits for a person (unresolved) or for its
+# deletion (retiring, deleting) never becomes usable again, so it does not block a new
+# workspace for the same conversation (D2).
+RELEASED_STATES = ("deleted", "unresolved", "retiring", "deleting")
+LIVE_SCOPE_WHERE = "state NOT IN ('deleted', 'unresolved', 'retiring', 'deleting')"
 
 
 class GoalSandbox(Base):

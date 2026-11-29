@@ -345,3 +345,24 @@ async def test_busy_and_other_skill_workspaces_are_left_alone(
     other_row = await db.get(GoalSandbox, other_skill.workspace_id)
     assert busy_row and busy_row.state == "executing"
     assert other_row and other_row.state == "ready"
+
+
+async def test_a_workspace_waiting_for_deletion_does_not_block_the_conversation(
+    db: AsyncSession, scope: leases.SandboxScope
+) -> None:
+    """After a crash recovery the row waits for deletion (``retiring``) under the same
+    fingerprint; a conversation-wide scope would otherwise stay blocked until it is gone."""
+    run = uuid4()
+    claim = await _start(db, scope)
+    assert await leases.record_outputs_ready(db, claim, manifest=MANIFEST, run_id=run, now=START)
+    recovery = await _maintenance(db, scope, 2)
+    assert recovery and recovery.action == "recover"
+    assert await leases.complete_maintenance(db, recovery, manifest=MANIFEST, now=START + 2 * STEP)
+    row = await db.get(GoalSandbox, claim.workspace_id)
+    assert row and row.state == "retiring"
+    fresh = await leases.acquire(db, scope, ttl=STEP * 10, now=START + 2 * STEP)
+    assert fresh and fresh.action == "create" and fresh.workspace_id != claim.workspace_id
+    deleting = await _maintenance(db, scope, 3)
+    assert deleting and deleting.workspace_id == claim.workspace_id
+    assert deleting.action == "delete"
+    assert await leases.complete_maintenance(db, deleting, now=START + 3 * STEP)

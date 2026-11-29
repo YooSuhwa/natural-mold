@@ -23,7 +23,12 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
-from app.models.goal_sandbox import LIVE_SCOPE_WHERE, GoalSandbox, GoalSandboxRead
+from app.models.goal_sandbox import (
+    LIVE_SCOPE_WHERE,
+    RELEASED_STATES,
+    GoalSandbox,
+    GoalSandboxRead,
+)
 
 Action = Literal["create", "resume", "connect", "pause", "recover", "delete"]
 _WRITER_ACTIONS = {"create", "resume", "connect"}
@@ -210,7 +215,7 @@ async def acquire(
         .where(
             GoalSandbox.tenant_id == scope.tenant_id,
             GoalSandbox.scope_hash == digest,
-            GoalSandbox.state.notin_(("deleted", "unresolved")),
+            GoalSandbox.state.notin_(RELEASED_STATES),
         )
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -236,20 +241,30 @@ async def _retire_superseded(db: AsyncSession, current: GoalSandbox, now: dateti
     A changed policy, skill, image or fingerprint (a legacy goal workspace, say) gives the
     same skill a new workspace; the old one is retired at once instead of idling until
     its retention ends. Maintenance deletes it, after any reader lets go of it. Workspaces
-    in an operation are left to finish it.
+    in an operation are left to finish it, and a row another transaction holds is skipped
+    (the next call retires it), so two generations acquired at once cannot deadlock.
     """
+    superseded = list(
+        await db.scalars(
+            select(GoalSandbox.id)
+            .where(
+                GoalSandbox.tenant_id == current.tenant_id,
+                GoalSandbox.org_id == current.org_id,
+                GoalSandbox.user_id == current.user_id,
+                GoalSandbox.conversation_id == current.conversation_id,
+                GoalSandbox.agent_id == current.agent_id,
+                GoalSandbox.skill_id == current.skill_id,
+                GoalSandbox.id != current.id,
+                GoalSandbox.state.in_(("ready", "paused")),
+            )
+            .with_for_update(skip_locked=True)
+        )
+    )
+    if not superseded:
+        return
     await db.execute(
         update(GoalSandbox)
-        .where(
-            GoalSandbox.tenant_id == current.tenant_id,
-            GoalSandbox.org_id == current.org_id,
-            GoalSandbox.user_id == current.user_id,
-            GoalSandbox.conversation_id == current.conversation_id,
-            GoalSandbox.agent_id == current.agent_id,
-            GoalSandbox.skill_id == current.skill_id,
-            GoalSandbox.id != current.id,
-            GoalSandbox.state.in_(("ready", "paused")),
-        )
+        .where(GoalSandbox.id.in_(superseded), GoalSandbox.state.in_(("ready", "paused")))
         .values(state="retiring", resolution_reason="superseded", updated_at=now)
         .execution_options(synchronize_session=False)
     )
