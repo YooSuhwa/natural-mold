@@ -334,19 +334,27 @@ Legacy SSE routes mark new runs with `protocol: "sse"` in both execution modes.
 Their existing message, fork and interrupt formats apply when a worker rebuilds the input.
 The accepting API follows committed frames for a handed-off run. A client can also attach
 through a different API while the original API executes a run. The reader checks access
-and reads the run state and incremental journal in one database snapshot. It returns
+and reads the run state and incremental journal in one database snapshot. For an ordinary
+conversation of the reader that is one statement: the reader's right (its account, both
+memberships, the organization and company, the conversation's scope) is a predicate
+evaluated beside the events (`conversation_read_predicate`). When it is false nothing of
+that read is delivered unless the full check allows it; a background child and a published
+context always take the full check. It returns
 frames after `Last-Event-ID`, including when a live cursor has reached the original
 client ahead of the committed journal. A stale run, or one that ended without any stored
-frames, produces the existing `stale` frame. A worker flushes a partial batch even when
-the model pauses between tokens.
+frames, produces the existing `stale` frame. A run whose response follows the journal
+stores its opening event at once and later events on the commit interval (0.2 s), and a
+worker flushes a partial batch even when the model pauses between tokens.
 
 Agent API streams. The request sends its opening frame while it waits for a worker.
 The worker stores a start marker, text, tool updates, blocked interrupts and a closing
 frame. It flushes the first text immediately, then flushes when a batch reaches 32 frames
 or its quarter-second timer expires. Frame IDs include the job attempt. On success the
 tail and closing frame commit with the successful run. The reader checks current key and
-deployment permissions before each read and passes committed events through the requested
-protocol adapter. It waits up to fifteen seconds for a missing closing frame after a
+deployment permissions before each read (`require_stream_grant`: the key, its links, the
+deployment and its agent in one statement, the owner's account and memberships in a
+second, with the refusals of the full authorization) and passes committed events through
+the requested protocol adapter. It waits up to fifteen seconds for a missing closing frame after a
 terminal transition and reports an error for a lost stream. A replacement worker settles
 an orphaned execution without starting another model request. Stored frames use the
 trace store's secret masking and follow the conversation's retention. Caller
@@ -369,7 +377,11 @@ answer and the legacy routes do the same with their stored message or sealed com
 Agent API call, blocking or streaming, commits the run row, its
 execution envelope and the job together; the job names the run, and the worker reloads the
 key, deployment, conversation and thread and builds the configuration through the same
-authorizing path. A trigger firing is recorded as a job that names the trigger; the worker
+authorizing path, authorizing the key and the deployment once. A streaming call handed to
+a worker does not build the configuration in the request: it proves under the execution
+locks that the run may be accepted, and a run the worker cannot configure ends its stream
+with the error frame (a request that executes the run itself still answers with the HTTP
+error). A trigger firing is recorded as a job that names the trigger; the worker
 claims, materializes, invokes and delivers it.
 After a worker finishes a chat run, any next pending input stays in the inbox until an API
 promotes it. The leader checks every five seconds. During a rolling change the API that
@@ -394,10 +406,33 @@ heartbeats. A worker measures its own lease timer with a monotonic clock. Older 
 a mixed rollout can still write timestamps from their host clocks until upgraded; previously
 written timestamps keep their original deadlines.
 
-A run that executes in a run worker renews its own liveness mark (`heartbeat_at`): the
-API's stale sweep runs in another process and cannot see the worker's tasks. A run that is
-stopped (by the user, or by a worker shutting down) ends its job at once and the job
-reports the run as it ended.
+Liveness. The stale sweep runs on the scheduler leader and protects only the tasks of its
+own process, so every run renews its own liveness mark (`heartbeat_at`) wherever it
+executes: a chat run, and a trigger or Agent API run executed directly by an API process
+or by a run worker. The renewal is made only by the process that still owns the run, next
+to its cancellation check, and a check that loses its database connection is retried on a
+fresh session. A run that is stopped (by the user, or by a worker shutting down) ends its
+job at once and the job reports the run as it ended.
+
+Thresholds. Three clocks decide that a run was abandoned, and they do not shorten each
+other:
+
+| Run | Abandoned after | Who acts |
+| --- | --- | --- |
+| Enrolled chat (a direct API chat with a recovery owner, `CHAT_RUN_RECOVERY_ENABLED`) | `CHAT_RUN_RECOVERY_STALE_AFTER_SECONDS` (75) without a heartbeat | the leader's recovery sweep, every `CHAT_RUN_RECOVERY_SWEEP_INTERVAL_SECONDS` (15): another API process takes the run over under its owner fence |
+| Any other run in an API process, a prepared run | `CHAT_RUN_STALE_AFTER_SECONDS` (300) | the leader's stale sweep, every `CHAT_RUN_STALE_SWEEP_INTERVAL_SECONDS` (60): the run ends as `stale` |
+| A run whose job a worker holds | the job lease (`CHAT_RUN_JOB_LEASE_SECONDS`, 90) | the worker that claims the job next |
+
+An enrolled chat beats within a third of its threshold. The lateness a scheduled firing
+may have when a worker finally claims it stays the general threshold.
+
+Lost database connection. A scheduler leadership check runs beside the serving lifetime.
+When it cannot reach the database it proves nothing about leadership: the local scheduler
+is fenced, the lock connection is dropped, and the next round tries again; the API keeps
+serving. A checkpointer connection is verified when it is taken from the pool, so one the
+database or the network closed while idle is replaced before a statement uses it. A
+statement that was already sent is not repeated: whether a write was applied, or a model
+or tool call was made, is never guessed.
 
 Starting over. Two guarantees are separate. Committed answers and usage are recorded once
 (the run's owner generation fences every store). External calls are a different matter: a
