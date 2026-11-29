@@ -12,6 +12,8 @@ from app.authz.scoping import private_scope_predicate
 from app.error_codes import resume_not_found
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import utc_now_naive
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.conversation_run_state import request_cancel_run
 from app.services.independent_job_runs import current_job_run
@@ -38,6 +40,31 @@ async def get_cancelable_job(
     return job
 
 
+async def drop_follow_ups(db: AsyncSession, job: IndependentChatJob) -> None:
+    """A stopped task does not start again for a follow-up its run never took."""
+    await db.execute(
+        update(ConversationRunInput)
+        .where(
+            ConversationRunInput.conversation_id == job.child_conversation_id,
+            ConversationRunInput.sender_task_id == job.id,
+            ConversationRunInput.status == "pending",
+        )
+        .values(status="canceled", revision=ConversationRunInput.revision + 1)
+        .execution_options(synchronize_session=False)
+    )
+    await db.execute(
+        update(ConversationRunSteer)
+        .where(
+            ConversationRunSteer.conversation_id == job.child_conversation_id,
+            ConversationRunSteer.sender_task_id == job.id,
+            ConversationRunSteer.status.in_(("pending", "held")),
+            ConversationRunSteer.delivery_started_at.is_(None),
+        )
+        .values(status="needs_review")
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def request_job_cancellation(
     db: AsyncSession, job: IndependentChatJob, context: OrgContext
 ) -> UUID | None:
@@ -45,6 +72,7 @@ async def request_job_cancellation(
     if run is None or run.status not in {"queued", "running", "canceling", "interrupted"}:
         return None
     job.cancel_requested_at = job.cancel_requested_at or utc_now_naive()
+    await drop_follow_ups(db, job)
     if run.status == "interrupted":
         # An interrupted run is terminal; revoke its pending approvals and keep
         # the durable job cancellation so an already-accepted resume cannot act.

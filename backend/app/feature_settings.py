@@ -57,6 +57,14 @@ CHAT_STEER: Final = "chat.steer"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
 CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
 CHAT_GOALS: Final = "chat.goals"
+CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
+AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
+ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
+ASYNC_MAX_CONCURRENT: Final = "agents.async_subagents.max_concurrent"
+ASYNC_MAX_MINUTES: Final = "agents.async_subagents.max_minutes"
+ASYNC_PARENT_AUTO_RUNS: Final = "agents.async_subagents.parent_auto_runs"
+CONVERSATION_MESSAGES: Final = "chat.conversation_messages"
+CONVERSATION_MESSAGES_RECEIVE: Final = "chat.conversation_messages.receive"
 
 REGISTRY: Final[Mapping[str, Setting]] = {
     item.key: item
@@ -81,6 +89,62 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": False, "company": False},
             stop_flag="conversation_goals_enabled",
+        ),
+        # A notice in the user's inbox when work they are not watching ends.
+        Setting(
+            CHAT_WORK_NOTIFICATIONS,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": False},
+            stop_flag="chat_work_notifications_enabled",
+        ),
+        # Work that runs apart from the conversation that started it: an agent starts a
+        # connected subagent in the background and is given its result.
+        Setting(
+            AGENTS_ASYNC_SUBAGENTS,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": False},
+            requires=(CHAT_WORK_NOTIFICATIONS,),
+            stop_flag="independent_chat_jobs_enabled",
+        ),
+        # The user may start such work from the chat screen too.
+        Setting(
+            ASYNC_USER_STARTED,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
+            requires=(AGENTS_ASYNC_SUBAGENTS,),
+        ),
+        Setting(
+            ASYNC_MAX_CONCURRENT,
+            layers=("company", "organization"),
+            defaults={"personal": "3", "company": "3"},
+            choices=("1", "2", "3", "5", "10"),
+        ),
+        Setting(
+            ASYNC_MAX_MINUTES,
+            layers=("company", "organization"),
+            defaults={"personal": "30", "company": "30"},
+            choices=("10", "30", "60", "120"),
+        ),
+        # Runs the parent conversation may start in a row for results nobody typed for.
+        Setting(
+            ASYNC_PARENT_AUTO_RUNS,
+            layers=("company", "organization"),
+            defaults={"personal": "5", "company": "5"},
+            choices=("1", "3", "5", "10"),
+        ),
+        # An agent may send a request to another conversation of the same user. The
+        # receiving side is the user's own choice.
+        Setting(
+            CONVERSATION_MESSAGES,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": False},
+            stop_flag="inbox_agent_sources_enabled",
+        ),
+        Setting(
+            CONVERSATION_MESSAGES_RECEIVE,
+            layers=("user",),
+            defaults={"personal": True, "company": True},
+            requires=(CONVERSATION_MESSAGES,),
         ),
         # What Enter does while the agent is working; Cmd+Enter does the other one.
         Setting(
@@ -221,6 +285,24 @@ def check_storable(
     if value is True and not allowed_above(setting, layer, stored, registry=registry):
         raise ValidationError("SETTING_EXCEEDS_PARENT", "상위 설정에서 꺼 둔 기능은 켤 수 없습니다")
     return value
+
+
+def numeric_limit(key: str, stored: Stored) -> int:
+    """A numeric choice as it applies: the smallest value a layer saved, else the default.
+
+    An organization can lower what its company set and cannot raise it.
+    """
+    setting = REGISTRY[key]
+    saved = [
+        int(value)
+        for layer in ("company", "organization")
+        if isinstance(value := stored.at(layer, setting), str)
+    ]
+    return min(saved) if saved else int(str(setting.defaults[stored.kind]))
+
+
+async def effective_limit(db: AsyncSession, key: str, context: OrgContext) -> int:
+    return numeric_limit(key, await load_stored(db, context))
 
 
 async def load_stored(db: AsyncSession, context: OrgContext) -> Stored:

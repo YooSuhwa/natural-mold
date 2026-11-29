@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i58_conversation_inbox_sources; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i59_async_subagent_tasks; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents==0.7.42` (lock: 0.7.42) |
-| Database | PostgreSQL 16, Alembic head `i58_conversation_inbox_sources` |
+| Database | PostgreSQL 16, Alembic head `i59_async_subagent_tasks` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -194,7 +194,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i58_conversation_inbox_sources`. The ORM groups tables as follows:
+Alembic head is `i59_async_subagent_tasks`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -501,7 +501,11 @@ An agent's input goes to the target's working run (taken at its next model call)
 held for the run that resumes a pending approval, or becomes a next-run input when the
 conversation is idle or its last run failed. A run takes it only if it was accepted with
 `chat.inbox_delivery` captured; otherwise the input waits for the next run. An input a run
-never took rolls over to the queue like a user's instruction and keeps its sender.
+never took becomes the next-run input it would have been had the conversation been idle,
+with its source and sender. Where a user's instruction is left for the user to review (an
+approval that ended undecided, another run starting instead of the resume), an agent's
+input is queued instead: nobody would resend it. A goal's watermarks and its "the owner
+sent something" checks count only what the user typed.
 
 - **Once.** `(conversation, source, delivery_key)` is unique in both tables; a repeated
   delivery returns the row already stored, wherever it has moved since.
@@ -520,6 +524,45 @@ never took rolls over to the queue like a user's instruction and keeps its sende
 `GET /api/conversations/{id}/inbox` reads both tables as one list: what the working run is
 given first, then the inputs for later runs. The queue and steer endpoints keep their
 shapes; a steer receipt now carries its `source`.
+
+### Background subagents
+
+An agent can start a connected subagent in the background and answer the user while it
+works (`backend/app/async_tasks/`). The five tools carry the names, arguments and status
+words of the deepagents async subagent tools (`start_async_task`, `check_async_task`,
+`update_async_task`, `cancel_async_task`, `list_async_tasks`); storage and execution are
+Moldy's.
+
+- **Record.** A task is an `independent_chat_jobs` row, the same record as work the user
+  starts from the chat screen; `origin` says who started it. An agent's task takes its
+  request id from the parent run and the tool call, so a repeated call is the same task.
+- **Who may start.** Only the root run of an ordinary chat conversation (not a side chat,
+  an Agent API call, a trigger, or another task's conversation), and only for subagents
+  the agent's editor listed in `runtime_policy.async_subagents`. The organization allows
+  it with `agents.async_subagents` (which needs `chat.work_notifications`); the
+  installation with `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` and
+  `INBOX_AGENT_SOURCES_ENABLED`. A subagent never gets the tools.
+- **Execution.** The child run is accepted with the task and handed to a run worker in
+  the same transaction (`conversation.run` job); without a worker the API's queue
+  recovery starts it. It keeps running after the parent has answered.
+- **Result.** When the task's current run ends, its result is recorded in the parent
+  conversation's inbox as `subagent_result` (`results.py`) and reaches the agent once:
+  a new run if the parent is idle, the next model call if it is working, after the
+  decision if it waits for an approval. The worker delivers right after the child's
+  terminal commit; the queue recovery (every 5 s) delivers what a stopped worker left.
+  A task stays open (`result_owed`) while a follow-up waits for its own run, so that
+  run's result is delivered too and the earlier one is marked as not its answer. A
+  subagent set to `notify_parent: false` leaves only the user's notification.
+- **Follow-up.** `update_async_task` records a `parent_instruction` in the task's own
+  conversation. `enqueue` hands it to the working subagent at its next model call;
+  `interrupt` stops that run and starts over with it. A subagent waiting for the user's
+  approval keeps the follow-up until the decision, whatever the strategy. A run started
+  by a follow-up belongs to the same task (`job_run_lineage`). A task that was cancelled
+  or ran out of time drops the follow-ups its run never took and does not start again.
+- **Limits.** Tasks running at once per conversation
+  (`agents.async_subagents.max_concurrent`), minutes a task may run
+  (`agents.async_subagents.max_minutes`, reported as `timeout`), and the inbox's limit on
+  runs the parent starts without its user.
 
 ### Past conversations
 

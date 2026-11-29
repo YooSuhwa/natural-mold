@@ -12,6 +12,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -69,6 +70,17 @@ class IndependentChatJob(Identity, Created, Base):
             postgresql_where=text("pending_approval_run_id IS NOT NULL"),
         ),
         Index("ix_independent_chat_jobs_parent", "parent_conversation_id", "created_at"),
+        CheckConstraint("origin IN ('user', 'agent')", name="ck_independent_chat_jobs_origin"),
+        CheckConstraint(
+            "update_strategy IN ('enqueue', 'interrupt')",
+            name="ck_independent_chat_jobs_update_strategy",
+        ),
+        Index(
+            "ix_independent_chat_jobs_result",
+            "id",
+            sqlite_where=text("result_owed"),
+            postgresql_where=text("result_owed"),
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(
@@ -108,3 +120,17 @@ class IndependentChatJob(Identity, Created, Base):
         )
     )
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # ``user``: started from the chat screen. ``agent``: started by the parent agent's
+    # ``start_async_task`` call, whose id makes the request id.
+    origin: Mapped[str] = mapped_column(String(10), default="user", server_default="user")
+    tool_call_id: Mapped[str | None] = mapped_column(String(200))
+    # The parent conversation is given the result; otherwise only a notification is left.
+    notify_parent: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # What a follow-up does while the child works: wait for its next model call, or stop it.
+    update_strategy: Mapped[str] = mapped_column(
+        String(10), default="enqueue", server_default="enqueue"
+    )
+    # The parent is still owed the end of the task's current run; the last one it got.
+    result_owed: Mapped[bool] = mapped_column(default=False, server_default=false())
+    result_delivered_run_id: Mapped[UUID | None] = mapped_column()
+    timed_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

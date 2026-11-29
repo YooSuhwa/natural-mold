@@ -1,4 +1,5 @@
-"""Only the initial independent run and its approval resumes form the job's result."""
+"""The initial independent run, the runs its parent's follow-ups started, and their
+approval resumes form the job's result."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.independent_chat_job import IndependentJobOut, JobStatus
 
@@ -49,7 +51,42 @@ def job_run_lineage(context: OrgContext, job_ids: Sequence[UUID] | None = None) 
     )
     if job_ids is not None:
         found = found.where(IndependentChatJob.id.in_(job_ids))
-    chain = found.cte(recursive=True)
+    # A run the parent's follow-up started in the job's conversation continues the job.
+    follow_up = (
+        select(
+            IndependentChatJob.id.label("job_id"),
+            ConversationRun.id.label("run_id"),
+            ConversationRun.conversation_id,
+            ConversationRun.agent_id,
+            ConversationRun.parent_run_id,
+            ConversationRun.status,
+        )
+        .join(ConversationRunInput, ConversationRunInput.sender_task_id == IndependentChatJob.id)
+        .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
+        .join(Conversation, Conversation.id == IndependentChatJob.child_conversation_id)
+        .where(
+            private_scope_predicate(IndependentChatJob, context),
+            private_scope_predicate(Conversation, context),
+            Conversation.source == INDEPENDENT_JOB_SOURCE,
+            ConversationRunInput.conversation_id == Conversation.id,
+            ConversationRun.conversation_id == Conversation.id,
+            ConversationRun.agent_id == IndependentChatJob.child_agent_id,
+            ConversationRun.source == "chat",
+            ConversationRun.parent_run_id.is_(None),
+            *scope,
+        )
+    )
+    if job_ids is not None:
+        follow_up = follow_up.where(IndependentChatJob.id.in_(job_ids))
+    seeds = found.union(follow_up).subquery("job_run_seeds")
+    chain = select(
+        seeds.c.job_id,
+        seeds.c.run_id,
+        seeds.c.conversation_id,
+        seeds.c.agent_id,
+        seeds.c.parent_run_id,
+        seeds.c.status,
+    ).cte(recursive=True)
     # UNION terminates even when reading a malformed historical resume cycle.
     return chain.union(
         select(
@@ -181,6 +218,7 @@ def _job_view(job: IndependentChatJob, run: ConversationRun, child_name: str) ->
             if run.error_code == "independent_job_unsupported"
             else None
         ),
+        origin="agent" if job.origin == "agent" else "user",
     )
 
 

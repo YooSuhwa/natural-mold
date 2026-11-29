@@ -49,6 +49,7 @@ _SUPERSEDED: Final = (
     "This update is from an earlier run of this task, before your latest follow-up. It is "
     "not the result of the follow-up. Use `check_async_task` to get the current status."
 )
+_TASK_CUT: Final = "\n... [cut off; use `check_async_task` for the full result]"
 _CUT: Final = "\n... [cut off; the full text is in the sender's conversation]"
 
 
@@ -60,12 +61,12 @@ def _tags(details: Mapping[str, str], names: tuple[str, ...]) -> str:
     )
 
 
-def _fit(head: str, body: str, tail: str) -> str:
+def _fit(head: str, body: str, tail: str, cut: str = _CUT) -> str:
     """The whole message within the stored limit; only the sender's text is ever cut."""
     body = html.escape(body.strip(), quote=False)
     room = MAX_TEXT - len(head) - len(tail)
     if len(body) > room:
-        body = body[: max(room - len(_CUT), 0)] + _CUT
+        body = body[: max(room - len(cut), 0)] + cut
     return f"{head}{body}{tail}"
 
 
@@ -83,7 +84,7 @@ def render(source: str, text: str, details: Mapping[str, str]) -> str:
         tail = ("\n</result>\n" if status == "success" else "</details>\n") + (
             f"</task-notification>\n{closing}"
         )
-        return _fit(head, text, tail)
+        return _fit(head, text, tail, _TASK_CUT)
     if source == PARENT_INSTRUCTION:
         return _fit(
             "The agent that started this task sent a follow-up instruction. "

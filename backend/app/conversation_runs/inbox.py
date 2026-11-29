@@ -22,7 +22,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Final, Literal
 
 from fastapi import HTTPException
@@ -43,6 +43,7 @@ from app.conversation_runs.sources import (
 )
 from app.exceptions import AppError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.independent_chat_job import IndependentChatJob
@@ -51,10 +52,13 @@ from app.services.conversation_run_queue_payload import JsonValue, input_preview
 from app.services.conversation_run_queue_persistence import (
     InputSender,
     enqueue_input_with_result,
+    persist_direct_input,
 )
 
 _DELIVERY: Final = uuid.UUID("5d3a2c1e-9d0b-4c58-9a51-1f6f2d0c7a10")
-Placement = Literal["next_run", "running", "held"]
+# ``started``: the input of the run accepted with it. The rest wait: for the next run,
+# for the working run's next model call, or for the user's decision.
+Placement = Literal["started", "next_run", "running", "held"]
 
 
 class InboxClosed(AppError):
@@ -82,6 +86,25 @@ class UserMessage:
     checkpoint_id: str | None = None
     priority: int = 0
     input_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StartedInput:
+    """The input of a run that was accepted together with it.
+
+    A direct send, an edit, a regeneration, an interrupt answer and the first instruction
+    of independent work create their run in the transaction that accepts them; the input
+    is stored already bound to that run.
+    """
+
+    run: ConversationRun
+    context: OrgContext
+    client_request_id: str
+    input_payload: dict[str, JsonValue]
+    attachment_ids: list[uuid.UUID]
+    source: str = "chat"
+    checkpoint_id: str | None = None
+    sender: InputSender | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +165,7 @@ def delivery_id(source: str, delivery_key: str) -> uuid.UUID:
 
 
 async def post_to_inbox(
-    db: AsyncSession, post: UserMessage | UserSteer | AgentInput
+    db: AsyncSession, post: UserMessage | UserSteer | StartedInput | AgentInput
 ) -> InboxReceipt:
     """Record ``post`` for its conversation. The caller commits, then dispatches.
 
@@ -163,6 +186,23 @@ async def post_to_inbox(
             input_id=post.input_id,
         )
         return InboxReceipt("next_run", stored.created, input=stored.input)
+    if isinstance(post, StartedInput):
+        bound = await persist_direct_input(
+            db,
+            run=post.run,
+            context=post.context,
+            client_request_id=post.client_request_id,
+            input_payload=post.input_payload,
+            attachment_ids=post.attachment_ids,
+            source=post.source,
+            checkpoint_id=post.checkpoint_id,
+        )
+        if post.sender is not None:
+            bound.sender_conversation_id = post.sender.conversation_id
+            bound.sender_run_id = post.sender.run_id
+            bound.sender_task_id = post.sender.task_id
+            await db.flush()
+        return InboxReceipt("started", True, input=bound)
     if isinstance(post, UserSteer):
         from app.services.conversation_run_steers import admit_steer
 
@@ -267,6 +307,8 @@ async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
     delivered = await _delivered(db, post)
     if delivered is not None:
         return delivered
+    # What the conversation's agent learns from here on did not all come from its user.
+    target.memory_external_content_at = target.memory_external_content_at or datetime.now(UTC)
     steer = await admit_agent_steer(
         db,
         conversation=target,

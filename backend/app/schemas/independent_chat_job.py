@@ -40,6 +40,8 @@ class IndependentJobOut(BaseModel):
     child_run_id: UUID
     status: JobStatus
     reason_code: str | None = None
+    # ``agent``: the parent agent started it (``start_async_task``); ``user``: the chat screen.
+    origin: Literal["user", "agent"] = "user"
 
 
 class IndependentTargetOut(BaseModel):

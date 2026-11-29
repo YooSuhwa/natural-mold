@@ -46,6 +46,7 @@ from app.text import korean_terms
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.prepared_adapter_testkit import patch_keys
 from tests.authz.unit_scope_fixture import unit_context
+from tests.feature_setting_helpers import company_allows_independent_work
 from tests.integration.independent_recall_controls import (
     install_recall_probes,
     verify_ordinary_preparation,
@@ -102,6 +103,7 @@ async def test_duplicate_handoffs_after_rollback_allocate_only_one_child(
 ) -> None:
     sessions, engine = _postgres_session_factory()
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     try:
         context, parent_id, run_id, target_id = await _accepted_parent(sessions)
@@ -192,6 +194,7 @@ async def test_preparing_independent_job_twice_recalls_locally_before_marker(
     sessions = async_sessionmaker(app, class_=ShieldedAsyncSession, expire_on_commit=False)
     monkeypatch.setattr(settings, "db_rls_enabled", True)
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     monkeypatch.setattr(
         memory_context,

@@ -18,7 +18,7 @@
 
 [기능](#기능) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서)
 
-<!-- project-current-source: migration=i58_conversation_inbox_sources; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i59_async_subagent_tasks; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 </div>
 
@@ -39,7 +39,7 @@ OpenFGA 모델로 단계적으로 옮길 수 있습니다.
 | 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.42 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| 데이터 | PostgreSQL 16, Alembic head `i58_conversation_inbox_sources` |
+| 데이터 | PostgreSQL 16, Alembic head `i59_async_subagent_tasks` |
 | 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
 | 라이선스 | MIT |
 
@@ -240,7 +240,7 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # ENCRYPTION_KEYS, JWT_SECRET 설정
 uv sync
-uv run alembic upgrade head     # head: i58_conversation_inbox_sources
+uv run alembic upgrade head     # head: i59_async_subagent_tasks
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
@@ -268,7 +268,7 @@ pnpm dev
 
 ### 채팅 통신과 원복
 
-기존 설치를 갱신할 때는 백엔드 마이그레이션을 `i58_conversation_inbox_sources`까지
+기존 설치를 갱신할 때는 백엔드 마이그레이션을 `i59_async_subagent_tasks`까지
 적용합니다. 갱신된 백엔드에 기존 채팅 통신을 다시 연결하려면 프런트엔드를
 다음과 같이 빌드합니다.
 
@@ -304,7 +304,9 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
 | `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | `chat.goals` 설정이 생기기 전에 등록한 조직. 회사나 조직이 설정을 저장하기 전까지 목표를 계속 사용하며, 새 등록은 설정으로 합니다. |
 | `CHAT_STEER_ENABLED` | `true` | 실행 중 보충 지시의 비상 정지입니다. 사용 여부는 회사 설정과 조직 설정의 기능 항목에서 정합니다(개인 테넌트 기본 켬, 회사 테넌트 기본 끔). |
-| `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` | `false`, `false` | 독립 작업과 작업 알림함을 켭니다. |
+| `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` | `false`, `false` | 독립 작업(사용자 시작, 에이전트 시작)과 작업 알림의 설치 단위 정지 스위치입니다. 둘 다 켜면 회사와 조직이 기능 설정(`agents.async_subagents`, `chat.work_notifications`)에서 허용합니다. 업그레이드 시점에 있던 회사는 허용 상태를 유지합니다. |
+| `INBOX_AGENT_SOURCES_ENABLED` | `false` | 에이전트가 대화에 입력을 넣을 수 있게 합니다(백그라운드 서브에이전트 결과, 부모의 후속 지시, 다른 대화의 요청과 회신). 모든 서버가 이 행을 읽는 버전이 된 뒤 켭니다. |
+| `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |
 | `SKILL_SANDBOX_ENABLED` | `false` (Docker 스택은 `true`) | 스킬 스크립트를 호출마다 새 OpenSandbox 샌드박스에서 실행. 서버가 없으면 호스트로 대신 실행하지 않고 실패합니다. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, 빈 값 | 샌드박스 서버 주소와 키. Docker 스택이 둘 다 설정합니다(`opensandbox:8090`, 생성된 키). |

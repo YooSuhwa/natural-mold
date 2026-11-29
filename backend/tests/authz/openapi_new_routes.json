@@ -36221,6 +36221,46 @@
       "title": "AssistantResumeRequest",
       "type": "object"
     },
+    "AsyncSubagentV1": {
+      "additionalProperties": false,
+      "description": "How one connected subagent runs when the agent starts it in the background.",
+      "properties": {
+        "notify_parent": {
+          "default": true,
+          "title": "Notify Parent",
+          "type": "boolean"
+        },
+        "update_strategy": {
+          "default": "enqueue",
+          "enum": [
+            "enqueue",
+            "interrupt"
+          ],
+          "title": "Update Strategy",
+          "type": "string"
+        }
+      },
+      "title": "AsyncSubagentV1",
+      "type": "object"
+    },
+    "AsyncSubagentsPolicyV1": {
+      "additionalProperties": false,
+      "description": "The connected subagents the agent may start in the background, by agent id.",
+      "properties": {
+        "agents": {
+          "maxProperties": 50,
+          "patternProperties": {
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$": {
+              "$ref": "#/components/schemas/AsyncSubagentV1"
+            }
+          },
+          "title": "Agents",
+          "type": "object"
+        }
+      },
+      "title": "AsyncSubagentsPolicyV1",
+      "type": "object"
+    },
     "AudioPart": {
       "additionalProperties": true,
       "description": "An audio part.",
@@ -42089,6 +42129,9 @@
               "type": "boolean"
             },
             {
+              "type": "string"
+            },
+            {
               "type": "null"
             }
           ],
@@ -42103,6 +42146,9 @@
           "anyOf": [
             {
               "type": "boolean"
+            },
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -42235,6 +42281,14 @@
           "title": "History",
           "type": "array"
         },
+        "limits": {
+          "default": [],
+          "items": {
+            "$ref": "#/components/schemas/LimitRow"
+          },
+          "title": "Limits",
+          "type": "array"
+        },
         "updated_at": {
           "format": "date-time",
           "title": "Updated At",
@@ -42256,6 +42310,9 @@
           "anyOf": [
             {
               "type": "boolean"
+            },
+            {
+              "type": "string"
             },
             {
               "type": "null"
@@ -44619,6 +44676,15 @@
           "title": "Id",
           "type": "string"
         },
+        "origin": {
+          "default": "user",
+          "enum": [
+            "user",
+            "agent"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
         "parent_agent_id": {
           "format": "uuid",
           "title": "Parent Agent Id",
@@ -45488,6 +45554,99 @@
         "password"
       ],
       "title": "LdapLoginRequest",
+      "type": "object"
+    },
+    "LimitRow": {
+      "description": "A value picked from a list (a count, a number of minutes) at this layer.",
+      "properties": {
+        "blocked_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked By"
+        },
+        "choices": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Choices",
+          "type": "array"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "default",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        },
+        "stored": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stored"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "stored",
+        "choices"
+      ],
+      "title": "LimitRow",
       "type": "object"
     },
     "LoginRequest": {
@@ -56199,6 +56358,16 @@
       "additionalProperties": false,
       "description": "Strict persisted runtime behavior policy, discriminated by version.",
       "properties": {
+        "async_subagents": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AsyncSubagentsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "filesystem": {
           "$ref": "#/components/schemas/FilesystemPolicyV1"
         },
@@ -56244,6 +56413,16 @@
       "additionalProperties": false,
       "description": "Strict persisted runtime behavior policy, discriminated by version.",
       "properties": {
+        "async_subagents": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AsyncSubagentsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "filesystem": {
           "$ref": "#/components/schemas/FilesystemPolicyV1"
         },

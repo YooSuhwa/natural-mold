@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -23,7 +24,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_many
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
-from app.conversation_runs.sources import PARENT_INSTRUCTION
+from app.conversation_runs.sources import PARENT_INSTRUCTION, USER_STEER
 from app.database import TenantScoped
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
@@ -32,6 +33,7 @@ from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, 
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.services.conversation_run_queue_persistence import (
     InputSender,
+    QueueInputSource,
     enqueue_input_with_result,
 )
 from app.services.conversation_run_service import get_latest_interrupted_run
@@ -88,13 +90,17 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
 async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
     # The receipt and input commit together under the conversation lock. An unrelated
     # caller-supplied key that happens to match must never be adopted as our input.
+    typed = steer.source == USER_STEER
     try:
         result = await enqueue_input_with_result(
             db,
             conversation_id=steer.conversation_id,
             context=context,
             client_request_id=f"steer:{steer.id}",
-            source="steer",
+            # What the user typed continues its own run's branch (``pin_steer_continuation``).
+            # An agent's input becomes the next-run input it would have been had the
+            # conversation been idle: it starts on the branch the user has selected.
+            source="steer" if typed else cast("QueueInputSource", steer.source),
             input_payload={"messages": [{"role": "user", "content": steer.text}]},
             checkpoint_id=None,
             attachment_ids=[],
@@ -207,20 +213,23 @@ async def _reconcile(
     waiting = stopped is not None and stopped.id == run.id
     batch = await pending_approval_batch(db, run) if waiting else []
     for row in rows:
+        # Nobody resends what an agent sent: where the user's instruction is left for the
+        # user to review, an agent's input that was never given becomes a next-run input.
+        typed = row.source == USER_STEER
         if row.id in confirmed:
             row.status = "applied"
             row.applied_at = utc_now_naive()
         elif row.delivery_started_at is not None:
             row.status = "needs_review"
-        elif waiting:
+        elif waiting and (batch and (row.status != "held" or row.approval_interrupt_ids == batch)):
             # The run stopped for an approval: the run that resumes it takes the instruction.
-            if row.status == "held" and row.approval_interrupt_ids != batch:
-                row.status = "needs_review"
-            else:
+            row.approval_run_id = run.id
+            row.approval_interrupt_ids = batch
+            row.status = "held"
+        elif typed and (waiting or row.status == "held"):
+            if waiting and row.status != "held":
                 row.approval_run_id = run.id
-                row.approval_interrupt_ids = batch or None
-                row.status = "held" if batch else "needs_review"
-        elif row.status == "held":
+                row.approval_interrupt_ids = None
             row.status = "needs_review"
         else:
             await queue_at_end(db, row, context)

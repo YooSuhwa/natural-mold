@@ -282,10 +282,19 @@ async def release_held_steers(
                 ConversationRunSteer.run_id == interrupted_parent.id,
             ),
         )
+    typed = ConversationRunSteer.source == USER_STEER
     await db.execute(
         update(ConversationRunSteer)
-        .where(waiting, left)
+        .where(waiting, left, typed)
         .values(status="needs_review")
+        .execution_options(synchronize_session=False)
+    )
+    # What an agent sent is not left for the user to resend: released from the approval,
+    # the terminal rollover makes it a next-run input.
+    await db.execute(
+        update(ConversationRunSteer)
+        .where(waiting, left, ~typed, ConversationRunSteer.delivery_started_at.is_(None))
+        .values(status="pending", approval_run_id=None, approval_interrupt_ids=None)
         .execution_options(synchronize_session=False)
     )
 
@@ -296,23 +305,28 @@ async def review_held_steers(db: AsyncSession, run_id: UUID | None, interrupt_id
         return
     held = (
         await db.execute(
-            select(ConversationRunSteer.id, ConversationRunSteer.approval_interrupt_ids).where(
-                ConversationRunSteer.run_id == run_id, ConversationRunSteer.status == "held"
-            )
+            select(
+                ConversationRunSteer.id,
+                ConversationRunSteer.approval_interrupt_ids,
+                ConversationRunSteer.source,
+            ).where(ConversationRunSteer.run_id == run_id, ConversationRunSteer.status == "held")
         )
     ).all()
-    affected = [key for key, batch in held if not batch or interrupt_id in batch]
-    if affected:
-        await db.execute(
-            update(ConversationRunSteer)
-            .where(
-                ConversationRunSteer.id.in_(affected),
-                ConversationRunSteer.run_id == run_id,
-                ConversationRunSteer.status == "held",
+    affected = [(key, source) for key, batch, source in held if not batch or interrupt_id in batch]
+    for typed, status in ((True, "needs_review"), (False, "pending")):
+        # An agent's input goes back to waiting: the terminal rollover queues it.
+        keys = [key for key, source in affected if (source == USER_STEER) is typed]
+        if keys:
+            await db.execute(
+                update(ConversationRunSteer)
+                .where(
+                    ConversationRunSteer.id.in_(keys),
+                    ConversationRunSteer.run_id == run_id,
+                    ConversationRunSteer.status == "held",
+                )
+                .values(status=status)
+                .execution_options(synchronize_session=False)
             )
-            .values(status="needs_review")
-            .execution_options(synchronize_session=False)
-        )
 
 
 async def admit_steer(
@@ -661,7 +675,9 @@ async def get_conversation_steer_watermarks(
     run = ConversationRun
     latest = (
         await db.scalar(
-            select(func.max(receipt.sequence)).where(receipt.conversation_id == conversation_id)
+            select(func.max(receipt.sequence)).where(
+                receipt.conversation_id == conversation_id, receipt.source == USER_STEER
+            )
         )
         or 0
     )
@@ -704,6 +720,8 @@ async def get_conversation_steer_watermarks(
             receipt.conversation_id == conversation_id,
             receipt.sequence <= latest,
             receipt.status != "applied",
+            # A goal follows what its owner typed, not what an agent sent.
+            receipt.source == USER_STEER,
         )
         .order_by(receipt.sequence)
     )

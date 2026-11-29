@@ -656,6 +656,18 @@
           "default": "value:bool",
           "kind": "keyword_only",
           "name": "past_conversations"
+        },
+        {
+          "annotation": "tuple[AsyncSubagentTarget, ...]",
+          "default": "value:tuple",
+          "kind": "keyword_only",
+          "name": "async_subagents"
+        },
+        {
+          "annotation": "bool",
+          "default": "value:bool",
+          "kind": "keyword_only",
+          "name": "conversation_messages"
         }
       ],
       "return": "None"

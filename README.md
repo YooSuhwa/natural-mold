@@ -18,7 +18,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i58_conversation_inbox_sources; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i59_async_subagent_tasks; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 </div>
 
@@ -41,7 +41,7 @@ original owner checks to an OpenFGA model.
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.42 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i58_conversation_inbox_sources` |
+| Data | PostgreSQL 16, Alembic head `i59_async_subagent_tasks` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
 
@@ -320,7 +320,7 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
 uv sync
-uv run alembic upgrade head     # head: i58_conversation_inbox_sources
+uv run alembic upgrade head     # head: i59_async_subagent_tasks
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
@@ -349,7 +349,7 @@ jobs twice.
 
 ### Chat transport and rollback
 
-Apply the backend migrations through `i58_conversation_inbox_sources` when upgrading
+Apply the backend migrations through `i59_async_subagent_tasks` when upgrading
 an existing installation. For a frontend rollback against the upgraded backend,
 rebuild with the previous transport:
 
@@ -391,7 +391,9 @@ important settings:
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |
 | `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal tenants, off for companies). |
-| `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` | `false`, `false` | Enable independent child work and inbox notifications for chat work. |
+| `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` | `false`, `false` | Installation stops for independent work (started by the user or by an agent) and its inbox notifications. With both on, a company and its organizations allow the work in their Features settings (`agents.async_subagents`, `chat.work_notifications`); companies that existed at the upgrade keep it allowed. |
+| `INBOX_AGENT_SOURCES_ENABLED` | `false` | Agents may put input into a conversation: a background subagent's result, its parent's follow-up, a request from another conversation and its reply. Turn on after every server runs a version that reads these rows. |
+| `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | Runs a conversation may start in a row without anything typed by its user, and what they may cost together (`0`: no ceiling). An organization can lower the count. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | Initial organization list for OpenAI conversation cache routing. Company Settings → Models shows the effective list for that company. Save it there to migrate. A saved list (including an empty list) overrides this variable for new runs. Re-saving the same selection is idempotent. Choose “Use installation setting” to roll back. |
 | `SKILL_SANDBOX_ENABLED` | `false` (`true` in the Docker stack) | Run each skill script in a throwaway OpenSandbox sandbox. No fallback to the host when the server is down. |
 | `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_API_KEY` | `127.0.0.1:18080`, empty | Sandbox server address and key. The Docker stack sets both (`opensandbox:8090`, a generated key). |

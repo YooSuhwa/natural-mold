@@ -17,6 +17,7 @@ from app.config import settings
 from app.conversation_runs import automatic as inbox_runs
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
+from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import conversation_run_service
@@ -94,8 +95,12 @@ async def claim_next_input(
 
     # Past its limit of runs nobody typed for, the conversation starts only what its
     # user sent; an agent's input waits for the user's next run.
-    capped = settings.inbox_agent_sources_enabled and await inbox_runs.limit_reached(
-        db, conversation_id, context
+    # A task's own conversation is exempt: only its parent's follow-ups arrive there, and
+    # the parent's runs are counted where they start.
+    capped = (
+        settings.inbox_agent_sources_enabled
+        and conversation.source != INDEPENDENT_JOB_SOURCE
+        and await inbox_runs.limit_reached(db, conversation_id, context)
     )
     queued = await lock_query(
         db,
@@ -131,9 +136,9 @@ async def claim_next_input(
     if not await pin_steer_continuation(db, conversation, queued, context):
         return None
     version = await db.scalar(input_projection_version(context, conversation_id, queued.id))
-    sent_as = (
-        await inbox_runs.origin_source(db, queued) if settings.inbox_agent_sources_enabled else None
-    )
+    # Recorded on the run whatever the installation's switch says now: an input that was
+    # accepted is started as what it is.
+    sent_as = queued.source if queued.source in AGENT_SOURCES else None
     # An agent's input continues the branch the user is looking at, like an AG-UI message.
     pinned = version is not None or queued.source in AGENT_SOURCES
     if pinned and not await pin_selected_queue_head(db, conversation, queued, context):

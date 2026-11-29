@@ -39,6 +39,17 @@ def runtime_data_dir() -> Path:
     return _DATA_DIR
 
 
+@dataclass(frozen=True, slots=True)
+class AsyncSubagentTarget:
+    """A connected subagent the root agent may start in the background."""
+
+    agent_id: str
+    name: str  # the ``subagent_type`` the model names
+    description: str
+    notify_parent: bool = True
+    update_strategy: str = "enqueue"
+
+
 @dataclass
 class AgentConfig:
     """에이전트 실행에 필요한 설정 묶음. executor 공용 함수들의 시그니처를 단순화.
@@ -193,6 +204,12 @@ class AgentConfig:
     # The root chat run may look up the runner's earlier conversations with this agent
     # (``app.conversation_reference``); decided when the chat config is built.
     past_conversations: bool = field(default=False, kw_only=True)
+    # Connected subagents the root chat run may start in the background
+    # (``app.async_tasks``); decided when the chat config is built.
+    async_subagents: tuple[AsyncSubagentTarget, ...] = field(default=(), kw_only=True)
+    # The run may send a request to another conversation of its user
+    # (``app.conversation_messages``); decided when the chat config is built.
+    conversation_messages: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         # ADR-016 §6 — 프로덕션 callsite(``conversations`` 라우터,

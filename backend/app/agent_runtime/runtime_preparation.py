@@ -181,6 +181,12 @@ async def prepare_runtime_components_impl(
         langchain_tools.extend(
             tool for tool in reference_tools_for_run(cfg) if tool.name not in taken
         )
+        from app.async_tasks.tools import async_task_tools_for_run
+
+        taken = {tool.name for tool in langchain_tools}
+        langchain_tools.extend(
+            tool for tool in async_task_tools_for_run(cfg, run_id) if tool.name not in taken
+        )
     mark_timing("tools_ms")
 
     configured_middleware_types = {

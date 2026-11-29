@@ -21,3 +21,14 @@ def company_default_on(monkeypatch: pytest.MonkeyPatch, key: str = CHAT_STEER) -
 def steering_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Enable same-run delivery before the test's chat admission captures its settings."""
     company_default_on(monkeypatch)
+
+
+def company_allows_independent_work(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A company whose administrator allowed independent work and its notices.
+
+    Both are off for a company by default; the installation's stop flags are separate.
+    """
+    from app.feature_settings import AGENTS_ASYNC_SUBAGENTS, CHAT_WORK_NOTIFICATIONS
+
+    for key in (CHAT_WORK_NOTIFICATIONS, AGENTS_ASYNC_SUBAGENTS):
+        company_default_on(monkeypatch, key)

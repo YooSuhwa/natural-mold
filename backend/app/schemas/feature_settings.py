@@ -43,11 +43,18 @@ class FeatureRow(SettingState):
     allowed_above: bool  # whether the layers above leave the feature on
 
 
+class LimitRow(SettingState):
+    """A value picked from a list (a count, a number of minutes) at this layer."""
+
+    stored: str | None  # what this layer saved; ``None`` follows the layer above
+    choices: tuple[str, ...]
+
+
 class FeatureChange(BaseModel):
     model_config = ConfigDict(frozen=True)
     key: str
-    before: bool | None
-    after: bool | None
+    before: SettingValue | None
+    after: SettingValue | None
     actor_email: str | None
     at: datetime
 
@@ -55,10 +62,11 @@ class FeatureChange(BaseModel):
 class FeatureSettingsView(BaseModel):
     model_config = ConfigDict(frozen=True)
     features: tuple[FeatureRow, ...]
+    limits: tuple[LimitRow, ...] = ()
     history: tuple[FeatureChange, ...]
     updated_at: datetime
 
 
 class FeatureUpdate(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
-    value: bool | None
+    value: SettingValue | None

@@ -96,7 +96,6 @@ async def store_command(
     attachment_ids: Sequence[uuid.UUID] = (),
 ) -> ConversationRunInput:
     """Bind the accepted command to its run, in the transaction that accepted the run."""
-    from app.services.conversation_run_queue_persistence import persist_direct_input
 
     if not is_command(run.source) or (run.source == "resume") != (run.parent_run_id is not None):
         raise ValueError("only an edit, a regeneration or a resume is stored as a command")
@@ -112,16 +111,21 @@ async def store_command(
         ),
         payload,
     )
-    return await persist_direct_input(
+    from app.conversation_runs.inbox import StartedInput, post_to_inbox
+
+    stored = await post_to_inbox(
         db,
-        run=run,
-        context=context,
-        client_request_id=f"command:{run.id}",
-        input_payload={_SEALED: sealed},
-        attachment_ids=list(attachment_ids),
-        source=run.source,
-        checkpoint_id=checkpoint_id,
+        StartedInput(
+            run=run,
+            context=context,
+            client_request_id=f"command:{run.id}",
+            input_payload={_SEALED: sealed},
+            attachment_ids=list(attachment_ids),
+            source=run.source,
+            checkpoint_id=checkpoint_id,
+        ),
     )
+    return stored.queued
 
 
 async def store_fork(

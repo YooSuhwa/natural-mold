@@ -24,13 +24,13 @@ from app.authz.conversation_scope import (
 )
 from app.authz.org_context import OrgContext
 from app.conversation_runs import commands, committed
+from app.conversation_runs.inbox import StartedInput, post_to_inbox
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.conversation_runs.site import runs_on_worker
 from app.database import tenant_session
 from app.error_codes import conversation_not_found
 from app.schemas.conversation_refs import JsonValue
 from app.services import (
-    conversation_run_queue_service,
     conversation_run_queue_worker,
     conversation_run_service,
     conversation_stream_service,
@@ -72,13 +72,15 @@ async def hand_message(
 ) -> None:
     """A sent message: stored with the run, its job issued last in the transaction."""
     run = await _accepted_run(db, context, conversation_id, run_id)
-    await conversation_run_queue_service.persist_direct_input(
+    await post_to_inbox(
         db,
-        context=context,
-        run=run,
-        client_request_id=f"run:{run_id}",
-        input_payload={"messages": [{"role": "user", "content": content}]},
-        attachment_ids=list(attachment_ids),
+        StartedInput(
+            run=run,
+            context=context,
+            client_request_id=f"run:{run_id}",
+            input_payload={"messages": [{"role": "user", "content": content}]},
+            attachment_ids=list(attachment_ids),
+        ),
     )
     await enqueue_stored_run(db, context, run_id)
 

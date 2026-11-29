@@ -27,6 +27,7 @@ from app.feature_settings import (
     check_storable,
     decide,
     load_stored,
+    numeric_limit,
     stored_values,
 )
 from app.models.audit_event import AuditEvent
@@ -36,6 +37,7 @@ from app.schemas.feature_settings import (
     FeatureChange,
     FeatureRow,
     FeatureSettingsView,
+    LimitRow,
     MySetting,
     MySettings,
 )
@@ -70,6 +72,28 @@ def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
                 if isinstance(saved, bool)
                 else layer != "company" or bool(setting.defaults[stored.kind]),
                 allowed_above=allowed_above(setting, layer, stored),
+            )
+        )
+    return tuple(rows)
+
+
+def _limits(layer: Layer, stored: Stored) -> tuple[LimitRow, ...]:
+    rows = []
+    for setting in REGISTRY.values():
+        if layer not in setting.layers or setting.is_switch:
+            continue
+        saved = stored.at(layer, setting)
+        state = decide(setting.key, stored)
+        rows.append(
+            LimitRow(
+                key=setting.key,
+                # A numeric limit applies as the smallest value a layer saved.
+                value=str(numeric_limit(setting.key, stored))
+                if all(str(choice).isdigit() for choice in setting.choices)
+                else state.value,
+                source=state.source,
+                stored=saved if isinstance(saved, str) else None,
+                choices=tuple(str(choice) for choice in setting.choices),
             )
         )
     return tuple(rows)
@@ -119,13 +143,17 @@ def _with_feature(
 async def company_features(db: AsyncSession, tenant: Tenant) -> FeatureSettingsView:
     return FeatureSettingsView(
         features=_rows("company", stored_values(tenant.settings)),
+        limits=_limits("company", stored_values(tenant.settings)),
         history=await _history(db, target_type="tenant", target_id=tenant.id, tenant_id=tenant.id),
         updated_at=utc_timestamp(tenant.updated_at),
     )
 
 
 async def update_company_feature(
-    mutation: TenantPolicyMutation, context: TenantAdminContext, key: str, value: bool | None
+    mutation: TenantPolicyMutation,
+    context: TenantAdminContext,
+    key: str,
+    value: bool | str | None,
 ) -> FeatureSettingsView:
     db = mutation.db
     fresh = await load_tenant_admin_context(
@@ -162,8 +190,10 @@ async def _org_stored(db: AsyncSession, organization: Organization) -> Stored:
 async def organization_features(
     db: AsyncSession, organization: Organization
 ) -> FeatureSettingsView:
+    stored = await _org_stored(db, organization)
     return FeatureSettingsView(
-        features=_rows("organization", await _org_stored(db, organization)),
+        features=_rows("organization", stored),
+        limits=_limits("organization", stored),
         history=await _history(
             db,
             target_type="organization",
@@ -175,7 +205,10 @@ async def organization_features(
 
 
 async def update_organization_feature(
-    mutation: OrgMutationRequest, context: OrgControlContext, key: str, value: bool | None
+    mutation: OrgMutationRequest,
+    context: OrgControlContext,
+    key: str,
+    value: bool | str | None,
 ) -> FeatureSettingsView:
     db = mutation.db
     context = await load_org_write_control(

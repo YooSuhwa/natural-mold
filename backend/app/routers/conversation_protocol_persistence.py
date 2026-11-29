@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
 from app.conversation_runs.commands import store_fork
-from app.conversation_runs.inbox import UserMessage, post_to_inbox
+from app.conversation_runs.inbox import StartedInput, UserMessage, post_to_inbox
 from app.exceptions import ConflictError
 from app.routers.conversation_agent_protocol_contracts import command_error
 from app.routers.conversation_agent_protocol_runtime import cfg_agent_uuid
@@ -22,7 +22,7 @@ from app.routers.conversation_protocol_start import (
     RunStartValidated,
     _resource_context_error,
 )
-from app.services import conversation_run_queue_service, conversation_run_service
+from app.services import conversation_run_service
 from app.services.ag_ui_start_effects import apply_start_effects
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
 from app.services.chat_resource_context_integration import (
@@ -158,13 +158,15 @@ async def persist_direct_run_start(
         if run is None:
             raise RuntimeError("accepted conversation run was not persisted")
         if resolved_checkpoint_id is None:
-            await conversation_run_queue_service.persist_direct_input(
+            await post_to_inbox(
                 db,
-                context=context,
-                run=run,
-                client_request_id=command.params.client_request_id or str(uuid.uuid4()),
-                input_payload=runtime_input_payload,
-                attachment_ids=attachment_ids,
+                StartedInput(
+                    run=run,
+                    context=context,
+                    client_request_id=command.params.client_request_id or str(uuid.uuid4()),
+                    input_payload=runtime_input_payload,
+                    attachment_ids=attachment_ids,
+                ),
             )
         elif handed:
             await store_fork(

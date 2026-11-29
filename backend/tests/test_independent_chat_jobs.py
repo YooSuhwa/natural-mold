@@ -27,7 +27,10 @@ from app.services.agent_execution_acceptance import OwnedExecutionRequest, accep
 from app.services.conversation_run_state import transition_run
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
-from tests.feature_setting_helpers import company_default_on
+from tests.feature_setting_helpers import (
+    company_allows_independent_work,
+    company_default_on,
+)
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
 
 
@@ -62,6 +65,7 @@ class JobRequest:
 @pytest.fixture
 def launch(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     # Hold the scheduled wakeup after commit. The worker suite covers actual execution.
     wakeup = AsyncMock(return_value=None)

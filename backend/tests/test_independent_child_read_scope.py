@@ -25,6 +25,7 @@ from app.models.organization import OrganizationMember, TenantMember
 from app.models.user import User
 from app.services import independent_job_runs as reads
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.feature_setting_helpers import company_allows_independent_work
 
 pytestmark = pytest.mark.asyncio
 
@@ -359,6 +360,7 @@ async def test_enforced_visibility_rechecks_both_agent_grants_and_denies_on_outa
 async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
     db: AsyncSession, delegation: Delegation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from app.config import settings
     from app.dependencies import CurrentUser
     from app.schemas.independent_chat_job import IndependentJobCreate
     from app.services import independent_jobs
@@ -402,7 +404,9 @@ async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
         )
 
     set_grants(caller_grants | {fixed_grant})
-    monkeypatch.setattr(independent_jobs, "independent_jobs_available", lambda: True)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     accepted_parent = await accept_owned_execution(
         db, OwnedExecutionRequest(origin.id, parent.id, context, "chat", None)
     )

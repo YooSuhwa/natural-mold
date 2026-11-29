@@ -64,6 +64,8 @@ type SummarizationPolicyV1 = Annotated[
 
 ToolApprovalMode = Literal["ask_all", "auto"]
 MAX_TOOL_APPROVAL_TOOLS: Final = 200
+MAX_ASYNC_SUBAGENTS: Final = 50
+_UUID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 
 class ToolApprovalPathsV1(BaseModel):
@@ -125,6 +127,33 @@ class ReferencePolicyV1(BaseModel):
         return self.past_conversations
 
 
+class AsyncSubagentV1(BaseModel):
+    """How one connected subagent runs when the agent starts it in the background."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    # The agent is given the result. Off: only a notification for the user is left.
+    notify_parent: bool = True
+    # A follow-up sent while the subagent works: taken at its next model call
+    # (``enqueue``) or stops what it is doing and starts over with it (``interrupt``).
+    update_strategy: Literal["enqueue", "interrupt"] = "enqueue"
+
+
+class AsyncSubagentsPolicyV1(BaseModel):
+    """The connected subagents the agent may start in the background, by agent id."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    agents: Annotated[
+        dict[Annotated[str, Field(pattern=_UUID_PATTERN)], AsyncSubagentV1],
+        Field(max_length=MAX_ASYNC_SUBAGENTS),
+    ] = Field(default_factory=dict)
+
+    @property
+    def is_default(self) -> bool:
+        return not self.agents
+
+
 class RuntimePolicyV1(BaseModel):
     """Strict persisted runtime behavior policy, discriminated by version."""
 
@@ -139,6 +168,9 @@ class RuntimePolicyV1(BaseModel):
         default=None, exclude_if=lambda value: value is None or value.is_default
     )
     reference: ReferencePolicyV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None or value.is_default
+    )
+    async_subagents: AsyncSubagentsPolicyV1 | None = Field(
         default=None, exclude_if=lambda value: value is None or value.is_default
     )
 
@@ -181,6 +213,8 @@ def runtime_policy_to_json(policy: RuntimePolicyV1) -> JsonObject:
         result["tool_approval"] = policy.tool_approval.model_dump(mode="json", exclude_none=True)
     if not policy.past_conversations:
         result["reference"] = {"past_conversations": False}
+    if policy.async_subagents is not None and not policy.async_subagents.is_default:
+        result["async_subagents"] = policy.async_subagents.model_dump(mode="json")
     return result
 
 

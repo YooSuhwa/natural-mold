@@ -44,7 +44,6 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
 
-pytestmark = pytest.mark.asyncio
 OWNER = unit_context(TEST_USER_ID)
 
 
@@ -208,7 +207,8 @@ async def test_input_a_run_never_took_becomes_the_next_run_with_its_sender(
     assert steer.status == "queued" and steer.queued_input_id is not None
     queued = await db.get(ConversationRunInput, steer.queued_input_id)
     assert queued is not None
-    assert (queued.source, queued.sender_conversation_id) == ("steer", sender)
+    # It is the next-run input it would have been had the conversation been idle.
+    assert (queued.source, queued.sender_conversation_id) == ("conversation_message", sender)
     # Still one delivery: sending it again finds the original.
     again = await post_to_inbox(db, _message(target, sender))
     assert (again.created, again.placement) == (False, "next_run")
@@ -394,7 +394,9 @@ async def test_the_inbox_route_lists_one_conversations_waiting_input(
 def test_inputs_and_instructions_are_written_only_through_the_inbox() -> None:
     """A new entry point records its input with ``post_to_inbox``, not with the tables."""
     app = Path(__file__).resolve().parents[1] / "app"
-    writers = re.compile(r"\b(enqueue_input_with_result|admit_steer|admit_agent_steer)\(")
+    writers = re.compile(
+        r"\b(enqueue_input_with_result|persist_direct_input|admit_steer|admit_agent_steer)\("
+    )
     callers = {
         str(path.relative_to(app))
         for path in app.rglob("*.py")

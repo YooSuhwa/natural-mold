@@ -52,6 +52,7 @@ from tests.authz import prepared_materialization_testkit as kit
 from tests.authz import prepared_queue_testkit as qkit
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession, make_user
+from tests.feature_setting_helpers import company_allows_independent_work
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
 
 pytestmark = pytest.mark.asyncio
@@ -108,6 +109,7 @@ async def handoff(
     await db.commit()
 
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     create = IndependentJobCreate(request_id=uuid4(), target_id=child.id, instruction="research")

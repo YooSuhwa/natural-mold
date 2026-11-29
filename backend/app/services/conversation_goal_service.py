@@ -19,6 +19,7 @@ from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError, ConflictError
 from app.feature_settings import CHAT_GOALS, REGISTRY, decide, load_stored
 from app.models.conversation import Conversation
@@ -569,6 +570,8 @@ async def _user_input_waits(db: AsyncSession, conversation: Conversation) -> boo
                 owned_input_predicate(conversation),
                 ConversationRunInput.status == "pending",
                 ConversationRunInput.source != "goal_followup",
+                # An agent's input waiting here is not a turn the owner started.
+                ConversationRunInput.source.notin_(AGENT_SOURCES),
             )
             .limit(1)
         )

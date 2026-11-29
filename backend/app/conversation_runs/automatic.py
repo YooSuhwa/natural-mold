@@ -13,17 +13,17 @@ import uuid
 from decimal import Decimal
 from typing import Final
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.config import settings
-from app.conversation_runs.sources import AGENT_SOURCES, USER_STEER
+from app.conversation_runs.sources import AGENT_SOURCES
+from app.feature_settings import ASYNC_PARENT_AUTO_RUNS, effective_limit
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
-from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.token_usage import TokenUsage
 
 # On the run an agent's input started: the source that input was sent as.
@@ -32,36 +32,14 @@ _GOAL_INPUT_KEY: Final = "goal_followup_input_id"
 
 
 def automatic_input() -> ColumnElement[bool]:
-    """A queued input an agent sent, directly or as an instruction that rolled over."""
-    rolled = exists(
-        select(ConversationRunSteer.id).where(
-            ConversationRunSteer.queued_input_id == ConversationRunInput.id,
-            ConversationRunSteer.source != USER_STEER,
-        )
-    )
-    return or_(
-        ConversationRunInput.source.in_(AGENT_SOURCES),
-        and_(ConversationRunInput.source == "steer", rolled),
-    )
-
-
-async def origin_source(db: AsyncSession, queued: ConversationRunInput) -> str | None:
-    """The agent source ``queued`` was sent as, or ``None`` for what the user typed."""
-    if queued.source in AGENT_SOURCES:
-        return queued.source
-    if queued.source != "steer":
-        return None
-    source = await db.scalar(
-        select(ConversationRunSteer.source).where(ConversationRunSteer.queued_input_id == queued.id)
-    )
-    return source if source in AGENT_SOURCES else None
+    """A queued input an agent sent (also one that rolled over from a run that ended)."""
+    return ConversationRunInput.source.in_(AGENT_SOURCES)
 
 
 async def _streak(
-    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext, limit: int
 ) -> list[uuid.UUID]:
     """The latest runs agents started, back to the last one the user started."""
-    limit = settings.inbox_auto_run_limit
     rows = (
         await db.execute(
             select(ConversationRun.id, ConversationRun.source, ConversationRun.metadata_json)
@@ -101,8 +79,13 @@ async def limit_reached(db: AsyncSession, conversation_id: uuid.UUID, context: O
     )
     if waiting is None:
         return False
-    streak = await _streak(db, conversation_id, context)
-    if len(streak) >= settings.inbox_auto_run_limit:
+    # The organization may allow fewer than the installation, never more.
+    limit = min(
+        settings.inbox_auto_run_limit,
+        await effective_limit(db, ASYNC_PARENT_AUTO_RUNS, context),
+    )
+    streak = await _streak(db, conversation_id, context, limit)
+    if len(streak) >= limit:
         return True
     ceiling = settings.inbox_auto_run_cost_limit
     if not streak or ceiling <= 0:

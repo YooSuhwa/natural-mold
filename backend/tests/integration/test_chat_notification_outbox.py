@@ -39,6 +39,7 @@ from app.services.conversation_goal_service import apply_goal_action, block_goal
 from app.services.conversation_run_state import transition_run
 from app.services.independent_jobs import accept_independent_job
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
+from tests.feature_setting_helpers import company_allows_independent_work
 from tests.integration.notification_process import kill_after_notice_flush, notification_poller
 from tests.integration.test_independent_chat_job_idempotency import _accepted_parent
 
@@ -68,6 +69,7 @@ async def completed_job(
     lab: RlsLab, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[tuple[OrgContext, UUID, UUID, UUID]]:
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     engine = create_async_engine(async_url(lab.admin_url))
     admin = async_sessionmaker(engine, expire_on_commit=False)
     try:

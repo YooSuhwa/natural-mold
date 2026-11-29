@@ -44,6 +44,8 @@ PLATFORM_REASONS: dict[str, str] = {
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",
     "scheduler.independent_job_approvals": "F05: list pending job routing IDs across companies; "
     "checkpoints and inbox items are processed in each owner’s tenant session",
+    "scheduler.async_task_results": "C1: list the ids of background tasks whose end has not "
+    "been settled, across companies; each is settled in its owner's tenant session",
     "scheduler.approval_expiry": "순번 13 approvals: lists due requests of every company; "
     "each is handled in its own company session",
     "scheduler.mcp_health": "8.9 MCP poll: lists companies, polls catalog rows (I-06)",
