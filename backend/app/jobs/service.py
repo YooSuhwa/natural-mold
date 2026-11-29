@@ -429,9 +429,15 @@ async def wait_job(db: AsyncSession, job: Job, *, seconds: float | None = None) 
 
 
 async def record_worker(
-    db: AsyncSession, worker_id: str, *, hostname: str, types: tuple[str, ...], started: datetime
+    db: AsyncSession,
+    worker_id: str,
+    *,
+    hostname: str,
+    types: tuple[str, ...],
+    started: datetime,
+    commit: bool = True,
 ) -> None:
-    """The worker's own heartbeat row (platform session; commits)."""
+    """Renew the worker's presence. The claim loop can commit it with its first scan."""
     write = pg_insert if is_postgres(db) else sqlite_insert
     clock = queue_clock(db)
     statement = write(JobWorker).values(
@@ -449,7 +455,8 @@ async def record_worker(
     (
         await db.scalars(upsert.returning(JobWorker), execution_options={"populate_existing": True})
     ).one()
-    await db.commit()
+    if commit:
+        await db.commit()
 
 
 async def forget_worker(db: AsyncSession, worker_id: str) -> None:

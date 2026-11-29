@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs import registry, service, wake
@@ -91,8 +91,9 @@ async def test_worker_retries_claims_after_a_disconnected_database(
     worker = Worker(maker=TestSession, poll_seconds=0.01)
     attempts = 0
 
-    async def claim() -> int:
+    async def claim(*, heartbeat: bool) -> int:
         nonlocal attempts
+        assert heartbeat
         attempts += 1
         if attempts == 1:
             raise ConnectionResetError
@@ -102,6 +103,82 @@ async def test_worker_retries_claims_after_a_disconnected_database(
     monkeypatch.setattr(worker, "run_once", claim)
     await asyncio.wait_for(worker.run_forever(), timeout=3)
     assert attempts == 2
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_presence_and_first_scan_share_a_commit_and_retry_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commits: list[None] = []
+
+    def maker() -> AsyncSession:
+        session = TestSession()
+        event.listen(session.sync_session, "after_commit", lambda _: commits.append(None))
+        return session
+
+    worker = Worker(worker_id="tick", types=(PROBE,), maker=maker)
+
+    async def interrupted(db: AsyncSession, **_kwargs: Any) -> tuple[list[service.Claim], bool]:
+        assert await db.get(JobWorker, "tick") is not None
+        raise ConnectionResetError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "claim_batch", interrupted)
+        with pytest.raises(ConnectionResetError):
+            await worker.run_once(heartbeat=True)
+    assert not commits
+    async with TestSession() as db:
+        assert await db.get(JobWorker, "tick") is None
+
+    assert await worker.run_once(heartbeat=True) == 0
+    assert len(commits) == 1
+    async with TestSession() as db:
+        assert await db.get(JobWorker, "tick") is not None
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_failed_presence_write_does_not_prevent_claiming(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = Worker(worker_id="presence-retry", types=(PROBE,), maker=TestSession)
+    job_id = await _enqueue(PROBE)
+    record = service.record_worker
+
+    async def lost(*args: Any, **kwargs: Any) -> None:
+        await record(*args, **kwargs)
+        raise ConnectionResetError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "record_worker", lost)
+        assert await worker.run_once(heartbeat=True) == 1
+    await worker.drain()
+    assert (await _job(job_id)).state == "succeeded"
+    async with TestSession() as db:
+        assert await db.get(JobWorker, worker.worker_id) is None
+    assert await worker.run_once(heartbeat=True) == 0
+    async with TestSession() as db:
+        assert await db.get(JobWorker, worker.worker_id) is not None
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_a_full_worker_advertises_without_claiming() -> None:
+    busy = asyncio.Event()
+
+    async def handler(_ctx: JobContext) -> dict[str, Any]:
+        await busy.wait()
+        return {}
+
+    _register("test.full", handler)
+    worker = Worker(worker_id="full", concurrency=1, types=("test.full",), maker=TestSession)
+    await _enqueue("test.full")
+    assert await worker.run_once() == 1
+    try:
+        assert await worker.run_once(heartbeat=True) == 0
+        async with TestSession() as db:
+            assert await db.get(JobWorker, "full") is not None
+    finally:
+        busy.set()
+        await worker.drain()
 
 
 async def _job(job_id: uuid.UUID) -> Job:

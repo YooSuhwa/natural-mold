@@ -23,6 +23,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.conversation_runs.site import RUN_JOB, RUN_JOBS, serve_runs, stop_serving
 from app.database import SessionTenant, platform_session, tenant_sessions
@@ -105,13 +106,22 @@ class Worker:
         """Wait until the worker was told to stop."""
         await self._stop.wait()
 
-    async def run_once(self) -> int:
+    async def run_once(self, *, heartbeat: bool = False) -> int:
         """Claim and start as many due jobs as there are free slots; returns how many."""
         started = 0
         types = self.types
+        if heartbeat and (not types or len(self._running) >= self.concurrency):
+            await self._beat_worker()
+            return 0
         lease = {name: registry.get(name).lease_seconds for name in types}  # type: ignore[union-attr]
         while not self._stop.is_set() and len(self._running) < self.concurrency:
             async with self._platform() as db:
+                if heartbeat:
+                    await self._beat_worker(db)
+                    heartbeat = False
+                    if self._stop.is_set():
+                        await db.commit()
+                        break
                 claims, full_batch = await service.claim_batch(
                     db,
                     worker_id=self.worker_id,
@@ -146,11 +156,12 @@ class Worker:
             next_beat = 0.0
             with wake.Waiter(self._loop_key, *map(wake.queue_key, self.types)) as woken:
                 while not self._stop.is_set():
-                    if loop.time() >= next_beat:
-                        await self._beat_worker()
-                        next_beat = loop.time() + self.poll_seconds
+                    tick = loop.time()
+                    heartbeat = tick >= next_beat
                     try:
-                        await self.run_once()
+                        await self.run_once(heartbeat=heartbeat)
+                        if heartbeat:
+                            next_beat = tick + self.poll_seconds
                     except DBAPIError as error:
                         if not error.connection_invalidated:
                             raise
@@ -167,18 +178,23 @@ class Worker:
                 await service.forget_worker(db, self.worker_id)
             logger.info("job worker %s stopped", self.worker_id)
 
-    async def _beat_worker(self) -> None:
+    async def _beat_worker(self, db: AsyncSession | None = None) -> None:
+        # A full worker only advertises. Otherwise claim_batch commits both writes.
         try:
-            async with self._platform() as db:
+            async with self._platform() if db is None else contextlib.nullcontext(db) as session:
                 await service.record_worker(
-                    db,
+                    session,
                     self.worker_id,
                     hostname=socket.gethostname(),
                     types=self.types,
                     started=self._started,
+                    commit=db is None,
                 )
         except Exception:
             logger.exception("job worker heartbeat failed")
+            if db is not None:
+                # Preserve the independent claim attempt if only registration failed.
+                await db.rollback()
 
     async def _run(self, claim: service.Claim) -> None:
         job_type = registry.get(claim.type)
