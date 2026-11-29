@@ -337,6 +337,8 @@ async def test_child_approves_one_tool_after_parent_finished(
     db: AsyncSession, handoff: Handoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     job, ctx = handoff.job, handoff.context
+    # Without agents' inbox entries a job's conversation takes no instructions at all.
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     # Interrupt the best-effort projection after the child committed "interrupted".
     # The persisted marker and the actual graph checkpoint must survive recovery.
     monkeypatch.setattr(

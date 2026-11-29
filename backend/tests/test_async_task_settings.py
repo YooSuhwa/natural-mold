@@ -49,11 +49,16 @@ def test_a_company_has_background_work_off_until_its_administrator_turns_it_on()
         assert decide(key, company).value is False, key
         assert decide(key, Stored(kind="personal")).value is True, key
 
-    # Background work needs the notices its results are announced with.
+    # Background work is allowed by itself; the notice that work has ended is another choice.
     alone = Stored(kind="company", company={AGENTS_ASYNC_SUBAGENTS: True})
-    assert decide(AGENTS_ASYNC_SUBAGENTS, alone).reason == f"requires:{CHAT_WORK_NOTIFICATIONS}"
+    assert decide(AGENTS_ASYNC_SUBAGENTS, alone).value is True
+    assert decide(CHAT_WORK_NOTIFICATIONS, alone).value is False
+    assert check_storable(AGENTS_ASYNC_SUBAGENTS, "company", True, Stored(kind="company")) is True
     with pytest.raises(ValidationError):
-        check_storable(AGENTS_ASYNC_SUBAGENTS, "company", True, Stored(kind="company"))
+        # What does depend on it still says so.
+        check_storable(
+            AGENTS_ASYNC_SUBAGENTS, "organization", True, Stored(kind="company", company={})
+        )
     both = Stored(
         kind="company", company={CHAT_WORK_NOTIFICATIONS: True, AGENTS_ASYNC_SUBAGENTS: True}
     )

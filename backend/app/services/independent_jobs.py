@@ -64,8 +64,11 @@ class AgentStart:
 
 
 def independent_jobs_available() -> bool:
-    """The installation's emergency stops; who may use the work is ``jobs_allowed``."""
-    return settings.independent_chat_jobs_enabled and settings.chat_work_notifications_enabled
+    """The installation's emergency stop; who may use the work is ``jobs_allowed``.
+
+    Notices of finished work have their own stop and are no condition of the work.
+    """
+    return settings.independent_chat_jobs_enabled
 
 
 async def jobs_allowed(db: AsyncSession, context: OrgContext, *, user_started: bool) -> bool:

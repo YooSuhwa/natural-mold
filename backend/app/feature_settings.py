@@ -50,6 +50,8 @@ class Setting:
     requires: tuple[str, ...] = ()  # switches that must be on for this one to be on
     stop_flag: str | None = None  # ``config.settings`` flag: false stops it everywhere
     is_limit: bool = False  # numeric choices the organization may only narrow
+    # The switches a limit belongs to: it is in use while one of them is on.
+    applies_to: tuple[str, ...] = ()
 
     @property
     def is_switch(self) -> bool:
@@ -94,7 +96,9 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": False, "company": False},
             stop_flag="conversation_goals_enabled",
         ),
-        # A notice in the user's inbox when work they are not watching ends.
+        # A notice in the user's inbox when work they are not watching ends. Nothing else
+        # depends on it: with it off the work still runs and its result still reaches the
+        # conversation that started it.
         Setting(
             CHAT_WORK_NOTIFICATIONS,
             layers=("company", "organization"),
@@ -107,7 +111,6 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             AGENTS_ASYNC_SUBAGENTS,
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
-            requires=(CHAT_WORK_NOTIFICATIONS,),
             stop_flag="independent_chat_jobs_enabled",
         ),
         # The user may start such work from the chat screen too.
@@ -125,6 +128,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": "3", "company": "3"},
             choices=("1", "2", "3", "5", "10"),
             is_limit=True,
+            applies_to=(AGENTS_ASYNC_SUBAGENTS,),
         ),
         # Unfinished tasks one conversation may keep: working, waiting for a turn and
         # waiting for approval together. Past it the agent is refused a new task.
@@ -134,6 +138,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": "20", "company": "20"},
             choices=("5", "10", "20", "50"),
             is_limit=True,
+            applies_to=(AGENTS_ASYNC_SUBAGENTS,),
         ),
         Setting(
             ASYNC_MAX_MINUTES,
@@ -141,6 +146,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": "30", "company": "30"},
             choices=("10", "30", "60", "120"),
             is_limit=True,
+            applies_to=(AGENTS_ASYNC_SUBAGENTS,),
         ),
         # Runs the parent conversation may start in a row for results nobody typed for.
         Setting(
@@ -149,6 +155,9 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": "5", "company": "5"},
             choices=("1", "3", "5", "10"),
             is_limit=True,
+            # Results of background work and requests from other conversations both start
+            # runs nobody typed for.
+            applies_to=(AGENTS_ASYNC_SUBAGENTS, CONVERSATION_MESSAGES),
         ),
         # An agent may send a request to another conversation of the same user. The
         # receiving side is the user's own choice.
@@ -359,7 +368,22 @@ async def effective_setting(db: AsyncSession, key: str, context: OrgContext) -> 
     return decide(key, await load_stored(db, context))
 
 
+def limit_in_use(setting: Setting, stored: Stored) -> Effective | None:
+    """``None`` while a switch the limit belongs to is on; else why the first one is off."""
+    off: Effective | None = None
+    for key in setting.applies_to:
+        state = decide(key, stored)
+        if state.value is True:
+            return None
+        off = off or state
+    return off
+
+
 async def work_notices_permitted(db: AsyncSession, context: OrgContext) -> bool:
-    """Check local delivery policy even when the installation is draining old work."""
+    """Whether the company and the organization leave work notices on for this user.
+
+    The installation's stop is not part of it: it stops new notices where they are
+    queued, and notices queued before it are still delivered under this policy.
+    """
     off, _ = _first_off(REGISTRY[CHAT_WORK_NOTIFICATIONS], await load_stored(db, context))
     return off is None

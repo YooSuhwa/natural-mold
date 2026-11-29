@@ -77,7 +77,17 @@ def test_inbox_upgrade_preserves_tenant_choices(monkeypatch: pytest.MonkeyPatch)
                         secrets_namespace=f"tenants/{tenant}",
                     )
                 )
-        for jobs, notifications in ((False, False), (True, False), (False, True), (True, True)):
+        # ``None``: the environment does not name the switch, so today's default applies.
+        combinations = (
+            (False, False),
+            (True, False),
+            (False, True),
+            (True, True),
+            (None, None),
+            (True, None),
+            (None, True),
+        )
+        for jobs, notifications in combinations:
             command.downgrade(cfg, "i57_guardrail_warning_history")
             columns = inspect(lab.admin).get_columns("conversation_run_inputs")
             assert {"delivery_key", "reply_state"}.isdisjoint(c["name"] for c in columns)
@@ -86,10 +96,15 @@ def test_inbox_upgrade_preserves_tenant_choices(monkeypatch: pytest.MonkeyPatch)
                     db.execute(
                         update(Tenant).where(Tenant.id == tenant_id).values(settings=previous)
                     )
-            monkeypatch.setattr(settings, "independent_chat_jobs_enabled", jobs)
-            monkeypatch.setattr(settings, "chat_work_notifications_enabled", notifications)
+            _name_switches(
+                monkeypatch,
+                independent_chat_jobs_enabled=jobs,
+                chat_work_notifications_enabled=notifications,
+            )
             command.upgrade(cfg, "i60_conversation_message_replies")
             expected = stored.copy()
+            # Only an environment that names both on records every existing company. None
+            # of these companies has independent work stored, so a default records nothing.
             if jobs and notifications:
                 expected[lab.tenant_a] = {"unrelated": 4, "features": {notices: True, tasks: True}}
                 expected[lab.tenant_b] = {"features": {notices: False, "other": True, tasks: True}}
@@ -102,6 +117,57 @@ def test_inbox_upgrade_preserves_tenant_choices(monkeypatch: pytest.MonkeyPatch)
                     )
                     == expected
                 )
+
+
+def _name_switches(monkeypatch: pytest.MonkeyPatch, **switches: bool | None) -> None:
+    """Set each switch as the environment would name it; ``None`` leaves it to the default."""
+    named = set(settings.model_fields_set)
+    for flag, value in switches.items():
+        if value is None:
+            named.discard(flag)
+            monkeypatch.setattr(settings, flag, type(settings).model_fields[flag].default)
+        else:
+            named.add(flag)
+            monkeypatch.setattr(settings, flag, value)
+    # Assigning a field marks it as set; restore what the environment really named last.
+    monkeypatch.setattr(settings, "__pydantic_fields_set__", named)
+
+
+def test_a_default_keeps_the_work_only_for_companies_that_used_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notices, tasks = "chat.work_notifications", "agents.async_subagents"
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    company_allows_independent_work(monkeypatch)
+    with rls_lab() as lab:
+        asyncio.run(seed_old_job(lab))  # at head: one company has independent work stored
+        cfg = migration_config(lab)
+        with lab.admin.connect() as db:
+            used = db.scalar(text("select tenant_id from independent_chat_jobs limit 1"))
+        assert used is not None
+        unused = lab.tenant_b if used != lab.tenant_b else lab.tenant_a
+        command.downgrade(cfg, "i58_conversation_inbox_sources")
+        with lab.admin.begin() as db:
+            db.execute(update(Tenant).where(Tenant.id == used).values(settings={"a": 1}))
+            db.execute(
+                update(Tenant)
+                .where(Tenant.id == unused)
+                .values(settings={"features": {"other": True}})
+            )
+        # An upgrade that names neither switch: the new defaults are on.
+        _name_switches(
+            monkeypatch, independent_chat_jobs_enabled=None, chat_work_notifications_enabled=None
+        )
+        command.upgrade(cfg, "i60_conversation_message_replies")
+        with lab.admin.connect() as db:
+            after = dict(
+                db.execute(select(Tenant.id, Tenant.settings).where(Tenant.id.in_((used, unused))))
+                .tuples()
+                .all()
+            )
+        assert after[used] == {"a": 1, "features": {notices: True, tasks: True}}
+        assert after[unused] == {"features": {"other": True}}
 
 
 async def seed_old_job(lab: RlsLab) -> None:

@@ -425,18 +425,24 @@ class Settings(AuthzSettings):
     # worker holds keeps its job lease.
     chat_run_recovery_stale_after_seconds: int = Field(default=75, ge=15)
     chat_run_recovery_sweep_interval_seconds: int = Field(default=15, ge=1)
-    # Controls new notifications. Already queued work drains after disabling the switch.
-    chat_work_notifications_enabled: bool = False
-    independent_chat_jobs_enabled: bool = False
+    # Installation-wide emergency stops. The features are on for the installation; who may
+    # use them is each company's and organization's choice on their settings screens
+    # (``app.feature_settings``). Set one to false only to stop it everywhere.
+    # Stops new notices to users that work they were not watching has ended. Notices
+    # already queued are still delivered; work and its results are not affected.
+    chat_work_notifications_enabled: bool = True
+    # Stops new work that runs apart from the conversation that started it.
+    independent_chat_jobs_enabled: bool = True
     chat_run_stale_after_seconds: int = 300
     chat_run_stale_sweep_interval_seconds: int = 60
     # Emergency stop for instructions sent to a running chat. Who may use them is the
     # ``chat.steer`` feature setting (company, then organization), not this flag.
     chat_steer_enabled: bool = True
     # Agents may put input into a conversation (a subagent's result, a parent's follow-up,
-    # another conversation's request). Turn on only once every server runs a version that
-    # reads these rows; who may use the features is decided by their own settings.
-    inbox_agent_sources_enabled: bool = False
+    # another conversation's request). Who may use the features is decided by their own
+    # settings. Set it to false while servers of a version that cannot read these rows
+    # are still running (a rolling upgrade), and as the emergency stop for new entries.
+    inbox_agent_sources_enabled: bool = True
     # Runs a conversation may start in a row without anything typed by its user.
     inbox_auto_run_limit: int = Field(default=5, ge=1)
     # What those runs may cost in a row (the model's estimated cost); 0 sets no ceiling.

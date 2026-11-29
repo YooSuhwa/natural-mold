@@ -55,6 +55,8 @@ async def test_ordinary_compiler_wires_only_interactive_runs(
     expected: bool,
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", flag)
+    # The user's instructions alone; agents' inbox entries wire the same middleware.
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     company_default_on(monkeypatch)
     config = _cfg(steer_store=CONVERSATION_STEERS, thread_id=str(uuid4()), run_path=path)
     run_id = str(uuid4()) if real_run else None

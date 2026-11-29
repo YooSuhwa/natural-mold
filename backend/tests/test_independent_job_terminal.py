@@ -216,7 +216,7 @@ async def test_recovery_discards_obsolete_approval_without_reading_the_checkpoin
 
 
 @pytest.mark.parametrize(
-    "disable_before_finish", [False, True], ids=["enabled", "disabled-after-admission"]
+    "disable_before_finish", [False, True], ids=["enabled", "stopped-after-admission"]
 )
 async def test_worker_terminal_transition_commits_job_completion_together_with_run(
     db: AsyncSession,
@@ -248,6 +248,10 @@ async def test_worker_terminal_transition_commits_job_completion_together_with_r
     assert result is not None and status == "completed"
     await db.refresh(child)
     assert child.status == "completed"
+    if disable_before_finish:
+        # The installation's notice stop: the work ends as it would, with no notice queued.
+        assert await _outbox(db) == []
+        return
     assert [(row.source_id, row.run_id) for row in await _outbox(db)] == [(job.id, ident)]
 
     from app.services.chat_notification_access import open_chat_notification

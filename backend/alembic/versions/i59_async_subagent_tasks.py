@@ -49,35 +49,69 @@ def upgrade() -> None:
     )
 
 
+_FEATURES = ("chat.work_notifications", "agents.async_subagents")
+
+
+def _named(name: str) -> bool | None:
+    """The switch as the environment names it; ``None`` when it is left to the default."""
+    from app.config import settings
+
+    return bool(getattr(settings, name)) if name in settings.model_fields_set else None
+
+
+def _backfill_scope(jobs: bool | None, notices: bool | None) -> str:
+    """Which existing companies are recorded as having allowed the work and its notices.
+
+    Before this revision both were switched for the whole installation and were off unless
+    the environment named them on. Today they default to on, so a default says nothing
+    about the past:
+
+    * ``all``: the environment names both on, as an installation that used them does.
+    * ``none``: it names one off (stopped, as before).
+    * ``used``: it names neither or only one. Nothing proves the installation had them on,
+      so only a company that already has such work stored keeps it.
+    """
+    if jobs is False or notices is False:
+        return "none"
+    if jobs and notices:
+        return "all"
+    return "used"
+
+
 def _keep_work_allowed() -> None:
     """Companies that have independent work today keep it.
 
     The work and its notices were switched for the whole installation; from here on a
-    company's administrator allows them. Where the installation has them on, every
-    existing company is recorded as having allowed them, so nothing stops on upgrade.
-    New companies start with them off.
+    company's administrator allows them. Existing companies are recorded as having allowed
+    them only where the old installation had them on (``_backfill_scope``), so nothing
+    stops on upgrade and nothing starts because a default changed. A value a company
+    already stored, on or off, is never replaced. New companies start with them off.
     """
-    from app.config import settings
-
-    if not (settings.independent_chat_jobs_enabled and settings.chat_work_notifications_enabled):
+    scope = _backfill_scope(
+        _named("independent_chat_jobs_enabled"), _named("chat_work_notifications_enabled")
+    )
+    if scope == "none":
         return
-    tenants = sa.table("tenants", sa.column("id"), sa.column("settings", sa.JSON()))
     connection = op.get_bind()
     if connection.dialect.name == "postgresql":
         connection.execute(sa.text("SET LOCAL app.scope = 'platform'"))
+    _record_allowed(connection, only_used=scope == "used")
+
+
+def _record_allowed(connection: sa.Connection, *, only_used: bool) -> None:
+    tenants = sa.table("tenants", sa.column("id"), sa.column("settings", sa.JSON()))
     # Read the latest choices under the same row lock as a company settings update.
     companies = sa.select(tenants.c.id, tenants.c.settings).order_by(tenants.c.id).with_for_update()
+    if only_used:
+        jobs = sa.table(_TABLE, sa.column("tenant_id"))
+        companies = companies.where(tenants.c.id.in_(sa.select(jobs.c.tenant_id)))
     for tenant_id, stored in connection.execute(companies):
         current = dict(stored) if isinstance(stored, dict) else {}
         if current.get("kind") == "personal":
             continue  # on by default
         features = current.get("features")
         features = dict(features) if isinstance(features, dict) else {}
-        added = {
-            key: True
-            for key in ("chat.work_notifications", "agents.async_subagents")
-            if key not in features
-        }
+        added = {key: True for key in _FEATURES if key not in features}
         if added:
             connection.execute(
                 tenants.update()

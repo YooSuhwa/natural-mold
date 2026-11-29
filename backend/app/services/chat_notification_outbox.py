@@ -44,10 +44,10 @@ def _recipient(ref: _Transition | ChatNotificationOutbox) -> OrgContext:
     return OrgContext(tenant_id=ref.tenant_id, org_id=ref.org_id, user_id=ref.user_id)
 
 
-async def _enqueue(
-    db: AsyncSession, intent: _Transition, *, admitted_with_notice: bool = False
-) -> None:
-    if not settings.chat_work_notifications_enabled and not admitted_with_notice:
+async def _enqueue(db: AsyncSession, intent: _Transition) -> None:
+    # The installation's stop: no new notice is queued for anyone. It is about notices
+    # only; the work that ended and its result for the conversation are someone else's.
+    if not settings.chat_work_notifications_enabled:
         return
 
     # Producers run in the transaction that owns the transition. Never persist a
@@ -67,12 +67,6 @@ async def _enqueue(
     ).one_or_none()
     if source is None:
         raise ValueError("Work notification source does not match its recipient and conversation")
-    # Jobs admitted before switch-off keep their existing completion promise.
-    if not settings.chat_work_notifications_enabled and tuple(source) != (
-        "independent_job",
-        "completed",
-    ):
-        return
     if not await work_notices_permitted(db, _recipient(intent)):
         return
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
@@ -86,7 +80,6 @@ async def enqueue_independent_completion(
     db: AsyncSession,
     *,
     job_id: UUID,
-    admitted_with_notice: bool = False,
     tenant_id: UUID,
     org_id: UUID,
     user_id: UUID,
@@ -108,7 +101,6 @@ async def enqueue_independent_completion(
             artifact_id=artifact_id,
             version_id=version_id,
         ),
-        admitted_with_notice=admitted_with_notice,
     )
 
 

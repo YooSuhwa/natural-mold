@@ -45576,6 +45576,19 @@
     "LimitRow": {
       "description": "A value picked from a list (a count, a number of minutes) at this layer.",
       "properties": {
+        "active": {
+          "default": true,
+          "title": "Active",
+          "type": "boolean"
+        },
+        "applies_to": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Applies To",
+          "type": "array"
+        },
         "blocked_by": {
           "anyOf": [
             {

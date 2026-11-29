@@ -38,6 +38,8 @@ async def test_direct_text_claim_and_replacement_fence_old_shutdown_and_completi
     monkeypatch.setattr(settings, "chat_run_recovery_enabled", True)
     monkeypatch.setattr(settings, "prepared_run_lease_enabled", False)
     monkeypatch.setattr(conversation_run_worker, "async_session", TestSession)
+    # A run accepted without the steering capture takes nothing while it works.
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     conversation_id = await seed_conversation_with_agent()
     async with TestSession() as db:
         conversation = await db.get(Conversation, conversation_id)

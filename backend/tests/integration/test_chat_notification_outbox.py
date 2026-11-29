@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -217,29 +216,32 @@ async def test_skipped_locked_delivery_survives_worker_rollback_and_reconnect(
         assert receipt is not None and receipt.notification_id == notice.id
 
 
-async def test_disabling_new_notices_honors_an_independent_jobs_prior_admission_once(
+async def test_the_installation_stop_queues_nothing_new_and_delivers_what_was_queued(
     sessions: Sessions,
     completed_job: tuple[OrgContext, UUID, UUID, UUID],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx, conversation_id, run_id, admitted_job = completed_job
+    ctx, conversation_id, run_id, queued_job = completed_job
     later_job = uuid4()
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
 
-    async with tenant_session(ctx, maker=sessions) as producer:
-        complete = partial(
-            outbox.enqueue_independent_completion,
-            producer,
-            tenant_id=ctx.tenant_id,
-            org_id=ctx.org_id,
-            user_id=ctx.user_id,
-            conversation_id=conversation_id,
-            run_id=run_id,
-        )
-        await complete(job_id=admitted_job, admitted_with_notice=True)
-        await complete(job_id=admitted_job, admitted_with_notice=True)
-        await complete(job_id=later_job)
-        await producer.commit()
+    async def complete(job_id: UUID) -> None:
+        async with tenant_session(ctx, maker=sessions) as producer:
+            await outbox.enqueue_independent_completion(
+                producer,
+                job_id=job_id,
+                tenant_id=ctx.tenant_id,
+                org_id=ctx.org_id,
+                user_id=ctx.user_id,
+                conversation_id=conversation_id,
+                run_id=run_id,
+            )
+            await producer.commit()
+
+    await complete(queued_job)
+    await complete(queued_job)  # the same transition again is the same notice
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
+    # Work that ends while the stop is on leaves no notice, whenever it was accepted.
+    await complete(later_job)
 
     worker_scope = SessionTenant(ctx.tenant_id)
     async with tenant_session(worker_scope, maker=sessions) as worker:
@@ -257,7 +259,7 @@ async def test_disabling_new_notices_honors_an_independent_jobs_prior_admission_
             )
         ).all()
         assert (receipt.source_id, receipt.run_id, receipt.notification_id) == (
-            admitted_job,
+            queued_job,
             run_id,
             notice.id,
         )

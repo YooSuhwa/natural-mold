@@ -319,7 +319,6 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
     from dataclasses import replace
     from typing import cast
 
-    from app.async_tasks.service import TaskRefused
     from app.feature_settings import CHAT_WORK_NOTIFICATIONS, REGISTRY, Setting
     from app.models.chat_notification_outbox import ChatNotificationOutbox
     from app.services.independent_job_notifications import project_job_terminal
@@ -345,9 +344,8 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
         CHAT_WORK_NOTIFICATIONS,
         replace(setting, defaults={"personal": True, "company": False}),
     )
-    with pytest.raises(TaskRefused):
-        async with db.begin_nested():
-            await _start(db, parent, call="after-switch-off")
+    # New work does not depend on the notices: it is still accepted and settled below.
+    jobs.append(await _start(db, parent, call="after-switch-off"))
 
     row = await _ask(db, jobs[0], monkeypatch)
     for job in jobs[2:]:
@@ -356,7 +354,7 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
         f"/api/conversations/{parent.scope.conversation_id}/independent-jobs"
     )
     shown = {item["id"]: item["status"] for item in listing.json()["jobs"]}
-    assert listing.json()["enabled"] is False
+    assert listing.json()["enabled"] is True
     assert shown == {
         str(jobs[0].id): "waiting_for_approval",
         **{str(job.id): "completed" for job in jobs[1:]},
@@ -374,5 +372,5 @@ async def test_work_notices_switched_off_stop_the_notices_and_nothing_else(
     inputs, steers = await _inbox(db, parent.scope.conversation_id)
     given = [entry.sender_task_id for entry in [*inputs, *steers]]
     assert sorted(given, key=str) == sorted((job.id for job in jobs), key=str)
-    # Only the notice from before the switch exists; none was added for the four after.
+    # Only the notice from before the switch exists; none was added for the five after.
     assert await notices() == [jobs[1].id]

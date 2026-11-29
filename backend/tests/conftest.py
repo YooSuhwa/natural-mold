@@ -188,13 +188,24 @@ def _patch_conversation_run_worker_session(monkeypatch):
         "platform_session",
         lambda reason: platform_session(reason, maker=TestSession),
     )
+    # Agents' inbox entries are on by default, so every interactive run looks for
+    # instructions before a model call: in the test database too.
+    from app.agent_runtime import chat_steer_middleware
     from app.database import tenant_session
     from app.guardrails import events as guardrail_events
     from app.guardrails import pseudonyms as guardrail_pseudonyms
     from app.mcp import decisions as mcp_decisions
     from app.routers import jobs as jobs_router
+    from app.services import conversation_run_steer_events
 
-    for module in (guardrail_events, guardrail_pseudonyms, jobs_router, mcp_decisions):
+    for module in (
+        guardrail_events,
+        guardrail_pseudonyms,
+        jobs_router,
+        mcp_decisions,
+        chat_steer_middleware,
+        conversation_run_steer_events,
+    ):
         monkeypatch.setattr(
             module, "tenant_session", lambda ctx: tenant_session(ctx, maker=TestSession)
         )

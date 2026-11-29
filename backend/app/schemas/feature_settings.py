@@ -49,6 +49,11 @@ class LimitRow(SettingState):
 
     stored: str | None  # what this layer saved; ``None`` follows the layer above
     choices: tuple[str, ...]
+    # The features the limit belongs to. ``active`` is false while none of them is on:
+    # the value is kept but not in use, and ``reason`` / ``blocked_by`` say why
+    # (``requires:<feature>`` and the layer that has that feature off).
+    applies_to: tuple[str, ...] = ()
+    active: bool = True
 
 
 class FeatureChange(BaseModel):

@@ -229,18 +229,32 @@ async def test_parent_stop_propagates_only_when_selected(
     assert run is not None and run.status == ("canceling" if cascade else "queued")
 
 
-@pytest.mark.parametrize(
-    "flag", ["independent_chat_jobs_enabled", "chat_work_notifications_enabled"]
-)
+async def test_the_notice_stop_does_not_stop_new_work(
+    db: AsyncSession,
+    client: AsyncClient,
+    job_request: JobRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job = await job_request.create(client)
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
+    response = await client.get(job_request.listing, params={"run_id": str(job.parent_run_id)})
+    data = IndependentJobsOut.model_validate_json(response.content)
+    assert data.enabled and data.jobs == [job]
+    new = await client.post(
+        job_request.create_path, json={**job_request.payload(), "request_id": str(uuid4())}
+    )
+    assert new.status_code == 201, new.text
+    assert await db.scalar(select(func.count()).select_from(IndependentChatJob)) == 2
+
+
 async def test_disable_keeps_previous_jobs_accessible_and_stoppable(
     db: AsyncSession,
     client: AsyncClient,
     job_request: JobRequest,
     monkeypatch: pytest.MonkeyPatch,
-    flag: str,
 ) -> None:
     job = await job_request.create(client)
-    monkeypatch.setattr(settings, flag, False)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", False)
     response = await client.get(job_request.listing, params={"run_id": str(job.parent_run_id)})
     assert response.status_code == 200
     data = IndependentJobsOut.model_validate_json(response.content)

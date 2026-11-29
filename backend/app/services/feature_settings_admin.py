@@ -28,6 +28,7 @@ from app.feature_settings import (
     check_storable,
     decide,
     limit_choices,
+    limit_in_use,
     load_stored,
     stored_values,
 )
@@ -84,12 +85,17 @@ def _limits(layer: Layer, stored: Stored) -> tuple[LimitRow, ...]:
         if layer not in setting.layers or setting.is_switch:
             continue
         saved = stored.at(layer, setting)
-        state = decide(setting.key, stored)
+        state = asdict(decide(setting.key, stored))
+        unused = limit_in_use(setting, stored)
+        if unused is not None:
+            state |= {"blocked_by": unused.blocked_by, "reason": f"requires:{unused.key}"}
         rows.append(
             LimitRow(
-                **asdict(state),
+                **state,
                 stored=saved if isinstance(saved, str) else None,
                 choices=limit_choices(setting, layer, stored),
+                applies_to=setting.applies_to,
+                active=unused is None,
             )
         )
     return tuple(rows)

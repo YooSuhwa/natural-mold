@@ -158,6 +158,8 @@ async def test_a_run_is_built_to_take_instructions_only_where_the_feature_is_on(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    # The user's own instructions alone: agents' inbox entries also give a run the store.
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
     conversation_id = await seed_conversation_with_agent()
     context = unit_context(TEST_USER_ID)
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation_id, context))

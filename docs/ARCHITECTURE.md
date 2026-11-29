@@ -520,8 +520,10 @@ sent something" checks count only what the user typed.
 - **Bounded.** A conversation starts at most `INBOX_AUTO_RUN_LIMIT` runs in a row (and
   spends at most `INBOX_AUTO_RUN_COST_LIMIT`) without anything typed by its user. Past
   that an agent's input waits; the next run the user starts clears the count.
-- **Rollout.** `INBOX_AGENT_SOURCES_ENABLED` is off until every server runs a version
-  that reads these rows.
+- **Rollout.** `INBOX_AGENT_SOURCES_ENABLED` is on by default. Name it `false` while
+  servers of a version that cannot read these rows are still running, and remove it once
+  every API and worker process is on this version (`docs/operator-setup.md` 9.2). Named
+  `false` it is also the emergency stop for new agent entries.
 
 `GET /api/conversations/{id}/inbox` reads both tables as one list: what the working run is
 given first, then the inputs for later runs. The queue and steer endpoints keep their
@@ -540,20 +542,26 @@ Moldy's.
   request id from the parent run and the tool call, so a repeated call is the same task.
 - **Who may start.** Only the root run of an ordinary chat conversation (not a side chat,
   an Agent API call, a trigger, or another task's conversation), and only for subagents
-  the agent's editor listed in `runtime_policy.async_subagents`. The organization allows
-  it with `agents.async_subagents` (which needs `chat.work_notifications`); the
-  installation with `INDEPENDENT_CHAT_JOBS_ENABLED`, `CHAT_WORK_NOTIFICATIONS_ENABLED` and
-  `INBOX_AGENT_SOURCES_ENABLED`. A subagent never gets the tools. A background task needs
+  the agent's editor listed in `runtime_policy.async_subagents`. The company and the
+  organization allow it with `agents.async_subagents` on their Features screens; a user
+  starting such work from the chat screen also needs `agents.async_subagents.user_started`.
+  The installation offers it by default and stops it with
+  `INDEPENDENT_CHAT_JOBS_ENABLED=false` or `INBOX_AGENT_SOURCES_ENABLED=false`. It does
+  not depend on work notices. A subagent never gets the tools. A background task needs
   a prepared execution lease. The parent offers eligible targets and checks their stored
   configuration again before accepting a new task. In particular, native OpenAI requires
   a separate moderation request which the lease cannot authorize. Chat memory writes also
   require an execution surface the lease does not supply. Such a target remains
   available for synchronous delegation. The worker also verifies credentials, tool approvals
   and current execution authority when preparing the run.
-- **Work notifications.** Company and organization preferences apply when a work notice
-  is queued and again before delivery. Muting suppresses pending and new work notices.
-  The installation switch stops new admissions while honoring earlier commitments within
-  those preferences. Approval requests and results owed to the parent have separate lifecycles.
+- **Work notifications.** The notice in the user's notification inbox that work they
+  were not watching has ended is its own setting (`chat.work_notifications`). With it off
+  new tasks are still accepted, results still reach the parent conversation, and approval
+  requests keep their own lifecycle; only the notice is missing. Company and organization
+  preferences apply when a notice is queued and again before delivery, so muting drops
+  pending and new notices. `CHAT_WORK_NOTIFICATIONS_ENABLED=false` stops queuing new
+  notices for the whole installation (notices queued before it are still delivered) and
+  stops nothing else. Giving the parent a result never counts as a notice.
 - **Execution.** The child run is accepted with the task and handed to a run worker in
   the same transaction (`conversation.run` job). The task keeps running after the parent
   has answered. During a run worker outage, its initial run, follow-ups and approved

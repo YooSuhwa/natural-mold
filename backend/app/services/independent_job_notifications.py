@@ -96,7 +96,6 @@ async def project_job_terminal(
         user_id=job.user_id,
         conversation_id=job.child_conversation_id,
         run_id=run.id,
-        admitted_with_notice=True,
     )
 
 
