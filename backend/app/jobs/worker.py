@@ -111,13 +111,20 @@ class Worker:
         lease = {name: registry.get(name).lease_seconds for name in types}  # type: ignore[union-attr]
         while not self._stop.is_set() and len(self._running) < self.concurrency:
             async with self._platform() as db:
-                claim = await service.claim(db, worker_id=self.worker_id, types=types, lease=lease)
-            if claim is None:
+                claims, full_batch = await service.claim_batch(
+                    db,
+                    worker_id=self.worker_id,
+                    types=types,
+                    lease=lease,
+                    limit=self.concurrency - len(self._running),
+                )
+            for claim in claims:
+                task = asyncio.create_task(self._run(claim))
+                self._running.add(task)
+                task.add_done_callback(self._release_slot)
+            started += len(claims)
+            if not full_batch:
                 break
-            task = asyncio.create_task(self._run(claim))
-            self._running.add(task)
-            task.add_done_callback(self._release_slot)
-            started += 1
         return started
 
     def _release_slot(self, task: asyncio.Task[None]) -> None:

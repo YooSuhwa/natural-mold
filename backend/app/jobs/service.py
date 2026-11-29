@@ -160,32 +160,44 @@ async def claim(
     lease: dict[str, int],
     at: datetime | None = None,
 ) -> Claim | None:
-    """Take the next due job of ``types`` (platform session; commits).
+    """Take the next runnable job, closing expired or canceled jobs along the way."""
+    while True:
+        claims, full_batch = await claim_batch(
+            db, worker_id=worker_id, types=types, lease=lease, limit=1, at=at
+        )
+        if claims or not full_batch:
+            return claims[0] if claims else None
 
-    A job that has used up its attempts when its lease ran out is failed here instead of
-    being run again.
-    """
-    if not types:
-        return None
+
+async def claim_batch(
+    db: AsyncSession,
+    *,
+    worker_id: str,
+    types: tuple[str, ...],
+    lease: dict[str, int],
+    limit: int,
+    at: datetime | None = None,
+) -> tuple[list[Claim], bool]:
+    """Claim up to the worker's free slots in one transaction; report if the scan filled."""
+    if not types or limit <= 0:
+        return [], False
     clock = literal(at) if at is not None else queue_clock(db)
     due = or_(
         and_(Job.state == "queued", Job.run_after <= clock),
         and_(Job.state == "running", Job.lease_until < clock),
     )
-    while True:
-        started = asyncio.get_running_loop().time()
-        selected = await db.execute(
+    started = asyncio.get_running_loop().time()
+    rows = (
+        await db.execute(
             select(Job, clock)
             .where(Job.type.in_(types), due)
             .order_by(Job.run_after, Job.created_at, Job.id)
-            .limit(1)
+            .limit(limit)
             .with_for_update(skip_locked=True)
         )
-        row = selected.one_or_none()
-        if row is None:
-            await db.commit()
-            return None
-        job, moment = row
+    ).all()
+    claims = []
+    for job, moment in rows:
         if job.state == "running" and job.attempts >= job.max_attempts:
             _finish(
                 job,
@@ -195,15 +207,12 @@ async def claim(
                 message="the worker stopped responding",
             )
             await wake.announce(db, wake.job_key(job.id))
-            await db.commit()
             continue
         if job.cancel_requested:
             _finish(job, "canceled", at=moment)
             await wake.announce(db, wake.job_key(job.id))
-            await db.commit()
             continue
         seconds = lease.get(job.type, 120)
-        lease_until = moment + timedelta(seconds=seconds)
         job.state = "running"
         job.attempts += 1
         if job.attempts == 1:
@@ -211,19 +220,21 @@ async def claim(
             if definition is not None and definition.first_claim_note is not None:
                 job.progress_note = definition.first_claim_note(job.id)
         job.locked_by = worker_id
-        job.lease_until = lease_until
+        job.lease_until = moment + timedelta(seconds=seconds)
         job.heartbeat_at = moment
-        result = Claim(
-            job.id,
-            job.tenant_id,
-            job.org_id,
-            job.actor_id,
-            job.type,
-            job.attempts,
-            started + seconds,
+        claims.append(
+            Claim(
+                job.id,
+                job.tenant_id,
+                job.org_id,
+                job.actor_id,
+                job.type,
+                job.attempts,
+                started + seconds,
+            )
         )
-        await db.commit()
-        return result
+    await db.commit()
+    return claims, len(rows) == limit
 
 
 async def _held(
