@@ -107,22 +107,25 @@ async def build_subagents_config(
         db,
         AgentExecutionTarget(parent_agent.id, parent_cfg.org_context, run=True),
     )
-    # Child runtime preparation needs current relationships under the lifecycle locks.
-    if (
-        snapshot.edges
-        and await chat_service.get_run_agent_with_tools(db, parent_agent.id, parent_cfg.org_context)
-        is None
-    ):
-        raise agent_not_found()
     parent_identity = _parent_identity_from_config(parent_cfg, is_trigger_mode=is_trigger_mode)
     if not snapshot.edges:
         return [], {}
+    loaded = await chat_service.get_run_agent_with_tools(
+        db, parent_agent.id, parent_cfg.org_context
+    )
+    if loaded is None:
+        raise agent_not_found()
     subagents: list[dict[str, Any]] = []
     display_names: dict[str, str] = {}
 
     plan = parent_cfg.access_plan  # F-06: the links the parent's run may bind
     company = parent_cfg.tool_risk
-    links = plan.sub_agent_links if plan is not None else parent_agent.sub_agent_links
+    # The access plan can come from an earlier session. Keep its authorization
+    # decisions, but bind children from the tree loaded under the current locks.
+    links = loaded.sub_agent_links
+    if plan is not None:
+        allowed = {link.sub_agent_id for link in plan.sub_agent_links}
+        links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
     if links and parent_cfg.run_path == "chat" and not is_trigger_mode:
         from app.child_tasks.persistence import has_open_child_tasks
