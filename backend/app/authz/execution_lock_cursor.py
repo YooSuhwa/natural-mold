@@ -37,6 +37,8 @@ class LockClass(IntEnum):
     ENVELOPE = 11
     QUEUE = 12
     RUN_CAPACITY = 13
+    # Instructions for a run. Like every class from RUN on, it may follow any of them.
+    STEER = 14
 
 
 class ExecutionProofError(PermissionError):

@@ -433,6 +433,14 @@ class Settings(AuthzSettings):
     # Emergency stop for instructions sent to a running chat. Who may use them is the
     # ``chat.steer`` feature setting (company, then organization), not this flag.
     chat_steer_enabled: bool = True
+    # Agents may put input into a conversation (a subagent's result, a parent's follow-up,
+    # another conversation's request). Turn on only once every server runs a version that
+    # reads these rows; who may use the features is decided by their own settings.
+    inbox_agent_sources_enabled: bool = False
+    # Runs a conversation may start in a row without anything typed by its user.
+    inbox_auto_run_limit: int = Field(default=5, ge=1)
+    # What those runs may cost in a row (the model's estimated cost); 0 sets no ceiling.
+    inbox_auto_run_cost_limit: float = Field(default=0, ge=0)
     # Auto-compaction marker (dev-plan-context-compaction-marker.md). When on, the
     # v3 stream suppresses deepagents summarization tokens (leak guard) and emits a
     # ``moldy.compaction`` side-channel event (running/done) so the chat UI can show

@@ -13,6 +13,7 @@ from app.agent_runtime.conversation_checkpointer import conversation_checkpointe
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
@@ -64,7 +65,8 @@ async def pin_selected_queue_head(
     db: AsyncSession, conversation: Conversation, queued: ConversationRunInput, context: OrgContext
 ) -> bool:
     selected = conversation.active_branch_checkpoint_id
-    if selected is None or queued.source != "chat" or queued.checkpoint_id is not None:
+    continues = queued.source == "chat" or queued.source in AGENT_SOURCES
+    if selected is None or not continues or queued.checkpoint_id is not None:
         return True
     saver = await conversation_checkpointer(str(conversation.id), context, db=db)
     try:

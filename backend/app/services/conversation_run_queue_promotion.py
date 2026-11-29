@@ -79,8 +79,9 @@ async def apply_pending_input(
     run_id: uuid.UUID,
 ) -> ConversationRunInput:
     """Transfer an ordinary queue item to the selected run in its admission transaction."""
+    from app.conversation_runs.inbox import UserSteer, post_to_inbox
     from app.models.conversation_run_steer import ConversationRunSteer
-    from app.services.conversation_run_steers import admit_steer, lock_steer_conversation
+    from app.services.conversation_run_steers import lock_steer_conversation
 
     agent_id = await lock_steer_conversation(db, conversation_id, context)
     # All queue writers and claimers take this conversation lock first.
@@ -126,14 +127,16 @@ async def apply_pending_input(
         raise _conflict(
             "Only a plain text chat input can be applied to a running conversation"
         ) from exc
-    await admit_steer(
+    await post_to_inbox(
         db,
-        conversation_id=conversation_id,
-        run_id=run_id,
-        context=context,
-        client_request_id=request_id,
-        text=text,
-        check_current_policy=True,
+        UserSteer(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            context=context,
+            client_request_id=request_id,
+            text=text,
+            check_current_policy=True,
+        ),
     )
     if mask_secret_spans(text) != text:
         queued.input_payload = refused_payload(queued.id, queued.input_payload)

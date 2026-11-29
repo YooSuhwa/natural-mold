@@ -16,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.chat_steer_checkpoint import run_checkpoint_for_steers
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 from app.authz.conversation_steer_scope import steer_run_actor_scope
+from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import lock_query
 from app.authz.scoping import private_scope_predicate
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -156,7 +158,9 @@ async def pin_steer_continuation(
     """Verify only server-generated rollover inputs, under the conversation and input locks."""
     if queued.source != "steer":
         return True
-    steer = await db.scalar(
+    steer = await lock_query(
+        db,
+        LockClass.STEER,
         select(ConversationRunSteer)
         .where(
             ConversationRunSteer.queued_input_id == queued.id,
@@ -164,7 +168,7 @@ async def pin_steer_continuation(
             private_scope_predicate(ConversationRunSteer, context),
             ConversationRunSteer.status == "queued",
         )
-        .with_for_update()
+        .with_for_update(),
     )
     if steer is not None:
         try:

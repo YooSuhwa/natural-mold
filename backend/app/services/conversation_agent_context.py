@@ -29,6 +29,7 @@ from app.agent_runtime.runtime_policy import (
 from app.agent_runtime.subagents import build_subagents_config
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
@@ -145,7 +146,7 @@ async def resolve_agent_context(
     )
 
     # Decided once per run: a run keeps the graph it was built with (``app.feature_settings``).
-    steerable = (
+    steerable = settings.inbox_agent_sources_enabled or (
         conv.source != INDEPENDENT_JOB_SOURCE
         and (await effective_setting(db, CHAT_STEER, context)).value is True
     )

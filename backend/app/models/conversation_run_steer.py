@@ -5,7 +5,16 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -32,7 +41,21 @@ class ConversationRunSteer(RequiredOrgScope, Base):
         CheckConstraint(
             "(status = 'applied') = (applied_at IS NOT NULL)", name="ck_run_steers_applied"
         ),
+        CheckConstraint(
+            "source IN ('user_steer', 'subagent_result', 'parent_instruction', "
+            "'conversation_message', 'conversation_reply')",
+            name="ck_run_steers_source",
+        ),
         Index("ix_run_steers_delivery", "run_id", "status", "sequence"),
+        Index(
+            "uq_run_steers_delivery",
+            "conversation_id",
+            "source",
+            "delivery_key",
+            unique=True,
+            sqlite_where=sql_text("delivery_key IS NOT NULL"),
+            postgresql_where=sql_text("delivery_key IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -44,6 +67,14 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     client_request_id: Mapped[UUID]
     sequence: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
+    # ``user_steer`` is what the user typed; the rest was put here by an agent.
+    source: Mapped[str] = mapped_column(
+        String(30), default="user_steer", server_default="user_steer"
+    )
+    sender_conversation_id: Mapped[UUID | None]
+    sender_run_id: Mapped[UUID | None]
+    sender_task_id: Mapped[UUID | None]
+    delivery_key: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     created_at: Mapped[datetime] = mapped_column(default=utc_now_naive)
     # A claim commits before the middleware supplies any text to the graph. An unfinished

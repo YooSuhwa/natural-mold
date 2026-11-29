@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +49,16 @@ class ConversationRunInput(Base):
             "(status IN ('claimed', 'failed') AND run_id IS NOT NULL)",
             name="ck_conversation_run_inputs_binding",
         ),
+        # One delivery per sender: a retried result or request is the row already stored.
+        Index(
+            "uq_conversation_run_inputs_delivery",
+            "conversation_id",
+            "source",
+            "delivery_key",
+            unique=True,
+            sqlite_where=text("delivery_key IS NOT NULL"),
+            postgresql_where=text("delivery_key IS NOT NULL"),
+        ),
         Index(
             "ix_conversation_run_inputs_pending_order",
             "conversation_id",
@@ -83,6 +94,11 @@ class ConversationRunInput(Base):
         JSON(none_as_null=True), nullable=True
     )
     checkpoint_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Set for input an agent put here (a subagent's result, another conversation's request).
+    sender_conversation_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    sender_run_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    sender_task_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    delivery_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=False), default=utc_now_naive, nullable=False

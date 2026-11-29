@@ -15,6 +15,7 @@ from app.routers import (
     conversation_followup,
     conversation_goals,
     conversation_history_evidence,
+    conversation_inbox,
     conversation_messages,
     conversation_pinned_summaries,
     conversation_run_inputs,
@@ -36,6 +37,7 @@ router.include_router(conversation_traces.router)
 router.include_router(conversation_runs.router)
 router.include_router(conversation_run_inputs.router)
 router.include_router(conversation_run_steers.router)
+router.include_router(conversation_inbox.router)
 router.include_router(conversation_ag_ui.router)
 router.include_router(conversation_ag_ui_commands.router)
 router.include_router(conversation_ag_ui_v1_read.router)

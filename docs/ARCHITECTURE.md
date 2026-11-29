@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i57_guardrail_warning_history; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i58_conversation_inbox_sources; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents==0.7.42` (lock: 0.7.42) |
-| Database | PostgreSQL 16, Alembic head `i57_guardrail_warning_history` |
+| Database | PostgreSQL 16, Alembic head `i58_conversation_inbox_sources` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -194,7 +194,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i57_guardrail_warning_history`. The ORM groups tables as follows:
+Alembic head is `i58_conversation_inbox_sources`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -484,6 +484,42 @@ This guarantee applies once all processes accepting runs use that lock.
 The PostgreSQL suite covers claim rollback and retries. Multi-process Chromium checks
 exercise AG-UI delivery, approval and reconnection across API replicas. Worker processes
 recheck authorization before execution and write usage against the original run.
+
+### Conversation inbox
+
+Every input to a conversation is recorded by one function, `post_to_inbox`
+(`backend/app/conversation_runs/inbox.py`). The caller never runs the agent; it commits,
+and the queue dispatch starts whatever became a next-run input.
+
+| Source | Sent by | Stored as |
+|---|---|---|
+| `user_message` | the user, for the next run | `conversation_run_inputs` (`source="chat"`) |
+| `user_steer` | the user, for the working run | `conversation_run_steers` |
+| `subagent_result`, `parent_instruction`, `conversation_message`, `conversation_reply` | an agent | either table, by what the target conversation is doing |
+
+An agent's input goes to the target's working run (taken at its next model call), is
+held for the run that resumes a pending approval, or becomes a next-run input when the
+conversation is idle or its last run failed. A run takes it only if it was accepted with
+`chat.inbox_delivery` captured; otherwise the input waits for the next run. An input a run
+never took rolls over to the queue like a user's instruction and keeps its sender.
+
+- **Once.** `(conversation, source, delivery_key)` is unique in both tables; a repeated
+  delivery returns the row already stored, wherever it has moved since.
+- **Labelled.** The stored text starts by saying the user did not write it and who did
+  (`labels.py`); the sender's words are escaped. A subagent's result uses the task
+  notification format (task id, agent name, status, result).
+- **Same owner.** The target and the sender belong to one user in one organization, and
+  that user may still run the target's agent. A parent's follow-up reaches only the hidden
+  conversation of a job that parent started; nothing else enters a job's conversation.
+- **Bounded.** A conversation starts at most `INBOX_AUTO_RUN_LIMIT` runs in a row (and
+  spends at most `INBOX_AUTO_RUN_COST_LIMIT`) without anything typed by its user. Past
+  that an agent's input waits; the next run the user starts clears the count.
+- **Rollout.** `INBOX_AGENT_SOURCES_ENABLED` is off until every server runs a version
+  that reads these rows.
+
+`GET /api/conversations/{id}/inbox` reads both tables as one list: what the working run is
+given first, then the inputs for later runs. The queue and steer endpoints keep their
+shapes; a steer receipt now carries its `source`.
 
 ### Past conversations
 

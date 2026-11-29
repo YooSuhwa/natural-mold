@@ -259,7 +259,7 @@ def root_steer_middleware(
     prepared_output_root: Path | None = None,
 ) -> tuple[RunSteerMiddleware, ...]:
     if (
-        settings.chat_steer_enabled
+        (settings.chat_steer_enabled or settings.inbox_agent_sources_enabled)
         and cfg.steer_store is not None
         and run_id is not None
         and cfg.run_path == "chat"

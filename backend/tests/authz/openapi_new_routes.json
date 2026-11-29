@@ -6911,6 +6911,55 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/inbox": {
+      "get": {
+        "description": "Everything waiting in the conversation, whoever sent it, in the order it is taken.",
+        "operationId": "list_conversation_inbox_api_conversations__conversation_id__inbox_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationInboxItem"
+                  },
+                  "title": "Response List Conversation Inbox Api Conversations  Conversation Id  Inbox Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversation Inbox",
+        "tags": [
+          "conversations",
+          "conversation-inbox"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/independent-jobs": {
       "get": {
         "operationId": "list_jobs_api_conversations__conversation_id__independent_jobs_get",
@@ -38249,6 +38298,134 @@
       "title": "ConversationHistoryUsageResponse",
       "type": "object"
     },
+    "ConversationInboxItem": {
+      "description": "One input that has not finished reaching the conversation.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "input",
+            "steer"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "placement": {
+          "enum": [
+            "next_run",
+            "running",
+            "held"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "sender_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender Conversation Id"
+        },
+        "sender_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender Run Id"
+        },
+        "sender_task_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender Task Id"
+        },
+        "source": {
+          "enum": [
+            "user_message",
+            "user_steer",
+            "goal_followup",
+            "subagent_result",
+            "parent_instruction",
+            "conversation_message",
+            "conversation_reply"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "held",
+            "needs_review"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Text"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "status",
+        "placement",
+        "text",
+        "run_id",
+        "sender_conversation_id",
+        "sender_run_id",
+        "sender_task_id",
+        "created_at"
+      ],
+      "title": "ConversationInboxItem",
+      "type": "object"
+    },
     "ConversationListEnvelope": {
       "properties": {
         "has_more": {
@@ -39453,6 +39630,11 @@
         "sequence": {
           "title": "Sequence",
           "type": "integer"
+        },
+        "source": {
+          "default": "user_steer",
+          "title": "Source",
+          "type": "string"
         },
         "status": {
           "enum": [

@@ -426,6 +426,7 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
         f"/api/conversations/{conv_id}/runs/{run_id}/ag-ui-stream",
         f"/api/conversations/{conv_id}/runs/{run_id}/steers",
         f"/api/conversations/{conv_id}/steers",
+        f"/api/conversations/{conv_id}/inbox",
         f"/api/conversations/{conv_id}/share",
         f"/api/conversations/{conv_id}/messages",
     ]

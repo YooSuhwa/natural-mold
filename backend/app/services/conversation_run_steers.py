@@ -26,11 +26,12 @@ from app.authz.conversation_steer_scope import (
 )
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_gateway import lock_query
+from app.authz.organization_execution_gateway import lock_many, lock_query
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, fence_for_run
+from app.conversation_runs.sources import INBOX_DELIVERY, PARENT_INSTRUCTION, USER_STEER
 from app.feature_settings import CHAT_STEER, effective_setting
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
@@ -44,6 +45,7 @@ from app.services.conversation_run_queue_mutations import (
     require_queue_executable,
 )
 from app.services.conversation_run_queue_payload import matches_refused_text
+from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_steer_events import RunSteerReceiptFeed
 from app.services.conversation_steer_approval import pending_approval_batch, resumed_approval_batch
 from app.services.run_feature_settings import run_feature
@@ -65,8 +67,13 @@ def _conflict(code: str) -> HTTPException:
 
 
 async def lock_steer_conversation(
-    db: AsyncSession, conversation_id: UUID, context: OrgContext
+    db: AsyncSession, conversation_id: UUID, context: OrgContext, *, job_child: bool = False
 ) -> UUID:
+    """Lock the conversation an instruction is for and return its agent.
+
+    ``job_child``: an independent job's own conversation is acceptable. Only an agent's
+    input reaches one (``app.conversation_runs.inbox``); what a user types never does.
+    """
     # Check the relation before the canonical execution gate locks the agent and conversation.
     candidate = await db.scalar(
         select(Conversation.agent_id).where(
@@ -82,7 +89,7 @@ async def lock_steer_conversation(
     conversation = await lock_owned_conversation(
         db, conversation_id=conversation_id, context=context
     )
-    if conversation.source == INDEPENDENT_JOB_SOURCE:
+    if conversation.source == INDEPENDENT_JOB_SOURCE and not job_child:
         raise _conflict("STEER_RUN_INACTIVE")
     return agent_id
 
@@ -226,11 +233,9 @@ async def release_held_steers(
     # The caller holds the conversation lock every admission and claim takes first, so the
     # rows cannot change underneath; no further row lock is taken here.
     waiting = ConversationRunSteer.conversation_id == conversation.id
-    if (
-        interrupted_parent is not None
-        and not _UNDECIDED.get()
-        and run_feature(run, CHAT_STEER) is not False
-    ):
+    typed = run_feature(run, CHAT_STEER) is not False
+    from_agents = run_feature(run, INBOX_DELIVERY) is True
+    if interrupted_parent is not None and not _UNDECIDED.get() and (typed or from_agents):
         branch = conversation.active_branch_checkpoint_id
         batch = resumed_approval_batch(run)
         receipts = list(
@@ -253,6 +258,8 @@ async def release_held_steers(
         live_batch = await pending_approval_batch(db, interrupted_parent) if receipts else []
         for receipt in receipts:
             if not batch or live_batch != batch:
+                continue
+            if not (typed if receipt.source == USER_STEER else from_agents):
                 continue
             if receipt.status == "held" and (
                 receipt.approval_run_id != interrupted_parent.id
@@ -393,6 +400,79 @@ async def admit_steer(
     return row
 
 
+async def admit_agent_steer(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    context: OrgContext,
+    source: str,
+    text: str,
+    client_request_id: UUID,
+    delivery_key: str,
+    sender: InputSender,
+) -> ConversationRunSteer | None:
+    """Give an agent's input to the run that is working or waits for the user's decision.
+
+    ``None`` when no run can take it: the caller records it for the next run instead. The
+    caller holds the conversation lock and has authorized the sender.
+
+    A working run takes the input at its next model call. A run stopped for an approval
+    keeps it (``held``) for the run that resumes it, as it keeps what the user typed:
+    starting another run here would leave the approval without the run it belongs to.
+    """
+    agent_id = conversation.agent_id
+    if agent_id is None:
+        return None
+    candidate = await conversation_run_service.get_active_run(
+        db, conversation_id=conversation.id, context=context
+    ) or await conversation_run_service.latest_run_for_conversation(
+        db, conversation_id=conversation.id, context=context
+    )
+    if candidate is None:
+        return None
+    run = await _lock_target_run(db, conversation.id, candidate.id, agent_id, context)
+    # A run accepted before agent input existed has no delivery point for it.
+    if run is None or run_feature(run, INBOX_DELIVERY) is not True:
+        return None
+    working = run.is_active and run.status in ("queued", "running") and not run.cancel_requested_at
+    if not working and (run.is_active or run.status != "interrupted"):
+        return None
+    batch = await pending_approval_batch(db, run)
+    if not working and not batch:
+        return None
+    try:
+        await _require_chat_origin(db, run, context)
+    except HTTPException:
+        return None
+    last_sequence = await db.scalar(
+        select(func.max(ConversationRunSteer.sequence)).where(
+            ConversationRunSteer.conversation_id == conversation.id
+        )
+    )
+    row = ConversationRunSteer(
+        conversation_id=conversation.id,
+        run_id=run.id,
+        user_id=context.user_id,
+        org_id=context.org_id,
+        tenant_id=context.tenant_id,
+        client_request_id=client_request_id,
+        text=text,
+        source=source,
+        sender_conversation_id=sender.conversation_id,
+        sender_run_id=sender.run_id,
+        sender_task_id=sender.task_id,
+        delivery_key=delivery_key,
+        sequence=(last_sequence or 0) + 1,
+        status="held" if batch else "pending",
+        approval_run_id=run.id if batch else None,
+        approval_interrupt_ids=batch or None,
+        source_branch_checkpoint_id=conversation.active_branch_checkpoint_id,
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
 async def list_steers(
     db: AsyncSession,
     *,
@@ -475,7 +555,7 @@ async def claim_steers_for_model(
     # had can_run. Recheck the relation for this model boundary.
     try:
         with fresh_run_decision_scope():
-            agent_id = await lock_steer_conversation(db, conversation_id, context)
+            agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=True)
         run = await _lock_target_run(db, conversation_id, run_id, agent_id, context)
         if run is None or run.status != "running" or not run.is_active:
             return []
@@ -485,18 +565,22 @@ async def claim_steers_for_model(
         if exc.status_code != 409:
             raise
         return []
-    rows = list(
-        await db.scalars(
-            select(ConversationRunSteer)
-            .where(
-                *target,
-                ConversationRunSteer.status.in_(("pending", "needs_review")),
-                private_scope_predicate(ConversationRunSteer, context),
-            )
-            .order_by(ConversationRunSteer.sequence)
-            .with_for_update()
-            .execution_options(populate_existing=True)
+    room = await lock_owned_conversation(db, conversation_id=conversation_id, context=context)
+    # An independent job is given only what the agent that started it sends.
+    job_room = room.source == INDEPENDENT_JOB_SOURCE
+    rows = await lock_many(
+        db,
+        LockClass.STEER,
+        select(ConversationRunSteer)
+        .where(
+            *target,
+            ConversationRunSteer.status.in_(("pending", "needs_review")),
+            private_scope_predicate(ConversationRunSteer, context),
+            *((ConversationRunSteer.source == PARENT_INSTRUCTION,) if job_room else ()),
         )
+        .order_by(ConversationRunSteer.sequence)
+        .with_for_update()
+        .execution_options(populate_existing=True),
     )
     proven = set(checkpointed_ids)
     if any(
@@ -547,6 +631,7 @@ async def confirm_applied_steers(
     if target is None:
         return
     _require_worker_ownership(target)
+    # Settlement locks its rows directly: it holds no execution proof to extend.
     rows = await db.scalars(
         select(ConversationRunSteer)
         .where(

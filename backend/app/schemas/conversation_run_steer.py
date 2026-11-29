@@ -29,6 +29,8 @@ class ConversationRunSteerResponse(BaseModel):
     client_request_id: UUID
     sequence: int
     text: str
+    # ``user_steer`` is what the user typed; anything else was sent by an agent.
+    source: str = "user_steer"
     # ``held``: received while the run waits for an approval; applied by the run that resumes.
     status: Literal["pending", "held", "applied", "queued", "needs_review"]
     created_at: datetime

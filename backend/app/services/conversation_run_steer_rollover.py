@@ -18,16 +18,22 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
 )
 from app.authz.conversation_steer_scope import steer_run_parent_scope
+from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import lock_many
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
+from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.database import TenantScoped
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 from app.models.conversation_run_steer import ConversationRunSteer
-from app.services.conversation_run_queue_persistence import enqueue_input_with_result
+from app.services.conversation_run_queue_persistence import (
+    InputSender,
+    enqueue_input_with_result,
+)
 from app.services.conversation_run_service import get_latest_interrupted_run
 from app.services.conversation_run_steers import lock_steer_conversation
 from app.services.conversation_steer_approval import pending_approval_batch
@@ -93,6 +99,11 @@ async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: O
             checkpoint_id=None,
             attachment_ids=[],
             priority=0,
+            # What an agent sent keeps its sender on the next-run input it becomes.
+            sender=InputSender(
+                steer.sender_conversation_id, steer.sender_run_id, steer.sender_task_id
+            ),
+            job_child=steer.source == PARENT_INSTRUCTION,
         )
     except HTTPException as exc:
         if exc.status_code != 409:
@@ -156,7 +167,7 @@ async def _reconcile(
         ConversationRunSteer.status.in_(("pending", "held")),
     )
     try:
-        agent_id = await lock_steer_conversation(db, conversation_id, context)
+        agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=True)
     except (AppError, HTTPException) as exc:
         status = exc.status if isinstance(exc, AppError) else exc.status_code
         if status >= 500:
@@ -178,13 +189,13 @@ async def _reconcile(
         return
     if run.is_active or run.status not in RUN_TERMINAL_STATUSES:
         return
-    rows = list(
-        await db.scalars(
-            select(ConversationRunSteer)
-            .where(*pending)
-            .order_by(ConversationRunSteer.sequence)
-            .with_for_update()
-        )
+    rows = await lock_many(
+        db,
+        LockClass.STEER,
+        select(ConversationRunSteer)
+        .where(*pending)
+        .order_by(ConversationRunSteer.sequence)
+        .with_for_update(),
     )
     confirmed = await _confirmed_deliveries(db, context, run, rows)
     # A held row stays bound to its original approval, even if the interrupted run ends.

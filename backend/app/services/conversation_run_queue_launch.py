@@ -17,6 +17,7 @@ from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_runs import commands
 from app.conversation_runs.site import runs_held_by_workers
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -204,7 +205,11 @@ async def _launch_claimed_input(
         )
         conversation_id = queued.conversation_id
         run_id = run.id
-        source = "chat" if queued.source in {"steer", "goal_followup"} else queued.source
+        source = (
+            "chat"
+            if queued.source in {"steer", "goal_followup"} or queued.source in AGENT_SOURCES
+            else queued.source
+        )
         executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"
         if legacy and command is None and error_code is None:
             # The legacy send routes pass the message list itself to their executor.

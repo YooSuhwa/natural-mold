@@ -10,12 +10,13 @@ from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.conversation_runs.inbox import UserMessage, post_to_inbox
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run_input import JsonValue
 from app.schemas.conversation_graph_input import is_omitted_user_message
-from app.services import chat_service, conversation_run_queue_service, conversation_run_service
+from app.services import chat_service, conversation_run_service
 from app.services.ag_ui_commands import AgUiRunBinding, CommandAdmission, bind_command
 from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
 from app.services.ag_ui_start_input import OMITTED_MEDIA_SUFFIX, parse_start_input
@@ -120,17 +121,17 @@ async def accept_start(
         ResourceContextScope(context, agent_id, conversation.id),
         QueuedResourceContextInput(conversation.id, request_id, payload),
     )
-    enqueued = await conversation_run_queue_service.enqueue_input_with_result(
+    enqueued = await post_to_inbox(
         db,
-        conversation_id=conversation.id,
-        context=context,
-        client_request_id=request_id,
-        source="chat",
-        input_payload=frozen,
-        attachment_ids=attachments,
-        checkpoint_id=None,
-        priority=100 if parsed.strategy == "interrupt" else 0,
-        input_id=input_id,
+        UserMessage(
+            conversation_id=conversation.id,
+            context=context,
+            client_request_id=request_id,
+            input_payload=frozen,
+            attachment_ids=attachments,
+            priority=100 if parsed.strategy == "interrupt" else 0,
+            input_id=input_id,
+        ),
     )
     if not enqueued.created:
         # A matching AG-UI retry returned its original receipt before reaching this point.
@@ -147,7 +148,7 @@ async def accept_start(
         attachment_ids=attachments,
         source="ag_ui",
         cfg=cfg,
-        queued_input=enqueued.input,
+        queued_input=enqueued.queued,
     )
     if parsed.strategy == "interrupt":
         active = await interrupt_active_for_input(
@@ -155,7 +156,7 @@ async def accept_start(
         )
         if active is not None:
             request.state.ag_ui_predecessor_id = active.id
-    return await bind_command(db, admission, input_id=enqueued.input.id)
+    return await bind_command(db, admission, input_id=enqueued.queued.id)
 
 
 async def wake_queued_start(request: Request, conversation_id: UUID) -> None:

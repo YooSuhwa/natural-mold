@@ -1,0 +1,402 @@
+"""The one way input reaches a conversation.
+
+What the user types, what the user tells a working run, a subagent's result, a parent's
+follow-up and another conversation's request or reply are all recorded here. Whoever
+records an input never runs the agent:
+
+* an idle conversation, or one whose last run failed, gets a next-run input; the queue
+  dispatch starts the run after the caller's commit;
+* a working run takes an agent's input at its next model call;
+* a run that waits for the user's decision keeps it until that decision resumes the run.
+
+The two tables keep their own contracts (``conversation_run_inputs`` for the input that
+starts a run, ``conversation_run_steers`` for what a run is given while it works); this
+module chooses between them and reads them as one list.
+
+Every writer flushes into the caller's transaction, so a sender's own terminal state and
+the input it leaves commit together.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Final, Literal
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.conversation_scope import load_private_conversation
+from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
+from app.config import settings
+from app.conversation_runs.labels import render
+from app.conversation_runs.sources import (
+    AGENT_SOURCES,
+    PARENT_INSTRUCTION,
+    SUBAGENT_RESULT,
+    USER_STEER,
+    AgentSource,
+)
+from app.exceptions import AppError
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.independent_chat_job import IndependentChatJob
+from app.services.conversation_run_queue_mutations import COMMAND_SOURCES, lock_owned_conversation
+from app.services.conversation_run_queue_payload import JsonValue, input_preview
+from app.services.conversation_run_queue_persistence import (
+    InputSender,
+    enqueue_input_with_result,
+)
+
+_DELIVERY: Final = uuid.UUID("5d3a2c1e-9d0b-4c58-9a51-1f6f2d0c7a10")
+Placement = Literal["next_run", "running", "held"]
+
+
+class InboxClosed(AppError):
+    """Agent input is not accepted on this installation yet."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "INBOX_AGENT_SOURCES_DISABLED", "에이전트가 보내는 입력을 받지 않는 설치입니다", 409
+        )
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="Conversation not found")
+
+
+@dataclass(frozen=True, slots=True)
+class UserMessage:
+    """What the user typed for the conversation's next run."""
+
+    conversation_id: uuid.UUID
+    context: OrgContext
+    client_request_id: str
+    input_payload: dict[str, JsonValue]
+    attachment_ids: list[uuid.UUID]
+    checkpoint_id: str | None = None
+    priority: int = 0
+    input_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UserSteer:
+    """What the user tells the run that is working now."""
+
+    conversation_id: uuid.UUID
+    run_id: uuid.UUID
+    context: OrgContext
+    client_request_id: uuid.UUID
+    text: str
+    queue_if_completed: bool = False
+    check_current_policy: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class AgentInput:
+    """What an agent leaves for a conversation of the same user.
+
+    ``context`` is the target conversation's owner. ``delivery_key`` names this delivery
+    for its source: the same key is recorded once however often it is sent.
+    """
+
+    conversation_id: uuid.UUID
+    context: OrgContext
+    source: AgentSource
+    text: str  # the sender's own words; the label is added here
+    delivery_key: str
+    sender: InputSender
+    details: Mapping[str, str] = field(default_factory=dict)  # see ``labels.render``
+
+
+@dataclass(frozen=True, slots=True)
+class InboxReceipt:
+    placement: Placement
+    created: bool
+    input: ConversationRunInput | None = None
+    steer: ConversationRunSteer | None = None
+
+    @property
+    def queued(self) -> ConversationRunInput:
+        """The next-run input this post became."""
+        if self.input is None:
+            raise RuntimeError("the post was given to a run, not queued")
+        return self.input
+
+    @property
+    def given(self) -> ConversationRunSteer:
+        """The instruction the conversation's run was given."""
+        if self.steer is None:
+            raise RuntimeError("the post was queued, not given to a run")
+        return self.steer
+
+
+def delivery_id(source: str, delivery_key: str) -> uuid.UUID:
+    """The request id an agent's delivery takes in either table."""
+    return uuid.uuid5(_DELIVERY, f"{source}:{delivery_key}")
+
+
+async def post_to_inbox(
+    db: AsyncSession, post: UserMessage | UserSteer | AgentInput
+) -> InboxReceipt:
+    """Record ``post`` for its conversation. The caller commits, then dispatches.
+
+    After the commit a ``next_run`` receipt needs ``dispatch_next_for_conversation`` (the
+    queue recovery also finds it); the other placements need nothing.
+    """
+    if isinstance(post, UserMessage):
+        stored = await enqueue_input_with_result(
+            db,
+            conversation_id=post.conversation_id,
+            context=post.context,
+            client_request_id=post.client_request_id,
+            source="chat",
+            input_payload=post.input_payload,
+            attachment_ids=post.attachment_ids,
+            checkpoint_id=post.checkpoint_id,
+            priority=post.priority,
+            input_id=post.input_id,
+        )
+        return InboxReceipt("next_run", stored.created, input=stored.input)
+    if isinstance(post, UserSteer):
+        from app.services.conversation_run_steers import admit_steer
+
+        row = await admit_steer(
+            db,
+            conversation_id=post.conversation_id,
+            run_id=post.run_id,
+            context=post.context,
+            client_request_id=post.client_request_id,
+            text=post.text,
+            queue_if_completed=post.queue_if_completed,
+            check_current_policy=post.check_current_policy,
+        )
+        return InboxReceipt(_steer_placement(row), True, steer=row)
+    return await _post_agent_input(db, post)
+
+
+def _steer_placement(row: ConversationRunSteer) -> Placement:
+    if row.status == "held":
+        return "held"
+    return "next_run" if row.status == "queued" else "running"
+
+
+async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversation) -> None:
+    """The sender is what its source says it is, and belongs to the same owner.
+
+    A parent's follow-up goes only to the hidden conversation of a job that parent
+    started; a job's result only to the conversation that started it. Nothing else enters
+    a job's conversation, and a message between conversations stays with one owner.
+    """
+    sender = post.sender
+    if post.source in (PARENT_INSTRUCTION, SUBAGENT_RESULT):
+        parent, child = (
+            (sender.conversation_id, target.id)
+            if post.source == PARENT_INSTRUCTION
+            else (target.id, sender.conversation_id)
+        )
+        job = await db.scalar(
+            select(IndependentChatJob.id).where(
+                IndependentChatJob.id == sender.task_id,
+                IndependentChatJob.parent_conversation_id == parent,
+                IndependentChatJob.child_conversation_id == child,
+                private_scope_predicate(IndependentChatJob, post.context),
+            )
+        )
+        if job is None:
+            raise _not_found()
+        return
+    if target.source == INDEPENDENT_JOB_SOURCE or sender.conversation_id in (None, target.id):
+        raise _not_found()
+    origin = await db.scalar(
+        select(Conversation.id).where(
+            Conversation.id == sender.conversation_id,
+            private_scope_predicate(Conversation, post.context),
+        )
+    )
+    if origin is None:
+        raise _not_found()
+
+
+async def _delivered(db: AsyncSession, post: AgentInput) -> InboxReceipt | None:
+    steer = await db.scalar(
+        select(ConversationRunSteer).where(
+            ConversationRunSteer.conversation_id == post.conversation_id,
+            ConversationRunSteer.source == post.source,
+            ConversationRunSteer.delivery_key == post.delivery_key,
+            private_scope_predicate(ConversationRunSteer, post.context),
+        )
+    )
+    if steer is not None:
+        return InboxReceipt(_steer_placement(steer), False, steer=steer)
+    queued = await db.scalar(
+        select(ConversationRunInput).where(
+            ConversationRunInput.conversation_id == post.conversation_id,
+            ConversationRunInput.source == post.source,
+            ConversationRunInput.delivery_key == post.delivery_key,
+            ConversationRunInput.user_id == post.context.user_id,
+        )
+    )
+    return InboxReceipt("next_run", False, input=queued) if queued is not None else None
+
+
+async def _post_agent_input(db: AsyncSession, post: AgentInput) -> InboxReceipt:
+    from app.services.conversation_run_steers import admit_agent_steer, lock_steer_conversation
+
+    if not settings.inbox_agent_sources_enabled:
+        raise InboxClosed()
+    if post.source not in AGENT_SOURCES or not 1 <= len(post.delivery_key) <= 200:
+        raise ValueError("unknown inbox source or delivery key")
+    if not post.text.strip() or "\x00" in post.text:
+        raise ValueError("inbox text is empty or not text")
+    # The model reads who sent this before it reads what was sent.
+    text = render(post.source, post.text, post.details)
+    job_child = post.source == PARENT_INSTRUCTION
+    # Same owner, same company, and the owner may still run the target's agent. The lock
+    # this takes serializes deliveries with admissions, claims and terminal rollovers.
+    await lock_steer_conversation(db, post.conversation_id, post.context, job_child=job_child)
+    target = await lock_owned_conversation(
+        db, conversation_id=post.conversation_id, context=post.context
+    )
+    await _require_sender(db, post, target)
+    delivered = await _delivered(db, post)
+    if delivered is not None:
+        return delivered
+    steer = await admit_agent_steer(
+        db,
+        conversation=target,
+        context=post.context,
+        source=post.source,
+        text=text,
+        client_request_id=delivery_id(post.source, post.delivery_key),
+        delivery_key=post.delivery_key,
+        sender=post.sender,
+    )
+    if steer is not None:
+        return InboxReceipt(_steer_placement(steer), True, steer=steer)
+    input_id = uuid.uuid4()
+    stored = await enqueue_input_with_result(
+        db,
+        conversation_id=post.conversation_id,
+        context=post.context,
+        client_request_id=f"inbox:{delivery_id(post.source, post.delivery_key)}",
+        source=post.source,
+        # The input's id is its message's id, as for every other queued input.
+        input_payload={"messages": [{"role": "user", "content": text, "id": str(input_id)}]},
+        attachment_ids=[],
+        checkpoint_id=None,
+        priority=0,
+        input_id=input_id,
+        sender=post.sender,
+        delivery_key=post.delivery_key,
+        job_child=job_child,
+    )
+    return InboxReceipt("next_run", stored.created, input=stored.input)
+
+
+@dataclass(frozen=True, slots=True)
+class InboxItem:
+    """One input that has not finished reaching the conversation."""
+
+    id: uuid.UUID
+    kind: Literal["input", "steer"]
+    source: str
+    status: str
+    placement: Placement
+    text: str | None
+    run_id: uuid.UUID | None
+    sender_conversation_id: uuid.UUID | None
+    sender_run_id: uuid.UUID | None
+    sender_task_id: uuid.UUID | None
+    created_at: datetime
+
+
+async def list_inbox(
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+) -> list[InboxItem]:
+    """What waits in the conversation, in the order it will be taken.
+
+    What the working run is given comes first (by its sequence), then the inputs for later
+    runs (by the queue's order). An instruction that became a next-run input is listed
+    once, as that input, with the source it was sent as.
+    """
+    conversation = await load_private_conversation(db, conversation_id, context)
+    if conversation is None:
+        raise _not_found()
+    steers = list(
+        await db.scalars(
+            select(ConversationRunSteer)
+            .where(
+                ConversationRunSteer.conversation_id == conversation_id,
+                private_scope_predicate(ConversationRunSteer, context),
+                ConversationRunSteer.status.in_(("pending", "held", "queued", "needs_review")),
+            )
+            .order_by(ConversationRunSteer.sequence)
+        )
+    )
+    inputs = list(
+        await db.scalars(
+            select(ConversationRunInput)
+            .where(
+                ConversationRunInput.conversation_id == conversation_id,
+                ConversationRunInput.user_id == context.user_id,
+                ConversationRunInput.status == "pending",
+                ConversationRunInput.source.notin_(COMMAND_SOURCES),
+            )
+            .order_by(
+                (ConversationRunInput.source == "goal_followup").asc(),
+                ConversationRunInput.priority.desc(),
+                ConversationRunInput.position,
+                ConversationRunInput.created_at,
+            )
+        )
+    )
+    rolled = {row.queued_input_id: row for row in steers if row.queued_input_id is not None}
+    items = [
+        InboxItem(
+            id=row.id,
+            kind="steer",
+            source=row.source,
+            status=row.status,
+            placement="held" if row.status == "held" else "running",
+            text=row.text,
+            run_id=row.run_id,
+            sender_conversation_id=row.sender_conversation_id,
+            sender_run_id=row.sender_run_id,
+            sender_task_id=row.sender_task_id,
+            created_at=row.created_at,
+        )
+        for row in steers
+        if row.status != "queued"
+    ]
+    for queued in inputs:
+        origin = rolled.get(queued.id)
+        items.append(
+            InboxItem(
+                id=queued.id,
+                kind="input",
+                source=(
+                    origin.source
+                    if origin is not None
+                    else "user_message"
+                    if queued.source == "chat"
+                    else USER_STEER
+                    if queued.source == "steer"
+                    else queued.source
+                ),
+                status=queued.status,
+                placement="next_run",
+                text=input_preview(queued.input_payload),
+                run_id=None,
+                sender_conversation_id=queued.sender_conversation_id,
+                sender_run_id=queued.sender_run_id,
+                sender_task_id=queued.sender_task_id,
+                created_at=queued.created_at,
+            )
+        )
+    return items

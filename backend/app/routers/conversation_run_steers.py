@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
+from app.conversation_runs.inbox import UserSteer, post_to_inbox
 from app.dependencies import get_db, get_org_context, owned_conversation, verify_csrf
 from app.schemas.conversation_run_steer import (
     ConversationRunSteerCreate,
@@ -29,17 +30,19 @@ async def submit_run_steer(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ConversationRunSteerResponse:
-    item = await conversation_run_steers.admit_steer(
+    posted = await post_to_inbox(
         db,
-        conversation_id=conversation_id,
-        run_id=run_id,
-        context=context,
-        client_request_id=payload.client_request_id,
-        text=payload.text,
-        queue_if_completed=payload.queue_if_completed,
-        check_current_policy=True,
+        UserSteer(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            context=context,
+            client_request_id=payload.client_request_id,
+            text=payload.text,
+            queue_if_completed=payload.queue_if_completed,
+            check_current_policy=True,
+        ),
     )
-    receipt = ConversationRunSteerResponse.model_validate(item)
+    receipt = ConversationRunSteerResponse.model_validate(posted.given)
     await db.commit()
     if receipt.status == "queued" and payload.queue_if_completed:
         from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
