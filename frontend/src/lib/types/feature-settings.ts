@@ -30,16 +30,25 @@ export interface FeatureRow extends SettingState {
   allowed_above: boolean
 }
 
+/** A value picked from a list (a count, a number of minutes) at this layer. */
+export interface LimitRow extends SettingState {
+  /** What this layer saved; `null` follows the layer above. */
+  stored: string | null
+  choices: string[]
+}
+
 export interface FeatureChange {
   key: string
-  before: boolean | null
-  after: boolean | null
+  before: SettingValue | null
+  after: SettingValue | null
   actor_email: string | null
   at: string
 }
 
 export interface FeatureSettingsView {
   features: FeatureRow[]
+  /** Absent from a server that has no limits yet. */
+  limits?: LimitRow[]
   history: FeatureChange[]
   updated_at: string
 }

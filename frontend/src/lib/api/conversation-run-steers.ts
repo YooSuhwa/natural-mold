@@ -8,6 +8,8 @@ const receiptSchema = z.object({
   client_request_id: z.string(),
   sequence: z.number().int().positive(),
   text: z.string(),
+  // `user_steer` is what the user typed; anything else was sent by an agent.
+  source: z.string().optional(),
   status: z.enum(['pending', 'held', 'applied', 'queued', 'needs_review']),
   created_at: z.string(),
   applied_at: z.string().nullable(),

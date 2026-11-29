@@ -102,6 +102,27 @@ describe('IndependentJobPanel', () => {
     expect(cancel).toHaveBeenCalledExactlyOnceWith(parentId, job.id)
   })
 
+  it('marks the tasks the agent started, next to the ones the user started', () => {
+    const background = {
+      ...job,
+      id: '43e981ec-cb5e-4126-b5e0-17b88b05a9d4',
+      child_agent_name: '백그라운드 조사',
+      status: 'running' as const,
+      origin: 'agent' as const,
+    }
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [background, { ...job, origin: 'user' as const }, job] }}
+        onJob={vi.fn()}
+      />,
+    )
+    const marks = screen.getAllByText('에이전트가 시작')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].closest('li')).toHaveTextContent('백그라운드 조사')
+  })
+
   it('offers a parent link on the child page and suppresses another delegation', () => {
     render(
       <IndependentJobPanel

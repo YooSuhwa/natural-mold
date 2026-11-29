@@ -11,6 +11,7 @@ import { useTenantMutation } from './use-tenant-admin'
 export const CHAT_STEER = 'chat.steer'
 export const CHAT_RUNNING_ENTER = 'chat.running_enter'
 export const CHAT_PAST_CONVERSATIONS = 'chat.past_conversations'
+export const CHAT_CONVERSATION_MESSAGES_RECEIVE = 'chat.conversation_messages.receive'
 
 export const featureSettingKeys = {
   mine: ['me', 'settings'] as const,
@@ -67,7 +68,8 @@ export function useCompanyFeatures(tenantId: string) {
 
 export interface FeatureWrite {
   key: string
-  value: boolean | null
+  /** A switch's boolean or a limit's choice; `null` follows the layer above again. */
+  value: SettingValue | null
   version: string
 }
 

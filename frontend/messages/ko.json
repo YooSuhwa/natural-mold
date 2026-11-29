@@ -2012,6 +2012,24 @@
           "description": "사용자가 예전에 이 에이전트와 나눈 대화와 거기서 만든 파일을 에이전트가 찾아 읽을 수 있습니다. 조직과 사용자가 허용한 경우에만 동작합니다.",
           "label": "과거 대화 참조 연결"
         },
+        "conversationMessages": {
+          "title": "다른 대화에 요청 보내기",
+          "description": "에이전트가 같은 사용자의 다른 대화에 요청을 보내고 회신을 받을 수 있습니다. 조직과 사용자가 허용한 경우에만 동작합니다.",
+          "label": "다른 대화에 요청 보내기 연결"
+        },
+        "asyncSubagents": {
+          "title": "백그라운드 서브에이전트",
+          "description": "연결된 서브에이전트를 대화와 별도로 실행하고, 끝나면 결과를 받습니다. 조직이 허용한 경우에만 동작합니다.",
+          "empty": "연결된 서브에이전트가 없습니다.",
+          "allow": "백그라운드 실행 허용",
+          "allowLabel": "{name} 백그라운드 실행 허용",
+          "notifyParent": "결과를 에이전트에게 전달",
+          "notifyParentLabel": "{name} 결과를 에이전트에게 전달",
+          "updateStrategy": "실행 중 후속 지시",
+          "updateStrategyLabel": "{name} 실행 중 후속 지시",
+          "enqueue": "실행 중 반영",
+          "interrupt": "중단 후 다시 시작"
+        },
         "filesystem": {
           "title": "파일 작업",
           "description": "에이전트가 대화 중 파일을 다루는 범위를 정합니다.",
@@ -2639,6 +2657,7 @@
       "stopJob": "이 작업 중지",
       "cancelFailed": "작업을 중지하지 못했습니다. 다시 시도해 주세요.",
       "openParent": "원래 대화 열기",
+      "originAgent": "에이전트가 시작",
       "status": {
         "queued": "시작 대기",
         "running": "진행 중",
@@ -2939,6 +2958,28 @@
       "sameRun": "진행 중인 작업에 반영",
       "restart": "중단하고 새로 시작",
       "cancel": "지금 반영 취소"
+    },
+    "inboxMessage": {
+      "source": {
+        "subagent_result": "서브에이전트 결과",
+        "parent_instruction": "부모 에이전트의 후속 지시",
+        "conversation_message": "다른 대화의 요청",
+        "conversation_reply": "다른 대화의 회신"
+      },
+      "status": {
+        "success": "완료",
+        "error": "실패",
+        "timeout": "시간 초과",
+        "cancelled": "취소됨",
+        "waiting": "승인 대기"
+      },
+      "superseded": "이전 지시의 결과",
+      "empty": "내용 없음",
+      "placement": {
+        "running": "다음 단계에 반영",
+        "held": "승인 후 반영",
+        "needs_review": "반영 여부 확인 필요"
+      }
     },
     "runSteer": {
       "bubbleLabel": "보충",
@@ -6977,6 +7018,13 @@
         "label": "과거 대화 참조 사용",
         "blocked": "회사 또는 조직 설정에서 꺼져 있어 사용할 수 없습니다.",
         "failed": "설정을 저장하지 못했습니다."
+      },
+      "conversationMessages": {
+        "title": "다른 대화의 요청 받기",
+        "description": "에이전트가 내 다른 대화에서 보낸 요청을 받도록 허용합니다. 끄면 내 대화는 다른 대화의 요청을 받지 않습니다.",
+        "label": "다른 대화의 요청 받기",
+        "blocked": "회사 또는 조직 설정에서 꺼져 있어 사용할 수 없습니다.",
+        "failed": "설정을 저장하지 못했습니다."
       }
     },
     "agentApi": {
@@ -8533,14 +8581,52 @@
         "goals": {
           "label": "목표와 완료 조건",
           "description": "대화에 목표와 완료 조건을 정해 두면 에이전트가 조건을 채울 때까지 후속 작업을 이어서 실행합니다."
+        },
+        "work_notifications": {
+          "label": "작업 종료 알림",
+          "description": "보고 있지 않은 작업이 끝나면 알림함에 알려 줍니다."
+        },
+        "conversation_messages": {
+          "label": "다른 대화에 요청 보내기",
+          "description": "에이전트가 같은 사용자의 다른 대화에 요청을 보내고 회신을 받을 수 있습니다. 요청을 받을지는 사용자가 정합니다."
+        }
+      },
+      "agents": {
+        "async_subagents": {
+          "label": "백그라운드 서브에이전트",
+          "description": "에이전트가 연결된 서브에이전트를 대화와 별도로 실행하고 결과를 받습니다. 작업 종료 알림이 켜져 있어야 합니다.",
+          "user_started": {
+            "label": "사용자가 별도 작업 시작",
+            "description": "사용자가 채팅 화면에서 직접 별도 작업을 시작할 수 있습니다."
+          },
+          "max_concurrent": {
+            "label": "동시 백그라운드 작업 수",
+            "description": "한 대화에서 동시에 실행할 수 있는 백그라운드 작업 수입니다."
+          },
+          "max_minutes": {
+            "label": "백그라운드 작업 최대 실행 시간(분)",
+            "description": "이 시간을 넘긴 백그라운드 작업은 중지합니다."
+          },
+          "parent_auto_runs": {
+            "label": "결과로 이어서 실행하는 횟수",
+            "description": "사용자 입력 없이 백그라운드 작업 결과만으로 대화를 연속 실행할 수 있는 횟수입니다."
+          }
         }
       }
+    },
+    "limits": {
+      "inherit": {
+        "company": "기본값",
+        "organization": "회사 설정 따르기"
+      },
+      "applied": "현재 적용: {value}"
     },
     "reason": {
       "operator_stop": "운영자가 이 기능을 일시 중지했습니다.",
       "company_off": "회사 설정에서 꺼져 있습니다.",
       "organization_off": "조직 설정에서 꺼져 있습니다.",
       "user_off": "사용자가 꺼 두었습니다.",
+      "requires": "먼저 ‘{feature}’ 기능을 켜야 합니다.",
       "other": "다른 설정 때문에 사용할 수 없습니다."
     },
     "reset": {

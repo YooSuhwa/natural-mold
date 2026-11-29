@@ -308,6 +308,29 @@ describe('same-run instructions', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(1)
   })
 
+  it('lists only what the user typed, not what an agent sent to the run', async () => {
+    vi.mocked(conversationRunSteersApi.list).mockResolvedValue([
+      { ...receipt, source: 'user_steer' },
+      { ...receipt, id: 'steer-B', sequence: 2, text: 'No source yet' },
+      {
+        ...receipt,
+        id: 'steer-C',
+        sequence: 3,
+        text: 'From a subagent',
+        source: 'subagent_result',
+      },
+    ])
+    render(
+      <Runtime running={false}>
+        <RunSteerHistory conversationId={conversationId} />
+      </Runtime>,
+    )
+    expect(await screen.findByText(receipt.text)).toBeVisible()
+    expect(screen.getByText('No source yet')).toBeVisible()
+    expect(screen.queryByText('From a subagent')).toBeNull()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  })
+
   it('opens older receipts on demand and returns to the latest page', async () => {
     const user = userEvent.setup()
     const makeReceipt = (sequence: number): RunSteerReceipt => ({

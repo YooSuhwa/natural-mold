@@ -2012,6 +2012,24 @@
           "description": "The agent can find and read the user's earlier conversations with it and the files made in them. Works only where the organization and the user allow it.",
           "label": "Connect past conversations"
         },
+        "conversationMessages": {
+          "title": "Send requests to other conversations",
+          "description": "The agent can send a request to another conversation of the same user and get its reply. Works only where the organization and the user allow it.",
+          "label": "Connect requests to other conversations"
+        },
+        "asyncSubagents": {
+          "title": "Background subagents",
+          "description": "Run a connected subagent apart from the conversation and get its result when it ends. Works only where the organization allows it.",
+          "empty": "No subagents are connected.",
+          "allow": "Allow background runs",
+          "allowLabel": "Allow background runs of {name}",
+          "notifyParent": "Give the result to the agent",
+          "notifyParentLabel": "Give the result of {name} to the agent",
+          "updateStrategy": "Follow-up while running",
+          "updateStrategyLabel": "Follow-up while {name} is running",
+          "enqueue": "Apply while running",
+          "interrupt": "Stop and start over"
+        },
         "filesystem": {
           "title": "File work",
           "description": "Choose the agent's file-work scope during a conversation.",
@@ -2639,6 +2657,7 @@
       "stopJob": "Stop this job",
       "cancelFailed": "The job could not be stopped. Please try again.",
       "openParent": "Open original chat",
+      "originAgent": "Started by the agent",
       "status": {
         "queued": "Queued",
         "running": "Running",
@@ -2939,6 +2958,28 @@
       "sameRun": "Apply to the running work",
       "restart": "Stop and start over",
       "cancel": "Cancel apply now"
+    },
+    "inboxMessage": {
+      "source": {
+        "subagent_result": "Subagent result",
+        "parent_instruction": "Follow-up from the parent agent",
+        "conversation_message": "Request from another conversation",
+        "conversation_reply": "Reply from another conversation"
+      },
+      "status": {
+        "success": "Done",
+        "error": "Failed",
+        "timeout": "Timed out",
+        "cancelled": "Cancelled",
+        "waiting": "Waiting for approval"
+      },
+      "superseded": "Result of an earlier instruction",
+      "empty": "No content",
+      "placement": {
+        "running": "Applied at the next step",
+        "held": "Applied after approval",
+        "needs_review": "Check whether it was applied"
+      }
     },
     "runSteer": {
       "bubbleLabel": "Supplement",
@@ -6977,6 +7018,13 @@
         "label": "Use past conversations",
         "blocked": "Turned off in the company or organization settings.",
         "failed": "Could not save the setting."
+      },
+      "conversationMessages": {
+        "title": "Requests from other conversations",
+        "description": "Let my conversations receive requests an agent sends from another conversation of mine. When off, my conversations take no such requests.",
+        "label": "Receive requests from other conversations",
+        "blocked": "Turned off in the company or organization settings.",
+        "failed": "Could not save the setting."
       }
     },
     "agentApi": {
@@ -8533,14 +8581,52 @@
         "goals": {
           "label": "Goals with completion criteria",
           "description": "When a conversation has a goal and completion criteria, the agent keeps running follow-up work until the criteria are met."
+        },
+        "work_notifications": {
+          "label": "Work finished notices",
+          "description": "Leaves a notice in the inbox when work the user is not watching ends."
+        },
+        "conversation_messages": {
+          "label": "Requests to other conversations",
+          "description": "The agent can send a request to another conversation of the same user and get its reply. Each user chooses whether to receive them."
+        }
+      },
+      "agents": {
+        "async_subagents": {
+          "label": "Background subagents",
+          "description": "The agent runs a connected subagent apart from the conversation and gets its result. Needs work finished notices to be on.",
+          "user_started": {
+            "label": "Background work started by the user",
+            "description": "The user can start background work from the chat screen."
+          },
+          "max_concurrent": {
+            "label": "Background tasks at once",
+            "description": "How many background tasks one conversation can run at the same time."
+          },
+          "max_minutes": {
+            "label": "Background task time limit (minutes)",
+            "description": "A background task that runs longer than this is stopped."
+          },
+          "parent_auto_runs": {
+            "label": "Runs started by results in a row",
+            "description": "How many times in a row a conversation can run on background results alone, without input from the user."
+          }
         }
       }
+    },
+    "limits": {
+      "inherit": {
+        "company": "Default",
+        "organization": "Follow the company setting"
+      },
+      "applied": "In effect: {value}"
     },
     "reason": {
       "operator_stop": "The operator has paused this feature.",
       "company_off": "Turned off in the company settings.",
       "organization_off": "Turned off in the organization settings.",
       "user_off": "Turned off by the user.",
+      "requires": "Turn on “{feature}” first.",
       "other": "Unavailable because of another setting."
     },
     "reset": {

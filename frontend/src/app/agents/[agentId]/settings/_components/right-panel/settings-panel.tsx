@@ -6,6 +6,7 @@ import { ImagePlusIcon, RefreshCwIcon, Loader2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AgentAvatar } from '@/components/agent/agent-avatar'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
+import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
 import { useGenerateAgentImage } from '@/lib/hooks/use-agents'
 import type { AgentIdentityMode, RuntimePolicyV1 } from '@/lib/types'
 import { AgentGuardrailCard } from '@/features/guardrails/components/agent-guardrail-card'
@@ -22,6 +23,8 @@ interface SettingsPanelProps {
   runtimePolicy: RuntimePolicyV1 | null
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow: number | null
+  /** The draft's connected subagents, for the background-run settings. */
+  subAgentIds?: ReadonlySet<string>
 }
 
 export function SettingsPanel({
@@ -33,10 +36,12 @@ export function SettingsPanel({
   runtimePolicy,
   onRuntimePolicyChange,
   modelContextWindow,
+  subAgentIds,
 }: SettingsPanelProps) {
   const t = useTranslations('agent.settings')
   const tc = useTranslations('common')
   const { mutate: generateImage, isPending } = useGenerateAgentImage(agentId)
+  const subAgents = useLinkedSubAgents(subAgentIds)
 
   function handleGenerate() {
     generateImage(undefined, {
@@ -103,6 +108,7 @@ export function SettingsPanel({
           onValueChange={onRuntimePolicyChange}
           contextWindow={modelContextWindow}
           surface="existing-agent"
+          subAgents={subAgents}
         />
       ) : null}
       {onRuntimePolicyChange ? (

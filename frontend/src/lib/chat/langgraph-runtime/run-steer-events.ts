@@ -34,6 +34,10 @@ export function RunSteerStreamSync({
         { queryKey: conversationQueryKeys.steers(conversationId), exact: true },
         { cancelRefetch: false },
       )
+      void client.invalidateQueries(
+        { queryKey: conversationQueryKeys.inbox(conversationId), exact: true },
+        { cancelRefetch: false },
+      )
     },
     [client, conversationId],
   )

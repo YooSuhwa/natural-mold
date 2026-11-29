@@ -46,6 +46,8 @@ import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-th
 import type { TerminalNoticeStatus } from '@/lib/chat/langgraph-runtime/terminal-notice'
 import { quotedResourcesFromText } from '@/lib/chat/context/quoted-resource-message'
 import { QuotedResourceMessage } from '@/components/chat/side-chat/quoted-resource-message'
+import { InboxMessageNote } from '@/components/chat/inbox-message-note'
+import { parseInboxMessage } from '@/lib/chat/inbox-message'
 
 function useTranscriptAnchor() {
   const agUi = useContext(AgUiChatActionContext)
@@ -72,6 +74,21 @@ function UserMessage() {
       .join('\n'),
   )
   const quotedResources = quotedResourcesFromText(text)
+  const inboxMessage = parseInboxMessage(text)
+  // An agent sent this one: it is not the user's to edit or branch from.
+  if (inboxMessage) {
+    return (
+      <div
+        className="flex"
+        data-moldy-message-id={messageId}
+        data-moldy-wire-message-id={wireId !== messageId ? wireId : undefined}
+        data-moldy-message-role="user"
+        tabIndex={-1}
+      >
+        <InboxMessageNote message={inboxMessage} />
+      </div>
+    )
+  }
   const metaRow = (
     <MessageMetaRow>
       {!readOnlyConversation && <BranchPicker />}

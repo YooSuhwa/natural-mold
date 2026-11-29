@@ -9,6 +9,7 @@ import {
   GlobeIcon,
   HistoryIcon,
   KeyboardIcon,
+  MessagesSquareIcon,
   MonitorIcon,
   MoonIcon,
   PaletteIcon,
@@ -21,6 +22,7 @@ import { isSupportedLocale, SUPPORTED_LOCALES } from '@/i18n/locales'
 import { persistLocaleCookie } from '@/i18n/client-locale'
 import { Switch } from '@/components/ui/switch'
 import {
+  CHAT_CONVERSATION_MESSAGES_RECEIVE,
   CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
   useMySetting,
@@ -71,6 +73,7 @@ export function AppearanceSettingsContent() {
         <LanguageCard />
         <ChatInputCard />
         <PastConversationsCard />
+        <ConversationMessagesCard />
       </div>
     </div>
   )
@@ -256,6 +259,46 @@ function PastConversationsCard() {
               update.mutate(
                 // On again means "follow what the organization allows", not a value of my own.
                 { [CHAT_PAST_CONVERSATIONS]: checked ? null : false },
+                { onError: () => toast.error(t('failed')) },
+              )
+            }
+          />
+        </label>
+        {blocked ? <p className="text-xs text-muted-foreground">{t('blocked')}</p> : null}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** My own switch for my conversations taking requests an agent sends from another one. */
+function ConversationMessagesCard() {
+  const t = useTranslations('appSettings.appearance.conversationMessages')
+  const setting = useMySetting(CHAT_CONVERSATION_MESSAGES_RECEIVE)
+  const update = useUpdateMySettings()
+  // Off because the company or the organization has the feature off: nothing for me to choose.
+  const blocked = setting?.value === false && setting.blocked_by !== 'user'
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <MessagesSquareIcon className="size-4" aria-hidden />
+          {t('title')}
+        </CardTitle>
+        <CardDescription>{t('description')}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <label className="flex items-center justify-between gap-3 text-sm font-medium">
+          {t('label')}
+          <Switch
+            aria-label={t('label')}
+            checked={setting?.value === true}
+            disabled={!setting || blocked || update.isPending}
+            data-testid="conversation-messages-receive-switch"
+            onCheckedChange={(checked) =>
+              update.mutate(
+                // On again means "follow the default", not a value of my own.
+                { [CHAT_CONVERSATION_MESSAGES_RECEIVE]: checked ? null : false },
                 { onError: () => toast.error(t('failed')) },
               )
             }

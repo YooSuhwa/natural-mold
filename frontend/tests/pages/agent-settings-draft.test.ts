@@ -226,6 +226,68 @@ describe('agent settings draft helpers', () => {
     expect(isAgentSettingsDraftDirty(connected, plain)).toBe(false)
   })
 
+  it('keeps requests to other conversations through reload and save', () => {
+    const base = {
+      version: 1 as const,
+      filesystem: { mode: 'artifact_write' as const },
+      todo: { enabled: true },
+      summarization: { mode: 'auto' as const },
+    }
+    // The server stores only what differs from the default, so the other key is absent.
+    const sending = { ...base, reference: { conversation_messages: true } }
+    const stored = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: sending }))
+    const plain = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: base }))
+
+    expect(buildAgentUpdateRequest(stored).runtime_policy).toEqual(sending)
+    expect(isAgentSettingsDraftDirty(stored, plain)).toBe(true)
+    const unset = {
+      ...plain,
+      runtimePolicy: { ...base, reference: { conversation_messages: false } },
+    }
+    expect(isAgentSettingsDraftDirty(unset, plain)).toBe(false)
+  })
+
+  it('keeps background subagents through reload and save, whatever their order', () => {
+    const base = {
+      version: 1 as const,
+      filesystem: { mode: 'artifact_write' as const },
+      todo: { enabled: true },
+      summarization: { mode: 'auto' as const },
+    }
+    const first = { notify_parent: true, update_strategy: 'enqueue' as const }
+    const second = { notify_parent: false, update_strategy: 'interrupt' as const }
+    const policy = { ...base, async_subagents: { agents: { 'sub-a': first, 'sub-b': second } } }
+    const stored = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: policy }))
+    const plain = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: base }))
+
+    const saved = buildAgentUpdateRequest(stored).runtime_policy
+    expect(saved).toEqual(policy)
+    expect(saved?.async_subagents).not.toBe(policy.async_subagents)
+    expect(isAgentSettingsDraftDirty(stored, plain)).toBe(true)
+
+    // Switching one off and on again only reorders the keys.
+    const reordered = {
+      ...stored,
+      runtimePolicy: { ...base, async_subagents: { agents: { 'sub-b': second, 'sub-a': first } } },
+    }
+    expect(isAgentSettingsDraftDirty(reordered, stored)).toBe(false)
+    const changed = {
+      ...stored,
+      runtimePolicy: {
+        ...base,
+        async_subagents: {
+          agents: { 'sub-a': first, 'sub-b': { ...second, notify_parent: true } },
+        },
+      },
+    }
+    expect(isAgentSettingsDraftDirty(changed, stored)).toBe(true)
+
+    // A section without subagents is the same as no section, and is not sent.
+    const empty = { ...plain, runtimePolicy: { ...base, async_subagents: { agents: {} } } }
+    expect(isAgentSettingsDraftDirty(empty, plain)).toBe(false)
+    expect(buildAgentUpdateRequest(empty).runtime_policy).toEqual(base)
+  })
+
   it('keeps a locally changed runtime policy when a refetch merges untouched fields', () => {
     const baseline = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: null }))
     const localPolicy = {

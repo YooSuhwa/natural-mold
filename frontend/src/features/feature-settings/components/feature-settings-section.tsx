@@ -17,12 +17,35 @@ import {
   useSaveCompanyFeature,
   useSaveOrganizationFeature,
 } from '@/lib/hooks/use-feature-settings'
-import type { FeatureRow, FeatureSettingsView } from '@/lib/types/feature-settings'
+import type {
+  FeatureRow,
+  FeatureSettingsView,
+  LimitRow,
+  SettingValue,
+} from '@/lib/types/feature-settings'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
 /** Feature keys the screens have copy for; an unknown key is shown by its key. */
-const KNOWN = new Set(['chat.steer', 'chat.past_conversations', 'chat.goals'])
+const KNOWN = new Set([
+  'chat.steer',
+  'chat.past_conversations',
+  'chat.goals',
+  'chat.work_notifications',
+  'chat.conversation_messages',
+  'agents.async_subagents',
+  'agents.async_subagents.user_started',
+  'agents.async_subagents.max_concurrent',
+  'agents.async_subagents.max_minutes',
+  'agents.async_subagents.parent_auto_runs',
+])
 const REASONS = new Set(['operator_stop', 'company_off', 'organization_off', 'user_off'])
+/** `requires:<key>`: the switch is off because the feature it depends on is off. */
+const REQUIRES = 'requires:'
+
+function useFeatureLabel() {
+  const t = useTranslations('featureSettings')
+  return (key: string) => (KNOWN.has(key) ? t(`features.${key}.label`) : key)
+}
 
 type Layer = 'company' | 'organization'
 
@@ -82,7 +105,7 @@ function FeatureSection({
   const errorMessage = useOrgErrorMessage()
   const view = query.data
 
-  function change(key: string, value: boolean | null) {
+  function change(key: string, value: SettingValue | null) {
     if (!view) return
     save.mutate(
       { key, value, version: view.updated_at },
@@ -111,6 +134,15 @@ function FeatureSection({
               onChange={change}
             />
           ))}
+          {(view.limits ?? []).map((row) => (
+            <LimitField
+              key={row.key}
+              row={row}
+              layer={layer}
+              disabled={!canEdit || save.isPending}
+              onChange={change}
+            />
+          ))}
           <FeatureHistory view={view} />
         </div>
       ) : (
@@ -132,15 +164,23 @@ function FeatureField({
   onChange: (key: string, value: boolean | null) => void
 }) {
   const t = useTranslations('featureSettings')
+  const featureLabel = useFeatureLabel()
   const known = KNOWN.has(row.key)
-  const label = known ? t(`features.${row.key}.label`) : row.key
+  const label = featureLabel(row.key)
   // The switch shows what this layer itself says; a layer above that has it off is the reason.
   const blocked = row.value === false && row.blocked_by !== null && row.blocked_by !== layer
-  const reason = !blocked
-    ? null
-    : row.reason && REASONS.has(row.reason)
-      ? t(`reason.${row.reason}`)
-      : t('reason.other')
+  // A missing dependency is the reason at every layer, this one included.
+  const needed =
+    row.value === false && row.reason?.startsWith(REQUIRES)
+      ? row.reason.slice(REQUIRES.length)
+      : null
+  const reason = needed
+    ? t('reason.requires', { feature: featureLabel(needed) })
+    : !blocked
+      ? null
+      : row.reason && REASONS.has(row.reason)
+        ? t(`reason.${row.reason}`)
+        : t('reason.other')
 
   return (
     <FormFieldShell
@@ -175,12 +215,68 @@ function FeatureField({
   )
 }
 
+/** A count or a number of minutes this layer picks from a list, or leaves to the layer above. */
+function LimitField({
+  row,
+  layer,
+  disabled,
+  onChange,
+}: {
+  row: LimitRow
+  layer: Layer
+  disabled: boolean
+  onChange: (key: string, value: string | null) => void
+}) {
+  const t = useTranslations('featureSettings')
+  const label = useFeatureLabel()(row.key)
+  const id = `feature-limit-${row.key}`
+
+  return (
+    <FormFieldShell
+      id={id}
+      label={label}
+      description={
+        <span className="flex flex-col items-start gap-1">
+          {KNOWN.has(row.key) ? <span>{t(`features.${row.key}.description`)}</span> : null}
+          <span data-testid={`limit-${row.key}-applied`}>
+            {t('limits.applied', { value: String(row.value) })}
+          </span>
+        </span>
+      }
+      className="rounded-lg border border-border/70 bg-background p-3"
+    >
+      <select
+        id={id}
+        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+        disabled={disabled}
+        value={row.stored ?? ''}
+        onChange={(event) => onChange(row.key, event.target.value || null)}
+        data-testid={`limit-${row.key}`}
+      >
+        <option value="">{t(`limits.inherit.${layer}`)}</option>
+        {row.choices.map((choice) => (
+          <option key={choice} value={choice}>
+            {choice}
+          </option>
+        ))}
+      </select>
+    </FormFieldShell>
+  )
+}
+
 function FeatureHistory({ view }: { view: FeatureSettingsView }) {
   const t = useTranslations('featureSettings')
+  const featureLabel = useFeatureLabel()
   const locale = useLocale()
   if (view.history.length === 0) return null
-  const state = (value: boolean | null) =>
-    value === null ? t('history.inherit') : value ? t('history.on') : t('history.off')
+  const state = (value: SettingValue | null) =>
+    value === null
+      ? t('history.inherit')
+      : typeof value === 'string'
+        ? value
+        : value
+          ? t('history.on')
+          : t('history.off')
   return (
     <details className="text-sm text-muted-foreground">
       <summary className="cursor-pointer">{t('history.title')}</summary>
@@ -193,7 +289,7 @@ function FeatureHistory({ view }: { view: FeatureSettingsView }) {
                 format: { dateStyle: 'medium', timeStyle: 'short' },
               }),
               actor: change.actor_email ?? t('history.unknownActor'),
-              feature: KNOWN.has(change.key) ? t(`features.${change.key}.label`) : change.key,
+              feature: featureLabel(change.key),
               before: state(change.before),
               after: state(change.after),
             })}

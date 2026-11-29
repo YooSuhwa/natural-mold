@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCancelIndependentJob } from '@/lib/hooks/use-independent-chat-jobs'
 import { useTranslations } from 'next-intl'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   isOpenIndependentJob,
@@ -64,6 +65,7 @@ function JobRow({
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-sm">
       <span className="font-medium">{job.child_agent_name}</span>
+      {job.origin === 'agent' && <Badge variant="outline">{t('originAgent')}</Badge>}
       <span className="text-xs text-muted-foreground">
         {t('reference', { id: job.id.slice(0, 8) })}
       </span>

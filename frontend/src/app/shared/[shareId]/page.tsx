@@ -7,9 +7,11 @@ import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { AgentAvatar } from '@/components/agent/agent-avatar'
+import { InboxMessageNote } from '@/components/chat/inbox-message-note'
 import { CollapsiblePill } from '@/components/chat/tool-ui/collapsible-pill'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { parseInboxMessage } from '@/lib/chat/inbox-message'
 import { usePublicShare } from '@/lib/hooks/use-share'
 import { extractChips, type ChipInfo } from '@/lib/share/extract-chips'
 import { formatLongDate, formatMediumDate } from '@/lib/utils/format-relative-time'
@@ -269,6 +271,14 @@ function DividerLabel({ children }: { children: React.ReactNode }) {
 
 function UserMessageItem({ message }: { message: Message }) {
   const t = useTranslations('chat.runSteer')
+  const inboxMessage = parseInboxMessage(message.content)
+  if (inboxMessage) {
+    return (
+      <li className="flex">
+        <InboxMessageNote message={inboxMessage} />
+      </li>
+    )
+  }
   return (
     <li className="flex justify-end">
       <div className="moldy-chat-card max-w-[85%] px-4 py-3 text-sm text-foreground">

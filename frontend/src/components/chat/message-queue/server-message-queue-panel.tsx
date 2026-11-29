@@ -7,13 +7,17 @@ import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { MAX_STEER_CHARS, useApplyQueuedInstruction } from '@/lib/hooks/use-conversation-run-steers'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useInboxMessageHeader } from '@/components/chat/inbox-message-note'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import { isAgentInboxSource, parseInboxMessage } from '@/lib/chat/inbox-message'
 import { queueInputText, queueItemText } from '@/lib/chat/message-queue/queue-message-projection'
 import {
   useServerMessageQueueController,
   useServerMessageQueueSnapshot,
 } from '@/lib/chat/message-queue/server-message-queue-context'
+import { useAgentInboxSteers } from '@/lib/hooks/use-conversation-inbox'
 import { ServerMessageQueueItem } from './server-message-queue-item'
 
 export type MessageQueueLabels = {
@@ -42,12 +46,21 @@ export function ServerMessageQueuePanel({
   labels,
   steerRunId,
   waitingForApproval = false,
+  conversationId,
+  watching = false,
 }: {
   readonly labels: MessageQueueLabels
   readonly steerRunId?: string | null
   readonly waitingForApproval?: boolean
+  /** With a conversation, what agents sent to its working run is listed too. */
+  readonly conversationId?: string | null
+  /** A run works or waits for an approval: an agent's input can arrive unannounced. */
+  readonly watching?: boolean
 }) {
   const t = useTranslations('chat.applyNow')
+  const tInbox = useTranslations('chat.inboxMessage')
+  const inboxHeader = useInboxMessageHeader()
+  const agentSteers = useAgentInboxSteers(conversationId, watching) ?? []
   const applyQueued = useApplyQueuedInstruction()
   const controller = useServerMessageQueueController()
   const snapshot = useServerMessageQueueSnapshot()
@@ -92,8 +105,20 @@ export function ServerMessageQueuePanel({
     )
     controller.dismissRejectedSubmission()
   }
-  if (pending.length === 0 && !snapshot.queuePaused && snapshot.lastOperation.kind === 'idle') {
+  if (
+    pending.length === 0 &&
+    agentSteers.length === 0 &&
+    !snapshot.queuePaused &&
+    snapshot.lastOperation.kind === 'idle'
+  ) {
     return null
+  }
+
+  /** "서브에이전트 결과 · 리서처 · 완료" and the sender's own text, without the model's label. */
+  function agentInput(source: string, text: string) {
+    if (!isAgentInboxSource(source)) return null
+    const parsed = parseInboxMessage(text)
+    return { label: inboxHeader(parsed ?? { source }), body: parsed?.body ?? text }
   }
 
   function renderItem(id: string, text: string) {
@@ -118,6 +143,7 @@ export function ServerMessageQueuePanel({
           }
         }
       : undefined
+    const sent = item ? agentInput(item.source, text) : null
     return (
       <ServerMessageQueueItem
         key={`${id}:${item?.revision}:${steerRunId ?? ''}`}
@@ -125,7 +151,8 @@ export function ServerMessageQueuePanel({
         sameRunLabel={t('sameRun')}
         allowRestart={!waitingForApproval}
         id={id}
-        text={text}
+        text={sent?.body ?? text}
+        sourceLabel={sent?.label}
         labels={labels}
         previousId={index > 0 ? ordinary[index - 1].id : undefined}
         nextId={index >= 0 ? ordinary[index + 1]?.id : undefined}
@@ -195,6 +222,30 @@ export function ServerMessageQueuePanel({
             ) : null}
           </li>
         ) : null}
+        {agentSteers.map((row) => {
+          const sent = agentInput(row.source, row.text ?? '')
+          const placement =
+            row.status === 'needs_review'
+              ? 'needs_review'
+              : row.placement === 'held'
+                ? 'held'
+                : 'running'
+          return (
+            <li
+              key={row.id}
+              className="moldy-muted-panel flex flex-wrap items-start gap-2 px-2.5 py-2"
+              data-moldy-inbox-item={row.id}
+            >
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                <Badge variant="outline">{sent?.label}</Badge>
+                <span className="line-clamp-2 text-sm text-foreground">{sent?.body}</span>
+              </div>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {tInbox(`placement.${placement}`)}
+              </span>
+            </li>
+          )
+        })}
         {/* The AG-UI runtime has no external composer queue adapter. Its queue lives on the server. */}
         {agUi ? (
           pending.map((item) => renderItem(item.id, queueInputText(item)))

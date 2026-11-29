@@ -38,7 +38,29 @@ function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): Runtime
         : { mode: 'preset', preset: policy.summarization.preset },
     ...(policy.tool_approval ? { tool_approval: structuredClone(policy.tool_approval) } : {}),
     ...(policy.reference ? { reference: { ...policy.reference } } : {}),
+    ...cloneAsyncSubagents(policy),
   }
+}
+
+function cloneAsyncSubagents(policy: RuntimePolicyV1): Pick<RuntimePolicyV1, 'async_subagents'> {
+  const agents = policy.async_subagents?.agents
+  // A section without subagents is not stored: leave it out.
+  return agents && Object.keys(agents).length > 0
+    ? { async_subagents: { agents: structuredClone(agents) } }
+    : {}
+}
+
+/** The background subagents in a fixed order, with the server's defaults filled in. */
+function asyncSubagentsKey(policy: RuntimePolicyV1): string {
+  return JSON.stringify(
+    Object.entries(policy.async_subagents?.agents ?? {})
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([id, item]) => [
+        id,
+        item.notify_parent !== false,
+        item.update_strategy === 'interrupt',
+      ]),
+  )
 }
 
 function runtimePoliciesEqual(
@@ -53,7 +75,12 @@ function runtimePoliciesEqual(
     left.summarization.mode !== right.summarization.mode ||
     JSON.stringify(left.tool_approval ?? null) !== JSON.stringify(right.tool_approval ?? null) ||
     // Unset and "connected" are the same policy: the server stores neither.
-    (left.reference?.past_conversations ?? true) !== (right.reference?.past_conversations ?? true)
+    (left.reference?.past_conversations ?? true) !==
+      (right.reference?.past_conversations ?? true) ||
+    (left.reference?.conversation_messages ?? false) !==
+      (right.reference?.conversation_messages ?? false) ||
+    // No section and a section without subagents are the same policy too.
+    asyncSubagentsKey(left) !== asyncSubagentsKey(right)
   ) {
     return false
   }

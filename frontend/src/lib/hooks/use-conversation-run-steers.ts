@@ -29,6 +29,11 @@ export const ChatSteerTargetContext = createContext<ChatSteerTarget | undefined>
 const REFRESH_MS = 1500
 export const MAX_STEER_CHARS = 12_000
 
+/** The user's own supplement; a receipt without a source predates agent input. */
+export function isUserSteer(receipt: Pick<RunSteerReceipt, 'source'>): boolean {
+  return (receipt.source ?? 'user_steer') === 'user_steer'
+}
+
 export function useApplyQueuedInstruction() {
   const client = useQueryClient()
   return async (item: ConversationRunInput, runId: string) => {

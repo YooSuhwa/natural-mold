@@ -249,6 +249,8 @@ export function ThreadComposer({
             enableRunSteer && steerAllowed ? (approvalRunId ?? steerTarget?.activeRunId) : null
           }
           waitingForApproval={Boolean(approvalRunId)}
+          conversationId={conversationId}
+          watching={isRunning || Boolean(steerTarget?.approvalRunId)}
           labels={{
             title: tQueue('title'),
             paused: tQueue('paused'),

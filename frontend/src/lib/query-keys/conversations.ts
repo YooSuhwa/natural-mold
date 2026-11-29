@@ -8,6 +8,7 @@ export const conversationQueryKeys = {
     [...conversationQueryKeys.childTasks(conversationId, orgGeneration), childId] as const,
   messages: (conversationId: string) => ['conversations', conversationId, 'messages'] as const,
   steers: (conversationId: string) => ['conversations', conversationId, 'steers'] as const,
+  inbox: (conversationId: string) => ['conversations', conversationId, 'inbox'] as const,
   steersBefore: (conversationId: string, before: number) =>
     ['conversations', conversationId, 'steers', 'before', before] as const,
   historyEvidence: (

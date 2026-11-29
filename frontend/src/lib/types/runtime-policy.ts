@@ -54,9 +54,26 @@ export interface ToolApprovalPolicyV1 {
   tools?: Record<string, ToolApprovalToolV1>
 }
 
-/** What the agent may look up on its own; unset keeps it connected. */
+/**
+ * What the agent may reach on its own. The server stores only what differs from the
+ * default: past conversations connected, requests to other conversations not.
+ */
 export interface ReferencePolicyV1 {
-  past_conversations: boolean
+  past_conversations?: boolean
+  conversation_messages?: boolean
+}
+
+/** How one connected subagent runs when the agent starts it in the background. */
+export interface AsyncSubagentV1 {
+  /** The agent is given the result; off leaves only a notification for the user. */
+  notify_parent: boolean
+  /** A follow-up sent while it works: taken at its next step, or stops it and starts over. */
+  update_strategy: 'enqueue' | 'interrupt'
+}
+
+/** The connected subagents the agent may start in the background, by agent id. */
+export interface AsyncSubagentsPolicyV1 {
+  agents: Record<string, AsyncSubagentV1>
 }
 
 export interface RuntimePolicyV1 {
@@ -66,4 +83,5 @@ export interface RuntimePolicyV1 {
   summarization: RuntimePolicySummarizationV1
   tool_approval?: ToolApprovalPolicyV1
   reference?: ReferencePolicyV1
+  async_subagents?: AsyncSubagentsPolicyV1
 }

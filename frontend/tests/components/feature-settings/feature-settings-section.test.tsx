@@ -4,7 +4,7 @@ import {
   OrganizationFeaturesSection,
 } from '@/features/feature-settings/components/feature-settings-section'
 import { CHAT_STEER, useFeatureEnabled } from '@/lib/hooks/use-feature-settings'
-import type { FeatureRow, FeatureSettingsView } from '@/lib/types/feature-settings'
+import type { FeatureRow, FeatureSettingsView, LimitRow } from '@/lib/types/feature-settings'
 
 const api = vi.hoisted(() => ({
   mine: vi.fn(),
@@ -124,6 +124,71 @@ describe('feature settings sections', () => {
     expect(screen.getByTestId(`feature-${CHAT_STEER}-reason`)).toHaveTextContent(
       '운영자가 이 기능을 일시 중지했습니다.',
     )
+  })
+
+  it('says which feature has to be on first, at the layer that has it off too', async () => {
+    api.company.mockResolvedValue(
+      view({
+        key: 'agents.async_subagents',
+        blocked_by: 'company',
+        reason: 'requires:chat.work_notifications',
+        allowed_above: false,
+      }),
+    )
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const toggle = await screen.findByTestId('feature-agents.async_subagents')
+    expect(screen.getByText('백그라운드 서브에이전트')).toBeInTheDocument()
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByTestId('feature-agents.async_subagents-reason')).toHaveTextContent(
+      '먼저 ‘작업 종료 알림’ 기능을 켜야 합니다.',
+    )
+  })
+
+  it('saves a limit as its choice and clears it to follow the layer above', async () => {
+    const limit: LimitRow = {
+      key: 'agents.async_subagents.max_concurrent',
+      value: '3',
+      source: 'default',
+      blocked_by: null,
+      reason: null,
+      stored: null,
+      choices: ['1', '2', '3', '5', '10'],
+    }
+    const withLimit = (row: Partial<LimitRow>, history: FeatureSettingsView['history'] = []) => ({
+      ...view({}, history),
+      limits: [{ ...limit, ...row }],
+    })
+    const saved = withLimit({ value: '2', source: 'organization', stored: '2' }, [
+      {
+        key: limit.key,
+        before: null,
+        after: '2',
+        actor_email: 'admin@example.test',
+        at: '2026-11-27T03:00:00Z',
+      },
+    ])
+    // The screen reads the saved view back after the write.
+    api.organization.mockResolvedValueOnce(withLimit({})).mockResolvedValue(saved)
+    api.putOrganization.mockResolvedValue(saved)
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const select = await screen.findByTestId(`limit-${limit.key}`)
+    expect(screen.getByLabelText('동시 백그라운드 작업 수')).toBe(select)
+    expect(select).toHaveValue('')
+    expect(screen.getByRole('option', { name: '회사 설정 따르기' })).toBeInTheDocument()
+    expect(screen.getByTestId(`limit-${limit.key}-applied`)).toHaveTextContent('현재 적용: 3')
+
+    await userEvent.selectOptions(select, '2')
+    expect(api.putOrganization).toHaveBeenLastCalledWith('org-1', limit.key, '2', VERSION)
+    await waitFor(() => expect(select).toHaveValue('2'))
+    expect(screen.getByTestId(`limit-${limit.key}-applied`)).toHaveTextContent('현재 적용: 2')
+    expect(
+      screen.getByText(/admin@example\.test.*동시 백그라운드 작업 수: 기본값 → 2/),
+    ).toBeInTheDocument()
+
+    await userEvent.selectOptions(select, '')
+    expect(api.putOrganization).toHaveBeenLastCalledWith('org-1', limit.key, null, VERSION)
   })
 
   it('is read-only for members', async () => {

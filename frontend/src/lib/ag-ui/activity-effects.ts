@@ -307,11 +307,16 @@ export function useMoldyAgUiActivityEffects(
     }
     if (memoriesChanged)
       void client.invalidateQueries({ queryKey: memoryKeys.all }, { cancelRefetch: false })
-    if (steersChanged)
+    if (steersChanged) {
       void client.invalidateQueries(
         { queryKey: conversationQueryKeys.steers(conversationId), exact: true },
         { cancelRefetch: false },
       )
+      void client.invalidateQueries(
+        { queryKey: conversationQueryKeys.inbox(conversationId), exact: true },
+        { cancelRefetch: false },
+      )
+    }
     if (!sameValue(store.get(chatMemoryRecallAtom)[conversationId] ?? [], recalls)) {
       store.set(setConversationMemoryRecallAtom, { conversationId, memories: recalls })
     }

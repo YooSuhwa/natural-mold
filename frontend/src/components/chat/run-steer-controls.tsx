@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import {
   MAX_STEER_CHARS,
+  isUserSteer,
   useRunSteerHistory,
   type useRunSteerSubmission,
 } from '@/lib/hooks/use-conversation-run-steers'
@@ -34,7 +35,8 @@ export function RunSteerHistory({ conversationId }: { readonly conversationId: s
   const { history, inaccessible, hasOlder, older, newer, recent, pageDepth } =
     useRunSteerHistory(conversationId)
   if (inaccessible) return null
-  const receipts = history.data ?? []
+  // What an agent sent to the run is listed with the waiting messages, not as my supplement.
+  const receipts = (history.data ?? []).filter(isUserSteer)
   if (!receipts.length && !history.isError && pageDepth === 0) return null
 
   const title = pageDepth ? t('olderHistory') : t('history')

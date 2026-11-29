@@ -23,6 +23,35 @@ function ControlledRuntimePolicySettings(
   return <RuntimePolicySettings {...props} value={value} onValueChange={setValue} />
 }
 
+/** Keeps the value like the settings draft does and records every change. */
+function RecordedRuntimePolicySettings({
+  initialValue,
+  record,
+  ...props
+}: Omit<RuntimePolicySettingsProps, 'value' | 'onValueChange'> & {
+  readonly initialValue: RuntimePolicyV1
+  readonly record: (value: RuntimePolicyV1 | null) => void
+}) {
+  const [value, setValue] = useState<RuntimePolicyV1 | null>(initialValue)
+  return (
+    <RuntimePolicySettings
+      {...props}
+      value={value}
+      onValueChange={(next) => {
+        record(next)
+        setValue(next)
+      }}
+    />
+  )
+}
+
+const CUSTOM: RuntimePolicyV1 = {
+  version: 1,
+  filesystem: { mode: 'artifact_write' },
+  todo: { enabled: true },
+  summarization: { mode: 'auto' },
+}
+
 describe('RuntimePolicySettings', () => {
   it('creates the exact v1 custom policy from the recommended state', async () => {
     const user = userEvent.setup()
@@ -135,6 +164,102 @@ describe('RuntimePolicySettings', () => {
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
     expect(onValueChange).toHaveBeenLastCalledWith(custom)
+  })
+
+  it('stores requests to other conversations only while connected, next to past conversations', async () => {
+    const user = userEvent.setup()
+    const record = vi.fn()
+    render(
+      <RecordedRuntimePolicySettings
+        {...DEFAULT_PROPS}
+        initialValue={{ ...CUSTOM, reference: { past_conversations: false } }}
+        record={record}
+      />,
+    )
+    const toggle = screen.getByRole('switch', { name: '다른 대화에 요청 보내기 연결' })
+    expect(toggle).not.toBeChecked()
+
+    await user.click(toggle)
+    expect(record).toHaveBeenLastCalledWith({
+      ...CUSTOM,
+      reference: { past_conversations: false, conversation_messages: true },
+    })
+    expect(toggle).toBeChecked()
+
+    // Reconnecting past conversations leaves only what differs from the default.
+    await user.click(screen.getByRole('switch', { name: '과거 대화 참조 연결' }))
+    expect(record).toHaveBeenLastCalledWith({
+      ...CUSTOM,
+      reference: { conversation_messages: true },
+    })
+
+    await user.click(toggle)
+    expect(record).toHaveBeenLastCalledWith(CUSTOM)
+  })
+
+  it('lets each connected subagent run in the background, and drops the section with the last one', async () => {
+    const user = userEvent.setup()
+    const record = vi.fn()
+    const subAgents = [
+      { id: '48cd7b2e-a918-403c-a796-471cd63640d5', name: '조사 담당' },
+      { id: '710f2e6b-cb27-4e79-b71f-49deb06471ee', name: '검토 담당' },
+    ]
+    const [researcher] = subAgents
+    render(
+      <RecordedRuntimePolicySettings
+        {...DEFAULT_PROPS}
+        initialValue={CUSTOM}
+        record={record}
+        subAgents={subAgents}
+      />,
+    )
+    const allow = screen.getByRole('switch', { name: '조사 담당 백그라운드 실행 허용' })
+    expect(allow).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: '검토 담당 백그라운드 실행 허용' })).not.toBeChecked()
+    expect(screen.queryByRole('switch', { name: '조사 담당 결과를 에이전트에게 전달' })).toBeNull()
+
+    await user.click(allow)
+    expect(record).toHaveBeenLastCalledWith({
+      ...CUSTOM,
+      async_subagents: {
+        agents: { [researcher.id]: { notify_parent: true, update_strategy: 'enqueue' } },
+      },
+    })
+
+    const notify = screen.getByRole('switch', { name: '조사 담당 결과를 에이전트에게 전달' })
+    expect(notify).toBeChecked()
+    await user.click(notify)
+    const strategy = screen.getByRole('combobox', { name: '조사 담당 실행 중 후속 지시' })
+    expect(strategy).toHaveValue('enqueue')
+    await user.selectOptions(strategy, '중단 후 다시 시작')
+    expect(record).toHaveBeenLastCalledWith({
+      ...CUSTOM,
+      async_subagents: {
+        agents: { [researcher.id]: { notify_parent: false, update_strategy: 'interrupt' } },
+      },
+    })
+
+    await user.click(allow)
+    expect(record).toHaveBeenLastCalledWith(CUSTOM)
+    expect(screen.queryByRole('combobox', { name: '조사 담당 실행 중 후속 지시' })).toBeNull()
+  })
+
+  it('says so when no subagent is connected, and keeps the choices locked under the recommended policy', () => {
+    const { rerender } = render(<RuntimePolicySettings {...DEFAULT_PROPS} value={CUSTOM} />)
+    expect(screen.getByText('연결된 서브에이전트가 없습니다.')).toBeInTheDocument()
+
+    rerender(
+      <RuntimePolicySettings
+        {...DEFAULT_PROPS}
+        value={null}
+        subAgents={[{ id: '48cd7b2e-a918-403c-a796-471cd63640d5', name: '조사 담당' }]}
+      />,
+    )
+    expect(screen.queryByText('연결된 서브에이전트가 없습니다.')).toBeNull()
+    expect(screen.getByRole('switch', { name: '조사 담당 백그라운드 실행 허용' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 
   it('groups each mutually exclusive runtime choice under its visible purpose', async () => {

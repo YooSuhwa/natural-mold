@@ -6,7 +6,12 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { hasPositiveContextWindow } from '@/lib/agents/runtime-policy-validation'
-import type { RuntimePolicyV1 } from '@/lib/types/runtime-policy'
+import type {
+  AsyncSubagentV1,
+  ReferencePolicyV1,
+  RuntimePolicyV1,
+} from '@/lib/types/runtime-policy'
+import type { LinkedSubAgent } from './use-linked-sub-agents'
 
 export type RuntimePolicySettingsSurface = 'existing-agent' | 'new-agent'
 
@@ -16,7 +21,12 @@ export interface RuntimePolicySettingsProps {
   readonly contextWindow: number | null
   readonly surface: RuntimePolicySettingsSurface
   readonly collapsible?: boolean
+  /** The agent's connected subagents: each can be allowed to run in the background. */
+  readonly subAgents?: readonly LinkedSubAgent[]
 }
+
+const NO_SUB_AGENTS: readonly LinkedSubAgent[] = []
+const DEFAULT_ASYNC_SUBAGENT: AsyncSubagentV1 = { notify_parent: true, update_strategy: 'enqueue' }
 
 const CUSTOM_RUNTIME_POLICY: RuntimePolicyV1 = {
   version: 1,
@@ -45,11 +55,37 @@ function updateTodo(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 
   return { ...policy, todo: { enabled } }
 }
 
-function updatePastConversations(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 {
-  // Connected is the default and is not stored, so the key is removed instead of set to true.
+function updateReference(policy: RuntimePolicyV1, change: ReferencePolicyV1): RuntimePolicyV1 {
+  // Only what differs from the default is stored: past conversations are connected and
+  // requests to other conversations are not, so those keys are removed instead of set.
+  const pastConversations =
+    change.past_conversations ?? policy.reference?.past_conversations ?? true
+  const conversationMessages =
+    change.conversation_messages ?? policy.reference?.conversation_messages ?? false
   const rest = { ...policy }
   delete rest.reference
-  return enabled ? rest : { ...rest, reference: { past_conversations: false } }
+  if (pastConversations && !conversationMessages) return rest
+  return {
+    ...rest,
+    reference: {
+      ...(pastConversations ? {} : { past_conversations: false }),
+      ...(conversationMessages ? { conversation_messages: true } : {}),
+    },
+  }
+}
+
+/** `null` takes the subagent out; the section goes with its last subagent. */
+function updateAsyncSubagent(
+  policy: RuntimePolicyV1,
+  agentId: string,
+  next: AsyncSubagentV1 | null,
+): RuntimePolicyV1 {
+  const agents = { ...policy.async_subagents?.agents }
+  if (next) agents[agentId] = next
+  else delete agents[agentId]
+  const rest = { ...policy }
+  delete rest.async_subagents
+  return Object.keys(agents).length > 0 ? { ...rest, async_subagents: { agents } } : rest
 }
 
 function updateSummarization(
@@ -65,6 +101,7 @@ export function RuntimePolicySettings({
   contextWindow,
   surface,
   collapsible = false,
+  subAgents = NO_SUB_AGENTS,
 }: RuntimePolicySettingsProps) {
   const t = useTranslations('agent.settings.runtimePolicy')
   const isRecommended = value === null
@@ -93,9 +130,14 @@ export function RuntimePolicySettings({
     onValueChange(updateTodo(value, enabled))
   }
 
-  function changePastConversations(enabled: boolean) {
+  function changeReference(change: ReferencePolicyV1) {
     if (!value) return
-    onValueChange(updatePastConversations(value, enabled))
+    onValueChange(updateReference(value, change))
+  }
+
+  function changeAsyncSubagent(agentId: string, next: AsyncSubagentV1 | null) {
+    if (!value) return
+    onValueChange(updateAsyncSubagent(value, agentId, next))
   }
 
   function changeSummarization(mode: RuntimePolicyV1['summarization']) {
@@ -167,10 +209,108 @@ export function RuntimePolicySettings({
               <Switch
                 disabled={controlDisabled}
                 checked={value?.reference?.past_conversations ?? true}
-                onCheckedChange={changePastConversations}
+                onCheckedChange={(enabled) => changeReference({ past_conversations: enabled })}
                 aria-label={t('pastConversations.label')}
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('conversationMessages.title')}</span>
+            <div className="flex items-center justify-between gap-3">
+              <p className="moldy-ui-caption text-muted-foreground">
+                {t('conversationMessages.description')}
+              </p>
+              <Switch
+                disabled={controlDisabled}
+                checked={value?.reference?.conversation_messages ?? false}
+                onCheckedChange={(enabled) => changeReference({ conversation_messages: enabled })}
+                aria-label={t('conversationMessages.label')}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('asyncSubagents.title')}</span>
+            <p className="moldy-ui-caption text-muted-foreground">
+              {t('asyncSubagents.description')}
+            </p>
+            {subAgents.length === 0 ? (
+              <p className="moldy-ui-caption text-muted-foreground">{t('asyncSubagents.empty')}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {subAgents.map((agent) => {
+                  const entry = value?.async_subagents?.agents[agent.id]
+                  const strategyId = `runtime-policy-async-strategy-${agent.id}`
+                  return (
+                    <li
+                      key={agent.id}
+                      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2"
+                      data-testid={`async-subagent-${agent.id}`}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 truncate font-medium">{agent.name}</span>
+                        <span className="flex shrink-0 items-center gap-2 moldy-ui-caption">
+                          {t('asyncSubagents.allow')}
+                          <Switch
+                            disabled={controlDisabled}
+                            checked={Boolean(entry)}
+                            onCheckedChange={(allowed) =>
+                              changeAsyncSubagent(
+                                agent.id,
+                                allowed ? { ...DEFAULT_ASYNC_SUBAGENT } : null,
+                              )
+                            }
+                            aria-label={t('asyncSubagents.allowLabel', { name: agent.name })}
+                          />
+                        </span>
+                      </div>
+                      {entry ? (
+                        <>
+                          <div className="flex items-center justify-between gap-3 moldy-ui-caption">
+                            {t('asyncSubagents.notifyParent')}
+                            <Switch
+                              disabled={controlDisabled}
+                              checked={entry.notify_parent !== false}
+                              onCheckedChange={(notify) =>
+                                changeAsyncSubagent(agent.id, { ...entry, notify_parent: notify })
+                              }
+                              aria-label={t('asyncSubagents.notifyParentLabel', {
+                                name: agent.name,
+                              })}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-3 moldy-ui-caption">
+                            <label htmlFor={strategyId}>{t('asyncSubagents.updateStrategy')}</label>
+                            <select
+                              id={strategyId}
+                              aria-label={t('asyncSubagents.updateStrategyLabel', {
+                                name: agent.name,
+                              })}
+                              className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                              disabled={controlDisabled}
+                              value={
+                                entry.update_strategy === 'interrupt' ? 'interrupt' : 'enqueue'
+                              }
+                              onChange={(event) =>
+                                changeAsyncSubagent(agent.id, {
+                                  ...entry,
+                                  update_strategy:
+                                    event.target.value === 'interrupt' ? 'interrupt' : 'enqueue',
+                                })
+                              }
+                            >
+                              <option value="enqueue">{t('asyncSubagents.enqueue')}</option>
+                              <option value="interrupt">{t('asyncSubagents.interrupt')}</option>
+                            </select>
+                          </div>
+                        </>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </div>
 
           <fieldset className="flex flex-col gap-2">

@@ -412,3 +412,47 @@ def test_inputs_and_instructions_are_written_only_through_the_inbox() -> None:
         "services/conversation_run_queue_persistence.py",
         "services/conversation_run_steer_rollover.py",
     }
+
+
+@pytest.mark.parametrize(
+    ("source", "lead", "container", "body"),
+    [
+        (
+            "subagent_result",
+            "An async subagent task you started has an update.",
+            "task-notification",
+            "result",
+        ),
+        (
+            "parent_instruction",
+            "The agent that started this task sent a follow-up instruction.",
+            "parent-instruction",
+            "parent-instruction",
+        ),
+        (
+            "conversation_message",
+            "Another conversation of the same user sent a request.",
+            "conversation-message",
+            "request",
+        ),
+        (
+            "conversation_reply",
+            "A conversation you sent a request to has answered.",
+            "conversation-reply",
+            "answer",
+        ),
+    ],
+)
+def test_the_label_keeps_the_shape_the_chat_screen_reads(
+    source: str, lead: str, container: str, body: str
+) -> None:
+    """The chat screen shows these messages as notes by reading the label
+    (``frontend/src/lib/chat/inbox-message.ts``): changing a lead sentence or a tag here
+    changes that parser too."""
+    from app.conversation_runs.labels import render
+
+    text = render(source, "a < b", {"task-id": "t", "agent-name": "n", "from-title": "c"})
+    first, second = text.split("\n")[:2]
+
+    assert first.startswith(lead) and second == f"<{container}>"
+    assert f"<{body}>\na &lt; b\n</{body}>" in text and f"</{container}>" in text

@@ -21,7 +21,7 @@ export const featureSettingsApi = {
     }),
 
   company: (tenantId: string) => apiFetch<FeatureSettingsView>(featurePath(tenantPath(tenantId))),
-  putCompany: (tenantId: string, key: string, value: boolean | null, version: string) =>
+  putCompany: (tenantId: string, key: string, value: SettingValue | null, version: string) =>
     apiFetch<FeatureSettingsView>(featurePath(tenantPath(tenantId), key), {
       method: 'PUT',
       headers: tenantVersionHeader(version),
@@ -29,7 +29,7 @@ export const featureSettingsApi = {
     }),
 
   organization: (orgId: string) => apiFetch<FeatureSettingsView>(featurePath(orgPath(orgId))),
-  putOrganization: (orgId: string, key: string, value: boolean | null, version: string) =>
+  putOrganization: (orgId: string, key: string, value: SettingValue | null, version: string) =>
     apiFetch<FeatureSettingsView>(featurePath(orgPath(orgId), key), {
       method: 'PUT',
       headers: organizationVersionHeader(version),

@@ -20,6 +20,8 @@ export const independentJobSchema = z.object({
     'failed',
     'needs_review',
   ]),
+  // `agent`: the parent agent started it with a tool; missing or `user`: the chat screen.
+  origin: z.enum(['user', 'agent']).optional(),
 })
 
 export const independentJobListSchema = z.object({
