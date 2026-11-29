@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from typing import Final
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.memory_paths import origin_run
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.conversation_reference import queries
@@ -83,27 +84,37 @@ async def _audit(
     )
 
 
-async def _others_sent_by(db: AsyncSession, run_id: uuid.UUID, delivery_key: str) -> int:
-    """Requests this run already sent, not counting the one being sent (a repeated call)."""
-    queued = await db.scalar(
-        select(func.count())
-        .select_from(ConversationRunInput)
+async def _check_send_limit(
+    db: AsyncSession, run_id: uuid.UUID, target_id: uuid.UUID, delivery_key: str
+) -> None:
+    # A rolled-over steer's input has no delivery key. Count its original receipt once.
+    requests = (
+        select(ConversationRunInput.conversation_id, ConversationRunInput.delivery_key)
         .where(
             ConversationRunInput.sender_run_id == run_id,
             ConversationRunInput.source == CONVERSATION_MESSAGE,
-            ConversationRunInput.delivery_key != delivery_key,
+            ConversationRunInput.delivery_key.is_not(None),
+        )
+        .union_all(
+            select(ConversationRunSteer.conversation_id, ConversationRunSteer.delivery_key).where(
+                ConversationRunSteer.sender_run_id == run_id,
+                ConversationRunSteer.source == CONVERSATION_MESSAGE,
+                ConversationRunSteer.delivery_key.is_not(None),
+            )
         )
     )
-    given = await db.scalar(
-        select(func.count())
-        .select_from(ConversationRunSteer)
-        .where(
-            ConversationRunSteer.sender_run_id == run_id,
-            ConversationRunSteer.source == CONVERSATION_MESSAGE,
-            ConversationRunSteer.delivery_key != delivery_key,
+    sent = (await db.execute(requests)).all()
+    for destination, key in sent:
+        if key == delivery_key:
+            if destination != target_id:
+                raise SendRefused(
+                    "This tool call has already sent a request to another conversation."
+                )
+            return
+    if len(sent) >= MAX_SENDS_PER_RUN:
+        raise SendRefused(
+            f"This run has already sent {MAX_SENDS_PER_RUN} requests, which is the limit."
         )
-    )
-    return int(queued or 0) + int(given or 0)
 
 
 async def send(
@@ -119,6 +130,15 @@ async def send(
 
     The caller commits and, for a ``next_run`` receipt, dispatches the target's queue.
     """
+    # All destinations have the same agent as the caller. Its canonical lifecycle lock
+    # serializes parallel sends before they count receipts, without locking the sender's
+    # conversation. post_to_inbox extends the same proof to the chosen target.
+    try:
+        await acquire_execution_proof(db, scope.context, root_agent_id=scope.agent_id)
+    except AppError as refused:
+        if refused.status >= 500:
+            raise
+        raise SendRefused("This conversation cannot send requests now.") from refused
     stored = await load_stored(db, scope.context)
     if decide(CONVERSATION_MESSAGES, stored).value is not True:
         raise SendRefused("Sending requests to other conversations is turned off.")
@@ -153,10 +173,7 @@ async def send(
             "No such conversation. Use search_conversations to find the conversation's id."
         )
     delivery_key = f"{scope.run_id}:{tool_call_id}"
-    if await _others_sent_by(db, scope.run_id, delivery_key) >= MAX_SENDS_PER_RUN:
-        raise SendRefused(
-            f"This run has already sent {MAX_SENDS_PER_RUN} requests, which is the limit."
-        )
+    await _check_send_limit(db, scope.run_id, target_id, delivery_key)
     own_title = await db.scalar(
         select(Conversation.title).where(Conversation.id == scope.conversation_id)
     )
