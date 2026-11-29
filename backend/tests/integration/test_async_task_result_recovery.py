@@ -111,3 +111,41 @@ async def test_concurrent_couriers_deliver_each_run_in_order(
         record_property("job", str(job_id))
         record_property("child_runs", ",".join(str(run_id) for run_id in runs))
         record_property("parent_inputs", ",".join(str(row.id) for row in rows))
+
+
+async def test_recovery_skips_only_initial_runs_still_inside_their_budget(
+    family: Family, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import AsyncMock
+
+    ctx = family.scope.context
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        fresh, _ = await service.start_task(db, family.scope, family.target, "Fresh", "fresh")
+        await db.commit()
+        expired, _ = await service.start_task(db, family.scope, family.target, "Expired", "expired")
+        await db.commit()
+        old_run = await db.get(ConversationRun, expired.job.child_run_id)
+        assert old_run
+        await transition_run(db, old_run, "running", worker_instance_id="slow-worker")
+        old_run.started_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=3)
+        await db.commit()
+
+    monkeypatch.setattr(results, "_scan_after", None)
+    recovered = AsyncMock(wraps=results._recover_job)
+    monkeypatch.setattr(results, "_recover_job", recovered)
+    await results.recover_task_results()
+    recovered.assert_awaited_once_with(expired.job.id, ctx)
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        overdue = await db.get(IndependentChatJob, expired.job.id)
+        fresh_run = await db.get(ConversationRun, fresh.job.child_run_id)
+        assert overdue and overdue.timed_out_at
+        assert fresh_run and fresh_run.status == "queued"
+        await transition_run(db, fresh_run, "running", worker_instance_id="fast-worker")
+        await transition_run(db, fresh_run, "failed")
+        await db.commit()
+
+    pending = AsyncMock()
+    monkeypatch.setattr(results, "_recover_job", pending)
+    await results.recover_task_results()
+    assert {call.args[0] for call in pending.await_args_list} == {fresh.job.id, expired.job.id}

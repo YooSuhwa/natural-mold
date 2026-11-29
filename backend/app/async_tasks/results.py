@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
@@ -289,6 +291,39 @@ async def _stop_overdue(db: AsyncSession, job: IndependentChatJob, context: OrgC
     await request_cancel_run(db, locked, reason="stop")
 
 
+async def _running_initial_tasks(context: OrgContext, job_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """Find first runs with neither a result to deliver nor a budget that can have expired."""
+    job, run = IndependentChatJob, ConversationRun
+    other_run = aliased(ConversationRun)
+    async with tenant_session(context, maker=async_session) as db:
+        minutes = await effective_limit(db, ASYNC_MAX_MINUTES, context)
+        cutoff = datetime.now(UTC) - timedelta(minutes=minutes)
+        ids = await db.scalars(
+            select(job.id)
+            .join(run, run.id == job.child_run_id)
+            .where(
+                job.id.in_(job_ids),
+                private_scope_predicate(job, context),
+                private_scope_predicate(run, context),
+                job.cancel_requested_at.is_(None),
+                job.timed_out_at.is_(None),
+                job.result_delivered_run_id.is_(None),
+                job.created_at > cutoff,
+                run.conversation_id == job.child_conversation_id,
+                run.agent_id == job.child_agent_id,
+                run.source == "start",
+                run.cancel_requested_at.is_(None),
+                run.is_active,
+                run.status.in_(("queued", "running")),
+                func.coalesce(run.started_at, run.created_at) > cutoff.replace(tzinfo=None),
+                ~select(other_run.id)
+                .where(other_run.conversation_id == run.conversation_id, other_run.id != run.id)
+                .exists(),
+            )
+        )
+        return set(ids)
+
+
 _scan_after: uuid.UUID | None = None
 
 
@@ -314,19 +349,35 @@ async def recover_task_results() -> None:
         owed = (await platform.execute(query)).all()
     # Tasks that stay open (an approval nobody decides) never keep later ones from a turn.
     _scan_after = owed[-1][0] if len(owed) == _SCAN else None
+    by_owner: dict[OrgContext, list[uuid.UUID]] = defaultdict(list)
     for job_id, org_id, tenant_id, user_id in owed:
-        context = OrgContext(org_id=org_id, tenant_id=tenant_id, user_id=user_id)
+        by_owner[OrgContext(org_id=org_id, tenant_id=tenant_id, user_id=user_id)].append(job_id)
+    for context, job_ids in by_owner.items():
+        # A run finishing after this read is delivered by its worker or the next scan.
+        # Every other task keeps the per-job lock and recheck, including an active follow-up
+        # whose predecessor's result has not yet been delivered.
         try:
-            async with tenant_session(context, maker=async_session) as db:
-                job = await db.scalar(
-                    select(IndependentChatJob)
-                    .where(IndependentChatJob.id == job_id)
-                    .with_for_update(skip_locked=True)
-                    .execution_options(populate_existing=True)
-                )
-                if job is not None and job.timed_out_at is None:
-                    await _stop_overdue(db, job, context)
-                    await db.commit()
-            await deliver_job_result(job_id, context)
-        except Exception:  # noqa: BLE001 - one task must not stop the others
-            logger.exception("task result recovery failed job_id=%s", job_id)
+            deferred = await _running_initial_tasks(context, job_ids)
+        except Exception:  # noqa: BLE001 - a failed optimization must not disable delivery
+            logger.exception("could not preselect running tasks for recovery")
+            deferred = set()
+        for job_id in job_ids:
+            if job_id not in deferred:
+                await _recover_job(job_id, context)
+
+
+async def _recover_job(job_id: uuid.UUID, context: OrgContext) -> None:
+    try:
+        async with tenant_session(context, maker=async_session) as db:
+            job = await db.scalar(
+                select(IndependentChatJob)
+                .where(IndependentChatJob.id == job_id)
+                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            if job is not None and job.timed_out_at is None:
+                await _stop_overdue(db, job, context)
+                await db.commit()
+        await deliver_job_result(job_id, context)
+    except Exception:  # noqa: BLE001 - one task must not stop the others
+        logger.exception("task result recovery failed job_id=%s", job_id)
