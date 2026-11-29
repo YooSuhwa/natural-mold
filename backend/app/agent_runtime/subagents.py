@@ -20,7 +20,7 @@ from app.agent_runtime.runtime_component_builder import (
 )
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
-from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
+from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.config import settings
 from app.error_codes import agent_not_found
 from app.guardrails.tool_risk import skills_on
@@ -103,22 +103,20 @@ async def build_subagents_config(
     """
 
     assert_pre_marker("build_subagents_config")
-    await load_agent_tree_for_execution(
+    snapshot = await require_executable_agent_tree(
         db,
         AgentExecutionTarget(parent_agent.id, parent_cfg.org_context, run=True),
     )
-    # The tree lock re-reads the Agent rows with populate_existing, which resets the
-    # children's lazy relationships (model, links, skills): re-hydrate the tree with the
-    # runtime eager loads before the loop reads them (F-08; MissingGreenlet otherwise).
+    # Child runtime preparation needs current relationships under the lifecycle locks.
     if (
-        await chat_service.get_run_agent_with_tools(db, parent_agent.id, parent_cfg.org_context)
+        snapshot.edges
+        and await chat_service.get_run_agent_with_tools(db, parent_agent.id, parent_cfg.org_context)
         is None
     ):
         raise agent_not_found()
-    parent_identity = _parent_identity_from_config(
-        parent_cfg,
-        is_trigger_mode=is_trigger_mode,
-    )
+    parent_identity = _parent_identity_from_config(parent_cfg, is_trigger_mode=is_trigger_mode)
+    if not snapshot.edges:
+        return [], {}
     subagents: list[dict[str, Any]] = []
     display_names: dict[str, str] = {}
 
