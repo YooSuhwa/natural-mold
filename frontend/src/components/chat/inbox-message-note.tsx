@@ -42,28 +42,30 @@ export function InboxSourceBadge({ source }: { readonly source: AgentInboxSource
 export function InboxMessageNote({
   message,
   className,
+  fallbackText,
 }: {
-  readonly message: InboxMessage
+  readonly fallbackText?: string | null
+  readonly message: InboxMessage | null
   readonly className?: string
 }) {
   const t = useTranslations('chat.inboxMessage')
   const header = useInboxMessageHeader()
-  const Icon = ICONS[message.source]
+  const Icon = message ? ICONS[message.source] : BotIcon
   return (
     <details
       className={cn(
         'w-full max-w-lg rounded-lg border border-dashed border-border bg-background px-3 py-2 text-sm',
         className,
       )}
-      data-moldy-inbox-message={message.source}
+      data-moldy-inbox-message={message?.source ?? 'agent'}
     >
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-muted-foreground">
         <Icon className="size-3.5 shrink-0" aria-hidden />
-        <span className="min-w-0 break-words">{header(message)}</span>
-        {message.superseded ? <Badge variant="secondary">{t('superseded')}</Badge> : null}
+        <span className="min-w-0 break-words">{message ? header(message) : t('agentInput')}</span>
+        {message?.superseded ? <Badge variant="secondary">{t('superseded')}</Badge> : null}
       </summary>
       <p className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words">
-        {message.body || t('empty')}
+        {(message ? message.body : fallbackText) || t('empty')}
       </p>
     </details>
   )

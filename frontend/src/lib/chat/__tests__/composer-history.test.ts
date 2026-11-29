@@ -44,7 +44,24 @@ describe('collectUserHistory', () => {
           'from the user.\n<parent-instruction>\nOnly domestic vendors.\n</parent-instruction>',
       },
     ]
-    expect(collectUserHistory(messages)).toEqual(['첫 질문'])
+    const pasted = messages[1]
+    expect(
+      collectUserHistory([
+        ...messages,
+        {
+          ...pasted,
+          metadata: { custom: { isInboxInput: true } },
+        },
+      ]),
+    ).toEqual(['첫 질문', pasted.content])
+    expect(
+      collectUserHistory([
+        {
+          ...pasted,
+          metadata: { custom: { isInboxInput: true } },
+        },
+      ]),
+    ).toEqual([])
   })
 })
 

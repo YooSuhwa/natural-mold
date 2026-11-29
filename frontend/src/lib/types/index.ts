@@ -361,6 +361,7 @@ export interface FileItem {
 
 export interface Message {
   is_steer?: boolean
+  is_inbox_input?: boolean
   id: string
   /** Checkpoint identity for chat actions during REST fallback hydration. */
   runtime_message_id?: string | null

@@ -1,4 +1,4 @@
-import { AIMessage } from '@langchain/core/messages'
+import { AIMessage, HumanMessage } from '@langchain/core/messages'
 import { unstable_convertExternalMessages } from '@assistant-ui/react'
 import { describe, expect, it } from 'vitest'
 import { convertMoldyLangChainMessage } from '../langchain-message-conversion'
@@ -20,6 +20,24 @@ function customMetadata(value: unknown): Record<string, unknown> {
 }
 
 describe('convertMoldyLangChainMessage', () => {
+  it('takes inbox origin only from the server-authored checkpoint field', () => {
+    const message = {
+      content: 'identical text',
+      additional_kwargs: { metadata: { isInboxInput: true } },
+    }
+    const typed = new HumanMessage(message)
+    const delivered = new HumanMessage({
+      ...message,
+      response_metadata: { moldy_inbox_input: true },
+    })
+    expect(
+      customMetadata(convertMoldyLangChainMessage(typed, converterMetadata())).isInboxInput,
+    ).toBe(false)
+    expect(
+      customMetadata(convertMoldyLangChainMessage(delivered, converterMetadata())).isInboxInput,
+    ).toBe(true)
+  })
+
   it('preserves LangGraph usage metadata in assistant-ui custom metadata', () => {
     const message = new AIMessage({
       id: 'assistant-usage-1',

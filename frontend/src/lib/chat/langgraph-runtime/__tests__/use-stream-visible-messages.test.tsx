@@ -32,6 +32,31 @@ function persistedUserMessage(): Message {
 }
 
 describe('useStreamVisibleMessages', () => {
+  it('restores trusted origin to an old replay by matching its persisted message and content', () => {
+    const delivered = new HumanMessage({ id: 'agent-message', content: CONTENT })
+    const pasted = new HumanMessage({ id: 'typed', content: CONTENT })
+    const persisted = {
+      ...persistedUserMessage(),
+      runtime_message_id: 'agent-message',
+      is_inbox_input: true,
+    }
+    const { result } = renderHook(() =>
+      useStreamVisibleMessages({
+        streamMessages: [delivered, pasted],
+        isLoading: false,
+        postRunHydrationPending: false,
+        serverMessages: [persisted],
+        serverMessageMetadata: EMPTY_SERVER_MESSAGE_METADATA,
+        pendingSubmit: null,
+        clearPendingSubmit: vi.fn(() => true),
+        pendingEdit: null,
+        pendingReload: null,
+      }),
+    )
+    expect(result.current.messages[0].response_metadata).toMatchObject({ moldy_inbox_input: true })
+    expect(result.current.messages[1]).toBe(pasted)
+  })
+
   it('hydrates compact human references without discarding optimistic or live messages', () => {
     const reference = new HumanMessage({
       id: 'context-1',

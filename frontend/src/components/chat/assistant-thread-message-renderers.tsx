@@ -4,6 +4,7 @@ import { Suspense, useContext } from 'react'
 import { MessagePrimitive, useAuiState } from '@assistant-ui/react'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import {
+  AgUiInboxMessageContext,
   AgUiSteerMessageContext,
   steeredAnswerPosition,
   isSteerBubble,
@@ -74,9 +75,12 @@ function UserMessage() {
       .join('\n'),
   )
   const quotedResources = quotedResourcesFromText(text)
-  const inboxMessage = parseInboxMessage(text)
+  const inboxIds = useContext(AgUiInboxMessageContext)
+  const fromInbox = useAuiState((s) => s.message.metadata?.custom?.isInboxInput === true)
+  const isInboxMessage =
+    fromInbox || (wireId && inboxIds.has(wireId)) || (messageId && inboxIds.has(messageId))
   // An agent sent this one: it is not the user's to edit or branch from.
-  if (inboxMessage) {
+  if (isInboxMessage) {
     return (
       <div
         className="flex"
@@ -85,7 +89,7 @@ function UserMessage() {
         data-moldy-message-role="user"
         tabIndex={-1}
       >
-        <InboxMessageNote message={inboxMessage} />
+        <InboxMessageNote message={parseInboxMessage(text)} fallbackText={text} />
       </div>
     )
   }

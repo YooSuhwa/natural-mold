@@ -19,6 +19,8 @@ export function wireChatMessageId(message: ChatMessageIdentity): string {
   return message.id
 }
 
+export const AgUiInboxMessageContext = createContext<ReadonlySet<string>>(new Set())
+
 export const AgUiSteerMessageContext = createContext<ReadonlySet<string>>(new Set())
 
 export function isSteerBubble(message: ChatMessageIdentity, liveIds: ReadonlySet<string>): boolean {

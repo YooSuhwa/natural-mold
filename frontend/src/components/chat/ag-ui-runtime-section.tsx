@@ -11,7 +11,7 @@ import { useMoldyAgUiActivityEffects } from '@/lib/ag-ui/activity-effects'
 import { mergeAgUiRunActivities } from '@/lib/ag-ui/activity-native-summary'
 import { toMoldyRunActivities } from '@/lib/ag-ui/activity-projection'
 import { AgUiFollowupCompletionContext } from '@/lib/ag-ui/followup-completion-context'
-import { AgUiSteerMessageContext } from '@/lib/ag-ui/chat-message-identity'
+import { AgUiInboxMessageContext, AgUiSteerMessageContext } from '@/lib/ag-ui/chat-message-identity'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { agUiAttachmentAdapter, agUiFeedbackAdapter } from '@/lib/ag-ui/chat-adapters'
 import { useAgUiChatActions } from '@/lib/ag-ui/chat-actions'
@@ -212,13 +212,15 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
             links={state.messageLinks}
           >
             <AgUiFollowupCompletionContext.Provider value={state.followupRunId}>
-              <AgUiSteerMessageContext.Provider value={state.liveSteerIds}>
-                <AgUiChatActionContext.Provider value={actions}>
-                  <CanceledRunSummaryContext.Provider value={canceledSummary}>
-                    {children}
-                  </CanceledRunSummaryContext.Provider>
-                </AgUiChatActionContext.Provider>
-              </AgUiSteerMessageContext.Provider>
+              <AgUiInboxMessageContext.Provider value={state.liveInboxIds}>
+                <AgUiSteerMessageContext.Provider value={state.liveSteerIds}>
+                  <AgUiChatActionContext.Provider value={actions}>
+                    <CanceledRunSummaryContext.Provider value={canceledSummary}>
+                      {children}
+                    </CanceledRunSummaryContext.Provider>
+                  </AgUiChatActionContext.Provider>
+                </AgUiSteerMessageContext.Provider>
+              </AgUiInboxMessageContext.Provider>
             </AgUiFollowupCompletionContext.Provider>
           </AgUiActivityProvider>
         </AgUiSubagentRuntimeProvider>

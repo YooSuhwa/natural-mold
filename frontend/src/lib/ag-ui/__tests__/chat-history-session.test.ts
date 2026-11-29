@@ -61,6 +61,26 @@ function activity(messageId: string) {
 }
 
 describe('AG-UI history session', () => {
+  it('captures agent origin separately from ordinary user steers on the live wire', async () => {
+    const runId = 'run-for-inbox'
+    const session = sessionFor(async () =>
+      snapshot({ activeRunId: runId, physicalRunId: physical }),
+    )
+    await session.history.load()
+    const context = { source: 'run' as const, runId }
+    for (const [messageId, name] of [
+      ['typed', 'moldy_steer'],
+      ['agent', 'moldy_inbox_steer'],
+    ]) {
+      session.onPublicEvent(
+        { type: EventType.TEXT_MESSAGE_START, messageId, role: 'user', name },
+        context,
+      )
+    }
+    expect([...session.getSnapshot().liveSteerIds]).toEqual(['typed', 'agent'])
+    expect([...session.getSnapshot().liveInboxIds]).toEqual(['agent'])
+  })
+
   it('binds queued activities to the first matching claim without reopening a finished run', async () => {
     // The previous worker may still be visible when the server enqueues a new input.
     const session = sessionFor(async () =>

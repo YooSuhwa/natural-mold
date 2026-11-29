@@ -2960,6 +2960,7 @@
       "cancel": "지금 반영 취소"
     },
     "inboxMessage": {
+      "agentInput": "에이전트가 보낸 메시지",
       "source": {
         "subagent_result": "서브에이전트 결과",
         "parent_instruction": "부모 에이전트의 후속 지시",

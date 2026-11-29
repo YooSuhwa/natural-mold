@@ -154,7 +154,10 @@ export function messagesFromServerMessages(
         id,
         content: message.content,
         additional_kwargs,
-        response_metadata: message.is_steer ? { moldy_steer_position: {} } : {},
+        response_metadata: {
+          ...(message.is_steer && { moldy_steer_position: {} }),
+          ...(message.is_inbox_input && { moldy_inbox_input: true }),
+        },
       })
     }
     if (message.role === 'tool') {

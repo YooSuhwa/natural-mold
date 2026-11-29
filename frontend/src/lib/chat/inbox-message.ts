@@ -4,6 +4,15 @@
  * the sender's own text inside the tags is HTML-escaped, so a `<` after the body starts
  * can only be the closing tag.
  */
+// AG-UI reserves names for the two placements in its root user-message channel.
+export function isInboxAuthor(name: unknown): boolean {
+  return name === 'moldy_inbox' || name === 'moldy_inbox_steer'
+}
+
+export function isSteerAuthor(name: unknown): boolean {
+  return name === 'moldy_steer' || name === 'moldy_inbox_steer'
+}
+
 export const AGENT_INBOX_SOURCES = [
   'subagent_result',
   'parent_instruction',

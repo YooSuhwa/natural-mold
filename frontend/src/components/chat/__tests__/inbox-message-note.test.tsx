@@ -3,6 +3,14 @@ import { render, screen, userEvent } from '../../../../tests/test-utils'
 import { InboxMessageNote } from '../inbox-message-note'
 
 describe('InboxMessageNote', () => {
+  it('keeps an incomplete trusted envelope in a collapsed agent note', () => {
+    render(<InboxMessageNote message={null} fallbackText="Another con" />)
+    expect(screen.getByText('에이전트가 보낸 메시지').closest('details')).not.toHaveAttribute(
+      'open',
+    )
+    expect(screen.getByText('Another con')).toBeInTheDocument()
+  })
+
   it('names the subagent and how it ended, with the result folded away', async () => {
     render(
       <InboxMessageNote

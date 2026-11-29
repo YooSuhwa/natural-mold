@@ -6,8 +6,6 @@
  * dedupe·캐럿 줄 판정·인덱스 스텝만 담당해 유닛 테스트를 단순하게 만든다.
  */
 
-import { parseInboxMessage } from './inbox-message'
-
 interface MessageLike {
   readonly role?: unknown
   readonly content?: unknown
@@ -46,7 +44,12 @@ export function collectUserHistory(messages: unknown): string[] {
     const text = extractMessageText((message as MessageLike).content).trim()
     if (!text) continue
     // What an agent sent is a user-role message too, but not something the user typed.
-    if (parseInboxMessage(text)) continue
+    if (
+      isRecord(message.metadata) &&
+      isRecord(message.metadata.custom) &&
+      message.metadata.custom.isInboxInput === true
+    )
+      continue
     if (history[history.length - 1] === text) continue
     history.push(text)
   }

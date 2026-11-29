@@ -271,11 +271,13 @@ function DividerLabel({ children }: { children: React.ReactNode }) {
 
 function UserMessageItem({ message }: { message: Message }) {
   const t = useTranslations('chat.runSteer')
-  const inboxMessage = parseInboxMessage(message.content)
-  if (inboxMessage) {
+  if (message.is_inbox_input) {
     return (
       <li className="flex">
-        <InboxMessageNote message={inboxMessage} />
+        <InboxMessageNote
+          message={parseInboxMessage(message.content)}
+          fallbackText={message.content}
+        />
       </li>
     )
   }

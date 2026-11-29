@@ -1,3 +1,4 @@
+import { isInboxAuthor, isSteerAuthor } from '@/lib/chat/inbox-message'
 import type { Interrupt, Message } from '@ag-ui/core'
 import { ActivitySnapshotEventSchema, InterruptSchema, MessageSchema } from '@ag-ui/core/schemas'
 import { z } from 'zod'
@@ -437,8 +438,10 @@ function publicTranscript(
               ...identity,
               role: 'user',
               content,
-              ...(message.name === 'moldy_steer' &&
-                !message.subagentRunId && { name: 'moldy_steer' }),
+              ...(!message.subagentRunId &&
+                (isInboxAuthor(message.name) || isSteerAuthor(message.name)) && {
+                  name: message.name,
+                }),
             }
           : { ...identity, role: 'tool', content, toolCallId: message.toolCallId },
       )

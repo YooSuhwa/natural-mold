@@ -2960,6 +2960,7 @@
       "cancel": "Cancel apply now"
     },
     "inboxMessage": {
+      "agentInput": "Message from an agent",
       "source": {
         "subagent_result": "Subagent result",
         "parent_instruction": "Follow-up from the parent agent",

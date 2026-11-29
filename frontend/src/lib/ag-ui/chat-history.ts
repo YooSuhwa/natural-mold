@@ -14,6 +14,7 @@ import type { Message as MoldyMessage } from '@/lib/types'
 import { anySignal, withOrgScopeSignal } from '@/lib/org-scope/org-scope-signal'
 import { restoreAgUiNativeActivities } from './activity-native-restore'
 import { rebindAgUiNativeActivities, reduceAgUiNativeActivities } from './activity-native-summary'
+import { isInboxAuthor, isSteerAuthor } from '@/lib/chat/inbox-message'
 import type { AgUiHistoryChild } from './chat-history-children'
 import {
   parsePublicActivities,
@@ -28,6 +29,7 @@ export interface AgUiChatSessionState {
   readonly snapshot: WireChatSnapshot | null
   readonly activities: readonly AgUiActivitySnapshot[]
   readonly nativeActivities: readonly RunActivity[]
+  readonly liveInboxIds: ReadonlySet<string>
   readonly liveSteerIds: ReadonlySet<string>
   readonly liveActivityIds: ReadonlySet<string>
   readonly subagents: readonly AgUiHistoryChild[]
@@ -62,6 +64,7 @@ const initialState = (): AgUiChatSessionState => ({
   activities: [],
   nativeActivities: [],
   liveSteerIds: new Set<string>(),
+  liveInboxIds: new Set<string>(),
   liveActivityIds: new Set<string>(),
   subagents: [],
   messageLinks: [],
@@ -249,9 +252,14 @@ export function createAgUiChatSession({
           snapshot.activeRunId === state.attachBlockedRunId ? state.attachBlockedRunId : null,
         activities,
         nativeActivities: restoreAgUiNativeActivities(snapshot),
+        liveInboxIds: new Set(
+          snapshot.messages
+            .filter((m) => m.role === 'user' && isInboxAuthor(m.name))
+            .map((m) => m.id),
+        ),
         liveSteerIds: new Set(
           snapshot.messages
-            .filter((m) => m.role === 'user' && m.name === 'moldy_steer')
+            .filter((m) => m.role === 'user' && isSteerAuthor(m.name))
             .map((m) => m.id),
         ),
         liveActivityIds: retainFresh,
@@ -567,8 +575,13 @@ export function createAgUiChatSession({
         return finishChild(event)
       case 'TEXT_MESSAGE_START': {
         const messageId = id(event.messageId)
-        if (!lane && messageId && event.role === 'user' && event.name === 'moldy_steer') {
-          publish({ liveSteerIds: new Set([...state.liveSteerIds, messageId]) })
+        if (!lane && messageId && event.role === 'user' && isSteerAuthor(event.name)) {
+          publish({
+            liveSteerIds: new Set([...state.liveSteerIds, messageId]),
+            ...(isInboxAuthor(event.name) && {
+              liveInboxIds: new Set([...state.liveInboxIds, messageId]),
+            }),
+          })
         }
         if (messageId && (!event.role || event.role === 'assistant'))
           assistantByLane.set(lane, messageId)
