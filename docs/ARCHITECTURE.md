@@ -595,6 +595,15 @@ Moldy's.
   a task may work
   (`agents.async_subagents.max_minutes`, reported as `timeout`), and the inbox's limit on
   runs the parent starts without its user.
+- **Asking before a hand-off.** Starting, redirecting and cancelling a background task
+  are decided like `task` (`tool_risk.judged`, `tool_modes.decide`): handing work to a
+  connected subagent has no risk level of its own, so a level's action (`write_internal`)
+  does not reach it and nothing is asked by default. The subagent's own tools ask where
+  they must. What was said explicitly still applies: the company's always-ask list for
+  the tool or for `task`, its tool policy for the tool, for `task` or for one child
+  agent (`agent:<id>`), and the agent's own setting for any of them. The tools keep their
+  `write_internal` level, and each task an agent starts is recorded as
+  `conversation.independent_job_create` with `origin: "agent"`.
 - **Approval in the parent conversation.** The parent's work panel shows how many tasks
   are done, working, waiting for a turn and waiting for approval, and lists the waiting
   tasks' own approval requests (`GET /api/approvals?parent_conversation_id=`). The user

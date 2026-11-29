@@ -59,6 +59,7 @@ from app.guardrails.tool_risk import (
     ToolPolicy,
     ToolRiskPolicy,
     approval_entry,
+    judged,
     level_of,
 )
 from app.tools.keys import (
@@ -67,6 +68,7 @@ from app.tools.keys import (
     ToolRef,
     ambiguous_names,
     builtin_key,
+    delegated,
     part_named,
     parts_of,
     ref_of,
@@ -199,6 +201,9 @@ def decide(
     cannot lift an ask there.
     """
     ref = _ref(tool)
+    # A background task tool is decided as what it is: handing work to a child agent.
+    hands_on = delegated(ref) is not None
+    company, ref, level = judged(company, ref, level)
     name = ref.name
     found = company.tool_policy(ref) if company is not None else None
     if company is not None and company.blocks(ref, level):
@@ -219,6 +224,8 @@ def decide(
     if not root:
         settings, grants, legacy_always = None, frozenset(), frozenset()
     setting = _setting(settings, ref, ambiguous)
+    if setting is None and hands_on:
+        setting = _setting(settings, DELEGATION, False)  # what the agent said about ``task``
     if setting is not None and setting.mode in allowed:
         if setting.mode == "always":
             return Decision("ask", "tool_always")
@@ -227,7 +234,10 @@ def decide(
             also = company_rule if "never" not in allowed else None
             return Decision("when", "tool_when", setting.rule, also)
         return Decision("auto", "tool_never")
-    if (name in legacy_always or ref.key in legacy_always) and "always" in allowed:
+    asked_before = name in legacy_always or ref.key in legacy_always
+    if hands_on and DELEGATION_TOOL in legacy_always:
+        asked_before = True
+    if asked_before and "always" in allowed:
         # An ask the agent set through the human_in_the_loop middleware (before this feature).
         return Decision("ask", "tool_always")
     lifts = "never" in allowed
@@ -283,11 +293,18 @@ def decide_part(
     A part is only ever named by its key: a setting saved under a name means a tool, never
     the skill or agent that happens to carry that name.
     """
+    names = [whole]
+    if delegated(whole) is not None:
+        # A child started in the background is the same part of the same delegation.
+        company, whole, level = judged(company, whole, level)
+        names.append(DELEGATION)
     if company is not None and company.always_asks(whole):
         return Decision("ask", "company_always")
     if settings is not None:
         saved = settings.tools
-        found = saved.get(part.key) or saved.get(whole.key) or saved.get(whole.name)
+        found = saved.get(part.key)
+        for one in names:
+            found = found or saved.get(one.key) or saved.get(one.name)
         settings = settings.model_copy(update={"tools": {part.key: found} if found else {}})
     granted = grants & {part.key, whole.key, whole.name}
     asked = legacy_always & {whole.key, whole.name}

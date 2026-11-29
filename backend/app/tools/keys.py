@@ -27,6 +27,11 @@ KEY_METADATA: Final = "moldy_resource"
 PARTS_METADATA: Final = "moldy_parts"
 SKILL_TOOL: Final = "execute_in_skill"
 DELEGATION_TOOL: Final = "task"
+# Starting, redirecting and stopping a child agent's background work (``app.async_tasks``).
+START_BACKGROUND_TOOL: Final = "start_async_task"
+BACKGROUND_DELEGATION_TOOLS: Final = frozenset(
+    {START_BACKGROUND_TOOL, "update_async_task", "cancel_async_task"}
+)
 PREFIXES: Final = ("mcp:", "mcp_server:", "tool:", "builtin:", "skill:", "agent:")
 
 
@@ -143,6 +148,15 @@ def agent_ref(agent_id: Any, name: str) -> ToolRef:
     return ToolRef(f"agent:{agent_id}", name, builtin_key(DELEGATION_TOOL), name)
 
 
+def delegated(ref: ToolRef) -> ToolRef | None:
+    """A background task tool as an approval decision sees it: handing work to a child
+    agent like ``task``, only without waiting for it. ``None`` for any other tool (also
+    for an agent's own tool that happens to carry one of these names)."""
+    if ref.name in BACKGROUND_DELEGATION_TOOLS and ref.key == builtin_key(ref.name):
+        return ToolRef(ref.key, ref.name, builtin_key(DELEGATION_TOOL), ref.source, ref.default)
+    return None
+
+
 def attach_parts(tool: BaseTool, parts: Mapping[str, ToolRef]) -> BaseTool:
     """``parts``: the value a call's argument carries (a skill's slug) → that part's ref."""
     current = dict(getattr(tool, "metadata", None) or {})
@@ -173,7 +187,7 @@ def part_named(tool_name: str, args: Any) -> str | None:
             return None
         # The very expression ``execute_in_skill`` resolves the skill with.
         return Path(directory.strip("/")).name or None
-    if tool_name == DELEGATION_TOOL:
+    if tool_name in (DELEGATION_TOOL, START_BACKGROUND_TOOL):
         child = args.get("subagent_type")
         return child if isinstance(child, str) else None
     return None
@@ -202,13 +216,16 @@ def resolve(refs: Iterable[ToolRef], value: str) -> ToolRef | None:
 __all__ = [
     "KEY_METADATA",
     "DELEGATION_TOOL",
+    "BACKGROUND_DELEGATION_TOOLS",
     "PARTS_METADATA",
+    "START_BACKGROUND_TOOL",
     "SKILL_TOOL",
     "ToolRef",
     "agent_ref",
     "ambiguous_names",
     "attach_parts",
     "attach_tool_ref",
+    "delegated",
     "part_named",
     "parts_of",
     "skill_ref",

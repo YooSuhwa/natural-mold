@@ -170,11 +170,41 @@ async def start_task(
     except ValidationError as invalid:
         raise TaskRefused("The task description is too long or not text.") from invalid
     if accepted.input_id is not None:
+        # Nobody was asked before this hand-off (unless a policy said so): it is recorded
+        # like the work a user starts from the chat screen.
+        await _audit_start(db, scope, parent, accepted.job)
         await enqueue_run(
             db, scope.context, run_id=accepted.job.child_run_id, input_id=accepted.input_id
         )
     await db.flush()
     return await get_task(db, scope, accepted.job.id), accepted.input_id is not None
+
+
+async def _audit_start(
+    db: AsyncSession, scope: TaskScope, parent: Conversation, job: IndependentChatJob
+) -> None:
+    from app.dependencies import CurrentUser
+    from app.models.user import User
+    from app.services.conversation_audit_service import record_conversation_audit
+
+    owner = await db.get(User, scope.context.user_id)
+    if owner is None:
+        return
+    await record_conversation_audit(
+        db,
+        user=CurrentUser(id=owner.id, email=owner.email, name=owner.name),
+        request=None,
+        action="conversation.independent_job_create",
+        conversation_id=parent.id,
+        agent_id=parent.agent_id,
+        metadata={
+            "job_id": str(job.id),
+            "parent_run_id": str(scope.run_id),
+            "origin": "agent",
+            "tool_call_id": job.tool_call_id,
+            "child_agent_id": str(job.child_agent_id),
+        },
+    )
 
 
 async def waits_for_turn(db: AsyncSession, scope: TaskScope, view: TaskView) -> bool:

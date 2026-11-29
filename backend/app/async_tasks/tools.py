@@ -20,6 +20,7 @@ from app.agent_runtime.runtime_config import AsyncSubagentTarget
 from app.async_tasks import AsyncTaskTool, service
 from app.async_tasks.service import TaskRefused, TaskScope, TaskView
 from app.database import async_session, tenant_session
+from app.tools.keys import agent_ref, attach_parts
 from app.tools.risk import RISK_METADATA_KEY, ToolRiskLevel, risk_metadata_dict
 
 START_ASYNC_TASK: Final = "start_async_task"
@@ -219,13 +220,23 @@ def build_async_task_tools(
     def tool(
         name: str, run: Any, schema: type[BaseModel], description: str, risk: ToolRiskLevel
     ) -> BaseTool:
-        return AsyncTaskTool.from_function(
+        built = AsyncTaskTool.from_function(
             coroutine=run,
             name=name,
             description=description,
             args_schema=schema,
-            metadata={RISK_METADATA_KEY: risk_metadata_dict(risk)},
+            # Handing work to a connected subagent asks for nothing by itself, like ``task``:
+            # the subagent's own tools ask where they must. The company or the agent can
+            # still ask for it (``app.approvals.tool_modes``); the level stays for the audit.
+            metadata={RISK_METADATA_KEY: risk_metadata_dict(risk, requires_approval=False)},
         )
+        if name == START_ASYNC_TASK:
+            # The company's or the agent's word about one child agent reaches its start.
+            attach_parts(
+                built,
+                {target.name: agent_ref(target.agent_id, target.name) for target in targets},
+            )
+        return built
 
     available = "\n".join(f"- {target.name}: {target.description}" for target in targets)
     return [
