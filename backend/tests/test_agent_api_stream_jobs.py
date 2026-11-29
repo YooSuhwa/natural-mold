@@ -665,3 +665,123 @@ async def test_a_reclaimed_started_stream_ends_without_dispatching_again(
     )
     assert run.finished_at is not None
     assert (await _job()).attempts == 2
+
+
+async def test_a_handed_stream_is_configured_once_by_the_worker_under_one_authorization(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The request only proves the run may be accepted. The worker reads the key once,
+    authorizes the deployment once and builds the configuration from that decision."""
+    from app.agent_api import access, dependencies, runtime_service
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    _executor(monkeypatch)
+    gate = _gate(monkeypatch)
+    worker = await _worker()
+    builds: list[bool] = []
+    real_build = runtime_service.build_config_for_run
+
+    async def build(*args: Any, **kwargs: Any) -> Any:
+        builds.append(kwargs.get("authorized") is not None)
+        return await real_build(*args, **kwargs)
+
+    monkeypatch.setattr(runtime_service, "build_config_for_run", build)
+    accepted, release = gate
+    sending = asyncio.create_task(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        )
+    )
+    await asyncio.wait_for(accepted.wait(), 10)
+    assert builds == []  # accepted without a configuration
+
+    refreshed: list[str] = []
+    real_refresh = dependencies.refresh_api_key_principal
+
+    async def refresh(*args: Any, **kwargs: Any) -> Any:
+        refreshed.append("refresh")
+        return await real_refresh(*args, **kwargs)
+
+    monkeypatch.setattr(access, "refresh_api_key_principal", refresh)
+    assert await worker.run_once() == 1
+    await worker.drain()
+    worker_refreshes = list(refreshed)
+    release.set()
+    response = await asyncio.wait_for(sending, 20)
+
+    assert response.status_code == 200, response.text
+    assert [name for name, _ in _frames(response.text)][-1] == "run_end"
+    assert builds == [True]
+    # The worker loaded the key itself in that transaction; it is not read a second time.
+    assert worker_refreshes == []
+
+
+async def test_a_handed_stream_that_cannot_be_configured_ends_with_the_error_frame(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_api import runtime_service
+    from app.exceptions import AppError
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    seen, gate = _executor(monkeypatch), _gate(monkeypatch)
+    worker = await _worker()
+
+    async def unconfigurable(*_: Any, **__: Any) -> Any:
+        raise AppError("MODEL_CREDENTIAL_MISSING", "model credential is missing", 409)
+
+    monkeypatch.setattr(runtime_service, "build_config_for_run", unconfigurable)
+
+    response = await _streamed(
+        _post(
+            client,
+            cleartext,
+            "/v1/runs/stream",
+            {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+        ),
+        worker,
+        gate,
+    )
+
+    assert response.status_code == 200, response.text
+    frames = _frames(response.text)
+    assert [name for name, _ in frames] == ["run_start", "error"]
+    assert frames[-1][1]["message"] == "model credential is missing"
+    assert seen == []  # the model was never called
+    run = await _run()
+    assert (run.status, run.error_code) == ("failed", run_jobs.STREAM_FAILED)
+    async with TestSession() as other:
+        execution = await other.get(ConversationRun, run.conversation_run_id)
+        assert execution is not None and execution.status == "failed"
+
+
+async def test_a_handed_stream_is_refused_before_acceptance_when_it_may_not_run(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.authz.error_codes import agent_archived
+    from app.services import chat_service
+
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    await _worker()
+    checked: list[uuid.UUID] = []
+
+    async def refuse(_db: Any, conversation_id: uuid.UUID, _context: Any) -> uuid.UUID:
+        checked.append(conversation_id)
+        raise agent_archived()
+
+    monkeypatch.setattr(chat_service, "require_executable_conversation", refuse)
+
+    response = await _post(
+        client,
+        cleartext,
+        "/v1/runs/stream",
+        {"agent_id": deployment.public_id, "input": {"messages": MESSAGES}},
+    )
+
+    assert response.status_code == agent_archived().status
+    assert len(checked) == 1
+    async with TestSession() as other:
+        assert (await other.scalars(select(AgentApiRun))).all() == []
+        assert (await other.scalars(select(Job).where(Job.type == API_JOB))).all() == []

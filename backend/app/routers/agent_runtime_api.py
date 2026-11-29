@@ -585,7 +585,7 @@ async def _stream_frames(
     principal: ApiKeyPrincipal,
     run: AgentApiRun,
     handoff: run_jobs.Handoff | None,
-    execution: runtime_service.ApiOwnedExecution,
+    execution: runtime_service.ApiOwnedExecution | None,
 ) -> AsyncIterator[_StreamFrames]:
     stream = _StreamFrames(
         db, principal, run, run_jobs.open_stream(handoff, db, principal, run, execution)
@@ -640,13 +640,13 @@ async def _run_stream_response(
         public_thread_id = None
         external_user = request.user
 
-    cfg = await runtime_service.build_config_for_run(
+    cfg = await run_jobs.stream_config(
+        handoff,
         db,
         principal=principal,
         deployment=deployment,
         conversation=conversation,
         external_user=external_user,
-        required_scope="stream",
     )
 
     run = await runtime_service.create_run_row(
@@ -663,7 +663,7 @@ async def _run_stream_response(
     await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
-    owned_execution = runtime_service.ApiOwnedExecution(
+    owned_execution = cfg and runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
         conversation_id=run.conversation_id,
         root_agent_id=deployment.agent_id,
@@ -730,13 +730,13 @@ async def _run_openai_stream_response(
         principal=principal,
         title="OpenAI-compatible stream",
     )
-    cfg = await runtime_service.build_config_for_run(
+    cfg = await run_jobs.stream_config(
+        handoff,
         db,
         principal=principal,
         deployment=deployment,
         conversation=conversation,
         external_user=request.user,
-        required_scope="stream",
     )
     run = await runtime_service.create_run_row(
         db,
@@ -752,7 +752,7 @@ async def _run_openai_stream_response(
     await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
-    owned_execution = runtime_service.ApiOwnedExecution(
+    owned_execution = cfg and runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
         conversation_id=run.conversation_id,
         root_agent_id=deployment.agent_id,

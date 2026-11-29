@@ -12,11 +12,15 @@ from app.exceptions import AppError
 from app.models.agent_api import AgentApiKey
 
 
-def validate_api_key_state(key: AgentApiKey) -> None:
-    if key.revoked_at is not None:
+def validate_api_key_times(revoked_at: datetime | None, expires_at: datetime | None) -> None:
+    if revoked_at is not None:
         raise AppError("AGENT_API_KEY_REVOKED", "Agent API key is revoked", 401)
-    if key.expires_at is not None and key.expires_at <= datetime.now(UTC).replace(tzinfo=None):
+    if expires_at is not None and expires_at <= datetime.now(UTC).replace(tzinfo=None):
         raise AppError("AGENT_API_KEY_EXPIRED", "Agent API key is expired", 401)
+
+
+def validate_api_key_state(key: AgentApiKey) -> None:
+    validate_api_key_times(key.revoked_at, key.expires_at)
 
 
 async def resolve_api_key_actor(db: AsyncSession, key: AgentApiKey) -> OrgContext:

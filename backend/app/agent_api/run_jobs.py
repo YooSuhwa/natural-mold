@@ -36,12 +36,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_api import runtime_service
-from app.agent_api.access import require_deployment_scope
+from app.agent_api.access import require_stream_grant
 from app.agent_api.dependencies import (
     ApiKeyPrincipal,
     stored_api_key_principal,
 )
 from app.agent_api.sse_adapter import _parse_internal_sse
+from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_dispatch_guard import guard_stream_dispatch
 from app.agent_runtime.streaming import format_sse
 from app.authz.agent_api_access import fresh_decision_scope
@@ -53,11 +54,11 @@ from app.database import async_session, platform_sessions, tenant_session
 from app.exceptions import AppError
 from app.jobs import registry, service, wake
 from app.jobs.context import JobContext
-from app.models.agent_api import AgentApiRun, AgentApiThread
+from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
-from app.services import trace_storage
+from app.services import chat_service, trace_storage
 from app.services.agent_execution_lifecycle import RuntimeOwnershipConflict
 from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_state import request_cancel_run, transition_run
@@ -122,11 +123,11 @@ class WaitResult:
 
 
 async def _authorize_stream(db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun) -> None:
+    """Before every batch a reader delivers: the key may still read this stream."""
     if run.deployment_id is None:
         raise AppError("AGENT_DEPLOYMENT_NOT_FOUND", "deployment not found", 404)
     with fresh_decision_scope():
-        access = await runtime_service.authorize_deployment(db, principal, run.deployment_id)
-    require_deployment_scope(access.principal, access.deployment, "stream")
+        await require_stream_grant(db, principal, run.deployment_id)
 
 
 class Handoff:
@@ -202,19 +203,29 @@ class Handoff:
 
 
 async def prepare_accepted_wait(
-    db: AsyncSession, principal: ApiKeyPrincipal, run: AgentApiRun, *, native: bool
+    db: AsyncSession,
+    principal: ApiKeyPrincipal,
+    run: AgentApiRun,
+    *,
+    native: bool,
+    principal_is_current: bool = False,
 ) -> runtime_service.ApiOwnedExecution:
     """Reauthorize accepted work in whichever process takes it after the wait.
 
     A streaming run (its stored mode) needs the key's ``stream`` scope and, as in the
     request, neither records an answer nor waits for an approval.
+
+    The key and the deployment are authorized once, here, and the configuration is built
+    from that decision. ``principal_is_current``: the caller read the key in this
+    transaction just now (the worker), so it is not read a second time either.
     """
     streaming = run.mode in STREAM_MODES
     if run.deployment_id is None or run.conversation_run_id is None:
         raise AppError(FAILED, "Agent run is no longer available", 409)
-    deployment = (
-        await runtime_service.authorize_deployment(db, principal, run.deployment_id)
-    ).deployment
+    authorized = await runtime_service.authorize_deployment(
+        db, principal, run.deployment_id, current=principal_is_current
+    )
+    principal, deployment = authorized.principal, authorized.deployment
     conversation = await db.get(Conversation, run.conversation_id)
     if conversation is None:
         raise AppError("AGENT_API_THREAD_NOT_FOUND", "thread not found", 404)
@@ -227,6 +238,7 @@ async def prepare_accepted_wait(
         # A stateless caller's display identifier is not used for execution or authorization.
         external_user=thread.external_user if thread is not None else None,
         required_scope="stream" if streaming else "invoke",
+        authorized=authorized,
     )
     execution = runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
@@ -473,12 +485,41 @@ class StreamSource:
     stored: bool = False
 
 
+async def stream_config(
+    handoff: Handoff | None,
+    db: AsyncSession,
+    *,
+    principal: ApiKeyPrincipal,
+    deployment: AgentDeployment,
+    conversation: Conversation,
+    external_user: str | None,
+) -> AgentConfig | None:
+    """The configuration of a streaming run this request executes itself.
+
+    ``None`` for a run handed to a worker: the worker builds the configuration from the
+    accepted run under its own authorization, and a run that cannot be configured ends
+    its stream with the error frame. The request then only proves, under the same
+    execution locks, that the run may be accepted.
+    """
+    if handoff is not None:
+        await chat_service.require_executable_conversation(db, conversation.id, principal.context)
+        return None
+    return await runtime_service.build_config_for_run(
+        db,
+        principal=principal,
+        deployment=deployment,
+        conversation=conversation,
+        external_user=external_user,
+        required_scope="stream",
+    )
+
+
 def open_stream(
     handoff: Handoff | None,
     db: AsyncSession,
     principal: ApiKeyPrincipal,
     run: AgentApiRun,
-    execution: runtime_service.ApiOwnedExecution,
+    execution: runtime_service.ApiOwnedExecution | None,
 ) -> StreamSource:
     """The stored frames of a run a worker took, else the run executed in this request.
 
@@ -486,6 +527,8 @@ def open_stream(
     wait for a worker happens when the first frame of the run is asked for.
     """
     if handoff is None:
+        if execution is None:
+            raise RuntimeError("a run executed in the request needs its configuration")
         return StreamSource(runtime_service.stream_owned_run(execution))
     source = StreamSource(_no_frames(), stored=True)
 
@@ -589,7 +632,11 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
                 raise AppError(FAILED, "Agent run is no longer available", 409)
             principal = await stored_api_key_principal(db, run.api_key_id, context)
             execution = await prepare_accepted_wait(
-                db, principal, run, native=bool(context.payload.get("native"))
+                db,
+                principal,
+                run,
+                native=bool(context.payload.get("native")),
+                principal_is_current=True,
             )
             await db.commit()  # nothing is held open while the agent works
             if frames is None:

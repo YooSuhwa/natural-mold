@@ -3,11 +3,12 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.org_context import OrgContext, resolve_org_context
+from app.authz.org_context import OrgContext, active_memberships, resolve_org_context
 from app.exceptions import AppError
+from app.models.organization import Organization, Tenant, TenantMember
 from app.models.user import User
 
 
@@ -47,3 +48,28 @@ async def resolve_private_actor(db: AsyncSession, resource: PrivateResourceActor
         if context.tenant_id != resource.tenant_id:
             raise AppError(code="not_found", message="리소스를 찾을 수 없습니다", status=404)
         return context
+
+
+def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnElement[bool]:
+    """What ``resolve_private_actor`` decides, as a predicate: the account is active, both
+    memberships are, and the organization and its company are active and are the ones the
+    scope names."""
+    return (
+        active_memberships(resource.user_id)
+        .join(User, User.id == TenantMember.user_id)
+        .where(
+            User.is_active.is_(True),
+            Organization.id == resource.org_id,
+            Organization.status == "active",
+            Tenant.id == resource.tenant_id,
+            Tenant.status == "active",
+        )
+        .with_only_columns(Organization.id)
+        .exists()
+    )
+
+
+async def private_actor_is_current(db: AsyncSession, resource: PrivateResourceActor) -> bool:
+    """One statement and a yes or no, for a caller that keeps the scope it already has."""
+    with db.no_autoflush:
+        return bool(await db.scalar(select(private_actor_current_predicate(resource))))
