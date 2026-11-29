@@ -167,7 +167,7 @@ async def deliver_job_result(job_id: uuid.UUID, context: OrgContext) -> None:
             select(IndependentChatJob)
             .where(
                 IndependentChatJob.id == job_id,
-                IndependentChatJob.result_owed.is_(True),
+                IndependentChatJob.result_owed,
                 private_scope_predicate(IndependentChatJob, context),
             )
             .execution_options(populate_existing=True)
@@ -197,7 +197,7 @@ async def deliver_after_run(run_id: uuid.UUID, context: OrgContext) -> None:
                 )
                 .where(
                     ConversationRun.id == run_id,
-                    IndependentChatJob.result_owed.is_(True),
+                    IndependentChatJob.result_owed,
                     private_scope_predicate(IndependentChatJob, context),
                 )
             )
@@ -244,7 +244,7 @@ async def recover_task_results() -> None:
             IndependentChatJob.tenant_id,
             IndependentChatJob.user_id,
         )
-        .where(IndependentChatJob.result_owed.is_(True))
+        .where(IndependentChatJob.result_owed)
         .order_by(IndependentChatJob.id)
         .limit(_SCAN)
     )
