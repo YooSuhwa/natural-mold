@@ -7,6 +7,7 @@ reverse import from the implementation boundary.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import Any
 
@@ -35,6 +36,7 @@ from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tools.memory import build_memory_search_tool
+from app.approvals.tool_modes import legacy_always_from
 from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
@@ -55,15 +57,18 @@ _STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
 )
 
 
-def _without_stored_filesystem_interrupts(
-    interrupt_on: dict[str, Any] | None,
+def stored_interrupt_policy(
+    interrupt_on: dict[str, Any] | None, middleware_configs: Iterable[Mapping[str, Any]] | None
 ) -> dict[str, Any] | None:
+    """Stored filesystem permissions replace implicit defaults. Keep explicit file approvals."""
     if interrupt_on is None:
         return None
+    explicit_file_approvals = legacy_always_from(middleware_configs) & {"write_file", "edit_file"}
     retained = {
         tool_name: config
         for tool_name, config in interrupt_on.items()
         if tool_name not in _STORED_FILESYSTEM_INTERRUPT_NAMES
+        or tool_name in explicit_file_approvals
     }
     return retained or None
 
@@ -390,7 +395,7 @@ async def prepare_runtime_components_impl(
         # the agent builder applies from the run's unattended mode.
         interrupt_on = unattended_interrupt_policy(interrupt_on)
     if stored_policy:
-        interrupt_on = _without_stored_filesystem_interrupts(interrupt_on)
+        interrupt_on = stored_interrupt_policy(interrupt_on, cfg.middleware_configs)
     mark_timing("skills_filesystem_ms")
 
     # F-07 (11.4): root runs interrupt (triggers/invoke API raise); children only refuse.

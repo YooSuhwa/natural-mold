@@ -46,7 +46,7 @@ from app.agent_runtime.runtime.model_refusal import (
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
-from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
+from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.approvals.unattended import strip_builtin_defaults
@@ -177,7 +177,7 @@ def _interrupts(
         include_ask_user=any(tool.name == "ask_user" for tool in tools.tools),
         is_trigger_mode=trigger,
     )
-    return _without_stored_filesystem_interrupts(policy) if stored else policy
+    return stored_interrupt_policy(policy, configs) if stored else policy
 
 
 def _refuse_unattended_approvals(

@@ -39,10 +39,23 @@ def _expected_interrupt_policy() -> dict:
     }
 
 
-def test_stored_interrupt_filter_preserves_unrelated_hitl_entries() -> None:
-    from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
+@pytest.mark.parametrize(
+    ("explicit", "retained"),
+    [
+        ({}, {}),
+        ({"edit_file": True, "write_file": False}, {"edit_file": True}),
+        (
+            {"write_file": {"allowed_decisions": ["approve", "reject"]}, "shell": True},
+            {"write_file": {"allowed_decisions": ["approve", "reject"]}},
+        ),
+    ],
+)
+def test_stored_interrupt_filter_preserves_explicit_approvals(
+    explicit: dict, retained: dict
+) -> None:
+    from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 
-    result = _without_stored_filesystem_interrupts(
+    result = stored_interrupt_policy(
         {
             "write_file": True,
             "edit_file": True,
@@ -53,13 +66,16 @@ def test_stored_interrupt_filter_preserves_unrelated_hitl_entries() -> None:
             "ask_user": {"allowed_decisions": ["respond"]},
             "publish_record": {"allowed_decisions": ["approve", "reject"]},
             "read_file": True,
-        }
+            **explicit,
+        },
+        [{"type": "human_in_the_loop", "params": {"interrupt_on": explicit}}],
     )
 
     assert result == {
         "ask_user": {"allowed_decisions": ["respond"]},
         "publish_record": {"allowed_decisions": ["approve", "reject"]},
         "read_file": True,
+        **retained,
     }
 
 
