@@ -17,6 +17,7 @@ from app.database import tenant_session
 from app.models.audit_event import AuditEvent
 from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
 from app.models.organization import Tenant
+from app.models.user import User
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 
@@ -43,6 +44,9 @@ async def rooms(
             tenant = await db.get(Tenant, graph.context.tenant_id)
             assert tenant is not None
             tenant.settings = {"features": {"chat.conversation_messages": True}}
+            user = await db.get(User, graph.context.user_id)
+            assert user is not None
+            user.preferences = {"chat.conversation_messages.receive": True}
             await db.commit()
         yield graph, async_sessionmaker(db_engine, expire_on_commit=False)
     finally:
