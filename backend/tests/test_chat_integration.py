@@ -442,6 +442,7 @@ async def test_owned_conv_with_agent_saves_one_roundtrip() -> None:
 
     select_count_old = 0
     select_count_new = 0
+    standalone_model_reads = []
 
     def _on_cursor_old(_conn, _cursor, statement: str, *_args: Any) -> None:
         nonlocal select_count_old
@@ -452,6 +453,8 @@ async def test_owned_conv_with_agent_saves_one_roundtrip() -> None:
     def _on_cursor_new(_conn, _cursor, statement: str, *_args: Any) -> None:
         nonlocal select_count_new
         sql = statement.lstrip().lower()
+        if sql.startswith("select") and "from models" in sql:
+            standalone_model_reads.append(statement)
         if sql.startswith("select") and ("from conversations" in sql or "from agents" in sql):
             select_count_new += 1
 
@@ -483,6 +486,7 @@ async def test_owned_conv_with_agent_saves_one_roundtrip() -> None:
         finally:
             event.remove(engine, "before_cursor_execute", _on_cursor_new)
 
+    assert not standalone_model_reads, "The agent row already includes its model."
     # Conversation/Agent base reads still save one query. Membership/account
     # refresh queries have their own security controls and aren't this invariant.
     assert select_count_new == select_count_old - 1, (

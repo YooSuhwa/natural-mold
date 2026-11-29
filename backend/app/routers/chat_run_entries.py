@@ -19,7 +19,6 @@ from app.authz.conversation_agent_checks import require_scoped_agent_permission
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
-from app.error_codes import conversation_not_found
 from app.models.message_event import MessageEvent
 from app.routers import chat_run_handoff
 from app.schemas.conversation import MessageCreate
@@ -217,9 +216,6 @@ async def send_message(
     context: OrgContext,
 ) -> StreamingResponse:
     agent_id = await chat_service.prepare_executable_conversation(db, conversation_id, context)
-    conv = await chat_service.get_owned_conversation_with_agent(db, conversation_id, context)
-    if conv is None:
-        raise conversation_not_found()
     cfg = await resolve_agent_context(db, conversation_id, user, context=context)
     await db.commit()
     handed = await chat_run_handoff.handed()
