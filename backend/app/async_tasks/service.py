@@ -141,8 +141,6 @@ async def start_task(
     description = description.strip()
     if not description:
         raise TaskRefused("The task description is empty.")
-    # Decided before anything is written: the answer is read in another session.
-    worker = await handed()
     parent = await _parent(db, scope)
     key = request_id(scope.run_id, tool_call_id)
     try:
@@ -165,7 +163,7 @@ async def start_task(
         raise TaskRefused("This subagent cannot be started in the background now.") from refused
     except ValidationError as invalid:
         raise TaskRefused("The task description is too long or not text.") from invalid
-    if accepted.input_id is not None and worker:
+    if accepted.input_id is not None:
         await enqueue_run(
             db, scope.context, run_id=accepted.job.child_run_id, input_id=accepted.input_id
         )

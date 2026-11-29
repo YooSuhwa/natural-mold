@@ -4,7 +4,8 @@
 A run goes to a worker only while a worker that takes its job type is alive (chat runs
 ``conversation.run``, trigger firings ``trigger.run``, Agent API runs ``agent_api.run``);
 otherwise it runs in the process that accepted it, as before. Once a run has a job it
-stays with the workers: the job, not the setting, says who owns it.
+stays with the workers while its type is served. Background tasks started by an agent
+require a worker for their whole lifetime, including after the last worker goes away.
 """
 
 from __future__ import annotations
@@ -23,6 +24,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.jobs import service
+from app.models.conversation import INDEPENDENT_JOB_SOURCE
+from app.models.conversation_run import ConversationRun
+from app.models.independent_chat_job import IndependentChatJob
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 RUN_JOB: Final = "conversation.run"
@@ -116,6 +120,24 @@ async def runs_on_worker(platform: Callable[[], Any], job_type: str = RUN_JOB) -
     return await run_worker_alive(platform, job_type)
 
 
+async def requires_task_worker(db: AsyncSession, conversation_id: uuid.UUID, source: str) -> bool:
+    """Only a run worker executes a task the parent agent started, including its resumes."""
+    if source != INDEPENDENT_JOB_SOURCE:
+        return False
+    return bool(
+        await db.scalar(
+            select(
+                select(IndependentChatJob.id)
+                .where(
+                    IndependentChatJob.child_conversation_id == conversation_id,
+                    IndependentChatJob.origin == "agent",
+                )
+                .exists()
+            )
+        )
+    )
+
+
 async def runs_held_by_workers(
     db: AsyncSession, run_ids: Collection[uuid.UUID], platform: Callable[[], Any]
 ) -> set[uuid.UUID]:
@@ -125,7 +147,8 @@ async def runs_held_by_workers(
     for its job type is alive to take it. A job nobody can take (the last such worker is
     gone) holds nothing: the run goes back to the process that accepted it, or to the
     stale sweep. A chat run's job is keyed by the run; a blocking Agent API run's job
-    names the run as its resource.
+    names the run as its resource. An agent-started background task waits for a worker
+    even when the last worker is gone.
     """
     if not run_ids:
         return set()
@@ -148,9 +171,25 @@ async def runs_held_by_workers(
     ).all()
     if not rows:
         return set()
-    held = set()
+    held: set[uuid.UUID] = set()
+    without_worker: list[uuid.UUID] = []
     for job_type, key, resource, leased in rows:
         run_key = key if job_type == RUN_JOB else resource
         if run_key and (leased or await run_worker_alive(platform, job_type)):
             held.add(uuid.UUID(run_key))
+        elif run_key and job_type == RUN_JOB:
+            without_worker.append(uuid.UUID(run_key))
+    if without_worker:
+        # User-started work can fall back to the API. Agent-started task conversations
+        # keep their worker ownership across an outage, including follow-ups and resumes.
+        held.update(
+            await db.scalars(
+                select(ConversationRun.id)
+                .join(
+                    IndependentChatJob,
+                    IndependentChatJob.child_conversation_id == ConversationRun.conversation_id,
+                )
+                .where(ConversationRun.id.in_(without_worker), IndependentChatJob.origin == "agent")
+            )
+        )
     return held

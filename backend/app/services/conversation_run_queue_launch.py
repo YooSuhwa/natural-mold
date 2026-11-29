@@ -16,7 +16,8 @@ from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_runs import commands
-from app.conversation_runs.site import runs_held_by_workers
+from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
 from app.models.conversation import Conversation
@@ -116,7 +117,11 @@ async def _launch_claimed_input(
         row = (
             await db.execute(
                 private_parent_scoped(
-                    select(ConversationRunInput, Conversation.active_branch_checkpoint_id)
+                    select(
+                        ConversationRunInput,
+                        Conversation.active_branch_checkpoint_id,
+                        Conversation.source,
+                    )
                     .select_from(ConversationRunInput)
                     .where(ConversationRunInput.id == input_id),
                     conversation_input_parent(),
@@ -127,8 +132,13 @@ async def _launch_claimed_input(
         if row is None or user is None or row[0].agent_id is None:
             await _fail_claimed_input(input_id, error_code="queue_rehydrate_failed")
             return run
-        queued, selected = row
+        queued, selected, source = row
         context = target.context
+        if leave_to_workers and await requires_task_worker(db, queued.conversation_id, source):
+            # A prior version could accept a child input without a job during an outage.
+            await enqueue_run(db, context, run_id=run.id, input_id=input_id)
+            await db.commit()
+            return None
         current_user = metadata.queue_current_user(user)
         input_payload: Any = queued.input_payload
         # An edit, a regeneration or an interrupt answer was stored as a sealed command.

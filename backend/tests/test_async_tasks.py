@@ -180,8 +180,13 @@ async def _inbox(
 
 
 async def test_a_tool_call_starts_one_task_whose_run_waits_for_a_worker(
-    db: AsyncSession, parent: Parent
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from app.conversation_runs import site
+    from app.models.job import Job
+    from app.services.conversation_run_queue_worker import _session_factory
+
+    monkeypatch.setattr(site, "run_worker_alive", AsyncMock(return_value=False))
     job = await _start(db, parent)
     again = await _start(db, parent)
 
@@ -199,6 +204,18 @@ async def test_a_tool_call_starts_one_task_whose_run_waits_for_a_worker(
         select(ConversationRunInput).where(ConversationRunInput.run_id == child.id)
     )
     assert started is not None and started.status == "claimed"
+    handed = (await db.scalars(select(Job).where(Job.type == site.RUN_JOB))).one()
+    assert handed.payload == {"run_id": str(child.id), "input_id": str(started.id)}
+    assert await site.runs_held_by_workers(db, [child.id], _session_factory()) == {child.id}
+    # The recovery sweep can also see a claimed input accepted by an older API that
+    # had no worker available and never issued a job.
+    await db.delete(handed)
+    await db.commit()
+    from app.services.conversation_run_queue_worker import launch_claimed_input
+
+    assert await launch_claimed_input(started.id) is None
+    repaired = (await db.scalars(select(Job).where(Job.type == site.RUN_JOB))).one()
+    assert repaired.payload == {"run_id": str(child.id), "input_id": str(started.id)}
     (view,) = await service.list_tasks(db, parent.scope)
     assert (view.job.id, view.status) == (job.id, "pending")
 

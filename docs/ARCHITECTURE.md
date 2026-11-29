@@ -292,7 +292,8 @@ executes in the accepting process as before. A chat run that has a job stays wit
 workers even if the setting changes, as long as a worker holds the job's lease or a run
 worker is alive to take it: the API's recovery and stale sweeps leave it alone, and a run
 that waits for a worker slot is not treated as lost. When no run worker is left, the
-accepting process starts the run itself. A run worker opens the same authorization
+accepting process starts the run itself. Agent-started background tasks always wait for
+a run worker, including during an outage or API rollback. A run worker opens the same authorization
 service and spend writer as the API. Cancellation is written to the run row and observed
 by whichever process executes it.
 
@@ -304,6 +305,7 @@ by whichever process executes it.
 | Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), interrupt answers (`input.respond`) | worker by default |
 | Approval inbox decisions, expired approvals, a finished workflow that a chat waits for | recorded by the API (a request or the leader's sweep), resumed run executes in a worker by default |
 | Legacy send / start / edit / regenerate / resume routes and their reattachment | worker by default; a resume of a trace that has no run row stays in the accepting process |
+| Agent-started background tasks, their follow-ups and approval resumes | run worker only |
 | Scheduled triggers and "run now" | worker by default |
 | Agent API blocking calls (`/v1/runs/wait`, thread wait, the compatible blocking endpoints) | worker by default |
 | Agent API streaming calls (`/v1/runs/stream`, thread stream, the compatible streams) | worker by default |
@@ -549,8 +551,10 @@ Moldy's.
   available for synchronous delegation. The worker also verifies credentials, tool approvals
   and current execution authority when preparing the run.
 - **Execution.** The child run is accepted with the task and handed to a run worker in
-  the same transaction (`conversation.run` job); without a worker the API's queue
-  recovery starts it. It keeps running after the parent has answered.
+  the same transaction (`conversation.run` job). The task keeps running after the parent
+  has answered. During a run worker outage, its initial run, follow-ups and approved
+  resumes stay queued until a worker can claim them. User-started independent jobs retain
+  the normal chat execution policy.
 - **Result.** When the task's current run ends, its result is recorded in the parent
   conversation's inbox as `subagent_result` (`results.py`) and reaches the agent once:
   a new run if the parent is idle, the next model call if it is working, after the

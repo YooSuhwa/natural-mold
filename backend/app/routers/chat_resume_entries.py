@@ -21,6 +21,7 @@ from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import can_read_conversation_run_id, load_private_conversation
 from app.authz.org_context import OrgContext
 from app.conversation_runs.commands import is_legacy
+from app.conversation_runs.site import requires_task_worker
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found, resume_interrupt_pending, resume_not_found
 from app.models.message_event import MessageEvent
@@ -304,7 +305,13 @@ async def resume_message(
         cfg.run_path = await origin_run_path(db, parent_run)
     await db.commit()
     # A resume of a trace without a run row has no parent to rebuild from: it stays here.
-    handed = parent_run is not None and interrupt_id is not None and await chat_run_handoff.handed()
+    handed = (
+        parent_run is not None
+        and interrupt_id is not None
+        and (
+            await requires_task_worker(db, conv.id, conv.source) or await chat_run_handoff.handed()
+        )
+    )
     metadata = {**(metadata or {}), **chat_run_handoff.LEGACY_METADATA}
     accepted = await accept_owned_execution(
         db,

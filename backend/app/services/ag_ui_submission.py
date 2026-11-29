@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.conversation_runs.jobs import enqueue_run
-from app.conversation_runs.site import runs_on_worker
+from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.dependencies import CurrentUser
 from app.exceptions import ValidationError
 from app.models.conversation import Conversation
@@ -58,7 +58,9 @@ async def submit_ag_ui_run(
     try:
         digest = ag_ui_request_digest(wire_input if wire_input is not None else run_input)
         # Resolve availability before the admission transaction takes write locks.
-        worker_available = await runs_on_worker(queue_sessions())
+        worker_available = await requires_task_worker(
+            db, conversation.id, conversation.source
+        ) or await runs_on_worker(queue_sessions())
         # Reservation acquires the same execution proof reused by forks and approvals.
         props = run_input.forwarded_props
         controls = props.get("moldy") if isinstance(props, dict) else None

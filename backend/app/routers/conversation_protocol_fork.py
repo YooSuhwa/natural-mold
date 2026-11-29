@@ -20,7 +20,7 @@ from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.conversation_runs.commands import store_respond
 from app.conversation_runs.jobs import enqueue_stored_run
-from app.conversation_runs.site import runs_on_worker
+from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.dependencies import CurrentUser
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
@@ -277,7 +277,11 @@ async def _handle_input_respond_command(
     # inbox, the expiry sweep, a finished workflow).
     from app.services import conversation_run_queue_worker
 
-    handed = await runs_on_worker(conversation_run_queue_worker._session_factory())  # noqa: SLF001
+    handed = await requires_task_worker(
+        db, conversation.id, conversation.source
+    ) or await runs_on_worker(
+        conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    )
 
     try:
         accepted = await accept_owned_execution(

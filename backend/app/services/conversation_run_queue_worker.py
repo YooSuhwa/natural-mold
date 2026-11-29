@@ -20,6 +20,7 @@ from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import runs_on_worker, serving_runs
+from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.database import SessionTenant, platform_session, platform_sessions, tenant_session
 from app.database import async_session as database_session
 from app.exceptions import AppError
@@ -121,6 +122,8 @@ async def dispatch_next_for_conversation(
             await db.commit()
             return None
         input_id = claimed.input.id
+        # Only an agent-started task can receive a parent instruction.
+        handed = handed or claimed.input.source == PARENT_INSTRUCTION
         if handed:
             # The run and its job commit together: a worker starts it, never this process.
             await enqueue_run(db, context, run_id=claimed.run.id, input_id=input_id)

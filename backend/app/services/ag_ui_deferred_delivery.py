@@ -18,7 +18,8 @@ from app.authz.conversation_scope import require_private_conversation, resolve_c
 from app.authz.independent_job_execution import authorize_independent_job_execution
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
-from app.conversation_runs.site import runs_held_by_workers
+from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -100,7 +101,9 @@ class _Dispatch:
     config_transform: Callable[[AgentConfig], AgentConfig] | None = None
 
 
-async def _prepare(db: AsyncSession, run_id: UUID) -> _Dispatch | None:
+async def _prepare(
+    db: AsyncSession, run_id: UUID, *, leave_to_workers: bool = False
+) -> _Dispatch | None:
     query = bound_deliveries().where(ConversationRun.id == run_id)
     row = (
         await db.execute(
@@ -124,6 +127,11 @@ async def _prepare(db: AsyncSession, run_id: UUID) -> _Dispatch | None:
     await authorize_independent_job_execution(
         db, conversation_id=row.id, run_id=run_id, context=context
     )
+    if leave_to_workers and await requires_task_worker(db, conversation.id, conversation.source):
+        # A sealed approval accepted before worker-only routing can still be dispatched.
+        await enqueue_run(db, context, run_id=run_id)
+        await db.commit()
+        return None
     result = (
         await db.execute(
             query.add_columns(
@@ -244,7 +252,7 @@ async def dispatch_ag_ui_run(
     async with queue_company_session(scope) as db:
         if await runs_held_by_workers(db, [run_id], queue_sessions()):
             return None
-    return await _start_delivery(scope, run_id, registry)
+    return await _start_delivery(scope, run_id, registry, leave_to_workers=True)
 
 
 async def dispatch_ag_ui_run_here(
@@ -258,13 +266,17 @@ async def dispatch_ag_ui_run_here(
 
 
 async def _start_delivery(
-    scope: SessionTenant, run_id: UUID, registry: RunTaskRegistry | None
+    scope: SessionTenant,
+    run_id: UUID,
+    registry: RunTaskRegistry | None,
+    *,
+    leave_to_workers: bool = False,
 ) -> ConversationRun | None:
     registry = registry or queue_worker.get_run_task_registry()
     try:
         with fresh_run_decision_scope():
             async with queue_company_session(scope) as db:
-                prepared = await _prepare(db, run_id)
+                prepared = await _prepare(db, run_id, leave_to_workers=leave_to_workers)
                 if prepared is None:
                     return None
                 await db.commit()
