@@ -63,7 +63,11 @@ def _keep_work_allowed() -> None:
         return
     tenants = sa.table("tenants", sa.column("id"), sa.column("settings", sa.JSON()))
     connection = op.get_bind()
-    for tenant_id, stored in connection.execute(sa.select(tenants.c.id, tenants.c.settings)):
+    if connection.dialect.name == "postgresql":
+        connection.execute(sa.text("SET LOCAL app.scope = 'platform'"))
+    # Read the latest choices under the same row lock as a company settings update.
+    companies = sa.select(tenants.c.id, tenants.c.settings).order_by(tenants.c.id).with_for_update()
+    for tenant_id, stored in connection.execute(companies):
         current = dict(stored) if isinstance(stored, dict) else {}
         if current.get("kind") == "personal":
             continue  # on by default
