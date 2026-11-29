@@ -16,6 +16,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.authz.platform_scope import PlatformScope
@@ -188,7 +189,12 @@ def get_scheduler() -> AsyncIOScheduler:
     if _scheduler is None:
         jobstores: dict[str, Any] = {}
         try:
-            jobstores["default"] = SQLAlchemyJobStore(url=settings.database_url_sync)
+            url = make_url(settings.database_url_sync)
+            if url.drivername == "postgresql":
+                # The checkpointer consumes a libpq DSN. SQLAlchemy needs our installed
+                # psycopg 3 driver explicitly for the same database.
+                url = url.set(drivername="postgresql+psycopg")
+            jobstores["default"] = SQLAlchemyJobStore(url=url)
         except Exception:
             # Fallback to memory jobstore (e.g., in test environment)
             from apscheduler.jobstores.memory import MemoryJobStore

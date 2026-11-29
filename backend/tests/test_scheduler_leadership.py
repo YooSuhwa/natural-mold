@@ -372,3 +372,21 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
             assert refreshed_bad.next_run_at is None
     finally:
         scheduler.shutdown(wait=False)
+
+
+def test_scheduler_uses_installed_postgres_driver_for_the_libpq_dsn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+
+    from app import scheduler as module
+    from app.config import settings
+
+    monkeypatch.setattr(module, "_scheduler", None)
+    monkeypatch.setattr(
+        settings, "database_url_sync", "postgresql://localhost/moldy_pg_lane_unused"
+    )
+    store = module.get_scheduler()._jobstores["default"]  # noqa: SLF001 - inspect without opening a DB
+    assert isinstance(store, SQLAlchemyJobStore)
+    assert store.engine.url.drivername == "postgresql+psycopg"
+    store.shutdown()
