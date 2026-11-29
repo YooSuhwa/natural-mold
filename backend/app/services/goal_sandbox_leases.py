@@ -23,7 +23,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
-from app.models.goal_sandbox import GoalSandbox, GoalSandboxRead
+from app.models.goal_sandbox import LIVE_SCOPE_WHERE, GoalSandbox, GoalSandboxRead
 
 Action = Literal["create", "resume", "connect", "pause", "recover", "delete"]
 _WRITER_ACTIONS = {"create", "resume", "connect"}
@@ -52,8 +52,11 @@ class SandboxScope:
     org_id: UUID
     user_id: UUID
     conversation_id: UUID
-    goal_id: UUID
-    goal_version: int
+    # Optional (D2): ``None`` for a conversation workspace. Kept in the fingerprint so a
+    # legacy goal workspace recomputes its stored hash, while new ones share theirs
+    # across goal versions.
+    goal_id: UUID | None
+    goal_version: int | None
     agent_id: UUID
     policy_hash: str
     image: str
@@ -63,8 +66,14 @@ class SandboxScope:
     skill_set: tuple[tuple[UUID, str], ...] = ()
 
     def __post_init__(self) -> None:
-        if self.goal_version < 1 or self.policy_version < 1 or not 0 < len(self.image) <= 512:
-            raise ValueError("missing goal workspace version or image")
+        if (self.goal_id is None) != (self.goal_version is None):
+            raise ValueError("a workspace goal needs both its id and version")
+        if (
+            (self.goal_version is not None and self.goal_version < 1)
+            or self.policy_version < 1
+            or not 0 < len(self.image) <= 512
+        ):
+            raise ValueError("missing workspace version or image")
         if not _DIGEST.fullmatch(self.policy_hash) or not _DIGEST.fullmatch(self.skill_hash):
             raise ValueError("invalid goal workspace fingerprint")
 
@@ -194,16 +203,14 @@ async def acquire(
             updated_at=timestamp,
             last_used_at=timestamp,
         )
-        .on_conflict_do_nothing(
-            index_elements=["scope_hash"], index_where=text("state <> 'deleted'")
-        )
+        .on_conflict_do_nothing(index_elements=["scope_hash"], index_where=text(LIVE_SCOPE_WHERE))
     )
     row = await db.scalar(
         select(GoalSandbox)
         .where(
             GoalSandbox.tenant_id == scope.tenant_id,
             GoalSandbox.scope_hash == digest,
-            GoalSandbox.state != "deleted",
+            GoalSandbox.state.notin_(("deleted", "unresolved")),
         )
         .with_for_update()
         .execution_options(populate_existing=True)
@@ -218,8 +225,34 @@ async def acquire(
     row.pending_run_id = None
     row.last_used_at = timestamp
     claim = _claim(row, scope, action, _deadline(timestamp, ttl), timestamp)
+    await _retire_superseded(db, row, timestamp)
     await db.flush()
     return claim
+
+
+async def _retire_superseded(db: AsyncSession, current: GoalSandbox, now: datetime) -> None:
+    """Retire this conversation's idle workspaces of an earlier generation (D2).
+
+    A changed policy, skill, image or fingerprint (a legacy goal workspace, say) gives the
+    same skill a new workspace; the old one is retired at once instead of idling until
+    its retention ends. Maintenance deletes it, after any reader lets go of it. Workspaces
+    in an operation are left to finish it.
+    """
+    await db.execute(
+        update(GoalSandbox)
+        .where(
+            GoalSandbox.tenant_id == current.tenant_id,
+            GoalSandbox.org_id == current.org_id,
+            GoalSandbox.user_id == current.user_id,
+            GoalSandbox.conversation_id == current.conversation_id,
+            GoalSandbox.agent_id == current.agent_id,
+            GoalSandbox.skill_id == current.skill_id,
+            GoalSandbox.id != current.id,
+            GoalSandbox.state.in_(("ready", "paused")),
+        )
+        .values(state="retiring", resolution_reason="superseded", updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def _owned(

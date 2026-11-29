@@ -84,7 +84,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     orgAdminApi.update.mockResolvedValue(makeOrgView())
     render(<OrganizationSettingsContent />)
 
-    const workspace = await screen.findByRole('switch', { name: '목표별 작업환경 재사용 허용' })
+    const workspace = await screen.findByRole('switch', { name: '대화별 작업환경 재사용 허용' })
     expect(workspace).toHaveAttribute('aria-checked', String(savedConsent ?? false))
     const save = screen.getByRole('button', { name: '정책 저장' })
     expect(save).toBeDisabled()
@@ -287,7 +287,7 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
       'aria-disabled',
       'true',
     )
-    expect(screen.getByRole('switch', { name: '목표별 작업환경 재사용 허용' })).toHaveAttribute(
+    expect(screen.getByRole('switch', { name: '대화별 작업환경 재사용 허용' })).toHaveAttribute(
       'aria-disabled',
       'true',
     )

@@ -1,4 +1,9 @@
-"""Reauthorize a goal workspace at each root chat skill boundary."""
+"""Reauthorize a conversation workspace at each root chat skill boundary.
+
+A workspace belongs to the conversation (D2). A run without a goal uses it too, and a
+goal edit no longer starts a new one. Legacy workspaces made for a goal version keep
+that goal as a condition of their recovery until a newer generation retires them.
+"""
 
 from __future__ import annotations
 
@@ -34,7 +39,7 @@ from app.services.goal_sandbox_profile import (
 
 
 def _denied() -> SkillSandboxError:
-    return SkillSandboxError("This goal workspace is no longer available to this run.")
+    return SkillSandboxError("This conversation workspace is no longer available to this run.")
 
 
 def _uuid(value: object) -> UUID | None:
@@ -141,18 +146,11 @@ def _goal_tables() -> tuple[Table | None, Table | None]:
 
 
 async def _active_goal(
-    db: AsyncSession,
-    actor: OrgContext,
-    conversation_id: UUID,
-    *,
-    attempt_id: UUID | None = None,
-    run_id: UUID | None = None,
-    scope: SandboxScope | None = None,
+    db: AsyncSession, actor: OrgContext, conversation_id: UUID, *, scope: SandboxScope
 ) -> tuple[UUID, int] | None:
-    # Feature availability follows the registered goal schema. An installation
-    # without goal attempts has no workspaces eligible for retention.
-    goals, attempts = _goal_tables()
-    if goals is None or attempts is None:
+    """The legacy workspace's goal version, while it is still the active one."""
+    goals, _attempts = _goal_tables()
+    if goals is None:
         return None
     query = select(goals.c.id, goals.c.version).where(
         goals.c.conversation_id == conversation_id,
@@ -160,16 +158,9 @@ async def _active_goal(
         goals.c.org_id == actor.org_id,
         goals.c.user_id == actor.user_id,
         goals.c.status == "active",
+        goals.c.id == scope.goal_id,
+        goals.c.version == scope.goal_version,
     )
-    if scope is not None:
-        query = query.where(goals.c.id == scope.goal_id, goals.c.version == scope.goal_version)
-    else:
-        query = query.join(attempts, goals.c.id == attempts.c.goal_id).where(
-            attempts.c.id == attempt_id,
-            attempts.c.run_id == run_id,
-            attempts.c.status == "pending",
-            attempts.c.goal_version == goals.c.version,
-        )
     row = (await db.execute(query.with_for_update(read=True))).first()
     return (row[0], row[1]) if row else None
 
@@ -182,7 +173,11 @@ async def goal_scope_is_current(db: AsyncSession, scope: SandboxScope) -> bool:
         return (
             conversation.runtime_policy_hash == scope.policy_hash
             and conversation.runtime_policy_version == scope.policy_version
-            and await _active_goal(db, actor, conversation.id, scope=scope) is not None
+            # Only a legacy goal workspace still depends on its goal version.
+            and (
+                scope.goal_id is None
+                or await _active_goal(db, actor, conversation.id, scope=scope) is not None
+            )
             and await _approved_skill_grants(
                 db,
                 actor,
@@ -254,8 +249,6 @@ async def resolve_goal_sandbox_scope(
         raise _denied()
     actor = OrgContext(run.org_id, ctx.tenant_id, run.user_id)
     attempt_id = _uuid((run.metadata_json or {}).get("goal_attempt_id"))
-    if in_flight is None and attempt_id is None:
-        return None
     if in_flight is None:
         org = await db.get(Organization, actor.org_id, populate_existing=True)
         if org is None or (org.settings or {}).get("goal_sandbox_enabled") is not True:
@@ -283,9 +276,6 @@ async def resolve_goal_sandbox_scope(
             org is None or (org.settings or {}).get("goal_sandbox_enabled") is not True
         ):
             return None
-        goal = await _active_goal(db, actor, conversation_id, attempt_id=attempt_id, run_id=run_id)
-        if goal is None:
-            raise _denied()
         approved = await _approved_skill_grants(
             db, actor, run.agent_id, descriptor.id, skill_hash, hashes
         )
@@ -298,8 +288,8 @@ async def resolve_goal_sandbox_scope(
             org_id=actor.org_id,
             user_id=actor.user_id,
             conversation_id=conversation_id,
-            goal_id=goal[0],
-            goal_version=goal[1],
+            goal_id=None,
+            goal_version=None,
             agent_id=run.agent_id,
             policy_hash=run.runtime_policy_hash,
             policy_version=run.runtime_policy_version,

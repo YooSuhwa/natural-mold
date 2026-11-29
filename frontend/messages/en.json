@@ -477,8 +477,8 @@
         },
         "publicLinks": "Allow public conversation links",
         "publicLinksHint": "Turning this off also stops existing public links immediately.",
-        "goalSandbox": "Allow goal workspace reuse",
-        "goalSandboxHint": "Steps within a goal can reuse intermediate files from earlier steps. This applies to skills an operator has approved after comparing execution time and cost.",
+        "goalSandbox": "Allow conversation workspace reuse",
+        "goalSandboxHint": "Later steps in the same conversation can reuse intermediate files from earlier steps. This applies to skills an operator has approved after comparing execution time and cost.",
         "submit": "Save policy",
         "saved": "Policy saved.",
         "readOnly": "Only organization admins can change this."

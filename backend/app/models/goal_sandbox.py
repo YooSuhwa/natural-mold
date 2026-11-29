@@ -1,4 +1,8 @@
-"""Tenant-scoped lifecycle and last recovered outputs of one goal workspace."""
+"""Tenant-scoped lifecycle and last recovered outputs of one conversation workspace.
+
+The goal is an optional attribute (D2): legacy workspaces carry the goal version they
+were made for, new ones belong to the conversation alone.
+"""
 
 from datetime import datetime
 from uuid import UUID, uuid4
@@ -17,6 +21,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
+# A live workspace holds its scope; an unresolved one waits for a person without
+# blocking a new workspace for the same conversation (D2).
+LIVE_SCOPE_WHERE = "state NOT IN ('deleted', 'unresolved')"
+
 
 class GoalSandbox(Base):
     __tablename__ = "goal_sandboxes"
@@ -28,7 +36,9 @@ class GoalSandbox(Base):
             ondelete="CASCADE",
         ),
         CheckConstraint(
-            "goal_version > 0 AND policy_version > 0", name="ck_goal_sandboxes_versions"
+            "(goal_version IS NULL OR goal_version > 0) AND policy_version > 0 "
+            "AND ((goal_id IS NULL) = (goal_version IS NULL))",
+            name="ck_goal_sandboxes_versions",
         ),
         CheckConstraint(
             "state IN ('new','executing','ready','pausing','paused','needs_recovery',"
@@ -46,8 +56,8 @@ class GoalSandbox(Base):
             "uq_goal_sandboxes_live_scope",
             "scope_hash",
             unique=True,
-            postgresql_where=text("state <> 'deleted'"),
-            sqlite_where=text("state <> 'deleted'"),
+            postgresql_where=text(LIVE_SCOPE_WHERE),
+            sqlite_where=text(LIVE_SCOPE_WHERE),
         ),
         Index("ix_goal_sandboxes_maintenance", "tenant_id", "state", "updated_at"),
         Index(
@@ -61,8 +71,8 @@ class GoalSandbox(Base):
     # Identity snapshots let provider cleanup complete after the source goal or user is erased.
     user_id: Mapped[UUID]
     conversation_id: Mapped[UUID]
-    goal_id: Mapped[UUID]
-    goal_version: Mapped[int]
+    goal_id: Mapped[UUID | None]
+    goal_version: Mapped[int | None]
     agent_id: Mapped[UUID]
     policy_version: Mapped[int]
     policy_hash: Mapped[str] = mapped_column(String(64))

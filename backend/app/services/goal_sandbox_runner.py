@@ -1,9 +1,10 @@
-"""Run a profiled skill within the current goal's private intermediate directory."""
+"""Run a profiled skill within the conversation's private intermediate directory."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
@@ -60,6 +61,7 @@ async def run_if_eligible(
 
     sandbox: Sandbox | None = None
     released = False
+    timer = _Phases(claim)
     try:
         sandbox = await provider.open_workspace(
             workspace_id=claim.workspace_id,
@@ -80,9 +82,11 @@ async def run_if_eligible(
             if not attached:
                 raise SkillSandboxError("goal workspace authorization or lease changed.")
             await db.commit()
+        timer.mark("open")
         await provider.prepare_workspace(
             sandbox, files, new=claim.action == "create", skill_hash=digest
         )
+        timer.mark("skill_delivery")
         async with tenant_session(actor) as db:
             authorized = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
             if authorized != scope or not await leases.lock_writer(db, claim):
@@ -91,6 +95,7 @@ async def run_if_eligible(
         run = await skill_sandbox.run_command(
             sandbox, args, {**env, "MOLDY_GOAL_WORK_DIR": provider.WORK_DIR}, timeout_seconds
         )
+        timer.mark("execution")
         if run.returncode == 0 and not run.timed_out:
             outputs = await provider.collect_outputs(sandbox)
             manifest = provider.output_manifest(outputs)
@@ -127,6 +132,8 @@ async def run_if_eligible(
                     raise SkillSandboxError("goal workspace lease expired before publication.")
                 await db.commit()
                 released = True
+            timer.mark("publish")
+        timer.log()
         return SkillRunResult(
             run.stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
         )
@@ -140,6 +147,31 @@ async def run_if_eligible(
         finally:
             if sandbox is not None:
                 await finish_then_cancel(sandbox.close())
+
+
+class _Phases:
+    """Milliseconds per sandbox phase (D2): start or reattach, skill delivery, execution
+    and output publication, so a deployment can see what a reused workspace saves."""
+
+    def __init__(self, claim: leases.SandboxClaim) -> None:
+        self._claim = claim
+        self._started = self._last = time.perf_counter()
+        self._timings: dict[str, int] = {}
+
+    def mark(self, phase: str) -> None:
+        now = time.perf_counter()
+        self._timings[f"{phase}_ms"] = int((now - self._last) * 1000)
+        self._last = now
+
+    def log(self) -> None:
+        total = int((time.perf_counter() - self._started) * 1000)
+        payload = " ".join(f"{k}={v}" for k, v in {**self._timings, "total_ms": total}.items())
+        logger.info(
+            "goal_sandbox_timing workspace=%s action=%s %s",
+            self._claim.workspace_id,
+            self._claim.action,
+            payload,
+        )
 
 
 async def _abandon(actor: SessionTenant, claim: leases.SandboxClaim) -> None:
