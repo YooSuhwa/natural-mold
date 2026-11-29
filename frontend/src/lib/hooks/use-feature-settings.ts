@@ -41,6 +41,16 @@ export function useFeatureEnabled(key: string): boolean {
   return !query.isError && valueOf(query.data, key) === true
 }
 
+/** Whether agents can add inbox entries while the user has the conversation open. */
+export function useAgentInboxAccepting(): boolean {
+  const { data } = useMySettings()
+  if (data?.inbox_agent_sources_enabled !== undefined) return data.inbox_agent_sources_enabled
+  // The first inbox-capable servers exposed this stop through the conversation-messages
+  // registry entry. A company may turn C3 off while still accepting child results.
+  const messaging = data?.settings.find((setting) => setting.key === 'chat.conversation_messages')
+  return messaging !== undefined && messaging.reason !== 'operator_stop'
+}
+
 /** One setting as it applies to me, with the layer that blocks it when it is off. */
 export function useMySetting(key: string): MySetting | undefined {
   return useMySettings().data?.settings.find((item) => item.key === key)

@@ -21,12 +21,27 @@ it.each([
   { accepting: false, rows: [{ source: 'user_steer', status: 'held' }], reads: 0 },
   { accepting: false, rows: [{ source: 'subagent_result', status: 'held' }], reads: 1 },
   { accepting: false, rows: Array(RUN_STEER_PAGE_SIZE).fill({ source: 'user_steer' }), reads: 1 },
+  { accepting: undefined, rows: [], reads: 0 },
+  { accepting: undefined, reason: 'operator_stop', rows: [], reads: 0 },
+  { accepting: undefined, reason: 'company_off', rows: [], reads: 1 },
 ])(
   'observes the inbox when accepting=$accepting or the history may contain outstanding agent input',
-  async ({ accepting, rows, reads }) => {
+  async ({ accepting, reason, rows, reads }) => {
     const client = new QueryClient()
     vi.spyOn(featureSettingsApi, 'mine').mockResolvedValue({
-      settings: [],
+      settings: reason
+        ? [
+            {
+              key: 'chat.conversation_messages',
+              reason,
+              source: 'default',
+              blocked_by: null,
+              value: false,
+              choices: [false, true],
+              editable: false,
+            },
+          ]
+        : [],
       inbox_agent_sources_enabled: accepting,
     })
     client.setQueryData(conversationQueryKeys.steers('c'), rows)

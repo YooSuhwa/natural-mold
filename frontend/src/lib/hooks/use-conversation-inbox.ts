@@ -10,7 +10,7 @@ import {
 } from '@/lib/api/conversation-run-steers'
 import { isAgentInboxSource } from '@/lib/chat/inbox-message'
 import { conversationQueryKeys } from '@/lib/query-keys/conversations'
-import { useMySettings } from './use-feature-settings'
+import { useAgentInboxAccepting } from './use-feature-settings'
 
 const WAITING_MS = 1500
 const WATCHING_MS = 10_000
@@ -36,7 +36,7 @@ function mayHaveOutstandingAgentSteers(rows: RunSteerReceipt[]): boolean {
  * works or waits for an approval: that is when an agent's input can arrive unannounced.
  */
 export function useAgentInboxSteers(conversationId: string | null | undefined, watching: boolean) {
-  const accepting = useMySettings().data?.inbox_agent_sources_enabled === true
+  const accepting = useAgentInboxAccepting()
   const history = useQuery({
     queryKey: conversationQueryKeys.steers(conversationId ?? ''),
     queryFn: ({ signal }) => conversationRunSteersApi.list(conversationId ?? '', signal),
