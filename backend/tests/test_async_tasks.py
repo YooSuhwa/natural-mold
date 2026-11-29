@@ -32,6 +32,7 @@ from app.feature_settings import (
     AGENTS_ASYNC_SUBAGENTS,
     ASYNC_MAX_CONCURRENT,
     ASYNC_MAX_MINUTES,
+    ASYNC_MAX_OPEN,
     CHAT_WORK_NOTIFICATIONS,
     REGISTRY,
     Setting,
@@ -223,10 +224,10 @@ async def test_a_tool_call_starts_one_task_whose_run_waits_for_a_worker(
 async def test_an_agent_starts_only_as_many_tasks_as_its_organization_allows(
     db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    limit = REGISTRY[ASYNC_MAX_CONCURRENT]
+    limit = REGISTRY[ASYNC_MAX_OPEN]
     monkeypatch.setitem(
         cast("dict[str, Setting]", REGISTRY),
-        ASYNC_MAX_CONCURRENT,
+        ASYNC_MAX_OPEN,
         replace(limit, defaults={"personal": "1", "company": "1"}),
     )
     first = await _start(db, parent)

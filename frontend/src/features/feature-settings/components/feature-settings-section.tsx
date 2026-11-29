@@ -35,6 +35,7 @@ const KNOWN = new Set([
   'agents.async_subagents',
   'agents.async_subagents.user_started',
   'agents.async_subagents.max_concurrent',
+  'agents.async_subagents.max_open',
   'agents.async_subagents.max_minutes',
   'agents.async_subagents.parent_auto_runs',
 ])

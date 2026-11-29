@@ -84,6 +84,15 @@ async def lock_many[T: IdentifiedRow](
     return rows
 
 
+async def _run_capacity_mutex(db: AsyncSession, tenant_id: UUID) -> None:
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))").execution_options(
+            **issue_claim(db)
+        ),
+        {"key": f"moldy:run-capacity:{tenant_id}"},
+    )
+
+
 async def lock_run_capacity(db: AsyncSession, tenant_id: UUID) -> None:
     """Serialize capped admissions after the caller has locked the execution targets.
 
@@ -93,14 +102,19 @@ async def lock_run_capacity(db: AsyncSession, tenant_id: UUID) -> None:
     proof = live_proof(db)
     if proof is not None and not proof.cursor.admit(LockClass.RUN_CAPACITY, tenant_id):
         return
-    await db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))").execution_options(
-            **issue_claim(db)
-        ),
-        {"key": f"moldy:run-capacity:{tenant_id}"},
-    )
+    await _run_capacity_mutex(db, tenant_id)
     if proof is not None:
         proof.cursor.record(LockClass.RUN_CAPACITY, tenant_id)
+
+
+async def lock_run_capacity_last(db: AsyncSession, tenant_id: UUID) -> None:
+    """The same mutex as the last lock of a transaction, without consulting its proof.
+
+    Issuing a job opens a savepoint, after which the transaction's proof can no longer be
+    read. Whoever counts capacity after that step takes the mutex here: it is reentrant
+    for a transaction that already holds it, and nothing may be locked after it.
+    """
+    await _run_capacity_mutex(db, tenant_id)
 
 
 async def extend_proof_conversation(

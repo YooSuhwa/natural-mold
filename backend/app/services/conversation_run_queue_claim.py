@@ -15,7 +15,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.config import settings
 from app.conversation_runs import automatic as inbox_runs
-from app.conversation_runs.sources import AGENT_SOURCES, PARENT_INSTRUCTION
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
@@ -36,7 +36,6 @@ from app.services.conversation_run_queue_mutations import (
     require_queue_executable,
 )
 from app.services.conversation_run_steer_branch import pin_steer_continuation
-from app.services.independent_job_runs import reached_agent_task_limit
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,14 +146,6 @@ async def claim_next_input(
     )
     if interrupted is not None:
         return None
-
-    if (
-        job is not None
-        and job.origin == "agent"
-        and queued.source == PARENT_INSTRUCTION
-        and await reached_agent_task_limit(db, job.parent_conversation_id, context) is not None
-    ):
-        return None  # Keep the follow-up queued until a sibling releases a slot.
 
     if not await pin_steer_continuation(db, conversation, queued, context):
         return None

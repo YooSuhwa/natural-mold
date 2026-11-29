@@ -255,7 +255,16 @@ async def _stop_overdue(db: AsyncSession, job: IndependentChatJob, context: OrgC
         return
     # ConversationRun timestamps are UTC without timezone; job creation uses timestamptz.
     now = datetime.now(UTC).replace(tzinfo=None)
-    elapsed = now - (run.started_at or run.created_at)
+    begun = run.started_at
+    if begun is None:
+        from app.async_tasks.slots import turn_taken_at
+
+        # Waiting for a turn among the parent's tasks uses none of the task's time.
+        turn = await turn_taken_at(db, context, run.id)
+        if turn is None:
+            return
+        begun = max(run.created_at, turn)
+    elapsed = now - begun
     if elapsed < budget:
         if now - job.created_at.replace(tzinfo=None) < budget:
             return

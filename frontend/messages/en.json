@@ -8602,7 +8602,11 @@
           },
           "max_concurrent": {
             "label": "Background tasks at once",
-            "description": "How many background tasks one conversation can run at the same time."
+            "description": "How many tasks of one conversation work at the same time. More can be accepted and wait their turn, and a task waiting for approval gives its turn up."
+          },
+          "max_open": {
+            "label": "Unfinished background tasks",
+            "description": "How many unfinished tasks one conversation may keep: tasks that are working, waiting their turn, and waiting for your approval are all counted. Beyond it, a new task is refused."
           },
           "max_minutes": {
             "label": "Background task time limit (minutes)",

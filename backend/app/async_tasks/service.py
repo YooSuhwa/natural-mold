@@ -24,13 +24,19 @@ from app.database import async_session, platform_sessions
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.independent_chat_job import IndependentJobCreate, IndependentJobOut
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_state import request_cancel_run
 from app.services.conversation_run_steers import lock_steer_conversation
 from app.services.independent_job_cancellation import request_job_cancellation
-from app.services.independent_job_runs import current_job_run, describe_readable_jobs
+from app.services.independent_job_runs import (
+    current_job_run,
+    describe_readable_jobs,
+    reached_open_task_limit,
+)
 from app.services.independent_jobs import AgentStart, accept_independent_job
 
 # What the agent is told a task is doing, in the words its tools use.
@@ -171,6 +177,47 @@ async def start_task(
     return await get_task(db, scope, accepted.job.id), accepted.input_id is not None
 
 
+async def waits_for_turn(db: AsyncSession, scope: TaskScope, view: TaskView) -> bool:
+    """The task is accepted and starts once one of the tasks working now ends."""
+    from app.async_tasks.slots import waiting_runs
+
+    if view.out.status != "queued":
+        return False
+    return bool(await waiting_runs(db, scope.context, [view.out.child_run_id]))
+
+
+async def _opens_again(
+    db: AsyncSession, scope: TaskScope, job: IndependentChatJob, key: str
+) -> bool:
+    """Whether this follow-up is what makes a finished task unfinished again.
+
+    Not when the same call already sent it, and not when an earlier follow-up still waits
+    for its run (the task counts as unfinished since then).
+    """
+    for model in (ConversationRunInput, ConversationRunSteer):
+        sent = await db.scalar(
+            select(model.id).where(
+                model.conversation_id == job.child_conversation_id,
+                model.source == "parent_instruction",
+                model.delivery_key == key,
+                model.user_id == scope.context.user_id,
+            )
+        )
+        if sent is not None:
+            return False
+    waiting = await db.scalar(
+        select(ConversationRunInput.id)
+        .where(
+            ConversationRunInput.conversation_id == job.child_conversation_id,
+            ConversationRunInput.sender_task_id == job.id,
+            ConversationRunInput.source == "parent_instruction",
+            ConversationRunInput.status == "pending",
+        )
+        .limit(1)
+    )
+    return waiting is None
+
+
 async def update_task(
     db: AsyncSession, scope: TaskScope, task_id: uuid.UUID, message: str, tool_call_id: str
 ) -> tuple[TaskView, InboxReceipt, uuid.UUID | None]:
@@ -200,6 +247,15 @@ async def update_task(
         job = view.job
         if job.cancel_requested_at or job.timed_out_at or view.status in ("cancelled", "timeout"):
             raise TaskRefused("This task was stopped. Start a new task instead.")
+        key = f"{scope.run_id}:{tool_call_id}"
+        if view.status in ("success", "error") and await _opens_again(db, scope, job, key):
+            # A follow-up opens a finished task again, which counts like a new one.
+            opened = await reached_open_task_limit(db, scope.conversation_id, scope.context)
+            if opened is not None:
+                raise TaskRefused(
+                    f"{opened} tasks are unfinished, which is the limit. The follow-up was "
+                    "not sent. Wait for results or cancel a task first."
+                )
         receipt = await post_to_inbox(
             db,
             AgentInput(
@@ -207,7 +263,7 @@ async def update_task(
                 context=scope.context,
                 source="parent_instruction",
                 text=message,
-                delivery_key=f"{scope.run_id}:{tool_call_id}",
+                delivery_key=key,
                 sender=InputSender(scope.conversation_id, scope.run_id, job.id),
             ),
         )

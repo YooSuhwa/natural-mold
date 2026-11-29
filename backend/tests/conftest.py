@@ -168,6 +168,7 @@ def _patch_conversation_run_worker_session(monkeypatch):
     monkeypatch.setattr("app.agent_api.run_jobs.async_session", TestSession)
     monkeypatch.setattr("app.async_tasks.service.async_session", TestSession)
     monkeypatch.setattr("app.async_tasks.results.async_session", TestSession)
+    monkeypatch.setattr("app.async_tasks.slots.async_session", TestSession)
     monkeypatch.setattr("app.conversation_messages.service.async_session", TestSession)
     monkeypatch.setattr("app.conversation_messages.tools.async_session", TestSession)
     monkeypatch.setattr("app.async_tasks.tools.async_session", TestSession)

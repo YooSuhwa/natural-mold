@@ -45,9 +45,9 @@ Available async agent types:
 1. This tool launches a background task and returns immediately with a task ID for internal coordination. Briefly describe the delegated work and whether you are continuing other work or waiting for results. Omit task IDs from user-facing replies unless explicitly requested. Do NOT immediately check status.
 2. You'll usually be told when a task finishes or fails, so don't check just to see if it's done; use `check_async_task` when the user asks or a notification says to.
 3. Use `update_async_task` to send new instructions to a running task.
-4. Multiple async subagents can run concurrently — launch several and let them run in the background.
+4. Multiple async subagents can run concurrently — launch several and let them run in the background. Every accepted task gets a task ID at once; only some work at the same time and the others wait their turn with status `pending`. Do NOT start a pending task again: it starts by itself.
 5. The subagent has its own tools and does not see this conversation: put everything it needs in the description.
-6. A task with status `waiting` is waiting for the user's approval. {approval_guidance} Keep working, and tell the user it's waiting if they ask."""  # noqa: E501
+6. A task with status `waiting` is waiting for the user's approval. {approval_guidance} The other tasks keep working meanwhile. Keep working, and tell the user it's waiting if they ask."""  # noqa: E501
 
 SessionFactory = Callable[[], AsyncSession]
 
@@ -143,7 +143,13 @@ def build_async_task_tools(
 
         async def work(db: AsyncSession) -> str:
             view, _created = await service.start_task(db, scope, target, description, tool_call_id)
+            waits = await service.waits_for_turn(db, scope, view)
             await db.commit()
+            if waits:
+                return (
+                    "Accepted async subagent. It starts by itself when a task that is "
+                    f"working now finishes. task_id: {view.job.id}"
+                )
             return f"Launched async subagent. task_id: {view.job.id}"
 
         return await within(work)

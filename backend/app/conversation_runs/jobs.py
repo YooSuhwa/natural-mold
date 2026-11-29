@@ -48,11 +48,17 @@ async def enqueue_run(
     run_id: uuid.UUID,
     input_id: uuid.UUID | None = None,
 ) -> Job:
-    """Hand ``run_id`` to the workers, in the caller's transaction. One job per run."""
+    """Hand ``run_id`` to the workers, in the caller's transaction. One job per run.
+
+    The run of a background task waits for its turn among its parent's tasks
+    (``app.async_tasks.slots``): its job is stored unclaimable and released from there.
+    """
+    from app.async_tasks import slots
+
     payload = {"run_id": str(run_id)}
     if input_id is not None:
         payload["input_id"] = str(input_id)
-    return await service.enqueue(
+    job = await service.enqueue(
         db,
         context,
         service.EnqueueRequest(
@@ -63,9 +69,15 @@ async def enqueue_run(
             # Starting over is the run's own business (its recovery attempts); the job only
             # needs enough claims to outlive the workers that die while holding it.
             max_attempts=settings.chat_run_recovery_max_attempts + 1,
+            run_after=slots.start_time(db, run_id),
         ),
         actor_id=context.user_id,
     )
+    if slots.is_parked(job):
+        parent_id = await slots.parent_of_run(db, context, run_id)
+        if parent_id is not None:
+            await slots.release(db, context, parent_id)
+    return job
 
 
 async def enqueue_stored_run(db: AsyncSession, context: OrgContext, run_id: uuid.UUID) -> Job:

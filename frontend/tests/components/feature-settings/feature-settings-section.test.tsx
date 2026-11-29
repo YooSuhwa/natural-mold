@@ -214,6 +214,56 @@ describe('feature settings sections', () => {
     expect(api.putOrganization).toHaveBeenCalledWith('org-1', key, null, VERSION)
   })
 
+  it('names the limit on unfinished tasks next to the one on tasks at once', async () => {
+    const limits: LimitRow[] = [
+      {
+        key: 'agents.async_subagents.max_concurrent',
+        value: '3',
+        source: 'default',
+        blocked_by: null,
+        reason: null,
+        stored: null,
+        choices: ['1', '2', '3', '5', '10'],
+      },
+      {
+        key: 'agents.async_subagents.max_open',
+        value: '20',
+        source: 'default',
+        blocked_by: null,
+        reason: null,
+        stored: null,
+        choices: ['5', '10', '20', '50'],
+      },
+    ]
+    api.company.mockResolvedValue({ ...view({}), limits })
+    api.putCompany.mockResolvedValue({ ...view({}), limits })
+    render(<CompanyFeaturesSection tenantId="tenant-1" canEdit />)
+
+    const select = await screen.findByTestId('limit-agents.async_subagents.max_open')
+    expect(screen.getByLabelText('끝나지 않은 백그라운드 작업 수')).toBe(select)
+    expect(
+      screen.getByText(
+        '한 대화가 동시에 가질 수 있는 끝나지 않은 작업 수입니다. 실행 중, 차례 대기, 승인 대기 작업을 모두 셉니다. 넘으면 새 작업을 받지 않습니다.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        '한 대화에서 동시에 실행되는 작업 수입니다. 더 많이 맡기면 나머지는 차례를 기다리고, 승인을 기다리는 작업은 자리를 내어 줍니다.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('limit-agents.async_subagents.max_open-applied')).toHaveTextContent(
+      '현재 적용: 20',
+    )
+
+    await userEvent.selectOptions(select, '50')
+    expect(api.putCompany).toHaveBeenLastCalledWith(
+      'tenant-1',
+      'agents.async_subagents.max_open',
+      '50',
+      VERSION,
+    )
+  })
+
   it('is read-only for members', async () => {
     api.company.mockResolvedValue(view({ value: true, source: 'company', stored: true, own: true }))
     render(<CompanyFeaturesSection tenantId="tenant-1" canEdit={false} />)

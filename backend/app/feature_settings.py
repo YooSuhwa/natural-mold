@@ -64,6 +64,7 @@ CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
 AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
 ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
 ASYNC_MAX_CONCURRENT: Final = "agents.async_subagents.max_concurrent"
+ASYNC_MAX_OPEN: Final = "agents.async_subagents.max_open"
 ASYNC_MAX_MINUTES: Final = "agents.async_subagents.max_minutes"
 ASYNC_PARENT_AUTO_RUNS: Final = "agents.async_subagents.parent_auto_runs"
 CONVERSATION_MESSAGES: Final = "chat.conversation_messages"
@@ -116,11 +117,22 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             defaults={"personal": True, "company": True},
             requires=(AGENTS_ASYNC_SUBAGENTS,),
         ),
+        # Tasks of one conversation that work at the same time. More may be accepted: the
+        # rest wait their turn, and a task waiting for the user's approval gives its turn up.
         Setting(
             ASYNC_MAX_CONCURRENT,
             layers=("company", "organization"),
             defaults={"personal": "3", "company": "3"},
             choices=("1", "2", "3", "5", "10"),
+            is_limit=True,
+        ),
+        # Unfinished tasks one conversation may keep: working, waiting for a turn and
+        # waiting for approval together. Past it the agent is refused a new task.
+        Setting(
+            ASYNC_MAX_OPEN,
+            layers=("company", "organization"),
+            defaults={"personal": "20", "company": "20"},
+            choices=("5", "10", "20", "50"),
             is_limit=True,
         ),
         Setting(

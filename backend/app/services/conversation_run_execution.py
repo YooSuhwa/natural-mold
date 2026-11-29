@@ -486,6 +486,9 @@ async def _run_conversation(
                 # The conversation that started this work is given its end (best effort
                 # here; the queue recovery settles what a stopped worker leaves).
                 from app.async_tasks.results import deliver_after_run
+                from app.async_tasks.slots import release_after_run
 
+                # Its turn is free, also when it stopped for the user's approval.
+                await release_after_run(run_id, cfg.org_context)
                 await deliver_after_run(run_id, cfg.org_context)
             await dispatch_next_for_conversation(conversation_id)

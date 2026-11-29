@@ -94,7 +94,8 @@ class EnqueueRequest:
     resource_id: str | None = None
     idempotency_key: str | None = None
     max_attempts: int = 3
-    run_after: datetime | None = None
+    # A moment, or an expression the storing statement evaluates.
+    run_after: datetime | ColumnElement[datetime] | None = None
 
 
 async def enqueue(
@@ -114,7 +115,7 @@ async def enqueue(
         idempotency_key=request.idempotency_key,
         payload=request.payload,
         max_attempts=request.max_attempts,
-        run_after=request.run_after or queue_clock(db),
+        run_after=request.run_after if request.run_after is not None else queue_clock(db),
     )
     try:
         async with db.begin_nested():

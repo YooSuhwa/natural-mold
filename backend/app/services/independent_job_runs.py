@@ -4,6 +4,8 @@ approval resumes form the job's result."""
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -16,7 +18,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import lock_run_capacity
 from app.authz.scoping import private_scope_predicate
 from app.database import is_postgres
-from app.feature_settings import ASYNC_MAX_CONCURRENT, effective_limit
+from app.feature_settings import ASYNC_MAX_OPEN, effective_limit
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -162,20 +164,29 @@ def _ranked_job_runs(context: OrgContext, job_ids: Sequence[UUID]) -> Subquery:
     )
 
 
-async def reached_agent_task_limit(
-    db: AsyncSession, parent_id: UUID, context: OrgContext
-) -> int | None:
-    """Share one capacity check between initial tasks and follow-ups in different rooms."""
-    if is_postgres(db):
-        await lock_run_capacity(db, context.tenant_id)
-    active = await active_agent_task_count(db, parent_id, context)
-    limit = await effective_limit(db, ASYNC_MAX_CONCURRENT, context)
-    return active if active >= limit else None
+@dataclass(frozen=True, slots=True)
+class TaskRun:
+    """The run an agent-started task stands on now."""
+
+    job_id: UUID
+    run_id: UUID
+    status: str
+    source: str
+    created_at: datetime
+    stopped: bool  # the task was cancelled or ran out of time
+
+    @property
+    def open(self) -> bool:
+        """Still to be worked on: accepted, working, or waiting for the user's approval."""
+        if self.status in ("queued", "running", "canceling"):
+            return True
+        return self.status == "interrupted" and not self.stopped
 
 
-async def active_agent_task_count(
+async def agent_task_runs(
     db: AsyncSession, conversation_id: UUID, context: OrgContext
-) -> int:
+) -> list[TaskRun]:
+    """The latest run of every task this conversation's agent started."""
     job_ids = (
         await db.scalars(
             select(IndependentChatJob.id).where(
@@ -186,24 +197,59 @@ async def active_agent_task_count(
         )
     ).all()
     if not job_ids:
-        return 0
+        return []
     ranked = _ranked_job_runs(context, job_ids)
-    return int(
-        await db.scalar(
-            select(func.count())
-            .select_from(ranked)
-            .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
-            .where(
-                ranked.c.rank == 1,
-                ranked.c.status.in_(("queued", "running", "canceling"))
-                | (
-                    (ranked.c.status == "interrupted")
-                    & IndependentChatJob.cancel_requested_at.is_(None)
-                ),
-            )
+    rows = await db.execute(
+        select(
+            ranked.c.job_id,
+            ranked.c.run_id,
+            ranked.c.status,
+            ConversationRun.source,
+            ConversationRun.created_at,
+            IndependentChatJob.cancel_requested_at.is_not(None)
+            | IndependentChatJob.timed_out_at.is_not(None),
         )
-        or 0
+        .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
+        .join(ConversationRun, ConversationRun.id == ranked.c.run_id)
+        .where(ranked.c.rank == 1)
+        .execution_options(autoflush=False)
     )
+    return [TaskRun(*row) for row in rows]
+
+
+async def reached_open_task_limit(
+    db: AsyncSession, parent_id: UUID, context: OrgContext
+) -> int | None:
+    """Whether the parent already has as many unfinished tasks as it may keep.
+
+    Tasks that work, wait for a turn to work and wait for the user's approval all count.
+    How many of them work at once is a separate limit (``app.async_tasks.slots``).
+    """
+    if is_postgres(db):
+        await lock_run_capacity(db, context.tenant_id)
+    opened = await open_agent_task_count(db, parent_id, context)
+    limit = await effective_limit(db, ASYNC_MAX_OPEN, context)
+    return opened if opened >= limit else None
+
+
+async def open_agent_task_count(
+    db: AsyncSession, conversation_id: UUID, context: OrgContext
+) -> int:
+    runs = await agent_task_runs(db, conversation_id, context)
+    opened = sum(run.open for run in runs)
+    ended = [run.job_id for run in runs if not run.open and not run.stopped]
+    if not ended:
+        return opened
+    # A follow-up that waits to be started has opened its finished task again.
+    reopened = await db.scalar(
+        select(func.count(func.distinct(ConversationRunInput.sender_task_id))).where(
+            ConversationRunInput.sender_task_id.in_(ended),
+            ConversationRunInput.source == "parent_instruction",
+            ConversationRunInput.status == "pending",
+            ConversationRunInput.user_id == context.user_id,
+        )
+    )
+    return opened + int(reopened or 0)
 
 
 async def describe_jobs(

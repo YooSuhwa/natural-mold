@@ -573,8 +573,26 @@ Moldy's.
   approval keeps the follow-up until the decision, whatever the strategy. A run started
   by a follow-up belongs to the same task (`job_run_lineage`). A task that was cancelled
   or ran out of time drops the follow-ups its run never took and does not start again.
-- **Limits.** Tasks running at once per conversation
-  (`agents.async_subagents.max_concurrent`), minutes a task may run
+- **Turns.** Accepting a task and letting it work are separate (`slots.py`). Every
+  accepted task has its run and its `conversation.run` job at once and its tool call
+  returns the task id; a task's job is stored with a start time no worker reaches and is
+  moved to "now" while fewer tasks of the conversation work than
+  `agents.async_subagents.max_concurrent` (default 3). A turn is held by a job a worker
+  may claim and is free when the run stops being active, however it ended, including a
+  stop for the user's approval, so the next waiting task starts while that one waits.
+  The run the user's decision starts is accepted with the decision and waits in the same
+  line, ahead of tasks that have not begun; a follow-up's run waits there too. Turns are
+  handed out when a run is handed to the workers, right after a task's run ends, and by
+  the queue recovery, counted under the company's run capacity lock. Waiting uses none of
+  the task's time. A cancelled or timed-out task is never given a turn: the recovery
+  cancels a run such a task left waiting and closes the job of a run that ended while it
+  waited. The recovery runs whatever `INBOX_AGENT_SOURCES_ENABLED` says, so runs accepted
+  before a switch-off are still started or closed.
+- **Limits.** Unfinished tasks per conversation, counting working, waiting for a turn,
+  waiting for approval and finished tasks a follow-up has opened again
+  (`agents.async_subagents.max_open`, default 20; past it `start_async_task` and a
+  follow-up that would open a finished task are refused and nothing is queued), minutes
+  a task may work
   (`agents.async_subagents.max_minutes`, reported as `timeout`), and the inbox's limit on
   runs the parent starts without its user.
 

@@ -43,7 +43,7 @@ from app.services.conversation_run_queue_persistence import InputSender
 from app.services.independent_job_runs import (
     can_read_independent_child_conversation,
     describe_readable_jobs,
-    reached_agent_task_limit,
+    reached_open_task_limit,
 )
 from app.services.prepared_run_decisions import predecided_run
 
@@ -153,13 +153,16 @@ async def _accept_authorized_job(
                 status=409,
             )
         # The execution proof already holds this parent conversation. Check after the
-        # replay lookup so parallel starts share one limit and a retry uses no slot.
-        active = await reached_agent_task_limit(db, parent.id, context)
-        if active is not None:
+        # replay lookup so parallel starts share one limit and a retry counts once.
+        # Only unfinished tasks are capped here; how many work at once is decided when
+        # the run is handed to the workers.
+        opened = await reached_open_task_limit(db, parent.id, context)
+        if opened is not None:
             raise AppError(
                 "async_task_limit",
-                f"{active} tasks are already running, which is the limit. Wait for "
-                "one to finish or cancel one before starting another.",
+                f"{opened} tasks are unfinished (working, waiting their turn or waiting "
+                "for the user's approval), which is the limit. This task was not "
+                "accepted. Wait for results or cancel a task before starting another.",
                 status=409,
             )
     if data.source_child_task_id is not None:

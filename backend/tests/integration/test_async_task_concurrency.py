@@ -2,7 +2,8 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import cast
 from uuid import UUID
 
 import pytest
@@ -10,13 +11,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.agent_runtime.runtime_config import AsyncSubagentTarget
-from app.async_tasks import results, service
+from app.async_tasks import results, service, slots
 from app.async_tasks.service import TaskRefused, TaskScope
 from app.config import settings
 from app.database import ShieldedAsyncSession, tenant_session
+from app.feature_settings import ASYNC_MAX_OPEN, REGISTRY, Setting
 from app.models.agent import Agent
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.model import Model
+from app.services.independent_job_runs import agent_task_runs
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.integration.test_independent_chat_job_idempotency import _accepted_parent
@@ -52,6 +55,7 @@ async def family(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(service, "async_session", sessions)
     monkeypatch.setattr(results, "async_session", sessions)
+    monkeypatch.setattr(slots, "async_session", sessions)
     try:
         seed = async_sessionmaker(admin, expire_on_commit=False)
         ctx, room, run, target = await _accepted_parent(seed)
@@ -72,8 +76,20 @@ async def family(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
         await admin.dispose()
 
 
-async def test_parallel_tool_calls_share_the_conversation_task_limit(family: Family) -> None:
-    barrier = asyncio.Barrier(6)
+async def _working(family: Family) -> set[UUID]:
+    """Runs of the family's tasks a worker may claim now (their job is not waiting)."""
+    async with tenant_session(family.scope.context, maker=family.sessions) as db:
+        runs = [
+            run
+            for run in await agent_task_runs(db, family.scope.conversation_id, family.scope.context)
+            if run.status in ("queued", "running", "canceling")
+        ]
+        parked = await slots.waiting_runs(db, family.scope.context, [run.run_id for run in runs])
+        return {run.run_id for run in runs if run.run_id not in parked}
+
+
+async def _start_together(family: Family, calls: int) -> list[UUID | None]:
+    barrier = asyncio.Barrier(calls)
 
     async def start(call: str) -> UUID | None:
         async with tenant_session(family.scope.context, maker=family.sessions) as db:
@@ -89,7 +105,13 @@ async def test_parallel_tool_calls_share_the_conversation_task_limit(family: Fam
             return task.job.id
 
     async with asyncio.timeout(30):
-        launched = await asyncio.gather(*(start(str(i)) for i in range(6)))
+        return await asyncio.gather(*(start(str(i)) for i in range(calls)))
+
+
+async def test_parallel_tool_calls_are_all_accepted_and_three_may_work(family: Family) -> None:
+    launched = await _start_together(family, 10)
+
+    assert all(launched) and len(set(launched)) == 10
     async with tenant_session(family.scope.context, maker=family.sessions) as db:
         rows = list(
             await db.scalars(
@@ -98,13 +120,114 @@ async def test_parallel_tool_calls_share_the_conversation_task_limit(family: Fam
                 )
             )
         )
-        assert len(rows) == 3, [str(row.id) for row in rows]
-        assert {row.id for row in rows} == {ident for ident in launched if ident}
+        assert {row.id for row in rows} == set(launched)
         first = rows[0]
         replay, created = await service.start_task(
             db, family.scope, family.target, "Research", str(first.tool_call_id)
         )
         assert replay.job.id == first.id and not created
+    working = await _working(family)
+    assert len(working) == 3 and working <= {row.child_run_id for row in rows}
+
+
+async def test_parallel_tool_calls_share_the_cap_on_unfinished_tasks(
+    family: Family, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cap = REGISTRY[ASYNC_MAX_OPEN]
+    monkeypatch.setitem(
+        cast("dict[str, Setting]", REGISTRY),
+        ASYNC_MAX_OPEN,
+        replace(cap, defaults={"personal": "5", "company": "5"}),
+    )
+
+    launched = await _start_together(family, 8)
+
+    assert len([ident for ident in launched if ident]) == 5
+    assert len(await _working(family)) == 3
+
+
+async def test_runs_ending_at_once_hand_out_each_free_turn_once(family: Family) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.conversation_run_state import transition_run
+
+    ctx = family.scope.context
+    await _start_together(family, 10)
+    first = await _working(family)
+    assert len(first) == 3
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        for run_id in first:
+            run = await db.get(ConversationRun, run_id)
+            assert run
+            await transition_run(db, run, "running", worker_instance_id="worker-a")
+            await transition_run(db, run, "completed")
+        await db.commit()
+
+    # Three workers finish three runs and look for free turns in separate sessions.
+    async with asyncio.timeout(30):
+        started = await asyncio.gather(
+            *(slots.release_parent(family.scope.conversation_id, ctx) for _ in range(3))
+        )
+
+    handed = [run_id for batch in started for run_id in batch]
+    assert len(handed) == len(set(handed)) == 3
+    assert await _working(family) == set(handed)
+
+
+async def test_a_task_waiting_for_approval_frees_its_turn_and_resumes_in_line(
+    family: Family,
+) -> None:
+    from app.conversation_runs.jobs import enqueue_run
+    from app.models.conversation_run import ConversationRun
+    from app.services.agent_execution_acceptance import (
+        OwnedExecutionRequest,
+        accept_owned_execution,
+    )
+    from app.services.conversation_run_state import transition_run
+
+    ctx = family.scope.context
+    await _start_together(family, 5)
+    waiting, *busy = sorted(await _working(family), key=str)
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        run = await db.get(ConversationRun, waiting)
+        assert run
+        await transition_run(db, run, "running", worker_instance_id="worker-a")
+        await transition_run(db, run, "interrupted", interrupt_id="send-mail")
+        await db.commit()
+    await slots.release_after_run(waiting, ctx)
+    working = await _working(family)
+    assert len(working) == 3 and waiting not in working
+
+    # The user's decision is accepted while three tasks work: it is kept, not started.
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        run = await db.get(ConversationRun, waiting)
+        assert run and run.agent_id
+        accepted = await accept_owned_execution(
+            db,
+            OwnedExecutionRequest(
+                conversation_id=run.conversation_id,
+                root_agent_id=run.agent_id,
+                context=ctx,
+                source="chat",
+                run_source="resume",
+                parent_run_id=run.id,
+                interrupt_id="send-mail",
+                input_preview=None,
+            ),
+        )
+        await enqueue_run(db, ctx, run_id=accepted.run_id)
+        await db.commit()
+    assert await _working(family) == working
+
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        done = await db.get(ConversationRun, busy[0])
+        assert done
+        await transition_run(db, done, "running", worker_instance_id="worker-b")
+        await transition_run(db, done, "completed")
+        await db.commit()
+    await asyncio.gather(*(slots.release_after_run(busy[0], ctx) for _ in range(2)))
+    after = await _working(family)
+    # The freed turn goes to the approved task before a task that never started.
+    assert accepted.run_id in after and len(after) == 3
 
 
 async def test_child_execution_recognizes_a_run_started_by_a_parent_follow_up(
@@ -273,6 +396,7 @@ async def test_cancel_parent_with_children_while_a_completed_child_delivers(fami
 
 
 async def test_a_follow_up_waits_for_a_task_slot_before_restarting(family: Family) -> None:
+    from app.conversation_runs.jobs import enqueue_run
     from app.models.conversation_run import ConversationRun
     from app.services.conversation_run_queue_service import claim_next_input
     from app.services.conversation_run_state import transition_run
@@ -296,14 +420,16 @@ async def test_a_follow_up_waits_for_a_task_slot_before_restarting(family: Famil
         )
         await db.commit()
         child_id = task.job.child_conversation_id
-        assert await claim_next_input(db, conversation_id=child_id, context=ctx) is None
+        # The follow-up's run is accepted at once; what waits is its turn to work.
+        picked = await claim_next_input(db, conversation_id=child_id, context=ctx)
+        assert picked and picked.input.id == receipt.queued.id
+        await enqueue_run(db, ctx, run_id=picked.run.id, input_id=picked.input.id)
         await db.commit()
-        await db.refresh(receipt.queued)
-        assert receipt.queued.status == "pending"
+        assert picked.run.id not in await _working(family)
         finished = await db.get(ConversationRun, busy.job.child_run_id)
         assert finished
         await transition_run(db, finished, "running", worker_instance_id="worker-b")
         await transition_run(db, finished, "completed")
         await db.commit()
-        picked = await claim_next_input(db, conversation_id=child_id, context=ctx)
-        assert picked and picked.input.id == receipt.queued.id
+    await slots.release_after_run(busy.job.child_run_id, ctx)
+    assert picked.run.id in await _working(family)
