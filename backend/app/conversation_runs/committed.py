@@ -3,7 +3,9 @@
 The process that executes a run stores its events as it goes. A response that used to be
 fed by that process's memory (a legacy SSE response, an Agent API stream) follows the
 stored events instead when the run executes somewhere else: each read runs under the
-reader's own authorization and a wake only shortens the sleep between two reads.
+reader's own authorization and a wake only shortens the sleep between two reads. A reader
+whose right to the run can be written as a predicate has it evaluated in the statement
+that reads the events, so a read is one statement and decides on the same snapshot.
 
 When the stream ends depends on who wrote the events:
 
@@ -25,7 +27,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from sqlalchemy import and_, case, func, literal, null, select
+from sqlalchemy import ColumnElement, and_, case, func, literal, null, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +60,10 @@ class CommittedRun:
     authorize: Callable[[AsyncSession], Awaitable[None]]
     # Closing events of a writer that stores them after its run has ended.
     end_events: Collection[str] = ()
+    # The reader's right to the run as a predicate. It is then read in the statement that
+    # reads the events, and ``authorize`` is asked only when it is false: the predicate
+    # may be narrower than the full check, never wider.
+    grant: ColumnElement[bool] | None = None
 
 
 @dataclass(slots=True)
@@ -102,6 +108,7 @@ class _Read:
     stored: bool  # the turn has a trace row
     status: str | None  # the run's status, ``None`` when the reader cannot see the run
     active: bool
+    granted: bool  # the target's grant held in this read (always true without one)
 
 
 async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Read:
@@ -121,6 +128,7 @@ async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Rea
             prefix.label("legacy_events"),
             MessageEventChunk.seq_end,
             MessageEventChunk.events,
+            (literal(True) if target.grant is None else target.grant).label("granted"),
         )
         .select_from(select(literal(1)).subquery())
         .outerjoin(
@@ -157,7 +165,14 @@ async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Rea
         if row.seq_end is not None:
             events.extend(row.events or [])
             watermark = max(watermark, row.seq_end)
-    return _Read(events, watermark, head.record_id is not None, head.status, bool(head.is_active))
+    return _Read(
+        events,
+        watermark,
+        head.record_id is not None,
+        head.status,
+        bool(head.is_active),
+        bool(head.granted),
+    )
 
 
 async def follow(
@@ -179,8 +194,12 @@ async def follow(
         while True:
             try:
                 async with target.session() as db:
-                    await target.authorize(db)
+                    if target.grant is None:
+                        await target.authorize(db)
                     read = await _read(db, target, cursor)
+                    if not read.granted:
+                        # Nothing of this read is delivered unless the full check allows it.
+                        await target.authorize(db)
             except AppError as error:
                 if error.status in {401, 403, 404} or error.code == "no_organization":
                     return

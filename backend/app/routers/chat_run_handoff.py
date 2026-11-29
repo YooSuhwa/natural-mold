@@ -17,7 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import event_names
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.streaming import format_sse
-from app.authz.conversation_scope import can_read_conversation_run_id, load_private_conversation
+from app.authz.conversation_scope import (
+    can_read_conversation_run_id,
+    conversation_read_predicate,
+    load_private_conversation,
+)
 from app.authz.org_context import OrgContext
 from app.conversation_runs import commands, committed
 from app.conversation_runs.jobs import enqueue_stored_run
@@ -136,6 +140,8 @@ def _target(
         str(run_id),
         lambda: tenant_session(context, maker=conversation_stream_service.async_session),
         authorize,
+        # An ordinary conversation of the reader is decided by the read itself.
+        grant=conversation_read_predicate(conversation_id, context),
     )
 
 

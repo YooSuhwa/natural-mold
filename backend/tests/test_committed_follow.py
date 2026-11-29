@@ -8,19 +8,27 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from sqlalchemy import event as sa_event
+from sqlalchemy import literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_scope import conversation_read_predicate
 from app.conversation_runs import committed
+from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.jobs import wake
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.user import User
 from app.services import trace_storage
 from tests.authz.g03_support import seed_conversation
+from tests.authz.unit_scope_fixture import ensure_unit_scope, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.sqlite_test_engine import engine
 
 
 async def _allowed(_db: AsyncSession) -> None:
@@ -340,3 +348,89 @@ async def test_a_reader_whose_access_was_revoked_gets_nothing_more(db: AsyncSess
 
     await asyncio.wait_for(reader.task, 5)  # ended without an error and without event 2
     assert reader.queue.empty()
+
+
+async def _member_running(db: AsyncSession) -> tuple[Conversation, uuid.UUID]:
+    """A running run of a reader with a real account and membership graph."""
+    conversation, run_id = await _running(db)
+    await ensure_unit_scope(db, CurrentUser(id=TEST_USER_ID, email="m@test.dev", name="M"))
+    await db.commit()
+    return conversation, run_id
+
+
+async def test_a_grant_is_read_with_the_events_and_the_full_check_is_not_asked(
+    db: AsyncSession,
+) -> None:
+    conversation, run_id = await _member_running(db)
+    await _commit(db, conversation, run_id, 1)
+    asked = 0
+
+    async def authorize(_db: AsyncSession) -> None:
+        nonlocal asked
+        asked += 1
+        raise AppError("conversation_not_found", "not found", status=404)
+
+    grant = conversation_read_predicate(conversation.id, unit_context(TEST_USER_ID))
+    reader = _Reader(replace(_target(conversation, run_id, authorize), grant=grant))
+
+    assert await reader.next() == ["1"]
+    await _commit(db, conversation, run_id, 2)
+    assert await reader.next() == ["2"]
+    assert asked == 0
+
+    # The reader's account is closed in the transaction that stores the next event.
+    owner = await db.get(User, TEST_USER_ID)
+    assert owner is not None
+    owner.is_active = False
+    await _commit(db, conversation, run_id, 3)
+
+    await asyncio.wait_for(reader.task, 5)  # ended without event 3
+    assert reader.queue.empty()
+    assert asked == 1  # the predicate no longer held, and the full check refused too
+
+
+async def test_a_reader_the_grant_does_not_cover_is_decided_by_the_full_check(
+    db: AsyncSession,
+) -> None:
+    """A predicate may be narrower than the full check (a background child, for one)."""
+    conversation, run_id = await _running(db)
+    await _commit(db, conversation, run_id, 1)
+    asked = 0
+
+    async def authorize(_db: AsyncSession) -> None:
+        nonlocal asked
+        asked += 1
+
+    reader = _Reader(replace(_target(conversation, run_id, authorize), grant=literal(False)))
+
+    assert await reader.next() == ["1"]
+    await _commit(db, conversation, run_id, 2)
+    assert await reader.next() == ["2"]
+    assert asked == 2
+    await _finalize(db, conversation, run_id)
+    await asyncio.wait_for(reader.task, 5)
+
+
+async def test_a_granted_read_is_one_statement(db: AsyncSession) -> None:
+    conversation, run_id = await _member_running(db)
+    await _commit(db, conversation, run_id, 1)
+    grant = conversation_read_predicate(conversation.id, unit_context(TEST_USER_ID))
+
+    async def never(_db: AsyncSession) -> None:
+        raise AssertionError("the grant held: the full check is not asked")
+
+    target = replace(_target(conversation, run_id, never), grant=grant)
+    statements: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    sa_event.listen(engine.sync_engine, "before_cursor_execute", record)
+    try:
+        reader = _Reader(target)
+        assert await reader.next() == ["1"]
+    finally:
+        sa_event.remove(engine.sync_engine, "before_cursor_execute", record)
+    reader.task.cancel()
+
+    assert len(statements) == 1, statements
