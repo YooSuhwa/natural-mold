@@ -417,8 +417,8 @@ class Settings(AuthzSettings):
     # Organizations enrolled before the ``chat.goals`` setting existed. They stay on until
     # their company or organization saves a choice. New enrollment uses the setting.
     conversation_goal_org_ids: frozenset[UUID] = frozenset()
-    # Opt-in for checkpoint recovery of ordinary runs with durable owner fencing.
-    chat_run_recovery_enabled: bool = False
+    # Recover eligible ordinary runs from checkpoints with durable owner fencing.
+    chat_run_recovery_enabled: bool = True
     chat_run_recovery_max_attempts: int = Field(default=2, ge=0)
     # How long an enrolled chat run (a direct API chat that holds a recovery owner) may
     # miss heartbeats before another API process takes it over, and how often the leader

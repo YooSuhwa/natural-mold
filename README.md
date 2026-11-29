@@ -381,6 +381,8 @@ important settings:
 | `TENANT_PURGE_ENABLED` | `false` | Daily job that permanently deletes companies whose deletion grace period has ended. Scheduling and cancelling a deletion work either way. |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Must include every frontend origin. |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | Frontend; inlined into the bundle at build time. |
+| `CHAT_RUN_RECOVERY_ENABLED` | `true` | Another API can take over an eligible chat after its owner stops sending heartbeats. Set `false` to stop enrolling chats and close abandoned ones on the general sweep. |
+| `CHAT_RUN_EXECUTION` | `api` | Set `worker` to send supported runs to an available run worker. |
 | `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | Ordinary and side chat transport. Set `langgraph_v3` at build time to use the previous transport. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |

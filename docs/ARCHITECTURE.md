@@ -310,10 +310,11 @@ by whichever process executes it.
 | Workflow agent steps | the workflow job worker that runs the step (`workflow.run`); a step's approved tool call resumes as a chat run (row above) |
 | Builder, Assistant | accepting API process (out of scope) |
 
-The default is `CHAT_RUN_EXECUTION=api`, and handover recovery (`CHAT_RUN_RECOVERY_ENABLED`)
-stays off by default. A default change requires verification of all in-scope paths on
-PostgreSQL with two API processes and two run workers, including recovery, public
-stream behavior and the database and latency budgets.
+Handover recovery for eligible chats defaults to `CHAT_RUN_RECOVERY_ENABLED=true`.
+Set it to `false` to stop enrolling chats and let the general sweep close abandoned
+enrolled runs with `recovery_disabled`. Execution defaults to `CHAT_RUN_EXECUTION=api`.
+Changing the execution default requires all supported routes to meet the database and
+latency budgets on PostgreSQL with two API processes and two run workers.
 
 Stored commands (`backend/app/conversation_runs/commands.py`). A plain message is stored
 as it is. An edit, a regeneration and an interrupt answer start from a checkpoint and
