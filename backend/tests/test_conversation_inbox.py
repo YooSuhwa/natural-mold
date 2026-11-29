@@ -336,6 +336,40 @@ async def test_a_conversation_starts_only_so_many_runs_nobody_typed_for(
     assert resumed is not None and resumed.id == waiting.id
 
 
+async def test_approval_resumes_do_not_reset_the_automatic_input_limit(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "inbox_auto_run_limit", 1)
+    target, sender = await _pair()
+    await post_to_inbox(db, _message(target, sender, key="first"))
+    await db.commit()
+    started = await _claim(db, target)
+    assert started is not None and started.run_id is not None
+    await _finish(db, started)
+    # A long approval chain still represents the same automatic turn. A historical
+    # row can lack its approval payload, so the source is what matters to this limit.
+    parent_id = started.run_id
+    for _ in range(15):
+        resumed = ConversationRun(
+            conversation_id=target,
+            agent_id=started.agent_id,
+            user_id=OWNER.user_id,
+            tenant_id=OWNER.tenant_id,
+            org_id=OWNER.org_id,
+            parent_run_id=parent_id,
+            source="resume",
+            status="completed",
+            is_active=False,
+        )
+        db.add(resumed)
+        await db.flush()
+        parent_id = resumed.id
+    await db.commit()
+    await post_to_inbox(db, _message(target, sender, key="another"))
+    await db.commit()
+    assert await _claim(db, target) is None
+
+
 async def test_the_inbox_lists_what_the_run_is_given_before_what_waits_for_later(
     db: AsyncSession,
 ) -> None:

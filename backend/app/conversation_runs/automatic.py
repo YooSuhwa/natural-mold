@@ -40,29 +40,24 @@ async def _streak(
     db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext, limit: int
 ) -> list[uuid.UUID]:
     """The latest runs agents started, back to the last one the user started."""
-    rows = (
-        await db.execute(
-            select(ConversationRun.id, ConversationRun.source, ConversationRun.metadata_json)
-            .where(
-                ConversationRun.conversation_id == conversation_id,
-                private_run_predicate(context),
-            )
-            .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
-            # A resume continues the run it follows and a goal follow-up has its own
-            # limit: neither counts, neither ends the streak.
-            .limit(limit * 4 + 8)
+    rows = await db.execute(
+        select(ConversationRun.id, ConversationRun.metadata_json[INBOX_SOURCE_KEY].as_string())
+        .where(
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+            # Neither an approval resume nor a goal follow-up starts a new inbox turn.
+            # Ignore them before limiting the history, however many there have been.
+            ConversationRun.source != "resume",
+            ConversationRun.metadata_json[_GOAL_INPUT_KEY].as_string().is_(None),
         )
-    ).all()
+        .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
+        .limit(limit)
+    )
     streak: list[uuid.UUID] = []
-    for run_id, source, metadata in rows:
-        metadata = metadata if isinstance(metadata, dict) else {}
-        if source == "resume" or _GOAL_INPUT_KEY in metadata:
-            continue
-        if not metadata.get(INBOX_SOURCE_KEY):
+    for run_id, inbox_source in rows:
+        if not inbox_source:
             break
         streak.append(run_id)
-        if len(streak) >= limit:
-            break
     return streak
 
 
