@@ -23,8 +23,10 @@ from typing import Any, Literal
 from sqlalchemy import (
     ColumnElement,
     Insert,
+    Text,
     and_,
     bindparam,
+    cast,
     func,
     insert,
     lambda_stmt,
@@ -170,6 +172,11 @@ def _chunk_insert() -> Insert:
 
 
 _INSERT_CHUNK = _chunk_insert()
+# PostgreSQL delivers this notification with the transaction that inserts the row.
+# A rolled-back insertion (including a rolled-back savepoint) sends nothing.
+_PG_INSERT_CHUNK = _INSERT_CHUNK.returning(
+    func.pg_notify(wake.CHANNEL, cast(MessageEventChunk.conversation_id, Text))
+)
 
 
 async def append_events(
@@ -214,8 +221,9 @@ async def append_events(
     # could use an older READ COMMITTED snapshot.
     new_events = _dedupe_events(events_chunk, known_event_ids)
     event_ids = _event_ids(new_events)
+    postgres = is_postgres(db)
     row = await db.scalars(
-        _PG_TRACE_PARENT if is_postgres(db) else _SQLITE_TRACE_PARENT,
+        _PG_TRACE_PARENT if postgres else _SQLITE_TRACE_PARENT,
         {
             "conversation": conversation_id,
             "message": assistant_msg_id,
@@ -235,7 +243,7 @@ async def append_events(
         # Legacy inline events occupy the prefix. An evicted retry prefix
         # reserves one missing ordinal so readers request a fresh snapshot.
         await db.execute(
-            _INSERT_CHUNK,
+            _PG_INSERT_CHUNK if postgres else _INSERT_CHUNK,
             {
                 "turn_id": record.id,
                 "room": conversation_id,
@@ -251,7 +259,8 @@ async def append_events(
                 "payload": [_stored_event(evt) for evt in new_events],
             },
         )
-        await wake.announce(db, conversation_id)
+        if not postgres:
+            await wake.announce(db, conversation_id)
     return record
 
 

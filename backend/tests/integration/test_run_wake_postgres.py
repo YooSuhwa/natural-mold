@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from asyncpg import Connection
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -17,7 +18,11 @@ from sqlalchemy.ext.asyncio import (
 
 from app import database
 from app.jobs import wake
-from tests.integration.test_conversation_queue_concurrency import _postgres_session_factory
+from app.services import trace_storage
+from tests.integration.test_conversation_queue_concurrency import (
+    _postgres_session_factory,
+    _seed_conversation,
+)
 
 type Connections = tuple[async_sessionmaker[AsyncSession], AsyncEngine, str]
 
@@ -129,3 +134,50 @@ async def test_listener_preserves_a_single_slot_request_pool(connections: Connec
     await _until(wake.listening)
     async with database.engine.connect() as request:
         assert await request.scalar(text("SELECT 1")) == 1
+
+
+async def test_trace_notifies_only_for_committed_chunks(connections: Connections) -> None:
+    writers, _, _ = connections
+    _, _, conversation_id = await _seed_conversation(writers)
+    trace_id = str(uuid4())
+    wake.start()
+    await _until(wake.listening)
+    async with writers() as db:
+
+        async def append(*ids: str) -> None:
+            await trace_storage.append_events(
+                db,
+                conversation_id=conversation_id,
+                assistant_msg_id=trace_id,
+                events_chunk=[{"id": ident} for ident in ids],
+            )
+
+        with wake.Waiter(conversation_id) as frames:
+            savepoint = await db.begin_nested()
+            await append("discarded")
+            await savepoint.rollback()
+            await db.commit()
+
+            await append("rolled-back")
+            await db.rollback()
+
+            async with db.begin_nested():
+                await append("stored")
+            assert not await frames.wait(0.1)
+            await db.commit()
+            assert await frames.wait(2)
+
+            # A replay has no new chunk. The failed insertion has a valid last
+            # ID, but its first ID exceeds the chunk column's size.
+            await append("stored")
+            await db.commit()
+            with pytest.raises(DBAPIError):
+                await append("x" * 256, "valid-tail")
+            await db.rollback()
+            # The listener processes the barrier after all previous commits.
+            barrier = uuid4()
+            with wake.Waiter(barrier) as caught_up:
+                await wake.announce(db, barrier)
+                await db.commit()
+                assert await caught_up.wait(2)
+            assert not await frames.wait(0.05)
