@@ -147,12 +147,15 @@ async def test_followed_legacy_run_rechecks_child_delegation_and_run_lineage(
     from app.routers.chat_run_handoff import _target
 
     context, _, child, job = delegation
-    target = _target(job.child_conversation_id, child.id, context)
-    await target.authorize(db)
+    authorize_child = _target(job.child_conversation_id, child.id, context).authorize
+    assert callable(authorize_child)
+    await authorize_child(db)
     unrelated = _child_run(db, job, source="start", parent_id=None)
     await db.commit()
+    authorize_unrelated = _target(job.child_conversation_id, unrelated.id, context).authorize
+    assert callable(authorize_unrelated)
     with pytest.raises(AppError) as outside_lineage:
-        await _target(job.child_conversation_id, unrelated.id, context).authorize(db)
+        await authorize_unrelated(db)
     assert outside_lineage.value.status == 404
 
     await db.execute(
@@ -163,7 +166,7 @@ async def test_followed_legacy_run_rechecks_child_delegation_and_run_lineage(
     )
     await db.commit()
     with pytest.raises(AppError) as no_longer_delegated:
-        await target.authorize(db)
+        await authorize_child(db)
     assert no_longer_delegated.value.status == 404
 
 
