@@ -55,8 +55,17 @@ export function isUserSteer(receipt: Pick<RunSteerReceipt, 'source'>): boolean {
 export function useApplyQueuedInstruction() {
   const client = useQueryClient()
   return async (item: ConversationRunInput, runId: string) => {
-    await conversationRunInputsApi.promote(item.conversation_id, item.id, item.revision, runId)
+    try {
+      await conversationRunInputsApi.promote(item.conversation_id, item.id, item.revision, runId)
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'STEER_ATTACHMENTS_DISABLED') {
+        void client.invalidateQueries({ queryKey: featureSettingKeys.mine })
+        return 'attachmentsDisabled'
+      }
+      throw error
+    }
     await client.invalidateQueries({ queryKey: conversationQueryKeys.steers(item.conversation_id) })
+    return 'applied'
   }
 }
 

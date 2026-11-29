@@ -42,6 +42,7 @@ from app.models.conversation_run_steer import ConversationRunSteer
 from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.services import conversation_run_service
 from app.services import steer_inputs as steer_inputs_module
+from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     require_queue_executable,
@@ -346,6 +347,7 @@ async def admit_steer(
     check_current_policy: bool = False,
     attachment_ids: Sequence[UUID] = (),
     resources: ChatResourceContextRequest | None = None,
+    queued_extras: steer_inputs_module.SteerExtras | None = None,
 ) -> ConversationRunSteer:
     """Return the original receipt on retry even after its run ends."""
     steer_inputs = steer_inputs_module
@@ -375,9 +377,19 @@ async def admit_steer(
             if existing.refused_text_digest
             else existing.text == text
         )
-        same_extras = list(existing.attachment_ids or []) == [
-            str(item) for item in dict.fromkeys(attachment_ids)
-        ] and steer_inputs.same_references(existing.resource_context, resources)
+        if queued_extras is not None:
+            same_extras = (
+                steer_inputs.SteerExtras(
+                    existing.attachment_ids or [],
+                    existing.image_description_admission,
+                    existing.resource_context,
+                )
+                == queued_extras
+            )
+        else:
+            same_extras = list(existing.attachment_ids or []) == [
+                str(item) for item in dict.fromkeys(attachment_ids)
+            ] and steer_inputs.same_references(existing.resource_context, resources)
         if not same_run or not same_text or not same_extras:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
@@ -396,14 +408,20 @@ async def admit_steer(
             raise _conflict("STEER_RUN_INACTIVE")
         await _require_chat_origin(db, run, context)
     status, batch = ("pending", []) if late else await _admission_status(db, run, context)
-    extras = await steer_inputs.accept_extras(
-        db,
-        conversation_id=conversation_id,
-        agent_id=agent_id,
-        context=context,
-        attachment_ids=attachment_ids,
-        resources=resources,
-    )
+    if queued_extras is not None:
+        await steer_inputs.authorize_queued_extras(
+            db, ResourceContextScope(context, agent_id, conversation_id), queued_extras
+        )
+        extras = queued_extras
+    else:
+        extras = await steer_inputs.accept_extras(
+            db,
+            conversation_id=conversation_id,
+            agent_id=agent_id,
+            context=context,
+            attachment_ids=attachment_ids,
+            resources=resources,
+        )
     last_sequence = await db.scalar(
         select(func.max(ConversationRunSteer.sequence)).where(
             ConversationRunSteer.conversation_id == conversation_id

@@ -91,7 +91,10 @@ const parentInstruction =
   `The agent that started this task sent a follow-up instruction. ${NOT_THE_USER}\n` +
   '<parent-instruction>\nOnly domestic vendors.\n</parent-instruction>\nContinue the task.'
 
-function controller(sources: Record<string, string> = {}): ServerMessageQueueController {
+function controller(
+  sources: Record<string, string> = {},
+  attached = false,
+): ServerMessageQueueController {
   const items = mocks.queueItems.map((item, index) => ({
     id: item.id,
     conversation_id: 'conversation-1',
@@ -104,7 +107,7 @@ function controller(sources: Record<string, string> = {}): ServerMessageQueueCon
     revision: 1,
     input_payload: { messages: [{ role: 'user', content: item.prompt }] },
     resource_context: [],
-    attachment_ids: [],
+    attachment_ids: attached && index === 0 ? ['file-1'] : [],
     checkpoint_id: null,
     claimed_at: null,
     created_at: '2026-09-06T00:00:00',
@@ -160,6 +163,36 @@ describe('ServerMessageQueuePanel', () => {
       expect(promote).toHaveBeenCalledWith('conversation-1', 'input-1', 1, 'original-run')
       expect(queue.move).not.toHaveBeenCalled()
     } finally {
+      promote.mockRestore()
+    }
+  })
+
+  it.each([true, false])('applies queued attachments only when enabled (%s)', async (enabled) => {
+    const queue = controller({}, true)
+    const mine = vi.spyOn(featureSettingsApi, 'mine').mockResolvedValue({
+      settings: [],
+      steer_attachments_enabled: enabled,
+    })
+    const promote = vi
+      .spyOn(conversationRunInputsApi, 'promote')
+      .mockResolvedValue(queue.getSnapshot().items[0])
+    try {
+      render(
+        <ServerMessageQueueProvider controller={queue}>
+          <ServerMessageQueuePanel labels={labels} steerRunId="original-run" />
+        </ServerMessageQueueProvider>,
+      )
+      const user = userEvent.setup()
+      await user.click(screen.getAllByRole('button', { name: 'Steer' })[0])
+      if (enabled) {
+        await user.click(await screen.findByRole('button', { name: '진행 중인 작업에 반영' }))
+        expect(promote).toHaveBeenCalledWith('conversation-1', 'input-1', 1, 'original-run')
+      } else {
+        expect(screen.queryByRole('button', { name: '진행 중인 작업에 반영' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Send now' })).toBeVisible()
+      }
+    } finally {
+      mine.mockRestore()
       promote.mockRestore()
     }
   })

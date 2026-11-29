@@ -30,12 +30,16 @@ from app.config import settings
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.conversation import Conversation
-from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_input import ConversationRunInput, JsonValue
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
 from app.schemas.chat_resource_context import ChatResourceContextRequest, ChatResourceReference
 from app.schemas.conversation_run_steer import ConversationRunSteerResponse
 from app.services import conversation_run_queue_service, conversation_run_service
+from app.services.chat_resource_context import ChatResourceContextResolver
+from app.services.chat_resource_context_sources import ResourceContextScope
+from app.services.conversation_run_queue_promotion import apply_pending_input
 from app.services.conversation_run_steer_rollover import queue_at_end
 from app.services.conversation_run_steers import (
     admit_steer,
@@ -105,6 +109,73 @@ async def _vision(db: AsyncSession, run: Any, supports: bool | None) -> str:
     model.supports_vision = supports
     await db.commit()
     return str(model.id)
+
+
+@pytest.mark.parametrize("mode", ["applied", "disabled", "withdrawn", "foreign_upload"])
+async def test_apply_queued_instruction_preserves_and_rechecks_its_extras(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    run = await _running(db)
+    assert run.agent_id is not None
+    upload = await _upload(db, tmp_path, conversation_id=run.conversation_id)
+    source = await _upload(db, tmp_path, conversation_id=run.conversation_id)
+    resource = ChatResourceContextRequest(
+        resources=[ChatResourceReference(kind="file", id=source.id)]
+    )
+    frozen = await ChatResourceContextResolver(
+        db, ResourceContextScope(OWNER, run.agent_id, run.conversation_id)
+    ).resolve(resource)
+    input_payload = rollover_payload("Use the attached material.", frozen.model_dump(mode="json"))
+    queued = await conversation_run_queue_service.enqueue_input(
+        db,
+        conversation_id=run.conversation_id,
+        context=OWNER,
+        client_request_id=str(uuid.uuid4()),
+        source="chat",
+        input_payload=input_payload,
+        attachment_ids=[upload.id],
+        checkpoint_id=None,
+        priority=0,
+    )
+    admission: dict[str, JsonValue] = {"root_model_id": "pinned-at-queue-time", "images": {}}
+    queued.image_description_admission = admission
+    if mode == "disabled":
+        monkeypatch.setattr(settings, "chat_steer_attachments_enabled", False)
+    elif mode == "withdrawn":
+        await db.delete(source)
+    elif mode == "foreign_upload":
+        upload.user_id = uuid.uuid4()
+    await db.commit()
+    arguments = {
+        "conversation_id": run.conversation_id,
+        "input_id": queued.id,
+        "context": OWNER,
+        "expected_revision": queued.revision,
+        "run_id": run.id,
+    }
+    if mode != "applied":
+        expected = 409 if mode == "disabled" else 404
+        with pytest.raises((HTTPException, AppError)) as refused:
+            await apply_pending_input(db, **arguments)
+        error = refused.value
+        assert (error.status_code if isinstance(error, HTTPException) else error.status) == expected
+        if mode == "disabled":
+            assert isinstance(error, HTTPException)
+            assert isinstance(error.detail, dict)
+            assert error.detail.get("code") == "STEER_ATTACHMENTS_DISABLED"
+        assert queued.status == "pending"
+        assert await db.scalar(select(ConversationRunSteer)) is None
+        return
+
+    assert (await apply_pending_input(db, **arguments)).status == "canceled"
+    await db.commit()
+    assert (await apply_pending_input(db, **arguments)).id == queued.id
+    [receipt] = (await db.scalars(select(ConversationRunSteer))).all()
+    assert receipt.run_id == run.id
+    assert receipt.attachment_ids == [str(upload.id)]
+    assert receipt.image_description_admission == admission
+    assert rollover_payload(receipt.text, receipt.resource_context) == queued.input_payload
+    assert run.cancel_requested_at is None
 
 
 async def test_attachments_wait_for_the_installation_to_allow_them(

@@ -5,7 +5,12 @@ import { RotateCcwIcon } from 'lucide-react'
 import { useContext } from 'react'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
-import { MAX_STEER_CHARS, useApplyQueuedInstruction } from '@/lib/hooks/use-conversation-run-steers'
+import {
+  MAX_STEER_ATTACHMENTS,
+  MAX_STEER_CHARS,
+  useApplyQueuedInstruction,
+} from '@/lib/hooks/use-conversation-run-steers'
+import { useSteerAttachmentsEnabled } from '@/lib/hooks/use-feature-settings'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -59,10 +64,12 @@ export function ServerMessageQueuePanel({
   readonly watching?: boolean
 }) {
   const t = useTranslations('chat.applyNow')
+  const tSteer = useTranslations('chat.runSteer')
   const tInbox = useTranslations('chat.inboxMessage')
   const inboxHeader = useInboxMessageHeader()
   const agentSteers = useAgentInboxSteers(conversationId, watching) ?? []
   const applyQueued = useApplyQueuedInstruction()
+  const steerAttachmentsEnabled = useSteerAttachmentsEnabled()
   const controller = useServerMessageQueueController()
   const snapshot = useServerMessageQueueSnapshot()
   useWatchForQueueArrivals(conversationId, controller, snapshot)
@@ -130,14 +137,17 @@ export function ServerMessageQueuePanel({
       steerRunId &&
       item?.source === 'chat' &&
       !item.checkpoint_id &&
-      !item.attachment_ids.length &&
-      !item.resource_context?.length &&
+      (steerAttachmentsEnabled
+        ? item.attachment_ids.length <= MAX_STEER_ATTACHMENTS
+        : !item.attachment_ids.length && !item.resource_context?.length) &&
       text.trim() &&
       Array.from(text.trim()).length <= MAX_STEER_CHARS
     const apply = steerable
       ? async () => {
           try {
-            await applyQueued(item, steerRunId)
+            if ((await applyQueued(item, steerRunId)) === 'attachmentsDisabled') {
+              toast.error(tSteer('attachmentsDisabled'))
+            }
           } catch {
             toast.error(labels.failed)
           } finally {

@@ -23,7 +23,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -55,6 +55,9 @@ from app.services.conversation_run_queue_persistence import (
     enqueue_input_with_result,
     persist_direct_input,
 )
+
+if TYPE_CHECKING:
+    from app.services.steer_inputs import SteerExtras
 
 _DELIVERY: Final = uuid.UUID("5d3a2c1e-9d0b-4c58-9a51-1f6f2d0c7a10")
 # ``started``: the input of the run accepted with it. The rest wait: for the next run,
@@ -121,6 +124,7 @@ class UserSteer:
     check_current_policy: bool = False
     attachment_ids: tuple[uuid.UUID, ...] = ()
     resources: ChatResourceContextRequest | None = None
+    queued_extras: SteerExtras | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +224,7 @@ async def post_to_inbox(
             check_current_policy=post.check_current_policy,
             attachment_ids=post.attachment_ids,
             resources=post.resources,
+            queued_extras=post.queued_extras,
         )
         return InboxReceipt(_steer_placement(row), True, steer=row)
     return await _post_agent_input(db, post)

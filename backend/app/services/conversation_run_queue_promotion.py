@@ -16,8 +16,10 @@ from app.dependencies import CurrentUser
 from app.guardrails.detectors import mask_secret_spans
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
 from app.services import conversation_run_service
 from app.services.ag_ui_queue_edit import QueueTextMessage
+from app.services.chat_resource_context_payload import frozen_resource_context_from_payload
 from app.services.conversation_audit_service import record_conversation_run_audit
 from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
@@ -25,6 +27,7 @@ from app.services.conversation_run_queue_mutations import (
     require_queue_executable,
 )
 from app.services.conversation_run_queue_payload import refused_payload
+from app.services.steer_inputs import SteerExtras
 
 _INTERRUPT_PRIORITY = 100
 
@@ -115,18 +118,27 @@ async def apply_pending_input(
         queued.source != "chat"
         or queued.priority >= _INTERRUPT_PRIORITY
         or queued.checkpoint_id is not None
-        or queued.attachment_ids
-        or set(queued.input_payload) != {"messages"}
+        or queued.input_payload.keys() - {"messages", INTERNAL_RESOURCE_CONTEXT_KEY}
         or not isinstance(messages, list)
         or len(messages) != 1
     ):
-        raise _conflict("Only a plain text chat input can be applied to a running conversation")
+        raise _conflict("Only an ordinary chat input can be applied to a running conversation")
     try:
         text = QueueTextMessage.model_validate(messages[0]).text
     except ValidationError as exc:
         raise _conflict(
-            "Only a plain text chat input can be applied to a running conversation"
+            "Only an ordinary chat input can be applied to a running conversation"
         ) from exc
+    frozen = frozen_resource_context_from_payload(queued.input_payload)
+    queued_extras = (
+        SteerExtras(
+            queued.attachment_ids,
+            queued.image_description_admission,
+            frozen.model_dump(mode="json") if frozen is not None else None,
+        )
+        if queued.attachment_ids or frozen is not None
+        else None
+    )
     await post_to_inbox(
         db,
         UserSteer(
@@ -136,6 +148,7 @@ async def apply_pending_input(
             client_request_id=request_id,
             text=text,
             check_current_policy=True,
+            queued_extras=queued_extras,
         ),
     )
     if mask_secret_spans(text) != text:

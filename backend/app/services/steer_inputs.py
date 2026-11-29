@@ -100,6 +100,13 @@ def disabled() -> HTTPException:
     )
 
 
+def _require_extras_allowed(attachment_count: int) -> None:
+    if not settings.chat_steer_attachments_enabled:
+        raise disabled()
+    if attachment_count > MAX_STEER_ATTACHMENTS:
+        raise HTTPException(status_code=422, detail="Too many attachments for one instruction")
+
+
 async def _root_model_id(db: AsyncSession, agent_id: uuid.UUID) -> str | None:
     model_id = await db.scalar(select(Agent.model_id).where(Agent.id == agent_id))
     return str(model_id) if model_id else None
@@ -118,10 +125,7 @@ async def accept_extras(
     ordered = list(dict.fromkeys(attachment_ids))
     if not ordered and resources is None:
         return SteerExtras([], None, None)
-    if not settings.chat_steer_attachments_enabled:
-        raise disabled()
-    if len(ordered) > MAX_STEER_ATTACHMENTS:
-        raise HTTPException(status_code=422, detail="Too many attachments for one instruction")
+    _require_extras_allowed(len(ordered))
     admission: dict[str, JsonValue] | None = None
     if ordered:
         from app.services.ag_ui_start_effects import authorize_start_attachments
@@ -148,6 +152,30 @@ async def accept_extras(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         frozen = resolved.model_dump(mode="json")
     return SteerExtras([str(item) for item in ordered], admission or None, frozen)
+
+
+async def authorize_queued_extras(
+    db: AsyncSession, scope: ResourceContextScope, extras: SteerExtras
+) -> None:
+    """Recheck ownership without changing the queue's frozen files, references, or grant."""
+    _require_extras_allowed(len(extras.attachment_ids))
+    if extras.attachment_ids:
+        from app.services.ag_ui_start_effects import authorize_start_attachments
+
+        await authorize_start_attachments(
+            db,
+            scope.context,
+            scope.conversation_id,
+            [uuid.UUID(item) for item in extras.attachment_ids],
+            require_linked=True,
+        )
+    if extras.resource_context is not None:
+        try:
+            await ChatResourceContextResolver(db, scope).reauthorize(
+                FrozenChatResourceContext.model_validate(extras.resource_context)
+            )
+        except ResourceContextNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 def _identity(item: Any) -> tuple[object, ...]:
