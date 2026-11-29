@@ -157,8 +157,8 @@ async def _apply(db: AsyncSession, claim: leases.SandboxClaim) -> None:
         else:
             await leases.mark_unresolved(db, claim, "scope_changed")
         return
-    if scope.image != goal_sandbox_provider_fingerprint():
-        # A 404 from the wrong endpoint is not a deletion receipt.
+    profile_changed = scope.image != goal_sandbox_provider_fingerprint()
+    if profile_changed and claim.action != "delete":
         await leases.fail_maintenance(db, claim)
         return
     async with asyncio.timeout(_PROVIDER_TIMEOUT):
@@ -168,7 +168,9 @@ async def _apply(db: AsyncSession, claim: leases.SandboxClaim) -> None:
         if claim.action == "pause":
             confirmed = await provider.pause(claim.workspace_id, claim.provider_id)
         elif claim.action == "delete":
-            confirmed = await provider.delete(claim.workspace_id, claim.provider_id)
+            confirmed = await provider.delete(
+                claim.workspace_id, claim.provider_id, require_match=profile_changed
+            )
         else:
             raise ValueError("Unexpected workspace maintenance operation.")
     if confirmed:

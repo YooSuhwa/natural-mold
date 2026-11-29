@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
+from opensandbox.exceptions import SandboxApiException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -188,6 +189,30 @@ async def test_recovery_recognizes_completed_local_publication_without_provider(
     read.assert_not_awaited()
 
 
+async def test_workspace_from_previous_image_is_retired_after_provider_confirms_identity(
+    workspace, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scope, _ = workspace
+    writer = await _interrupted(db, scope, uuid4(), None)
+    row = await db.get(GoalSandbox, writer.workspace_id)
+    assert row is not None
+    row.state = "retiring"
+    await db.commit()
+    monkeypatch.setattr(settings, "skill_sandbox_image", "new-image")
+    delete = AsyncMock(side_effect=[False, True])
+    monkeypatch.setattr(provider, "delete", delete)
+
+    await maintenance.maintain_goal_sandboxes(maker=TestSession)
+    await db.refresh(row)
+    assert row.state == "retiring"
+    row.retry_after = None
+    await db.commit()
+    await maintenance.maintain_goal_sandboxes(maker=TestSession)
+    await db.refresh(row)
+    assert row.state == "deleted"
+    delete.assert_awaited_with(writer.workspace_id, "private-workspace", require_match=True)
+
+
 async def test_provider_checks_metadata_and_confirms_pause_or_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -213,6 +238,28 @@ async def test_provider_checks_metadata_and_confirms_pause_or_delete(
     info.status.state = "Paused"
     assert await provider.pause(workspace, "remote")
     assert manager.pause_sandbox.await_count == 1
+
+
+async def test_changed_provider_requires_positive_ownership_before_deleting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace = uuid4()
+    manager = AsyncMock()
+    missing = SandboxApiException("not found", status_code=404)
+    info = SimpleNamespace(id="remote", metadata=goal_workspace_metadata(workspace))
+
+    @asynccontextmanager
+    async def open_manager():
+        yield manager
+
+    monkeypatch.setattr(provider, "_manager", open_manager)
+    manager.get_sandbox_info.side_effect = [missing]
+    assert not await provider.delete(workspace, "remote", require_match=True)
+    manager.kill_sandbox.assert_not_awaited()
+
+    manager.get_sandbox_info.side_effect = [info, info, missing]
+    assert await provider.delete(workspace, "remote", require_match=True)
+    manager.kill_sandbox.assert_awaited_once_with("remote")
 
 
 def test_canonical_receipt_will_not_follow_links(tmp_path: Path) -> None:
