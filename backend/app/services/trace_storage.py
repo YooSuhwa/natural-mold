@@ -20,13 +20,16 @@ from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, and_, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_runtime.journal_continuity import JOURNAL_GAP_BEFORE
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
+from app.database import is_postgres
 from app.guardrails.detectors import mask_secret_spans
 from app.jobs import wake
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
@@ -128,75 +131,68 @@ async def append_events(
     if not events_chunk:
         return None
 
-    previous_end = (
-        select(MessageEventChunk.seq_end)
-        .where(_turn_chunks(MessageEvent))
-        .order_by(MessageEventChunk.seq_start.desc())
-        .limit(1)
-        .scalar_subquery()
+    # Acquire the parent row before choosing ordinals. Two connections appending
+    # to the same turn must read the previous tail *after* the earlier writer
+    # commits. A single statement reading the tail while waiting for that row
+    # could use an older READ COMMITTED snapshot.
+    new_events = _dedupe_events(events_chunk, known_event_ids)
+    event_ids = _event_ids(new_events)
+    write = pg_insert if is_postgres(db) else sqlite_insert
+    parent = write(MessageEvent).values(
+        conversation_id=conversation_id,
+        assistant_msg_id=assistant_msg_id,
+        events=[],
+        status=status,
+        last_event_id=event_ids[-1] if known_event_ids is not None and event_ids else None,
     )
-    existing = (
-        await db.execute(
-            select(MessageEvent, previous_end).where(
-                MessageEvent.assistant_msg_id == assistant_msg_id,
-                MessageEvent.conversation_id == conversation_id,
-            )
-        )
-    ).one_or_none()
-    record, tail = existing if existing is not None else (None, 0)
-
-    if record is None:
-        record = MessageEvent(
-            conversation_id=conversation_id,
-            assistant_msg_id=assistant_msg_id,
-            events=[],
-            status=status,
-            # completed_at은 finalize_turn에서 set. streaming 동안은 None.
-        )
-        db.add(record)
-        await db.flush()
-
-    existing_ids = (
-        known_event_ids
-        if known_event_ids is not None
-        else await _load_existing_event_ids(db, record)
+    changed: dict[str, Any] = {
+        "status": status,
+        "updated_at": datetime.now(UTC).replace(tzinfo=None),
+    }
+    if known_event_ids is not None and event_ids:
+        changed["last_event_id"] = parent.excluded.last_event_id
+    row = await db.scalars(
+        parent.on_conflict_do_update(
+            index_elements=[MessageEvent.assistant_msg_id],
+            set_=changed,
+            where=MessageEvent.conversation_id == conversation_id,
+        ).returning(MessageEvent),
+        execution_options={"populate_existing": True},
     )
-    new_events = [
-        evt
-        for evt in events_chunk
-        if not (isinstance(evt.get("id"), str) and evt.get("id") in existing_ids)
-    ]
+    record = row.one()
+    if known_event_ids is None:
+        new_events = _dedupe_events(new_events, await _load_existing_event_ids(db, record))
+        event_ids = _event_ids(new_events)
+        if event_ids:
+            record.last_event_id = event_ids[-1]
 
     if new_events:
-        seq_start = max(len(record.events or []), tail or 0) + 1
-        if any(evt.get(JOURNAL_GAP_BEFORE) is True for evt in new_events):
-            # An evicted retry prefix has unknown length. One missing ordinal
-            # makes readers restore a snapshot before claiming a contiguous suffix.
-            seq_start += 1
-        seq_end = seq_start + len(new_events) - 1
-        event_ids = [
-            str(evt.get("id"))
-            for evt in new_events
-            if isinstance(evt.get("id"), str) and evt.get("id")
-        ]
-        db.add(
-            MessageEventChunk(
+        # Legacy inline events occupy the prefix. An evicted retry prefix
+        # reserves one missing ordinal so readers request a fresh snapshot.
+        prefix = len(record.events or [])
+        last_chunk = (
+            select(MessageEventChunk.seq_end)
+            .where(_turn_chunks(record), MessageEventChunk.seq_end > prefix)
+            .order_by(MessageEventChunk.seq_start.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        gap = int(any(evt.get(JOURNAL_GAP_BEFORE) is True for evt in new_events))
+        first = func.coalesce(last_chunk, prefix) + gap + 1
+        await db.execute(
+            insert(MessageEventChunk).values(
                 message_event_id=record.id,
                 conversation_id=conversation_id,
                 assistant_msg_id=assistant_msg_id,
-                seq_start=seq_start,
-                seq_end=seq_end,
+                seq_start=first,
+                seq_end=first + (len(new_events) - 1),
                 first_event_id=event_ids[0] if event_ids else None,
                 last_event_id=event_ids[-1] if event_ids else None,
                 event_ids=event_ids,
                 events=[_stored_event(evt) for evt in new_events],
             )
         )
-        if event_ids:
-            record.last_event_id = event_ids[-1]
         await wake.announce(db, conversation_id)
-    record.status = status
-    # ``onupdate=`` 가 ORM flush 시 updated_at을 갱신.
     return record
 
 
@@ -233,13 +229,19 @@ async def _load_existing_event_ids(db: AsyncSession, record: MessageEvent) -> se
     return ids
 
 
-def _dedupe_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _event_ids(events: list[dict[str, Any]]) -> list[str]:
+    return [eid for event in events if isinstance(eid := event.get("id"), str) and eid]
+
+
+def _dedupe_events(
+    events: list[dict[str, Any]], persisted: set[str] | None = None
+) -> list[dict[str, Any]]:
     seen: set[str] = set()
     merged: list[dict[str, Any]] = []
     for event in events:
         event_id = event.get("id")
         if isinstance(event_id, str) and event_id:
-            if event_id in seen:
+            if event_id in seen or (persisted is not None and event_id in persisted):
                 continue
             seen.add(event_id)
         merged.append(event)
@@ -317,23 +319,35 @@ async def finalize_turn(
 
     Caller commits the session.
     """
-    existing = await db.execute(
-        select(MessageEvent).where(MessageEvent.assistant_msg_id == assistant_msg_id)
-    )
-    record = existing.scalar_one_or_none()
-    if record is None:
-        return None
-
-    record.status = status
-    record.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    changes: dict[str, Any] = {
+        "status": status,
+        "completed_at": datetime.now(UTC).replace(tzinfo=None),
+    }
     if raw_msg_ids:
-        conv_id = conversation_id or record.conversation_id
-        record.linked_message_ids = _resolve_linked_ids(conv_id, raw_msg_ids)
+        if conversation_id is None:
+            conversation_id = await db.scalar(
+                select(MessageEvent.conversation_id).where(
+                    MessageEvent.assistant_msg_id == assistant_msg_id
+                )
+            )
+            if conversation_id is None:
+                return None
+        changes["linked_message_ids"] = _resolve_linked_ids(conversation_id, raw_msg_ids)
     if external_trace_provider or external_trace_id or external_trace_url:
-        record.external_trace_provider = external_trace_provider
-        record.external_trace_id = external_trace_id
-        record.external_trace_url = external_trace_url
-    await wake.announce(db, record.conversation_id)
+        changes.update(
+            external_trace_provider=external_trace_provider,
+            external_trace_id=external_trace_id,
+            external_trace_url=external_trace_url,
+        )
+    record = await db.scalar(
+        update(MessageEvent)
+        .where(MessageEvent.assistant_msg_id == assistant_msg_id)
+        .values(**changes)
+        .returning(MessageEvent),
+        execution_options={"populate_existing": True, "synchronize_session": False},
+    )
+    if record is not None:
+        await wake.announce(db, record.conversation_id)
     return record
 
 

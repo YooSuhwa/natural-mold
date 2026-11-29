@@ -8,13 +8,13 @@ from contextlib import aclosing, asynccontextmanager
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.conversation_runs.committed import CommittedRun, follow
 from app.models.conversation_run import ConversationRun
-from app.models.message_event import MessageEvent
+from app.models.message_event import MessageEvent, MessageEventChunk
 from app.services import trace_storage
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.integration.test_conversation_queue_concurrency import (
@@ -124,5 +124,46 @@ async def test_reader_follows_commits_across_separate_connections(separate_close
                     await append(writer, 2)
                     await writer.commit()
                 assert tail.result() == [events[2]["id"]]
+    finally:
+        await engine.dispose()
+
+
+async def test_concurrent_trace_writers_allocate_disjoint_ordinals_after_commit() -> None:
+    sessions, engine = _postgres_session_factory()
+    try:
+        _, _, conversation_id = await _seed_conversation(sessions)
+        trace_id = str(uuid4())
+        async with sessions() as first, sessions() as second:
+            first_pid = await first.scalar(text("select pg_backend_pid()"))
+            second_pid = await second.scalar(text("select pg_backend_pid()"))
+
+            async def append(db: AsyncSession, ident: str) -> None:
+                await trace_storage.append_events(
+                    db,
+                    conversation_id=conversation_id,
+                    assistant_msg_id=trace_id,
+                    events_chunk=[{"id": ident}],
+                    known_event_ids=set(),
+                )
+
+            await append(first, "a")
+            async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+                tasks.create_task(append(second, "b"))
+                while first_pid not in await first.scalar(  # noqa: ASYNC110 - observe the database lock
+                    text("select pg_blocking_pids(:pid)"), {"pid": second_pid}
+                ):
+                    await asyncio.sleep(0.01)
+                await first.commit()
+            await second.commit()
+            rows = await second.execute(
+                select(
+                    MessageEventChunk.seq_start,
+                    MessageEventChunk.seq_end,
+                    MessageEventChunk.first_event_id,
+                )
+                .where(MessageEventChunk.assistant_msg_id == trace_id)
+                .order_by(MessageEventChunk.seq_start)
+            )
+            assert rows.all() == [(1, 1, "a"), (2, 2, "b")]
     finally:
         await engine.dispose()
