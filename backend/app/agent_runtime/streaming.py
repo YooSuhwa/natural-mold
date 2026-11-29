@@ -281,8 +281,10 @@ async def stream_agent_response(
     # mutate된다.
     seq = 0
     flush_buffer: list[dict[str, Any]] = []
-    last_flush_at = time.monotonic()
     journal_interval = journal_commit_interval(msg_id)
+    # A response that follows the stored journal shows nothing before the first commit,
+    # so the opening event is stored at once. Later events keep the commit interval.
+    last_flush_at = time.monotonic() - (journal_interval or 0.0)
     flush_timer: asyncio.TimerHandle | None = None
     closing = False
     background_persist_tasks: set[asyncio.Task[None]] = set()
