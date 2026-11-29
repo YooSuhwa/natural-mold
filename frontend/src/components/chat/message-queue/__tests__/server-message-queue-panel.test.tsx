@@ -50,6 +50,7 @@ vi.mock('@assistant-ui/react', () => ({
   },
 }))
 
+import { featureSettingsApi } from '@/lib/api/feature-settings'
 import { conversationInboxApi } from '@/lib/api/conversation-inbox'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
@@ -313,6 +314,10 @@ describe('ServerMessageQueuePanel', () => {
       sender_task_id: 'task-1',
       created_at: '2026-11-29T10:00:00Z',
     }
+    const settings = vi.spyOn(featureSettingsApi, 'mine').mockResolvedValue({
+      settings: [],
+      inbox_agent_sources_enabled: true,
+    })
     const list = vi.spyOn(conversationInboxApi, 'list').mockResolvedValue([
       steer,
       {
@@ -348,6 +353,7 @@ describe('ServerMessageQueuePanel', () => {
       expect(document.querySelectorAll('[data-moldy-inbox-item]')).toHaveLength(2)
     } finally {
       list.mockRestore()
+      settings.mockRestore()
     }
   })
 })

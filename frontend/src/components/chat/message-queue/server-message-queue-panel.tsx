@@ -17,6 +17,7 @@ import {
   useServerMessageQueueController,
   useServerMessageQueueSnapshot,
 } from '@/lib/chat/message-queue/server-message-queue-context'
+import { useWatchForQueueArrivals } from '@/lib/chat/message-queue/use-server-message-queue'
 import { useAgentInboxSteers } from '@/lib/hooks/use-conversation-inbox'
 import { ServerMessageQueueItem } from './server-message-queue-item'
 
@@ -64,6 +65,7 @@ export function ServerMessageQueuePanel({
   const applyQueued = useApplyQueuedInstruction()
   const controller = useServerMessageQueueController()
   const snapshot = useServerMessageQueueSnapshot()
+  useWatchForQueueArrivals(conversationId, controller, snapshot)
   const aui = useAui()
   const agUi = useContext(AgUiChatActionContext)
   const pending = snapshot.items.filter((item) => item.status === 'pending')
