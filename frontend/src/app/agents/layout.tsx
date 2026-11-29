@@ -5,6 +5,7 @@ import { ScopedIntlProvider } from '@/i18n/scoped-messages'
 const AGENT_MESSAGE_NAMESPACES = [
   'agent',
   'chat',
+  'approvals',
   'model',
   'skill',
   'usage',
