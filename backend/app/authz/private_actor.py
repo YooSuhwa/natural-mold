@@ -3,10 +3,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.org_context import OrgContext, active_memberships, resolve_org_context
+from app.authz.org_context import OrgContext, active_memberships, context_from_membership
 from app.exceptions import AppError
 from app.models.organization import Organization, Tenant, TenantMember
 from app.models.user import User
@@ -36,24 +36,31 @@ async def require_private_actor(db: AsyncSession, context: OrgContext) -> None:
 async def resolve_private_actor(db: AsyncSession, resource: PrivateResourceActor) -> OrgContext:
     """Reload account/membership; saved preferences never select a detached task's org."""
     with db.no_autoflush:
-        user = await db.scalar(
-            select(User)
-            .where(User.id == resource.user_id)
-            .execution_options(populate_existing=True)
-        )
-        if user is None or not user.is_active:
+        membership = (
+            await db.execute(
+                active_memberships(resource.user_id)
+                .join(User, User.id == TenantMember.user_id)
+                .add_columns(User)
+                .where(Organization.id == resource.org_id)
+                .execution_options(populate_existing=True)
+            )
+        ).one_or_none()
+        if membership is None:
+            # A missing membership and a disabled account have distinct public errors.
+            if await db.scalar(select(User.is_active).where(User.id == resource.user_id)):
+                raise AppError(code="forbidden", message="권한이 없습니다", status=403)
             raise AppError(code="not_found", message="리소스를 찾을 수 없습니다", status=404)
-        actor = PersistedActor(id=user.id, is_super_user=user.is_super_user)
-        context = await resolve_org_context(db, actor, cookie=str(resource.org_id))
+        organization, tenant, user = membership
+        if not user.is_active:
+            raise AppError(code="not_found", message="리소스를 찾을 수 없습니다", status=404)
+        context = context_from_membership(user, organization, tenant)
         if context.tenant_id != resource.tenant_id:
             raise AppError(code="not_found", message="리소스를 찾을 수 없습니다", status=404)
         return context
 
 
-def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnElement[bool]:
-    """What ``resolve_private_actor`` decides, as a predicate: the account is active, both
-    memberships are, and the organization and its company are active and are the ones the
-    scope names."""
+def current_private_actor(resource: PrivateResourceActor) -> Select[tuple[bool]]:
+    """Select the operator flag only while the exact account and both memberships are current."""
     return (
         active_memberships(resource.user_id)
         .join(User, User.id == TenantMember.user_id)
@@ -64,9 +71,12 @@ def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnEle
             Tenant.id == resource.tenant_id,
             Tenant.status == "active",
         )
-        .with_only_columns(Organization.id)
-        .exists()
+        .with_only_columns(User.is_super_user)
     )
+
+
+def private_actor_current_predicate(resource: PrivateResourceActor) -> ColumnElement[bool]:
+    return current_private_actor(resource).exists()
 
 
 async def private_actor_is_current(db: AsyncSession, resource: PrivateResourceActor) -> bool:

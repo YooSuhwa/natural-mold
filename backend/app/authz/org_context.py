@@ -84,7 +84,13 @@ async def resolve_org_context(
             ).first()
         if membership is None:
             raise AppError(code="no_organization", message="참여한 조직이 없습니다", status=409)
-    organization, tenant = membership
+    return context_from_membership(user, *membership)
+
+
+def context_from_membership(
+    user: OrganizationActor, organization: Organization, tenant: Tenant
+) -> OrgContext:
+    """Validate the selected membership's organization and company lifecycle."""
     if tenant.status == "suspended":
         raise AppError(code="tenant_suspended", message="회사가 정지되었습니다", status=403)
     if tenant.status != "active" or organization.status != "active":
