@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import raiseload
 
 from app.agent_api.dependencies import ApiKeyPrincipal, refresh_api_key_principal
 from app.authz.agent_api_access import require_can_deploy
@@ -61,7 +61,7 @@ async def authorize_deployment(
             AgentDeployment.status == "active",
             private_deployment_predicate(principal.context),
         )
-        .options(selectinload(AgentDeployment.agent))
+        .options(raiseload(AgentDeployment.agent))
         .execution_options(populate_existing=True, autoflush=False)
     )
     if deployment is None:

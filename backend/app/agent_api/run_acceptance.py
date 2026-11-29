@@ -8,6 +8,7 @@ from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from app.agent_api.access import authorize_deployment
 from app.agent_api.dependencies import ApiKeyPrincipal
@@ -128,7 +129,11 @@ async def create_run_row(
         await issue_job(row)
     await db.commit()
     db.expunge(row)
-    accepted = await db.scalar(select(AgentApiRun).where(AgentApiRun.id == row.id))
+    accepted = await db.scalar(
+        select(AgentApiRun)
+        .where(AgentApiRun.id == row.id)
+        .options(raiseload(AgentApiRun.deployment), raiseload(AgentApiRun.thread))
+    )
     if accepted is None:
         raise RuntimeError("accepted API run disappeared after commit")
     return accepted

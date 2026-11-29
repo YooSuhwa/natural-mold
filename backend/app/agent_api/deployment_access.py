@@ -5,7 +5,7 @@ from contextlib import suppress
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import raiseload
 
 from app.agent_api.access import ensure_key_can_access_deployment, require_deployment_scope
 from app.agent_api.dependencies import ApiKeyPrincipal, refresh_api_key_principal
@@ -34,7 +34,7 @@ async def resolve_deployment_for_agent_id(
         .where(private_deployment_predicate(principal.context))
         .where(AgentDeployment.status == "active")
         .where(or_(*conditions))
-        .options(selectinload(AgentDeployment.agent))
+        .options(raiseload(AgentDeployment.agent))
         .execution_options(populate_existing=True, autoflush=False)
     )
     deployment = result.scalar_one_or_none()

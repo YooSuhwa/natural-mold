@@ -34,6 +34,7 @@ import anyio
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from app.agent_api import runtime_service
 from app.agent_api.access import require_stream_grant
@@ -226,23 +227,28 @@ async def prepare_accepted_wait(
         db, principal, run.deployment_id, current=principal_is_current
     )
     principal, deployment = authorized.principal, authorized.deployment
-    conversation = await db.get(Conversation, run.conversation_id)
-    if conversation is None:
+    if run.conversation_id is None:
         raise AppError("AGENT_API_THREAD_NOT_FOUND", "thread not found", 404)
-    thread = await db.get(AgentApiThread, run.thread_id) if run.thread_id else None
+    external_user = (
+        await db.scalar(
+            select(AgentApiThread.external_user).where(AgentApiThread.id == run.thread_id)
+        )
+        if run.thread_id
+        else None
+    )
     config = await runtime_service.build_config_for_run(
         db,
         principal=principal,
         deployment=deployment,
-        conversation=conversation,
+        conversation=run.conversation_id,
         # A stateless caller's display identifier is not used for execution or authorization.
-        external_user=thread.external_user if thread is not None else None,
+        external_user=external_user,
         required_scope="stream" if streaming else "invoke",
         authorized=authorized,
     )
     execution = runtime_service.ApiOwnedExecution(
         conversation_run_id=run.conversation_run_id,
-        conversation_id=conversation.id,
+        conversation_id=run.conversation_id,
         root_agent_id=deployment.agent_id,
         context=principal.context,
         public_run_id=run.public_id,
@@ -605,12 +611,14 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
     run_id = uuid.UUID(str(context.payload["api_run_id"]))
     async with context.session() as db:
         run = await db.scalar(
-            select(AgentApiRun).where(
+            select(AgentApiRun)
+            .where(
                 AgentApiRun.id == run_id,
                 AgentApiRun.user_id == context.actor_id,
                 AgentApiRun.tenant_id == context.tenant_id,
                 AgentApiRun.mode.in_(("wait", *STREAM_MODES)),
             )
+            .options(raiseload(AgentApiRun.deployment), raiseload(AgentApiRun.thread))
         )
         if run is None:
             return {"status": "missing"}

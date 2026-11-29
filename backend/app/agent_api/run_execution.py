@@ -203,7 +203,7 @@ async def build_config_for_run(
     *,
     principal: ApiKeyPrincipal,
     deployment: AgentDeployment,
-    conversation: Conversation,
+    conversation: Conversation | uuid.UUID,
     external_user: str | None,
     required_scope: Literal["invoke", "stream"],
     include_subagents: bool = True,
@@ -215,9 +215,10 @@ async def build_config_for_run(
         authorized = await authorize_deployment(db, principal, deployment.id)
     principal, deployment = authorized.principal, authorized.deployment
     require_deployment_scope(principal, deployment, required_scope)
+    conversation_id = conversation.id if isinstance(conversation, Conversation) else conversation
     scoped_conversation = await db.scalar(
         private_scoped(
-            select(Conversation).where(Conversation.id == conversation.id),
+            select(Conversation).where(Conversation.id == conversation_id),
             Conversation,
             principal.context,
         )

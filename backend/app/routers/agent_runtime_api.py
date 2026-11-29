@@ -414,7 +414,6 @@ async def _run_wait_response(
         metadata=request.metadata,
         issue_job=handoff.issue if handoff is not None else None,
     )
-    await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
     action = "agent_api.thread_run_wait" if thread is not None else "agent_api.run_wait"
@@ -661,7 +660,6 @@ async def _run_stream_response(
         metadata=request.metadata,
         issue_job=handoff.issue if handoff is not None else None,
     )
-    await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
     owned_execution = cfg and runtime_service.ApiOwnedExecution(
@@ -750,7 +748,6 @@ async def _run_openai_stream_response(
         metadata=request.metadata,
         issue_job=handoff.issue if handoff is not None else None,
     )
-    await db.refresh(run)
     if run.conversation_run_id is None or run.conversation_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
     owned_execution = cfg and runtime_service.ApiOwnedExecution(
