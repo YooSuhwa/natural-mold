@@ -10,6 +10,7 @@ from app.config import settings
 
 if TYPE_CHECKING:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from psycopg import AsyncConnection
     from psycopg_pool import AsyncConnectionPool
 
     from app.agent_runtime.lease_checkpoint_saver import LeaseCheckpointSaver
@@ -34,6 +35,18 @@ def _pool_size_kwargs(
         settings.checkpointer_pool_max_size if max_size is None else max_size,
     )
     return {"min_size": pool_min_size, "max_size": pool_max_size}
+
+
+async def _check_connection(connection: AsyncConnection) -> None:
+    """Refuse a pooled connection that no longer answers, so the pool opens another.
+
+    A connection the database or the network closed while it sat in the pool is replaced
+    when it is taken out, before any statement uses it. A statement that was already sent
+    is never repeated here: whether it was applied is for its caller to find out.
+    """
+    from psycopg_pool import AsyncConnectionPool
+
+    await AsyncConnectionPool.check_connection(connection)
 
 
 async def _needs_setup(pool: AsyncConnectionPool) -> bool:
@@ -98,6 +111,7 @@ async def init_checkpointer(
         min_size=pool_size_kwargs["min_size"],
         max_size=pool_size_kwargs["max_size"],
         kwargs={"autocommit": True, "prepare_threshold": 0},
+        check=_check_connection,
     )
     try:
         await candidate_pool.open()

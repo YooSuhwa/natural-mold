@@ -34,12 +34,15 @@ _scheduler_leader_guard: anyio.Lock | None = None
 _SCHEDULER_ADVISORY_LOCK_ID = 0x4D4F4C4459534348
 _SCHEDULER_LOCK_CLASS_ID = _SCHEDULER_ADVISORY_LOCK_ID >> 32
 _SCHEDULER_LOCK_OBJECT_ID = _SCHEDULER_ADVISORY_LOCK_ID & 0xFFFFFFFF
+# A lost database connection is a SQLAlchemy error once the driver wrapped it and an
+# ``OSError`` (``TimeoutError`` included) while connecting or on a socket closed under it.
+CONNECTION_ERRORS = (SQLAlchemyError, OSError)
 
 
 async def _close_leader_connection(conn: AsyncConnection) -> None:
     try:
         await conn.close()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         logger.warning("Scheduler leader connection close failed", exc_info=True)
 
 
@@ -67,7 +70,7 @@ async def _try_acquire_scheduler_leader_unlocked() -> bool:
 
     try:
         conn = await engine.connect()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         logger.warning("Scheduler leader database connection failed; will retry", exc_info=True)
         return False
     try:
@@ -80,7 +83,7 @@ async def _try_acquire_scheduler_leader_unlocked() -> bool:
             ).scalar()
         )
         await conn.commit()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         await _close_leader_connection(conn)
         logger.warning("Scheduler leader lock attempt failed; will retry", exc_info=True)
         return False
@@ -132,7 +135,8 @@ async def _scheduler_leader_is_healthy_unlocked() -> bool:
         )
         lock_is_held = bool(result.scalar())
         await conn.commit()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
+        # The session lock went with its connection: this process is no longer leader.
         lock_is_held = False
     if lock_is_held:
         return True
@@ -164,6 +168,9 @@ async def _release_scheduler_leader_unlocked() -> None:
                 {"lock_id": _SCHEDULER_ADVISORY_LOCK_ID},
             )
             await conn.commit()
+    except CONNECTION_ERRORS:
+        # Closing the session releases its lock; a connection already gone released it.
+        logger.warning("Scheduler leader unlock failed; closing its connection", exc_info=True)
     finally:
         await _close_leader_connection(conn)
 

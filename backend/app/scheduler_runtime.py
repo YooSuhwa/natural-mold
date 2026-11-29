@@ -11,12 +11,12 @@ from typing import assert_never
 
 import anyio
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.database import async_session, platform_session
 from app.models.agent_trigger import AgentTrigger
 from app.scheduler import (
+    CONNECTION_ERRORS,
     add_trigger_job,
     authz_job_run,
     build_trigger_schedule_fingerprint,
@@ -253,7 +253,7 @@ async def activate_scheduler_with_recovery() -> bool:
 
     try:
         await activate_scheduler()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         stop_scheduler()
         await release_scheduler_leader()
         logger.warning("Scheduler activation failed; leadership released for retry", exc_info=True)
@@ -268,7 +268,7 @@ async def maintain_scheduler_leadership() -> bool:
         if get_scheduler().running:
             try:
                 await reconcile_trigger_jobs()
-            except SQLAlchemyError:
+            except CONNECTION_ERRORS:
                 logger.warning("Scheduler trigger reconciliation failed; will retry", exc_info=True)
         else:
             return await activate_scheduler_with_recovery()
@@ -281,10 +281,25 @@ async def maintain_scheduler_leadership() -> bool:
 
 
 async def _monitor_scheduler_leadership() -> None:
+    """Keep checking leadership for as long as the process serves.
+
+    This task shares the serving lifetime's task group: an error leaving it would end the
+    API (and close the checkpointer under requests that are still running). A database
+    that cannot be reached proves nothing about leadership, so the local scheduler is
+    fenced and the next round tries again.
+    """
     interval = max(settings.scheduler_leadership_poll_seconds, 1.0)
     while True:
         await anyio.sleep(interval)
-        await maintain_scheduler_leadership()
+        try:
+            await maintain_scheduler_leadership()
+        except Exception:  # noqa: BLE001 — drivers raise their own errors while reconnecting
+            logger.warning("Scheduler leadership check failed; will retry", exc_info=True)
+            stop_scheduler()
+            try:
+                await release_scheduler_leader()
+            except Exception:  # noqa: BLE001 — the lock went with its connection
+                logger.warning("Scheduler leader release failed after a failed check")
 
 
 @asynccontextmanager

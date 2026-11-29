@@ -108,6 +108,8 @@ async def test_init_checkpointer_passes_configured_pool_bounds(monkeypatch):
         assert pool_kwargs["max_size"] == 12
         assert pool_kwargs["open"] is False
         assert pool_kwargs["kwargs"] == {"autocommit": True, "prepare_threshold": 0}
+        # A connection closed while it sat in the pool is replaced when it is taken out.
+        assert pool_kwargs["check"] is mod._check_connection
         assert isinstance(mod._pool, FakePool)
         assert mod._pool.opened is True
         assert isinstance(mod._checkpointer, FakeSaver)
