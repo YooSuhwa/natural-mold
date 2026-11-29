@@ -155,6 +155,39 @@ def _ranked_job_runs(context: OrgContext, job_ids: Sequence[UUID]) -> Subquery:
     )
 
 
+async def active_agent_task_count(
+    db: AsyncSession, conversation_id: UUID, context: OrgContext
+) -> int:
+    job_ids = (
+        await db.scalars(
+            select(IndependentChatJob.id).where(
+                private_scope_predicate(IndependentChatJob, context),
+                IndependentChatJob.parent_conversation_id == conversation_id,
+                IndependentChatJob.origin == "agent",
+            )
+        )
+    ).all()
+    if not job_ids:
+        return 0
+    ranked = _ranked_job_runs(context, job_ids)
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(ranked)
+            .join(IndependentChatJob, IndependentChatJob.id == ranked.c.job_id)
+            .where(
+                ranked.c.rank == 1,
+                ranked.c.status.in_(("queued", "running", "canceling"))
+                | (
+                    (ranked.c.status == "interrupted")
+                    & IndependentChatJob.cancel_requested_at.is_(None)
+                ),
+            )
+        )
+        or 0
+    )
+
+
 async def describe_jobs(
     db: AsyncSession,
     jobs: Sequence[IndependentChatJob],

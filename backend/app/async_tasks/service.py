@@ -22,7 +22,6 @@ from app.conversation_runs.inbox import AgentInput, InboxReceipt, post_to_inbox
 from app.conversation_runs.jobs import enqueue_run
 from app.database import async_session, platform_sessions
 from app.exceptions import AppError
-from app.feature_settings import ASYNC_MAX_CONCURRENT, effective_limit
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
@@ -44,7 +43,6 @@ TASK_STATUS: Final = {
     "needs_review": "error",
     "canceled": "cancelled",
 }
-_ACTIVE: Final = frozenset({"pending", "running", "waiting"})
 _TASK_NAMESPACE: Final = uuid.UUID("0b0d6a7e-52a4-4a55-93a3-3f1f0d7d7b3c")
 
 
@@ -145,16 +143,7 @@ async def start_task(
     # Decided before anything is written: the answer is read in another session.
     worker = await handed()
     parent = await _parent(db, scope)
-    limit = await effective_limit(db, ASYNC_MAX_CONCURRENT, scope.context)
     key = request_id(scope.run_id, tool_call_id)
-    existing = [view for view in await _views(db, scope) if view.job.request_id == key]
-    if not existing:
-        running = [view for view in await _views(db, scope) if view.status in _ACTIVE]
-        if len(running) >= limit:
-            raise TaskRefused(
-                f"{len(running)} tasks are already running, which is the limit. Wait for "
-                "one to finish or cancel one before starting another."
-            )
     try:
         accepted = await accept_independent_job(
             db,
@@ -170,6 +159,8 @@ async def start_task(
         status = refused.status if isinstance(refused, AppError) else refused.status_code
         if status >= 500:
             raise
+        if isinstance(refused, AppError) and refused.code == "async_task_limit":
+            raise TaskRefused(refused.message) from refused
         raise TaskRefused("This subagent cannot be started in the background now.") from refused
     except ValidationError as invalid:
         raise TaskRefused("The task description is too long or not text.") from invalid

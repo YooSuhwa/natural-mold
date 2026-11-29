@@ -21,10 +21,13 @@ from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.conversation_runs.inbox import StartedInput, post_to_inbox
 from app.error_codes import conversation_not_found, resume_not_found
+from app.exceptions import AppError
 from app.feature_settings import (
     AGENTS_ASYNC_SUBAGENTS,
+    ASYNC_MAX_CONCURRENT,
     ASYNC_USER_STARTED,
     decide,
+    effective_limit,
     load_stored,
 )
 from app.models.conversation import Conversation
@@ -39,6 +42,7 @@ from app.services import chat_service, conversation_run_service
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.independent_job_runs import (
+    active_agent_task_count,
     can_read_independent_child_conversation,
     describe_readable_jobs,
 )
@@ -142,6 +146,18 @@ async def _accept_authorized_job(
         return AcceptedJob(replay, None)
     if run.status not in {"running", "completed", "interrupted"}:
         raise HTTPException(409, "Parent run cannot start an independent job")
+    if started_by is not None:
+        # The execution proof already holds this parent conversation. Check after the
+        # replay lookup so parallel starts share one limit and a retry uses no slot.
+        limit = await effective_limit(db, ASYNC_MAX_CONCURRENT, context)
+        active = await active_agent_task_count(db, parent.id, context)
+        if active >= limit:
+            raise AppError(
+                "async_task_limit",
+                f"{active} tasks are already running, which is the limit. Wait for "
+                "one to finish or cancel one before starting another.",
+                status=409,
+            )
     if data.source_child_task_id is not None:
         from app.services.independent_job_source import require_source_task
 
