@@ -1,7 +1,10 @@
 import { webcrypto } from 'node:crypto'
+import { QueryClient } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
+import type { ApprovalView } from '@/lib/types/approval'
 import type { IndependentChatJob } from '@/lib/types/independent-chat-job'
+import { approvalsApi } from '@/lib/api/approvals'
 import { independentJobsApi } from '@/lib/api/independent-chat-jobs'
 import { IndependentJobPanel } from '../independent-job-panel'
 
@@ -25,11 +28,53 @@ const base = {
   targets: [{ id: job.child_agent_id, name: job.child_agent_name }],
 }
 
+/** The request the waiting task stops on: its conversation is the child conversation. */
+function mailRequest(overrides: Partial<ApprovalView> = {}): ApprovalView {
+  return {
+    id: 'apr-mail',
+    status: 'pending',
+    source: 'subagent',
+    agent_id: job.child_agent_id,
+    agent_name: job.child_agent_name,
+    kind: 'tool',
+    conversation_id: job.child_conversation_id,
+    workflow_run_id: null,
+    trigger_id: null,
+    actions: [
+      {
+        name: 'send_email',
+        args: { to: 'kim@example.com', subject: '가격 조사 결과' },
+        description: null,
+        allowed_decisions: ['approve', 'reject'],
+      },
+    ],
+    attempt: 1,
+    policy_version: 1,
+    channel: null,
+    reason: null,
+    created_at: '2026-11-07T00:00:00Z',
+    expires_at: '2099-11-08T00:00:00Z',
+    decided_at: null,
+    ...overrides,
+  }
+}
+
+function numbered(index: number, status: IndependentChatJob['status']): IndependentChatJob {
+  const tail = String(index).padStart(12, '0')
+  return {
+    ...job,
+    id: `43e981ec-cb5e-4126-b5e0-${tail}`,
+    child_conversation_id: `383edbfc-80a6-47de-922e-${tail}`,
+    status,
+  }
+}
+
 describe('IndependentJobPanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     sessionStorage.clear()
     vi.stubGlobal('crypto', webcrypto)
+    vi.spyOn(approvalsApi, 'list').mockResolvedValue({ items: [] })
   })
 
   it('keeps the request ID when a start response is lost and the user reloads, then clears it after confirmation', async () => {
@@ -121,6 +166,125 @@ describe('IndependentJobPanel', () => {
     const marks = screen.getAllByText('에이전트가 시작')
     expect(marks).toHaveLength(1)
     expect(marks[0].closest('li')).toHaveTextContent('백그라운드 조사')
+  })
+
+  it('sums the tasks up by state in a fixed order and leaves empty groups out', () => {
+    const done = Array.from({ length: 9 }, (_, index) => numbered(index, 'completed'))
+    const { unmount } = render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [job, ...done] }}
+        onJob={vi.fn()}
+      />,
+    )
+    const summary = screen.getByRole('status')
+    expect(summary).toHaveTextContent('완료 9 · 승인 대기 1')
+    expect(summary.textContent).toBe('완료 9 · 승인 대기 1')
+    unmount()
+
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{
+          ...base,
+          jobs: [
+            numbered(1, 'canceled'),
+            numbered(2, 'needs_review'),
+            numbered(3, 'failed'),
+            numbered(4, 'queued'),
+            numbered(5, 'canceling'),
+            numbered(6, 'running'),
+          ],
+        }}
+        onJob={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('status').textContent).toBe('진행 중 2 · 차례 대기 1 · 실패 2 · 중지 1')
+  })
+
+  it('shows what a waiting task asks for and approves it with the inbox decision call', async () => {
+    const list = vi.spyOn(approvalsApi, 'list').mockResolvedValue({ items: [mailRequest()] })
+    const decide = vi
+      .spyOn(approvalsApi, 'decide')
+      .mockResolvedValue(mailRequest({ status: 'approved' }))
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [job, numbered(1, 'completed')] }}
+        onJob={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByRole('heading', { name: '승인이 필요한 작업' })).toBeVisible()
+    expect(list).toHaveBeenCalledWith('pending', parentId)
+    // Which task asks: the child agent and the same short reference as its row.
+    expect(screen.getByRole('heading', { name: `조사 담당 #${job.id.slice(0, 8)}` })).toBeVisible()
+    expect(screen.getByRole('group', { name: 'send_email 결정' })).toBeVisible()
+    expect(screen.getByText(/"to": "kim@example\.com"/)).toHaveTextContent('가격 조사 결과')
+    expect(screen.getByRole('link', { name: '대화 열기' })).toHaveAttribute(
+      'href',
+      `/agents/${job.child_agent_id}/conversations/${job.child_conversation_id}`,
+    )
+
+    await userEvent.setup().click(screen.getByRole('button', { name: '결정 보내기' }))
+    await waitFor(() =>
+      expect(decide).toHaveBeenCalledExactlyOnceWith('apr-mail', [{ type: 'approve' }]),
+    )
+    // The task list is read again so the row leaves "waiting" without a reload.
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ['conversations', parentId, 'independent-jobs'],
+      }),
+    )
+  })
+
+  it('rejects a waiting task request and names the agent when no task matches it', async () => {
+    vi.spyOn(approvalsApi, 'list').mockResolvedValue({
+      items: [
+        mailRequest({
+          conversation_id: '11111111-1111-4111-8111-111111111111',
+          agent_name: '메일 담당',
+        }),
+      ],
+    })
+    const decide = vi
+      .spyOn(approvalsApi, 'decide')
+      .mockResolvedValue(mailRequest({ status: 'rejected' }))
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [job] }}
+        onJob={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByRole('heading', { name: '메일 담당' })).toBeVisible()
+    await userEvent.setup().click(screen.getByRole('button', { name: '모두 거절' }))
+    await waitFor(() =>
+      expect(decide).toHaveBeenCalledExactlyOnceWith('apr-mail', [{ type: 'reject' }]),
+    )
+  })
+
+  it('does not ask for approval requests while no task waits for one', async () => {
+    const list = vi.spyOn(approvalsApi, 'list').mockResolvedValue({ items: [mailRequest()] })
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [numbered(1, 'running'), numbered(2, 'completed')] }}
+        onJob={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('완료 1 · 진행 중 1')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(list).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: '승인이 필요한 작업' })).toBeNull()
   })
 
   it('offers a parent link on the child page and suppresses another delegation', () => {

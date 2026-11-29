@@ -2658,6 +2658,15 @@
       "cancelFailed": "The job could not be stopped. Please try again.",
       "openParent": "Open original chat",
       "originAgent": "Started by the agent",
+      "needsApproval": "Needs your approval",
+      "summary": {
+        "completed": "{count} done",
+        "waiting": "{count} waiting for approval",
+        "running": "{count} running",
+        "queued": "{count} waiting for a turn",
+        "failed": "{count} failed",
+        "canceled": "{count} stopped"
+      },
       "status": {
         "queued": "Queued",
         "running": "Running",

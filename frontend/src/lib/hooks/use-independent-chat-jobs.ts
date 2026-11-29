@@ -77,6 +77,12 @@ export function useIndependentJobListing(
   return { runId, query, applyJob }
 }
 
+/** Re-reads a conversation's task list, e.g. after one of its approval requests was decided. */
+export function useRefreshIndependentJobs(conversationId: string) {
+  const client = useQueryClient()
+  return () => void client.invalidateQueries({ queryKey: listKey(conversationId) })
+}
+
 export function useStartIndependentJob(
   conversationId: string,
   runId: string,

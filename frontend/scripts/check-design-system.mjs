@@ -205,6 +205,11 @@ const ARBITRARY_LAYOUT_ALLOWLIST = [
     reason: 'artifact previews use bounded inspection panes and zoom widths',
   },
   {
+    filePath: 'src/components/chat/independent-job-panel.tsx',
+    tokenPattern: /^max-h-\[50vh\]$/,
+    reason: 'task approval cards are viewport-clamped so the composer stays on screen',
+  },
+  {
     filePath: 'src/components/chat/right-rail/tool-result-panel-content.tsx',
     tokenPattern: /^max-h-\[60vh\]$/,
     reason: 'tool output preview is viewport-clamped',

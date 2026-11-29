@@ -38,6 +38,22 @@ export function useWorkflowRunApproval(
   })
 }
 
+const TASK_APPROVAL_POLL_MS = 3_000
+
+/**
+ * The pending requests of the background tasks a conversation started. Asked only while one
+ * of them waits for approval: the request shows up a moment after the task's status flips,
+ * and goes away when it is decided somewhere else, so the list is polled meanwhile.
+ */
+export function useTaskApprovals(conversationId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: approvalQueryKeys.tasks(conversationId),
+    queryFn: () => approvalsApi.list('pending', conversationId),
+    enabled,
+    refetchInterval: enabled ? TASK_APPROVAL_POLL_MS : false,
+  })
+}
+
 export function usePendingApprovalCount(enabled = true) {
   return useQuery({
     queryKey: approvalQueryKeys.pendingCount,

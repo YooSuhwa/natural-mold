@@ -595,6 +595,13 @@ Moldy's.
   a task may work
   (`agents.async_subagents.max_minutes`, reported as `timeout`), and the inbox's limit on
   runs the parent starts without its user.
+- **Approval in the parent conversation.** The parent's work panel shows how many tasks
+  are done, working, waiting for a turn and waiting for approval, and lists the waiting
+  tasks' own approval requests (`GET /api/approvals?parent_conversation_id=`). The user
+  decides them there through the inbox decision (`POST /api/approvals/{id}/decision`):
+  the same request row, checks and resume as the inbox and the task's conversation, so a
+  request decided anywhere is decided once. The parent agent has no tool to decide. The
+  panel reads the task list and the requests; it publishes no work notice.
 
 ### Requests between conversations
 

@@ -2658,6 +2658,15 @@
       "cancelFailed": "작업을 중지하지 못했습니다. 다시 시도해 주세요.",
       "openParent": "원래 대화 열기",
       "originAgent": "에이전트가 시작",
+      "needsApproval": "승인이 필요한 작업",
+      "summary": {
+        "completed": "완료 {count}",
+        "waiting": "승인 대기 {count}",
+        "running": "진행 중 {count}",
+        "queued": "차례 대기 {count}",
+        "failed": "실패 {count}",
+        "canceled": "중지 {count}"
+      },
       "status": {
         "queued": "시작 대기",
         "running": "진행 중",

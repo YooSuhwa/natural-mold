@@ -11,7 +11,15 @@ import type {
 
 /** Approval inbox API (plan 17.2): the caller's requests, decided once. */
 export const approvalsApi = {
-  list: (status: 'pending' | 'done') => apiFetch<ApprovalPage>(`/api/approvals?status=${status}`),
+  /** `parentConversationId`: only the requests of the background tasks that conversation started. */
+  list: (status: 'pending' | 'done', parentConversationId?: string) =>
+    apiFetch<ApprovalPage>(
+      `/api/approvals?status=${status}${
+        parentConversationId
+          ? `&parent_conversation_id=${encodeURIComponent(parentConversationId)}`
+          : ''
+      }`,
+    ),
   pendingCount: () => apiFetch<{ count: number }>('/api/approvals/pending-count'),
   decide: (id: string, decisions: InboxDecision[]) =>
     apiFetch<ApprovalView>(`/api/approvals/${encodeURIComponent(id)}/decision`, {

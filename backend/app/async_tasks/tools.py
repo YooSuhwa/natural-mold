@@ -32,8 +32,9 @@ ASYNC_TASK_TOOL_NAMES: Final = frozenset(
 )
 
 _APPROVAL_GUIDANCE: Final = (
-    "The user can open the task from the work panel to approve it in the subagent's "
-    "conversation, or use the approval inbox. Only the user can approve it."
+    "The user is shown the request in this conversation's work panel and can approve or "
+    "reject it there, in the subagent's conversation or in the approval inbox. Only the "
+    "user can decide it."
 )
 
 _START_DESCRIPTION: Final = """Start an async subagent. The subagent runs in the background and returns a task ID immediately.
