@@ -37,6 +37,7 @@ from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.user import User
 from app.services import conversation_run_queue_service, conversation_run_service
 from app.services.conversation_run_creation import RunSource
+from app.tools.risk import ToolRiskLevel, get_tool_risk
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import company_default_on
@@ -405,6 +406,7 @@ async def test_the_tool_is_connected_by_the_agents_editor_and_kept_from_subagent
     cfg.conversation_messages = True
     (tool,) = send_tools_for_run(cfg, str(scope.run_id))
     assert tool.name == SEND_TO_CONVERSATION and isinstance(tool, ConversationMessageTool)
+    assert get_tool_risk(tool).risk_level == ToolRiskLevel.WRITE_INTERNAL
     assert _child_tools([tool]) == []
     assert send_tools_for_run(cfg, None) == []
 
