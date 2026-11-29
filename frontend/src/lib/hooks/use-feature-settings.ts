@@ -53,6 +53,12 @@ export function useAgentInboxAccepting(): boolean {
   return messaging !== undefined && messaging.reason !== 'operator_stop'
 }
 
+/** Whether this installation lets "지금 반영" carry attachments and references; off while loading. */
+export function useSteerAttachmentsEnabled(): boolean {
+  const query = useMySettings()
+  return !query.isError && query.data?.steer_attachments_enabled === true
+}
+
 /** One setting as it applies to me, with the layer that blocks it when it is off. */
 export function useMySetting(key: string): MySetting | undefined {
   return useMySettings().data?.settings.find((item) => item.key === key)

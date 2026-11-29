@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -92,6 +93,18 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     sender_task_id: Mapped[UUID | None]
     delivery_key: Mapped[str | None] = mapped_column(String(200))
     reply_state: Mapped[str | None] = mapped_column(String(10))
+    # Uploads of this conversation the instruction refers to, in the order sent (as strings).
+    attachment_ids: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default=sql_text("'[]'")
+    )
+    # The image destination allowed when the instruction was accepted.
+    image_description_admission: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
+    # Referenced resources as frozen at acceptance (``FrozenChatResourceContext``).
+    resource_context: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     created_at: Mapped[datetime] = mapped_column(default=utc_now_naive)
     # A claim commits before the middleware supplies any text to the graph. An unfinished

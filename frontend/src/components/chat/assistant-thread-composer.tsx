@@ -138,9 +138,10 @@ export function ThreadComposer({
   // that the work will be stopped and confirms it.
   const runSteer = useRunSteerSubmission(
     conversationId ?? '',
-    resourceContext.references.length > 0,
+    resourceContext.references,
     enableRunSteer && Boolean(conversationId) && steerAllowed,
     approvalRunId,
+    { attachmentAdapter: agUi?.attachmentAdapter, clearReferences: resourceContext.clear },
   )
   const [applyNowOpen, setApplyNowOpen] = useState(false)
   const applyNow = () => {

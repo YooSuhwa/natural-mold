@@ -213,6 +213,8 @@ def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch
     with rls_lab() as lab:
         asyncio.run(seed_old_job(lab))
         cfg = migration_config(lab)
+        # The rows were written at head; these refusals are about i58 to i60.
+        command.downgrade(cfg, "i60_conversation_message_replies")
         catalog = MetaData()
         catalog.reflect(
             lab.admin,

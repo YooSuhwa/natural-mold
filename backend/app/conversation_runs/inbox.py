@@ -47,6 +47,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.independent_chat_job import IndependentChatJob
+from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.services.conversation_run_queue_mutations import COMMAND_SOURCES, lock_owned_conversation
 from app.services.conversation_run_queue_payload import JsonValue, input_preview
 from app.services.conversation_run_queue_persistence import (
@@ -118,6 +119,8 @@ class UserSteer:
     text: str
     queue_if_completed: bool = False
     check_current_policy: bool = False
+    attachment_ids: tuple[uuid.UUID, ...] = ()
+    resources: ChatResourceContextRequest | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,6 +218,8 @@ async def post_to_inbox(
             text=post.text,
             queue_if_completed=post.queue_if_completed,
             check_current_policy=post.check_current_policy,
+            attachment_ids=post.attachment_ids,
+            resources=post.resources,
         )
         return InboxReceipt(_steer_placement(row), True, steer=row)
     return await _post_agent_input(db, post)

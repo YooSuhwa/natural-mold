@@ -6,6 +6,7 @@ import { FastForwardIcon, XIcon } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import {
+  MAX_STEER_ATTACHMENTS,
   MAX_STEER_CHARS,
   isUserSteer,
   useRunSteerHistory,
@@ -65,6 +66,17 @@ export function RunSteerHistory({ conversationId }: { readonly conversationId: s
           >
             <span className="font-medium">{t(row.status)}</span>
             <span className="min-w-0 break-words">{row.text}</span>
+            {(row.attachment_ids.length > 0 || row.resources.length > 0) && (
+              <span className="text-muted-foreground">
+                {[
+                  row.attachment_ids.length > 0 &&
+                    t('attachmentCount', { count: row.attachment_ids.length }),
+                  row.resources.length > 0 && t('referenceCount', { count: row.resources.length }),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            )}
             <span className="text-muted-foreground">
               {t('receivedAt', { time: formatTime(row.created_at) })}
               {row.applied_at && ' · '}
@@ -139,9 +151,13 @@ export function ApplyNowControl({
     ? null
     : !steer.textOnly
       ? tSteer('textOnly')
-      : steer.overLimit
-        ? tSteer('tooLong', { limit: MAX_STEER_CHARS })
-        : null
+      : steer.attachmentsNotReady
+        ? tSteer('attachmentsNotReady')
+        : steer.tooManyAttachments
+          ? tSteer('tooManyAttachments', { limit: MAX_STEER_ATTACHMENTS })
+          : steer.overLimit
+            ? tSteer('tooLong', { limit: MAX_STEER_CHARS })
+            : null
 
   return (
     <>

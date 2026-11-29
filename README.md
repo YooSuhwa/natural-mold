@@ -18,7 +18,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i60_conversation_message_replies; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i61_steer_attachments; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 </div>
 
@@ -41,7 +41,7 @@ original owner checks to an OpenFGA model.
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.42 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i60_conversation_message_replies` |
+| Data | PostgreSQL 16, Alembic head `i61_steer_attachments` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
 
@@ -320,7 +320,7 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
 uv sync
-uv run alembic upgrade head     # head: i60_conversation_message_replies
+uv run alembic upgrade head     # head: i61_steer_attachments
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
@@ -349,7 +349,7 @@ jobs twice.
 
 ### Chat transport and rollback
 
-Apply the backend migrations through `i60_conversation_message_replies` when upgrading
+Apply the backend migrations through `i61_steer_attachments` when upgrading
 an existing installation. For a frontend rollback against the upgraded backend,
 rebuild with the previous transport:
 
@@ -393,6 +393,7 @@ important settings:
 | `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal tenants, off for companies). |
 | `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | Installation-wide emergency stop for independent work (started by an agent or by the user). The installation offers it; a company and its organizations turn it on in Settings → Features (`agents.async_subagents`), with no `.env` edit or restart. |
 | `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | Installation-wide emergency stop for the notice in a user's notification inbox that work has ended (`chat.work_notifications` on the Features screens). It stops nothing else: with notices off, tasks are still accepted and their results still reach the conversation that started them. Notices queued before the stop are delivered. |
+| `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | Lets an instruction for the working run ("apply now") carry attachments and resource references, handled as a run's own input. Turn on once every API and worker process runs a version that reads them. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | Agents may put input into a conversation: a background subagent's result, its parent's follow-up, a request from another conversation and its reply. Set `false` during a rolling upgrade until every server runs a version that reads these rows (`docs/operator-setup.md` 9.2), and as the emergency stop. Receiving cross-conversation requests also requires the user to opt in. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | Runs a conversation may start in a row without anything typed by its user, and what they may cost together (`0`: no ceiling). An organization can lower the count. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | Initial organization list for OpenAI conversation cache routing. Company Settings → Models shows the effective list for that company. Save it there to migrate. A saved list (including an empty list) overrides this variable for new runs. Re-saving the same selection is idempotent. Choose “Use installation setting” to roll back. |

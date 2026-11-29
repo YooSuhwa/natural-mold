@@ -39,6 +39,7 @@ from app.services.conversation_run_queue_persistence import (
 from app.services.conversation_run_service import get_latest_interrupted_run
 from app.services.conversation_run_steers import lock_steer_conversation
 from app.services.conversation_steer_approval import pending_approval_batch
+from app.services.steer_inputs import rollover_payload
 
 logger = logging.getLogger(__name__)
 
@@ -101,9 +102,10 @@ async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: O
             # An agent's input becomes the next-run input it would have been had the
             # conversation been idle: it starts on the branch the user has selected.
             source="steer" if typed else cast("QueueInputSource", steer.source),
-            input_payload={"messages": [{"role": "user", "content": steer.text}]},
+            # The same uploads, references and image admission, handled at the next start.
+            input_payload=rollover_payload(steer.text, steer.resource_context),
             checkpoint_id=None,
-            attachment_ids=[],
+            attachment_ids=[UUID(item) for item in steer.attachment_ids or []],
             priority=0,
             # What an agent sent keeps its sender on the next-run input it becomes.
             sender=InputSender(
@@ -117,6 +119,8 @@ async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: O
         steer.status = "needs_review"
         return
     if result.created:
+        if steer.image_description_admission:
+            result.input.image_description_admission = steer.image_description_admission
         steer.queued_input_id = result.input.id
         steer.status = "queued"
     else:

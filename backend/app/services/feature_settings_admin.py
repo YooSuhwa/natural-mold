@@ -270,6 +270,7 @@ async def _audit(
 def _mine(stored: Stored) -> MySettings:
     return MySettings(
         inbox_agent_sources_enabled=settings.inbox_agent_sources_enabled,
+        steer_attachments_enabled=settings.chat_steer_attachments_enabled,
         settings=tuple(
             MySetting(
                 **asdict(decide(setting.key, stored)),

@@ -24,6 +24,11 @@ def steer_message_id(steer_id: UUID) -> str:
     return str(uuid5(steer_id, "moldy.chat.run-steer.message.v1"))
 
 
+def steer_context_message_id(steer_id: UUID) -> str:
+    """The message carrying an instruction's referenced resources, just before it."""
+    return str(uuid5(steer_id, "moldy.chat.run-steer.context.v1"))
+
+
 def run_receipt(value: object, run_id: UUID) -> SteerReceipt | None:
     """Ignore a prior run's receipt. Hold malformed data for reconciliation."""
     empty: SteerReceipt = {"run_id": str(run_id), "staged": {}, "ids": []}

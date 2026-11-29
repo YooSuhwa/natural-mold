@@ -39608,6 +39608,14 @@
     "ConversationRunSteerCreate": {
       "additionalProperties": false,
       "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/components/schemas/SteerAttachment"
+          },
+          "maxItems": 10,
+          "title": "Attachments",
+          "type": "array"
+        },
         "client_request_id": {
           "format": "uuid",
           "title": "Client Request Id",
@@ -39617,6 +39625,22 @@
           "default": false,
           "title": "Queue If Completed",
           "type": "boolean"
+        },
+        "resource_context": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Context"
         },
         "text": {
           "maxLength": 12000,
@@ -39646,6 +39670,14 @@
             }
           ],
           "title": "Applied At"
+        },
+        "attachment_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Attachment Ids",
+          "type": "array"
         },
         "client_request_id": {
           "format": "uuid",
@@ -39678,6 +39710,14 @@
             }
           ],
           "title": "Queued Input Id"
+        },
+        "resources": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Resources",
+          "type": "array"
         },
         "run_id": {
           "format": "uuid",
@@ -51971,6 +52011,11 @@
           },
           "title": "Settings",
           "type": "array"
+        },
+        "steer_attachments_enabled": {
+          "default": false,
+          "title": "Steer Attachments Enabled",
+          "type": "boolean"
         }
       },
       "required": [
@@ -60122,6 +60167,22 @@
         "ok"
       ],
       "title": "SsoTestResult",
+      "type": "object"
+    },
+    "SteerAttachment": {
+      "additionalProperties": false,
+      "description": "An upload of this conversation, as a message's attachments are sent.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "SteerAttachment",
       "type": "object"
     },
     "SubscribeRequest": {

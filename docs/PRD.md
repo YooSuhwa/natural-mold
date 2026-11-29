@@ -1,6 +1,6 @@
 # Moldy PRD
 
-<!-- project-current-source: migration=i60_conversation_message_replies; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i61_steer_attachments; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Version: v0.7

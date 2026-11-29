@@ -756,7 +756,14 @@ async def test_canceled_rollover_keeps_original_directive_unresolved(
 
 @pytest.mark.parametrize(
     "invalid",
-    [{"text": "  "}, {"text": "x" * 12001}, {"attachments": []}, {"text": "a\0b"}],
+    [
+        {"text": "  "},
+        {"text": "x" * 12001},
+        {"attachments": [{"id": str(uuid.uuid4()), "url": "/x"}]},
+        {"attachments": [{"id": str(uuid.uuid4())}] * 11},
+        {"files": []},
+        {"text": "a\0b"},
+    ],
 )
 def test_text_only_schema_rejects_empty_oversize_and_unknown_fields(invalid: dict) -> None:
     request = {"client_request_id": str(uuid.uuid4()), "text": "  한국 사례만  "}

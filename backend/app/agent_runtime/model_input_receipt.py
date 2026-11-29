@@ -20,6 +20,24 @@ def text_digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def delivered_text(content: Any) -> str | None:
+    """The text a delivered input was sent with.
+
+    The attachment middleware sends an input with attachments as content blocks: its own
+    text first, then one block per attachment. Only that first text block is the input.
+    """
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list) and content:
+        first = content[0]
+        if isinstance(first, str):
+            return first
+        if isinstance(first, dict) and first.get("type") == "text":
+            text = first.get("text")
+            return text if isinstance(text, str) else None
+    return None
+
+
 class _ModelDelivery(BaseCallbackHandler):
     """Retain matches only for completed model calls whose output the graph uses."""
 
@@ -45,8 +63,8 @@ class _ModelDelivery(BaseCallbackHandler):
                 if (
                     isinstance(message, HumanMessage)
                     and entry is not None
-                    and isinstance(message.content, str)
-                    and text_digest(message.content) == entry[1]
+                    and (text := delivered_text(message.content)) is not None
+                    and text_digest(text) == entry[1]
                 ):
                     found.add(entry[0])
         self.started[run_id] = found

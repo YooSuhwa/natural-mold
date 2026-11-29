@@ -6,7 +6,7 @@ request IDs and sequences with terminal reconciliation and goal transitions.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from uuid import UUID
@@ -39,7 +39,9 @@ from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
+from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.services import conversation_run_service
+from app.services import steer_inputs as steer_inputs_module
 from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     require_queue_executable,
@@ -342,8 +344,11 @@ async def admit_steer(
     text: str,
     queue_if_completed: bool = False,
     check_current_policy: bool = False,
+    attachment_ids: Sequence[UUID] = (),
+    resources: ChatResourceContextRequest | None = None,
 ) -> ConversationRunSteer:
     """Return the original receipt on retry even after its run ends."""
+    steer_inputs = steer_inputs_module
     text = text.strip()
     if not 1 <= len(text) <= 12000 or "\x00" in text:
         raise HTTPException(status_code=422, detail="Steer text must contain 1 to 12000 characters")
@@ -370,7 +375,14 @@ async def admit_steer(
             if existing.refused_text_digest
             else existing.text == text
         )
-        if not same_run or not same_text:
+        same_extras = list(existing.attachment_ids or []) == [
+            str(item) for item in dict.fromkeys(attachment_ids)
+        ] and steer_inputs.public_references(existing.resource_context) == (
+            [dict(item.to_public_reference()) for item in resources.resources]
+            if resources is not None
+            else []
+        )
+        if not same_run or not same_text or not same_extras:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
     if (
@@ -388,6 +400,14 @@ async def admit_steer(
             raise _conflict("STEER_RUN_INACTIVE")
         await _require_chat_origin(db, run, context)
     status, batch = ("pending", []) if late else await _admission_status(db, run, context)
+    extras = await steer_inputs.accept_extras(
+        db,
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+        context=context,
+        attachment_ids=attachment_ids,
+        resources=resources,
+    )
     last_sequence = await db.scalar(
         select(func.max(ConversationRunSteer.sequence)).where(
             ConversationRunSteer.conversation_id == conversation_id
@@ -406,6 +426,9 @@ async def admit_steer(
         approval_run_id=run_id if batch else None,
         approval_interrupt_ids=batch or None,
         source_branch_checkpoint_id=conversation.active_branch_checkpoint_id,
+        attachment_ids=extras.attachment_ids,
+        image_description_admission=extras.image_description_admission,
+        resource_context=extras.resource_context,
     )
     db.add(row)
     await db.flush()
@@ -692,6 +715,8 @@ async def get_conversation_steer_watermarks(
             receipt.sequence,
             receipt.status,
             receipt.text,
+            receipt.attachment_ids.label("steer_attachment_ids"),
+            receipt.resource_context,
             receipt.user_id,
             receipt.org_id,
             receipt.tenant_id,
@@ -739,8 +764,9 @@ async def get_conversation_steer_watermarks(
             bound = (
                 row.status == "queued"
                 and row.successor_id is not None
-                and row.input_payload == {"messages": [{"role": "user", "content": row.text}]}
-                and row.attachment_ids == []
+                and row.input_payload
+                == steer_inputs_module.rollover_payload(row.text, row.resource_context)
+                and row.attachment_ids == list(row.steer_attachment_ids or [])
                 and isinstance(row.metadata_json, dict)
                 and row.metadata_json.get("queue_input_id") == str(row.input_id)
             )
@@ -797,8 +823,43 @@ async def _completed_rollover_resume(
     )
 
 
+async def stage_steer_extras(
+    db: AsyncSession,
+    rows: Sequence[ConversationRunSteer],
+    *,
+    run_id: UUID,
+    conversation_id: UUID,
+    model_id: str | None,
+    message_ids: dict[UUID, str],
+) -> dict[UUID, steer_inputs_module.StagedExtras]:
+    """Attachments and references of claimed rows, prepared as at a run's start."""
+    carrying = [row for row in rows if row.attachment_ids or row.resource_context]
+    if not carrying:
+        return {}
+    first = carrying[0]
+    context = OrgContext(user_id=first.user_id, org_id=first.org_id, tenant_id=first.tenant_id)
+    agent_id = await db.scalar(
+        select(ConversationRun.agent_id).where(
+            ConversationRun.id == run_id, ConversationRun.conversation_id == conversation_id
+        )
+    )
+    if agent_id is None:
+        return {}
+    return await steer_inputs_module.stage_extras(
+        db,
+        carrying,
+        run_id=run_id,
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+        context=context,
+        model_id=model_id,
+        message_ids=message_ids,
+    )
+
+
 class ConversationSteerStore:
     claim = staticmethod(claim_steers_for_model)
+    stage = staticmethod(stage_steer_extras)
     confirm = staticmethod(confirm_applied_steers)
     receipt_feed = staticmethod(RunSteerReceiptFeed.for_chat)
 

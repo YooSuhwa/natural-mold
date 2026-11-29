@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import bind_request_authz
@@ -8,6 +9,7 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.conversation_runs.inbox import UserSteer, post_to_inbox
 from app.dependencies import get_db, get_org_context, owned_conversation, verify_csrf
+from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.schemas.conversation_run_steer import (
     ConversationRunSteerCreate,
     ConversationRunSteerResponse,
@@ -30,6 +32,14 @@ async def submit_run_steer(
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ConversationRunSteerResponse:
+    resources = None
+    if payload.resource_context:
+        try:
+            resources = ChatResourceContextRequest.model_validate(
+                {"resources": payload.resource_context}
+            )
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="Invalid resource context") from exc
     posted = await post_to_inbox(
         db,
         UserSteer(
@@ -40,6 +50,8 @@ async def submit_run_steer(
             text=payload.text,
             queue_if_completed=payload.queue_if_completed,
             check_current_policy=True,
+            attachment_ids=tuple(item.id for item in payload.attachments),
+            resources=resources,
         ),
     )
     receipt = ConversationRunSteerResponse.model_validate(posted.given)

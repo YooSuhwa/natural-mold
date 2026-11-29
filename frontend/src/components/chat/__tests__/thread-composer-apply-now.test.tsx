@@ -95,6 +95,8 @@ beforeEach(() => {
     created_at: '2026-11-28T00:00:00Z',
     applied_at: null,
     queued_input_id: null,
+    attachment_ids: [],
+    resources: [],
   }))
 })
 

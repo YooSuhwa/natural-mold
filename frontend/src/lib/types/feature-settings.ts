@@ -22,6 +22,8 @@ export interface MySettings {
   settings: MySetting[]
   /** Whether this installation accepts new agent inbox entries. Older servers omit it. */
   inbox_agent_sources_enabled?: boolean
+  /** Whether an instruction to the working run may carry attachments and references. Older servers omit it. */
+  steer_attachments_enabled?: boolean
 }
 
 export interface FeatureRow extends SettingState {

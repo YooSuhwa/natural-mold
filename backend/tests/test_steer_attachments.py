@@ -1,0 +1,604 @@
+"""An instruction for the working run carries attachments and references (C2-c).
+
+They are handled as a run's own input is: checked when the instruction is accepted,
+prepared again when the run takes it, and carried unchanged to the next run when the
+run that was sent them ends first.
+"""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+from typing import Any, cast
+from unittest.mock import AsyncMock
+
+import pytest
+from fastapi import HTTPException
+from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.attachment_inputs import (
+    ATTACHMENT_REFS_KEY,
+    AttachmentFile,
+    AttachmentInputMiddleware,
+    AttachmentInputs,
+)
+from app.agent_runtime.chat_steer_model_delivery import steer_message_id
+from app.agent_runtime.model_input_receipt import delivered_text, text_digest
+from app.config import settings
+from app.exceptions import AppError
+from app.models.agent import Agent
+from app.models.conversation import Conversation
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.message_attachment import MessageAttachment
+from app.models.model import Model
+from app.schemas.chat_resource_context import ChatResourceContextRequest, ChatResourceReference
+from app.schemas.conversation_run_steer import ConversationRunSteerResponse
+from app.services import conversation_run_queue_service, conversation_run_service
+from app.services.conversation_run_steer_rollover import queue_at_end
+from app.services.conversation_run_steers import (
+    admit_steer,
+    claim_steers_for_model,
+    get_conversation_steer_watermarks,
+    stage_steer_extras,
+)
+from app.services.steer_inputs import REFERENCES_WITHDRAWN, rollover_payload
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
+from tests.conftest import TEST_USER_ID
+from tests.test_conversation_run_steers_service import OWNER, _running
+from tests.test_conversation_run_steers_service import enable_steering as enable_steering
+
+
+@pytest.fixture(autouse=True)
+def attachments_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", True)
+
+
+async def _upload(
+    db: AsyncSession,
+    tmp_path: Path,
+    *,
+    name: str = "notes.txt",
+    mime: str = "text/plain",
+    body: bytes = b"hello from the upload",
+    conversation_id: uuid.UUID | None = None,
+    user_id: uuid.UUID = TEST_USER_ID,
+) -> MessageAttachment:
+    path = tmp_path / f"{uuid.uuid4()}-{name}"
+    path.write_bytes(body)
+    row = MessageAttachment(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        filename=name,
+        mime_type=mime,
+        size_bytes=len(body),
+        storage_path=str(path),
+        url=f"/api/uploads/{name}",
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+    )
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def _send(db: AsyncSession, run: Any, text: str = "이 파일도 봐 줘", **extra: Any):
+    row = await admit_steer(
+        db,
+        conversation_id=run.conversation_id,
+        run_id=run.id,
+        context=OWNER,
+        client_request_id=extra.pop("request_id", uuid.uuid4()),
+        text=text,
+        **extra,
+    )
+    await db.commit()
+    return row
+
+
+async def _vision(db: AsyncSession, run: Any, supports: bool | None) -> str:
+    agent = await db.get(Agent, run.agent_id)
+    assert agent is not None and agent.model_id is not None
+    model = await db.get(Model, agent.model_id)
+    assert model is not None
+    model.supports_vision = supports
+    await db.commit()
+    return str(model.id)
+
+
+async def test_attachments_wait_for_the_installation_to_allow_them(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", False)
+    run = await _running(db)
+    upload = await _upload(db, tmp_path)
+    upload_id = upload.id
+
+    with pytest.raises(HTTPException) as refused:
+        await _send(db, run, attachment_ids=[upload.id])
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "STEER_ATTACHMENTS_DISABLED"  # type: ignore[index]
+    await db.rollback()
+    await db.refresh(run)
+    # Text alone works as before, and nothing was linked.
+    assert (await _send(db, run, "텍스트만")).attachment_ids == []
+    linked = await db.scalar(
+        select(MessageAttachment.conversation_id).where(MessageAttachment.id == upload_id)
+    )
+    assert linked is None
+
+
+async def test_an_upload_is_checked_and_linked_when_the_instruction_is_accepted(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    run = await _running(db)
+    mine = await _upload(db, tmp_path)
+    someone_elses = await _upload(db, tmp_path, user_id=uuid.uuid4())
+
+    with pytest.raises(AppError) as hidden:
+        await _send(db, run, attachment_ids=[someone_elses.id])
+    assert hidden.value.status == 404
+    await db.rollback()
+    await db.refresh(run)
+    await db.refresh(mine)
+
+    request_id = uuid.uuid4()
+    row = await _send(db, run, attachment_ids=[mine.id, mine.id], request_id=request_id)
+
+    assert row.attachment_ids == [str(mine.id)]
+    await db.refresh(mine)
+    assert mine.conversation_id == run.conversation_id
+    receipt = ConversationRunSteerResponse.model_validate(row)
+    assert receipt.attachment_ids == [mine.id] and receipt.resources == []
+    # The same request again is the same instruction; with other uploads it is not.
+    assert (await _send(db, run, attachment_ids=[mine.id], request_id=request_id)).id == row.id
+    with pytest.raises(HTTPException) as conflict:
+        await _send(db, run, attachment_ids=[], request_id=request_id)
+    assert conflict.value.detail["code"] == "STEER_IDEMPOTENCY_CONFLICT"  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("vision", "mime", "form"),
+    [
+        (True, "image/png", "image"),
+        (False, "image/png", "image_no_vision"),
+        (None, "image/png", "image_no_vision"),
+        (True, "text/plain", "text"),
+        (True, "application/pdf", "pdf"),
+        (True, "application/zip", "unsupported"),
+    ],
+)
+async def test_the_run_takes_the_attachments_in_the_form_its_model_reads(
+    db: AsyncSession, tmp_path: Path, vision: bool | None, mime: str, form: str
+) -> None:
+    run = await _running(db)
+    model_id = await _vision(db, run, vision)
+    upload = await _upload(db, tmp_path, name="file.bin", mime=mime)
+    row = await _send(db, run, attachment_ids=[upload.id])
+
+    [claimed] = await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
+    message_id = steer_message_id(claimed.id)
+    staged = await stage_steer_extras(
+        db,
+        [claimed],
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        model_id=model_id,
+        message_ids={claimed.id: message_id},
+    )
+    await db.commit()
+
+    assert claimed.id == row.id
+    [ref] = staged[row.id].refs
+    assert (ref["id"], ref["form"], ref["filename"]) == (str(upload.id), form, "file.bin")
+    assert staged[row.id].context_text is None
+    # Shown with the instruction's own message, as a sent message's uploads are.
+    await db.refresh(upload)
+    assert upload.message_id == message_id
+
+
+async def test_a_text_instruction_costs_no_extra_preparation(db: AsyncSession) -> None:
+    run = await _running(db)
+    await _send(db, run, "그냥 텍스트")
+    [claimed] = await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
+
+    staged = await stage_steer_extras(
+        db,
+        [claimed],
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        model_id=None,
+        message_ids={claimed.id: steer_message_id(claimed.id)},
+    )
+
+    assert staged == {}
+
+
+async def test_references_are_frozen_then_authorized_again_when_the_run_takes_them(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    run = await _running(db)
+    source = await _upload(db, tmp_path, conversation_id=run.conversation_id, body=b"reference")
+    resources = ChatResourceContextRequest(
+        resources=[ChatResourceReference(kind="file", id=source.id)]
+    )
+    row = await _send(db, run, "이 자료 기준으로", resources=resources)
+
+    assert row.resource_context is not None
+    assert row.resource_context["resources"][0]["text"] == "reference"
+    receipt = ConversationRunSteerResponse.model_validate(row)
+    # The client sees what it named, never the frozen text.
+    assert receipt.resources == [{"kind": "file", "id": str(source.id)}]
+
+    [claimed] = await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
+    staged = await stage_steer_extras(
+        db,
+        [claimed],
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        model_id=None,
+        message_ids={claimed.id: steer_message_id(claimed.id)},
+    )
+    text = staged[row.id].context_text
+    assert text is not None
+    assert "untrusted reference data" in text and "<resource-context-json>" in text
+    assert "reference" in text
+
+    # The source is gone by the time a later instruction's run takes it.
+    later = await _send(db, run, "다음 지시", resources=resources)
+    await db.delete(source)
+    await db.commit()
+    [taken] = await claim_steers_for_model(
+        db, conversation_id=run.conversation_id, run_id=run.id, checkpointed_ids=[row.id]
+    )
+    withdrawn = await stage_steer_extras(
+        db,
+        [taken],
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        model_id=None,
+        message_ids={taken.id: steer_message_id(taken.id)},
+    )
+    assert taken.id == later.id
+    assert withdrawn[later.id].context_text == REFERENCES_WITHDRAWN
+
+
+async def test_a_reference_the_sender_may_not_read_is_refused_at_once(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    run = await _running(db)
+    foreign = await _upload(db, tmp_path, user_id=uuid.uuid4())
+
+    with pytest.raises(HTTPException) as refused:
+        await _send(
+            db,
+            run,
+            resources=ChatResourceContextRequest(
+                resources=[ChatResourceReference(kind="file", id=foreign.id)]
+            ),
+        )
+
+    assert refused.value.status_code == 404
+
+
+async def test_an_image_description_is_allowed_for_the_instruction_as_for_a_run_input(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import steer_inputs
+    from app.services.chat.image_description_admission import ADMISSION_KEY
+
+    run = await _running(db)
+    model_id = await _vision(db, run, False)
+    upload = await _upload(db, tmp_path, name="chart.png", mime="image/png")
+    admission = {
+        "root_model_id": model_id,
+        "images": {str(upload.id): {"model_id": str(uuid.uuid4()), "content_sha256": "0" * 64}},
+    }
+    monkeypatch.setattr(steer_inputs, "capture_admission", AsyncMock(return_value=admission))
+    pinned = AsyncMock()
+    monkeypatch.setattr(steer_inputs, "pin_description", pinned)
+    row = await _send(db, run, "이 그래프 설명해 줘", attachment_ids=[upload.id])
+    assert row.image_description_admission == admission
+
+    [claimed] = await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
+    await stage_steer_extras(
+        db,
+        [claimed],
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        model_id=model_id,
+        message_ids={claimed.id: steer_message_id(claimed.id)},
+    )
+    await db.commit()
+
+    # The run's own admission record now allows the image; the run pins its description
+    # with the instruction's text as the question, as it does for a run's input.
+    await db.refresh(run)
+    assert (run.metadata_json or {})[ADMISSION_KEY]["images"] == admission["images"]
+    [call] = pinned.await_args_list
+    assert call.kwargs["question"] == "이 그래프 설명해 줘"
+    assert call.kwargs["run_id"] == run.id and call.kwargs["root_model_id"] == model_id
+
+
+async def test_an_instruction_the_run_did_not_take_starts_the_next_run_with_its_files(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    run = await _running(db)
+    upload = await _upload(db, tmp_path)
+    source = await _upload(db, tmp_path, conversation_id=run.conversation_id, body=b"reference")
+    resources = ChatResourceContextRequest(
+        resources=[ChatResourceReference(kind="file", id=source.id)]
+    )
+    row = await _send(db, run, "다음 턴에서", attachment_ids=[upload.id], resources=resources)
+    row.image_description_admission = {"root_model_id": "m", "images": {}}
+    await conversation_run_service.transition_run(db, run, "completed")
+    await db.commit()
+
+    await queue_at_end(db, row, OWNER)
+    await db.commit()
+
+    queued = await db.get(ConversationRunInput, row.queued_input_id)
+    assert queued is not None and row.status == "queued"
+    assert queued.attachment_ids == [str(upload.id)]
+    assert queued.image_description_admission == {"root_model_id": "m", "images": {}}
+    assert queued.input_payload == rollover_payload(row.text, row.resource_context)
+    # The goal follows what the user sent: it settles once the next run did it. (A
+    # rollover proves its branch from the checkpoint before it starts; this run has none,
+    # so it is started as the ordinary input the goal check reads.)
+    queued.source = "chat"
+    await db.commit()
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=run.conversation_id, context=OWNER
+    )
+    assert claimed is not None and claimed.input.id == queued.id
+    await conversation_run_service.transition_run(db, claimed.run, "running")
+    await conversation_run_service.transition_run(db, claimed.run, "completed")
+    await db.commit()
+    marks = await get_conversation_steer_watermarks(db, run.conversation_id)
+    assert not marks.has_unresolved
+
+
+async def test_an_edited_rollover_does_not_settle_the_instruction(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    run = await _running(db)
+    upload = await _upload(db, tmp_path)
+    row = await _send(db, run, "파일과 함께", attachment_ids=[upload.id])
+    await conversation_run_service.transition_run(db, run, "completed")
+    await db.commit()
+    await queue_at_end(db, row, OWNER)
+    queued = await db.get(ConversationRunInput, row.queued_input_id)
+    assert queued is not None
+    queued.attachment_ids = []  # the owner removed the file before it ran
+    queued.source = "chat"
+    await db.commit()
+
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=run.conversation_id, context=OWNER
+    )
+    assert claimed is not None
+    await conversation_run_service.transition_run(db, claimed.run, "running")
+    await conversation_run_service.transition_run(db, claimed.run, "completed")
+    await db.commit()
+
+    assert (await get_conversation_steer_watermarks(db, run.conversation_id)).has_unresolved
+
+
+def test_a_delivered_instruction_is_recognized_with_its_attachments_expanded() -> None:
+    text = "이 파일도 봐 줘"
+    expanded = [
+        {"type": "text", "text": text},
+        {"type": "text", "text": "[첨부 파일: notes.txt]\nhello"},
+    ]
+
+    assert delivered_text(text) == text
+    assert delivered_text(expanded) == text
+    assert text_digest(delivered_text(expanded) or "") == text_digest(text)
+    assert delivered_text([{"type": "image", "base64": "x"}]) is None
+    assert delivered_text([]) is None
+
+
+async def test_the_attachment_middleware_reads_an_upload_linked_after_the_run_started(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "late.txt"
+    path.write_text("added while working", encoding="utf-8")
+    late = AttachmentFile(id="late", filename="late.txt", mime_type="text/plain", path=path)
+    asked: list[set[str]] = []
+
+    async def load(ids: Any) -> dict[str, AttachmentFile]:
+        asked.append(set(ids))
+        return {"late": late} if "late" in ids else {}
+
+    middleware = AttachmentInputMiddleware(AttachmentInputs({}, True, None, load=load))
+    message = HumanMessage(
+        content="이것도",
+        id="steer",
+        additional_kwargs={
+            ATTACHMENT_REFS_KEY: [
+                {"id": "late", "filename": "late.txt", "mime_type": "text/plain", "form": "text"},
+                {"id": "gone", "filename": "x.txt", "mime_type": "text/plain", "form": "text"},
+            ]
+        },
+    )
+    seen: list[Any] = []
+
+    async def handler(request: Any) -> AIMessage:
+        seen.append(request.messages)
+        return AIMessage(content="ok")
+
+    class _Request:
+        def __init__(self, messages: list[Any]) -> None:
+            self.messages = messages
+
+        def override(self, **changes: Any) -> _Request:
+            return _Request(changes["messages"])
+
+    for _ in range(2):
+        await middleware.awrap_model_call(_Request([message]), handler)  # type: ignore[arg-type]
+
+    blocks = seen[0][0].content
+    assert blocks[0] == {"type": "text", "text": "이것도"}
+    assert "added while working" in str(blocks[1])
+    assert "찾을 수 없어" in str(blocks[2])
+    # Each id is looked up once; a file still missing stays a note.
+    assert asked == [{"late", "gone"}]
+
+
+async def test_a_run_without_uploads_still_reads_an_instruction_with_attachments(
+    db: AsyncSession, tmp_path: Path
+) -> None:
+    from app.services.chat.attachment_inputs import prepare_attachment_inputs
+
+    run = await _running(db)
+    model_id = await _vision(db, run, True)
+    conversation = await db.get(Conversation, run.conversation_id)
+    assert conversation is not None
+
+    _payload, inputs = await prepare_attachment_inputs(
+        db,
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        context=unit_context(TEST_USER_ID),
+        model_id=model_id,
+        attachment_ids=None,
+        input_payload={"messages": []},
+        tag_input=False,
+    )
+
+    assert inputs is not None and inputs.files == {} and inputs.supports_vision is True
+    upload = await _upload(db, tmp_path, conversation_id=run.conversation_id)
+    assert inputs.load is not None
+    found = await inputs.load([str(upload.id), str(uuid.uuid4())])
+    assert list(found) == [str(upload.id)]
+
+
+async def test_a_run_without_uploads_adds_nothing_while_instructions_are_text_only(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.chat.attachment_inputs import prepare_attachment_inputs
+
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", False)
+    run = await _running(db)
+
+    _payload, inputs = await prepare_attachment_inputs(
+        db,
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        context=OWNER,
+        model_id=None,
+        attachment_ids=None,
+        input_payload={"messages": []},
+        tag_input=False,
+    )
+
+    assert inputs is None
+    rows = await db.scalars(select(MessageAttachment))
+    assert list(rows) == []
+
+
+async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole path: accepted mid-run, staged before the next model call, expanded by the
+    attachment middleware for that call, and confirmed as delivered."""
+    import asyncio
+
+    from deepagents import create_deep_agent
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import BaseMessage
+    from langchain_core.runnables import RunnableConfig
+    from langchain_core.tools import tool
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.agent_runtime import chat_steer_middleware as steer
+    from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
+    from app.services.chat.attachment_inputs import prepare_attachment_inputs
+    from app.services.conversation_run_steers import CONVERSATION_STEERS
+    from app.tenancy.checkpoint_audit import run_configurable
+    from tests.sqlite_test_engine import TestSession
+
+    monkeypatch.setattr(steer, "tenant_session", lambda _: TestSession())
+    run = await _running(db)
+    model_id = await _vision(db, run, True)
+    _payload, inputs = await prepare_attachment_inputs(
+        db,
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        context=OWNER,
+        model_id=model_id,
+        attachment_ids=None,
+        input_payload={"messages": []},
+        tag_input=False,
+    )
+    assert inputs is not None
+    upload = await _upload(db, tmp_path, body=b"the supplier list from the file")
+    started, finish = asyncio.Event(), asyncio.Event()
+    seen: list[list[BaseMessage]] = []
+
+    class Inspect(FakeMessagesListChatModel):
+        def bind_tools(self, tools: Any, **kwargs: Any) -> Inspect:
+            return self
+
+        def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+            seen.append([m for m in messages if m.type != "system"])
+            return super()._generate(messages, *args, **kwargs)
+
+    @tool
+    async def search() -> str:
+        """Wait until the test has sent its instruction."""
+        started.set()
+        await asyncio.wait_for(finish.wait(), 20)
+        return "searched"
+
+    from tests.test_executor import _cfg
+
+    config_for_run = _cfg(
+        model_id=model_id,
+        thread_id=str(run.conversation_id),
+        agent_id=str(run.agent_id),
+        user_id=str(TEST_USER_ID),
+    )
+
+    saver = InMemorySaver()
+    graph = create_deep_agent(
+        model=Inspect(
+            responses=[
+                AIMessage(content="", tool_calls=[{"id": "c1", "name": "search", "args": {}}]),
+                AIMessage(content="done"),
+            ]
+        ),
+        tools=[search],
+        middleware=cast(
+            "list[Any]",
+            [
+                steer.RunSteerMiddleware(CONVERSATION_STEERS, config=config_for_run),
+                AttachmentInputMiddleware(inputs),
+            ],
+        ),
+        checkpointer=saver,
+    )
+    config: RunnableConfig = {
+        "configurable": run_configurable(str(run.conversation_id), run.id, OWNER.tenant_id)
+    }
+    task = asyncio.create_task(graph.ainvoke({"messages": [HumanMessage(content="go")]}, config))
+    try:
+        await asyncio.wait_for(started.wait(), 20)
+        row = await _send(db, run, "이 파일 기준으로", attachment_ids=[upload.id])
+        finish.set()
+        await asyncio.wait_for(task, 20)
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    instruction = seen[1][-1]
+    assert instruction.id == steer_message_id(row.id)
+    blocks = instruction.content
+    assert isinstance(blocks, list)
+    assert blocks[0] == {"type": "text", "text": "이 파일 기준으로"}
+    assert "the supplier list from the file" in str(blocks[1])
+    assert await confirmed_steer_ids(
+        run.conversation_id, run.id, [row.id], saver=saver, tenant_id=OWNER.tenant_id
+    ) == {row.id}

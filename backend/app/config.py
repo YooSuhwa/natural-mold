@@ -443,6 +443,10 @@ class Settings(AuthzSettings):
     # settings. Set it to false while servers of a version that cannot read these rows
     # are still running (a rolling upgrade), and as the emergency stop for new entries.
     inbox_agent_sources_enabled: bool = True
+    # An instruction for the working run may carry attachments and resource references,
+    # handled as a run's own input is. Off until every server runs a version that reads
+    # them (``conversation_run_steers.attachment_ids``); an emergency stop afterwards.
+    chat_steer_attachments_enabled: bool = False
     # Runs a conversation may start in a row without anything typed by its user.
     inbox_auto_run_limit: int = Field(default=5, ge=1)
     # What those runs may cost in a row (the model's estimated cost); 0 sets no ceiling.

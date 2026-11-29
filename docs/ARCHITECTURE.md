@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i60_conversation_message_replies; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i61_steer_attachments; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents==0.7.42` (lock: 0.7.42) |
-| Database | PostgreSQL 16, Alembic head `i60_conversation_message_replies` |
+| Database | PostgreSQL 16, Alembic head `i61_steer_attachments` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -194,7 +194,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i60_conversation_message_replies`. The ORM groups tables as follows:
+Alembic head is `i61_steer_attachments`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -274,6 +274,18 @@ A message sent while a run works waits in the queue by default. "Apply now" give
 running run at its next model call when the `chat.steer` feature setting allows it (operator
 stop, company, organization; `app/feature_settings.py`); otherwise it cancels and restarts
 the run. An instruction sent during an approval is held and applied by the resumed run.
+With `CHAT_STEER_ATTACHMENTS_ENABLED` (default off) an instruction may carry uploads and
+resource references (`app/services/steer_inputs.py`, migration `i61_steer_attachments`),
+handled as a run's own input is: on acceptance the uploads must be the sender's and are
+linked to the conversation, the image description destination is frozen and references are
+resolved and frozen; when the run takes it, references are authorized again and become the
+same untrusted context message a run's input gets (a reference that can no longer be read
+is left out with a note), attachments become the light references the attachment
+middleware expands for each model call (images described for a text-only model as at a
+run's start), and the uploads are linked to the instruction's message. Delivery is
+confirmed by the instruction's own text block of the expanded message. An instruction the
+run did not take becomes the next run's input with the same uploads, references and image
+admission.
 `ScopedOffloadBackend` already subclasses CompositeBackend for scoped offloads;
 general StoreBackend-backed memory and async subagent execution remain separate work.
 

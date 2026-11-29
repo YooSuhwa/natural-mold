@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
@@ -22,6 +22,16 @@ class SteerReceiptFeed(Protocol):
     ) -> list[StoredProtocolEvent]: ...
 
 
+class StagedSteerExtras(Protocol):
+    """What a run gives the model besides an instruction's text (C2-c)."""
+
+    @property
+    def refs(self) -> list[dict[str, str]]: ...
+
+    @property
+    def context_text(self) -> str | None: ...
+
+
 class ChatSteerStore(Protocol):
     """Durable operations provided only when hydrating a private root chat."""
 
@@ -33,6 +43,17 @@ class ChatSteerStore(Protocol):
         run_id: UUID,
         checkpointed_ids: Collection[UUID],
     ) -> Sequence[ConversationRunSteer]: ...
+
+    async def stage(
+        self,
+        db: AsyncSession,
+        rows: Sequence[ConversationRunSteer],
+        *,
+        run_id: UUID,
+        conversation_id: UUID,
+        model_id: str | None,
+        message_ids: dict[UUID, str],
+    ) -> Mapping[UUID, StagedSteerExtras]: ...
 
     async def confirm(
         self, db: AsyncSession, *, conversation_id: UUID, run_id: UUID, steer_ids: Collection[UUID]

@@ -23,11 +23,13 @@ from langgraph.config import get_config
 from langgraph.runtime import Runtime
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
 from app.agent_runtime.chat_steer_model_delivery import (
     SteerReceipt,
     observe_model_delivery,
     run_receipt,
+    steer_context_message_id,
     steer_message_id,
 )
 from app.agent_runtime.message_utils import content_to_text
@@ -153,18 +155,52 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                             previous, HumanMessage
                         ) and not previous.response_metadata.get(STEER_INPUT_MARKER):
                             break
-                messages = [
-                    HumanMessage(
-                        content=row.text,
-                        id=steer_message_id(row.id),
-                        response_metadata={
-                            STEER_INPUT_MARKER: True,
-                            STEER_POSITION: position,
-                            **({INBOX_INPUT_MARKER: True} if row.source in AGENT_SOURCES else {}),
-                        },
+                ids = {row.id: steer_message_id(row.id) for row in rows}
+                extras = (
+                    await self._store.stage(
+                        db,
+                        rows,
+                        run_id=run.run_id,
+                        conversation_id=run.conversation_id,
+                        model_id=self._config.model_id if self._config is not None else None,
+                        message_ids=ids,
                     )
-                    for row in rows
-                ]
+                    if any(row.attachment_ids or row.resource_context for row in rows)
+                    else {}
+                )
+                messages = []
+                for row in rows:
+                    marker = {STEER_INPUT_MARKER: True, STEER_POSITION: position}
+                    staged = extras.get(row.id)
+                    if staged is not None and staged.context_text:
+                        # The same untrusted context message a run's input gets for references.
+                        messages.append(
+                            HumanMessage(
+                                content=staged.context_text,
+                                id=steer_context_message_id(row.id),
+                                response_metadata=marker,
+                            )
+                        )
+                    messages.append(
+                        HumanMessage(
+                            content=row.text,
+                            id=ids[row.id],
+                            # Light references the attachment middleware expands per call.
+                            additional_kwargs=(
+                                {ATTACHMENT_REFS_KEY: staged.refs}
+                                if staged is not None and staged.refs
+                                else {}
+                            ),
+                            response_metadata={
+                                **marker,
+                                **(
+                                    {INBOX_INPUT_MARKER: True}
+                                    if row.source in AGENT_SOURCES
+                                    else {}
+                                ),
+                            },
+                        )
+                    )
                 receipt["staged"].update({str(row.id): text_digest(row.text) for row in rows})
                 await db.commit()
         except SQLAlchemyError:
