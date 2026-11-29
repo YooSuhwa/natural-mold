@@ -270,3 +270,40 @@ async def test_cancel_parent_with_children_while_a_completed_child_delivers(fami
         assert remaining.job.cancel_requested_at is not None
         await courier.refresh(finished.job)
         assert finished.job.result_delivered_run_id == first.id and not finished.job.result_owed
+
+
+async def test_a_follow_up_waits_for_a_task_slot_before_restarting(family: Family) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.services.conversation_run_queue_service import claim_next_input
+    from app.services.conversation_run_state import transition_run
+
+    ctx = family.scope.context
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        task, _ = await service.start_task(db, family.scope, family.target, "Earlier", "old")
+        await db.commit()
+        first = await db.get(ConversationRun, task.job.child_run_id)
+        assert first
+        await transition_run(db, first, "running", worker_instance_id="worker-a")
+        await transition_run(db, first, "completed")
+        await db.commit()
+        for number in range(3):
+            busy, _ = await service.start_task(
+                db, family.scope, family.target, "Independent work", f"busy-{number}"
+            )
+            await db.commit()
+        _, receipt, _ = await service.update_task(
+            db, family.scope, task.job.id, "Also check", "more"
+        )
+        await db.commit()
+        child_id = task.job.child_conversation_id
+        assert await claim_next_input(db, conversation_id=child_id, context=ctx) is None
+        await db.commit()
+        await db.refresh(receipt.queued)
+        assert receipt.queued.status == "pending"
+        finished = await db.get(ConversationRun, busy.job.child_run_id)
+        assert finished
+        await transition_run(db, finished, "running", worker_instance_id="worker-b")
+        await transition_run(db, finished, "completed")
+        await db.commit()
+        picked = await claim_next_input(db, conversation_id=child_id, context=ctx)
+        assert picked and picked.input.id == receipt.queued.id

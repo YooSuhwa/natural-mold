@@ -13,7 +13,10 @@ from sqlalchemy.sql.selectable import CTE, Subquery
 
 from app.authz.independent_job_history import readable_job_conversations
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_locks import lock_run_capacity
 from app.authz.scoping import private_scope_predicate
+from app.database import is_postgres
+from app.feature_settings import ASYNC_MAX_CONCURRENT, effective_limit
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -157,6 +160,17 @@ def _ranked_job_runs(context: OrgContext, job_ids: Sequence[UUID]) -> Subquery:
         .where(_is_latest_resume(chain))
         .subquery()
     )
+
+
+async def reached_agent_task_limit(
+    db: AsyncSession, parent_id: UUID, context: OrgContext
+) -> int | None:
+    """Share one capacity check between initial tasks and follow-ups in different rooms."""
+    if is_postgres(db):
+        await lock_run_capacity(db, context.tenant_id)
+    active = await active_agent_task_count(db, parent_id, context)
+    limit = await effective_limit(db, ASYNC_MAX_CONCURRENT, context)
+    return active if active >= limit else None
 
 
 async def active_agent_task_count(

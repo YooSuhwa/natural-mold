@@ -25,10 +25,8 @@ from app.error_codes import conversation_not_found, resume_not_found
 from app.exceptions import AppError
 from app.feature_settings import (
     AGENTS_ASYNC_SUBAGENTS,
-    ASYNC_MAX_CONCURRENT,
     ASYNC_USER_STARTED,
     decide,
-    effective_limit,
     load_stored,
 )
 from app.models.conversation import Conversation
@@ -43,9 +41,9 @@ from app.services import chat_service, conversation_run_service
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.independent_job_runs import (
-    active_agent_task_count,
     can_read_independent_child_conversation,
     describe_readable_jobs,
+    reached_agent_task_limit,
 )
 from app.services.prepared_run_decisions import predecided_run
 
@@ -156,9 +154,8 @@ async def _accept_authorized_job(
             )
         # The execution proof already holds this parent conversation. Check after the
         # replay lookup so parallel starts share one limit and a retry uses no slot.
-        limit = await effective_limit(db, ASYNC_MAX_CONCURRENT, context)
-        active = await active_agent_task_count(db, parent.id, context)
-        if active >= limit:
+        active = await reached_agent_task_limit(db, parent.id, context)
+        if active is not None:
             raise AppError(
                 "async_task_limit",
                 f"{active} tasks are already running, which is the limit. Wait for "
