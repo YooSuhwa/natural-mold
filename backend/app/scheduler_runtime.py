@@ -14,9 +14,9 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.database import async_session, platform_session
+from app.database_errors import CONNECTION_ERRORS
 from app.models.agent_trigger import AgentTrigger
 from app.scheduler import (
-    CONNECTION_ERRORS,
     add_trigger_job,
     authz_job_run,
     build_trigger_schedule_fingerprint,
@@ -78,6 +78,7 @@ from app.scheduler_tenant_purge import (
 )
 
 logger = logging.getLogger(__name__)
+_FAILED_CHECKS_ALARM = 3
 
 
 async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
@@ -289,12 +290,22 @@ async def _monitor_scheduler_leadership() -> None:
     fenced and the next round tries again.
     """
     interval = max(settings.scheduler_leadership_poll_seconds, 1.0)
+    failures = 0
     while True:
         await anyio.sleep(interval)
         try:
             await maintain_scheduler_leadership()
+            failures = 0
         except Exception:  # noqa: BLE001 — drivers raise their own errors while reconnecting
-            logger.warning("Scheduler leadership check failed; will retry", exc_info=True)
+            failures += 1
+            # An outage passes. A check that keeps failing leaves this process without a
+            # scheduler, which an operator has to see.
+            logger.log(
+                logging.ERROR if failures >= _FAILED_CHECKS_ALARM else logging.WARNING,
+                "Scheduler leadership check failed %d time(s) in a row; will retry",
+                failures,
+                exc_info=True,
+            )
             stop_scheduler()
             try:
                 await release_scheduler_leader()

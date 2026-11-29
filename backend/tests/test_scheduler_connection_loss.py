@@ -62,6 +62,8 @@ async def test_leader_health_and_release_tolerate_a_connection_closed_under_them
 
     assert await scheduler.scheduler_leader_is_healthy() is False
     assert scheduler._scheduler_leader_connection is None
+    # Never back into the pool: a live session there would keep the advisory lock.
+    connection.invalidate.assert_awaited_once()
 
     monkeypatch.setattr(scheduler, "_scheduler_leader_connection", connection)
     await scheduler.release_scheduler_leader()
@@ -137,3 +139,62 @@ async def test_serving_survives_a_leadership_check_that_loses_its_connection(
         served = True
 
     assert served and checks > 2
+
+
+@pytest.mark.asyncio
+async def test_a_leader_session_whose_query_failed_is_discarded_with_its_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The socket lives (a cancelled statement): returned to the pool, the session would
+    keep the lock and no process could become leader."""
+    from sqlalchemy.exc import OperationalError
+
+    import app.scheduler as scheduler
+
+    connection = AsyncMock()
+    connection.execute.side_effect = OperationalError(
+        "select", {}, Exception("canceling statement due to statement timeout")
+    )
+    monkeypatch.setattr(
+        scheduler, "engine", SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    )
+    monkeypatch.setattr(scheduler, "_scheduler_leader_connection", connection)
+
+    assert await scheduler.scheduler_leader_is_healthy() is False
+
+    assert connection.method_calls[-2:] == [("invalidate", (), {}), ("close", (), {})]
+
+
+@pytest.mark.asyncio
+async def test_a_check_that_keeps_failing_is_reported_as_an_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    import app.scheduler_runtime as runtime
+
+    checks = 0
+    enough = anyio.Event()
+
+    async def maintain() -> bool:
+        nonlocal checks
+        checks += 1
+        if checks > 4:
+            enough.set()
+            return True
+        raise KeyError("a schedule that cannot be read")
+
+    monkeypatch.setattr(runtime, "maintain_scheduler_leadership", maintain)
+    monkeypatch.setattr(runtime, "stop_scheduler", lambda: None)
+    monkeypatch.setattr(runtime, "release_scheduler_leader", AsyncMock())
+    monkeypatch.setattr(runtime, "anyio", _FastAnyio())
+
+    with caplog.at_level(logging.WARNING, logger="app.scheduler_runtime"):
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(runtime._monitor_scheduler_leadership)
+            with anyio.fail_after(2):
+                await enough.wait()
+            tasks.cancel_scope.cancel()
+
+    levels = [record.levelno for record in caplog.records if "leadership check" in record.message]
+    assert levels[:4] == [logging.WARNING, logging.WARNING, logging.ERROR, logging.ERROR]

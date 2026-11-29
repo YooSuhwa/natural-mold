@@ -10,7 +10,6 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
@@ -28,6 +27,7 @@ from app.chat_recovery.identity import recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.database import TenantScoped
+from app.database_errors import connection_lost
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
@@ -357,8 +357,8 @@ async def _heartbeat_until_terminal(
         try:
             if await finish_then_cancel(poll()):
                 return
-        except (OSError, DBAPIError) as error:
-            if isinstance(error, DBAPIError) and not error.connection_invalidated:
+        except Exception as error:
+            if not connection_lost(error):
                 raise
             # A fresh session must recheck ownership and cancellation after reconnecting.
             if delay == _CANCEL_POLL_SECONDS:

@@ -12,7 +12,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import asyncpg
 import pytest
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.models.conversation_run import ConversationRun
 from app.services import (
@@ -106,13 +108,20 @@ async def test_an_owned_run_poll_retries_after_a_lost_connection(
     monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
     monkeypatch.setattr(agent_execution_supervision, "_RECONNECT_SECONDS", 0.05)
     real = agent_execution_runtime.async_session
-    failures = 3
+    # The socket is refused, then the restarting server refuses the new connection
+    # (asyncpg raises that unwrapped), then the pool has nothing to hand out.
+    outage: list[Exception] = [
+        ConnectionRefusedError("database unreachable"),
+        asyncpg.CannotConnectNowError("the database system is starting up"),
+        PoolTimeoutError("QueuePool limit reached"),
+    ]
+    failures = len(outage)
 
     def flaky() -> Any:
         nonlocal failures
         if failures:
             failures -= 1
-            raise ConnectionRefusedError("database unreachable")
+            raise outage[failures]
         return real()
 
     monkeypatch.setattr(agent_execution_runtime, "async_session", flaky)

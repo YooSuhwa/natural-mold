@@ -16,12 +16,12 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.authz.platform_scope import PlatformScope
 from app.config import settings
 from app.database import async_session, engine, platform_session, platform_sessions
+from app.database_errors import CONNECTION_ERRORS
 from app.scheduler_job_ids import LeaderSchedulerJobId
 from app.schemas.conversation_scope import DraftConversationCleanup
 
@@ -34,13 +34,14 @@ _scheduler_leader_guard: anyio.Lock | None = None
 _SCHEDULER_ADVISORY_LOCK_ID = 0x4D4F4C4459534348
 _SCHEDULER_LOCK_CLASS_ID = _SCHEDULER_ADVISORY_LOCK_ID >> 32
 _SCHEDULER_LOCK_OBJECT_ID = _SCHEDULER_ADVISORY_LOCK_ID & 0xFFFFFFFF
-# A lost database connection is a SQLAlchemy error once the driver wrapped it and an
-# ``OSError`` (``TimeoutError`` included) while connecting or on a socket closed under it.
-CONNECTION_ERRORS = (SQLAlchemyError, OSError)
 
 
 async def _close_leader_connection(conn: AsyncConnection) -> None:
+    """Discard the connection. It is never returned to the pool: a session whose query
+    or unlock failed while the socket lived would keep the advisory lock there, and no
+    process could become leader until that pooled connection was recycled."""
     try:
+        await conn.invalidate()
         await conn.close()
     except CONNECTION_ERRORS:
         logger.warning("Scheduler leader connection close failed", exc_info=True)
@@ -169,7 +170,7 @@ async def _release_scheduler_leader_unlocked() -> None:
             )
             await conn.commit()
     except CONNECTION_ERRORS:
-        # Closing the session releases its lock; a connection already gone released it.
+        # The connection is discarded below, which ends the session and its lock.
         logger.warning("Scheduler leader unlock failed; closing its connection", exc_info=True)
     finally:
         await _close_leader_connection(conn)

@@ -25,10 +25,10 @@ from typing import Any
 
 import anyio
 from sqlalchemy import select
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import load_only, noload
 
 from app.database import tenant_session
+from app.database_errors import connection_lost
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
@@ -170,8 +170,8 @@ async def poll_cancel(runtime: Any, heartbeat: bool = False) -> None:
         try:
             if await finish_then_cancel(poll()):
                 return
-        except (OSError, DBAPIError) as error:
-            if isinstance(error, DBAPIError) and not error.connection_invalidated:
+        except Exception as error:
+            if not connection_lost(error):
                 raise
             # Ownership and cancellation are rechecked on a fresh session.
             if delay < _RECONNECT_SECONDS:
