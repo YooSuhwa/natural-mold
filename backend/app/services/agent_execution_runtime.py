@@ -14,7 +14,6 @@ from app.agent_runtime.prepared_run_transaction import (
 from app.agent_runtime.runtime_config import PreparedRunLease
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_run_scope import lock_executable_run
-from app.conversation_runs.site import serving_runs
 from app.database import async_session as default_async_session
 from app.database import tenant_session, tenant_sessions
 from app.exceptions import AppError
@@ -93,9 +92,9 @@ async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[Owne
     except (AppError, RuntimeOwnershipConflict):
         await ack_prestart_cancel(request)
         raise
-    # In a run worker nothing else keeps the run alive for the API's stale sweep: the
-    # accepting process, whose registry used to protect it, is a different process.
-    async with supervise_owned_run(runtime, heartbeat=serving_runs()):
+    # The stale sweep runs on the scheduler leader and protects only the leader's own
+    # tasks. A run in any other process (another API, a run worker) lives by its beat.
+    async with supervise_owned_run(runtime, heartbeat=True):
         yield runtime
 
 

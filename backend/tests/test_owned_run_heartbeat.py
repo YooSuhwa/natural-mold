@@ -1,0 +1,145 @@
+"""A directly executed run (a trigger, an Agent API call) lives by its own heartbeat.
+
+The stale sweep runs on the scheduler leader and protects only the leader's own tasks. A
+run executed in any other process renews its heartbeat, for the owner it still is, and
+its poll survives a lost database connection.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from app.models.conversation_run import ConversationRun
+from app.services import (
+    agent_execution_runtime,
+    agent_execution_supervision,
+    conversation_run_service,
+    conversation_run_worker,
+)
+from tests.authz.agent_execution_runtime_fixture import runtime_request, seed_runtime_run
+from tests.conftest import TestSession
+
+
+def _ago(seconds: float) -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=seconds)
+
+
+async def _running(run_id: uuid.UUID, *, beat: datetime, worker: str = "api-1") -> None:
+    async with TestSession() as db:
+        row = await db.get(ConversationRun, run_id)
+        assert row is not None
+        row.status, row.worker_instance_id, row.heartbeat_at = "running", worker, beat
+        row.started_at = beat
+        await db.commit()
+
+
+async def _status(run_id: uuid.UUID) -> tuple[str, datetime | None]:
+    async with TestSession() as db:
+        row = await db.get(ConversationRun, run_id)
+        assert row is not None
+        return row.status, row.heartbeat_at
+
+
+@pytest.mark.asyncio
+async def test_a_heartbeat_is_renewed_only_for_the_process_that_owns_the_run() -> None:
+    run, _agent, _conversation = await seed_runtime_run()
+    old = _ago(3600)
+    await _running(run.id, beat=old, worker="api-2")
+
+    async with TestSession() as db:
+        assert not await conversation_run_service.heartbeat_run(
+            db, run.id, worker_instance_id="api-1"
+        )
+        await db.commit()
+    assert (await _status(run.id))[1] == old
+
+    async with TestSession() as db:
+        assert await conversation_run_service.heartbeat_run(db, run.id, worker_instance_id="api-2")
+        await db.commit()
+    beat = (await _status(run.id))[1]
+    assert beat is not None and beat > old + timedelta(minutes=30)
+
+
+@pytest.mark.asyncio
+async def test_a_directly_executed_run_keeps_beating_outside_a_run_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trigger or Agent API run in an API that is not the leader lives by its own beat."""
+    from app.conversation_runs import site
+
+    assert not site.serving_runs()
+    run, agent, conversation = await seed_runtime_run()
+    monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
+    claimed: list[datetime | None] = []
+
+    async def operation() -> str:
+        claimed.append((await _status(run.id))[1])
+        async with TestSession() as db:
+            row = await db.get(ConversationRun, run.id)
+            assert row is not None
+            row.heartbeat_at = _ago(3600)
+            await db.commit()
+        await asyncio.sleep(0.5)
+        claimed.append((await _status(run.id))[1])
+        return "done"
+
+    result = await agent_execution_runtime.run_owned_execution(
+        runtime_request(run, agent, conversation), operation
+    )
+
+    assert result == "done"
+    assert claimed[1] is not None and claimed[1] > _ago(60)
+    assert (await _status(run.id))[0] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_an_owned_run_poll_retries_after_a_lost_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, agent, conversation = await seed_runtime_run()
+    await _running(run.id, beat=_ago(3600), worker="api-1")
+    monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
+    monkeypatch.setattr(agent_execution_supervision, "_RECONNECT_SECONDS", 0.05)
+    real = agent_execution_runtime.async_session
+    failures = 3
+
+    def flaky() -> Any:
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise ConnectionRefusedError("database unreachable")
+        return real()
+
+    monkeypatch.setattr(agent_execution_runtime, "async_session", flaky)
+    owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "api-1")
+
+    poll = asyncio.ensure_future(agent_execution_supervision.poll_cancel(owner, True))
+    await asyncio.sleep(0.6)
+
+    assert not poll.done()
+    poll.cancel()
+    assert failures == 0
+    beat = (await _status(run.id))[1]
+    assert beat is not None and beat > _ago(60)
+
+
+@pytest.mark.asyncio
+async def test_an_owned_run_poll_still_fails_on_an_error_that_is_not_a_lost_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    run, agent, conversation = await seed_runtime_run()
+    await _running(run.id, beat=_ago(10), worker="api-1")
+
+    def broken() -> Any:
+        raise RuntimeError("not a connection problem")
+
+    monkeypatch.setattr(agent_execution_runtime, "async_session", broken)
+    owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "api-1")
+
+    with pytest.raises(RuntimeError, match="not a connection problem"):
+        await asyncio.wait_for(agent_execution_supervision.poll_cancel(owner, True), 2)

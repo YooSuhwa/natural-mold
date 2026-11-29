@@ -120,9 +120,14 @@ async def request_cancel_run(
     return await transition_run(db, run, "canceling")
 
 
-async def heartbeat_run(db: AsyncSession, run_id: uuid.UUID) -> bool:
+async def heartbeat_run(
+    db: AsyncSession, run_id: uuid.UUID, *, worker_instance_id: str | None = None
+) -> bool:
+    """Renew the run's heartbeat. With ``worker_instance_id``: only for that owner."""
     run = await db.get(ConversationRun, run_id, with_for_update=True)
     if run is None or not run.is_active or run.status not in RUN_ACTIVE_STATUSES:
+        return False
+    if worker_instance_id is not None and run.worker_instance_id != worker_instance_id:
         return False
     run.heartbeat_at = utc_now_naive()
     await db.flush()
