@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Iterator
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
@@ -15,6 +15,7 @@ from app.conversation_messages import service
 from app.conversation_messages.service import SendRefused, SendScope
 from app.database import tenant_session
 from app.models.audit_event import AuditEvent
+from app.models.conversation import Conversation
 from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
 from app.models.organization import Tenant
 from app.models.user import User
@@ -133,6 +134,23 @@ async def test_parallel_sends_to_different_conversations_share_the_callers_limit
             )
         )
         assert len(list(events)) == len(accepted)
+        # Removing a destination cascades its inbox row, but the caller already sent it.
+        await db.execute(delete(Conversation).where(Conversation.id == accepted[0]))
+        await db.commit()
+        with pytest.raises(SendRefused, match="no longer available"):
+            await service.send(
+                db,
+                caller,
+                other,
+                "Retry a deleted destination",
+                expect_reply=True,
+                tool_call_id=str(accepted[0]),
+            )
+        await db.rollback()
+        with pytest.raises(SendRefused, match="limit"):
+            await service.send(
+                db, caller, other, "Fourth destination", expect_reply=True, tool_call_id="fourth"
+            )
 
 
 async def test_two_active_conversations_can_send_to_each_other(

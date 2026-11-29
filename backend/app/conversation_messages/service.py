@@ -30,6 +30,7 @@ from app.feature_settings import (
     decide,
     load_stored,
 )
+from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -85,19 +86,19 @@ async def _audit(
 
 
 async def _check_send_limit(
-    db: AsyncSession, run_id: uuid.UUID, target_id: uuid.UUID, delivery_key: str
+    db: AsyncSession, scope: SendScope, target_id: uuid.UUID, delivery_key: str
 ) -> None:
     # A rolled-over steer's input has no delivery key. Count its original receipt once.
     requests = (
         select(ConversationRunInput.conversation_id, ConversationRunInput.delivery_key)
         .where(
-            ConversationRunInput.sender_run_id == run_id,
+            ConversationRunInput.sender_run_id == scope.run_id,
             ConversationRunInput.source == CONVERSATION_MESSAGE,
             ConversationRunInput.delivery_key.is_not(None),
         )
         .union_all(
             select(ConversationRunSteer.conversation_id, ConversationRunSteer.delivery_key).where(
-                ConversationRunSteer.sender_run_id == run_id,
+                ConversationRunSteer.sender_run_id == scope.run_id,
                 ConversationRunSteer.source == CONVERSATION_MESSAGE,
                 ConversationRunSteer.delivery_key.is_not(None),
             )
@@ -111,7 +112,21 @@ async def _check_send_limit(
                     "This tool call has already sent a request to another conversation."
                 )
             return
-    if len(sent) >= MAX_SENDS_PER_RUN:
+    # Deleting a destination cascades its inbox, but the sender's audit survives.
+    # Older audits did not store the delivery key; the surviving inbox handles their retries.
+    audited = (
+        await db.scalars(
+            select(AuditEvent.event_metadata["delivery_key"].as_string()).where(
+                AuditEvent.target_type == "conversation",
+                AuditEvent.target_id == str(scope.conversation_id),
+                AuditEvent.action == SEND_ACTION,
+                AuditEvent.event_metadata["sender_run_id"].as_string() == str(scope.run_id),
+            )
+        )
+    ).all()
+    if delivery_key in audited:
+        raise SendRefused("This tool call has already sent a request which is no longer available.")
+    if max(len(sent), len(audited)) >= MAX_SENDS_PER_RUN:
         raise SendRefused(
             f"This run has already sent {MAX_SENDS_PER_RUN} requests, which is the limit."
         )
@@ -173,7 +188,7 @@ async def send(
             "No such conversation. Use search_conversations to find the conversation's id."
         )
     delivery_key = f"{scope.run_id}:{tool_call_id}"
-    await _check_send_limit(db, scope.run_id, target_id, delivery_key)
+    await _check_send_limit(db, scope, target_id, delivery_key)
     own_title = await db.scalar(
         select(queries.visible_title(scope.context)).where(Conversation.id == scope.conversation_id)
     )
@@ -212,6 +227,7 @@ async def send(
             metadata={
                 "target_conversation_id": str(target_id),
                 "sender_run_id": str(scope.run_id),
+                "delivery_key": delivery_key,
                 "placement": receipt.placement,
                 "reply": "expected" if expect_reply else "none",
             },
