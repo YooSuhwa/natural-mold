@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -67,7 +68,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
         await checkpoint()
 
     async def close_scheduler() -> None:
-        stop_scheduler()
+        await asyncio.to_thread(stop_scheduler)
         await release_scheduler_leader()
 
     return await run_shutdown_steps(

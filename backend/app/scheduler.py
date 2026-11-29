@@ -6,12 +6,12 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import anyio
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
@@ -23,13 +23,15 @@ from app.authz.platform_scope import PlatformScope
 from app.config import settings
 from app.database import async_session, engine, platform_session, platform_sessions
 from app.database_errors import CONNECTION_ERRORS
+from app.scheduler_dispatch import ServingScheduler
 from app.scheduler_job_ids import LeaderSchedulerJobId
 from app.schemas.conversation_scope import DraftConversationCleanup
 
 logger = logging.getLogger(__name__)
 
 _DATE_MISFIRE_GRACE_SECONDS = 1
-_scheduler: AsyncIOScheduler | None = None
+_scheduler: ServingScheduler | None = None
+_scheduler_guard = Lock()
 _scheduler_leader_connection: AsyncConnection | None = None
 _scheduler_leader_guard: anyio.Lock | None = None
 _SCHEDULER_ADVISORY_LOCK_ID = 0x4D4F4C4459534348
@@ -184,32 +186,34 @@ async def release_scheduler_leader() -> None:
         await _release_scheduler_leader_unlocked()
 
 
-def get_scheduler() -> AsyncIOScheduler:
+def get_scheduler() -> ServingScheduler:
     global _scheduler
-    if _scheduler is None:
-        jobstores: dict[str, Any] = {}
-        try:
-            url = make_url(settings.database_url_sync)
-            if url.drivername == "postgresql":
-                # The checkpointer consumes a libpq DSN. SQLAlchemy needs our installed
-                # psycopg 3 driver explicitly for the same database.
-                url = url.set(drivername="postgresql+psycopg")
-            jobstores["default"] = SQLAlchemyJobStore(url=url)
-        except Exception:
-            # Fallback to memory jobstore (e.g., in test environment)
-            from apscheduler.jobstores.memory import MemoryJobStore
+    with _scheduler_guard:
+        if _scheduler is None:
+            jobstores: dict[str, Any] = {}
+            try:
+                url = make_url(settings.database_url_sync)
+                if url.drivername == "postgresql":
+                    # The checkpointer consumes a libpq DSN. SQLAlchemy needs our installed
+                    # psycopg 3 driver explicitly for the same database.
+                    url = url.set(drivername="postgresql+psycopg")
+                jobstores["default"] = SQLAlchemyJobStore(url=url)
+            except Exception:
+                # Fallback to memory jobstore (e.g., in test environment)
+                from apscheduler.jobstores.memory import MemoryJobStore
 
-            jobstores["default"] = MemoryJobStore()
-        _scheduler = AsyncIOScheduler(jobstores=jobstores)
-    return _scheduler
+                jobstores["default"] = MemoryJobStore()
+            _scheduler = ServingScheduler(jobstores=jobstores)
+        return _scheduler
 
 
 def stop_scheduler() -> None:
     """Stop and discard the process-local scheduler instance."""
 
     global _scheduler
-    scheduler = _scheduler
-    _scheduler = None
+    with _scheduler_guard:
+        scheduler = _scheduler
+        _scheduler = None
     if scheduler is not None and scheduler.running:
         scheduler.shutdown(wait=False)
 

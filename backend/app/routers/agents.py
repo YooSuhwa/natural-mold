@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any, Literal, cast
 
@@ -361,7 +362,7 @@ async def delete_agent(
         from app.scheduler import remove_trigger_job
 
         for trigger_id in result.disabled_trigger_ids:
-            remove_trigger_job(trigger_id)
+            await asyncio.to_thread(remove_trigger_job, trigger_id)
 
 
 @router.post("/{agent_id}/restore", response_model=AgentRestoreResponse)

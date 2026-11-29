@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -134,14 +135,15 @@ async def sync_scheduler_for_trigger(db: AsyncSession, trigger: AgentTrigger) ->
     max_runs_reached = trigger.max_runs is not None and trigger.run_count >= trigger.max_runs
     end_at_reached = trigger.end_at is not None and trigger.end_at <= _now()
     if trigger.status != "active":
-        remove_trigger_job(trigger.id)
+        await asyncio.to_thread(remove_trigger_job, trigger.id)
         trigger.next_run_at = None
     elif max_runs_reached or end_at_reached:
-        remove_trigger_job(trigger.id)
+        await asyncio.to_thread(remove_trigger_job, trigger.id)
         trigger.status = "completed"
         trigger.next_run_at = None
     else:
-        trigger.next_run_at = add_trigger_job(
+        trigger.next_run_at = await asyncio.to_thread(
+            add_trigger_job,
             trigger.id,
             trigger.trigger_type,
             {**trigger.schedule_config, "timezone": trigger.timezone},
@@ -156,7 +158,7 @@ async def refresh_next_run_at(db: AsyncSession, trigger: AgentTrigger) -> None:
     # A worker or follower has no authoritative schedule in its local APScheduler.
     if not await scheduler_leader_is_healthy():
         return
-    trigger.next_run_at = get_trigger_job_next_run_at(trigger.id)
+    trigger.next_run_at = await asyncio.to_thread(get_trigger_job_next_run_at, trigger.id)
     await db.commit()
     await db.refresh(trigger)
 

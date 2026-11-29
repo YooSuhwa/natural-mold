@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import uuid
 from unittest.mock import AsyncMock
@@ -116,7 +117,7 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
     class Scheduler:
         running = False
 
-        def start(self, *, paused: bool = False) -> None:
+        def start(self, *, paused: bool = False, event_loop: asyncio.AbstractEventLoop) -> None:
             self.running = True
             events.append(f"start:{paused}")
 
