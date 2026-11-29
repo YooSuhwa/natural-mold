@@ -299,6 +299,13 @@ def _heartbeat_interval_seconds() -> float:
     return max(1.0, min(30.0, stale / 3))
 
 
+def _enrolled_heartbeat_seconds(general: float) -> float:
+    """An enrolled run is taken over sooner than other runs go stale: beat within a third."""
+    from app.chat_recovery.timing import takeover_seconds
+
+    return min(general, max(1.0, takeover_seconds() / 3))
+
+
 async def _heartbeat_until_terminal(
     run_id: uuid.UUID, registry: RunTaskRegistry, tenant: TenantScoped
 ) -> None:
@@ -338,7 +345,9 @@ async def _heartbeat_until_terminal(
                 await session.commit()
                 if not alive:
                     return True
-                next_heartbeat = time.monotonic() + interval
+                next_heartbeat = time.monotonic() + (
+                    interval if fence is None else _enrolled_heartbeat_seconds(interval)
+                )
         return False
 
     delay = _CANCEL_POLL_SECONDS

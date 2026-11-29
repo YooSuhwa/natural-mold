@@ -420,6 +420,12 @@ class Settings(AuthzSettings):
     # Opt-in for checkpoint recovery of ordinary runs with durable owner fencing.
     chat_run_recovery_enabled: bool = False
     chat_run_recovery_max_attempts: int = Field(default=2, ge=0)
+    # How long an enrolled chat run (a direct API chat that holds a recovery owner) may
+    # miss heartbeats before another API process takes it over, and how often the leader
+    # looks for one. Every other run keeps ``chat_run_stale_after_seconds``; a run a
+    # worker holds keeps its job lease.
+    chat_run_recovery_stale_after_seconds: int = Field(default=75, ge=15)
+    chat_run_recovery_sweep_interval_seconds: int = Field(default=15, ge=1)
     # Controls new notifications. Already queued work drains after disabling the switch.
     chat_work_notifications_enabled: bool = False
     independent_chat_jobs_enabled: bool = False

@@ -60,6 +60,7 @@ from app.scheduler import (
     skill_draft_gc_run,
     stop_scheduler,
     sweep_approvals,
+    sweep_recoverable_chat_runs,
     sweep_stale_conversation_runs,
     try_acquire_scheduler_leader,
     update_model_catalog,
@@ -106,6 +107,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await recover_conversation_queue()
         case LeaderSchedulerJobId.CONVERSATION_RUN_STALE_SWEEP:
             await sweep_stale_conversation_runs()
+        case LeaderSchedulerJobId.CHAT_RUN_RECOVERY_SWEEP:
+            await sweep_recoverable_chat_runs()
         case LeaderSchedulerJobId.GOAL_SANDBOX_MAINTENANCE:
             from app.services.goal_sandbox_maintenance import maintain_goal_sandboxes
 

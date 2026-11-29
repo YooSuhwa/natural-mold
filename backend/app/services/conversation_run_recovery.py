@@ -19,6 +19,7 @@ from app.authz.conversation_run_scope import (
 )
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.chat_recovery.identity import recovery_runtime_digest
+from app.chat_recovery.timing import takeover_before
 from app.config import settings
 from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
@@ -246,6 +247,20 @@ async def _recover(
                 await _stop(db, current, "recovery_launch_failed", authorized=False)
         return False
     return True
+
+
+async def sweep_recoverable_chat_runs(*, session_factory: SessionFactory) -> None:
+    """The leader's short sweep: only enrolled chats, on their own threshold.
+
+    The general stale sweep runs the same takeover on its slower schedule. Both lock the
+    run and recheck its owner generation and heartbeat, so one of them takes it over.
+    """
+    try:
+        await recover_stale_chat_runs(
+            session_factory=session_factory, stale_before=takeover_before()
+        )
+    except Exception:  # noqa: BLE001 — keep cron alive
+        logger.exception("Chat run recovery sweep failed; will retry next run")
 
 
 async def recover_stale_chat_runs(

@@ -762,6 +762,7 @@ _BROKER_EVICTION_INTERVAL_SECONDS = 60
 _BROKER_EVICTION_TTL_SECONDS = 300
 
 CONVERSATION_RUN_STALE_SWEEP_JOB_ID = "conversation_run_stale_sweep"
+CHAT_RUN_RECOVERY_SWEEP_JOB_ID = "chat_run_recovery_sweep"
 APPROVAL_SWEEP_JOB_ID = "approval_sweep"
 
 
@@ -877,6 +878,15 @@ async def sweep_stale_conversation_runs() -> None:
     )
 
 
+async def sweep_recoverable_chat_runs() -> None:
+    """Take over enrolled chats whose API process stopped beating (short threshold)."""
+    from app.services.conversation_run_recovery import (
+        sweep_recoverable_chat_runs as sweep,
+    )
+
+    await sweep(session_factory=platform_sessions("scheduler.run_sweep", maker=async_session))
+
+
 def evict_expired_brokers() -> None:
     """Drop closed brokers past TTL + force-close stale live brokers.
 
@@ -913,6 +923,23 @@ def register_conversation_run_stale_sweep_job() -> None:
         max_instances=1,
     )
     logger.info("Scheduled conversation run stale sweep: every %ds", seconds)
+    # Enrolled chats only exist while recovery is on: without it the general sweep
+    # closes any that are left.
+    if not settings.chat_run_recovery_enabled:
+        if scheduler.get_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID) is not None:
+            scheduler.remove_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID)
+        return
+    recovery_seconds = max(int(settings.chat_run_recovery_sweep_interval_seconds), 1)
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=recovery_seconds),
+        id=CHAT_RUN_RECOVERY_SWEEP_JOB_ID,
+        args=[LeaderSchedulerJobId.CHAT_RUN_RECOVERY_SWEEP],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+    logger.info("Scheduled chat run recovery sweep: every %ds", recovery_seconds)
 
 
 # ---------------------------------------------------------------------------

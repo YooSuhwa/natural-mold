@@ -408,9 +408,14 @@ async def sweep_stale_conversation_runs(
         await terminalize_orphaned_prepared_runs(
             session_factory=session_factory, stale_before=stale_before
         )
+        from app.chat_recovery.timing import takeover_before
         from app.services.conversation_run_recovery import recover_stale_chat_runs
 
-        await recover_stale_chat_runs(session_factory=session_factory, stale_before=stale_before)
+        # Enrolled chats have their own, shorter threshold. Everything below (ordinary
+        # runs, prepared runs, runs a worker holds) keeps the general one.
+        await recover_stale_chat_runs(
+            session_factory=session_factory, stale_before=takeover_before()
+        )
         stale_resumes: list[tuple[uuid.UUID, OrgContext]] = []
         async with session_factory() as db:
             registry = get_run_task_registry()
