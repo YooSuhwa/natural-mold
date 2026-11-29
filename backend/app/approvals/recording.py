@@ -308,9 +308,6 @@ async def pause(
             or registry.get(run_id) is not asyncio.current_task()
         ):
             return False
-        # The model invocation has ended and this owner holds the run row. Its own
-        # committed interrupt must let it finish the waiting response and cleanup.
-        registry.mark_finishing(run_id)
         await _record_requests(db, run, interrupts, origin, secret_values)
         await transition_run(db, run, "interrupted", interrupt_id=interrupts[-1].interrupt_id)
         await db.commit()

@@ -229,3 +229,25 @@ async def test_only_the_registered_owner_can_pause_for_approval(different_owner:
         assert (await _status(run.id))[0] == "running"
     finally:
         registry.discard(run.id)
+
+
+@pytest.mark.asyncio
+async def test_another_owners_interrupt_stops_the_superseded_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    run, agent, conversation = await seed_runtime_run()
+    await _running(run.id, beat=_ago(0), worker="new-owner")
+    async with TestSession() as db:
+        row = await db.get(ConversationRun, run.id, with_for_update=True)
+        assert row is not None
+        await conversation_run_service.transition_run(db, row, "interrupted", interrupt_id="pause")
+        await db.commit()
+    registry = Mock()
+    monkeypatch.setattr(agent_execution_runtime, "get_run_task_registry", lambda: registry)
+    old_owner = agent_execution_runtime.OwnedRuntime(
+        runtime_request(run, agent, conversation), "old-owner"
+    )
+    await asyncio.wait_for(agent_execution_supervision.poll_cancel(old_owner), 2)
+    registry.request_cancel.assert_called_once_with(run.id, reason="stop")
