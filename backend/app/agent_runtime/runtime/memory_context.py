@@ -281,11 +281,9 @@ async def memory_write_policy_in(
             chosen = policy.trigger_write_policy if is_trigger_mode else policy.write_policy
             if chosen == "off":
                 return chosen
-            from app.services.memory_writes import mode_for
-
             # D3-b: the tools and their rules follow what the company lets this user's
             # mode do. A mode stored before the company narrowed it writes nothing.
-            _mode, axes, _tenant = await mode_for(
+            axes = await memory_service.record_axes(
                 session, cfg.org_context, agent_uuid, peek=db is not None
             )
             return "off" if axes["records"] == "off" else chosen
