@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Iterable, Mapping
@@ -279,6 +280,7 @@ async def pause(
     """An unattended run waits for the inbox (17.3): mark the owned run ``interrupted`` (its
     worker slot is released, only the checkpoint remains) and record its requests with the
     envelope (schedule run or API run) that waits; ``False`` if the run is not ours."""
+    from app.services.agent_execution_runtime import get_run_task_registry
     from app.services.conversation_run_service import transition_run
 
     async with tenant_session(context, maker=async_session) as db:
@@ -298,10 +300,17 @@ async def pause(
         if conversation_id is None:
             return False
         run = await db.get(ConversationRun, run_id, with_for_update=True)
-        if run is None or run.status != "running":
+        registry = get_run_task_registry()
+        if (
+            run is None
+            or run.status != "running"
+            or run.worker_instance_id != registry.worker_instance_id
+            or registry.get(run_id) is not asyncio.current_task()
+        ):
             return False
-        # Publishing the terminal state wakes the owner poller and releases the slot.
-        # Make the request and its inbox notification durable in the same transaction.
+        # The model invocation has ended and this owner holds the run row. Its own
+        # committed interrupt must let it finish the waiting response and cleanup.
+        registry.mark_finishing(run_id)
         await _record_requests(db, run, interrupts, origin, secret_values)
         await transition_run(db, run, "interrupted", interrupt_id=interrupts[-1].interrupt_id)
         await db.commit()

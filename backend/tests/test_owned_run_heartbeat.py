@@ -201,3 +201,31 @@ async def test_owned_poller_rechecks_committed_cancellation(
     finally:
         reading.cancel()
         await asyncio.gather(reading, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("different_owner", ["task", "worker"])
+async def test_only_the_registered_owner_can_pause_for_approval(different_owner: str) -> None:
+    from app.approvals import recording, service
+    from tests.authz.g03_support import approval_payload
+
+    run, agent, conversation = await seed_runtime_run()
+    registry = agent_execution_runtime.get_run_task_registry()
+    worker = "other-worker" if different_owner == "worker" else registry.worker_instance_id
+    await _running(run.id, beat=_ago(0), worker=worker)
+    registry.start_current(run.id)
+    try:
+        pause = recording.pause(
+            run_id=run.id,
+            context=runtime_request(run, agent, conversation).context,
+            interrupts=[service.PendingInterrupt("approve", approval_payload())],
+            origin=service.RunOrigin(),
+            secret_values=(),
+        )
+        if different_owner == "task":
+            assert not await asyncio.create_task(pause)
+        else:
+            assert not await pause
+        assert (await _status(run.id))[0] == "running"
+    finally:
+        registry.discard(run.id)
