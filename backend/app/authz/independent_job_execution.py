@@ -14,6 +14,7 @@ from app.exceptions import AppError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
+from app.services.independent_job_runs import job_run_lineage
 from app.tenancy.limit_usage import Subject, limit_states
 from app.tenancy.limits import quota_error
 
@@ -22,40 +23,26 @@ def independent_job_unavailable() -> AppError:
     return AppError("independent_job_unavailable", "독립 작업을 실행할 수 없습니다", status=409)
 
 
-async def _reaches_initial_run(
-    db: AsyncSession, job: IndependentChatJob, run_id: UUID, *, interrupted: bool = False
+async def _is_job_attempt(
+    db: AsyncSession,
+    job: IndependentChatJob,
+    run_id: UUID,
+    context: OrgContext,
+    *,
+    interrupted: bool = False,
 ) -> bool:
-    # A user's new ordinary send in this child conversation has no authority
-    # from the original delegation. Only its initial run and resumes from its
-    # own interrupted attempts can reach the bound run. UNION deduplicates an
-    # invalid cycle. Ownership applies to every hop, not just the last run.
-    run = ConversationRun
-    columns = (run.id, run.parent_run_id, run.source)
-    scope = (
-        run.conversation_id == job.child_conversation_id,
-        run.agent_id == job.child_agent_id,
-        run.user_id == job.user_id,
-        run.org_id == job.org_id,
-        run.tenant_id == job.tenant_id,
-    )
-    allowed = ("interrupted",) if interrupted else ("queued", "running")
-    chain = (
-        select(*columns)
+    chain = job_run_lineage(context, [job.id])
+    eligible = (
+        select(ConversationRun.id)
+        .join(chain, chain.c.run_id == ConversationRun.id)
         .where(
-            *scope,
-            run.id == run_id,
-            run.is_active.is_(not interrupted),
-            run.status.in_(allowed),
-            run.cancel_requested_at.is_(None),
+            ConversationRun.id == run_id,
+            ConversationRun.is_active.is_(not interrupted),
+            ConversationRun.status.in_(("interrupted",) if interrupted else ("queued", "running")),
+            ConversationRun.cancel_requested_at.is_(None),
         )
-        .cte("independent_resume_chain", recursive=True)
     )
-    chain = chain.union(
-        select(*columns)
-        .join(chain, chain.c.parent_run_id == run.id)
-        .where(*scope, chain.c.source == "resume", run.status == "interrupted")
-    )
-    return await db.scalar(select(chain.c.id).where(chain.c.id == job.child_run_id)) is not None
+    return await db.scalar(eligible) is not None
 
 
 def _child_job(conversation_id: UUID, context: OrgContext) -> Select[tuple[IndependentChatJob]]:
@@ -80,8 +67,8 @@ async def require_independent_resume_ready(
         # job lock while updating both its marker and the approval inbox.
         if await db.scalar(query.with_only_columns(IndependentChatJob.id)) is None:
             raise independent_job_unavailable()
-    elif job.cancel_requested_at is not None or not await _reaches_initial_run(
-        db, job, interrupted_run_id, interrupted=True
+    elif job.cancel_requested_at is not None or not await _is_job_attempt(
+        db, job, interrupted_run_id, context, interrupted=True
     ):
         raise independent_job_unavailable()
     elif job.pending_approval_run_id is None:
@@ -119,7 +106,7 @@ async def authorize_independent_job_execution(
     if job is None or job.cancel_requested_at is not None:
         raise independent_job_unavailable()
     await require_job_authority(db, job, context)
-    if not await _reaches_initial_run(db, job, run_id):
+    if not await _is_job_attempt(db, job, run_id, context):
         raise independent_job_unavailable()
     # An independent worker can sit idle between sends. Read booked usage
     # afresh, even when ordinary model guards still have a below-threshold cache.

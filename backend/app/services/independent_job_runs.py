@@ -69,6 +69,10 @@ def job_run_lineage(context: OrgContext, job_ids: Sequence[UUID] | None = None) 
             private_scope_predicate(Conversation, context),
             Conversation.source == INDEPENDENT_JOB_SOURCE,
             ConversationRunInput.conversation_id == Conversation.id,
+            ConversationRunInput.source == "parent_instruction",
+            ConversationRunInput.sender_conversation_id
+            == IndependentChatJob.parent_conversation_id,
+            ConversationRunInput.user_id == IndependentChatJob.user_id,
             ConversationRun.conversation_id == Conversation.id,
             ConversationRun.agent_id == IndependentChatJob.child_agent_id,
             ConversationRun.source == "chat",

@@ -14,7 +14,9 @@ from app.async_tasks import results, service
 from app.async_tasks.service import TaskRefused, TaskScope
 from app.config import settings
 from app.database import ShieldedAsyncSession, tenant_session
+from app.models.agent import Agent
 from app.models.independent_chat_job import IndependentChatJob
+from app.models.model import Model
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.feature_setting_helpers import company_allows_independent_work
 from tests.integration.test_independent_chat_job_idempotency import _accepted_parent
@@ -51,9 +53,15 @@ async def family(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     monkeypatch.setattr(service, "async_session", sessions)
     monkeypatch.setattr(results, "async_session", sessions)
     try:
-        ctx, room, run, target = await _accepted_parent(
-            async_sessionmaker(admin, expire_on_commit=False)
-        )
+        seed = async_sessionmaker(admin, expire_on_commit=False)
+        ctx, room, run, target = await _accepted_parent(seed)
+        async with seed() as db:
+            child = await db.get(Agent, target)
+            assert child and child.model_id
+            model = await db.get(Model, child.model_id)
+            assert model
+            model.provider = "openai_compatible"
+            await db.commit()
         yield Family(
             sessions,
             TaskScope(ctx, room, run),
@@ -97,3 +105,36 @@ async def test_parallel_tool_calls_share_the_conversation_task_limit(family: Fam
             db, family.scope, family.target, "Research", str(first.tool_call_id)
         )
         assert replay.job.id == first.id and not created
+
+
+async def test_child_execution_recognizes_a_run_started_by_a_parent_follow_up(
+    family: Family,
+) -> None:
+    from app.authz.independent_job_execution import authorize_independent_job_execution
+    from app.models.conversation_run import ConversationRun
+    from app.services.conversation_run_queue_service import claim_next_input
+    from app.services.conversation_run_state import transition_run
+
+    ctx = family.scope.context
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        view, _ = await service.start_task(
+            db, family.scope, family.target, "First question", "first"
+        )
+        job = view.job
+        await db.commit()
+        first = await db.get(ConversationRun, job.child_run_id)
+        assert first
+        await transition_run(db, first, "running", worker_instance_id="worker-a")
+        await transition_run(db, first, "completed")
+        await db.commit()
+        _, receipt, _ = await service.update_task(
+            db, family.scope, job.id, "Next question", "second"
+        )
+        assert receipt.placement == "next_run"
+        await db.commit()
+        follow = await claim_next_input(db, conversation_id=job.child_conversation_id, context=ctx)
+        assert follow and follow.input.id == receipt.queued.id
+        await db.commit()
+        assert await authorize_independent_job_execution(
+            db, run_id=follow.run.id, conversation_id=job.child_conversation_id, context=ctx
+        )
