@@ -20,8 +20,20 @@ from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, and_, func, insert, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Insert,
+    and_,
+    bindparam,
+    func,
+    insert,
+    lambda_stmt,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import Insert as PgInsert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
@@ -95,6 +107,71 @@ def _turn_chunks(record: MessageEvent | type[MessageEvent]) -> ColumnElement[boo
     )
 
 
+def _upsert_trace_parent(parent: PgInsert | SqliteInsert) -> Insert:
+    insert_row = parent.values(
+        conversation_id=bindparam("conversation"),
+        assistant_msg_id=bindparam("message"),
+        status=bindparam("trace_status"),
+        last_event_id=bindparam("cursor"),
+        events=[],
+    )
+    return insert_row.on_conflict_do_update(
+        index_elements=[MessageEvent.assistant_msg_id],
+        where=MessageEvent.conversation_id == insert_row.excluded.conversation_id,
+        set_={
+            "status": insert_row.excluded.status,
+            "last_event_id": func.coalesce(
+                insert_row.excluded.last_event_id, MessageEvent.last_event_id
+            ),
+            "updated_at": insert_row.excluded.updated_at,
+        },
+    ).returning(MessageEvent)
+
+
+# Both dialect-specific upserts have a fixed SQL shape. Cache the compiled
+# statement; the conversation, status and cursor are bound separately per append.
+_PG_TRACE_PARENT = lambda_stmt(
+    lambda: select(MessageEvent).from_statement(_upsert_trace_parent(pg_insert(MessageEvent)))
+)
+_SQLITE_TRACE_PARENT = lambda_stmt(
+    lambda: select(MessageEvent).from_statement(_upsert_trace_parent(sqlite_insert(MessageEvent)))
+)
+
+
+def _chunk_insert() -> Insert:
+    turn_id = bindparam("turn_id")
+    room = bindparam("room")
+    message = bindparam("message")
+    prefix = bindparam("prefix")
+    last = (
+        select(MessageEventChunk.seq_end)
+        .where(
+            MessageEventChunk.message_event_id == turn_id,
+            MessageEventChunk.conversation_id == room,
+            MessageEventChunk.assistant_msg_id == message,
+            MessageEventChunk.seq_end > prefix,
+        )
+        .order_by(MessageEventChunk.seq_start.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    start = func.coalesce(last, prefix) + bindparam("offset")
+    return insert(MessageEventChunk).values(
+        message_event_id=turn_id,
+        conversation_id=room,
+        assistant_msg_id=message,
+        seq_start=start,
+        seq_end=start + bindparam("span"),
+        first_event_id=bindparam("first"),
+        last_event_id=bindparam("last"),
+        event_ids=bindparam("ids"),
+        events=bindparam("payload"),
+    )
+
+
+_INSERT_CHUNK = _chunk_insert()
+
+
 async def append_events(
     db: AsyncSession,
     *,
@@ -137,26 +214,14 @@ async def append_events(
     # could use an older READ COMMITTED snapshot.
     new_events = _dedupe_events(events_chunk, known_event_ids)
     event_ids = _event_ids(new_events)
-    write = pg_insert if is_postgres(db) else sqlite_insert
-    parent = write(MessageEvent).values(
-        conversation_id=conversation_id,
-        assistant_msg_id=assistant_msg_id,
-        events=[],
-        status=status,
-        last_event_id=event_ids[-1] if known_event_ids is not None and event_ids else None,
-    )
-    changed: dict[str, Any] = {
-        "status": status,
-        "updated_at": datetime.now(UTC).replace(tzinfo=None),
-    }
-    if known_event_ids is not None and event_ids:
-        changed["last_event_id"] = parent.excluded.last_event_id
     row = await db.scalars(
-        parent.on_conflict_do_update(
-            index_elements=[MessageEvent.assistant_msg_id],
-            set_=changed,
-            where=MessageEvent.conversation_id == conversation_id,
-        ).returning(MessageEvent),
+        _PG_TRACE_PARENT if is_postgres(db) else _SQLITE_TRACE_PARENT,
+        {
+            "conversation": conversation_id,
+            "message": assistant_msg_id,
+            "trace_status": status,
+            "cursor": event_ids[-1] if known_event_ids is not None and event_ids else None,
+        },
         execution_options={"populate_existing": True},
     )
     record = row.one()
@@ -169,28 +234,22 @@ async def append_events(
     if new_events:
         # Legacy inline events occupy the prefix. An evicted retry prefix
         # reserves one missing ordinal so readers request a fresh snapshot.
-        prefix = len(record.events or [])
-        last_chunk = (
-            select(MessageEventChunk.seq_end)
-            .where(_turn_chunks(record), MessageEventChunk.seq_end > prefix)
-            .order_by(MessageEventChunk.seq_start.desc())
-            .limit(1)
-            .scalar_subquery()
-        )
-        gap = int(any(evt.get(JOURNAL_GAP_BEFORE) is True for evt in new_events))
-        first = func.coalesce(last_chunk, prefix) + gap + 1
         await db.execute(
-            insert(MessageEventChunk).values(
-                message_event_id=record.id,
-                conversation_id=conversation_id,
-                assistant_msg_id=assistant_msg_id,
-                seq_start=first,
-                seq_end=first + (len(new_events) - 1),
-                first_event_id=event_ids[0] if event_ids else None,
-                last_event_id=event_ids[-1] if event_ids else None,
-                event_ids=event_ids,
-                events=[_stored_event(evt) for evt in new_events],
-            )
+            _INSERT_CHUNK,
+            {
+                "turn_id": record.id,
+                "room": conversation_id,
+                "message": assistant_msg_id,
+                "prefix": len(record.events or []),
+                "offset": 2
+                if any(evt.get(JOURNAL_GAP_BEFORE) is True for evt in new_events)
+                else 1,
+                "span": len(new_events) - 1,
+                "first": event_ids[0] if event_ids else None,
+                "last": event_ids[-1] if event_ids else None,
+                "ids": event_ids,
+                "payload": [_stored_event(evt) for evt in new_events],
+            },
         )
         await wake.announce(db, conversation_id)
     return record
