@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.agent_runtime.runtime_config import AsyncSubagentTarget
 from app.async_tasks import results, service
@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 @dataclass
 class Family:
-    sessions: async_sessionmaker[AsyncSession]
+    sessions: async_sessionmaker[ShieldedAsyncSession]
     scope: TaskScope
     target: AsyncSubagentTarget
 
@@ -138,3 +138,54 @@ async def test_child_execution_recognizes_a_run_started_by_a_parent_follow_up(
         assert await authorize_independent_job_execution(
             db, run_id=follow.run.id, conversation_id=job.child_conversation_id, context=ctx
         )
+
+
+async def test_follow_up_waits_for_result_delivery_without_locking_the_task_first(
+    family: Family,
+) -> None:
+    from sqlalchemy import text
+
+    from app.models.conversation_run import ConversationRun
+    from app.services.conversation_run_state import transition_run
+    from app.services.conversation_run_steers import lock_steer_conversation
+
+    ctx = family.scope.context
+    async with tenant_session(ctx, maker=family.sessions) as courier:
+        view, _ = await service.start_task(
+            courier, family.scope, family.target, "Research", "first"
+        )
+        job = view.job
+        await courier.commit()
+        first = await courier.get(ConversationRun, job.child_run_id)
+        assert first
+        await transition_run(courier, first, "running", worker_instance_id="worker-a")
+        await transition_run(courier, first, "failed")
+        await courier.commit()
+
+        # Pause the transaction delivering the child's terminal result after it takes the
+        # parent proof, then let the other process try to give that child a follow-up.
+        await lock_steer_conversation(courier, family.scope.conversation_id, ctx)
+        backend_pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+
+        async def follow_up() -> UUID:
+            async with tenant_session(ctx, maker=family.sessions) as updater:
+                backend_pid.set_result(await updater.scalar(text("SELECT pg_backend_pid()")))
+                _, receipt, _ = await service.update_task(
+                    updater, family.scope, job.id, "Keep going", "follow-up"
+                )
+                await updater.commit()
+                return receipt.queued.id
+
+        async with asyncio.timeout(20), asyncio.TaskGroup() as group:
+            updated = group.create_task(follow_up())
+            pid = await backend_pid
+            while not await courier.scalar(  # noqa: ASYNC110 - observe the database lock wait
+                text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))"), {"pid": pid}
+            ):
+                await asyncio.sleep(0.02)
+            delivered = await results.deliver_result(courier, job, ctx)
+            assert delivered and delivered.created
+            await courier.commit()
+        assert updated.result() != delivered.queued.id
+        await courier.refresh(job)
+        assert job.result_owed and job.result_delivered_run_id == first.id

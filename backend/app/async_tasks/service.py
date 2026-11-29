@@ -8,7 +8,7 @@ from typing import Final
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_config import AsyncSubagentTarget
@@ -28,6 +28,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.independent_chat_job import IndependentJobCreate, IndependentJobOut
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_state import request_cancel_run
+from app.services.conversation_run_steers import lock_steer_conversation
 from app.services.independent_job_cancellation import request_job_cancellation
 from app.services.independent_job_runs import current_job_run, describe_readable_jobs
 from app.services.independent_jobs import AgentStart, accept_independent_job
@@ -91,19 +92,19 @@ async def _parent(db: AsyncSession, scope: TaskScope) -> Conversation:
     return conversation
 
 
+def _agent_jobs(scope: TaskScope) -> Select[tuple[IndependentChatJob]]:
+    return select(IndependentChatJob).where(
+        private_scope_predicate(IndependentChatJob, scope.context),
+        IndependentChatJob.parent_conversation_id == scope.conversation_id,
+        IndependentChatJob.origin == "agent",
+    )
+
+
 async def _views(
     db: AsyncSession, scope: TaskScope, task_id: uuid.UUID | None = None, *, lock: bool = False
 ) -> list[TaskView]:
     """The tasks this conversation's agent started, oldest first, the caller may still read."""
-    query = (
-        select(IndependentChatJob)
-        .where(
-            private_scope_predicate(IndependentChatJob, scope.context),
-            IndependentChatJob.parent_conversation_id == scope.conversation_id,
-            IndependentChatJob.origin == "agent",
-        )
-        .order_by(IndependentChatJob.created_at, IndependentChatJob.id)
-    )
+    query = _agent_jobs(scope).order_by(IndependentChatJob.created_at, IndependentChatJob.id)
     if task_id is not None:
         query = query.where(IndependentChatJob.id == task_id)
     if lock:
@@ -182,16 +183,25 @@ async def update_task(
     for the user's approval keeps the follow-up until that decision: its approval request
     is never dropped for a follow-up.
     """
-    view = await get_task(db, scope, task_id, lock=True)
-    job = view.job
-    stopped_for_good = job.cancel_requested_at is not None or job.timed_out_at is not None
-    if stopped_for_good or view.status in ("cancelled", "timeout"):
-        raise TaskRefused("This task was stopped. Start a new task instead.")
     message = message.strip()
     if not message:
         raise TaskRefused("The follow-up message is empty.")
     stopped: uuid.UUID | None = None
     try:
+        child_id = await db.scalar(
+            _agent_jobs(scope)
+            .where(IndependentChatJob.id == task_id)
+            .with_only_columns(IndependentChatJob.child_conversation_id)
+        )
+        if child_id is None:
+            raise TaskRefused("No such task. Use list_async_tasks to see the tasks you started.")
+        # Both delivery and updates need the lifecycle locks and the job row.
+        # Take the target conversation's execution proof before serializing the job.
+        await lock_steer_conversation(db, child_id, scope.context, job_child=True)
+        view = await get_task(db, scope, task_id, lock=True)
+        job = view.job
+        if job.cancel_requested_at or job.timed_out_at or view.status in ("cancelled", "timeout"):
+            raise TaskRefused("This task was stopped. Start a new task instead.")
         receipt = await post_to_inbox(
             db,
             AgentInput(
@@ -224,7 +234,8 @@ async def update_task(
             await request_cancel_run(db, run, reason="stop")
             stopped = run.id
     # Open again: the end of what this follow-up leads to has to be settled.
-    job.result_owed = True
+    if receipt.created:
+        job.result_owed = True
     await db.flush()
     return view, receipt, stopped
 
