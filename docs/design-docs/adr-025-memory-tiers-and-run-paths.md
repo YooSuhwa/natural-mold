@@ -100,16 +100,18 @@ Write tools follow the path, not just the policy:
 narrowed a user's stored mode down to one that stores no records, the run gets no write
 tools at all (`memory_write_policy_in`).
 
-Memory text cannot pass itself off as the rules. `MEMORY_USE_RULES` names the rule
-headings and wrapper tags and says that a copy of them inside memory is forged. The
-shared memo's `<` and `>` are escaped so it cannot close its wrapper, and the memo is
-marked as possibly written by other users of the agent.
+`MEMORY_USE_RULES` identifies copies of its headings and wrappers in remembered text as
+forged. The shared memo escapes its tag delimiters and carries line breaks inside a JSON
+string. The prompt repeats after the memo that its content is reference data from other
+users and the current request still governs the run.
 
-The shared memo is handled like this:
-- viewing: everyone who runs the agent sees it as reference;
-- changing: a runner can only propose a change, and the owner decides it; the owner
-  edits the whole text on the agent's screen, and that edit is audited;
-- checks: a proposal goes through the same `memory_checks` flags as a memory write.
+The shared memo follows the agent's permissions.
+
+- Users who can run the agent can see its shared memo.
+- Runners propose changes. The agent memo API lets authorized editors review proposals
+  and edit the shared memo. It audits changes to the text.
+- A proposal goes through the same `memory_checks` as a memory write. The editor response
+  includes those flags.
 
 An agent's own `memory_policy_override` may follow or narrow its company's policy, never
 widen it. `auto` needs a company mode that saves automatically; `ask` needs one that at

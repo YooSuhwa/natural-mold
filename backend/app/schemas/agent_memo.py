@@ -77,5 +77,6 @@ class AgentMemoProposalOut(BaseModel):
     created_at: datetime
     resolved_at: datetime | None = None
     visible_to: Literal["agent_editors"] = MEMO_PROPOSAL_AUDIENCE
+    flags: dict[str, bool] = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True)
