@@ -22,6 +22,7 @@ from app.services import (
     agent_execution_supervision,
     conversation_run_service,
     conversation_run_worker,
+    run_state_observer,
 )
 from tests.authz.agent_execution_runtime_fixture import runtime_request, seed_runtime_run
 from tests.conftest import TestSession
@@ -106,7 +107,7 @@ async def test_an_owned_run_poll_retries_after_a_lost_connection(
     run, agent, conversation = await seed_runtime_run()
     await _running(run.id, beat=_ago(3600), worker="api-1")
     monkeypatch.setattr(conversation_run_worker, "_heartbeat_interval_seconds", lambda: 0.0)
-    monkeypatch.setattr(agent_execution_supervision, "_RECONNECT_SECONDS", 0.05)
+    monkeypatch.setattr(run_state_observer, "_RECONNECT_SECONDS", 0.05)
     real = agent_execution_runtime.async_session
     # The socket is refused, then the restarting server refuses the new connection
     # (asyncpg raises that unwrapped), then the pool has nothing to hand out.
@@ -152,3 +153,51 @@ async def test_an_owned_run_poll_still_fails_on_an_error_that_is_not_a_lost_conn
 
     with pytest.raises(RuntimeError, match="not a connection problem"):
         await asyncio.wait_for(agent_execution_supervision.poll_cancel(owner, True), 2)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wakes_available", [True, False])
+async def test_owned_poller_rechecks_committed_cancellation(
+    monkeypatch: pytest.MonkeyPatch, wakes_available: bool
+) -> None:
+    """A committed wake interrupts a long wait. An unavailable listener keeps polling."""
+    from unittest.mock import Mock
+
+    from app.jobs import wake
+
+    run, agent, conversation = await seed_runtime_run()
+    await _running(run.id, beat=_ago(1))
+    owner = agent_execution_runtime.OwnedRuntime(runtime_request(run, agent, conversation), "api-1")
+    registry = Mock()
+    monkeypatch.setattr(agent_execution_runtime, "get_run_task_registry", lambda: registry)
+    monkeypatch.setattr(wake, "_listening", wakes_available)
+    monkeypatch.setattr(run_state_observer, "_HEALTHY_CHECK_SECONDS", 60)
+    waiting_after_read = asyncio.Event()
+    wait_calls = 0
+    original_wait = wake.Waiter.wait
+
+    async def observed_wait(waiter: wake.Waiter, seconds: float) -> bool:
+        nonlocal wait_calls
+        wait_calls += 1
+        if wait_calls == 2:
+            waiting_after_read.set()
+        return await original_wait(waiter, seconds)
+
+    monkeypatch.setattr(wake.Waiter, "wait", observed_wait)
+    reading = asyncio.create_task(agent_execution_supervision.poll_cancel(owner))
+    try:
+        await asyncio.wait_for(waiting_after_read.wait(), 2)
+        async with TestSession() as db:
+            row = await db.get(ConversationRun, run.id)
+            assert row is not None
+            if wakes_available:
+                await conversation_run_service.request_cancel_run(db, row)
+            else:
+                # Simulate a durable update for which no notification arrives.
+                row.status = "canceling"
+            await db.commit()
+        await asyncio.wait_for(reading, 2)
+        registry.request_cancel.assert_called_once_with(run.id, reason="stop")
+    finally:
+        reading.cancel()
+        await asyncio.gather(reading, return_exceptions=True)

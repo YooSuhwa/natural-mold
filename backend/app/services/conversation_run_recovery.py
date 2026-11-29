@@ -25,6 +25,7 @@ from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
 from app.guardrails.pinning import guardrails_for_takeover
+from app.jobs import wake
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
@@ -218,6 +219,7 @@ async def _recover(
             return False
         fence = claim_run_owner(run, registry.worker_instance_id)
         run.recovery_attempts += 1
+        await wake.announce(db, run.id)
         await _audit(db, run)
         await db.commit()
 

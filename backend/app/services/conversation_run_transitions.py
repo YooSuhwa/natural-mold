@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 import uuid
@@ -27,12 +26,10 @@ from app.chat_recovery.identity import recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.database import TenantScoped
-from app.database_errors import connection_lost
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service
-from app.services.cancel_deferred import finish_then_cancel
 from app.services.conversation_run_fence import (
     RunFence,
     RunOwnershipLost,
@@ -56,6 +53,7 @@ from app.services.partial_model_output import (
     PartialOutput,
 )
 from app.services.run_feature_settings import configure_run_steering
+from app.services.run_state_observer import observe_run_state
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -313,8 +311,7 @@ async def _heartbeat_until_terminal(
     interval = worker_attr("_heartbeat_interval_seconds")()
     next_heartbeat = time.monotonic()
 
-    async def poll() -> bool:
-        """One poll/beat; ``True`` ends the heartbeat."""
+    async def poll() -> float | None:
         nonlocal next_heartbeat
         async with _tenant_session(tenant) as session:
             fence = current_run_fence()
@@ -323,15 +320,23 @@ async def _heartbeat_until_terminal(
                     run = await lock_run_fence(session, fence, allow_canceling=True)
                 except RunOwnershipLost:
                     registry.request_cancel(run_id, reason="ownership_lost")
-                    return True
+                    return None
             else:
-                run = await session.get(ConversationRun, run_id)
+                run = (
+                    await session.execute(
+                        select(
+                            ConversationRun.status,
+                            ConversationRun.is_active,
+                            ConversationRun.cancel_reason,
+                        ).where(ConversationRun.id == run_id)
+                    )
+                ).one_or_none()
             if run is None or not run.is_active:
                 # Terminalized elsewhere (archive cascade, stale sweep of another
                 # worker): stop the local task; the run finalizes nothing new.
                 if run is not None:
                     registry.request_cancel(run_id, reason="stop")
-                return True
+                return None
             if run.status == "canceling":
                 reason = (
                     cast(CancelReason, run.cancel_reason)
@@ -339,35 +344,18 @@ async def _heartbeat_until_terminal(
                     else "stop"
                 )
                 registry.request_cancel(run_id, reason=reason)
-                return True
+                return None
             if time.monotonic() >= next_heartbeat:
                 alive = await conversation_run_service.heartbeat_run(session, run_id)
                 await session.commit()
                 if not alive:
-                    return True
+                    return None
                 next_heartbeat = time.monotonic() + (
                     interval if fence is None else _enrolled_heartbeat_seconds(interval)
                 )
-        return False
+        return next_heartbeat
 
-    delay = _CANCEL_POLL_SECONDS
-    while True:
-        await asyncio.sleep(delay)
-        # The run's finally cancels this task; a cancel never tears a poll mid-statement.
-        try:
-            if await finish_then_cancel(poll()):
-                return
-        except Exception as error:
-            if not connection_lost(error):
-                raise
-            # A fresh session must recheck ownership and cancellation after reconnecting.
-            if delay == _CANCEL_POLL_SECONDS:
-                logger.warning(
-                    "run heartbeat connection lost run_id=%s error=%s", run_id, type(error).__name__
-                )
-            delay = max(1.0, _CANCEL_POLL_SECONDS)
-        else:
-            delay = _CANCEL_POLL_SECONDS
+    await observe_run_state(run_id, poll, poll_seconds=_CANCEL_POLL_SECONDS)
 
 
 async def _persist_shutdown_intent(run_ids: list[uuid.UUID | RunFence]) -> None:

@@ -18,25 +18,20 @@ decided by the failed read, and the body it supervises is not the one to fail fo
 
 from __future__ import annotations
 
-import logging
+import math
 import time
 from dataclasses import dataclass
 from typing import Any
 
-import anyio
 from sqlalchemy import select
 from sqlalchemy.orm import load_only, noload
 
 from app.database import tenant_session
-from app.database_errors import connection_lost
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
 from app.services import conversation_run_service
-from app.services.cancel_deferred import finish_then_cancel
-
-logger = logging.getLogger(__name__)
-_RECONNECT_SECONDS = 1.0
+from app.services.run_state_observer import observe_run_state
 
 
 @dataclass(slots=True)
@@ -106,15 +101,6 @@ async def ack_prestart_cancel(request: Any) -> None:
         await db.commit()
 
 
-async def _heartbeat(runtime: Any) -> None:
-    request = runtime.request
-    async with tenant_session(request.context, maker=_owned().async_session) as db:
-        await conversation_run_service.heartbeat_run(
-            db, request.run_id, worker_instance_id=runtime.worker_instance_id
-        )
-        await db.commit()
-
-
 def _interval() -> float:
     from app.services.conversation_run_worker import _heartbeat_interval_seconds
 
@@ -127,62 +113,36 @@ async def poll_cancel(runtime: Any, heartbeat: bool = False) -> None:
     run_id = runtime.request.run_id
     next_beat = time.monotonic() + _interval()
 
-    async def read_run() -> Any:
+    async def poll() -> float | None:
+        nonlocal next_beat
         async with tenant_session(runtime.request.context, maker=owned.async_session) as db:
-            row = await db.execute(
-                select(ConversationRun)
-                .options(
-                    load_only(
-                        ConversationRun.id,
+            run = (
+                await db.execute(
+                    select(
                         ConversationRun.status,
                         ConversationRun.is_active,
                         ConversationRun.worker_instance_id,
-                        raiseload=True,
-                    ),
-                    noload(ConversationRun.metrics),
+                    ).where(ConversationRun.id == run_id)
                 )
-                .where(ConversationRun.id == run_id)
-            )
-            return row.scalar_one_or_none()
-
-    async def poll() -> bool:
-        """One read (and a due beat); ``True`` ends the poll."""
-        nonlocal next_beat
-        run = await read_run()
-        if run is None:
-            return True
-        if run.status in RUN_TERMINAL_STATUSES or not run.is_active:
-            if not runtime.flags.finishing:
+            ).one_or_none()
+            if run is None:
+                return None
+            if run.status in RUN_TERMINAL_STATUSES or not run.is_active:
+                if not runtime.flags.finishing:
+                    registry.request_cancel(run_id, reason="stop")
+                return None
+            if run.status == "canceling" and run.worker_instance_id == runtime.worker_instance_id:
                 registry.request_cancel(run_id, reason="stop")
-            return True
-        if run.status == "canceling" and run.worker_instance_id == runtime.worker_instance_id:
-            registry.request_cancel(run.id, reason="stop")
-            return True
-        if heartbeat and time.monotonic() >= next_beat:
-            await _heartbeat(runtime)
-            next_beat = time.monotonic() + _interval()
-        return False
-
-    delay = owned._CANCEL_POLL_SECONDS  # noqa: SLF001
-    while True:
-        await anyio.sleep(delay)
-        # The owner cancels this poller when the body ends; never mid-statement.
-        try:
-            if await finish_then_cancel(poll()):
-                return
-        except Exception as error:
-            if not connection_lost(error):
-                raise
-            # Ownership and cancellation are rechecked on a fresh session.
-            if delay < _RECONNECT_SECONDS:
-                logger.warning(
-                    "owned run poll connection lost run_id=%s error=%s",
-                    run_id,
-                    type(error).__name__,
+                return None
+            if heartbeat and time.monotonic() >= next_beat:
+                await conversation_run_service.heartbeat_run(
+                    db, run_id, worker_instance_id=runtime.worker_instance_id
                 )
-            delay = _RECONNECT_SECONDS
-        else:
-            delay = owned._CANCEL_POLL_SECONDS  # noqa: SLF001
+                await db.commit()
+                next_beat = time.monotonic() + _interval()
+        return next_beat if heartbeat else math.inf
+
+    await observe_run_state(run_id, poll, poll_seconds=owned._CANCEL_POLL_SECONDS)  # noqa: SLF001
 
 
 __all__ = ["OwnerFlags", "ack_prestart_cancel", "poll_cancel"]
