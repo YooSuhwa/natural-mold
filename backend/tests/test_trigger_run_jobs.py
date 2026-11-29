@@ -9,12 +9,15 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_runs import site, triggers
 from app.conversation_runs.site import RUN_JOB, TRIGGER_JOB
+from app.dependencies import get_db
 from app.jobs import registry, service
 from app.jobs.worker import Worker
 from app.models.agent_trigger import AgentTrigger
@@ -270,6 +273,27 @@ async def test_a_failed_execution_is_not_retried(monkeypatch: pytest.MonkeyPatch
 
     [job] = await _jobs()
     assert (job.state, job.error_code, job.attempts) == ("failed", "trigger_run_failed", 1)
+
+
+async def test_direct_run_now_releases_the_request_transaction_during_the_model_call(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trigger_id, _ = await _seed_full_setup()
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    monkeypatch.setitem(test_app.dependency_overrides, get_db, lambda: db)
+    monkeypatch.setattr(EXECUTOR_SESSION, TestSession)
+    request_transactions: list[bool] = []
+
+    async def model(*_args: object, **_kwargs: object) -> str:
+        request_transactions.append(db.in_transaction())
+        return "trigger answer"
+
+    monkeypatch.setattr(INVOKE, model)
+    response = await client.post(f"/api/triggers/{trigger_id}/run-now")
+
+    assert request_transactions == [False]
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "success"
 
 
 async def test_run_now_waits_for_the_worker_and_returns_the_run(

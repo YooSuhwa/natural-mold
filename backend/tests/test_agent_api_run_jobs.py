@@ -8,6 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.conversation_runs import site
 from app.conversation_runs.site import API_JOB
+from app.dependencies import get_db
 from app.exceptions import ValidationError
 from app.jobs import registry, service
 from app.jobs.worker import Worker
@@ -93,6 +95,30 @@ async def _call(
         assert await worker.run_once() == 1
         await worker.drain()
     return await asyncio.wait_for(request, 10)
+
+
+async def test_direct_wait_releases_the_request_transaction_during_the_model_call(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _agent, deployment, _key, cleartext = await seed_deployed_agent_with_key(db)
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    monkeypatch.setitem(test_app.dependency_overrides, get_db, lambda: db)
+    request_transactions: list[bool] = []
+
+    async def model(*_args: object, **_kwargs: object) -> str:
+        request_transactions.append(db.in_transaction())
+        return "direct answer"
+
+    monkeypatch.setattr(INVOKE, model)
+    response = await client.post(
+        "/v1/runs/wait",
+        headers={"Authorization": f"Bearer {cleartext}"},
+        json={"agent_id": deployment.public_id, **BODY},
+    )
+
+    assert request_transactions == [False]
+    assert response.status_code == 200, response.text
+    assert response.json()["output"] == {"answer": "direct answer"}
 
 
 async def test_the_api_accepts_and_a_worker_executes(
