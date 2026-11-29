@@ -119,3 +119,41 @@ async def test_time_limit_counts_execution_across_follow_up_runs(
         await results._stop_overdue(db, job, ctx)
         await db.commit()
         assert job.timed_out_at is not None and following.run.cancel_requested_at is not None
+
+
+@pytest.mark.parametrize("stop", ["cancel", "timeout"])
+async def test_unsent_instructions_leave_the_inbox_when_the_task_stops(
+    family: Family, stop: str, record_property: Callable[[str, str], None]
+) -> None:
+    from app.conversation_runs.inbox import list_inbox
+
+    ctx = family.scope.context
+    async with tenant_session(ctx, maker=family.sessions) as db:
+        view, _ = await service.start_task(db, family.scope, family.target, "First", "one")
+        job = view.job
+        await db.commit()
+        child = await db.get(ConversationRun, job.child_run_id)
+        assert child is not None
+        await transition_run(db, child, "running", worker_instance_id="worker-a")
+        await db.commit()
+        _, receipt, _ = await service.update_task(db, family.scope, job.id, "Second", "two")
+        await db.commit()
+        assert receipt.given is not None
+        record_property("job_id", str(job.id))
+        record_property("child_run_id", str(child.id))
+        record_property("steer_id", str(receipt.given.id))
+        assert [item.id for item in await list_inbox(db, child.conversation_id, ctx)] == [
+            receipt.given.id
+        ]
+        if stop == "cancel":
+            await service.cancel_task(db, family.scope, job.id)
+        else:
+            child.started_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=31)
+            await db.commit()
+            await results._stop_overdue(db, job, ctx)
+        await db.commit()
+        await db.refresh(receipt.given)
+        assert receipt.given.status == "needs_review" and receipt.given.delivery_started_at is None
+        # The receipt still proves what happened to this delivery key. It is no longer
+        # pending and must not present the user with something to review or resend.
+        assert await list_inbox(db, child.conversation_id, ctx) == []

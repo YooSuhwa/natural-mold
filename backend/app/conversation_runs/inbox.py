@@ -370,17 +370,29 @@ async def list_inbox(
     conversation = await load_private_conversation(db, conversation_id, context)
     if conversation is None:
         raise _not_found()
-    steers = list(
-        await db.scalars(
-            select(ConversationRunSteer)
-            .where(
-                ConversationRunSteer.conversation_id == conversation_id,
-                private_scope_predicate(ConversationRunSteer, context),
-                ConversationRunSteer.status.in_(("pending", "held", "queued", "needs_review")),
-            )
-            .order_by(ConversationRunSteer.sequence)
-        )
+    steer_query = select(ConversationRunSteer).where(
+        ConversationRunSteer.conversation_id == conversation_id,
+        private_scope_predicate(ConversationRunSteer, context),
+        ConversationRunSteer.status.in_(("pending", "held", "queued", "needs_review")),
     )
+    if conversation.source == INDEPENDENT_JOB_SOURCE:
+        # A stopped task retains the receipt for a discarded parent instruction.
+        # Only an attempted delivery can still have an uncertain outcome to review.
+        stopped = select(IndependentChatJob.id).where(
+            IndependentChatJob.id == ConversationRunSteer.sender_task_id,
+            IndependentChatJob.child_conversation_id == conversation.id,
+            IndependentChatJob.cancel_requested_at.is_not(None)
+            | IndependentChatJob.timed_out_at.is_not(None),
+        )
+        steer_query = steer_query.where(
+            ~(
+                (ConversationRunSteer.source == PARENT_INSTRUCTION)
+                & (ConversationRunSteer.status == "needs_review")
+                & ConversationRunSteer.delivery_started_at.is_(None)
+                & stopped.exists()
+            )
+        )
+    steers = list(await db.scalars(steer_query.order_by(ConversationRunSteer.sequence)))
     inputs = list(
         await db.scalars(
             select(ConversationRunInput)
