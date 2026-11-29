@@ -203,6 +203,9 @@ async def run_trigger_now(
         # A run worker executes it when one serves trigger firings; otherwise it runs here.
         handled, run = await trigger_jobs.run_now(db, context, trigger_id)
         if not handled:
+            # Execution rechecks the trigger in its own session. Release this read
+            # transaction while the model runs.
+            await db.commit()
             executed = await execute_trigger(str(trigger_id), force=True)
             # Execution uses its own session and can return a partially loaded run.
             run = (

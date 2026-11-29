@@ -433,8 +433,6 @@ async def _run_wait_response(
                     owned_execution = await run_jobs.prepare_accepted_wait(
                         db, principal, run, native=native
                     )
-                # The executor reacquires the authorization locks in its own session.
-                await db.commit()
             except AppError:
                 await run_jobs.close_unstarted(db, run.conversation_run_id)
                 raise
@@ -450,6 +448,9 @@ async def _run_wait_response(
                 api_run_id=run.id,
                 approval=runtime_service.approval_mode(deployment, native_wait=native),
             )
+        # Execution owns its transactions. Release the admission/readback connection
+        # before a long model call so completion can use a fresh connection.
+        await db.commit()
         await runtime_service.execute_owned_wait(owned_execution)
         await db.refresh(run)
         await _record_agent_api_run_audit(
