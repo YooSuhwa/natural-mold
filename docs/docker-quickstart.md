@@ -37,6 +37,7 @@ docker compose ps
 | `migrate` | 1회 | `alembic upgrade head` |
 | `authz-bootstrap` | 1회 | `python -m app.authz.cli bootstrap`으로 store와 모델을 준비하고, store ID와 model ID를 `moldy_runtime` 볼륨에 고정 |
 | `backend` | 상시 | FastAPI(uvicorn). `GET /api/health`로 상태 확인 |
+| `run-worker` | 상시 | 웹 채팅, 예약·즉시 실행, 외부 Agent API의 대기형·스트리밍 호출을 실행합니다. |
 | `worker` | 상시 | 백그라운드 작업 실행기(`python -m app.jobs.worker`). 문서 색인처럼 오래 걸리는 작업을 대기열에서 꺼내 실행합니다 |
 | `mcp-runtime` | 상시 | MCP 게이트웨이이자 Moldy가 정의하는 MCP 서버의 공용 런타임(`mcp-runtime/`). 외부 MCP 서버 호출은 모두 이 서비스의 relay를 거칩니다. 백엔드가 서명한 실행 토큰이 있어야 호출됩니다. 호스트 포트 없음. 아래 "MCP 게이트웨이와 도구 검토" 참고 |
 | `s3` | 선택 | `--profile s3`로만 뜨는 S3 호환 저장소(SeaweedFS). 아래 "설치 프로필과 시스템 구성" 참고 |

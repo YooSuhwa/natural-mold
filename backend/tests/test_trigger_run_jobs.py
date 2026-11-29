@@ -69,7 +69,8 @@ async def _drain(worker: Worker) -> None:
     await worker.drain()
 
 
-async def test_a_firing_runs_here_until_the_operator_switches() -> None:
+async def test_a_firing_runs_here_with_the_api_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
     trigger_id, _ = await _seed_full_setup()
     await _alive(_worker())
 

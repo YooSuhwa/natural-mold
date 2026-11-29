@@ -323,6 +323,10 @@ uv sync
 uv run alembic upgrade head     # head: i57_guardrail_warning_history
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
+# Run worker, in another terminal from the repository root
+cd backend
+uv run python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run
+
 # Frontend (http://localhost:3000), in another terminal
 cd frontend
 cp .env.example .env.local      # NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
@@ -382,7 +386,7 @@ important settings:
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000,...` | Must include every frontend origin. |
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | Frontend; inlined into the bundle at build time. |
 | `CHAT_RUN_RECOVERY_ENABLED` | `true` | Another API can take over an eligible chat after its owner stops sending heartbeats. Set `false` to stop enrolling chats and close abandoned ones on the general sweep. |
-| `CHAT_RUN_EXECUTION` | `api` | Set `worker` to send supported runs to an available run worker. |
+| `CHAT_RUN_EXECUTION` | `worker` | Chat, trigger and Agent API runs use the matching run worker when available. Set `api` for local execution in the API process. |
 | `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | Ordinary and side chat transport. Set `langgraph_v3` at build time to use the previous transport. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |

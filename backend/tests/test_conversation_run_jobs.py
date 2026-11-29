@@ -14,7 +14,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import _settings_from_env_file, settings
 from app.conversation_runs import site
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import RUN_JOB
@@ -95,12 +95,13 @@ async def _jobs() -> list[Job]:
         return list(await db.scalars(select(Job).where(Job.type == RUN_JOB)))
 
 
-async def test_runs_stay_in_the_accepting_process_by_default(
+async def test_runs_stay_in_the_accepting_process_with_the_api_override(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[Any] = []
     _executor(seen, monkeypatch)
-    await _alive(_run_worker())  # a worker is there, but the operator has not switched
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    await _alive(_run_worker())
     conversation_id, _ = await _queued(db)
 
     await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
@@ -142,7 +143,10 @@ async def test_the_switch_does_nothing_without_a_live_run_worker(
 async def test_a_handed_run_is_started_and_finished_by_the_worker_only(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    monkeypatch.delenv("CHAT_RUN_EXECUTION", raising=False)
+    default = _settings_from_env_file(None).chat_run_execution
+    assert default == "worker"
+    monkeypatch.setattr(settings, "chat_run_execution", default)
     seen: list[Any] = []
     _executor(seen, monkeypatch)
     worker = _run_worker()

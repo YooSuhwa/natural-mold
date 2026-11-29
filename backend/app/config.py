@@ -194,10 +194,9 @@ class Settings(AuthzSettings):
     # Generic background jobs (app/jobs): the separate worker process's parallel jobs and
     # how often an idle worker looks for due jobs.
     jobs_worker_concurrency: int = 2
-    # Where an accepted chat run executes: "api" (the process that accepted it) or "worker"
-    # (a job worker started with ``--types conversation.run``). "worker" falls back to "api"
-    # while no such worker is alive.
-    chat_run_execution: Literal["api", "worker"] = "api"
+    # Chat, trigger and Agent API runs go to a worker serving their job type. The API
+    # executes them locally when no matching worker is alive or the operator selects "api".
+    chat_run_execution: Literal["api", "worker"] = "worker"
     chat_run_worker_concurrency: int = Field(default=4, ge=1)
     # How long a worker's claim on a run lasts without a renewal (renewed every third).
     chat_run_job_lease_seconds: int = Field(default=90, ge=30)

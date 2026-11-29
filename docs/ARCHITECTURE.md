@@ -283,7 +283,7 @@ The API accepts input and delivers results; a run can execute in a separate job 
 (`backend/app/conversation_runs/`). `CHAT_RUN_EXECUTION=worker` hands accepted work to
 three job types, one job per run or firing: `conversation.run` (chat runs), `trigger.run`
 (scheduled and "run now" trigger firings) and `agent_api.run` (blocking and streaming Agent API calls).
-A run worker is started with
+Compose starts the `run-worker` service by default. For a native install start it with
 `python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run` and has its
 own concurrency (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker takes none of these
 types, so workflow and memory jobs keep their slots. The decision is made per job type:
@@ -298,23 +298,23 @@ by whichever process executes it.
 
 | Path | Executes in |
 | --- | --- |
-| Default chat (AG-UI): new and queued messages, goal follow-ups | worker when switched |
-| Default chat (AG-UI): approval resume, edit, regenerate | worker when switched |
-| Agent Protocol (v3): queued messages and direct messages (`run.start` without a checkpoint) | worker when switched |
-| Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), interrupt answers (`input.respond`) | worker when switched |
-| Approval inbox decisions, expired approvals, a finished workflow that a chat waits for | recorded by the API (a request or the leader's sweep), resumed run executes in a worker when switched |
-| Legacy send / start / edit / regenerate / resume routes and their reattachment | worker when switched; a resume of a trace that has no run row stays in the accepting process |
-| Scheduled triggers and "run now" | worker when switched |
-| Agent API blocking calls (`/v1/runs/wait`, thread wait, the compatible blocking endpoints) | worker when switched |
-| Agent API streaming calls (`/v1/runs/stream`, thread stream, the compatible streams) | worker when switched |
+| Default chat (AG-UI): new and queued messages, goal follow-ups | worker by default |
+| Default chat (AG-UI): approval resume, edit, regenerate | worker by default |
+| Agent Protocol (v3): queued messages and direct messages (`run.start` without a checkpoint) | worker by default |
+| Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), interrupt answers (`input.respond`) | worker by default |
+| Approval inbox decisions, expired approvals, a finished workflow that a chat waits for | recorded by the API (a request or the leader's sweep), resumed run executes in a worker by default |
+| Legacy send / start / edit / regenerate / resume routes and their reattachment | worker by default; a resume of a trace that has no run row stays in the accepting process |
+| Scheduled triggers and "run now" | worker by default |
+| Agent API blocking calls (`/v1/runs/wait`, thread wait, the compatible blocking endpoints) | worker by default |
+| Agent API streaming calls (`/v1/runs/stream`, thread stream, the compatible streams) | worker by default |
 | Workflow agent steps | the workflow job worker that runs the step (`workflow.run`); a step's approved tool call resumes as a chat run (row above) |
 | Builder, Assistant | accepting API process (out of scope) |
 
 Handover recovery for eligible chats defaults to `CHAT_RUN_RECOVERY_ENABLED=true`.
 Set it to `false` to stop enrolling chats and let the general sweep close abandoned
-enrolled runs with `recovery_disabled`. Execution defaults to `CHAT_RUN_EXECUTION=api`.
-Changing the execution default requires all supported routes to meet the database and
-latency budgets on PostgreSQL with two API processes and two run workers.
+enrolled runs with `recovery_disabled`. Execution defaults to `CHAT_RUN_EXECUTION=worker` across the supported routes.
+Set `CHAT_RUN_EXECUTION=api` to accept and execute new runs in the API process.
+The worker default accepts the measured PostgreSQL CPU overhead for streaming Agent API calls.
 
 Stored commands (`backend/app/conversation_runs/commands.py`). A plain message is stored
 as it is. An edit, a regeneration and an interrupt answer start from a checkpoint and
