@@ -8,9 +8,10 @@ must name a kept broken link in ``reattach_ids`` to re-attach it (never implicit
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.broken_links import require_runnable_links, use_runtime_link_view
+from app.authz.broken_links import broken_required, require_runnable_links, use_runtime_link_view
 from app.exceptions import AppError
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.skill import AgentSkillLink
@@ -76,6 +77,30 @@ async def test_required_broken_link_refuses_the_run(db: AsyncSession) -> None:
     # F-06 L2: runner-visible details carry no resource id; the item names the agent.
     assert "id" not in refused.value.details["items"][0]  # type: ignore[index]
     assert refused.value.details["items"][0]["agent_id"] == str(agent.id)  # type: ignore[index]
+
+
+async def test_required_links_on_parent_and_child_are_reported_in_one_read(
+    db: AsyncSession,
+) -> None:
+    parent, _good, tool = await _agent_with(db, required=True)
+    child = await add_agent(db)
+    skill = await add_skill(db, owner=TEST_USER_ID, slug="broken")
+    db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))
+    db.add(AgentSkillLink(agent_id=child.id, skill_id=skill.id, required=True, **BROKEN))
+    await db.commit()
+    use_runtime_link_view(db)
+    statements = []
+    listener = statements.append
+    event.listen(db.sync_session, "do_orm_execute", listener)
+    try:
+        items = await broken_required(db, parent.id)
+    finally:
+        event.remove(db.sync_session, "do_orm_execute", listener)
+    assert len(statements) == 1
+    assert [(item["kind"], item["agent_id"], item["id"]) for item in items] == [
+        ("tool", str(parent.id), str(tool.id)),
+        ("skill", str(child.id), str(skill.id)),
+    ]
 
 
 async def test_children_count_only_through_active_subagent_links(db: AsyncSession) -> None:
