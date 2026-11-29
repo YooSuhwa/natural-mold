@@ -75,19 +75,34 @@ async def final_answer(
     tenant: TenantScoped,
     conversation_id: uuid.UUID,
     secret_values: Iterable[str],
+    *,
+    run_id: uuid.UUID | None = None,
 ) -> str:
     """The conversation's last message as the wait endpoint answers it (projected, masked)."""
-    from app.agent_runtime.checkpoint_messages import checkpoint_messages
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
     from app.agent_runtime.message_utils import content_to_text
     from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
     from app.agent_runtime.protocol_redaction import redact_protocol_data
 
     saver = await conversation_checkpointer(str(conversation_id), tenant, db=db)
-    found = await saver.aget_tuple({"configurable": {"thread_id": str(conversation_id)}})
+    if run_id is None:
+        found = await saver.aget_tuple({"configurable": {"thread_id": str(conversation_id)}})
+    else:
+        found = await run_checkpoint(
+            conversation_id, run_id, saver=saver, tenant_id=tenant.tenant_id
+        )
     messages = await checkpoint_messages(saver, found) if found else []
     if not messages or not hasattr(messages[-1], "content"):
         return ""
+    if run_id is not None:
+        last = messages[-1]
+        if not isinstance(last, AIMessage) or last.tool_calls or last.invalid_tool_calls:
+            return ""
+        if last.additional_kwargs.get("phase") == "commentary":
+            return ""
     content = project_offload_egress_data(messages[-1].content)
     return content_to_text(
         redact_protocol_data("messages", content, secret_values=list(secret_values))

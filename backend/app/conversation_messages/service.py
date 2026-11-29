@@ -175,7 +175,7 @@ async def send(
     delivery_key = f"{scope.run_id}:{tool_call_id}"
     await _check_send_limit(db, scope.run_id, target_id, delivery_key)
     own_title = await db.scalar(
-        select(Conversation.title).where(Conversation.id == scope.conversation_id)
+        select(queries.visible_title(scope.context)).where(Conversation.id == scope.conversation_id)
     )
     try:
         receipt = await post_to_inbox(
@@ -230,15 +230,20 @@ async def after_send(target_id: uuid.UUID, receipt: InboxReceipt) -> None:
 
 async def _resume_chain(db: AsyncSession, run: ConversationRun) -> list[uuid.UUID]:
     """``run`` and the runs it resumes: the request was handled somewhere along them."""
-    chain = [run.id]
-    current = run
-    while current.source == "resume" and current.parent_run_id is not None and len(chain) < 32:
-        parent = await db.get(ConversationRun, current.parent_run_id)
-        if parent is None or parent.conversation_id != run.conversation_id:
-            break
-        chain.append(parent.id)
-        current = parent
-    return chain
+    if run.source != "resume" or run.parent_run_id is None:
+        return [run.id]
+    columns = (ConversationRun.id, ConversationRun.parent_run_id, ConversationRun.source)
+    chain = select(*columns).where(ConversationRun.id == run.id).cte(recursive=True)
+    # UNION also terminates on a corrupt cycle. Long, valid chains keep their replies.
+    chain = chain.union(
+        select(*columns).where(
+            chain.c.source == "resume",
+            ConversationRun.id == chain.c.parent_run_id,
+            ConversationRun.conversation_id == run.conversation_id,
+            ConversationRun.status == "interrupted",
+        )
+    )
+    return list(await db.scalars(select(chain.c.id)))
 
 
 async def _owed(
@@ -274,26 +279,6 @@ async def _owed(
     return [*started, *given]
 
 
-async def _latest_resume(db: AsyncSession, run: ConversationRun) -> ConversationRun:
-    """The run that carries ``run`` on now: itself, or the last resume of its approvals."""
-    current = run
-    for _ in range(32):
-        resumed = await db.scalar(
-            select(ConversationRun)
-            .where(
-                ConversationRun.parent_run_id == current.id,
-                ConversationRun.conversation_id == current.conversation_id,
-                ConversationRun.source == "resume",
-            )
-            .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
-            .limit(1)
-        )
-        if resumed is None:
-            break
-        current = resumed
-    return current
-
-
 async def _answer(
     db: AsyncSession, run: ConversationRun, target: Conversation, context: OrgContext
 ) -> tuple[str, str]:
@@ -303,7 +288,8 @@ async def _answer(
     from app.services.chat.secrets import collect_conversation_secret_values
 
     secrets = await collect_conversation_secret_values(db, target, context)
-    return (await final_answer(db, context, target.id, secrets)).strip() or _NO_ANSWER, "success"
+    text = await final_answer(db, context, target.id, secrets, run_id=run.id)
+    return text.strip() or _NO_ANSWER, "success"
 
 
 async def send_reply(
@@ -317,9 +303,17 @@ async def send_reply(
 
     One request per transaction: each sender is another conversation to lock.
     """
-    target = await db.get(Conversation, run.conversation_id)
-    row.reply_state = "sent"
+    target = (
+        await db.execute(
+            select(
+                Conversation.id,
+                Conversation.agent_id,
+                queries.visible_title(context).label("title"),
+            ).where(Conversation.id == run.conversation_id)
+        )
+    ).one_or_none()
     if target is None or row.sender_conversation_id is None:
+        row.reply_state = "sent"
         await db.flush()
         return None
     text, status = answer
@@ -343,12 +337,14 @@ async def send_reply(
         )
     except (AppError, HTTPException) as refused:
         code = refused.status if isinstance(refused, AppError) else refused.status_code
-        if code >= 500:
+        if code not in (403, 404):
             raise
         # The sender is gone or can no longer run its agent: nobody is left to answer.
+        row.reply_state = "sent"
         logger.info("conversation reply not deliverable request=%s status=%s", row.id, code)
         await db.flush()
         return None
+    row.reply_state = "sent"
     if receipt.created:
         await _audit(
             db,
@@ -381,8 +377,10 @@ async def reply_for_run(run_id: uuid.UUID, context: OrgContext) -> None:
             (type(row), row.id)
             for row in await _owed(db, run.conversation_id, await _resume_chain(db, run))
         ]
+        if not owed:
+            return
         target = await db.get(Conversation, run.conversation_id)
-        answer = await _answer(db, run, target, context) if owed and target else None
+        answer = await _answer(db, run, target, context) if target else None
     if answer is None:
         return
     for model, row_id in owed:
@@ -408,40 +406,62 @@ async def reply_after_run(run_id: uuid.UUID, context: OrgContext) -> None:
         logger.warning("conversation reply deferred run_id=%s", run_id, exc_info=True)
 
 
+_RECOVERY_BATCH = 256
+_scan_after: uuid.UUID | None = None
+
+
 async def recover_replies() -> None:
     """Send the replies of runs that ended without a worker to send them."""
     if not settings.inbox_agent_sources_enabled:
         return
-    owner = select(
-        ConversationRun.id, Conversation.user_id, Conversation.org_id, Conversation.tenant_id
-    ).join(Conversation, Conversation.id == ConversationRun.conversation_id)
-    # The request started the run, was taken by it at a model call, or rolled over into
-    # the input it started with. The run may have stopped for an approval since.
-    started = owner.join(
-        ConversationRunInput, ConversationRunInput.run_id == ConversationRun.id
-    ).where(ConversationRunInput.reply_state == "expected")
-    given = owner.join(
-        ConversationRunSteer, ConversationRunSteer.run_id == ConversationRun.id
-    ).where(
-        ConversationRunSteer.reply_state == "expected", ConversationRunSteer.status == "applied"
+    # Requests may be bound directly to a run or reach it through a rolled-over steer.
+    # Resolve approval descendants before taking a page: live or interrupted requests
+    # cannot monopolize the scan and hide terminal runs indefinitely.
+    run, item, steer = ConversationRun, ConversationRunInput, ConversationRunSteer
+    started = select(item.run_id, item.conversation_id).where(item.reply_state == "expected")
+    given = select(steer.run_id, steer.conversation_id).where(
+        steer.reply_state == "expected", steer.status == "applied"
     )
     rolled = (
-        owner.join(ConversationRunInput, ConversationRunInput.run_id == ConversationRun.id)
-        .join(ConversationRunSteer, ConversationRunSteer.queued_input_id == ConversationRunInput.id)
+        select(item.run_id, item.conversation_id)
+        .join(steer, steer.queued_input_id == item.id)
         .where(
-            ConversationRunSteer.reply_state == "expected", ConversationRunSteer.status == "queued"
+            steer.reply_state == "expected",
+            steer.status == "queued",
+            steer.conversation_id == item.conversation_id,
         )
     )
+    requests = started.union(given, rolled).subquery()
+    columns = (run.id, run.conversation_id, run.status)
+    runs = (
+        select(*columns)
+        .where(run.id == requests.c.run_id, run.conversation_id == requests.c.conversation_id)
+        .cte(recursive=True)
+    )
+    runs = runs.union(
+        select(*columns).where(
+            runs.c.status == "interrupted",
+            run.source == "resume",
+            run.parent_run_id == runs.c.id,
+            run.conversation_id == runs.c.conversation_id,
+        )
+    )
+    ready = (
+        select(runs.c.id, Conversation.user_id, Conversation.org_id, Conversation.tenant_id)
+        .join(Conversation, Conversation.id == runs.c.conversation_id)
+        .where(runs.c.status.in_(_ENDED))
+        .order_by(runs.c.id)
+        .limit(_RECOVERY_BATCH)
+    )
+    global _scan_after  # noqa: PLW0603 - each scheduler resumes its bounded scan
+    if _scan_after is not None:
+        ready = ready.where(runs.c.id > _scan_after)
     async with platform_session("scheduler.conversation_replies", maker=async_session) as db:
-        rows = await db.execute(started.union(given, rolled).limit(256))
-        owed = {tuple(row) for row in rows.all()}
+        owed = (await db.execute(ready)).all()
+    _scan_after = owed[-1][0] if len(owed) == _RECOVERY_BATCH else None
     for run_id, user_id, org_id, tenant_id in owed:
         context = OrgContext(org_id=org_id, tenant_id=tenant_id, user_id=user_id)
         try:
-            async with tenant_session(context, maker=async_session) as db:
-                run = await db.get(ConversationRun, run_id)
-                tip = await _latest_resume(db, run) if run is not None else None
-            if tip is not None and not tip.is_active and tip.status in _ENDED:
-                await reply_for_run(tip.id, context)
+            await reply_for_run(run_id, context)
         except Exception:  # noqa: BLE001 - one conversation must not stop the others
             logger.exception("conversation reply recovery failed run_id=%s", run_id)
