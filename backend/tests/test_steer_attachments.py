@@ -602,3 +602,79 @@ async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
     assert await confirmed_steer_ids(
         run.conversation_id, run.id, [row.id], saver=saver, tenant_id=OWNER.tenant_id
     ) == {row.id}
+
+
+def test_a_retried_quote_is_the_same_instruction_despite_server_labels() -> None:
+    """The server fills a quote's label and role when it freezes it; a retry that names
+    the same quote must not be refused as a different instruction."""
+    from app.schemas.chat_resource_context import FrozenChatResource, FrozenChatResourceContext
+    from app.services.steer_inputs import same_references
+
+    conversation, message = uuid.uuid4(), "msg-1"
+    frozen = FrozenChatResourceContext(
+        resources=[
+            FrozenChatResource(
+                kind="conversation",
+                id=conversation,
+                label="Side chat",
+                message_id=message,
+                quote="인용한 문장",
+                message_role="assistant",
+                resolved_label="My title",
+                mime_type="text/plain",
+                source_version="1",
+                content_sha256="0" * 64,
+                text="인용한 문장",
+            )
+        ]
+    ).model_dump(mode="json")
+
+    def sent(**changes: Any) -> ChatResourceContextRequest:
+        values: dict[str, Any] = {
+            "kind": "conversation",
+            "id": conversation,
+            "label": "Side chat",
+            "message_id": message,
+            "quote": "인용한 문장",
+        }
+        return ChatResourceContextRequest(
+            resources=[ChatResourceReference(**{**values, **changes})]
+        )
+
+    assert same_references(frozen, sent())
+    assert same_references(frozen, sent(label="Another label"))
+    assert not same_references(frozen, sent(quote="다른 문장"))
+    assert not same_references(frozen, sent(comment="새 메모"))
+    assert not same_references(frozen, None)
+    assert same_references(None, None)
+
+
+async def test_an_unreadable_reference_leaves_only_that_instruction_without_it(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A storage or authorization error while preparing one instruction's files must not
+    fail the run, which would fail again on every later run (the claim rolls back)."""
+    from app.services import chat_resource_context
+    from app.services.steer_inputs import EXTRAS_UNAVAILABLE
+
+    run = await _running(db)
+    source = await _upload(db, tmp_path, conversation_id=run.conversation_id, body=b"reference")
+    resources = ChatResourceContextRequest(
+        resources=[ChatResourceReference(kind="file", id=source.id)]
+    )
+    row = await _send(db, run, "이 자료 기준으로", resources=resources)
+
+    async def broken(self: Any, frozen: Any) -> None:
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(chat_resource_context.ChatResourceContextResolver, "reauthorize", broken)
+    [claimed] = await claim_steers_for_model(db, conversation_id=run.conversation_id, run_id=run.id)
+    staged = await stage_steer_extras(
+        db,
+        [claimed],
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        model_id=None,
+        message_ids={claimed.id: steer_message_id(claimed.id)},
+    )
+    assert staged[row.id].context_text == EXTRAS_UNAVAILABLE and staged[row.id].refs == []

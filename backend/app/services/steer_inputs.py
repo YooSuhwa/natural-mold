@@ -18,6 +18,7 @@ its start exactly as if they had been sent then.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.attachment_inputs import (
@@ -58,8 +60,15 @@ from app.services.chat_resource_context_payload import (
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
 
+logger = logging.getLogger(__name__)
+
 MAX_STEER_ATTACHMENTS = 10
 # Told to the model when a reference can no longer be read at the moment the run takes it.
+# Told to the model when the attachments or references could not be prepared at all.
+EXTRAS_UNAVAILABLE = (
+    "The files or resources attached to this instruction could not be read just now, "
+    "so they were left out. Say so if they matter to the answer."
+)
 REFERENCES_WITHDRAWN = (
     "The resources this instruction referred to can no longer be read by its sender, "
     "so they were left out."
@@ -141,11 +150,22 @@ async def accept_extras(
     return SteerExtras([str(item) for item in ordered], admission or None, frozen)
 
 
-def same_extras(row: ConversationRunSteer, extras: SteerExtras) -> bool:
-    """A retried submission is the same instruction only with the same references."""
-    if list(row.attachment_ids or []) != extras.attachment_ids:
-        return False
-    return public_references(row.resource_context) == public_references(extras.resource_context)
+def _identity(item: Any) -> tuple[object, ...]:
+    """What the sender chose; the label and role are display fields the server fills."""
+    return (item.kind, item.id, item.version_id, item.message_id, item.quote, item.comment)
+
+
+def same_references(
+    frozen: dict[str, Any] | None, resources: ChatResourceContextRequest | None
+) -> bool:
+    """Whether a retried submission names the same references as the accepted one."""
+    accepted = (
+        [_identity(item) for item in FrozenChatResourceContext.model_validate(frozen).resources]
+        if frozen
+        else []
+    )
+    sent = [_identity(item) for item in resources.resources] if resources is not None else []
+    return accepted == sent
 
 
 def public_references(frozen: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -227,27 +247,59 @@ async def stage_extras(
     )
     scope = ResourceContextScope(context, agent_id, conversation_id)
     for row in carrying:
-        context_text: str | None = None
-        if row.resource_context:
-            frozen = FrozenChatResourceContext.model_validate(row.resource_context)
-            try:
-                await ChatResourceContextResolver(db, scope).reauthorize(frozen)
-            except ResourceContextNotFoundError:
-                context_text = REFERENCES_WITHDRAWN
-            else:
-                context_text = _context_text(row.resource_context)
-        refs = await _attachment_refs(
-            db,
-            row,
-            run_id=run_id,
-            conversation_id=conversation_id,
-            context=context,
-            model_id=model_id,
-            supports_vision=supports_vision,
-            message_id=message_ids[row.id],
-        )
-        staged[row.id] = StagedExtras(refs, context_text)
+        try:
+            staged[row.id] = await _stage_one(
+                db,
+                row,
+                scope=scope,
+                run_id=run_id,
+                conversation_id=conversation_id,
+                context=context,
+                model_id=model_id,
+                supports_vision=supports_vision,
+                message_id=message_ids[row.id],
+            )
+        except SQLAlchemyError:
+            raise  # the claim is retried on the next model call
+        except Exception:
+            # One instruction's files must not fail the run, nor every run after it.
+            logger.warning("Steer %s extras could not be prepared", row.id, exc_info=True)
+            staged[row.id] = StagedExtras([], EXTRAS_UNAVAILABLE)
     return staged
+
+
+async def _stage_one(
+    db: AsyncSession,
+    row: ConversationRunSteer,
+    *,
+    scope: ResourceContextScope,
+    run_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    context: OrgContext,
+    model_id: str | None,
+    supports_vision: bool | None,
+    message_id: str,
+) -> StagedExtras:
+    context_text: str | None = None
+    if row.resource_context:
+        frozen = FrozenChatResourceContext.model_validate(row.resource_context)
+        try:
+            await ChatResourceContextResolver(db, scope).reauthorize(frozen)
+        except ResourceContextNotFoundError:
+            context_text = REFERENCES_WITHDRAWN
+        else:
+            context_text = _context_text(row.resource_context)
+    refs = await _attachment_refs(
+        db,
+        row,
+        run_id=run_id,
+        conversation_id=conversation_id,
+        context=context,
+        model_id=model_id,
+        supports_vision=supports_vision,
+        message_id=message_id,
+    )
+    return StagedExtras(refs, context_text)
 
 
 async def _attachment_refs(

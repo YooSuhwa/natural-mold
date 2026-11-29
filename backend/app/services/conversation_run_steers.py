@@ -377,11 +377,7 @@ async def admit_steer(
         )
         same_extras = list(existing.attachment_ids or []) == [
             str(item) for item in dict.fromkeys(attachment_ids)
-        ] and steer_inputs.public_references(existing.resource_context) == (
-            [dict(item.to_public_reference()) for item in resources.resources]
-            if resources is not None
-            else []
-        )
+        ] and steer_inputs.same_references(existing.resource_context, resources)
         if not same_run or not same_text or not same_extras:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
