@@ -16,6 +16,8 @@ from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
+from app.config import settings
+from app.conversation_runs.inbox import AgentInput, InputSender, post_to_inbox
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.conversation import Conversation
@@ -370,6 +372,66 @@ async def test_a_held_instruction_is_left_for_review_when_other_work_starts_inst
         db, conversation_id=run.conversation_id, run_id=other.id
     )
     assert (await db.scalars(select(ConversationRunInput))).all() == []
+
+
+async def test_new_run_settles_mixed_held_receipts_in_one_update_after_inbox_shutdown(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    run = await _running(db)
+    sender = Conversation(
+        agent_id=run.agent_id,
+        user_id=run.user_id,
+        org_id=run.org_id,
+        tenant_id=run.tenant_id,
+        agent_name_snapshot="Sender",
+        last_activity_at=datetime.now(UTC),
+    )
+    db.add(sender)
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
+    await db.commit()
+    user_row = await _admit(db, run, "Keep my instruction with its original approval")
+    await db.commit()
+    agent = await post_to_inbox(
+        db,
+        AgentInput(
+            conversation_id=run.conversation_id,
+            context=OWNER,
+            source="conversation_message",
+            text="Review the previous comparison",
+            delivery_key="request-1",
+            sender=InputSender(sender.id, uuid.uuid4()),
+        ),
+    )
+    agent_row = agent.given
+    assert agent_row.status == user_row.status == "held"
+    await db.commit()
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
+    updates: list[str] = []
+
+    def capture(statement: str, **kwargs: object) -> None:
+        if statement.startswith("UPDATE conversation_run_steers SET"):
+            updates.append(statement)
+
+    connection = (await db.connection()).sync_connection
+    event.listen(connection, "before_cursor_execute", capture, named=True)
+    try:
+        await _running(db, run.conversation_id)
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+    await db.refresh(agent_row)
+    await db.refresh(user_row)
+    assert (user_row.status, user_row.approval_run_id, user_row.approval_interrupt_ids) == (
+        "needs_review",
+        run.id,
+        ["A"],
+    )
+    assert (agent_row.status, agent_row.approval_run_id, agent_row.approval_interrupt_ids) == (
+        "pending",
+        None,
+        None,
+    )
+    assert len(updates) == 1
 
 
 async def test_a_held_instruction_does_not_follow_a_resume_on_another_branch(

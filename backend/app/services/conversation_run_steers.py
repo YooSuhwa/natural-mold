@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
 
@@ -282,19 +282,22 @@ async def release_held_steers(
                 ConversationRunSteer.run_id == interrupted_parent.id,
             ),
         )
-    typed = ConversationRunSteer.source == USER_STEER
+    # A user's abandoned instruction keeps its approval evidence for review. An agent's
+    # unclaimed instruction returns to pending for terminal rollover, including when the
+    # installation stopped accepting new agent inputs after this receipt was stored.
+    user_instruction = ConversationRunSteer.source == USER_STEER
     await db.execute(
         update(ConversationRunSteer)
-        .where(waiting, left, typed)
-        .values(status="needs_review")
-        .execution_options(synchronize_session=False)
-    )
-    # What an agent sent is not left for the user to resend: released from the approval,
-    # the terminal rollover makes it a next-run input.
-    await db.execute(
-        update(ConversationRunSteer)
-        .where(waiting, left, ~typed, ConversationRunSteer.delivery_started_at.is_(None))
-        .values(status="pending", approval_run_id=None, approval_interrupt_ids=None)
+        .where(
+            waiting, left, or_(user_instruction, ConversationRunSteer.delivery_started_at.is_(None))
+        )
+        .values(
+            status=case((user_instruction, "needs_review"), else_="pending"),
+            approval_run_id=case((user_instruction, ConversationRunSteer.approval_run_id)),
+            approval_interrupt_ids=case(
+                (user_instruction, ConversationRunSteer.approval_interrupt_ids)
+            ),
+        )
         .execution_options(synchronize_session=False)
     )
 
