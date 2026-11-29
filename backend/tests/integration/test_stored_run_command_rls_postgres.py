@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from contextlib import aclosing
 from uuid import UUID
 
 import pytest
@@ -188,15 +189,18 @@ async def test_first_commands_share_no_uncommitted_company_key(
         assert cleared is not None and cleared.input_payload == {}
 
 
-async def test_committed_stream_grants_under_the_application_role(companies: Companies) -> None:
+async def test_committed_stream_grants_under_the_application_role(
+    companies: Companies, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The normal read grants must succeed for their owner under FORCE RLS."""
     from sqlalchemy import select
 
-    from app.agent_api import service
+    from app.agent_api import run_jobs, service
     from app.agent_api.access import require_stream_grant
     from app.agent_api.dependencies import ApiKeyPrincipal
     from app.authz.conversation_scope import conversation_read_predicate
     from app.exceptions import AppError
+    from app.models.agent_api import AgentApiRun
     from app.schemas.agent_api import AgentApiKeyCreate, AgentDeploymentCreate
 
     maker, owner, foreign = companies
@@ -209,6 +213,20 @@ async def test_committed_stream_grants_under_the_application_role(companies: Com
             owner.context,
             AgentApiKeyCreate(name="reader", scopes=["stream"], deployment_ids=[deployment.id]),
         )
+        conversation_id = owner.conversation_ids[0]
+        run_id, _, _ = await _accept_edit(writer, owner, conversation_id)
+        frame = {"id": "1", "event": "content_delta", "data": {"text": "owner-only frame"}}
+        await trace_storage.append_events(
+            writer,
+            conversation_id=conversation_id,
+            assistant_msg_id=str(run_id),
+            events_chunk=[frame],
+        )
+        await writer.commit()
+        envelope = AgentApiRun(
+            deployment_id=deployment.id, conversation_id=conversation_id, conversation_run_id=run_id
+        )
+    monkeypatch.setattr(run_jobs, "async_session", maker)
     for actor in (owner, foreign):
         async with tenant_session(actor.context, maker=maker) as reader:
             grant = conversation_read_predicate(owner.conversation_ids[0], actor.context)
@@ -220,3 +238,9 @@ async def test_committed_stream_grants_under_the_application_role(companies: Com
             else:
                 with pytest.raises(AppError, match="Agent API key is invalid"):
                     await require_stream_grant(reader, principal, deployment.id)
+        async with aclosing(run_jobs.stored_stream(principal, envelope)) as stream:
+            if actor is owner:
+                assert "owner-only frame" in await anext(stream)
+            else:
+                with pytest.raises(run_jobs.StreamFailed, match="Agent API key is invalid"):
+                    await anext(stream)

@@ -351,11 +351,10 @@ Agent API streams. The request sends its opening frame while it waits for a work
 The worker stores a start marker, text, tool updates, blocked interrupts and a closing
 frame. It flushes the first text immediately, then flushes when a batch reaches 32 frames
 or its quarter-second timer expires. Frame IDs include the job attempt. On success the
-tail and closing frame commit with the successful run. The reader checks current key and
-deployment permissions before each read (`require_stream_grant`: the key, its links, the
-deployment and its agent in one statement, the owner's account and memberships in a
-second, with the refusals of the full authorization) and passes committed events through
-the requested protocol adapter. It waits up to fifteen seconds for a missing closing frame after a
+tail and closing frame commit with the successful run. The reader joins the current key, deployment, account and
+membership grants to each journal read. It checks the returned grant and refreshes the
+external deployment decision before releasing that batch through the protocol adapter.
+While the job is still queued, the same grant can be checked without reading the journal. It waits up to fifteen seconds for a missing closing frame after a
 terminal transition and reports an error for a lost stream. A replacement worker settles
 an orphaned execution without starting another model request. Stored frames use the
 trace store's secret masking and follow the conversation's retention. Caller

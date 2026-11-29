@@ -31,13 +31,13 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 import anyio
-from sqlalchemy import select
+from sqlalchemy import RowMapping, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
 from app.agent_api import runtime_service
-from app.agent_api.access import require_stream_grant
+from app.agent_api.access import check_stream_grant, require_stream_grant, stream_grant_query
 from app.agent_api.dependencies import (
     ApiKeyPrincipal,
     stored_api_key_principal,
@@ -453,14 +453,16 @@ async def stored_stream(principal: ApiKeyPrincipal, run: AgentApiRun) -> AsyncGe
     """
     if run.conversation_id is None or run.conversation_run_id is None:
         raise RuntimeError("accepted API run is missing durable ownership")
-    denied = False
+    if run.deployment_id is None:
+        raise StreamFailed("Agent API key is invalid")
 
-    async def authorize(db: AsyncSession) -> None:
-        nonlocal denied
+    async def authorize(row: RowMapping) -> None:
         try:
-            await _authorize_stream(db, principal, run)
-        except AppError:
-            denied = True
+            with fresh_decision_scope():
+                await check_stream_grant(principal, row)
+        except AppError as error:
+            if error.status in {401, 403, 404} or error.code == "no_organization":
+                raise StreamFailed("Agent API key is invalid") from None
             raise
 
     target = committed.CommittedRun(
@@ -468,7 +470,9 @@ async def stored_stream(principal: ApiKeyPrincipal, run: AgentApiRun) -> AsyncGe
         run.conversation_run_id,
         str(run.conversation_run_id),
         lambda: tenant_session(principal.context, maker=async_session),
-        authorize,
+        committed.JoinedReadGrant(
+            stream_grant_query(principal, run.deployment_id).subquery(), authorize
+        ),
         end_events=_CLOSING,
     )
     finished = False
@@ -483,8 +487,6 @@ async def stored_stream(principal: ApiKeyPrincipal, run: AgentApiRun) -> AsyncGe
                 yield format_sse(name, data)
     except committed.RunLost:
         raise StreamFailed("Agent run failed") from None
-    if denied:
-        raise StreamFailed("Agent API key is invalid")
     if not finished:
         raise StreamFailed("Agent run failed")
 

@@ -1,9 +1,10 @@
 """Fresh private deployment boundaries for request and detached Agent API work."""
 
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, select
+from sqlalchemy import RowMapping, Select, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload
 
@@ -11,7 +12,7 @@ from app.agent_api.dependencies import ApiKeyPrincipal, refresh_api_key_principa
 from app.authz.agent_api_access import require_can_deploy
 from app.authz.agent_api_scope import private_api_key_predicate, private_deployment_predicate
 from app.authz.api_key_actor import validate_api_key_times
-from app.authz.private_actor import PrivateResourceActor, private_actor_is_current
+from app.authz.private_actor import PrivateResourceActor, private_actor_current_predicate
 from app.exceptions import AppError, ForbiddenError, NotFoundError
 from app.models.agent_api import AgentApiKey, AgentApiKeyDeployment, AgentDeployment
 
@@ -76,20 +77,10 @@ async def authorize_deployment(
     return AuthorizedDeployment(principal=principal, deployment=deployment)
 
 
-async def require_stream_grant(
-    db: AsyncSession, principal: ApiKeyPrincipal, deployment_id: UUID
-) -> None:
-    """Whether the key may still read this deployment's stream, in two statements.
-
-    ``authorize_deployment`` loads what a run is built from: the key's deployments and
-    their agents. A reader that only passes on frames a worker stored asks the same
-    questions of the same rows without loading them, once for every batch it delivers:
-    the key (owner, revocation, expiry, scope, deployment links), the deployment (active,
-    in the key's scope, streaming allowed) and its agent, and the owner's account and
-    memberships. It refuses with the errors ``authorize_deployment`` and
-    ``require_deployment_scope`` refuse with.
-    """
+def stream_grant_query(principal: ApiKeyPrincipal, deployment_id: UUID) -> Select[Any]:
+    """At most one grant row, also embeddable in the query that reads a frame batch."""
     context = principal.context
+    owner = PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     deployment_in_scope = and_(
         AgentDeployment.id == deployment_id,
         AgentDeployment.status == "active",
@@ -103,43 +94,53 @@ async def require_stream_grant(
         )
         .exists()
     )
+    return (
+        select(
+            AgentApiKey.user_id,
+            AgentApiKey.org_id,
+            AgentApiKey.tenant_id,
+            AgentApiKey.revoked_at,
+            AgentApiKey.expires_at,
+            AgentApiKey.scopes,
+            AgentApiKey.allow_all_deployments,
+            private_api_key_predicate(context).label("key_in_scope"),
+            private_actor_current_predicate(owner).label("actor_is_current"),
+            linked.label("linked"),
+            AgentDeployment.agent_id,
+            AgentDeployment.allow_streaming,
+        )
+        .select_from(AgentApiKey)
+        .outerjoin(AgentDeployment, deployment_in_scope)
+        .where(AgentApiKey.id == principal.key_id)
+    )
+
+
+async def check_stream_grant(principal: ApiKeyPrincipal, row: RowMapping | None) -> None:
+    """Apply the same errors as full deployment authorization, including the external policy."""
+    context = principal.context
     invalid = AppError("AGENT_API_KEY_INVALID", "Agent API key is invalid", 401)
     not_found = NotFoundError("AGENT_DEPLOYMENT_NOT_FOUND", "deployment not found")
-    with db.no_autoflush:
-        row = (
-            await db.execute(
-                select(
-                    AgentApiKey.user_id,
-                    AgentApiKey.org_id,
-                    AgentApiKey.tenant_id,
-                    AgentApiKey.revoked_at,
-                    AgentApiKey.expires_at,
-                    AgentApiKey.scopes,
-                    AgentApiKey.allow_all_deployments,
-                    private_api_key_predicate(context).label("key_in_scope"),
-                    linked.label("linked"),
-                    AgentDeployment.agent_id,
-                    AgentDeployment.allow_streaming,
-                )
-                .select_from(AgentApiKey)
-                .outerjoin(AgentDeployment, deployment_in_scope)
-                .where(AgentApiKey.id == principal.key_id)
-            )
-        ).first()
-    owner = PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
-    if row is None or (row.user_id, row.org_id, row.tenant_id) != (
-        owner.user_id,
-        owner.org_id,
-        owner.tenant_id,
+    if row is None or (row["user_id"], row["org_id"], row["tenant_id"]) != (
+        context.user_id,
+        context.org_id,
+        context.tenant_id,
     ):
         raise invalid
-    validate_api_key_times(row.revoked_at, row.expires_at)
-    if not row.key_in_scope or not await private_actor_is_current(db, owner):
+    validate_api_key_times(row["revoked_at"], row["expires_at"])
+    if not row["key_in_scope"] or not row["actor_is_current"]:
         raise invalid
-    if row.agent_id is None or not (row.allow_all_deployments or row.linked):
+    if row["agent_id"] is None or not (row["allow_all_deployments"] or row["linked"]):
         raise not_found
-    await require_can_deploy(context, row.agent_id, not_found=not_found, opaque=True)
-    if "stream" not in set(row.scopes or []):
+    await require_can_deploy(context, row["agent_id"], not_found=not_found, opaque=True)
+    if "stream" not in set(row["scopes"] or []):
         raise ForbiddenError("AGENT_API_SCOPE_REQUIRED", "API key requires 'stream' scope")
-    if not row.allow_streaming:
+    if not row["allow_streaming"]:
         raise ForbiddenError("AGENT_API_STREAM_DISABLED", "streaming is disabled")
+
+
+async def require_stream_grant(
+    db: AsyncSession, principal: ApiKeyPrincipal, deployment_id: UUID
+) -> None:
+    with db.no_autoflush:
+        result = await db.execute(stream_grant_query(principal, deployment_id))
+    await check_stream_grant(principal, result.mappings().one_or_none())

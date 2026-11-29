@@ -27,7 +27,18 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from sqlalchemy import ColumnElement, and_, case, func, literal, null, select
+from sqlalchemy import (
+    ColumnElement,
+    RowMapping,
+    Subquery,
+    and_,
+    case,
+    func,
+    literal,
+    null,
+    select,
+    true,
+)
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,6 +61,14 @@ class RunLost(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class JoinedReadGrant:
+    """A grant of at most one row. Check its fields before releasing the joined batch."""
+
+    source: Subquery
+    check: Callable[[RowMapping], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
 class CommittedRun:
     """What a reader follows, and how it opens an authorized session for each read."""
 
@@ -57,7 +76,7 @@ class CommittedRun:
     run_id: uuid.UUID
     trace_id: str
     session: Callable[[], Any]
-    authorize: Callable[[AsyncSession], Awaitable[None]]
+    authorize: Callable[[AsyncSession], Awaitable[None]] | JoinedReadGrant
     # Closing events of a writer that stores them after its run has ended.
     end_events: Collection[str] = ()
     # The reader's right to the run as a predicate. It is then read in the statement that
@@ -108,7 +127,6 @@ class _Read:
     stored: bool  # the turn has a trace row
     status: str | None  # the run's status, ``None`` when the reader cannot see the run
     active: bool
-    granted: bool  # the target's grant held in this read (always true without one)
 
 
 async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Read:
@@ -120,7 +138,7 @@ async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Rea
         if cursor.first
         else null()
     )
-    rows = await db.execute(
+    statement = (
         select(
             ConversationRun.status,
             ConversationRun.is_active,
@@ -156,22 +174,32 @@ async def _read(db: AsyncSession, target: CommittedRun, cursor: _Cursor) -> _Rea
         )
         .order_by(*order)
     )
+    if isinstance(target.authorize, JoinedReadGrant):
+        grant = target.authorize.source
+        statement = statement.outerjoin(grant, true()).add_columns(*grant.c)
+    elif target.grant is None:
+        await target.authorize(db)
+    rows = await db.execute(statement)
     events: list[dict[str, Any]] = []
     watermark = cursor.watermark
-    batch = rows.all()
+    batch = rows.mappings().all()
     head = batch[0]
-    events.extend(head.legacy_events or [])
+    if isinstance(target.authorize, JoinedReadGrant):
+        await target.authorize.check(head)
+    elif not head["granted"]:
+        # The fast predicate may be narrower than the full policy.
+        await target.authorize(db)
+    events.extend(head["legacy_events"] or [])
     for row in batch:
-        if row.seq_end is not None:
-            events.extend(row.events or [])
-            watermark = max(watermark, row.seq_end)
+        if row["seq_end"] is not None:
+            events.extend(row["events"] or [])
+            watermark = max(watermark, row["seq_end"])
     return _Read(
         events,
         watermark,
-        head.record_id is not None,
-        head.status,
-        bool(head.is_active),
-        bool(head.granted),
+        head["record_id"] is not None,
+        head["status"],
+        bool(head["is_active"]),
     )
 
 
@@ -194,12 +222,7 @@ async def follow(
         while True:
             try:
                 async with target.session() as db:
-                    if target.grant is None:
-                        await target.authorize(db)
                     read = await _read(db, target, cursor)
-                    if not read.granted:
-                        # Nothing of this read is delivered unless the full check allows it.
-                        await target.authorize(db)
             except AppError as error:
                 if error.status in {401, 403, 404} or error.code == "no_organization":
                     return
@@ -239,4 +262,4 @@ async def follow(
             await woken.wait(min(remaining, wake.poll_seconds(_UNHEARD_SECONDS, _HEARD_SECONDS)))
 
 
-__all__ = ["CommittedRun", "RunLost", "follow"]
+__all__ = ["CommittedRun", "JoinedReadGrant", "RunLost", "follow"]

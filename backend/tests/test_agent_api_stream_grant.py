@@ -199,7 +199,7 @@ async def test_a_key_of_another_owner_is_refused(db: AsyncSession) -> None:
     )
 
 
-async def test_the_reader_check_is_two_statements(db: AsyncSession) -> None:
+async def test_the_reader_check_takes_one_snapshot(db: AsyncSession) -> None:
     """It runs before every delivered batch: the cost is the point of having it."""
     _agent, deployment, key, _cleartext = await seed_deployed_agent_with_key(db)
     principal = await _principal(key)
@@ -215,4 +215,4 @@ async def test_the_reader_check_is_two_statements(db: AsyncSession) -> None:
         finally:
             event.remove(engine.sync_engine, "before_cursor_execute", record)
 
-    assert len(statements) == 2, statements
+    assert len(statements) == 1, statements
