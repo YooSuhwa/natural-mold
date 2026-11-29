@@ -172,6 +172,10 @@ function FeatureField({
   const disabled = !canEdit || saving
   // A switch that is only off at this layer has no reason: it is how the layer turns it on.
   const block = settingBlock(row, layer, canEdit) ?? (row.allowed_above ? null : OTHER_BLOCK)
+  const checked =
+    layer === 'organization' && row.blocked_by === 'company' && row.stored !== null
+      ? row.stored
+      : row.own && row.allowed_above
 
   return (
     <FormFieldShell
@@ -200,7 +204,7 @@ function FeatureField({
       <Switch
         aria-label={label}
         aria-describedby={block ? noteId : canEdit ? undefined : readOnlyId}
-        checked={row.own && row.allowed_above}
+        checked={checked}
         disabled={disabled || !row.allowed_above}
         onCheckedChange={(checked) => onChange(row.key, checked)}
         data-testid={`feature-${row.key}`}

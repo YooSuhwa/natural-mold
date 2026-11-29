@@ -207,6 +207,7 @@ describe('feature settings sections', () => {
           value: false,
           blocked_by: 'company',
           reason: 'company_off',
+          stored: true,
           allowed_above: false,
         }),
         needs(USER_STARTED, ASYNC, 'company'),
@@ -223,6 +224,8 @@ describe('feature settings sections', () => {
       // Never "turn it on here" or "in the organization settings": the company has it off.
       expect(screen.getByTestId(`feature-${key}-reason`)).not.toHaveTextContent(/이 화면|조직 설정/)
     }
+    expect(screen.getByTestId(`feature-${ASYNC}`)).toBeChecked()
+    expect(screen.getByTestId(`feature-${USER_STARTED}`)).not.toBeChecked()
   })
 
   it('tells an organization admin to turn on here what only the organization has off', async () => {
