@@ -29,6 +29,7 @@ def migration_config(lab: RlsLab) -> Config:
         for table in (
             "conversation_run_inputs",
             "conversation_run_steers",
+            "goal_sandboxes",
             "independent_chat_jobs",
         ):
             db.exec_driver_sql(f'ALTER TABLE {table} OWNER TO "{lab.role}"')
@@ -213,7 +214,32 @@ def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch
     with rls_lab() as lab:
         asyncio.run(seed_old_job(lab))
         cfg = migration_config(lab)
-        # The rows were written at head; these refusals are about i58 to i60.
+        command.downgrade(cfg, "i61_steer_attachments")
+        with lab.admin.begin() as db:
+            db.exec_driver_sql("UPDATE conversation_run_steers SET attachment_ids = '[\"upload\"]'")
+        with pytest.raises(RuntimeError, match="instructions carry attachments or references"):
+            command.downgrade(cfg, "i60_conversation_message_replies")
+        with lab.admin.begin() as db:
+            assert (
+                db.exec_driver_sql(
+                    "SELECT CAST(attachment_ids AS TEXT) FROM conversation_run_steers"
+                ).scalar_one()
+                == '["upload"]'
+            )
+            db.exec_driver_sql(
+                """UPDATE conversation_run_steers SET attachment_ids = '[]',
+                resource_context = '{"references":[]}'"""
+            )
+        with pytest.raises(RuntimeError, match="instructions carry attachments or references"):
+            command.downgrade(cfg, "i60_conversation_message_replies")
+        with lab.admin.begin() as db:
+            db.exec_driver_sql("UPDATE conversation_run_steers SET resource_context = NULL")
+        command.downgrade(cfg, "i60_conversation_message_replies")
+        command.upgrade(cfg, "i61_steer_attachments")
+        with lab.admin.connect() as db:
+            assert db.exec_driver_sql(
+                "SELECT CAST(attachment_ids AS TEXT), resource_context FROM conversation_run_steers"
+            ).one() == ("[]", None)
         command.downgrade(cfg, "i60_conversation_message_replies")
         catalog = MetaData()
         catalog.reflect(
