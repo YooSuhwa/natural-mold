@@ -1887,6 +1887,11 @@
         "toast": {
           "saved": "Agent memory policy saved.",
           "saveFailed": "Could not save agent memory policy."
+        },
+        "companyCeiling": {
+          "blocked": "Options your company's memory policy does not allow can't be chosen.",
+          "notApplied": "Your company's policy changed, so this no longer applies. Choose an allowed option.",
+          "exceeds": "Your company's memory policy does not allow this way of saving."
         }
       },
       "subAgents": {
@@ -6582,7 +6587,8 @@
           },
           "shared_memo_proposals": {
             "label": "Shared memo proposals",
-            "help": "An agent never edits its shared memo directly. When on, it can propose a change that the agent's owner approves."
+            "help": "An agent never edits its shared memo directly. When on, it can propose a change that the agent's owner approves.",
+            "notice": "The shared memo is visible to everyone who uses the agent and may include text other people wrote, so the model gets it as reference only. Changes from other users are proposals the agent owner approves."
           }
         },
         "on": "On",

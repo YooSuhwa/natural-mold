@@ -107,6 +107,9 @@ class AgentMemorySettingsOut(BaseModel):
     memory_policy_override: AgentMemoryPolicyOverride
     memory_scopes_override: AgentMemoryScopesOverride
     trigger_memory_policy_override: AgentTriggerMemoryPolicyOverride
+    # The widest new-memory handling the company allows (``auto`` / ``approve`` / ``off``):
+    # an override past it is refused (``AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY``).
+    company_records_ceiling: Literal["auto", "approve", "off"] = "auto"
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -82,13 +82,21 @@ export interface MemoryPolicy {
   tenant_consolidation_enabled: boolean
 }
 
+/** The widest new-memory handling any mode the company allows reaches (D3-b). */
+export type CompanyRecordsCeiling = 'auto' | 'approve' | 'off'
+
 export interface AgentMemorySettings {
   memory_policy_override: AgentMemoryPolicyOverride
   memory_scopes_override: AgentMemoryScopesOverride
   trigger_memory_policy_override: AgentTriggerMemoryPolicyOverride
+  /** Read-only: an override wider than this is refused (AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY). */
+  company_records_ceiling: CompanyRecordsCeiling
 }
 
-export type AgentMemorySettingsUpdate = Partial<AgentMemorySettings>
+/** The server rejects unknown fields, so the read-only ceiling is never sent back. */
+export type AgentMemorySettingsUpdate = Partial<
+  Omit<AgentMemorySettings, 'company_records_ceiling'>
+>
 
 export interface MemoryRecord {
   id: string

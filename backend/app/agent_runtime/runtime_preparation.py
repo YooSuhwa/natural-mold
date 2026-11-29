@@ -334,7 +334,9 @@ async def prepare_runtime_components_impl(
         )
 
     if memory_tools_enabled:
-        system_prompt += "\n\n" + bindings.memory_tool_instruction_prompt()
+        system_prompt += "\n\n" + bindings.memory_tool_instruction_prompt(
+            user_scope=memory_access("trigger" if is_trigger_mode else cfg.run_path).user_scope
+        )
 
     if include_agent_memory_file:
         # Plan 15 (5.4): the root run keys automatic recall by its resume chain.
@@ -357,6 +359,26 @@ async def prepare_runtime_components_impl(
         if cfg.memory_recall_block:
             # Root slot only: a child agent never sees the parent's memories (5.4-4).
             middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
+        tiers = memory_context.memory_tiers_prompt(
+            read_scopes=cfg.memory_search_scopes,
+            write_scopes=(
+                memory_context.write_scopes(
+                    "trigger" if is_trigger_mode else cfg.run_path, cfg.memory_search_scopes
+                )
+                if memory_tools_enabled
+                else None
+            ),
+            recall=cfg.memory_recall_block is not None,
+            shared_memo=(
+                "propose"
+                if memo_proposals
+                else "read"
+                if memo_mounted or "<shared_agent_notes>" in memory_prompt
+                else None
+            ),
+        )
+        if tiers:
+            system_prompt += "\n\n" + tiers
 
     if stored_policy:
         permissions = bindings.build_stored_filesystem_permissions(

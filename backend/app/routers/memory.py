@@ -141,7 +141,7 @@ async def get_agent_memory_settings(
     settings = await memory_service.get_agent_settings(db, agent_id, scope)
     if settings is None:
         raise agent_not_found()
-    return AgentMemorySettingsOut.model_validate(settings)
+    return await _agent_settings_out(db, settings, scope)
 
 
 @router.patch(
@@ -163,7 +163,18 @@ async def update_agent_memory_settings(
     settings = await update(db, agent_id, owner, payload, actor=context)
     if settings is None:
         raise agent_not_found()
-    return AgentMemorySettingsOut.model_validate(settings)
+    return await _agent_settings_out(db, settings, owner)
+
+
+async def _agent_settings_out(
+    db: AsyncSession, settings: object, scope: OrgContext
+) -> AgentMemorySettingsOut:
+    from app.services.agent_memory_settings import company_records_ceiling
+
+    out = AgentMemorySettingsOut.model_validate(settings)
+    return out.model_copy(
+        update={"company_records_ceiling": await company_records_ceiling(db, scope.tenant_id)}
+    )
 
 
 @router.get("/api/memories", response_model=list[MemoryRecordOut])

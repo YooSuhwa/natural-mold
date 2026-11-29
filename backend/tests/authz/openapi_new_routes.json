@@ -33888,6 +33888,16 @@
     },
     "AgentMemorySettingsOut": {
       "properties": {
+        "company_records_ceiling": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "approve",
+            "off"
+          ],
+          "title": "Company Records Ceiling",
+          "type": "string"
+        },
         "memory_policy_override": {
           "enum": [
             "inherit",

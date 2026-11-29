@@ -161,7 +161,9 @@ Runtime details:
 - temporal grounding tools are always appended (`current_datetime`,
   `resolve_relative_date`);
 - skill-declared tool dependencies are auto-injected;
-- memory tools are added only when the effective memory write policy allows it;
+- memory tools are added only when the effective memory write policy allows it, and
+  only for the tiers the run path is connected to (a schedule gets `save_agent_memory`
+  only); the prompt's `## 이번 실행의 기억` block names those tiers (ADR-025 §7);
 - trigger mode uses non-streaming invoke and disables `ask_user`/HiTL interrupts;
 - chat and Agent API sources carry identity metadata for credential resolution
   and audit/hooks;

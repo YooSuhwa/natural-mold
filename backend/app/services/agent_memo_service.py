@@ -107,7 +107,12 @@ async def create_memo_proposal(
     reason: str | None,
     conversation_id: uuid.UUID | None,
 ) -> MemoryProposal:
-    memory_service.validate_memory_text(content)
+    # A runner's proposal is checked like a memory write: high-risk personal data is
+    # refused and sensitive, contact, other-person and instruction-like text is marked
+    # for the owner who decides it (D3-b).
+    checked = memory_service.with_check(
+        memory_service.MemoryShape(), memory_service.check_text(content)
+    )
     memory_service.validate_memory_text(reason)
     if not await memo_enabled(db, agent.id):
         raise _disabled()
@@ -135,6 +140,9 @@ async def create_memo_proposal(
         scope=AGENT_MEMO_SCOPE,
         content=content,
         reason=reason,
+        subject=checked.subject,
+        sensitivity=checked.sensitivity,
+        flags=dict(checked.flags or {}),
     )
     db.add(proposal)
     try:

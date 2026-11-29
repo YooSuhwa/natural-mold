@@ -179,7 +179,7 @@ class RuntimePreparationBindings:
     add_skill_secrets_to_run: Callable[[SkillToolContext, AgentConfig], None]
     create_skill_execute_tool: Callable[[SkillToolContext], BaseTool]
     build_skills_prompt: Callable[[list[dict[str, Any]]], str]
-    memory_tool_instruction_prompt: Callable[[], str]
+    memory_tool_instruction_prompt: Callable[..., str]
     load_memory_context: Callable[[AgentConfig], Awaitable[tuple[str, list[dict[str, Any]]]]]
     build_filesystem_permissions: BuildFilesystemPermissions
     build_stored_filesystem_permissions: BuildStoredFilesystemPermissions

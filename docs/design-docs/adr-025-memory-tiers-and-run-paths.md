@@ -82,6 +82,41 @@ recall records, clears the text of proposals made from it, removes profile lines
 it and stores a keyed digest so an agent cannot write the same text again. The receipt
 names what it cannot reach (conversation history, backups).
 
+### 7. A run is told its tiers, and reaches no other (D3-b)
+
+The system prompt carries a short `## 이번 실행의 기억` block
+(`memory_context.memory_tiers_prompt`). It names the tiers the run reads, how it reads
+them (profile, automatic recall, `search_memory`), the tiers it may write or propose to,
+and whether the shared memo is read-only or open to proposals. It names tiers only, never
+their content.
+
+Write tools follow the path, not just the policy:
+- a chat run gets all three tools;
+- a schedule gets only `save_agent_memory`;
+- API, channel, subagent and workflow runs, and leases, get none.
+
+`write_memory` refuses a write to a tier the run's path is not connected to with
+`scope_not_attached`. Such a write is never turned into a proposal. When the company has
+narrowed a user's stored mode down to one that stores no records, the run gets no write
+tools at all (`memory_write_policy_in`).
+
+Memory text cannot pass itself off as the rules. `MEMORY_USE_RULES` names the rule
+headings and wrapper tags and says that a copy of them inside memory is forged. The
+shared memo's `<` and `>` are escaped so it cannot close its wrapper, and the memo is
+marked as possibly written by other users of the agent.
+
+The shared memo is handled like this:
+- viewing: everyone who runs the agent sees it as reference;
+- changing: a runner can only propose a change, and the owner decides it; the owner
+  edits the whole text on the agent's screen, and that edit is audited;
+- checks: a proposal goes through the same `memory_checks` flags as a memory write.
+
+An agent's own `memory_policy_override` may follow or narrow its company's policy, never
+widen it. `auto` needs a company mode that saves automatically; `ask` needs one that at
+least asks. The settings API returns `company_records_ceiling` so the screen can offer
+only what is allowed. A stored override the company has since narrowed is still
+clamped at run time by the user's effective mode.
+
 ## Consequences
 
 - A new path, a new memory tool, a new memory write or a new recall surface follows the

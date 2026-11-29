@@ -90,6 +90,7 @@ async def test_agent_memory_settings_default_and_patch(
         "memory_policy_override": "inherit",
         "memory_scopes_override": "inherit",
         "trigger_memory_policy_override": "inherit",
+        "company_records_ceiling": "auto",
     }
 
     response = await client.patch(

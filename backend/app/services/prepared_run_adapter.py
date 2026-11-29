@@ -213,8 +213,21 @@ class PreparedRunResolver:
         cfg.secret_values |= resolved.secret_values
         cfg.memory_run_id = str(run.id)  # plan 15 (5.4): recall keyed by the resume chain
         memory_prompt, recalled = await self._memory.context(cfg, db)
+        read_scopes = cfg.memory_search_scopes
         # A lease carries no ``search_memory`` yet (it would need a snapshot-safe tool).
         cfg.memory_search_scopes = None
+        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
+
+        # A lease never writes memory (``memory_tools`` is refused) and reads by recall only.
+        tiers = memory_tiers_prompt(
+            read_scopes=read_scopes,
+            write_scopes=None,
+            recall=cfg.memory_recall_block is not None,
+            search=False,
+            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
+        )
+        if tiers:
+            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
         # Nor the tools that read earlier conversations: they open their own sessions.
         cfg.past_conversations = False
         # Nor background subagents: their tools open their own sessions too.

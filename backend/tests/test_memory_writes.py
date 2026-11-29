@@ -191,7 +191,10 @@ async def test_a_schedule_write_is_always_a_proposal(db: AsyncSession) -> None:
         )
     )
     await db.commit()
-    tool = _tools(agent_id, conversation_id, run_path="trigger")["save_user_memory"]
+    tools = _tools(agent_id, conversation_id, run_path="trigger")
+    # A schedule reaches this agent's memory only (plan 15, 5.2; D3-b).
+    assert "save_user_memory" not in tools and "propose_memory" not in tools
+    tool = tools["save_agent_memory"]
     assert json.loads(await tool.ainvoke({"content": PLAIN}))["memory_event"] == "memory_proposed"
 
 

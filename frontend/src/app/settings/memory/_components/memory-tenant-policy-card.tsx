@@ -114,10 +114,24 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
     )
   }
 
+  /** The shared memo reaches every user of the agent and is only reference for the model. */
+  function notice(key: PolicyKey): ReactNode {
+    if (key !== 'shared_memo_proposals') return null
+    return (
+      <span
+        className="block text-xs text-muted-foreground"
+        data-testid="tenant-policy-notice-shared_memo_proposals"
+      >
+        {t('fields.shared_memo_proposals.notice')}
+      </span>
+    )
+  }
+
   function help(key: PolicyKey): ReactNode {
     return (
       <>
         {t(`fields.${key}.help`)}
+        {notice(key)}
         {defaultNote(key)}
       </>
     )
@@ -164,6 +178,7 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
             >
               <dt className="text-xs text-muted-foreground">{t(`fields.${key}.label`)}</dt>
               <dd className="text-sm font-medium text-foreground">{format(key, shown)}</dd>
+              {notice(key)}
               {defaultNote(key)}
             </div>
           ))}

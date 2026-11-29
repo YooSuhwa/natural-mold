@@ -1077,6 +1077,17 @@ describe('memory settings page', () => {
         within(card).queryByTestId('tenant-policy-default-default_mode'),
       ).not.toBeInTheDocument()
       expect(screen.queryByTestId('tenant-policy-save')).not.toBeInTheDocument()
+      expect(
+        within(card).getByTestId('tenant-policy-notice-shared_memo_proposals'),
+      ).toHaveTextContent('모델에는 참고 자료로만 전달됩니다')
+    })
+
+    it('says next to the shared memo switch that the memo is shared reference text', async () => {
+      await openSettingsTab()
+      await screen.findByTestId('tenant-policy-form')
+      expect(screen.getByTestId('tenant-policy-notice-shared_memo_proposals')).toHaveTextContent(
+        '공유 메모는 에이전트를 쓰는 모든 사람에게 보이고 다른 사람이 쓴 내용이 있을 수 있어, 모델에는 참고 자료로만 전달됩니다. 다른 사람의 변경은 에이전트 소유자가 승인하는 제안입니다.',
+      )
     })
 
     it('limits the default mode to allowed modes and saves the whole policy', async () => {
