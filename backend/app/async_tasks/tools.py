@@ -150,7 +150,9 @@ def build_async_task_tools(
             view = await service.get_task(db, scope, _task_id(task_id))
             result: dict[str, Any] = _summary(view)
             if view.status == "success":
-                result["result"] = await task_answer(db, view.job, scope.context)
+                result["result"] = await task_answer(
+                    db, view.job, scope.context, run_id=view.out.child_run_id
+                )
             elif view.status == "waiting":
                 result["note"] = (
                     "The subagent is waiting for the user's approval, which the user gives "

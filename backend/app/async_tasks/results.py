@@ -1,10 +1,9 @@
 """Give a finished task's result to the conversation that started it, once.
 
-A task the agent started is open (``result_owed``) until the end of its current run has
-been settled. When that run has ended, its result is recorded in the parent's inbox,
-unless the subagent is set to leave only a notice, and the task is closed in the same
-transaction. The inbox takes one delivery per task, run and outcome, so
-a delivery repeated after a crash changes nothing.
+An agent-started task stays open until every finished run in its lineage is settled
+and it has no waiting follow-up. Each transaction advances the task's delivery cursor
+together with its parent's inbox entry, unless the subagent leaves only a notice.
+The inbox accepts one delivery per task, run and outcome.
 
 Two callers: the worker that ends the child run (right after its terminal commit), and the
 API's queue recovery, which finds what a stopped worker left and what ended on another
@@ -19,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_lock_cursor import LockClass
@@ -40,7 +39,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_state import request_cancel_run
 from app.services.independent_job_cancellation import drop_follow_ups
-from app.services.independent_job_runs import current_job_run
+from app.services.independent_job_runs import current_job_run, job_run_lineage
 
 logger = logging.getLogger(__name__)
 _ENDED: Final = {
@@ -53,7 +52,9 @@ _NO_ANSWER: Final = "(The subagent finished without a final answer.)"
 _SCAN: Final = 256
 
 
-async def task_answer(db: AsyncSession, job: IndependentChatJob, context: OrgContext) -> str:
+async def task_answer(
+    db: AsyncSession, job: IndependentChatJob, context: OrgContext, *, run_id: uuid.UUID
+) -> str:
     """The subagent's final answer as its parent may read it (projected, masked)."""
     from app.approvals.api_runs import final_answer
     from app.services.chat.secrets import collect_conversation_secret_values
@@ -62,64 +63,102 @@ async def task_answer(db: AsyncSession, job: IndependentChatJob, context: OrgCon
     if child is None:
         return _NO_ANSWER
     secrets = await collect_conversation_secret_values(db, child, context)
-    return (await final_answer(db, context, child.id, secrets)).strip() or _NO_ANSWER
+    return (await final_answer(db, context, child.id, secrets, run_id=run_id)).strip() or _NO_ANSWER
 
 
-async def _follow_up_waiting(db: AsyncSession, job: IndependentChatJob) -> bool:
-    """A follow-up the ended run never took: its result is not that follow-up's answer."""
-    queued = await db.scalar(
-        select(ConversationRunInput.id)
-        .where(
-            ConversationRunInput.conversation_id == job.child_conversation_id,
-            ConversationRunInput.sender_task_id == job.id,
-            ConversationRunInput.status == "pending",
-        )
+async def _next_result(
+    db: AsyncSession, job: IndependentChatJob, context: OrgContext
+) -> tuple[ConversationRun, bool] | None:
+    """Find the oldest unsettled terminal run and any later instruction in one snapshot."""
+    run = ConversationRun
+    chain = job_run_lineage(context, [job.id])
+    order = (run.created_at, run.id)
+    history = (
+        select(run.id, func.lead(run.id).over(order_by=order).label("later"))
+        .join(chain, chain.c.run_id == run.id)
+        .subquery()
+    )
+    queued = select(ConversationRunInput.id).where(
+        ConversationRunInput.conversation_id == job.child_conversation_id,
+        ConversationRunInput.source == PARENT_INSTRUCTION,
+        ConversationRunInput.sender_task_id == job.id,
+        ConversationRunInput.status == "pending",
+    )
+    held = select(ConversationRunSteer.id).where(
+        ConversationRunSteer.conversation_id == job.child_conversation_id,
+        ConversationRunSteer.source == PARENT_INSTRUCTION,
+        ConversationRunSteer.sender_task_id == job.id,
+        ConversationRunSteer.status.in_(("pending", "held")),
+    )
+    # A queue claim replaces a pending input with a bound run in one commit.
+    # Consult both in the same snapshot so the task cannot close in between.
+    query = (
+        select(run, or_(history.c.later.is_not(None), queued.exists(), held.exists()))
+        .join(history, history.c.id == run.id)
+        .where(run.is_active.is_(False), run.status.in_(_ENDED))
+        .order_by(*order)
         .limit(1)
     )
-    if queued is not None:
-        return True
-    given = await db.scalar(
-        select(ConversationRunSteer.id)
-        .where(
-            ConversationRunSteer.conversation_id == job.child_conversation_id,
-            ConversationRunSteer.source == PARENT_INSTRUCTION,
-            ConversationRunSteer.sender_task_id == job.id,
-            ConversationRunSteer.status.in_(("pending", "held")),
-        )
-        .limit(1)
-    )
-    return given is not None
+    if cursor := job.result_delivered_run_id:
+        checkpoint = select(*order).where(run.id == cursor).correlate(None).scalar_subquery()
+        query = query.where(tuple_(*order) > checkpoint)
+    row = (await db.execute(query)).first()
+    return (row[0], bool(row[1])) if row is not None else None
 
 
 async def deliver_result(
     db: AsyncSession, job: IndependentChatJob, context: OrgContext
 ) -> InboxReceipt | None:
-    """Record the end of the task's current run for its parent. The caller commits.
+    """Record the next finished run in its parent's inbox and advance the task cursor."""
+    from app.services.conversation_run_steers import lock_steer_conversation
 
-    The task row is not locked here: the parent conversation is locked first (by the
-    inbox), as stopping a parent with its tasks does, and the inbox takes one delivery per
-    task, run and outcome whoever else is delivering.
-    """
-    if not job.result_owed:
+    if not job.result_owed or not settings.inbox_agent_sources_enabled:
         return None
+    stopped = job.cancel_requested_at is not None and job.timed_out_at is None
+    if not stopped and await _next_result(db, job, context) is None:
+        return None
+
+    # Parent cancellation takes the execution proof before the task row. Use
+    # the same order; holding the job while entering the inbox can deadlock.
+    can_post = job.notify_parent and not stopped
+    if can_post:
+        try:
+            await lock_steer_conversation(db, job.parent_conversation_id, context)
+        except (AppError, HTTPException) as refused:
+            code = refused.status if isinstance(refused, AppError) else refused.status_code
+            if code >= 500:
+                raise
+            logger.info("task result not deliverable job_id=%s status=%s", job.id, code)
+            can_post = False
+    locked = await db.scalar(
+        select(IndependentChatJob)
+        .where(
+            IndependentChatJob.id == job.id, private_scope_predicate(IndependentChatJob, context)
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or not locked.result_owed:
+        return None
+    job = locked
     if job.cancel_requested_at is not None and job.timed_out_at is None:
-        # Stopped by the user or by the agent itself: there is nothing to report.
         job.result_owed = False
         await db.flush()
         return None
-    run = await current_job_run(db, job, context)
-    if run is None or run.is_active or run.status not in _ENDED:
-        return None  # still working, or waiting for the user's approval
-    # A follow-up the ended run never took starts another run: the task stays open for
-    # that run's end, and this result is not presented as the follow-up's answer.
-    follow_up = await _follow_up_waiting(db, job)
+
+    # Another courier may have advanced the cursor or a user may have queued a
+    # follow-up while this transaction waited for locks.
+    ready = await _next_result(db, job, context)
+    if ready is None:
+        return None
+    run, follow_up = ready
     receipt: InboxReceipt | None = None
-    if job.notify_parent and run.id != job.result_delivered_run_id:
+    if can_post:
         # A run that finished before the stop reached it is reported as it ended.
-        timed_out = job.timed_out_at is not None and run.status == "canceled"
+        timed_out = job.timed_out_at is not None and run.status == "canceled" and not follow_up
         status = "timeout" if timed_out else _ENDED[run.status]
         if status == "success":
-            text = await task_answer(db, job, context)
+            text = await task_answer(db, job, context, run_id=run.id)
         elif status == "timeout":
             text = "The task ran longer than allowed and was stopped."
         elif status == "cancelled":
@@ -220,8 +259,6 @@ async def _stop_overdue(db: AsyncSession, job: IndependentChatJob, context: OrgC
             return
         # A resume or follow-up must not reset the task's budget. Count execution in its
         # earlier runs, excluding idle gaps between them (including approval waits).
-        from app.services.independent_job_runs import job_run_lineage
-
         chain = job_run_lineage(context, [job.id])
         intervals = await db.execute(
             select(ConversationRun.started_at, ConversationRun.completed_at)
