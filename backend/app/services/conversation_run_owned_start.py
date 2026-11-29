@@ -21,6 +21,7 @@ from app.chat_recovery.identity import (
 )
 from app.config import settings
 from app.dependencies import CurrentUser
+from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
 from app.services import prepared_conversation_start as prepared_start
 from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
 from app.services.conversation_run_task_registry import _tenant_session, worker_attr
@@ -43,7 +44,11 @@ def _ordinary_user_input(payload: Any) -> bool:
         return False
     if message.keys() - {"role", "type", "id", "content", "additional_kwargs", "response_metadata"}:
         return False
-    if message.get("additional_kwargs") or message.get("response_metadata"):
+    if message.get("additional_kwargs") or message.get("response_metadata") not in (
+        None,
+        {},
+        {INBOX_INPUT_MARKER: True},
+    ):
         return False
     content = message.get("content")
     if isinstance(content, str):

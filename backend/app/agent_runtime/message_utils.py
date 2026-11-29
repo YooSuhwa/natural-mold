@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
 from app.schemas.conversation import MessageResponse, TokenUsageBreakdown
-from app.schemas.conversation_graph_input import public_steer_metadata
+from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_refs import JsonValue
 
 logger = logging.getLogger(__name__)
@@ -181,6 +181,7 @@ def langchain_messages_to_response(
                 runtime_message_id=msg.id or f"synthetic-{idx}",
                 conversation_id=conversation_id,
                 role=role,
+                is_inbox_input=role == "user" and agent_inbox_metadata(msg.response_metadata),
                 is_steer=role == "user" and public_steer_metadata(msg.response_metadata),
                 content=content,
                 tool_calls=projected_tool_calls or None,

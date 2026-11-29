@@ -53,6 +53,11 @@ _TASK_CUT: Final = "\n... [cut off; use `check_async_task` for the full result]"
 _CUT: Final = "\n... [cut off; the full text is in the sender's conversation]"
 
 
+def looks_like_inbox_text(text: object) -> bool:
+    """A cheap shortlist for restoring old checkpoints; only a matching receipt proves origin."""
+    return isinstance(text, str) and _NOT_THE_USER in text[:280]
+
+
 def _tags(details: Mapping[str, str], names: tuple[str, ...]) -> str:
     return "".join(
         f"<{name}>{html.escape(details[name], quote=False)}</{name}>\n"

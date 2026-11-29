@@ -23,7 +23,7 @@ from app.schemas.conversation import (
     MessageFeedbackBrief,
     MessageResponse,
 )
-from app.schemas.conversation_graph_input import public_steer_metadata
+from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_history import JsonValue
 from app.services.artifact_service import list_conversation_artifacts_by_message_id
 from app.services.conversation_history_service import read_purged_history_content
@@ -160,6 +160,8 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
             runtime_message_id=runtime_id,
             conversation_id=conversation.id,
             role=_message_role(raw.get("type")),
+            is_inbox_input=_message_role(raw.get("type")) == "user"
+            and agent_inbox_metadata(raw.get("response_metadata")),
             is_steer=_message_role(raw.get("type")) == "user"
             and public_steer_metadata(raw.get("response_metadata")),
             content=_text_content(raw.get("content")),

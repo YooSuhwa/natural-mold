@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 from fastapi import HTTPException
 from httpx import AsyncClient
+from langchain_core.messages import HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,11 +36,13 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.user import User
+from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
 from app.services import conversation_run_queue_service, conversation_run_service
 from app.services.conversation_run_creation import RunSource
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.conversation_run_steer_rollover import reconcile_terminal_steers
 from app.services.conversation_run_steers import claim_steers_for_model
+from app.services.conversation_steer_history import restore_legacy_steers
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
@@ -490,3 +493,25 @@ def test_the_label_keeps_the_shape_the_chat_screen_reads(
 
     assert first.startswith(lead) and second == f"<{container}>"
     assert f"<{body}>\na &lt; b\n</{body}>" in text and f"</{container}>" in text
+
+
+async def test_old_checkpoint_inbox_authorship_requires_the_delivered_id_and_text(
+    db: AsyncSession,
+) -> None:
+    target, sender = await _pair()
+    await post_to_inbox(db, _message(target, sender))
+    claimed = await _claim(db, target)
+    assert claimed is not None
+    [original] = cast("list[dict[str, str]]", claimed.input_payload["messages"])
+    message = HumanMessage(id=original["id"], content=original["content"])
+    quoted = HumanMessage(id=str(uuid.uuid4()), content=original["content"])
+    edited = HumanMessage(id=original["id"], content=original["content"] + " (edited)")
+    conversation = await db.get(Conversation, target)
+    assert conversation
+    restored = await restore_legacy_steers(db, conversation, OWNER, [message, quoted, edited])
+    assert [m.response_metadata.get(INBOX_INPUT_MARKER, False) for m in restored] == [
+        True,
+        False,
+        False,
+    ]
+    assert not message.response_metadata

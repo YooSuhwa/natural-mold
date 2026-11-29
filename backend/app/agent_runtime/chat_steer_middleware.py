@@ -38,9 +38,11 @@ from app.agent_runtime.prepared_run_write_capability import (
     RunWriteCapabilityDeniedError,
 )
 from app.config import settings
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.database import SessionTenant, tenant_session
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.schemas.conversation_graph_input import (
+    INBOX_INPUT_MARKER,
     STEER_INPUT_MARKER,
     STEER_POSITION,
     STEER_RECEIPTS_CHANNEL,
@@ -155,7 +157,11 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                     HumanMessage(
                         content=row.text,
                         id=steer_message_id(row.id),
-                        response_metadata={STEER_INPUT_MARKER: True, STEER_POSITION: position},
+                        response_metadata={
+                            STEER_INPUT_MARKER: True,
+                            STEER_POSITION: position,
+                            **({INBOX_INPUT_MARKER: True} if row.source in AGENT_SOURCES else {}),
+                        },
                     )
                     for row in rows
                 ]

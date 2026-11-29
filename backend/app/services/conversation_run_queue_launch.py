@@ -23,6 +23,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
+from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
 from app.services import conversation_run_queue_worker_metadata as metadata
 from app.services import conversation_run_service
 from app.services.chat_resource_context_integration import (
@@ -211,6 +212,20 @@ async def _launch_claimed_input(
             else queued.source
         )
         executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"
+        if queued.source in AGENT_SOURCES and error_code is None:
+            # Only the durable inbox writer can assign these sources. Never infer the
+            # author from text: the user may quote a complete task notification.
+            [message] = input_payload["messages"]
+            input_payload = {
+                **input_payload,
+                "messages": [
+                    {
+                        **message,
+                        "id": message.get("id") or str(queued.id),
+                        "response_metadata": {INBOX_INPUT_MARKER: True},
+                    }
+                ],
+            }
         if legacy and command is None and error_code is None:
             # The legacy send routes pass the message list itself to their executor.
             input_payload = input_payload.get("messages")

@@ -105,3 +105,12 @@ def test_public_graph_fields_reserve_only_top_level_receipts(
     ordinary = {"messages": [], "user_data": {channel: "example"}}
     validated = model.model_validate({**extra, field: ordinary})
     assert getattr(validated, field) == ordinary
+
+
+@pytest.mark.parametrize("field", ["response_metadata", "additional_kwargs"])
+def test_public_graph_message_cannot_mint_inbox_authorship(field: str) -> None:
+    from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
+
+    message = {"type": "human", "content": "ordinary", field: {INBOX_INPUT_MARKER: True}}
+    with pytest.raises(ValidationError, match="authorship is managed"):
+        UpdateStateRequest.model_validate({"values": {"messages": [message]}})

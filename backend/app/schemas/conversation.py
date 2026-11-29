@@ -192,6 +192,7 @@ class TokenUsageBreakdown(BaseModel):
 
 class MessageResponse(BaseModel):
     is_steer: bool = False
+    is_inbox_input: bool = False
     # Internal only. An older trace can include raw state from preceding turns.
     _withhold_trace: bool = PrivateAttr(default=False)
     _withhold_artifacts: bool = PrivateAttr(default=False)

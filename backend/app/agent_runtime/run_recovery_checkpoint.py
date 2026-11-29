@@ -38,7 +38,7 @@ class RecoveryCheckpointBlocked(RuntimeError):
         super().__init__(code)
 
 
-def _input_id(run_id: uuid.UUID) -> str:
+def recoverable_input_id(run_id: uuid.UUID) -> str:
     return str(uuid.uuid5(run_id, "chat-recovery-input"))
 
 
@@ -55,7 +55,7 @@ def bind_recoverable_input(messages: list[BaseMessage], run_id: str | None) -> N
         raise RecoveryCheckpointBlocked()
     human = messages[0]
     if human.id is None:
-        human.id = _input_id(fence.run_id)
+        human.id = recoverable_input_id(fence.run_id)
     # The UI may already address this message by its client-generated id. Keep
     # that identity. This server-written marker lives in response metadata,
     # separate from the user's model-facing content and tool arguments.
@@ -123,7 +123,7 @@ def turn_tools(
     claimed_steers: Mapping[str, str] | None = None,
 ) -> TurnTools:
     """Only the original input and its verified supplemental messages form this turn."""
-    anchor = _input_id(run_id)
+    anchor = recoverable_input_id(run_id)
     anchor_index = None
     expected = iter(_confirmed_inputs(run_id, steer_receipts, claimed_steers or {}))
     names: dict[str, str] = {}

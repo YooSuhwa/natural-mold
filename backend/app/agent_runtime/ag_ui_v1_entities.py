@@ -19,7 +19,9 @@ from app.agent_runtime.ag_ui_v1_text import PublicTextMessages, message_id
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.marketplace.redaction import prepare_secret_values
 from app.schemas.conversation_graph_input import (
+    INBOX_STEER_AUTHOR,
     STEER_AUTHOR,
+    agent_inbox_metadata,
     validated_steer_metadata,
 )
 
@@ -118,7 +120,13 @@ class PublicChatEntities:
         ):
             self._steer_ids.add(raw_id)
             return [
-                TextMessageStartEvent(message_id=raw_id, role="user", name=STEER_AUTHOR),
+                TextMessageStartEvent(
+                    message_id=raw_id,
+                    role="user",
+                    name=INBOX_STEER_AUTHOR
+                    if agent_inbox_metadata(data.get("response_metadata"))
+                    else STEER_AUTHOR,
+                ),
                 TextMessageContentEvent(message_id=raw_id, delta=data["content"]),
                 TextMessageEndEvent(message_id=raw_id),
             ]

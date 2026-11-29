@@ -11,7 +11,7 @@ from uuid import UUID
 
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.schemas.ag_ui_snapshot import AgUiSnapshotMessageLink
-from app.schemas.conversation_graph_input import STEER_AUTHOR
+from app.schemas.conversation_graph_input import INBOX_STEER_AUTHOR, STEER_AUTHOR
 from app.services.ag_ui_snapshot_call_visibility import (
     ChildControlOrigin,
     filter_checkpoint_calls,
@@ -138,7 +138,7 @@ class SnapshotAssembly:
         turn = 0
         for index, entry in enumerate(self._checkpoint):
             row = entry.message
-            if row["role"] == "user" and row.get("name") != STEER_AUTHOR:
+            if row["role"] == "user" and row.get("name") not in (STEER_AUTHOR, INBOX_STEER_AUTHOR):
                 turn += 1
             self._turns.append(turn)
             mid = row["id"]
