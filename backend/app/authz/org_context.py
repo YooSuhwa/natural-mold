@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 from sqlalchemy.sql import Select
 
 from app.exceptions import AppError
@@ -55,6 +56,10 @@ async def resolve_org_context(
     database on every request so suspension/removal never depends on a process TTL.
     """
     query = active_memberships(user.id).execution_options(populate_existing=True)
+    if not db.identity_map and not db.new:
+        # No caller holds an entity for this query to refresh. Membership selection
+        # needs only each primary key (always loaded by the ORM) and lifecycle status.
+        query = query.options(load_only(Organization.status), load_only(Tenant.status))
     if cookie is not None:
         try:
             requested = UUID(cookie)
