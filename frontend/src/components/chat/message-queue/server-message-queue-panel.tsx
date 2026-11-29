@@ -203,7 +203,7 @@ export function ServerMessageQueuePanel({
       {snapshot.queuePaused ? (
         <p className="mb-1.5 text-xs text-muted-foreground">{labels.paused}</p>
       ) : null}
-      <ul className="space-y-1.5">
+      <ul className="max-h-32 space-y-1.5 overflow-y-auto sm:max-h-40">
         {rejected ? (
           <li className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 px-2 py-1.5">
             <span className="truncate text-xs text-muted-foreground">
