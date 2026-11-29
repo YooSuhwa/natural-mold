@@ -347,6 +347,10 @@ async def test_a_follow_up_never_drops_the_approval_a_subagent_waits_for(
         None,
     )
     assert receipt.given.approval_run_id == child.id
+    tools = {tool.name: tool for tool in build_async_task_tools(parent.scope, (parent.target,))}
+    status = await tools["check_async_task"].ainvoke({"task_id": str(job.id)})
+    for text in (tools["start_async_task"].description, status):
+        assert "subagent's conversation" in text and "approval inbox" in text
     queued = await db.scalars(
         select(ConversationRunInput.id).where(
             ConversationRunInput.conversation_id == job.child_conversation_id,

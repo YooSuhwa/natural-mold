@@ -31,6 +31,11 @@ ASYNC_TASK_TOOL_NAMES: Final = frozenset(
     {START_ASYNC_TASK, CHECK_ASYNC_TASK, UPDATE_ASYNC_TASK, CANCEL_ASYNC_TASK, LIST_ASYNC_TASKS}
 )
 
+_APPROVAL_GUIDANCE: Final = (
+    "The user can open the task from the work panel to approve it in the subagent's "
+    "conversation, or use the approval inbox. Only the user can approve it."
+)
+
 _START_DESCRIPTION: Final = """Start an async subagent. The subagent runs in the background and returns a task ID immediately.
 
 Available async agent types:
@@ -42,7 +47,7 @@ Available async agent types:
 3. Use `update_async_task` to send new instructions to a running task.
 4. Multiple async subagents can run concurrently — launch several and let them run in the background.
 5. The subagent has its own tools and does not see this conversation: put everything it needs in the description.
-6. A task with status `waiting` is waiting for the user's approval. The user gives it in this conversation or in the approval inbox; you can't approve it for them. Keep working, and tell the user it's waiting if they ask."""  # noqa: E501
+6. A task with status `waiting` is waiting for the user's approval. {approval_guidance} Keep working, and tell the user it's waiting if they ask."""  # noqa: E501
 
 SessionFactory = Callable[[], AsyncSession]
 
@@ -154,10 +159,7 @@ def build_async_task_tools(
                     db, view.job, scope.context, run_id=view.out.child_run_id
                 )
             elif view.status == "waiting":
-                result["note"] = (
-                    "The subagent is waiting for the user's approval, which the user gives "
-                    "in this conversation or in the approval inbox. You cannot approve it."
-                )
+                result["note"] = f"The subagent is waiting for approval. {_APPROVAL_GUIDANCE}"
             elif view.status in ("error", "timeout"):
                 result["error"] = view.out.reason_code or "The subagent's run did not finish."
             return json.dumps(result, ensure_ascii=False)
@@ -224,7 +226,9 @@ def build_async_task_tools(
             START_ASYNC_TASK,
             start_async_task,
             _Start,
-            _START_DESCRIPTION.format(available_agents=available),
+            _START_DESCRIPTION.format(
+                available_agents=available, approval_guidance=_APPROVAL_GUIDANCE
+            ),
             ToolRiskLevel.WRITE_INTERNAL,
         ),
         tool(
