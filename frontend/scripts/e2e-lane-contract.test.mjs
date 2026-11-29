@@ -309,6 +309,9 @@ describe('E2E lane contract', () => {
     expect(scripted).toBe(
       'E2E_SCRIPTED_MODEL_ENABLED=true "${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker',
     )
+    expect(buildJobWorkerCommand('scripted', true)).toBe(
+      scripted + ' --types conversation.run,trigger.run,agent_api.run',
+    )
     expect(buildJobWorkerCommand('live')).toContain('E2E_SCRIPTED_MODEL_ENABLED=false ')
     expect(() => buildJobWorkerCommand('other')).toThrow()
     // The worker's start log line (app/jobs/worker.py run_forever) is what Playwright waits on.

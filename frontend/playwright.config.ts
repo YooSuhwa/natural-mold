@@ -98,14 +98,14 @@ const runtimeWebServers = [
           reuseExistingServer: false,
           timeout: webServerTimeout,
         },
-        {
-          // Workflow runs (and other background jobs) run in the job worker, as in Compose.
-          command: buildJobWorkerCommand(e2eLane),
+        // Match Compose: run workers and general background workers have separate slots.
+        ...[false, true].map((runWorker) => ({
+          command: buildJobWorkerCommand(e2eLane, runWorker),
           cwd: backendSourceRoot,
           env: independentJobEnv,
           wait: { stderr: JOB_WORKER_READY },
           timeout: webServerTimeout,
-        },
+        })),
       ]),
   {
     command: buildFrontendWebServerCommand(chatRuntime, apiBaseURL, frontendPort),
