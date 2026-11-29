@@ -863,20 +863,12 @@ async def test_e2e_post_inflight_get_attaches_live_and_receives_tail(
                     assert resp.headers["x-run-id"] == run_id
                     return await resp.aread()
 
+            # The POST already has a listener. Wait for the reconnecting GET to
+            # subscribe before letting the producer publish its tail.
+            existing_listeners = len(broker_live._listeners)  # noqa: SLF001
             get_task = asyncio.create_task(consume_get())
-            # GET listener 가 broker.subscribe 에 등록될 때까지 짧게 양보 —
-            # pause.set 직후 mock 이 곧장 late events 를 publish 해도 listener
-            # queue 에 fan-out 되어야 한다.
-            #
-            # Race-free invariant: ``EventBroker.subscribe`` 는 첫 ``__anext__``
-            # 에서 ``listeners.add(queue)`` → ``buffer snapshot`` → buffer
-            # 슬라이스 yield 순서를 await 없이 (단일 sync 청크) 처리한다. 외부
-            # observer 가 ``len(_listeners) >= 1`` 을 관측한 시점에 listener
-            # 등록 + snapshot 둘 다 완료된 상태이며, 이후 ``publish_nowait`` 은
-            # 무조건 queue 로 fan-out + ``yielded_ids`` dedup 으로 boundary
-            # 중복도 차단된다 (event_broker.py:194-240).
             await _wait_for(
-                lambda: len(broker_live._listeners) >= 1  # noqa: SLF001
+                lambda: len(broker_live._listeners) > existing_listeners  # noqa: SLF001
             )
             pause.set()
             get_body = await get_task
