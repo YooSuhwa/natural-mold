@@ -22,6 +22,16 @@ ORG = f"/api/orgs/{TEST_ORG_ID}/features"
 MINE = "/api/me/settings"
 
 
+@pytest.mark.parametrize("accepting", [True, False])
+async def test_my_settings_reports_inbox_installation_switch(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, accepting: bool
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", accepting)
+    response = await client.get(MINE)
+    assert response.status_code == 200
+    assert response.json()["inbox_agent_sources_enabled"] is accepting
+
+
 @pytest.fixture(autouse=True)
 async def _scope(db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "chat_steer_enabled", True)

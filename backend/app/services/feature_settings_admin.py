@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz import audit_actions
 from app.authz.org_context import OrgContext
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_write_control
+from app.config import settings
 from app.dependencies import CurrentUser
 from app.feature_settings import (
     FEATURES_KEY,
@@ -262,6 +263,7 @@ async def _audit(
 
 def _mine(stored: Stored) -> MySettings:
     return MySettings(
+        inbox_agent_sources_enabled=settings.inbox_agent_sources_enabled,
         settings=tuple(
             MySetting(
                 **asdict(decide(setting.key, stored)),
@@ -269,7 +271,7 @@ def _mine(stored: Stored) -> MySettings:
                 editable="user" in setting.layers,
             )
             for setting in REGISTRY.values()
-        )
+        ),
     )
 
 

@@ -28,6 +28,7 @@ class MySetting(SettingState):
 class MySettings(BaseModel):
     model_config = ConfigDict(frozen=True)
     settings: tuple[MySetting, ...]
+    inbox_agent_sources_enabled: bool
 
 
 class MySettingsPatch(BaseModel):

@@ -20,6 +20,8 @@ export interface MySetting extends SettingState {
 
 export interface MySettings {
   settings: MySetting[]
+  /** Whether this installation accepts new agent inbox entries. Older servers omit it. */
+  inbox_agent_sources_enabled?: boolean
 }
 
 export interface FeatureRow extends SettingState {

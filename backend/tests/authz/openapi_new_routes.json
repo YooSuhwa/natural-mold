@@ -51926,6 +51926,10 @@
     },
     "MySettings": {
       "properties": {
+        "inbox_agent_sources_enabled": {
+          "title": "Inbox Agent Sources Enabled",
+          "type": "boolean"
+        },
         "settings": {
           "items": {
             "$ref": "#/components/schemas/MySetting"
@@ -51935,7 +51939,8 @@
         }
       },
       "required": [
-        "settings"
+        "settings",
+        "inbox_agent_sources_enabled"
       ],
       "title": "MySettings",
       "type": "object"
