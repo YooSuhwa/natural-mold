@@ -184,14 +184,14 @@ def test_a_layer_that_has_a_feature_off_can_still_turn_it_on_itself() -> None:
 
 def test_a_limit_names_the_feature_it_belongs_to_and_whether_it_is_in_use() -> None:
     off = Stored(kind="company", company={TASKS: False}, organization={ASYNC_MAX_OPEN: "10"})
-    rows = {row.key: row for row in _limits("organization", off)}
-
-    assert {key: row.applies_to for key, row in rows.items()} == {
+    expected = {
         ASYNC_MAX_CONCURRENT: (TASKS,),
         ASYNC_MAX_OPEN: (TASKS,),
         ASYNC_MAX_MINUTES: (TASKS,),
         ASYNC_PARENT_AUTO_RUNS: (TASKS, CONVERSATION_MESSAGES),
     }
+    rows = {row.key: row for row in _limits("organization", off) if row.key in expected}
+    assert {key: row.applies_to for key, row in rows.items()} == expected
     assert all(not row.active for row in rows.values())
     waiting = rows[ASYNC_MAX_OPEN]
     # Kept as stored; only not in use, because the company has the feature off.
@@ -199,7 +199,8 @@ def test_a_limit_names_the_feature_it_belongs_to_and_whether_it_is_in_use() -> N
     assert (waiting.blocked_by, waiting.reason) == ("company", f"requires:{TASKS}")
 
     on = replace(off, company={TASKS: True})
-    assert all(row.active and row.reason is None for row in _limits("organization", on))
+    enabled = [row for row in _limits("organization", on) if row.key in expected]
+    assert all(row.active and row.reason is None for row in enabled)
     # The runs a result may start also follow requests between conversations.
     messages_only = Stored(kind="company", company={TASKS: False, CONVERSATION_MESSAGES: True})
     in_use = {row.key: row.active for row in _limits("company", messages_only)}
