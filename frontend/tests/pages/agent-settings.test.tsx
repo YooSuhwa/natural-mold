@@ -77,6 +77,11 @@ vi.mock('@/lib/hooks/use-mcp-servers', () => ({
 }))
 
 vi.mock('@/lib/hooks/use-memory', () => ({
+  useAgentMemo: () => ({ isPending: true }),
+  useAgentMemoProposals: () => ({ isPending: true }),
+  useSetAgentMemoEnabled: () => ({ isPending: false }),
+  useUpdateAgentMemoContent: () => ({ isPending: false }),
+  useDecideAgentMemoProposal: () => ({ isPending: false }),
   useAgentMemorySettings: () => ({
     data: {
       memory_policy_override: 'inherit',
