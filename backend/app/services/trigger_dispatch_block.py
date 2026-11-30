@@ -102,7 +102,12 @@ def dispatch_failure_reason(error: BaseException) -> str | None:
 
 
 async def record_blocked_claim(
-    db: AsyncSession, trigger_uuid: uuid.UUID, error: BaseException, *, force: bool
+    db: AsyncSession,
+    trigger_uuid: uuid.UUID,
+    error: BaseException,
+    *,
+    force: bool,
+    firing_id: uuid.UUID | None = None,
 ) -> AgentTriggerRun | None:
     """A claim-time denial outside legacy becomes a BLOCKED run; ``None`` = skip."""
     reason = dispatch_reason(error)
@@ -117,12 +122,18 @@ async def record_blocked_claim(
     )
     if trigger is None or (trigger.status != "active" and not force):
         return None
+    if firing_id is not None:
+        accepted = await db.get(AgentTriggerRun, firing_id)
+        if accepted is not None:
+            return accepted
     in_flight = await schedule.find_in_flight_run(db, trigger_uuid)
     if in_flight is not None:
         if force:
             raise schedule.TriggerRunInFlightError(in_flight.id)
         return None
-    run = await schedule.start_trigger_run(db, trigger, source="run_now" if force else "scheduled")
+    run = await schedule.start_trigger_run(
+        db, trigger, source="run_now" if force else "scheduled", firing_id=firing_id
+    )
     logger.warning("Trigger %s blocked at dispatch: %s", trigger_uuid, reason)
     await finish_blocked_trigger_run(db, trigger=trigger, run=run, reason=reason, error=error)
     await db.refresh(run)

@@ -429,11 +429,36 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             coerced["retry_on"] = _delegation_aware_retry(coerced.get("retry_on"))
             coerced.setdefault("on_failure", _on_failure_reraise_interrupt)
 
+        # model_retry: a provider's policy refusal is neither resent nor reworded as a
+        # failure; it propagates to the refusal chain, which answers it with a notice.
+        if middleware_type == "model_retry":
+            from app.agent_runtime.runtime.model_refusal import (
+                classify_refusal,
+                resending_refused_request,
+            )
+
+            def _retry_unless_refused(exc: Exception) -> bool:
+                return not resending_refused_request.get() and classify_refusal(exc) is None
+
+            def _on_failure_reraise_refusal(exc: Exception) -> str:
+                if resending_refused_request.get() or classify_refusal(exc) is not None:
+                    raise exc
+                return f"Model call failed after retries with {type(exc).__name__}: {exc}"
+
+            coerced.setdefault("retry_on", _retry_unless_refused)
+            coerced.setdefault("on_failure", _on_failure_reraise_refusal)
+
         try:
             instances.append(cls(**coerced))
         except Exception:
             logger.exception("Failed to instantiate middleware '%s'", middleware_type)
     return instances
+
+
+def provider_middleware_types(provider: str) -> tuple[str, ...]:
+    """Middleware the provider requires in addition to the Deep Agents stack."""
+    # Deep Agents already injects Anthropic prompt caching.
+    return ("openai_moderation",) if provider == "openai" else ()
 
 
 def get_provider_middleware(provider: str) -> list:
@@ -442,12 +467,7 @@ def get_provider_middleware(provider: str) -> list:
     E.g. Anthropic models automatically get prompt caching middleware.
     Returns an empty list if the middleware classes are not importable.
     """
-    provider_map: dict[str, list[str]] = {
-        # DeepAgents injects Anthropic prompt caching itself.
-        "anthropic": [],
-        "openai": ["openai_moderation"],
-    }
-    types = provider_map.get(provider, [])
+    types = provider_middleware_types(provider)
     if not types:
         return []
     return build_middleware_instances([{"type": t, "params": {}} for t in types])

@@ -11,7 +11,7 @@ from langgraph.prebuilt import InjectedState
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.memory_paths import state_has_outside_content
+from app.agent_runtime.memory_paths import memory_access, state_has_outside_content
 from app.agent_runtime.tools.agent_memo import agent_memo_tools
 from app.authz.org_context import OrgContext
 from app.database import async_session, tenant_session
@@ -264,39 +264,53 @@ def build_memory_tools(
             scope="agent", content=content, reason=reason, state=state, kind=kind, topic=topic
         )
 
-    memo = agent_memo_proposals and agent_uuid is not None and not is_trigger_mode
-    return [
+    # D3-b: only the tiers the run's path is connected to get a write tool. A resumed
+    # schedule keeps the schedule's path, so the shared memo is proposed from chat only.
+    path_now = "trigger" if is_trigger_mode or run_path == "trigger" else run_path
+    access = memory_access(path_now)
+    memo = agent_memo_proposals and agent_uuid is not None and path_now == "chat"
+    tools: list[BaseTool] = [
         *agent_memo_tools(
             memo, context, agent_uuid, conversation_uuid, session_factory, service=memory_service
-        ),
-        StructuredTool.from_function(
-            coroutine=propose_memory,
-            name="propose_memory",
-            description=(
-                "Use when a durable memory may be useful. The server applies the user's "
-                "memory policy; in ask mode this creates a review card instead of saving."
-            ),
-            args_schema=ProposeMemoryInput,
-        ),
-        StructuredTool.from_function(
-            coroutine=save_user_memory,
-            name="save_user_memory",
-            description=(
-                "Save a memory that should apply across the user's agents. The server may "
-                "degrade this to a proposal when policy requires approval."
-            ),
-            args_schema=SaveMemoryInput,
-        ),
-        StructuredTool.from_function(
-            coroutine=save_agent_memory,
-            name="save_agent_memory",
-            description=(
-                "Save a memory that should apply only to this agent. The server may degrade "
-                "this to a proposal when policy requires approval."
-            ),
-            args_schema=SaveMemoryInput,
-        ),
+        )
     ]
+    if access.user_scope and access.agent_scope:
+        tools.append(
+            StructuredTool.from_function(
+                coroutine=propose_memory,
+                name="propose_memory",
+                description=(
+                    "Use when a durable memory may be useful. The server applies the user's "
+                    "memory policy; in ask mode this creates a review card instead of saving."
+                ),
+                args_schema=ProposeMemoryInput,
+            )
+        )
+    if access.user_scope:
+        tools.append(
+            StructuredTool.from_function(
+                coroutine=save_user_memory,
+                name="save_user_memory",
+                description=(
+                    "Save a memory that should apply across the user's agents. The server "
+                    "may degrade this to a proposal when policy requires approval."
+                ),
+                args_schema=SaveMemoryInput,
+            )
+        )
+    if access.agent_scope:
+        tools.append(
+            StructuredTool.from_function(
+                coroutine=save_agent_memory,
+                name="save_agent_memory",
+                description=(
+                    "Save a memory that should apply only to this agent. The server may "
+                    "degrade this to a proposal when policy requires approval."
+                ),
+                args_schema=SaveMemoryInput,
+            )
+        )
+    return tools
 
 
 SEARCH_MEMORY_TOOL = "search_memory"

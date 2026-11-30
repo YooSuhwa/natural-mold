@@ -76,21 +76,31 @@ async def settle(
     if status == "interrupted":
         return  # waiting again: the new requests carry the step on
     async with tenant_session(context, maker=async_session) as db:
-        resumed = await db.get(ConversationRun, run_id)
-        if resumed is None:
-            return
-        step = await _step_for(db, resumed)
-        if step is None or step.status != "waiting":
-            return
-        step = await db.get(WorkflowStepRun, step.id, with_for_update=True)
-        run = await db.get(WorkflowRun, step.run_id, with_for_update=True) if step else None
-        node = await _node(db, step) if step else None
-        if step is None or run is None or node is None or step.status != "waiting":
-            return
-        answer = await _answer(db, step, node, context) if status == "completed" else None
-        _record(step, status, answer, secret_values)
-        await _continue(db, run, context, f"{run.id}:{run_id}")
+        await settle_in_transaction(db, run_id, status, context, secret_values)
         await db.commit()
+
+
+async def settle_in_transaction(
+    db: AsyncSession,
+    run_id: uuid.UUID,
+    status: str,
+    context: OrgContext,
+    secret_values: Iterable[str],
+) -> None:
+    resumed = await db.get(ConversationRun, run_id)
+    if resumed is None:
+        return
+    step = await _step_for(db, resumed)
+    if step is None or step.status != "waiting":
+        return
+    step = await db.get(WorkflowStepRun, step.id, with_for_update=True)
+    run = await db.get(WorkflowRun, step.run_id, with_for_update=True) if step else None
+    node = await _node(db, step) if step else None
+    if step is None or run is None or node is None or step.status != "waiting":
+        return
+    answer = await _answer(db, step, node, context) if status == "completed" else None
+    _record(step, status, answer, secret_values)
+    await _continue(db, run, context, f"{run.id}:{run_id}")
 
 
 async def _continue(db: AsyncSession, run: WorkflowRun, context: OrgContext, key: str) -> None:
@@ -113,6 +123,7 @@ async def _continue(db: AsyncSession, run: WorkflowRun, context: OrgContext, key
 async def _answer(
     db: AsyncSession, step: WorkflowStepRun, node: AgentNode, context: OrgContext
 ) -> Any:
+    from app.agent_runtime.checkpoint_messages import checkpoint_messages
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 
     if step.conversation_id is None:
@@ -121,6 +132,8 @@ async def _answer(
     saver = await conversation_checkpointer(thread, context, db=db)
     found = await saver.aget_tuple({"configurable": {"thread_id": thread}})
     channels: dict[str, Any] = (found.checkpoint.get("channel_values") or {}) if found else {}
+    if found and channels.get("structured_response") is None:
+        channels = {**channels, "messages": await checkpoint_messages(saver, found)}
     return structured_outcome(channels, node.output_schema)
 
 

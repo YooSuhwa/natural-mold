@@ -1,7 +1,9 @@
 """Approval inbox API (feature plan v2 순번 13, 17.2). Every route is ``SELF``.
 
 * ``GET /api/approvals?status=pending|done``: the caller's requests to decide, in the
-  current organization; newest first (pending: soonest to expire first).
+  current organization; newest first (pending: soonest to expire first). With
+  ``parent_conversation_id``: only the requests of the background tasks that conversation
+  started, so the conversation can show them where the work was asked for.
 * ``GET /api/approvals/pending-count``: ``{"count": n}`` for the navigation badge.
 * ``POST /api/approvals/{id}/decision``: one decision per action; resumes the run.
 * ``GET /api/approvals/runs?state=running|waiting|failed``: the run status tab (my runs
@@ -38,10 +40,17 @@ router = APIRouter(prefix="/api/approvals", tags=["approvals"])
 async def list_approvals(
     status: Literal["pending", "done"] = "pending",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    parent_conversation_id: UUID | None = None,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ) -> ApprovalPage:
-    rows = await service.list_for_decider(db, context, pending=status == "pending", limit=limit)
+    rows = await service.list_for_decider(
+        db,
+        context,
+        pending=status == "pending",
+        limit=limit,
+        parent_conversation_id=parent_conversation_id,
+    )
     return ApprovalPage(items=[ApprovalView.model_validate(row) for row in rows])
 
 

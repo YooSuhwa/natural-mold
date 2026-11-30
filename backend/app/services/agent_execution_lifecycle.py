@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import anyio
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_run_scope import RunConversationTarget, RunExecutionTarget
 from app.authz.org_context import OrgContext
@@ -27,6 +28,7 @@ from app.services.agent_execution_supervision import OwnerFlags, poll_cancel
 from app.services.stream_attempt_owner import stream_attempt_owner
 
 TerminalOutcome = Literal["completed", "failed", "canceled"]
+CompletionWriter = Callable[[AsyncSession], Awaitable[None]]
 FailureHandler = Callable[["OwnedRuntime", BaseException], Awaitable[None]]
 
 
@@ -37,6 +39,7 @@ class RuntimeOwnershipRequest:
     root_agent_id: uuid.UUID
     context: OrgContext
     independent_job: bool = False
+    write_completion: CompletionWriter | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +126,9 @@ async def supervise_owned_run(
             try:
                 with stream_attempt_owner(execution_target(runtime.request), registry):
                     yield
+                await poller.stop()
+                if not await owned.finish(runtime, "completed"):
+                    failure = RuntimeOwnershipConflict(run_id, "owner_changed")
             except (GeneratorExit, anyio.get_cancelled_exc_class()) as error:
                 with anyio.CancelScope(shield=True):
                     await poller.stop()
@@ -133,10 +139,6 @@ async def supervise_owned_run(
                     await poller.stop()
                     await on_failure(runtime, error)
                 failure = error
-            else:
-                await poller.stop()
-                if not await owned.finish(runtime, "completed"):
-                    failure = RuntimeOwnershipConflict(run_id, "owner_changed")
             finally:
                 tasks.cancel_scope.cancel()
         if failure is not None:

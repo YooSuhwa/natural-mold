@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
 
 from app.schemas.artifact import ArtifactSummary
 from app.schemas.conversation_resume import Decision as Decision  # re-export (G-06 move)
@@ -191,6 +191,26 @@ class TokenUsageBreakdown(BaseModel):
 
 
 class MessageResponse(BaseModel):
+    is_steer: bool = False
+    is_inbox_input: bool = False
+    # Internal only. An older trace can include raw state from preceding turns.
+    _withhold_trace: bool = PrivateAttr(default=False)
+    _withhold_artifacts: bool = PrivateAttr(default=False)
+
+    @property
+    def withhold_public_artifacts(self) -> bool:
+        return self._withhold_artifacts
+
+    def withhold_unprojected_artifacts(self) -> None:
+        self._withhold_artifacts = True
+
+    @property
+    def withhold_public_trace(self) -> bool:
+        return self._withhold_trace
+
+    def withhold_unprojected_trace(self) -> None:
+        self._withhold_trace = True
+
     id: uuid.UUID
     # Keep checkpoint identity for chat actions while preserving the public UUID.
     runtime_message_id: str | None = None
@@ -239,6 +259,7 @@ class MessagesEnvelope(BaseModel):
     adapter expectations.
     """
 
+    export_title: str | None = None
     conversation_source: str | None = None
     messages: list[MessageResponse]
     active_run: ConversationRunHistoryResponse | None = None

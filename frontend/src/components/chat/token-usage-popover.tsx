@@ -33,12 +33,15 @@ function formatDurationMs(ms: number): string {
  * - 빈 usage(0/0/0/0)이거나 user 메시지면 렌더하지 않음.
  */
 export function TokenUsagePopover() {
-  const t = useTranslations('chat.tokenUsage')
   const activity = useAgUiMessageActivity()
   const savedUsage = useAuiState(
     (s) => (s.message?.metadata?.custom as AssistantMetadataCustom | undefined)?.usage,
   )
-  const usage = activity?.usage ?? savedUsage
+  return <UsageBreakdownPopover usage={activity?.usage ?? savedUsage} />
+}
+
+export function UsageBreakdownPopover({ usage }: { usage?: TokenUsageBreakdown | null }) {
+  const t = useTranslations('chat.tokenUsage')
 
   if (!usage) return null
   const total = usage.prompt_tokens + usage.completion_tokens

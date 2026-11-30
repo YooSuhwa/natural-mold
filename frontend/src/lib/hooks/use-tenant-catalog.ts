@@ -23,6 +23,14 @@ export function useTenantModels(tenantId: string) {
   })
 }
 
+export function useSavePromptCache(tenantId: string) {
+  return useTenantMutation(
+    tenantId,
+    ({ orgIds, version }: { orgIds: string[] | null; version: string }) =>
+      tenantCatalogApi.putPromptCache(tenantId, orgIds, version),
+  )
+}
+
 export function useTenantCredentials(tenantId: string) {
   return useQuery({
     queryKey: tenantAdminKeys.credentials(tenantId),

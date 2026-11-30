@@ -25,7 +25,8 @@ from app.agent_runtime.deep_agent_factory import (
 from app.agent_runtime.deep_agent_factory import (
     with_actor_summarization_impl as _with_actor_summarization_impl,
 )
-from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR
+from app.agent_runtime.offload_storage import GENERAL_PURPOSE_ACTOR, ScopedOffloadBackend
+from app.agent_runtime.private_chat_summarization import private_chat_summarizer
 from app.agent_runtime.runtime_facade_bindings import runtime_attr
 from app.agent_runtime.runtime_policy_capabilities import (
     STORED_RESERVED_TOOL_NAMES,
@@ -57,7 +58,11 @@ def _with_actor_summarization(
         model=model,
         backend=backend,
         middleware_name=runtime_attr("_middleware_name"),
-        create_summarization_middleware=create_summarization_middleware,
+        create_summarization_middleware=(
+            private_chat_summarizer
+            if isinstance(backend, ScopedOffloadBackend) and backend.archive_days is not None
+            else create_summarization_middleware
+        ),
         summarization_middleware_name=_SUMMARIZATION_MIDDLEWARE_NAME,
     )
 

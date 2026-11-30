@@ -168,7 +168,9 @@ async def _trigger_tenant(trigger_uuid: uuid.UUID) -> SessionTenant | None:
     return None if row is None else SessionTenant(row.tenant_id, row.user_id)
 
 
-async def execute_trigger(trigger_id: str, *, force: bool = False) -> AgentTriggerRun | None:
+async def execute_trigger(
+    trigger_id: str, *, force: bool = False, firing_id: uuid.UUID | None = None
+) -> AgentTriggerRun | None:
     """Called by APScheduler when a trigger fires."""
 
     trigger_uuid = uuid.UUID(trigger_id)
@@ -176,7 +178,9 @@ async def execute_trigger(trigger_id: str, *, force: bool = False) -> AgentTrigg
 
     # A missing trigger keeps an unbound session; the claim logs and skips it.
     async with tenant_session(tenant, maker=async_session) as db:
-        claim = await claim_trigger_run(db, trigger_id, trigger_uuid, force=force)
+        claim = await claim_trigger_run(
+            db, trigger_id, trigger_uuid, force=force, firing_id=firing_id
+        )
         if claim is None or isinstance(claim, AgentTriggerRun):
             return claim  # skipped, or BLOCKED at dispatch (F-08)
         materialized = await materialize_trigger_run(db, trigger_id, claim, force=force)
@@ -187,7 +191,9 @@ async def execute_trigger(trigger_id: str, *, force: bool = False) -> AgentTrigg
             return invoked.run
         if isinstance(invoked.output, TriggerAwaitingApproval):
             return await deliver_trigger_waiting(db, trigger_id, materialized)
-        return await deliver_trigger_success(db, trigger_id, materialized, invoked.output)
+        return await deliver_trigger_success(
+            db, trigger_id, materialized, invoked.output, refused_run_id=invoked.refused_run_id
+        )
 
 
 __all__ = ["AgentCredentialAccess", "resolve_llm_api_key_for_agent", "AgentIdentityError"]

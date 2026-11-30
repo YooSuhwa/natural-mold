@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Barrier
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from app.agent_runtime.offload_storage import (
     ScopedOffloadStorage,
 )
 from app.agent_runtime.offload_storage_types import OffloadMutationScope
+from app.guardrails.middleware import RefusalCopySummarizationMiddleware
 
 
 def _storage(
@@ -283,4 +285,7 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         summary = next(
             item for item in subagent["middleware"] if item.name == "SummarizationMiddleware"
         )
-        assert summary._backend is filesystem.backend
+        # Every summarizer reads refused turns as placeholders (A2).
+        assert isinstance(summary, RefusalCopySummarizationMiddleware)
+        # The wrapped summarizer is Deep Agents' private class; only its backend matters.
+        assert cast(Any, summary.inner)._backend is filesystem.backend

@@ -35,9 +35,11 @@ from app.authz.audit_actions import (
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import lock_query
+from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
+from app.models.independent_chat_job import IndependentChatJob
 from app.services import audit_service
 
 # Run principal source (``ConversationRun.run_source``) → approval source (17.3 rows).
@@ -482,10 +484,33 @@ async def _mine(db: AsyncSession, context: OrgContext) -> ColumnElement[bool]:
     return or_(own, registrations)
 
 
+def _of_parent(context: OrgContext, parent_conversation_id: uuid.UUID) -> ColumnElement[bool]:
+    """Requests of the background tasks one of the caller's conversations started."""
+    return ApprovalRequest.conversation_id.in_(
+        select(IndependentChatJob.child_conversation_id).where(
+            private_scope_predicate(IndependentChatJob, context),
+            IndependentChatJob.parent_conversation_id == parent_conversation_id,
+            IndependentChatJob.cancel_requested_at.is_(None),
+        )
+    )
+
+
 async def list_for_decider(
-    db: AsyncSession, context: OrgContext, *, pending: bool, limit: int
+    db: AsyncSession,
+    context: OrgContext,
+    *,
+    pending: bool,
+    limit: int,
+    parent_conversation_id: uuid.UUID | None = None,
 ) -> list[ApprovalRequest]:
+    """The caller's requests; with a parent conversation, only its tasks' requests.
+
+    The same rows, read rules and decision path as the whole inbox: a conversation that
+    is not the caller's, or has no such task, lists nothing.
+    """
     query = select(ApprovalRequest).where(await _mine(db, context))
+    if parent_conversation_id is not None:
+        query = query.where(_of_parent(context, parent_conversation_id))
     if pending:
         query = query.where(ApprovalRequest.status == "pending").order_by(
             ApprovalRequest.expires_at

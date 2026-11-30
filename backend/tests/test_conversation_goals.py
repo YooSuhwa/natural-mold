@@ -32,6 +32,10 @@ from app.services.conversation_run_queue_claim import claim_next_input
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import enable_company_work_notifications
+
+# The company default of chat.goals.max_followups.
+DEFAULT_FOLLOWUPS = 3
 
 CONDITION = {"kind": "nonempty_file", "logical_path": "comparison.csv"}
 
@@ -445,7 +449,7 @@ async def test_resume_rechecks_open_approval_and_remaining_allowance(
         ).status_code == 200
         row = await goals.get_goal(db, conversation)
         assert row
-        row.auto_followups = goals.MAX_FOLLOWUPS
+        row.auto_followups = DEFAULT_FOLLOWUPS
         await db.commit()
     revision = (await client.get(url)).json()["goal"]["revision"]
     refused = await client.post(
@@ -465,7 +469,7 @@ async def test_completed_goal_pins_verified_version_after_artifact_rewrite(
 ) -> None:
     await _goal(client, conversation)
     run = await _start(db, conversation)
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
     output_dir = tmp_path / "results"
     recorder = await _recorder(conversation, run, output_dir)
@@ -571,7 +575,7 @@ async def test_resume_on_different_branch_excludes_prior_partial_evidence(
     assert all(event.kind != "completed" for event in await _events(db))
 
 
-@pytest.mark.parametrize("ordinal", [1, goals.MAX_FOLLOWUPS])
+@pytest.mark.parametrize("ordinal", [1, DEFAULT_FOLLOWUPS])
 async def test_repeated_resume_rearms_the_same_unclaimed_input_at_its_original_ordinal(
     db: AsyncSession, client: AsyncClient, conversation: Conversation, ordinal: int
 ) -> None:
@@ -630,3 +634,141 @@ async def test_resume_allocates_one_fresh_run_for_latest_ordinary_terminal(
     ).one()
     assert receipt.run_id == latest.id and receipt.requires_fresh_run
     assert queued.status == "pending" and receipt.followup_ordinal == 1
+
+
+async def _save_features(db: AsyncSession, conversation: Conversation, **layers: bool) -> None:
+    from app.models.organization import Organization, Tenant
+
+    rows = {
+        "company": await db.get(Tenant, conversation.tenant_id),
+        "organization": await db.get(Organization, conversation.org_id),
+    }
+    for layer, value in layers.items():
+        row = rows[layer]
+        assert row is not None
+        row.settings = {**(row.settings or {}), "features": {"chat.goals": value}}
+    await db.commit()
+
+
+async def test_the_goal_setting_turns_goals_on_without_environment_enrollment(
+    db: AsyncSession,
+    client: AsyncClient,
+    conversation: Conversation,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset())
+    url = _url(conversation)
+    assert (await client.get(url)).json()["enabled"] is False
+
+    await _save_features(db, conversation, company=True, organization=True)
+    assert (await client.get(url)).json()["enabled"] is True
+    assert (await client.put(url, json=_body(0))).status_code == 200
+
+    # The operator's stop is above every saved choice.
+    monkeypatch.setattr(settings, "conversation_goals_enabled", False)
+    assert (await client.get(url)).json()["enabled"] is False
+    assert (await client.put(url, json=_body(1))).status_code == 409
+
+
+async def test_a_saved_choice_replaces_environment_enrollment(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    url = _url(conversation)
+    assert (await client.get(url)).json()["enabled"] is True  # enrolled by the environment
+
+    await _save_features(db, conversation, organization=False)
+    assert (await client.get(url)).json()["enabled"] is False
+
+    # The company allows it again, but the organization's own "off" still stands.
+    await _save_features(db, conversation, company=True)
+    assert (await client.get(url)).json()["enabled"] is False
+    await _save_features(db, conversation, organization=True)
+    assert (await client.get(url)).json()["enabled"] is True
+
+
+async def _org_features(db: AsyncSession, conversation: Conversation, **values: str) -> None:
+    from pydantic import JsonValue
+
+    from app.models.organization import Organization
+
+    org = await db.get(Organization, conversation.org_id)
+    assert org is not None
+    stored = (org.settings or {}).get("features")
+    features: dict[str, JsonValue] = dict(stored) if isinstance(stored, dict) else {}
+    features.update({f"chat.goals.{key}": value for key, value in values.items()})
+    org.settings = {**(org.settings or {}), "features": features}
+    await db.commit()
+
+
+async def test_an_organization_lowers_the_followup_and_no_progress_limits(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    await _org_features(db, conversation, max_followups="1", max_no_progress="1")
+    limits = await goals.goal_limits(db, conversation)
+    assert (limits.followups, limits.no_progress) == (1, 1)
+
+    await _goal(client, conversation)
+    url = _url(conversation)
+    assert (
+        await client.post(f"{url}/actions", json={"expected_revision": 1, "action": "pause"})
+    ).status_code == 200
+    row = await goals.get_goal(db, conversation)
+    assert row
+    row.auto_followups = 1
+    await db.commit()
+    revision = (await client.get(url)).json()["goal"]["revision"]
+    refused = await client.post(
+        f"{url}/actions", json={"expected_revision": revision, "action": "resume"}
+    )
+    assert refused.status_code == 409 and "followup_limit" in refused.text
+
+
+async def test_a_goal_stops_when_its_followups_spent_the_cost_cap(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    from decimal import Decimal
+
+    from app.models.token_usage import TokenUsage
+
+    await _org_features(db, conversation, max_cost_usd="1")
+    await _goal(client, conversation)
+    run = await _start(db, conversation)
+    await _finish(db, run)
+    row = await goals.get_goal(db, conversation)
+    assert row
+    attempt = await db.scalar(select(GoalAttempt).where(GoalAttempt.run_id == run.id))
+    assert attempt is not None
+    attempt.followup_ordinal = 1
+    db.add(
+        TokenUsage(
+            run_id=run.id,
+            conversation_id=conversation.id,
+            agent_id=conversation.agent_id,
+            model_name="m",
+            prompt_tokens=1,
+            completion_tokens=1,
+            total_tokens=2,
+            estimated_cost=Decimal("1.5"),
+        )
+    )
+    await db.commit()
+    assert await goals.followup_spend(db, row) == Decimal("1.5")
+
+    await goals.evaluate_goal_attempt(db, conversation=conversation, run=run)
+    await db.commit()
+    readback = (await client.get(_url(conversation))).json()["goal"]
+    assert (readback["status"], readback["blocked_reason"]) == ("blocked", "cost_limit")
+
+
+async def test_the_agent_editor_can_keep_goals_off_for_its_conversations(
+    db: AsyncSession, client: AsyncClient, conversation: Conversation
+) -> None:
+    from app.models.agent import Agent
+
+    assert (await client.get(_url(conversation))).json()["enabled"] is True
+    agent = await db.get(Agent, conversation.agent_id)
+    assert agent is not None
+    agent.runtime_policy = {"version": 1, "goals": {"enabled": False}}
+    await db.commit()
+    assert conversation.runtime_policy_snapshot is None  # nothing pinned yet
+    assert (await client.get(_url(conversation))).json()["enabled"] is False

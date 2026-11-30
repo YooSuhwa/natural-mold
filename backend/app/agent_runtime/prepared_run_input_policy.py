@@ -9,11 +9,8 @@ configured (non-deepagents-builtin) middleware, provider auto-middleware (e.g.
 OpenAI moderation performs its own unleased send), legacy-policy skills (they
 need ``execute_in_skill``), memory write tools (live control-plane writes,
 checked for the root and every child), ``recursion_limit`` (the frozen lease
-config does not carry it) and ``agent_memory_file_write``: the legacy policy
-grants the agent write on the shared ``/agents/<id>/AGENTS.md``; the lease
-only serves it as a read-only snapshot (a writable run-root route would have
-to be a prefix route over all of ``/agents/<id>/`` and would silently stop
-persisting memory edits), so that shape fails typed instead. ``attachment_input``: a
+config does not carry it). Shared agent memos are read-only on both paths.
+``attachment_input``: a
 conversation with chat attachments needs the attachment-input middleware, which
 reads the upload rows and files per model call; the lease does not carry them.
 ``guardrail_policy``: a run whose guardrail rules ask for approval before a tool runs; those
@@ -63,7 +60,6 @@ def unsupported(reason: str) -> PreparedRunUnsupportedError:
 # failure and must fail the run instead of silently running unleased.
 LEGACY_FALLBACK_REASONS: frozenset[str] = frozenset(
     {
-        "agent_memory_file_write",
         "attachment_input",
         "child_model_missing",
         "child_skills",
@@ -159,8 +155,6 @@ def require_lease_supported(
     stored = cfg.runtime_policy.source == "stored"
     if cfg.agent_skills and not stored:
         raise unsupported(f"{subject}skill_execution")
-    if cfg.agent_id and not stored:
-        raise unsupported(f"{subject}agent_memory_file_write")
     if cfg.user_id is not None and memory_write_policy != "off":
         raise unsupported(f"{subject}memory_tools")
     from app.approvals.tool_modes import has_default, plan_for

@@ -31,6 +31,7 @@ from app.models.tool import AgentToolLink
 from app.schemas.agent import AgentUpdate
 from app.services.agent_binding_service import Reattach, _validate_agent_binding_ids, relink
 from app.services.agent_query_service import get_agent
+from app.services.company_execution_settings import validate_agent_capabilities
 
 
 async def toggle_favorite(db: AsyncSession, agent: Agent, context: OrgContext) -> Agent:
@@ -64,7 +65,9 @@ async def update_agent(
     if data.sub_agent_ids is not None and agent.id in data.sub_agent_ids:
         raise HTTPException(status_code=400, detail="Cannot add self as sub-agent")
     heal = Reattach(context.user_id, frozenset(data.reattach_ids or ()))  # F-03 (10.6)
-    await _validate_agent_binding_ids(db, _without_kept_broken(data, agent, heal), context)
+    await _validate_agent_binding_ids(
+        db, _without_kept_broken(data, agent, heal), context, current=agent
+    )
     # D17 (E-06): added account resources need can_share; a shared agent re-confirms.
     await require_attachable(
         db,
@@ -107,6 +110,7 @@ async def update_agent(
     if data.middleware_configs is not None:
         agent.middleware_configs = [mc.model_dump() for mc in data.middleware_configs]
     if "runtime_policy" in data.model_fields_set:
+        await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
         before = _tool_approval_json(agent.runtime_policy)
         agent.runtime_policy = (
             runtime_policy_to_json(data.runtime_policy) if data.runtime_policy is not None else None

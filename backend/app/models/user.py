@@ -3,7 +3,8 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, text
+from pydantic import JsonValue
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -69,6 +70,10 @@ class User(Base):
             use_alter=True,
         ),
         nullable=True,
+    )
+    # The user's own choices among registered settings (``app.feature_settings``).
+    preferences: Mapped[dict[str, JsonValue]] = mapped_column(
+        JSON, nullable=False, default=dict, server_default="{}"
     )
 
     @property

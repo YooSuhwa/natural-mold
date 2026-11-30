@@ -104,7 +104,10 @@ async def test_resolve_conversation_uses_owned_bounded_active_transcript(
         _checkpointer: AsyncPostgresSaver,
         _thread_id: str,
         active_checkpoint_id: str | None = None,
+        *,
+        include_refusal_records: bool = False,
     ) -> MessageTree:
+        assert include_refusal_records
         assert active_checkpoint_id == seeded.conversation.active_branch_checkpoint_id
         return tree
 
@@ -122,3 +125,69 @@ async def test_resolve_conversation_uses_owned_bounded_active_transcript(
     assert "question" in frozen.resources[0].text
     assert "answer" in frozen.resources[0].text
     assert frozen.resources[0].source_version == "checkpoint:ck-2"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_turn_is_left_out_of_a_referenced_conversation(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.guardrails.history import REFUSED_INPUT_TEXT, REFUSED_INPUTS
+
+    seeded = await seed_resource_context(db)
+    referenced = Conversation(
+        agent_id=seeded.agent.id,
+        title="Referenced",
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        user_id=seeded.agent.user_id,
+        agent_name_snapshot=seeded.agent.name,
+        last_activity_at=_fixture_datetime.now(_FIXTURE_UTC),
+    )
+    db.add(referenced)
+    await db.flush()
+    refused_id = str(uuid.uuid4())
+    messages = [
+        HumanMessage(content="refused request", id=refused_id),
+        AIMessage(
+            content="refusal notice",
+            id=str(uuid.uuid4()),
+            response_metadata={REFUSED_INPUTS: [refused_id]},
+        ),
+        HumanMessage(content="question", id=str(uuid.uuid4())),
+        AIMessage(content="answer", id=str(uuid.uuid4())),
+    ]
+    tree = MessageTree(
+        nodes=[
+            MessageTreeNode(message=m, parent_id=None, introduced_by_checkpoint_id=f"ck-{i}")
+            for i, m in enumerate(messages)
+        ],
+        active_tip_message_id=None,
+        active_checkpoint_id="ck-3",
+    )
+
+    async def fake_build_message_tree(
+        _checkpointer: AsyncPostgresSaver,
+        _thread_id: str,
+        active_checkpoint_id: str | None = None,
+        *,
+        include_refusal_records: bool = False,
+    ) -> MessageTree:
+        assert include_refusal_records
+        return tree
+
+    monkeypatch.setattr(
+        "app.services.thread_branch_service.build_message_tree", fake_build_message_tree
+    )
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: object())
+
+    frozen = await resource_context_resolver(db, seeded, tmp_path).resolve(
+        ChatResourceContextRequest(
+            resources=[ChatResourceReference(kind="conversation", id=referenced.id)]
+        )
+    )
+
+    text = frozen.resources[0].text
+    assert "refused request" not in text
+    assert "refusal notice" not in text
+    assert REFUSED_INPUT_TEXT in text
+    assert "question" in text and "answer" in text

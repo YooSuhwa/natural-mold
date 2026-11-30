@@ -44,6 +44,13 @@ describe('run summary model', () => {
     expect(summary).toMatchObject({
       runId: 'run-1',
       elapsedMs: 2_450,
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 50,
+        cache_creation_tokens: 0,
+        cache_read_tokens: 20,
+        estimated_cost: 0.012,
+      },
       rootToolCalls: 1,
       descendantToolCalls: 2,
       rootSubagentCalls: 1,
@@ -63,6 +70,14 @@ describe('run summary model', () => {
       descendantSubagentCalls: null,
     })
     expect(summary.activities).toEqual([])
+  })
+
+  it('omits a partial token count when the run could not capture every model call', () => {
+    const summary = buildPersistedRunSummary('run-partial', 'completed', {
+      ...METRICS,
+      usage_complete: false,
+    })
+    expect(summary.usage).toBeUndefined()
   })
 
   it('does not sum a partially unknown count', () => {

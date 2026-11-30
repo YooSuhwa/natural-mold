@@ -23,6 +23,13 @@ from app.agent_runtime.runtime_summarization_policy import (
     RuntimeSummarizationPolicyError,
     create_stored_summarization_middleware,
 )
+from app.guardrails.middleware import RefusalCopySummarizationMiddleware
+
+
+def _summarizer(item: Any) -> Any:
+    """The summarizer in its slot, read through the refusal copy every run puts around it."""
+    assert isinstance(item, RefusalCopySummarizationMiddleware)
+    return item.inner
 
 
 def _stored_summarization_policy(summarization: dict[str, Any]):
@@ -230,7 +237,7 @@ def test_stored_policy_replaces_parent_only_and_preserves_actor_scoped_child_aut
 
     call = mock_create.call_args.kwargs
     parent_summaries = [
-        item for item in call["middleware"] if item.name == "SummarizationMiddleware"
+        _summarizer(item) for item in call["middleware"] if item.name == "SummarizationMiddleware"
     ]
     assert len(parent_summaries) == 1
     assert parent_summaries[0] is not colliding_parent
@@ -246,7 +253,9 @@ def test_stored_policy_replaces_parent_only_and_preserves_actor_scoped_child_aut
         ("child", child_model),
     ):
         summaries = [
-            item for item in by_name[name]["middleware"] if item.name == "SummarizationMiddleware"
+            _summarizer(item)
+            for item in by_name[name]["middleware"]
+            if item.name == "SummarizationMiddleware"
         ]
         assert len(summaries) == 1
         assert summaries[0].model is expected_model
@@ -271,4 +280,4 @@ def test_nonstored_manifest_remains_legacy_compatible(mock_create: MagicMock) ->
         runtime_policy=LEGACY_RUNTIME_POLICY,
     )
 
-    assert mock_create.call_args.kwargs["middleware"][-1] is caller_summarizer
+    assert _summarizer(mock_create.call_args.kwargs["middleware"][-1]) is caller_summarizer

@@ -57,7 +57,11 @@ SessionFactory = Callable[[], AsyncSession]
 
 
 async def _candidates(
-    db: AsyncSession, *, worker_instance_id: str, stale_before: datetime
+    db: AsyncSession,
+    *,
+    worker_instance_id: str,
+    stale_before: datetime,
+    run_id: uuid.UUID | None = None,
 ) -> list[Any]:
     reference_time = func.coalesce(
         ConversationRun.heartbeat_at, ConversationRun.started_at, ConversationRun.created_at
@@ -78,7 +82,9 @@ async def _candidates(
             reference_time <= stale_before,
         ),
     )
-    if not settings.prepared_run_lease_enabled:
+    if run_id is not None:
+        query = query.where(ConversationRun.id == run_id)
+    elif not settings.prepared_run_lease_enabled:
         query = query.join(Conversation, Conversation.id == ConversationRun.conversation_id).where(
             Conversation.source == INDEPENDENT_JOB_SOURCE
         )
@@ -127,7 +133,7 @@ async def _terminalize(
 
 
 async def terminalize_orphaned_prepared_runs(
-    *, session_factory: SessionFactory, stale_before: datetime
+    *, session_factory: SessionFactory, stale_before: datetime, run_id: uuid.UUID | None = None
 ) -> list[uuid.UUID]:
     """Terminalize every orphaned paired run; return the terminalized run IDs."""
 
@@ -137,11 +143,19 @@ async def terminalize_orphaned_prepared_runs(
     tasks = get_run_task_registry()
     async with session_factory() as db:
         rows = await _candidates(
-            db, worker_instance_id=tasks.worker_instance_id, stale_before=stale_before
+            db,
+            worker_instance_id=tasks.worker_instance_id,
+            stale_before=stale_before,
+            run_id=run_id,
         )
+        held: set[uuid.UUID] = set()
+        if run_id is None and rows:
+            from app.conversation_runs.site import runs_held_by_workers
+
+            held = await runs_held_by_workers(db, [row.id for row in rows], session_factory)
     failed: list[uuid.UUID] = []
     for row in rows:
-        if row.agent_id is None or row.id in tasks.active_run_ids():
+        if row.agent_id is None or row.id in tasks.active_run_ids() or row.id in held:
             continue
         try:
             if await _terminalize(

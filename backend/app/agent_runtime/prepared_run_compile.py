@@ -16,6 +16,7 @@ needs before the lease token can be bound; the final pass must reproduce it.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +38,8 @@ from app.agent_runtime.prepared_task_middleware import (
     compiled_subagent_entries,
 )
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
-from app.guardrails.middleware import Guard, guard_stack
+from app.agent_runtime.private_chat_summarization import private_chat_summarizer
+from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
 
 if TYPE_CHECKING:
@@ -104,6 +106,7 @@ def compile_children(
     parent_middleware: Sequence[Middleware],
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
+    private_summary_history: bool = False,
     child_controls: Mapping[str, ChildTaskLifecycle] | None = None,
 ) -> tuple[Mapping[RunnableKey, Any], Mapping[str, tuple[str, ...]]]:
     """Compile every ``(child_id, variant)`` bottom-up; ``None`` compiler means probe."""
@@ -141,6 +144,7 @@ def compile_children(
             interrupt_on=inherited[child.parent_path],
             skills=skills,
             parent_middleware=parent_middleware,
+            private_summary_history=private_summary_history,
             head=head,
             tail=tail,
         )
@@ -169,17 +173,16 @@ def _guarded_child(
         [spec] = apply_to_agent(
             tool_risk, tools=[], interrupt_on=None, middleware=[], subagents=[spec]
         ).subagents
-    if guard is not None:
-        model = spec["model"]
-        spec = {
-            **spec,
-            "middleware": guard_stack(
-                spec.get("middleware") or [],
-                guard,
-                create_summarizer=lambda: create_summarization_middleware(model, backend),
-            ),
-        }
-    return spec
+    # Without a guard only the summarizer is wrapped, to read provider refusals as placeholders.
+    stack = partial(guard_stack, guard=guard) if guard is not None else refusal_copy_stack
+    model = spec["model"]
+    return {
+        **spec,
+        "middleware": stack(
+            spec.get("middleware") or [],
+            create_summarizer=lambda: create_summarization_middleware(model, backend),
+        ),
+    }
 
 
 def _as_is(middleware: Sequence[Any] | None, **_kwargs: Any) -> list[Any]:
@@ -207,6 +210,7 @@ def compile_root(
     memory: list[str] | None,
     guard: Guard | None = None,
     tool_risk: ToolRiskPolicy | None = None,
+    private_summary_history: bool = False,
     child_controls: Mapping[str, ChildTaskLifecycle] | None = None,
 ) -> Any:
     """Compile the root with ``[interceptor, *app_middleware]`` as the app slice."""
@@ -228,7 +232,11 @@ def compile_root(
         model,
         list(tools),
         system_prompt,
-        middleware=list(app_middleware),
+        middleware=(
+            [*app_middleware, private_chat_summarizer(model, backend)]
+            if private_summary_history
+            else list(app_middleware)
+        ),
         interrupt_on=interrupt_on,
         checkpointer=checkpointer,
         backend=backend,

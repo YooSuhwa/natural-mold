@@ -32,8 +32,12 @@ from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.message_event import MessageEvent
-from app.routers.conversation_agent_protocol_attach import while_broker_owner
-from app.routers.conversation_runs import _retryable_attach_error, _run_is_stale
+from app.routers.conversation_agent_protocol_attach import run_broker_events
+from app.routers.conversation_runs import (
+    _retryable_attach_error,
+    _run_is_stale,
+    _waits_for_worker,
+)
 from app.services import conversation_run_service, trace_storage
 from app.services.chat import secrets as chat_secrets
 from app.services.conversation_audit_service import record_conversation_run_audit
@@ -46,36 +50,34 @@ async def _broker_ag_ui_generator(
     broker: EventBroker,
     after_id: str | None,
     *,
+    context: OrgContext,
     conversation_id: uuid.UUID,
     run_id: uuid.UUID,
     secret_values: Iterable[str] | None = None,
 ) -> AsyncGenerator[str, None]:
     source_after_id = source_event_id_from_ag_ui(after_id)
     source_in_buffer = broker.has_event_id(source_after_id)
-    exact_ag_ui_after_id = after_id if is_ag_ui_event_id(after_id) and source_in_buffer else None
+    exact_ag_ui_after_id = after_id if is_ag_ui_event_id(after_id) else None
     gap_detected = bool(after_id) and not source_in_buffer
     broker_after_id = None if exact_ag_ui_after_id or gap_detected else source_after_id
     seen_after = exact_ag_ui_after_id is None
 
-    if gap_detected:
-        # after_id 의 source 이벤트가 ring buffer 에서 evict 됨 — Moldy SSE 의
-        # broker_gap degrade 와 대칭으로 stale 마커를 먼저 보내고, buffer 에
-        # 남아 있는 구간 전체를 replay 한다 (silent gap 방지).
-        for ag_ui_event in slice_ag_ui_events_after(
-            [
-                stale_run_event(
-                    str(run_id),
-                    reason="broker_gap",
-                    last_event_id=broker.last_event_id,
-                )
-            ],
-            None,
-            thread_id=str(conversation_id),
-            run_id=str(run_id),
-        ):
-            yield format_ag_ui_sse(ag_ui_event)
-
-    async for evt in broker.subscribe(after_id=broker_after_id):
+    gap = (
+        stale_run_event(str(run_id), reason="broker_gap", last_event_id=broker.last_event_id)
+        if gap_detected
+        else None
+    )
+    async for evt in run_broker_events(
+        broker,
+        after_id=broker_after_id,
+        conversation_id=conversation_id,
+        context=context,
+        gap=gap,
+        resume_cursor=source_after_id,
+        include_cursor=exact_ag_ui_after_id is not None,
+    ):
+        if evt is gap:
+            seen_after = True
         for ag_ui_event in slice_ag_ui_events_after(
             [
                 {
@@ -185,15 +187,11 @@ async def stream_conversation_run_ag_ui(
         # Release the stale-decision lock before any live stream waits for this worker.
         await db.commit()
         return sse_response(
-            while_broker_owner(
-                _broker_ag_ui_generator(
-                    broker,
-                    after_id,
-                    conversation_id=conversation_id,
-                    run_id=run_id,
-                    secret_values=secrets,
-                ),
-                broker=broker,
+            _broker_ag_ui_generator(
+                broker,
+                after_id,
+                run_id=run_id,
+                secret_values=secrets,
                 conversation_id=conversation_id,
                 context=context,
             ),
@@ -201,7 +199,7 @@ async def stream_conversation_run_ag_ui(
         )
 
     if run.status in RUN_ACTIVE_STATUSES:
-        if run.owner_generation or not _run_is_stale(run):
+        if run.owner_generation or not _run_is_stale(run) or await _waits_for_worker(db, run):
             raise _retryable_attach_error()
         await conversation_run_service.transition_run(
             db,

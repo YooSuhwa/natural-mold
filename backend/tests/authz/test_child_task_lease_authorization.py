@@ -33,7 +33,6 @@ from app.authz.child_task_authorization import authorize_child_target
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
 from app.child_tasks.errors import ChildTaskStopped
-from app.config import settings
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation_run import ConversationRun
@@ -42,6 +41,7 @@ from app.services.agent_execution_acceptance import OwnedExecutionRequest, accep
 from tests.authz import prepared_run_testkit as kit
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.conftest import TestSession
+from tests.feature_setting_helpers import enable_child_instructions
 
 if TYPE_CHECKING:
     from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
@@ -64,7 +64,7 @@ class ArchivedRun:
 async def archived_run(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[ArchivedRun]:
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     graph = await seed_graph(db, conversations=1)
     context = graph.context
     parent = await db.get(Agent, graph.agent_id)

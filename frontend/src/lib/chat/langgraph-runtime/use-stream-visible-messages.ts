@@ -24,6 +24,7 @@ import {
   mergeServerMessageMetadata,
 } from './stream-branch-metadata'
 import { messagesFromServerMessages } from './stream-thread-state-projection'
+import { isRecord } from './usage-normalization'
 import type { Message as MoldyMessage } from '@/lib/types'
 
 interface UseStreamVisibleMessagesOptions {
@@ -100,18 +101,32 @@ export function useStreamVisibleMessages({
       persisted.set(message.id, message)
     }
     return visible.map((message) => {
-      if (
-        !message.id ||
-        ambiguous.has(message.id) ||
-        !isHumanMessage(message) ||
-        !isEmptyMessageContent(message.content)
-      )
-        return message
+      if (!message.id || ambiguous.has(message.id) || !isHumanMessage(message)) return message
       const source = persisted.get(message.id)
-      return source && !isEmptyMessageContent(source.content)
+      if (!source) return message
+      const fromInbox =
+        isRecord(source.response_metadata) && source.response_metadata.moldy_inbox_input === true
+      if (!isEmptyMessageContent(message.content)) {
+        if (
+          !fromInbox ||
+          (isRecord(message.response_metadata) &&
+            message.response_metadata.moldy_inbox_input === true) ||
+          message.content !== source.content
+        )
+          return message
+        return new HumanMessage({
+          ...message,
+          response_metadata: { ...message.response_metadata, moldy_inbox_input: true },
+        })
+      }
+      return !isEmptyMessageContent(source.content)
         ? new HumanMessage({
             ...message,
             content: source.content,
+            response_metadata: {
+              ...message.response_metadata,
+              ...(fromInbox && { moldy_inbox_input: true }),
+            },
             additional_kwargs: {
               ...message.additional_kwargs,
               metadata: {

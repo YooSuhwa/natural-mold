@@ -136,7 +136,9 @@ def test_langfuse_context_builds_metadata_and_trace_record(monkeypatch) -> None:
 
     config = ctx.configure_config({"configurable": {"thread_id": "conv-123"}})
     assert config["configurable"] == {"thread_id": "conv-123"}
-    assert config["callbacks"] and isinstance(config["callbacks"][0], FakeHandler)
+    from app.observability.langfuse_chat import ChatModelObservations
+
+    assert config["callbacks"] and isinstance(config["callbacks"][0], ChatModelObservations)
     assert config["callbacks"][0].trace_id == "run12300000000000000000000000000"
     assert config["metadata"]["moldy_conversation_id"] == "conv-123"
     assert config["metadata"]["moldy_agent_name"] == "Support Assistant"
@@ -405,3 +407,59 @@ def test_redact_payload_capture_disabled_path_unchanged(monkeypatch) -> None:
         assert out == {"input": "[redacted]", "other": "[redacted]"}
     finally:
         reset_run_secrets(token)
+
+
+def test_chat_model_spans_capture_counts_without_graph_content() -> None:
+    from unittest.mock import Mock
+    from uuid import uuid4
+
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langchain_core.outputs import ChatGeneration, LLMResult
+
+    from app.observability.langfuse_chat import ChatModelObservations
+
+    client = Mock()
+    handler = ChatModelObservations(client, "trace")
+    run_id = uuid4()
+    private = "owner-only fixture"
+    handler.on_chat_model_start({}, [[HumanMessage(content=private)]], run_id=run_id)
+    counts = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+    handler.on_llm_end(
+        LLMResult(
+            generations=[
+                [ChatGeneration(message=AIMessage(content=private, usage_metadata=counts))]
+            ]
+        ),
+        run_id=run_id,
+    )
+    client.start_observation.return_value.update.assert_called_once_with(usage_details=counts)
+    handler.on_chat_model_start({}, [[HumanMessage(content=private)]], run_id=run_id)
+    handler.on_llm_error(ValueError(private), run_id=run_id)
+    assert private not in str(client.mock_calls)
+    assert client.start_observation.return_value.end.call_count == 2
+
+
+def test_chat_exception_reaches_the_caller_without_reaching_the_observation() -> None:
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+    from app.observability.langfuse_context import without_exception_details
+
+    exits = []
+
+    @contextmanager
+    def observation() -> Iterator[None]:
+        try:
+            yield
+        except BaseException as exc:
+            exits.append(exc)
+            raise
+        else:
+            exits.append(None)
+
+    with (
+        pytest.raises(ValueError, match="owner-only fixture"),
+        without_exception_details(observation()),
+    ):
+        raise ValueError("owner-only fixture")
+    assert exits == [None]

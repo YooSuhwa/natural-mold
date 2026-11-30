@@ -228,6 +228,7 @@ export default function AgentSettingsPage({ params }: { params: Promise<{ agentI
             runtimePolicy={draft.runtimePolicy}
             onRuntimePolicyChange={draftActions.setRuntimePolicy}
             modelContextWindow={selectedModelContextWindow}
+            subAgentIds={draft.selectedSubAgentIds}
             openerQuestions={draft.openerQuestions}
             onOpenerQuestionsChange={draftActions.setOpenerQuestions}
             onRequestDeleteTrigger={setDeletingTriggerTarget}

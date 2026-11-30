@@ -476,7 +476,6 @@ version nor the audit log.
   - the OpenAI moderation middleware, which sends outside the lease;
   - fallback model chains;
   - `recursion_limit`;
-  - the legacy compatibility policy for `agent_memory_file_write`;
   - the default memory policy `ask` (memory tools).
 
   Until those are decided, most agents fall back to the legacy runtime.

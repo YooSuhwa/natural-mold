@@ -40,6 +40,20 @@ class IndependentJobOut(BaseModel):
     child_run_id: UUID
     status: JobStatus
     reason_code: str | None = None
+    # ``agent``: the parent agent started it (``start_async_task``); ``user``: the chat screen.
+    origin: Literal["user", "agent"] = "user"
+    # The child agent's model, as the task card shows it (C1).
+    model_name: str | None = None
+
+
+class IndependentJobProgressOut(BaseModel):
+    """What an expanded task card shows: the steps taken so far and the final answer."""
+
+    job: IndependentJobOut
+    # Tool names only, latest last: their arguments and results stay in the task's chat.
+    steps: list[str] = Field(default_factory=list)
+    step_count: int = 0
+    answer: str | None = None
 
 
 class IndependentTargetOut(BaseModel):

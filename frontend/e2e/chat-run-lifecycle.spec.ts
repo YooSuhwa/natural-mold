@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
-import { waitForAcceptedRunStart } from './helpers/run-start'
+import { sendMessageForRun } from './langgraph-v3-helpers'
+import { retireSeededRun } from './helpers/seeded-run-cleanup'
 
 const BACKEND_PORT = process.env.E2E_BACKEND_PORT ?? '8001'
 const API_BASE = process.env.E2E_API_BASE_URL ?? `http://localhost:${BACKEND_PORT}`
@@ -78,21 +79,6 @@ async function createConversation(
   return conversation.id
 }
 
-async function waitForActiveRun(
-  request: APIRequestContext,
-  conversationId: string,
-): Promise<{ id: string; status: string }> {
-  const deadline = Date.now() + 10_000
-  while (Date.now() < deadline) {
-    const res = await request.get(`${API_BASE}/api/conversations/${conversationId}/runs/active`)
-    expect(res.ok()).toBeTruthy()
-    const run = (await res.json()) as { id: string; status: string } | null
-    if (run) return run
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-  throw new Error(`Timed out waiting for active run in conversation ${conversationId}`)
-}
-
 async function waitForRunStatus(
   request: APIRequestContext,
   conversationId: string,
@@ -141,13 +127,8 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationA}`)
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await expect(composer).toBeVisible()
-      await composer.fill('E2E_SLOW_STREAM')
       // The row spinner shows optimistically; navigate only once the server owns the run.
-      const runId = await waitForAcceptedRunStart(page, conversationA, () =>
-        composer.press('Enter'),
-      )
+      const runId = await sendMessageForRun(page, conversationA, 'E2E_SLOW_STREAM')
       await waitForRunStatus(request, conversationA, runId, 'running')
 
       const spinnerA = page.locator(`[data-moldy-run-spinner="${conversationA}"]`)
@@ -193,12 +174,7 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await expect(composer).toBeVisible()
-      await composer.fill('E2E_SLOW_STREAM')
-      const runId = await waitForAcceptedRunStart(page, conversationId, () =>
-        composer.press('Enter'),
-      )
+      const runId = await sendMessageForRun(page, conversationId, 'E2E_SLOW_STREAM')
       await waitForRunStatus(request, conversationId, runId, 'running')
 
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
@@ -245,28 +221,25 @@ test.describe('Chat run lifecycle API contract', () => {
       )
 
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      const composer = page.locator('textarea[data-moldy-composer-input="true"]').last()
-      await expect(composer).toBeVisible()
-      await composer.fill('E2E_SLOW_STREAM')
-      await composer.press('Enter')
+      const runId = await sendMessageForRun(page, conversationId, 'E2E_SLOW_STREAM')
 
       const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
       await expect(spinner).toBeVisible({ timeout: 10_000 })
-      const activeRun = await waitForActiveRun(request, conversationId)
+      await waitForRunStatus(request, conversationId, runId, 'running')
 
       const cancelResponsePromise = page.waitForResponse((response) => {
         if (response.request().method() !== 'POST') return false
         const url = response.url()
         return (
-          url.includes(`/api/conversations/${conversationId}/runs/${activeRun.id}/cancel`) ||
-          url.includes(`/threads/${conversationId}/runs/${activeRun.id}/cancel`)
+          url.includes(`/api/conversations/${conversationId}/runs/${runId}/cancel`) ||
+          url.includes(`/threads/${conversationId}/runs/${runId}/cancel`)
         )
       })
       await page.locator('[data-moldy-stop-button="true"]').click()
       const cancelResponse = await cancelResponsePromise
       expect(cancelResponse.ok()).toBeTruthy()
 
-      await waitForRunStatus(request, conversationId, activeRun.id, 'canceled')
+      await waitForRunStatus(request, conversationId, runId, 'canceled')
       await expect(spinner).toBeHidden({ timeout: 10_000 })
       await expect(page.getByText(/중단됨|Canceled/)).toBeVisible({ timeout: 10_000 })
 
@@ -309,23 +282,58 @@ test.describe('Chat run lifecycle API contract', () => {
       const seededRun = (await seedRes.json()) as { id: string; status: string }
       expect(seededRun.status).toBe('running')
 
-      const heartbeatRes = await request.patch(
-        `${API_BASE}/api/e2e/conversations/${conversationId}/runs/${seededRun.id}/heartbeat`,
-        {
-          headers: csrfHeaders,
-          data: { heartbeat_age_seconds: 900 },
-        },
-      )
-      expect(heartbeatRes.ok()).toBeTruthy()
+      const e2eConversation = `${API_BASE}/api/e2e/conversations/${conversationId}`
+      const chatPath = `/agents/${agentId}/conversations/${conversationId}`
+      const agUi = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
+      let publicRunId: string | undefined
+      if (agUi) {
+        const [initialSnapshot, attached] = await Promise.all([
+          page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith(`/${conversationId}/ag-ui/snapshot`),
+          ),
+          page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith(`/${conversationId}/ag-ui/stream`),
+          ),
+          page.goto(chatPath),
+        ])
+        const snapshot = await initialSnapshot.json()
+        expect(snapshot).toMatchObject({
+          activeRunId: expect.any(String),
+          physicalRunId: seededRun.id,
+          runStatus: 'running',
+        })
+        publicRunId = snapshot.activeRunId
+        expect(attached.headers()['x-run-id']).toBe(publicRunId)
+        expect(attached.headers()['x-moldy-run-id']).toBe(seededRun.id)
+        await retireSeededRun(request, { url: e2eConversation, runId: seededRun.id, csrfHeaders })
+      } else {
+        const heartbeatRes = await request.patch(
+          `${e2eConversation}/runs/${seededRun.id}/heartbeat`,
+          {
+            headers: csrfHeaders,
+            data: { heartbeat_age_seconds: 900 },
+          },
+        )
+        expect(heartbeatRes.ok()).toBeTruthy()
+        await page.goto(chatPath)
+      }
 
-      await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
-      await expect(page.locator('p').filter({ hasText: /응답이 끊어져 일부가 누락/ })).toBeVisible({
-        timeout: 15_000,
-      })
+      const staleNotice = page.locator('p').filter({ hasText: /응답이 끊어져 일부가 누락/ })
+      const spinner = page.locator(`[data-moldy-run-spinner="${conversationId}"]`)
+      await expect(staleNotice).toBeVisible({ timeout: 15_000 })
       await waitForRunStatus(request, conversationId, seededRun.id, 'stale')
-      await expect(page.locator(`[data-moldy-run-spinner="${conversationId}"]`)).toBeHidden({
-        timeout: 10_000,
-      })
+      await expect(spinner).toBeHidden({ timeout: 10_000 })
+      if (publicRunId) {
+        const runId = publicRunId
+        await expect
+          .poll(() => errors.confirmStaleReattachment(conversationId, runId, seededRun.id))
+          .toBe(true)
+        expect(errors.network).toEqual([])
+        await page.reload()
+        await expect(staleNotice).toHaveCount(1)
+        await expect(staleNotice).toBeVisible()
+        await expect(spinner).toBeHidden()
+      }
 
       expect(errors.console).toEqual([])
       expect(errors.network).toEqual([])

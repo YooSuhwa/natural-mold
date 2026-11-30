@@ -21,10 +21,12 @@ from app.chat_recovery.identity import (
 )
 from app.config import settings
 from app.dependencies import CurrentUser
+from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
 from app.services import prepared_conversation_start as prepared_start
 from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
 from app.services.conversation_run_task_registry import _tenant_session, worker_attr
 from app.services.conversation_run_transitions import _execution_target, _transition_to_running
+from app.services.run_feature_settings import configure_run_steering
 
 
 def _ordinary_user_input(payload: Any) -> bool:
@@ -42,7 +44,11 @@ def _ordinary_user_input(payload: Any) -> bool:
         return False
     if message.keys() - {"role", "type", "id", "content", "additional_kwargs", "response_metadata"}:
         return False
-    if message.get("additional_kwargs") or message.get("response_metadata"):
+    if message.get("additional_kwargs") or message.get("response_metadata") not in (
+        None,
+        {},
+        {INBOX_INPUT_MARKER: True},
+    ):
         return False
     content = message.get("content")
     if isinstance(content, str):
@@ -88,6 +94,7 @@ async def prepare_owned_start(
             raise RunOwnershipLost("Mismatched continuation")
         async with _tenant_session(cfg.org_context) as session:
             run = await lock_run_fence(session, recovery_fence)
+            configure_run_steering(run, cfg)
             if (
                 not run.recovery_runtime_digest
                 or run.recovery_runtime_digest != recovery_runtime_digest(cfg)
@@ -125,23 +132,19 @@ async def prepare_owned_start(
         and cfg.run_path == "chat"
         and cfg.runtime_profile == "standard"
         and not attachment_ids
-        and cfg.attachment_inputs is None
         and config_transform is None
         and executor_fn is execute_agent_stream_langgraph
         and _ordinary_user_input(input_payload)
     ):
-        digest = recovery_runtime_digest(cfg)
-        if digest is not None:
-            attempt_limit = (
+        transition = partial(
+            _transition_to_running,
+            recovery_config=cfg,
+            recovery_model_attempt_limit=(
                 configured_attempts(cfg.middleware_configs)
                 if direct_stream_retry_for(cfg)
                 else None
-            )
-            transition = partial(
-                _transition_to_running,
-                recovery_digest=digest,
-                recovery_model_attempt_limit=attempt_limit,
-            )
+            ),
+        )
 
     start = await prepared_start.start_owned_run(
         target,

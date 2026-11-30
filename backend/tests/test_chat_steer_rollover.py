@@ -94,7 +94,6 @@ async def _enqueue(
         ("completed", None, False),
         ("failed", "stream_error", False),
         ("failed", "prepared_run_lease_missing", True),
-        ("interrupted", None, False),
         ("canceled", None, True),
         ("stale", "stale_heartbeat", True),
     ],
@@ -117,7 +116,6 @@ async def test_unattempted_instructions_survive_terminal_once_in_fifo(
         status,
         error_code=error_code,
         cancellation_ack_worker_id="worker",
-        interrupt_id="approval-1" if status == "interrupted" else None,
     )
     await db.commit()
     await _settle(db, run)
@@ -133,14 +131,23 @@ async def test_unattempted_instructions_survive_terminal_once_in_fifo(
     assert all(item.run_id is None and item.status == "pending" for item in inputs)
     conversation = await db.get(Conversation, run.conversation_id)
     assert conversation is not None and conversation.queue_paused is paused
-    if status == "interrupted":
-        assert (
-            await conversation_run_queue_service.claim_next_input(
-                db, conversation_id=run.conversation_id, context=OWNER
-            )
-            is None
-        )
-        assert run.interrupt_id == "approval-1"
+
+
+async def test_a_run_stopped_for_approval_keeps_its_unattempted_instructions(
+    db: AsyncSession,
+) -> None:
+    run, rows = await _run_with_receipts(db, "한국 사례만", "날짜를 표에 추가해줘")
+    await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="approval-1")
+    await db.commit()
+
+    await _settle(db, run)
+    await _settle(db, run)
+
+    # Held for the run that resumes this one, never moved to the queue behind the approval.
+    assert [row.status for row in rows] == ["held", "held"]
+    assert [row.run_id for row in rows] == [run.id, run.id]
+    assert (await db.scalars(select(ConversationRunInput))).all() == []
+    assert run.interrupt_id == "approval-1"
 
 
 async def test_restart_after_checkpoint_before_ack_verifies_receipts_and_drains_when_disabled(

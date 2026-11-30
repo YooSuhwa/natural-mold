@@ -1,5 +1,8 @@
 import { apiFetch } from './client'
 import type {
+  AgentMemo,
+  AgentMemoDecision,
+  AgentMemoProposal,
   AgentMemorySettings,
   AgentMemorySettingsUpdate,
   MemoryActivity,
@@ -86,6 +89,24 @@ export const memoryApi = {
     apiFetch<AgentMemorySettings>(`/api/agents/${agentId}/memory-settings`, {
       method: 'PATCH',
       body: JSON.stringify(data),
+    }),
+  getAgentMemo: (agentId: string) => apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`),
+  setAgentMemoEnabled: (agentId: string, enabled: boolean) =>
+    apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+  updateAgentMemoContent: (agentId: string, content: string, revision: string) =>
+    apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, expected_revision: revision }),
+    }),
+  listAgentMemoProposals: (agentId: string) =>
+    apiFetch<AgentMemoProposal[]>(`/api/agents/${agentId}/memo/proposals`),
+  decideAgentMemoProposal: (agentId: string, proposalId: string, decision: AgentMemoDecision) =>
+    apiFetch<AgentMemoProposal>(`/api/agents/${agentId}/memo/proposals/${proposalId}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision }),
     }),
   getPolicy: () => apiFetch<MemoryPolicy>('/api/me/memory-policy'),
   list: (params?: MemoryListParams) =>

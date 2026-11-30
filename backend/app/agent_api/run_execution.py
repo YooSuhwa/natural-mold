@@ -9,7 +9,11 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_api.access import authorize_deployment
+from app.agent_api.access import (
+    AuthorizedDeployment,
+    authorize_deployment,
+    require_deployment_scope,
+)
 from app.agent_api.dependencies import ApiKeyPrincipal
 from app.agent_api.service import utc_now_naive
 from app.agent_runtime.message_utils import RuntimeMessage
@@ -29,6 +33,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.schemas.conversation_refs import JsonValue
 from app.services import chat_service
+from app.services.agent_execution_lifecycle import CompletionWriter
 from app.services.agent_execution_runtime import (
     RuntimeOwnershipRequest,
     run_owned_execution,
@@ -67,6 +72,7 @@ class ApiOwnedExecution:
     # BLOCKED; ``wait`` (a native wait call of an inbox deployment) pauses for the inbox.
     api_run_id: uuid.UUID | None = None
     approval: Literal["wait", "block"] = "block"
+    write_completion: CompletionWriter | None = None
 
 
 def approval_mode(deployment: AgentDeployment, *, native_wait: bool) -> Literal["wait", "block"]:
@@ -143,7 +149,7 @@ async def execute_owned_wait(request: ApiOwnedExecution) -> str | ApiAwaitingApp
             return ApiAwaitingApproval(waiting[-1].interrupt_id)
         return answer
 
-    return await run_owned_execution(ownership, operation)
+    return await run_owned_execution(ownership, operation, store_api_answer=True)
 
 
 async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, None]:
@@ -160,22 +166,25 @@ async def stream_owned_run(request: ApiOwnedExecution) -> AsyncGenerator[str, No
         request.conversation_id,
         request.root_agent_id,
         request.context,
+        write_completion=request.write_completion,
     )
 
     async def operation() -> AsyncGenerator[str, None]:
         errors: list[StreamErrorRecord] = []
         saw_error_event = False
-        async for chunk in _runtime_attr("execute_agent_stream")(
+        stream = _runtime_attr("execute_agent_stream")(
             request.config,
             request.messages,
             run_id=request.public_run_id,
             moldy_source="api",
             error_sink=errors,
-        ):
-            if chunk.lstrip().startswith("event: error"):
-                saw_error_event = True
-                continue
-            yield chunk
+        )
+        async with aclosing(stream):
+            async for chunk in stream:
+                if chunk.lstrip().startswith("event: error"):
+                    saw_error_event = True
+                    continue
+                yield chunk
         if errors:
             raise RuntimeError(errors[0].message)
         if saw_error_event:
@@ -194,17 +203,22 @@ async def build_config_for_run(
     *,
     principal: ApiKeyPrincipal,
     deployment: AgentDeployment,
-    conversation: Conversation,
+    conversation: Conversation | uuid.UUID,
     external_user: str | None,
     required_scope: Literal["invoke", "stream"],
     include_subagents: bool = True,
+    authorized: AuthorizedDeployment | None = None,
 ):
-    authorized = await authorize_deployment(db, principal, deployment.id)
+    """``authorized``: the caller's own authorization of this deployment, made in this
+    transaction just now; it is then not repeated here."""
+    if authorized is None:
+        authorized = await authorize_deployment(db, principal, deployment.id)
     principal, deployment = authorized.principal, authorized.deployment
-    principal.require_scope(required_scope)
+    require_deployment_scope(principal, deployment, required_scope)
+    conversation_id = conversation.id if isinstance(conversation, Conversation) else conversation
     scoped_conversation = await db.scalar(
         private_scoped(
-            select(Conversation).where(Conversation.id == conversation.id),
+            select(Conversation).where(Conversation.id == conversation_id),
             Conversation,
             principal.context,
         )

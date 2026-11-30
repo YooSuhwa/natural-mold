@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import time
 import uuid
@@ -23,9 +24,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.database import TenantScoped, tenant_session
 from app.guardrails.actions import Applied
 from app.guardrails.rules import RuleSet, Stage
+from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.guardrail_event import GuardrailEvent
 from app.services import audit_service
@@ -61,7 +67,6 @@ def value_digest(key: bytes, entity: str, value: str) -> str:
 class EventLog:
     scope: RunScope
     rows: list[dict[str, Any]] = field(default_factory=list)
-    blocks: list[dict[str, Any]] = field(default_factory=list)
 
     def add(
         self,
@@ -70,18 +75,22 @@ class EventLog:
         texts: Sequence[str],
         results: Sequence[Applied],
         key: bytes,
+        message_ids: Sequence[str | None] | None = None,
     ) -> None:
-        counts: Counter[tuple[str, str, str]] = Counter()
-        digests: dict[tuple[str, str, str], list[str]] = {}
-        for text, result in zip(texts, results, strict=True):
+        counts: Counter[tuple[str, str, str, str]] = Counter()
+        digests: dict[tuple[str, str, str, str], list[str]] = {}
+        for index, (text, result) in enumerate(zip(texts, results, strict=True)):
             for d in result.decisions:
-                group = (d.rule, d.entity, d.action)
+                message_id = (
+                    message_ids[index] if message_ids is not None and d.action == "block" else None
+                )
+                group = (d.rule, d.entity, d.action, message_id or "")
                 counts[group] += 1
                 found = digests.setdefault(group, [])
                 digest = value_digest(key, d.entity, text[d.start : d.end])
                 if digest not in found and len(found) < _MAX_DIGESTS:
                     found.append(digest)
-        for (rule, entity, action), count in sorted(counts.items()):
+        for (rule, entity, action, message_id), count in sorted(counts.items()):
             row = {
                 "template": rules.template,
                 "template_version": rules.version,
@@ -90,16 +99,30 @@ class EventLog:
                 "entity": entity,
                 "action": action,
                 "count": count,
-                "value_digests": digests[(rule, entity, action)],
+                "value_digests": digests[(rule, entity, action, message_id)],
             }
+            if message_id and self.scope.conversation_id and self.scope.org_context:
+                # The detection and audit commit together. Replaying the same checkpoint on
+                # another worker cannot create a second audit for the same blocked value.
+                identity = [
+                    rules.template,
+                    rules.version,
+                    stage,
+                    rule,
+                    entity,
+                    message_id,
+                    sorted(row["value_digests"]),
+                ]
+                row["id"] = uuid.uuid5(self.scope.conversation_id, json.dumps(identity))
+                row["audit_id"] = uuid.uuid5(
+                    self.scope.conversation_id,
+                    f"guardrail.block:{self.scope.org_context.tenant_id}:{message_id}",
+                )
             self.rows.append(row)
-            if action == "block":
-                self.blocks.append(row)
 
     async def flush(self) -> None:
         context = self.scope.org_context
-        rows, blocks = self.rows, self.blocks
-        self.rows, self.blocks = [], []
+        rows, self.rows = self.rows, []
         if context is None or not rows:
             return
         try:
@@ -110,19 +133,31 @@ class EventLog:
                     and await db.get(Conversation, conversation_id) is None
                 ):
                     conversation_id = None  # an API or trigger thread id, not a conversation row
-                db.add_all(
-                    GuardrailEvent(
+                for row in rows:
+                    audit_id = row.pop("audit_id", None)
+                    values = dict(
+                        row,
                         tenant_id=context.tenant_id,
                         conversation_id=conversation_id,
                         agent_id=self.scope.agent_id,
                         run_id=self.scope.run_id,
-                        **row,
                     )
-                    for row in rows
-                )
-                for row in blocks:
-                    await audit_service.record_event(
+                    if "id" in row:
+                        inserted = await db.scalar(
+                            insert(GuardrailEvent)
+                            .values(**values)
+                            .on_conflict_do_nothing(index_elements=[GuardrailEvent.id])
+                            .returning(GuardrailEvent.id)
+                        )
+                        if inserted is None:
+                            continue
+                    else:
+                        db.add(GuardrailEvent(**values))
+                    if row["action"] != "block":
+                        continue
+                    await _record_block(
                         db,
+                        audit_id,
                         actor_type="system",
                         action="guardrail.block",
                         target_type="conversation",
@@ -138,10 +173,28 @@ class EventLog:
             logger.warning("guardrail records not written (%d rows)", len(rows), exc_info=True)
 
 
+async def _record_block(db: AsyncSession, audit_id: uuid.UUID | None, **values: Any) -> None:
+    """Keep each detection row, with one audit entry for the graph message across workers."""
+    if audit_id is None:
+        await audit_service.record_event(db, **values)
+        return
+    if await db.get(AuditEvent, audit_id) is not None:
+        return
+    try:
+        async with db.begin_nested():
+            audit = await audit_service.record_event(db, **values)
+            audit.id = audit_id
+            await db.flush()
+    except IntegrityError:
+        if await db.get(AuditEvent, audit_id) is None:
+            raise
+
+
 @contextmanager
 def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str, Any]]:
     """A ``guardrail`` observation on the run's trace; yields a dict the caller fills."""
     from app.observability import langfuse
+    from app.observability.langfuse_context import without_exception_details
 
     summary: dict[str, Any] = {"stage": stage, "template": template}
     started = time.perf_counter()
@@ -159,7 +212,7 @@ def trace(run_id: str | None, stage: Stage, template: str) -> Iterator[dict[str,
     if span_cm is None:
         yield summary
         return
-    with span_cm as span:
+    with without_exception_details(span_cm) as span:
         yield summary
         summary["duration_ms"] = round((time.perf_counter() - started) * 1000, 1)
         try:

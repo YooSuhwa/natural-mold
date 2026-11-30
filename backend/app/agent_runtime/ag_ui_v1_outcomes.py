@@ -31,6 +31,8 @@ _PUBLIC_ERRORS = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
     "prepared_run_start_failed",
     "pending_input_unavailable",
     "partial_model_stream",
+    # A provider policy refusal that could not become the usual notice (A2).
+    "model_refused",
     "recovery_authority_revoked",
     "recovery_checkpoint_unavailable",
     "recovery_disabled",
@@ -225,6 +227,7 @@ def run_terminal_event(
             "recovery_effect_unconfirmed": "Confirm whether the previous action took effect.",
             "partial_model_stream": "The model response stopped after partial output.",
             "worker_lost": "The worker stopped before this run could finish.",
+            "model_refused": "The model provider declined to answer this request.",
         }
         return RunErrorEvent(
             message=messages.get(code, "The run could not finish."), code=code, usage=usage

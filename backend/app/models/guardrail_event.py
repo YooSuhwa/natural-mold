@@ -41,6 +41,6 @@ class GuardrailEvent(Identity, Created, Base):
     stage: Mapped[str] = mapped_column(String(20))
     rule: Mapped[str] = mapped_column(String(64))
     entity: Mapped[str] = mapped_column(String(40))
-    action: Mapped[str] = mapped_column(String(10))
+    action: Mapped[str] = mapped_column(String(32))
     count: Mapped[int] = mapped_column(Integer)
     value_digests: Mapped[list[str]] = mapped_column(JSON, default=list)

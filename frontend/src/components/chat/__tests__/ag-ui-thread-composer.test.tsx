@@ -169,7 +169,7 @@ describe('normal AG-UI chat composer', () => {
     await pasteAttachment()
     await user.click(screen.getByRole('button', { name: '다음 요청으로 대기' }))
     await waitFor(() => expect(actions.queueDraft).toHaveBeenCalledTimes(1))
-    const retry = () => screen.getByRole('button', { name: '현재 응답을 중단하고 바로 전송' })
+    const retry = () => screen.getByRole('button', { name: '지금 반영' })
     await waitFor(() => expect(retry()).toBeEnabled())
     expect(warning).toHaveBeenCalledTimes(1)
     expect(screen.getByText(file.name)).toBeVisible()
@@ -179,10 +179,10 @@ describe('normal AG-UI chat composer', () => {
     // The queue controller keys its idempotency token by submitted message identity.
     expect(second[0]).toBe(first[0])
     await user.click(retry())
-    await user.click(screen.getByRole('button', { name: '즉시 전송 취소' }))
+    await user.click(screen.getByRole('button', { name: '지금 반영 취소' }))
     expect(actions.queueDraft).toHaveBeenCalledTimes(2)
     await user.click(retry())
-    await user.click(screen.getByRole('button', { name: '지금 보내기' }))
+    await user.click(screen.getByRole('button', { name: '중단하고 새로 시작' }))
     await waitFor(() => expect(screen.queryByText(file.name)).not.toBeInTheDocument())
     expect(
       actions.queueDraft.mock.calls.map(([draft, interrupt]) => ({

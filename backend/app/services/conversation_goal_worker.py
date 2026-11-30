@@ -80,7 +80,7 @@ async def capture_new_run(
     ):
         if run.source in {"edit", "regenerate"}:
             await pause_goal_for_history_change(db, conversation)
-        elif run.source in {"chat", "start", "resume"} and goal_enabled(conversation.org_id):
+        elif run.source in {"chat", "start", "resume"} and await goal_enabled(db, conversation):
             attempt = await capture_goal_attempt(db, conversation=conversation, run=run)
             if attempt is not None:
                 metadata[ATTEMPT_KEY] = str(attempt.id)
@@ -127,7 +127,7 @@ async def configure_goal_runtime(db: AsyncSession, run: ConversationRun, cfg: Ag
     cfg.goal_followup = bool(metadata.get(INPUT_KEY))
     cfg.goal_context = None
     attempt = metadata.get(ATTEMPT_KEY)
-    if not attempt or not goal_enabled(cfg.org_context.org_id):
+    if not attempt or not await goal_enabled(db, cfg.org_context):
         return
     goal = await db.scalar(
         select(ConversationGoal)
@@ -239,7 +239,7 @@ async def reconcile_committed_goal(
 
 async def recover_goal_attempts() -> None:
     """Rediscover terminal commits whose worker died before recording the goal decision."""
-    if not settings.conversation_goal_org_ids:
+    if not settings.conversation_goals_enabled:
         return
     from app.services.conversation_run_queue_launch import facade_attr
 
@@ -257,7 +257,6 @@ async def recover_goal_attempts() -> None:
                 .join(Conversation, Conversation.id == ConversationRun.conversation_id)
                 .where(
                     ConversationRun.status.in_(RUN_TERMINAL_STATUSES),
-                    Conversation.org_id.in_(settings.conversation_goal_org_ids),
                     or_(
                         GoalAttempt.status == "pending",
                         (GoalAttempt.status == "followup_reserved")

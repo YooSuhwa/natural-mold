@@ -57,6 +57,9 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         # Projects an omission flag into a fixed model-only note; no I/O or tool dispatch.
         "app.agent_runtime.omitted_media.OmittedMediaMiddleware",
         "app.agent_runtime.runtime.goal_run.GoalRunMiddleware",
+        # Turn a provider's policy refusal into a notice; neither opens a tool or a provider.
+        "app.agent_runtime.runtime.model_refusal.RefusalNoticeMiddleware",
+        "app.agent_runtime.runtime.model_refusal.ProviderRefusalMiddleware",
     }
 )
 INNER_TOOL_WRAPPERS: frozenset[str] = frozenset({FILESYSTEM_MIDDLEWARE})

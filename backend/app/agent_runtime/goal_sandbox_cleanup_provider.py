@@ -1,5 +1,6 @@
 """Control-plane operations on one provider sandbox tagged at creation by Moldy."""
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from typing import cast
@@ -72,19 +73,29 @@ async def pause(workspace_id: UUID, provider_id: str | None) -> bool:
         return current is not None and current.status.state.lower() == "paused"
 
 
-async def delete(workspace_id: UUID, provider_id: str | None) -> bool:
+async def delete(
+    workspace_id: UUID, provider_id: str | None, *, require_match: bool = False
+) -> bool:
     async with _manager() as manager:
         info = await _owned(manager, workspace_id, provider_id)
         if info is None:
-            # A known id disappeared, or the tagged discovery after a crash was empty.
-            return True
+            # A different provider configuration may point to a server that never had it.
+            return not require_match
         try:
             await manager.kill_sandbox(info.id)
         except SandboxApiException as exc:
             if exc.status_code != 404:
                 raise
-        # Kill is asynchronous; a subsequent tick checks the same resource if still present.
-        return await _owned(manager, workspace_id, info.id) is None
+        if not require_match:
+            # Kill is asynchronous; a subsequent tick checks the same resource.
+            return await _owned(manager, workspace_id, info.id) is None
+        # Here the current provider proved ownership. Confirm removal on this connection
+        # because a later maintenance tick could be using a different provider again.
+        for _ in range(10):
+            if await _owned(manager, workspace_id, info.id) is None:
+                return True
+            await asyncio.sleep(0.5)
+        return False
 
 
 async def read_completed_outputs(

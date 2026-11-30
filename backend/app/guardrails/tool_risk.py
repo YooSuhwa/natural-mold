@@ -19,14 +19,22 @@ the level.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast, get_args
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 
-from app.tools.keys import ToolRef, ref_from_config, ref_of, skill_ref
+from app.tools.keys import (
+    DELEGATION_TOOL,
+    ToolRef,
+    builtin_key,
+    delegated,
+    ref_from_config,
+    ref_of,
+    skill_ref,
+)
 from app.tools.risk import (
     ToolRiskLevel,
     default_deepagents_interrupt_policy,
@@ -269,8 +277,44 @@ def _level(tool: BaseTool | str) -> ToolRiskLevel:
     return get_tool_risk(tool).risk_level
 
 
+_DELEGATION: Final = ToolRef(builtin_key(DELEGATION_TOOL), DELEGATION_TOOL)
+
+
+def judged[P: ToolRiskPolicy | None](
+    policy: P, ref: ToolRef, level: ToolRiskLevel
+) -> tuple[P, ToolRef, ToolRiskLevel]:
+    """What the company's policy is asked about a tool.
+
+    A background task tool hands work to a child agent like ``task``, only without waiting
+    for it. That has no risk level of its own (the child's tools carry theirs and ask for
+    themselves), so a level's action does not reach it. What the company said about the
+    tool itself or about delegating does: an always-ask for either, and the tool's own
+    policy over the one for ``task``.
+    """
+    part = delegated(ref)
+    if part is None:
+        return policy, ref, level
+    if policy is None:
+        return policy, part, ToolRiskLevel.READ_ONLY
+    always = policy.always_ask
+    if policy.always_asks(_DELEGATION):
+        always = always | {part.key}
+    company = replace(policy, actions=dict(DEFAULT_ACTIONS), always_ask=always)
+    return cast("P", company), part, ToolRiskLevel.READ_ONLY
+
+
+def _company_view(
+    policy: ToolRiskPolicy, tool: BaseTool | str
+) -> tuple[ToolRiskPolicy, ToolRef, ToolRiskLevel]:
+    return judged(policy, ref_of(tool), _level(tool))
+
+
 def blocked_names(policy: ToolRiskPolicy, tools: Iterable[BaseTool]) -> frozenset[str]:
-    names = {tool.name for tool in tools if policy.blocks(ref_of(tool), _level(tool))}
+    names = set()
+    for tool in tools:
+        company, ref, level = _company_view(policy, tool)
+        if company.blocks(ref, level):
+            names.add(tool.name)
     names |= {name for name, level in _BUILTIN_LEVELS.items() if policy.blocks(ref_of(name), level)}
     return frozenset(names)
 
@@ -314,13 +358,14 @@ def interrupts_for(
     targets: list[BaseTool | str] = [*tools, *_BUILTIN_LEVELS]
     for tool in targets:
         name = tool if isinstance(tool, str) else tool.name
-        action = policy.tool_action(ref_of(tool), _level(tool))
+        company, ref, level = _company_view(policy, tool)
+        action = company.tool_action(ref, level)
         if action == "block":
             result.pop(name, None)
         elif (
             action in ("approval", "approval_relaxable")
-            or policy.always_asks(ref_of(tool))
-            or policy.tool_asks(ref_of(tool))
+            or company.always_asks(ref)
+            or company.tool_asks(ref)
         ):
             # Relaxable asks too; only the root agent's own settings may lift it afterwards
             # (``app.approvals.tool_modes``), never a child's or the default.

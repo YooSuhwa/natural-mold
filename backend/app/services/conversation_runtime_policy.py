@@ -12,7 +12,6 @@ from app.agent_runtime.runtime_policy import (
     LEGACY_RUNTIME_POLICY,
     SKILL_BUILDER_RUNTIME_POLICY,
     ResolvedRuntimePolicy,
-    resolve_runtime_policy,
     runtime_policy_to_json,
     validate_runtime_policy_snapshot,
 )
@@ -36,7 +35,12 @@ from app.models.agent_api import AgentApiRun
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.organization import Tenant
 from app.schemas.conversation_scope import ConversationPolicyTarget
+from app.services.company_execution_settings import (
+    company_resolved_policy,
+    company_runtime_settings,
+)
 
 
 def snapshot_from_conversation(conversation: Conversation) -> ResolvedRuntimePolicy | None:
@@ -112,7 +116,10 @@ async def ensure_conversation_runtime_policy_from_locked_proof(
         resolved = LEGACY_RUNTIME_POLICY
     else:
         try:
-            resolved = resolve_runtime_policy(agent_policy)
+            tenant = proof.cursor.held_row(LockClass.TENANT, target.context.tenant_id)
+            if not isinstance(tenant, Tenant):
+                raise conversation_not_found()
+            resolved = company_resolved_policy(agent_policy, company_runtime_settings(tenant))
         except PydanticValidationError:
             from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 

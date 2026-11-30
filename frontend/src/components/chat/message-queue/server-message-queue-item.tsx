@@ -12,6 +12,7 @@ import {
   XIcon,
 } from 'lucide-react'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 import type { MessageQueueLabels } from './server-message-queue-panel'
@@ -36,18 +37,28 @@ export function ServerMessageQueueItem({
   previousId,
   nextId,
   actions,
+  apply,
+  sameRunLabel,
+  allowRestart = true,
+  sourceLabel,
 }: {
   readonly id: string
   readonly text: string
   readonly labels: MessageQueueLabels
   readonly previousId?: string
   readonly nextId?: string
+  readonly apply?: () => Promise<void>
+  readonly sameRunLabel?: string
+  readonly allowRestart?: boolean
+  /** Set for input an agent sent: it can be reordered or deleted, not edited or applied now. */
+  readonly sourceLabel?: string
   readonly actions: 'runtime' | 'server' | 'promoted'
 }) {
   const controller = useServerMessageQueueController()
   const [editing, setEditing] = useState(false)
   const [steerArmed, setSteerArmed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [applying, setApplying] = useState(false)
   const [draft, setDraft] = useState(text)
   const save = async () => {
     const trimmed = draft.trim()
@@ -88,6 +99,13 @@ export function ServerMessageQueueItem({
             className="min-h-10 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm outline-hidden"
             onChange={(event) => setDraft(event.currentTarget.value)}
           />
+        ) : sourceLabel ? (
+          <div className="flex flex-col items-start gap-1">
+            <Badge variant="outline" data-moldy-queue-source={id}>
+              {sourceLabel}
+            </Badge>
+            <span className="line-clamp-2 text-sm text-foreground">{text}</span>
+          </div>
         ) : actions === 'runtime' ? (
           <QueueItemPrimitive.Text className="line-clamp-2 text-sm text-foreground" />
         ) : (
@@ -115,7 +133,7 @@ export function ServerMessageQueueItem({
           </>
         ) : (
           <>
-            {actions !== 'promoted' && !steerArmed ? (
+            {sourceLabel ? null : actions !== 'promoted' && !steerArmed ? (
               <Button
                 type="button"
                 size="sm"
@@ -129,11 +147,32 @@ export function ServerMessageQueueItem({
               </Button>
             ) : actions !== 'promoted' ? (
               <>
-                {actions === 'runtime' ? (
-                  <QueueItemPrimitive.Steer asChild>{confirmSteer}</QueueItemPrimitive.Steer>
-                ) : (
-                  confirmSteer
+                {apply && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-moldy-queue-apply-same-run={id}
+                    disabled={applying}
+                    onClick={async () => {
+                      setApplying(true)
+                      try {
+                        await apply()
+                      } finally {
+                        setApplying(false)
+                        setSteerArmed(false)
+                      }
+                    }}
+                  >
+                    {sameRunLabel}
+                  </Button>
                 )}
+                {allowRestart &&
+                  !applying &&
+                  (actions === 'runtime' ? (
+                    <QueueItemPrimitive.Steer asChild>{confirmSteer}</QueueItemPrimitive.Steer>
+                  ) : (
+                    confirmSteer
+                  ))}
                 <Button
                   type="button"
                   size="icon-sm"
@@ -164,19 +203,21 @@ export function ServerMessageQueueItem({
           aria-label={labels.moreActions}
           className="flex basis-full flex-wrap justify-end gap-1 border-t border-border/50 pt-1.5"
         >
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            data-moldy-queue-edit={id}
-            onClick={() => {
-              setMoreOpen(false)
-              setEditing(true)
-            }}
-          >
-            <PencilIcon />
-            {labels.edit}
-          </Button>
+          {sourceLabel ? null : (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              data-moldy-queue-edit={id}
+              onClick={() => {
+                setMoreOpen(false)
+                setEditing(true)
+              }}
+            >
+              <PencilIcon />
+              {labels.edit}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"

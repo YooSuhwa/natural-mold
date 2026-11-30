@@ -10,6 +10,7 @@ records the result on the run row (``attachment_inputs``).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,6 +33,8 @@ from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.config import settings
+from app.database import async_session, tenant_session
 from app.models.conversation_run import ConversationRun
 from app.models.message_attachment import MessageAttachment
 from app.models.model import Model
@@ -194,7 +197,55 @@ async def prepare_attachment_inputs(
             key: value for key, value in input_payload.items() if key != FORK_APPEND_COUNT
         }
     files = _files(rows)
-    if not files:
+    steerable = settings.chat_steer_attachments_enabled
+    if not files and not steerable:
         return input_payload, None
+    if steerable and supports_vision is None:
+        supports_vision = await model_supports_vision(db, model_id)
+    return input_payload, scoped_attachment_loader(
+        context, conversation_id, run_id, supports_vision, files
+    )
+
+
+def scoped_attachment_loader(
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    supports_vision: bool | None,
+    files: dict[str, AttachmentFile] | None = None,
+) -> AttachmentInputs:
+    """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
-    return input_payload, AttachmentInputs(files, supports_vision, resolver.model_note)
+    return AttachmentInputs(
+        files or {},
+        supports_vision,
+        resolver.model_note,
+        # Also when switched off: a recovered run may hold an instruction an earlier claim
+        # staged. The switch stops new claims (claim_steers_for_model), not those.
+        load=_later_uploads(context, conversation_id),
+    )
+
+
+def _later_uploads(context: OrgContext, conversation_id: uuid.UUID):
+    """Uploads an instruction linked to this conversation while the run was working."""
+
+    async def load(ids: Collection[str]) -> dict[str, AttachmentFile]:
+        wanted = []
+        for raw in ids:
+            try:
+                wanted.append(uuid.UUID(raw))
+            except ValueError:
+                continue
+        if not wanted:
+            return {}
+        async with tenant_session(context, maker=async_session) as db:
+            rows = list(
+                await db.scalars(
+                    _conversation_attachments_query(conversation_id, context).where(
+                        MessageAttachment.id.in_(wanted)
+                    )
+                )
+            )
+        return _files(rows)
+
+    return load

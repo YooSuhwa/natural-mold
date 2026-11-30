@@ -7,6 +7,8 @@ import { useTranslations } from 'next-intl'
 import { RecoveredPartialResponse } from './recovered-partial-response'
 import { useChatConversationId } from '@/components/chat/conversation-context'
 import { useMessageRunSummary } from '@/lib/hooks/use-message-run-summary'
+import { storedChatMessageId, wireChatMessageId } from '@/lib/ag-ui/chat-message-identity'
+import { UsageBreakdownPopover } from './token-usage-popover'
 import { cn } from '@/lib/utils'
 import type { RunSummary, RunSummaryActivity } from '@/lib/chat/run-summary-model'
 
@@ -110,6 +112,7 @@ export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
           <NetworkIcon className="size-3.5" aria-hidden />
           {t('subagentTotal', { count: countText(subagentTotal) })}
         </span>
+        {summary.refusalRetried && <span>{t('refusalRetried')}</span>}
         {currentActivityText ? (
           <span
             className="min-w-0 truncate text-foreground"
@@ -212,15 +215,21 @@ export function RunSummaryPanel({ summary }: { readonly summary: RunSummary }) {
   )
 }
 
-export function MessageRunSummary() {
+export function MessageRunSummary({ showTokenUsage = false }: { showTokenUsage?: boolean }) {
   const canceled = useContext(CanceledRunSummaryContext)
   const conversationId = useChatConversationId()
-  const messageId = useAuiState((state) => state.message?.id)
+  const messageId = useAuiState((state) =>
+    state.message
+      ? (storedChatMessageId(state.message) ?? wireChatMessageId(state.message))
+      : undefined,
+  )
   // The link query is shared by the visible-ID batch. A thread-wide phase keeps
   // historical summaries on the same lifecycle and flips only after finalization begins.
   const threadIsRunning = useAuiState((state) => state.thread.isRunning)
   const messageIdsSignature = useAuiState((state) =>
-    state.thread.messages.map((message) => message.id).join(','),
+    state.thread.messages
+      .map((message) => storedChatMessageId(message) ?? wireChatMessageId(message))
+      .join(','),
   )
   const visibleMessageIds = messageIdsSignature ? messageIdsSignature.split(',') : []
   const { summary } = useMessageRunSummary(
@@ -229,5 +238,11 @@ export function MessageRunSummary() {
     visibleMessageIds,
     threadIsRunning,
   )
-  return summary && summary.runId !== canceled?.runId ? <RunSummaryPanel summary={summary} /> : null
+  if (!summary || summary.runId === canceled?.runId) return null
+  return (
+    <>
+      <RunSummaryPanel summary={summary} />
+      {showTokenUsage && <UsageBreakdownPopover usage={summary.usage} />}
+    </>
+  )
 }

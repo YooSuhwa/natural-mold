@@ -12,7 +12,6 @@ from app.authz import child_task_authorization as authorization
 from app.authz.client import CheckQuery, Consistency
 from app.authz.principal import Principal
 from app.child_tasks.persistence import begin_child_task
-from app.config import settings
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
@@ -28,6 +27,7 @@ from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.test_child_task_authorization import ChildCase, _share_child
 from tests.authz.test_child_task_authorization import child_case as child_case
+from tests.feature_setting_helpers import enable_child_instructions
 
 CALL = "call-research"
 NAMESPACE = "tools:parent|task:research"
@@ -308,7 +308,7 @@ async def test_legacy_visibility_requires_feature_off_and_no_root_pin_across_con
     )
     db.add(old)
     await db.commit()
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     assert await readable_child_task_bindings(db, conversation, graph.context, old.id) == HIDDEN
     await db.execute(
         delete(ConversationRunAgent).where(ConversationRunAgent.run_id == child_case.run_id)
@@ -332,9 +332,9 @@ async def test_legacy_visibility_requires_feature_off_and_no_root_pin_across_con
     assert await readable_child_task_bindings(db, conversation, graph.context, old.id) == HIDDEN
     old.org_id, old.tenant_id = graph.context.org_id, graph.context.tenant_id
     await db.commit()
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     assert await readable_child_task_bindings(db, conversation, graph.context, old.id) == HIDDEN
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     conversation.source = INDEPENDENT_JOB_SOURCE
     await db.commit()
     assert await readable_child_task_bindings(db, conversation, graph.context, old.id) == HIDDEN

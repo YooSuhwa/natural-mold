@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.error_codes import agent_archived
@@ -82,14 +82,10 @@ async def authorize_agent_root_mutation(db: AsyncSession, target: AgentExecution
     assert_agent_root_mutable(snapshot, target.context)
 
 
-async def load_agent_tree_for_execution(
+async def _executable_agents(
     db: AsyncSession, target: AgentExecutionTarget
-) -> ExecutableAgentTree:
-    """Fresh-authorize and lock a complete active tree before loading Agent content.
-
-    Inside a live execution proof the tree's lifecycle locks are already held,
-    so the exact tree is re-read without lock SQL; any other tree is denied.
-    """
+) -> tuple[AgentTreeSnapshot, Select[tuple[Agent]]]:
+    """Lock and validate the tree before either projecting IDs or loading its agents."""
     proof = live_proof(db)
     if proof is None:
         # Canonical order: the parent/member/User prefix precedes any
@@ -113,19 +109,31 @@ async def load_agent_tree_for_execution(
                 )
         shared = target.run and await authorize_shared_tree(snapshot, target.context)
         assert_agent_tree_executable(snapshot, target.context, shared=shared)
-        agents = tuple(
-            sorted(
-                await db.scalars(
-                    select(Agent)
-                    .where(
-                        Agent.id.in_(snapshot.agent_ids),
-                        run_agent_predicate(target.context, shared=shared),
-                    )
-                    .execution_options(populate_existing=True, autoflush=False)
-                ),
-                key=lambda agent: agent.id.bytes,
-            )
-        )
+    return snapshot, (
+        select(Agent)
+        .where(Agent.id.in_(snapshot.agent_ids), run_agent_predicate(target.context, shared=shared))
+        .execution_options(populate_existing=True, autoflush=False)
+    )
+
+
+async def require_executable_agent_tree(
+    db: AsyncSession, target: AgentExecutionTarget
+) -> AgentTreeSnapshot:
+    """Verify every scoped agent still exists without refreshing its ORM relationships."""
+    snapshot, agents = await _executable_agents(db, target)
+    visible_ids = await db.scalars(agents.with_only_columns(Agent.id))
+    if set(visible_ids) != set(snapshot.agent_ids):
+        raise agent_not_found()
+    return snapshot
+
+
+async def load_agent_tree_for_execution(
+    db: AsyncSession, target: AgentExecutionTarget
+) -> ExecutableAgentTree:
+    """Return the authorized tree and its freshly hydrated agents."""
+    snapshot, statement = await _executable_agents(db, target)
+    with db.no_autoflush:
+        agents = tuple(sorted(await db.scalars(statement), key=lambda agent: agent.id.bytes))
     if tuple(agent.id for agent in agents) != snapshot.agent_ids:
         raise agent_not_found()
     return ExecutableAgentTree(snapshot=snapshot, agents=agents)

@@ -45,6 +45,8 @@ class TenantMemoryPolicy:
     consolidation_enabled: bool
     channel_personal_memory: bool
     contacts_allowed: bool
+    # Whether a run may propose a change to an agent's shared memo (never write it).
+    shared_memo_proposals: bool = True
 
 
 def memory_policy_defaults(kind: TenantKind) -> dict[str, Any]:
@@ -55,6 +57,7 @@ def memory_policy_defaults(kind: TenantKind) -> dict[str, Any]:
         "consolidation_enabled": kind == "personal",
         "channel_personal_memory": False,
         "contacts_allowed": True,
+        "shared_memo_proposals": True,
     }
 
 
@@ -82,6 +85,7 @@ def tenant_memory_policy(tenant_settings: Mapping[str, Any] | None) -> TenantMem
         consolidation_enabled=merged["consolidation_enabled"] is True,
         channel_personal_memory=merged["channel_personal_memory"] is True,
         contacts_allowed=merged["contacts_allowed"] is not False,
+        shared_memo_proposals=merged["shared_memo_proposals"] is not False,
     )
 
 
@@ -111,6 +115,34 @@ def effective_mode(
     if mode not in tenant.allowed_modes:
         return tenant.default_mode
     return mode
+
+
+def records_ceiling(tenant: TenantMemoryPolicy) -> Axis:
+    """The widest new-record axis any mode the company allows reaches (``custom`` may be
+    set to anything, so it reaches ``auto``)."""
+    reach = {
+        "auto" if mode == "custom" else _PRESETS.get(mode, _PRESETS["approve_all"])["records"]
+        for mode in tenant.allowed_modes
+    }
+    if "auto" in reach:
+        return "auto"
+    return "approve" if "approve" in reach else "off"
+
+
+# What an agent's own override needs from the company (5.2 "회사 정책 범위 안").
+_OVERRIDE_NEEDS: Final[dict[str, frozenset[str]]] = {
+    "auto": frozenset({"auto"}),
+    "ask": frozenset({"auto", "approve"}),
+}
+
+
+def override_allowed(override: str | None, tenant: TenantMemoryPolicy) -> bool:
+    """Whether an agent may store ``override`` under this company's memory policy.
+
+    ``inherit`` and ``off`` only follow or narrow, so they are always allowed.
+    """
+    needs = _OVERRIDE_NEEDS.get(override or "inherit")
+    return needs is None or records_ceiling(tenant) in needs
 
 
 def mode_axes(mode: str, custom: Mapping[str, Any] | None = None) -> dict[str, Axis]:

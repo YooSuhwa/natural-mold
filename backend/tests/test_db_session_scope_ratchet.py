@@ -44,6 +44,13 @@ PLATFORM_REASONS: dict[str, str] = {
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",
     "scheduler.independent_job_approvals": "F05: list pending job routing IDs across companies; "
     "checkpoints and inbox items are processed in each owner’s tenant session",
+    "scheduler.conversation_replies": "C3: list the ids of ended runs that owe a reply to "
+    "another conversation, across companies; each is sent in its owner's tenant session",
+    "scheduler.async_task_results": "C1: list the ids of background tasks whose end has not "
+    "been settled, across companies; each is settled in its owner's tenant session",
+    "scheduler.async_task_turns": "C1: list the jobs of background task runs that wait "
+    "for a turn, across companies; each parent's turns are handed out in its owner's "
+    "tenant session",
     "scheduler.approval_expiry": "순번 13 approvals: lists due requests of every company; "
     "each is handled in its own company session",
     "scheduler.mcp_health": "8.9 MCP poll: lists companies, polls catalog rows (I-06)",
@@ -101,10 +108,13 @@ UNBOUND_TENANT_SITES: Counter[str] = Counter(
     }
 )
 
-# (file, call) -> count. 8.8: advisory-lock leader election and migrations.
+# (file, call) -> count. 8.8: advisory-lock leader election and migrations. The wake
+# listener holds one connection per process for LISTEN: it reads no table and its payload
+# is a key, never data.
 ENGINE_ALLOWLIST: Counter[tuple[str, str]] = Counter(
     {
         ("scheduler.py", "engine.connect"): 1,
+        ("jobs/wake.py", "engine.connect"): 1,
         ("services/skill_evaluation_worker_leader.py", "engine.connect"): 1,
         ("authz/cli.py", "create_async_engine"): 1,
         ("authz/cli.py", "AsyncSession"): 1,

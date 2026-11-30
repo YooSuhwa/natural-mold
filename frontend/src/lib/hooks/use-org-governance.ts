@@ -9,12 +9,15 @@ import type {
   CatalogOverride,
   InvitationCreate,
   OrgRetentionUpdate,
+  ResearchSearchPolicy,
 } from '@/lib/types/org-governance'
 import { requiredQueryValue } from './required-query-value'
 
 // Keys live under `org-admin/<orgId>` so an org switch purges them and every
 // org write (which bumps the organization version) refetches them.
 const keys = {
+  researchSearch: (orgId: string) =>
+    [...organizationQueryKeys.orgAll(orgId), 'research-search'] as const,
   retention: (orgId: string | null | undefined) =>
     [...organizationQueryKeys.orgAll(orgId), 'retention'] as const,
   limits: (orgId: string | null | undefined) =>
@@ -45,6 +48,18 @@ function useOrgQuery<Result>(
 
 export function useOrgRetention(orgId: string | null | undefined) {
   return useOrgQuery(keys.retention(orgId), orgId, orgGovernanceApi.getRetention)
+}
+
+export function useResearchSearch(orgId: string) {
+  return useOrgQuery(keys.researchSearch(orgId), orgId, orgGovernanceApi.getResearchSearch)
+}
+
+export function useSaveResearchSearch(orgId: string) {
+  return useGovernanceWrite(
+    orgId,
+    ({ data, version }: { data: ResearchSearchPolicy; version: string }) =>
+      orgGovernanceApi.putResearchSearch(orgId, data, version),
+  )
 }
 
 export function useOrgLimits(orgId: string | null | undefined, enabled = true) {

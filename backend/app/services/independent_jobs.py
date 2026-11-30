@@ -12,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import AgentRunSource
+from app.async_tasks.targets import prepared_target_ids
 from app.authz.independent_job_authority import (
     authorize_independent_target,
     list_independent_targets,
@@ -19,7 +20,15 @@ from app.authz.independent_job_authority import (
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.conversation_runs.inbox import StartedInput, post_to_inbox
 from app.error_codes import conversation_not_found, resume_not_found
+from app.exceptions import AppError
+from app.feature_settings import (
+    AGENTS_ASYNC_SUBAGENTS,
+    ASYNC_USER_STARTED,
+    decide,
+    load_stored,
+)
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
@@ -30,10 +39,11 @@ from app.schemas.independent_chat_job import (
 )
 from app.services import chat_service, conversation_run_service
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
-from app.services.conversation_run_queue_persistence import persist_direct_input
+from app.services.conversation_run_queue_persistence import InputSender
 from app.services.independent_job_runs import (
     can_read_independent_child_conversation,
     describe_readable_jobs,
+    reached_open_task_limit,
 )
 from app.services.prepared_run_decisions import predecided_run
 
@@ -44,8 +54,29 @@ class AcceptedJob:
     input_id: UUID | None
 
 
+@dataclass(frozen=True, slots=True)
+class AgentStart:
+    """The parent agent's own request (``start_async_task``), instead of the user's."""
+
+    tool_call_id: str
+    notify_parent: bool = True
+    update_strategy: str = "enqueue"
+
+
 def independent_jobs_available() -> bool:
-    return settings.independent_chat_jobs_enabled and settings.chat_work_notifications_enabled
+    """The installation's emergency stop; who may use the work is ``jobs_allowed``.
+
+    Notices of finished work have their own stop and are no condition of the work.
+    """
+    return settings.independent_chat_jobs_enabled
+
+
+async def jobs_allowed(db: AsyncSession, context: OrgContext, *, user_started: bool) -> bool:
+    """Whether this user's organization allows work that runs apart from its conversation."""
+    stored = await load_stored(db, context)
+    if decide(AGENTS_ASYNC_SUBAGENTS, stored).value is not True:
+        return False
+    return not user_started or decide(ASYNC_USER_STARTED, stored).value is True
 
 
 async def owned_run(
@@ -74,6 +105,8 @@ async def accept_independent_job(
     run_id: UUID,
     data: IndependentJobCreate,
     context: OrgContext,
+    *,
+    started_by: AgentStart | None = None,
 ) -> AcceptedJob:
     if parent.source == "independent_job":
         raise HTTPException(409, "Independent jobs cannot delegate another independent job")
@@ -89,12 +122,12 @@ async def accept_independent_job(
         ):
             raise resume_not_found()
         return AcceptedJob(replay, None)
-    if not independent_jobs_available():
+    if not await jobs_allowed(db, context, user_started=started_by is None):
         raise HTTPException(409, "Independent jobs are disabled")
     async with predecided_run(
         context, data.target_id, source=AgentRunSource.CHAT, caller_user_id=context.user_id
     ):
-        return await _accept_authorized_job(db, parent, run, data, context)
+        return await _accept_authorized_job(db, parent, run, data, context, started_by)
 
 
 async def _accept_authorized_job(
@@ -103,6 +136,7 @@ async def _accept_authorized_job(
     run: ConversationRun,
     data: IndependentJobCreate,
     context: OrgContext,
+    started_by: AgentStart | None,
 ) -> AcceptedJob:
     # Authorize before acquiring row locks, then recheck under the parent proof.
     # Concurrent requests may have won the same acceptance in the meantime.
@@ -114,6 +148,26 @@ async def _accept_authorized_job(
         return AcceptedJob(replay, None)
     if run.status not in {"running", "completed", "interrupted"}:
         raise HTTPException(409, "Parent run cannot start an independent job")
+    if started_by is not None:
+        if not await prepared_target_ids(db, context, (data.target_id,)):
+            raise AppError(
+                "independent_job_unsupported_agent",
+                "이 에이전트의 모델 또는 실행 설정은 백그라운드 작업을 지원하지 않습니다",
+                status=409,
+            )
+        # The execution proof already holds this parent conversation. Check after the
+        # replay lookup so parallel starts share one limit and a retry counts once.
+        # Only unfinished tasks are capped here; how many work at once is decided when
+        # the run is handed to the workers.
+        opened = await reached_open_task_limit(db, parent.id, context)
+        if opened is not None:
+            raise AppError(
+                "async_task_limit",
+                f"{opened} tasks are unfinished (working, waiting their turn or waiting "
+                "for the user's approval), which is the limit. This task was not "
+                "accepted. Wait for results or cancel a task before starting another.",
+                status=409,
+            )
     if data.source_child_task_id is not None:
         from app.services.independent_job_source import require_source_task
 
@@ -155,19 +209,31 @@ async def _accept_authorized_job(
         source_child_task_id=data.source_child_task_id,
         request_digest=_request_digest(data),
         capability_sha256=capability_sha256,
+        origin="agent" if started_by else "user",
+        tool_call_id=started_by.tool_call_id if started_by else None,
+        notify_parent=bool(started_by and started_by.notify_parent),
+        update_strategy=started_by.update_strategy if started_by else "enqueue",
+        # Work the agent started stays open until the end of its run has been settled.
+        result_owed=started_by is not None,
     )
     db.add(job)
-    queued = await persist_direct_input(
+    stored = await post_to_inbox(
         db,
-        run=child_run,
-        context=context,
-        client_request_id=str(job_id),
-        attachment_ids=[],
-        input_payload={
-            "messages": [{"role": "user", "content": data.instruction, "id": str(data.request_id)}]
-        },
+        StartedInput(
+            run=child_run,
+            context=context,
+            client_request_id=str(job_id),
+            attachment_ids=[],
+            input_payload={
+                "messages": [
+                    {"role": "user", "content": data.instruction, "id": str(data.request_id)}
+                ]
+            },
+            # Work the agent started says which run of which conversation asked for it.
+            sender=InputSender(parent.id, run.id, job_id) if started_by else None,
+        ),
     )
-    return AcceptedJob(job, queued.id)
+    return AcceptedJob(job, stored.queued.id)
 
 
 def _request_digest(data: IndependentJobCreate) -> str:
@@ -224,7 +290,7 @@ async def list_independent_jobs(
         )
         .order_by(IndependentChatJob.created_at.desc(), IndependentChatJob.id)
     )
-    result = IndependentJobsOut(enabled=independent_jobs_available())
+    result = IndependentJobsOut(enabled=await jobs_allowed(db, context, user_started=True))
     for view in await describe_readable_jobs(db, jobs.all(), context):
         if view.child_conversation_id == conversation.id:
             result.parent_job = view

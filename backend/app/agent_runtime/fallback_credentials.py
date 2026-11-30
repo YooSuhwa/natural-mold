@@ -1,0 +1,86 @@
+"""Resolve the exact fallback model's credential without forwarding the primary key."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.credential_access import AgentCredentialAccess
+from app.agent_runtime.credential_resolution import (
+    _company_usable,
+    _credential_owned_by_subject,
+    _decrypt_api_key,
+)
+from app.authz.company_catalog import model_scope
+from app.credentials.service import PROVIDER_TO_DEFINITION_KEY
+from app.models.agent import Agent
+from app.models.credential import Credential
+from app.models.model import Model
+from app.outbound.hosts import host_allowed, host_of
+
+
+def same_route(provider: str, base_url: str | None, entry: dict[str, Any]) -> bool:
+    return provider == entry["provider"] and (base_url or "").rstrip("/") == (
+        entry.get("base_url") or ""
+    ).rstrip("/")
+
+
+async def bind_fallback_credentials(
+    db: AsyncSession,
+    chain: list[dict[str, Any]] | None,
+    agent: Agent,
+    access: AgentCredentialAccess,
+) -> list[dict[str, Any]] | None:
+    if not chain:
+        return None
+    ids = [UUID(str(entry["model_id"])) for entry in chain if entry.get("model_id")]
+    models = {
+        str(row.id): row
+        for row in await db.scalars(
+            select(Model).where(
+                Model.id.in_(ids), model_scope(access.context.tenant_id), Model.kind == "chat"
+            )
+        )
+    }
+    subject = replace(access.context, user_id=access.identity.credential_subject_user_id)
+    bound = []
+    for entry in chain:
+        target = models.get(str(entry.get("model_id")))
+        if target is None or (target.provider, target.base_url, target.model_name) != (
+            entry["provider"],
+            entry.get("base_url"),
+            entry["model_name"],
+        ):
+            bound.append({**entry, "api_key": None})
+            continue
+        if not target.default_credential_id and same_route(
+            agent.model.provider, agent.model.base_url, entry
+        ):
+            bound.append(entry)
+            continue
+        key = None
+        cred = (
+            await db.get(Credential, target.default_credential_id)
+            if target.default_credential_id
+            else None
+        )
+        if (
+            cred is not None
+            and cred.definition_key == PROVIDER_TO_DEFINITION_KEY.get(target.provider)
+            and (
+                not target.base_url
+                or not cred.allowed_hosts
+                or host_allowed(host_of(target.base_url), cred.allowed_hosts)
+            )
+            and (
+                _credential_owned_by_subject(cred, subject)
+                or await _company_usable(db, cred, agent, access)
+            )
+        ):
+            key = await _decrypt_api_key(cred)
+        bound.append({**entry, "api_key": key})
+    return bound

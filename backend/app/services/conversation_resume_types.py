@@ -40,7 +40,10 @@ def resume_decision_metadata(
         )
         is not None
     ]
-    return {"resume_decisions": records} if records else {}
+    return {
+        "resumed_interrupt_ids": sorted(item.interrupt_id for item in resume.submitted),
+        **({"resume_decisions": records} if records else {}),
+    }
 
 
 def resume_run_interrupt_id(

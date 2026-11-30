@@ -1,3 +1,4 @@
+import { createContext } from 'react'
 import type { ThreadMessage } from '@assistant-ui/react'
 import { z } from 'zod'
 import type { AgUiMessageLink } from './chat-history-types'
@@ -16,6 +17,35 @@ export function wireChatMessageId(message: ChatMessageIdentity): string {
   )
     return namespace.messageId
   return message.id
+}
+
+export const AgUiInboxMessageContext = createContext<ReadonlySet<string>>(new Set())
+
+export const AgUiSteerMessageContext = createContext<ReadonlySet<string>>(new Set())
+
+export function isSteerBubble(message: ChatMessageIdentity, liveIds: ReadonlySet<string>): boolean {
+  return message.metadata?.custom?.isSteer === true || liveIds.has(wireChatMessageId(message))
+}
+
+/** Only the final answer in a turn with a supplement owns the run controls. */
+export function steeredAnswerPosition(
+  messages: readonly ThreadMessage[],
+  index: number,
+  liveIds: ReadonlySet<string>,
+): 'earlier' | 'final' | null {
+  let hasLaterAnswer = false
+  for (let i = index + 1; i < messages.length; i++) {
+    const later = messages[i]
+    if (isSteerBubble(later, liveIds)) return 'earlier'
+    if (later.role === 'user') break
+    if (later.role === 'assistant') hasLaterAnswer = true
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const earlier = messages[i]
+    if (isSteerBubble(earlier, liveIds)) return hasLaterAnswer ? 'earlier' : 'final'
+    if (earlier.role === 'user') break
+  }
+  return null
 }
 
 export function storedChatMessageId(message: ChatMessageIdentity): string | undefined {

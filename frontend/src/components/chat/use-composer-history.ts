@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import {
   caretOnFirstLine,
@@ -9,6 +9,7 @@ import {
   historyItemAt,
   stepHistoryIndex,
 } from '@/lib/chat/composer-history'
+import { AgUiInboxMessageContext, wireChatMessageId } from '@/lib/ag-ui/chat-message-identity'
 import { focusTextareaAtEnd } from './composer-focus'
 
 // useAuiState(useSyncExternalStore, Object.is)는 selector가 매 snapshot 새
@@ -32,8 +33,13 @@ export function useComposerHistory(conversationId: string | null): {
   handleHistoryKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
 } {
   const aui = useAui()
+  const liveInboxIds = useContext(AgUiInboxMessageContext)
   const historySig = useAuiState((state) =>
-    collectUserHistory(state.thread.messages).join(HISTORY_SEP),
+    collectUserHistory(
+      liveInboxIds.size && Array.isArray(state.thread.messages)
+        ? state.thread.messages.filter((message) => !liveInboxIds.has(wireChatMessageId(message)))
+        : state.thread.messages,
+    ).join(HISTORY_SEP),
   )
   const history = useMemo(() => (historySig ? historySig.split(HISTORY_SEP) : []), [historySig])
   const composerText = useAuiState((state) => (state.composer.isEditing ? state.composer.text : ''))

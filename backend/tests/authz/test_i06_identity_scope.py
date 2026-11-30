@@ -38,6 +38,8 @@ IDENTITY_SITES = {
     ("routers/auth.py", "get_identity_db"): 1,
     ("routers/auth_sso.py", "get_identity_db"): 1,
     ("routers/me_orgs.py", "get_identity_db"): 2,  # own memberships in every company
+    # own settings: the user's row is written on the account scope
+    ("routers/me_settings.py", "get_identity_db"): 3,
     ("routers/invitation_accept.py", "get_identity_db"): 1,  # joins a company directory
     ("tenancy/context.py", "identity_scope"): 1,  # path company: own membership, then bind
     ("authz/org_control.py", "identity_scope"): 1,  # path organization picks the company

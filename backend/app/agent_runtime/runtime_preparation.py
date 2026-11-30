@@ -7,6 +7,8 @@ reverse import from the implementation boundary.
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+from functools import partial
 from typing import Any
 
 from langchain_core.tools import BaseTool
@@ -21,32 +23,52 @@ from app.agent_runtime.runtime.direct_stream_retry import (
 )
 from app.agent_runtime.runtime.goal_run import GoalRunMiddleware, readable_goal_tool_configs
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
-from app.agent_runtime.runtime.shared_memo import load_shared_memo, memo_governed
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalAwareFallbackMiddleware,
+    RefusalNoticeMiddleware,
+    load_refusal_retry,
+)
+from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
 from app.agent_runtime.runtime_config import AgentConfig, RuntimeComponents
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tools.memory import build_memory_search_tool
+from app.approvals.tool_modes import legacy_always_from
 from app.guardrails.legacy import covered_by_guardrails
+from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
 from app.tools.risk import unattended_interrupt_policy
 
+_SHARED_MEMO_READ_ONLY = (
+    "## 공유 메모\n"
+    "AGENTS.md는 이 에이전트를 쓰는 모든 사람이 함께 보는 메모이며 읽기 전용입니다. "
+    "write_file이나 edit_file로 고치려 하지 마세요."
+)
+_SHARED_MEMO_PROPOSE = (
+    " 메모에 남길 내용이 있으면 propose_agent_memo로 제안하세요. "
+    "에이전트 소유자가 승인하면 반영됩니다."
+)
 _STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
     {"delete", "execute", "execute_in_skill", "shell", "write_file", "edit_file"}
 )
 
 
-def _without_stored_filesystem_interrupts(
-    interrupt_on: dict[str, Any] | None,
+def stored_interrupt_policy(
+    interrupt_on: dict[str, Any] | None, middleware_configs: Iterable[Mapping[str, Any]] | None
 ) -> dict[str, Any] | None:
+    """Stored filesystem permissions replace implicit defaults. Keep explicit file approvals."""
     if interrupt_on is None:
         return None
+    explicit_file_approvals = legacy_always_from(middleware_configs) & {"write_file", "edit_file"}
     retained = {
         tool_name: config
         for tool_name, config in interrupt_on.items()
         if tool_name not in _STORED_FILESYSTEM_INTERRUPT_NAMES
+        or tool_name in explicit_file_approvals
     }
     return retained or None
 
@@ -127,16 +149,17 @@ async def prepare_runtime_components_impl(
         is_trigger_mode=is_trigger_mode,
     )
     memory_tools_enabled = cfg.user_id is not None and memory_write_policy != "off"
-    # F-09 (11.8): under ``agent`` enforcement no run writes or mounts AGENTS.md (the
-    # memo reaches the prompt framed as reference); a runner of someone else's agent may
-    # propose to it when it is switched on. Legacy: unchanged.
+    # F-09 (11.8): under ``agent`` enforcement no run mounts AGENTS.md (the memo reaches
+    # the prompt framed as reference). No run writes it in either mode: a change is a
+    # proposal the agent's owner decides, where the memo is switched on and the company
+    # allows proposals. Governed, the owner edits the memo on its screen and only a runner
+    # of someone else's agent proposes.
     governed = memo_governed()
     shared_run = bool(cfg.agent_owner_user_id) and cfg.agent_owner_user_id != cfg.user_id
     memo_proposals = (
-        governed
-        and shared_run
-        and memory_tools_enabled
-        and (await load_shared_memo(cfg, None)).enabled
+        memory_tools_enabled
+        and (shared_run or not governed)
+        and await memo_proposals_enabled(cfg, None)
     )
     if memory_tools_enabled:
         memory_user_id = cfg.user_id
@@ -156,6 +179,25 @@ async def prepare_runtime_components_impl(
         from app.workflows.chat_tool import workflow_tools_for_run
 
         langchain_tools.extend(workflow_tools_for_run(cfg, run_id))
+        from app.conversation_reference.tools import reference_tools_for_run
+
+        # An agent's own tool of the same name (an MCP or registry tool) keeps it.
+        taken = {tool.name for tool in langchain_tools}
+        langchain_tools.extend(
+            tool for tool in reference_tools_for_run(cfg) if tool.name not in taken
+        )
+        from app.async_tasks.tools import async_task_tools_for_run
+
+        taken = {tool.name for tool in langchain_tools}
+        langchain_tools.extend(
+            tool for tool in async_task_tools_for_run(cfg, run_id) if tool.name not in taken
+        )
+        from app.conversation_messages.tools import send_tools_for_run
+
+        taken = {tool.name for tool in langchain_tools}
+        langchain_tools.extend(
+            tool for tool in send_tools_for_run(cfg, run_id) if tool.name not in taken
+        )
     mark_timing("tools_ms")
 
     configured_middleware_types = {
@@ -192,6 +234,33 @@ async def prepare_runtime_components_impl(
                 max_attempts=configured_attempts(cfg.middleware_configs),
             )
         )
+        # The default chain carries these itself; the direct stream chain replaces it.
+        middleware.insert(0, RefusalNoticeMiddleware())
+        middleware.append(ProviderRefusalMiddleware())
+    if len(model_candidates) > 1 or cfg.model_fallback_chain:
+        retry = await load_refusal_retry(cfg)
+        for item in middleware:
+            if isinstance(item, RefusalNoticeMiddleware):
+                item.retry_key_missing = len(model_candidates) == 1 and any(
+                    "api_key" in entry
+                    and not entry["api_key"]
+                    and retry.allows(
+                        cfg.provider,
+                        entry.get("provider"),
+                        source_url=cfg.base_url,
+                        destination_url=entry.get("base_url"),
+                    )
+                    for entry in cfg.model_fallback_chain or ()
+                )
+            elif isinstance(item, (DirectStreamRetryMiddleware, RefusalAwareFallbackMiddleware)):
+                if isinstance(item, DirectStreamRetryMiddleware):
+                    item.refusal_retry = retry
+                else:
+                    item.retry = retry
+                    item.single_send_model = partial(bindings.single_send_candidate, cfg)
+                item.on_resend = partial(
+                    record_refusal_resend, cfg.org_context, cfg.thread_id, run_id
+                )
     mark_timing("middleware_ms")
 
     backend = (
@@ -256,13 +325,18 @@ async def prepare_runtime_components_impl(
     memory_sources: list[str] | None = None
     # Plan 15 (5.2): only a chat run may mount or write the legacy memo (no schedule, API
     # run or child agent edits AGENTS.md).
-    memo_writable = not governed and memory_access(cfg.run_path).memo_mount
-    if include_agent_memory_file and cfg.agent_id and memo_writable:
+    memo_mounted = not governed and memory_access(cfg.run_path).memo_mount
+    if include_agent_memory_file and cfg.agent_id and memo_mounted:
         (bindings.data_dir / "agents" / cfg.agent_id).mkdir(parents=True, exist_ok=True)
         memory_sources = [f"/agents/{cfg.agent_id}/AGENTS.md"]
+        system_prompt += (
+            "\n\n" + _SHARED_MEMO_READ_ONLY + (_SHARED_MEMO_PROPOSE if memo_proposals else "")
+        )
 
     if memory_tools_enabled:
-        system_prompt += "\n\n" + bindings.memory_tool_instruction_prompt()
+        system_prompt += "\n\n" + bindings.memory_tool_instruction_prompt(
+            user_scope=memory_access("trigger" if is_trigger_mode else cfg.run_path).user_scope
+        )
 
     if include_agent_memory_file:
         # Plan 15 (5.4): the root run keys automatic recall by its resume chain.
@@ -285,6 +359,26 @@ async def prepare_runtime_components_impl(
         if cfg.memory_recall_block:
             # Root slot only: a child agent never sees the parent's memories (5.4-4).
             middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
+        tiers = memory_context.memory_tiers_prompt(
+            read_scopes=cfg.memory_search_scopes,
+            write_scopes=(
+                memory_context.write_scopes(
+                    "trigger" if is_trigger_mode else cfg.run_path, cfg.memory_search_scopes
+                )
+                if memory_tools_enabled
+                else None
+            ),
+            recall=cfg.memory_recall_block is not None,
+            shared_memo=(
+                "propose"
+                if memo_proposals
+                else "read"
+                if memo_mounted or "<shared_agent_notes>" in memory_prompt
+                else None
+            ),
+        )
+        if tiers:
+            system_prompt += "\n\n" + tiers
 
     if stored_policy:
         permissions = bindings.build_stored_filesystem_permissions(
@@ -293,7 +387,7 @@ async def prepare_runtime_components_impl(
             user_id=cfg.user_id,
             selected_skill_slugs=bindings.selected_skill_slugs(cfg.agent_skills),
             agent_runtime_name=cfg.agent_runtime_name,
-            include_agent_memory_file=include_agent_memory_file and memo_writable,
+            include_agent_memory_file=include_agent_memory_file and memo_mounted,
             mode=filesystem_mode,
         )
         langchain_tools = [
@@ -306,7 +400,7 @@ async def prepare_runtime_components_impl(
             user_id=cfg.user_id,
             selected_skill_slugs=bindings.selected_skill_slugs(cfg.agent_skills),
             agent_runtime_name=cfg.agent_runtime_name,
-            agent_memory_file=memo_writable,
+            agent_memory_file=memo_mounted,
         )
 
     if include_ask_user and not is_trigger_mode:
@@ -323,7 +417,7 @@ async def prepare_runtime_components_impl(
         # the agent builder applies from the run's unattended mode.
         interrupt_on = unattended_interrupt_policy(interrupt_on)
     if stored_policy:
-        interrupt_on = _without_stored_filesystem_interrupts(interrupt_on)
+        interrupt_on = stored_interrupt_policy(interrupt_on, cfg.middleware_configs)
     mark_timing("skills_filesystem_ms")
 
     # F-07 (11.4): root runs interrupt (triggers/invoke API raise); children only refuse.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import functools
+import logging
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -57,8 +58,12 @@ HELPER = kit.child("helper", tools=[], model=kit.spec("helper"))
 
 @pytest.mark.asyncio
 async def test_complete_lease_activates_after_commit_with_exact_trace(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger=transaction.__name__)
     registry = kit.fresh_registry(monkeypatch)
     queued = await kit.queued_run(db)
     factory = kit.ScriptedFactory(
@@ -98,6 +103,12 @@ async def test_complete_lease_activates_after_commit_with_exact_trace(
     )
 
     assert trace == EXPECTED_TRACE and locked == [True]
+    # D1: every phase is timed, so a deployment can see what a graph cache would save.
+    [timing] = [r.getMessage() for r in caplog.records if "prepared_lease_timing" in r.getMessage()]
+    assert f"run_id={queued.run_id}" in timing
+    for phase in EXPECTED_TRACE:
+        assert f" {phase}_ms=" in timing
+    assert " total_ms=" in timing
     assert server.discoveries == 1 and transient == ["closed:sends=0"]
     row = await _run_row(queued.run_id)
     assert row.status == "running" and row.runtime_materialization_sha256 == lease.digest

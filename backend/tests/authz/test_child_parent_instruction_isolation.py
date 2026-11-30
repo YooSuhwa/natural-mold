@@ -51,6 +51,8 @@ from tests.authz.test_prepared_runtime_installed_compiler import (
     tool_messages,
 )
 
+pytestmark = pytest.mark.usefixtures("steering_enabled")
+
 PARENT_TEXT = "Produce a consolidated cost comparison."
 CHILD_TEXT = "Filter this source to public institutions."
 

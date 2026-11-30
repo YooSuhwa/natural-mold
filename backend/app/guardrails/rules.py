@@ -59,6 +59,7 @@ class RuleSet:
     template: str
     version: int
     rules: tuple[Rule, ...]
+    replace_warning_history: bool = False
 
     def packs_for(self, stage: Stage) -> tuple[str, ...]:
         names = {name for rule in self.rules if stage in rule.stages for name in rule.packs}

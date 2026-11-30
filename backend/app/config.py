@@ -194,6 +194,15 @@ class Settings(AuthzSettings):
     # Generic background jobs (app/jobs): the separate worker process's parallel jobs and
     # how often an idle worker looks for due jobs.
     jobs_worker_concurrency: int = 2
+    # Chat, trigger and Agent API runs go to a worker serving their job type. The API
+    # executes them locally when no matching worker is alive or the operator selects "api".
+    chat_run_execution: Literal["api", "worker"] = "worker"
+    chat_run_worker_concurrency: int = Field(default=4, ge=1)
+    # How long a worker's claim on a run lasts without a renewal (renewed every third).
+    chat_run_job_lease_seconds: int = Field(default=90, ge=30)
+    # How long a blocking Agent API call waits for a run that a worker executes. Past it
+    # the call answers with the run as it stands and the caller reads GET /runs/{id}.
+    agent_api_wait_seconds: int = Field(default=300, ge=1)
     jobs_poll_seconds: float = 2.0
 
     skill_evaluation_enabled: bool = True
@@ -402,18 +411,46 @@ class Settings(AuthzSettings):
     e2e_llm_base_url: str = ""
     e2e_llm_api_key: str = ""
     e2e_llm_model: str = ""
-    # Explicit organization enrollment for continuous goals. Empty disables new work.
+    # Operator emergency stop for goals; who may use them is the ``chat.goals`` setting.
+    conversation_goals_enabled: bool = True
+    # Organizations enrolled before the ``chat.goals`` setting existed. They stay on until
+    # their company or organization saves a choice. New enrollment uses the setting.
     conversation_goal_org_ids: frozenset[UUID] = frozenset()
-    # Opt-in for checkpoint recovery of ordinary runs with durable owner fencing.
-    chat_run_recovery_enabled: bool = False
+    # Recover eligible ordinary runs from checkpoints with durable owner fencing.
+    chat_run_recovery_enabled: bool = True
     chat_run_recovery_max_attempts: int = Field(default=2, ge=0)
-    # Controls new notifications. Already queued work drains after disabling the switch.
-    chat_work_notifications_enabled: bool = False
-    independent_chat_jobs_enabled: bool = False
+    # How long an enrolled chat run (a direct API chat that holds a recovery owner) may
+    # miss heartbeats before another API process takes it over, and how often the leader
+    # looks for one. Every other run keeps ``chat_run_stale_after_seconds``; a run a
+    # worker holds keeps its job lease.
+    chat_run_recovery_stale_after_seconds: int = Field(default=75, ge=15)
+    chat_run_recovery_sweep_interval_seconds: int = Field(default=15, ge=1)
+    # Installation-wide emergency stops. The features are on for the installation; who may
+    # use them is each company's and organization's choice on their settings screens
+    # (``app.feature_settings``). Set one to false only to stop it everywhere.
+    # Stops new notices to users that work they were not watching has ended. Notices
+    # already queued are still delivered; work and its results are not affected.
+    chat_work_notifications_enabled: bool = True
+    # Stops new work that runs apart from the conversation that started it.
+    independent_chat_jobs_enabled: bool = True
     chat_run_stale_after_seconds: int = 300
     chat_run_stale_sweep_interval_seconds: int = 60
-    # Admit text instructions for the next model call of an existing chat run.
-    chat_steer_enabled: bool = False
+    # Emergency stop for instructions sent to a running chat. Who may use them is the
+    # ``chat.steer`` feature setting (company, then organization), not this flag.
+    chat_steer_enabled: bool = True
+    # Agents may put input into a conversation (a subagent's result, a parent's follow-up,
+    # another conversation's request). Who may use the features is decided by their own
+    # settings. Set it to false while servers of a version that cannot read these rows
+    # are still running (a rolling upgrade), and as the emergency stop for new entries.
+    inbox_agent_sources_enabled: bool = True
+    # An instruction for the working run may carry attachments and resource references,
+    # handled as a run's own input is. Off until every server runs a version that reads
+    # them (``conversation_run_steers.attachment_ids``); an emergency stop afterwards.
+    chat_steer_attachments_enabled: bool = False
+    # Runs a conversation may start in a row without anything typed by its user.
+    inbox_auto_run_limit: int = Field(default=5, ge=1)
+    # What those runs may cost in a row (the model's estimated cost); 0 sets no ceiling.
+    inbox_auto_run_cost_limit: float = Field(default=0, ge=0)
     # Auto-compaction marker (dev-plan-context-compaction-marker.md). When on, the
     # v3 stream suppresses deepagents summarization tokens (leak guard) and emits a
     # ``moldy.compaction`` side-channel event (running/done) so the chat UI can show
@@ -422,7 +459,7 @@ class Settings(AuthzSettings):
     compaction_marker_enabled: bool = True
     # Write immutable original-message archives on standard chat roots. Prepared leases
     # only authorize run-local storage. Existing archive reads survive disabling writes.
-    chat_archive_writes_enabled: bool = False
+    chat_archive_writes_enabled: bool = True
     child_tasks_enabled: bool = False
     # Parent Task 10 — opt-in gate for executing runs through a prepared lease
     # (materialize under the canonical locks, then dispatch the frozen graph).

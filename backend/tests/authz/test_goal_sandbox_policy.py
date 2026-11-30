@@ -1,4 +1,8 @@
-"""Authorization and goal-attempt binding at the retained skill-workspace boundary."""
+"""Authorization at the retained skill-workspace boundary.
+
+The workspace belongs to the conversation (D2): the goal is optional, and only a legacy
+workspace made for a goal version still depends on that version.
+"""
 
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -92,6 +96,7 @@ async def bound(
     goal_tables: tuple[Table, Table],
 ) -> BoundRun:
     monkeypatch.setattr(policy.settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(policy.settings, "skill_sandbox_enabled", True)
     monkeypatch.setattr(
         policy,
         "measured_skill_hashes",
@@ -185,14 +190,14 @@ async def bound(
     )
 
 
-async def test_run_is_bound_to_its_accepted_goal_and_owner(
+async def test_run_is_bound_to_its_conversation_and_owner(
     db: AsyncSession, bound: BoundRun
 ) -> None:
     scope = await bound.resolve(db)
     assert scope is not None
     assert (scope.goal_id, scope.goal_version, scope.skill_id, scope.skill_hash) == (
-        bound.goal_id,
-        1,
+        None,
+        None,
         bound.descriptor.id,
         SKILL_HASH,
     )
@@ -221,12 +226,15 @@ async def test_run_is_bound_to_its_accepted_goal_and_owner(
 @pytest.mark.parametrize(
     "change", ["goal_edit", "goal_pause", "attempt_completed", "other_attempt"]
 )
-async def test_old_run_never_adopts_a_replacement_attempt(
+async def test_goal_changes_keep_the_conversation_workspace(
     db: AsyncSession, bound: BoundRun, change: str, goal_tables: tuple[Table, Table]
 ) -> None:
     goals, attempts = goal_tables
     scope = await bound.resolve(db)
     assert scope is not None
+    legacy = replace(scope, goal_id=bound.goal_id, goal_version=1)
+    await db.commit()
+    assert await policy.goal_scope_is_current(db, legacy)
     await db.commit()
     if change == "goal_edit":
         await db.execute(update(goals).where(goals.c.id == bound.goal_id).values(version=2))
@@ -252,11 +260,28 @@ async def test_old_run_never_adopts_a_replacement_attempt(
             update(attempts).where(attempts.c.id == bound.attempt_id).values(run_id=other_run.id)
         )
     await db.commit()
-    with pytest.raises(SkillSandboxError):
-        await bound.resolve(db, in_flight=scope)
+    assert await bound.resolve(db, in_flight=scope) == scope
     await db.commit()
-    with pytest.raises(SkillSandboxError):
-        await bound.resolve(db)
+    assert await bound.resolve(db) == scope
+    await db.commit()
+    assert await policy.goal_scope_is_current(db, scope)
+    await db.commit()
+    # A legacy goal workspace still recovers only while its goal version is active.
+    assert await policy.goal_scope_is_current(db, legacy) is (
+        change in ("attempt_completed", "other_attempt")
+    )
+
+
+async def test_a_run_without_a_goal_uses_the_conversation_workspace(
+    db: AsyncSession, bound: BoundRun
+) -> None:
+    scope = await bound.resolve(db)
+    assert scope is not None
+    run = await db.get(ConversationRun, bound.run_id)
+    assert run is not None
+    run.metadata_json = {}
+    await db.commit()
+    assert await bound.resolve(db) == scope
 
 
 @pytest.mark.parametrize(

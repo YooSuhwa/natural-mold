@@ -1,3 +1,4 @@
+import { isInboxAuthor, isSteerAuthor } from '@/lib/chat/inbox-message'
 import type { Message } from '@ag-ui/core'
 import { fromAgUiMessages } from '@assistant-ui/react-ag-ui'
 import {
@@ -71,7 +72,7 @@ function rootedIds(records: ReadonlyMap<string, SavedRecord>): Set<string> {
 
 function isReplayed({ message, link }: SavedRecord, snapshot: WireChatSnapshot): boolean {
   return (
-    message.role !== 'user' &&
+    (message.role !== 'user' || isSteerAuthor(message.name)) &&
     snapshot.activeRunId !== null &&
     (link.runId === snapshot.activeRunId ||
       (snapshot.physicalRunId !== null && link.physicalRunId === snapshot.physicalRunId))
@@ -184,6 +185,9 @@ function restoredRoot(
     : (row?.branch_index ?? checkpoints?.indexOf(checkpointId ?? '') ?? -1)
   const custom = {
     ...like.metadata?.custom,
+    ...(record.message.role === 'user' && isSteerAuthor(record.message.name) && { isSteer: true }),
+    ...(record.message.role === 'user' &&
+      isInboxAuthor(record.message.name) && { isInboxInput: true }),
     ...(approvals && { moldyToolApprovalDecisions: Object.fromEntries(approvals) }),
     ...(selectedCheckpoint && { moldySelectedCheckpointId: selectedCheckpoint }),
     ...(link.uiMessageId && { publicMessageId: link.uiMessageId }),

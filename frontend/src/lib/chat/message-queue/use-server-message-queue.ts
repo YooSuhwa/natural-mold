@@ -2,11 +2,17 @@
 
 import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 
+import { useAgentInboxAccepting } from '@/lib/hooks/use-feature-settings'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { createServerMessageQueue } from './server-message-queue'
-import type { ServerMessageQueueOptions } from './server-message-queue-contract'
+import type {
+  ServerMessageQueueController,
+  ServerMessageQueueOptions,
+  ServerMessageQueueSnapshot,
+} from './server-message-queue-contract'
 
 const CLAIM_POLL_INTERVAL_MS = 1_000
+const INBOX_POLL_INTERVAL_MS = 10_000
 
 type UseServerMessageQueueOptions = Pick<
   ServerMessageQueueOptions,
@@ -57,17 +63,42 @@ export function useServerMessageQueue({
     void controller.refresh()
   }, [controller])
 
+  const awaitingClaim = isAwaitingClaim(snapshot)
   useEffect(() => {
-    if (
-      snapshot.lastOperation.kind !== 'queued' &&
-      snapshot.lastOperation.kind !== 'reconciling' &&
-      !snapshot.items.some((item) => item.status === 'pending')
-    ) {
-      return
-    }
+    if (!awaitingClaim) return
     const timer = window.setInterval(() => void controller.refresh(), pollIntervalMs)
     return () => window.clearInterval(timer)
-  }, [controller, pollIntervalMs, snapshot.items, snapshot.lastOperation.kind])
+  }, [awaitingClaim, controller, pollIntervalMs])
 
   return { controller, snapshot }
+}
+
+function isAwaitingClaim(snapshot: ServerMessageQueueSnapshot): boolean {
+  return (
+    snapshot.lastOperation.kind === 'queued' ||
+    snapshot.lastOperation.kind === 'reconciling' ||
+    snapshot.items.some((item) => item.status === 'pending')
+  )
+}
+
+/** Keep an open conversation current even when a separate process supplied its first input. */
+export function useWatchForQueueArrivals(
+  conversationId: string | null | undefined,
+  controller: ServerMessageQueueController,
+  snapshot: ServerMessageQueueSnapshot,
+) {
+  const enabled = useAgentInboxAccepting()
+  const watch = Boolean(conversationId) && enabled && !isAwaitingClaim(snapshot)
+  useEffect(() => {
+    if (!watch) return
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void controller.refresh()
+    }
+    const timer = window.setInterval(refreshVisible, INBOX_POLL_INTERVAL_MS)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
+  }, [watch, controller])
 }

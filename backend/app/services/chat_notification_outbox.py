@@ -13,8 +13,10 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.notifications import Target, notify
+from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
+from app.feature_settings import work_notices_permitted
 from app.models.chat_notification_outbox import ChatNotificationOutbox
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -38,10 +40,14 @@ class _Transition:
     goal_revision: int | None = None
 
 
-async def _enqueue(
-    db: AsyncSession, intent: _Transition, *, admitted_with_notice: bool = False
-) -> None:
-    if not settings.chat_work_notifications_enabled and not admitted_with_notice:
+def _recipient(ref: _Transition | ChatNotificationOutbox) -> OrgContext:
+    return OrgContext(tenant_id=ref.tenant_id, org_id=ref.org_id, user_id=ref.user_id)
+
+
+async def _enqueue(db: AsyncSession, intent: _Transition) -> None:
+    # The installation's stop: no new notice is queued for anyone. It is about notices
+    # only; the work that ended and its result for the conversation are someone else's.
+    if not settings.chat_work_notifications_enabled:
         return
 
     # Producers run in the transaction that owns the transition. Never persist a
@@ -61,11 +67,7 @@ async def _enqueue(
     ).one_or_none()
     if source is None:
         raise ValueError("Work notification source does not match its recipient and conversation")
-    # Jobs admitted before switch-off keep their existing completion promise.
-    if not settings.chat_work_notifications_enabled and tuple(source) != (
-        "independent_job",
-        "completed",
-    ):
+    if not await work_notices_permitted(db, _recipient(intent), intent.kind):
         return
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     statement = insert(ChatNotificationOutbox).values(asdict(intent))
@@ -78,7 +80,6 @@ async def enqueue_independent_completion(
     db: AsyncSession,
     *,
     job_id: UUID,
-    admitted_with_notice: bool = False,
     tenant_id: UUID,
     org_id: UUID,
     user_id: UUID,
@@ -100,7 +101,6 @@ async def enqueue_independent_completion(
             artifact_id=artifact_id,
             version_id=version_id,
         ),
-        admitted_with_notice=admitted_with_notice,
     )
 
 
@@ -189,6 +189,11 @@ async def drain_chat_notification_outbox(
         processed += 1
         try:
             async with db.begin_nested():
+                # Preferences may have changed since enqueue, including while a retry waited.
+                if not await work_notices_permitted(db, _recipient(row), row.kind):
+                    row.status = "suppressed"
+                    row.finished_at = now
+                    continue
                 notification = None
                 if row.kind == "chat_goal.approval_requested":
                     from app.services.chat_notification_approval import publish_goal_approval

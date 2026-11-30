@@ -133,9 +133,9 @@ async def protocol_broker_generator(
     *,
     thread_id: str,
     params: SubscribeParams,
-    after_id: str | None,
+    events: AsyncGenerator[BrokeredEvent, None],
 ) -> AsyncGenerator[str, None]:
-    async for event in broker.subscribe(after_id=after_id):
+    async for event in events:
         broker_event_id = event.get("id")
         cursor = broker_event_id if isinstance(broker_event_id, str) and broker_event_id else None
         for protocol_event in protocol_events_from_broker(

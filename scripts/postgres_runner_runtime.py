@@ -27,6 +27,15 @@ OWNER_LABEL: Final = "dev.moldy.postgres-test-owner"
 IMAGE: Final = "postgres:16-alpine"
 QUEUE_CONCURRENCY_TARGETS: Final = (
     "tests/integration/test_conversation_queue_concurrency.py",
+    "tests/integration/test_conversation_job_transaction.py",
+    "tests/integration/test_conversation_worker_ownership.py",
+    "tests/integration/test_run_wake_postgres.py",
+    "tests/integration/test_worker_checkpoint_startup.py",
+    "tests/integration/test_committed_stream_postgres.py",
+    "tests/integration/test_stored_run_command_rls_postgres.py",
+    "tests/integration/test_scheduler_leadership.py",
+    "tests/integration/test_agent_stream_delivery_postgres.py",
+    "tests/integration/test_run_capacity_concurrency.py",
     "tests/integration/test_chat_steer_concurrency.py",
     "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
     "tests/integration/test_steer_recovery.py",
@@ -367,10 +376,9 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "import os,signal;os.kill(os.getpid(),signal.SIGINT)",
         ],
     }
-    # company-administration keeps the 600s named-lane budget; it is unmeasured and should be
-    # revisited after the first native run of that lane.
-    # The full lane (372 nodes) takes about 15 minutes on a CI runner.
-    result = run_command(commands[kind], env=env, timeout=1800 if kind == "all" else 600)
+    # The 241-test company lane needs more than ten minutes on native PostgreSQL.
+    timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
+    result = run_command(commands[kind], env=env, timeout=timeout)
     target = parse_lane_dsns(
         LaneDsns(
             env["DATABASE_URL"],

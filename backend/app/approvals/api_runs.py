@@ -25,7 +25,6 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,19 +75,34 @@ async def final_answer(
     tenant: TenantScoped,
     conversation_id: uuid.UUID,
     secret_values: Iterable[str],
+    *,
+    run_id: uuid.UUID | None = None,
 ) -> str:
     """The conversation's last message as the wait endpoint answers it (projected, masked)."""
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
     from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
     from app.agent_runtime.message_utils import content_to_text
     from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
     from app.agent_runtime.protocol_redaction import redact_protocol_data
 
     saver = await conversation_checkpointer(str(conversation_id), tenant, db=db)
-    found = await saver.aget_tuple({"configurable": {"thread_id": str(conversation_id)}})
-    channels: dict[str, Any] = (found.checkpoint.get("channel_values") or {}) if found else {}
-    messages = channels.get("messages") or []
+    if run_id is None:
+        found = await saver.aget_tuple({"configurable": {"thread_id": str(conversation_id)}})
+    else:
+        found = await run_checkpoint(
+            conversation_id, run_id, saver=saver, tenant_id=tenant.tenant_id
+        )
+    messages = await checkpoint_messages(saver, found) if found else []
     if not messages or not hasattr(messages[-1], "content"):
         return ""
+    if run_id is not None:
+        last = messages[-1]
+        if not isinstance(last, AIMessage) or last.tool_calls or last.invalid_tool_calls:
+            return ""
+        if last.additional_kwargs.get("phase") == "commentary":
+            return ""
     content = project_offload_egress_data(messages[-1].content)
     return content_to_text(
         redact_protocol_data("messages", content, secret_values=list(secret_values))
@@ -102,31 +116,41 @@ async def settle(
     if status == "interrupted":
         return  # waiting again: the new requests carry the API run on
     async with tenant_session(context, maker=async_session) as db:
-        row = (
-            await db.execute(
-                select(ApprovalRequest)
-                .where(
-                    ApprovalRequest.resumed_run_id == run_id,
-                    ApprovalRequest.api_run_id.is_not(None),
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if row is None or row.api_run_id is None:
-            return
-        api_run = await db.get(AgentApiRun, row.api_run_id, with_for_update=True)
-        if api_run is None or api_run.status != WAITING or row.conversation_id is None:
-            return  # an API run only waits on tool requests, which always have a conversation
-        if row.status == "expired":
-            _fail(api_run, EXPIRED_CODE, "the approval request expired")
-        elif status == "completed":
-            api_run.status = "succeeded"
-            answer = await final_answer(db, context, row.conversation_id, secret_values)
-            api_run.output = {"answer": answer}
-            api_run.finished_at = utc_now_naive()
-        else:
-            _fail(api_run, FAILED_CODE, f"the resumed run ended {status}")
+        await settle_in_transaction(db, run_id, status, context, secret_values)
         await db.commit()
+
+
+async def settle_in_transaction(
+    db: AsyncSession,
+    run_id: uuid.UUID,
+    status: str,
+    context: OrgContext,
+    secret_values: Iterable[str],
+) -> None:
+    row = (
+        await db.execute(
+            select(ApprovalRequest)
+            .where(
+                ApprovalRequest.resumed_run_id == run_id,
+                ApprovalRequest.api_run_id.is_not(None),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None or row.api_run_id is None:
+        return
+    api_run = await db.get(AgentApiRun, row.api_run_id, with_for_update=True)
+    if api_run is None or api_run.status != WAITING or row.conversation_id is None:
+        return  # an API run only waits on tool requests, which always have a conversation
+    if row.status == "expired":
+        _fail(api_run, EXPIRED_CODE, "the approval request expired")
+    elif status == "completed":
+        api_run.status = "succeeded"
+        answer = await final_answer(db, context, row.conversation_id, secret_values)
+        api_run.output = {"answer": answer}
+        api_run.finished_at = utc_now_naive()
+    else:
+        _fail(api_run, FAILED_CODE, f"the resumed run ended {status}")
 
 
 async def abandon(tenant: TenantScoped, request_ids: Iterable[uuid.UUID]) -> None:

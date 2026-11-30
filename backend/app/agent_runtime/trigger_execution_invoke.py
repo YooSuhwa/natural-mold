@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import resolved_llm_credential_scope
+from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import AgentIdentityError
 from app.agent_runtime.run_error_codes import denial_error_code
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
@@ -27,6 +29,7 @@ from app.approvals.emergency import STOPPED_CODE
 from app.config import settings
 from app.database import tenant_session
 from app.exceptions import AppError
+from app.guardrails.history import watch_refused_input
 from app.guardrails.policy import resolve as resolve_guardrails
 from app.guardrails.policy import resolve_tool_risk
 from app.models.agent import Agent
@@ -56,6 +59,8 @@ async def _configure_legacy_children(db: AsyncSession, agent: Agent, cfg: AgentC
 @dataclass(frozen=True, slots=True)
 class TriggerInvoked:
     output: Any
+    # The conversation run whose request a guardrail or the provider refused, if any.
+    refused_run_id: uuid.UUID | None = None
 
 
 async def invoke_trigger_run(
@@ -80,6 +85,9 @@ async def invoke_trigger_run(
     )
     llm_credential_scope = resolved_llm_credential_scope()
     fallback_chain = await _executor_attr("_resolve_fallback_chain")(db, agent.model_fallback_list)
+    fallback_chain = await bind_fallback_credentials(
+        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+    )
     cfg = build_trigger_agent_config(
         TriggerConfigSource(
             agent=agent,
@@ -185,15 +193,19 @@ async def invoke_trigger_run(
         return await invoke()
 
     try:
-        if prepared:
-            # Task 10 I18: lock, revalidate, materialize and dispatch the lease;
-            # unsupported shapes fall back to the legacy invoke before the marker.
-            target = trigger_service.PreparedTriggerTarget(
-                trigger.id, run.id, run.source == "run_now", ownership
-            )
-            output = await trigger_service.run_prepared_trigger_execution(target, legacy_fallback)
-        else:
-            output = await trigger_service.run_owned_execution(ownership, invoke)
+        # A guardrail block or provider refusal of the scheduled request is noted here (A1, A2).
+        with watch_refused_input() as refused:
+            if prepared:
+                # Task 10 I18: lock, revalidate, materialize and dispatch the lease;
+                # unsupported shapes fall back to the legacy invoke before the marker.
+                target = trigger_service.PreparedTriggerTarget(
+                    trigger.id, run.id, run.source == "run_now", ownership
+                )
+                output = await trigger_service.run_prepared_trigger_execution(
+                    target, legacy_fallback
+                )
+            else:
+                output = await trigger_service.run_owned_execution(ownership, invoke)
     except trigger_service.PreparedTriggerTerminalError as exc:
         logger.info("Trigger %s %s before activation", trigger_id, exc.status)
         await trigger_service.finish_trigger_run(
@@ -257,4 +269,5 @@ async def invoke_trigger_run(
             )
         await db.refresh(run)
         return TriggerOutcome(run)
-    return TriggerInvoked(output)
+    refused_run = accepted.run_id if refused or refused.steer_message_ids else None
+    return TriggerInvoked(output, refused_run_id=refused_run)

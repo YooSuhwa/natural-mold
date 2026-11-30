@@ -31,7 +31,6 @@ from app.agent_runtime.runtime_agent_builder import build_agent
 from app.authz.org_context import OrgContext
 from app.child_tasks import persistence as child_tasks_runtime
 from app.child_tasks.errors import ChildTaskStopped
-from app.config import settings
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation_run import ConversationRun
@@ -48,6 +47,7 @@ from tests.authz.test_prepared_runtime_installed_compiler import (
     model,
     tool_messages,
 )
+from tests.feature_setting_helpers import enable_child_instructions
 from tests.sqlite_test_engine import TestSession
 
 type SessionScope = Callable[[OrgContext], AbstractAsyncContextManager[AsyncSession]]
@@ -222,7 +222,7 @@ def scoped_session(monkeypatch: pytest.MonkeyPatch) -> SessionScope:
             yield session
 
     monkeypatch.setattr(delegated_child_control, "tenant_session", scoped_session)
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     return scoped_session
 
 
@@ -398,7 +398,7 @@ async def test_approval_holds_instruction_until_exact_child_resumes(
         assert stopped.status == "cancelled"
         assert [receipt.status for receipt in stopped.instructions] == ["cancelled"]
     if decision == "feature_disabled":
-        monkeypatch.setattr(settings, "child_tasks_enabled", False)
+        enable_child_instructions(monkeypatch, False)
     async with scoped_session(context) as db:
         resumed = await resume_case(db, child_case)
     resumed_graph = child_graph(

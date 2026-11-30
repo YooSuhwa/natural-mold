@@ -12,6 +12,7 @@ from app import dependencies
 from app.agent_runtime.memory_paths import allowed_scopes_for
 from app.authz.memory_agent_access import agent_edit_context
 from app.authz.org_context import OrgContext
+from app.authz.org_control import OrgControlTarget, load_org_write_control
 from app.authz.policies import PRIVATE, RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
@@ -140,7 +141,7 @@ async def get_agent_memory_settings(
     settings = await memory_service.get_agent_settings(db, agent_id, scope)
     if settings is None:
         raise agent_not_found()
-    return AgentMemorySettingsOut.model_validate(settings)
+    return await _agent_settings_out(db, settings, scope)
 
 
 @router.patch(
@@ -162,7 +163,18 @@ async def update_agent_memory_settings(
     settings = await update(db, agent_id, owner, payload, actor=context)
     if settings is None:
         raise agent_not_found()
-    return AgentMemorySettingsOut.model_validate(settings)
+    return await _agent_settings_out(db, settings, owner)
+
+
+async def _agent_settings_out(
+    db: AsyncSession, settings: object, scope: OrgContext
+) -> AgentMemorySettingsOut:
+    from app.services.agent_memory_settings import company_records_ceiling
+
+    out = AgentMemorySettingsOut.model_validate(settings)
+    return out.model_copy(
+        update={"company_records_ceiling": await company_records_ceiling(db, scope.tenant_id)}
+    )
 
 
 @router.get("/api/memories", response_model=list[MemoryRecordOut])
@@ -781,8 +793,16 @@ async def put_memory_vector(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
 ) -> MemoryVectorStatusOut:
+    if payload.expected_org_id is not None and payload.expected_org_id != context.org_id:
+        raise ValidationError("MEMORY_ORGANIZATION_CHANGED", "현재 조직을 다시 확인해 주세요")
+    recall_only = payload.recall_mode is not None and not payload.drop_vectors
+    if recall_only:
+        # The service checks that model_id still matches the locked company choice.
+        await load_org_write_control(
+            db, user, OrgControlTarget(context.org_id, "can_manage_policy"), context.tenant_id
+        )
     admin = await load_tenant_admin_context(
-        db, user, TenantAdminTarget(context.tenant_id, permission="can_manage_tenant")
+        db, user, TenantAdminTarget(context.tenant_id, None if recall_only else "can_manage_tenant")
     )
     result = await memory_vectors.change(
         db,
@@ -793,7 +813,7 @@ async def put_memory_vector(
         drop_vectors=payload.drop_vectors,
         recall_mode=payload.recall_mode,
     )
-    return _vector_out(result, can_manage=True)
+    return _vector_out(result, can_manage="can_manage_tenant" in admin.permissions)
 
 
 # Plan 15 (Q9, 5.11, 5.6): the company memory policy (company admins; a personal owner).

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.database import tenant_session
 from app.exceptions import AppError
+from app.jobs import wake
 from app.models.conversation import Conversation
 from app.services import conversation_stream_service
 from app.services.ag_ui_journal import JournalPage, read_journal_page
@@ -243,21 +244,25 @@ class _Reader:
         # commits. A busy token stream never triggers one ACL rebuild per tick.
         loop = asyncio.get_running_loop()
         until = loop.time() + delay
-        while (remaining := until - loop.time()) > interval:
-            await asyncio.sleep(interval)
-            async with tenant_session(
-                self.source.context, maker=conversation_stream_service.async_session
-            ) as db:
-                if await committed_run_changed(
-                    db,
-                    self.source.context,
-                    target.run,
-                    projection.generation,
-                    projection.source_ordinal,
-                    self.trace_status,
-                ):
-                    return
-        await asyncio.sleep(max(0.0, remaining))
+        # The writer's commit wakes this read in every process that listens. Without a
+        # listener the same SELECT runs on the short timer, as before.
+        with wake.Waiter(target.run.conversation_id, target.run.id) as woken:
+            # Registered, then checked, then slept: a commit between the caller's read and
+            # this wait is seen by the check, and one after it wakes the sleep.
+            while (remaining := until - loop.time()) > 0:
+                async with tenant_session(
+                    self.source.context, maker=conversation_stream_service.async_session
+                ) as db:
+                    if await committed_run_changed(
+                        db,
+                        self.source.context,
+                        target.run,
+                        projection.generation,
+                        projection.source_ordinal,
+                        self.trace_status,
+                    ):
+                        return
+                await woken.wait(min(remaining, wake.poll_seconds(interval, 1.0)))
 
     def parse(self, token: str) -> CursorPosition:
         if self.target is None:

@@ -105,11 +105,12 @@ export const conversationRunInputsApi = {
     conversationId: string,
     inputId: string,
     expectedRevision: number,
+    targetRunId?: string,
   ): Promise<ConversationRunInput> =>
     parseItem(
       apiFetch<unknown>(`${conversationQueueItemPath(conversationId, inputId)}/promote`, {
         method: 'POST',
-        body: JSON.stringify({ expected_revision: expectedRevision }),
+        body: JSON.stringify({ expected_revision: expectedRevision, target_run_id: targetRunId }),
       }),
     ),
   resume: (conversationId: string): Promise<ConversationRunInputList> =>

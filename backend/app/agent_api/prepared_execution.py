@@ -135,6 +135,7 @@ def _ownership(request: ApiOwnedExecution) -> owned.RuntimeOwnershipRequest:
         request.conversation_id,
         request.root_agent_id,
         request.context,
+        write_completion=request.write_completion,
     )
 
 
@@ -234,7 +235,7 @@ async def materialize_api_run(request: ApiOwnedExecution, scope: ApiScope) -> Pr
 @asynccontextmanager
 async def _prepared_ownership(
     request: ApiOwnedExecution, prepared: PreparedApiRun
-) -> AsyncIterator[None]:
+) -> AsyncIterator[OwnedRuntime]:
     """The legacy ownership lifecycle minus the claim (materialization marked running)."""
 
     runtime = OwnedRuntime(_ownership(request), get_run_task_registry().worker_instance_id)
@@ -255,17 +256,19 @@ async def _prepared_ownership(
         async with supervise_owned_run(
             runtime, heartbeat=True, on_failure=failed, on_locally_owned=locally_owned
         ):
-            yield
+            yield runtime
     finally:
         if owns_root:
             await remove_run_root(_run_root_base() / str(request.conversation_run_id))
 
 
 async def execute_prepared_wait(request: ApiOwnedExecution, prepared: PreparedApiRun) -> str:
-    async with _prepared_ownership(request, prepared):
-        return await agent_stream_runner.execute_prepared_agent_invoke(
+    async with _prepared_ownership(request, prepared) as runtime:
+        answer = await agent_stream_runner.execute_prepared_agent_invoke(
             prepared.cfg, prepared.handle, moldy_source="api", run_id=request.public_run_id
         )
+        runtime.flags.api_answer = answer
+        return answer
 
 
 async def stream_prepared_run(

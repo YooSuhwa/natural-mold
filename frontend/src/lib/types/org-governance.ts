@@ -13,6 +13,8 @@ export type ExperienceMemoryDays = number | null | 'default'
 /** `GET /api/orgs/{org_id}/retention`. `conversation_days: null` = unlimited. */
 export interface OrgRetention {
   conversation_days: number | null
+  /** Applies to future pre-summary copies; zero disables new copies. */
+  archive_days: number
   agent_trash_days: number
   removed_member_days: number
   /** PUT is a full replacement: always send it back or it resets to `"default"`. */
@@ -20,6 +22,7 @@ export interface OrgRetention {
 }
 
 export interface OrgRetentionView extends OrgRetention {
+  archive_writes_available: boolean
   updated_at: string
 }
 
@@ -45,6 +48,18 @@ export interface OrgRetentionWrite {
   policy: OrgRetentionView
 }
 
+export type ResearchSearchProvider = 'tavily' | 'searxng'
+export interface ResearchSearchPolicy {
+  providers: ResearchSearchProvider[]
+  searxng_endpoint: string | null
+  monthly_attempt_limit: number
+}
+
+export interface ResearchSearchPolicyView {
+  policy: ResearchSearchPolicy | null
+  updated_at: string
+}
+
 export type LimitScope = 'tenant' | 'org' | 'user' | 'agent'
 
 /** Backend `UsageLimitView`; amounts are decimal strings. */
@@ -60,6 +75,9 @@ export interface UsageLimitView {
   parent_limit: string | null
   allocated: string | null
   default_member_limit: string | null
+  /** Company scope only; older servers omit them. */
+  concurrent_run_limit?: number | null
+  active_runs?: number | null
 }
 
 export type CatalogKind = 'model' | 'tool' | 'skill' | 'mcp_server'

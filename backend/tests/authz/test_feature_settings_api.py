@@ -1,0 +1,385 @@
+"""Feature settings over HTTP: company and organization screens, the user's own settings."""
+
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.feature_settings import (
+    CHAT_RUNNING_ENTER,
+    CHAT_STEER,
+    CHAT_WORKSPACE,
+    WORKSPACE_IDLE_SECONDS,
+)
+from app.models.organization import Organization, Tenant
+from app.models.user import User
+from tests.authz.d04_support import seed_scope
+from tests.authz.d05_support import TEST_ORG_ID
+from tests.authz.e09_support import MEMBER, TENANT, acting_as, actions, make_admin
+from tests.authz.unit_scope_fixture import TEST_TENANT_ID
+from tests.conftest import TEST_USER_ID
+
+COMPANY = f"{TENANT}/features"
+ORG = f"/api/orgs/{TEST_ORG_ID}/features"
+MINE = "/api/me/settings"
+
+
+@pytest.mark.parametrize("accepting", [True, False])
+async def test_my_settings_reports_inbox_installation_switch(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, accepting: bool
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", accepting)
+    response = await client.get(MINE)
+    assert response.status_code == 200
+    assert response.json()["inbox_agent_sources_enabled"] is accepting
+
+
+@pytest.fixture(autouse=True)
+async def _scope(db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    await seed_scope(db)
+    with acting_as(test_app, MEMBER, TEST_ORG_ID):
+        yield
+
+
+def _steer(body: dict) -> dict:
+    return next(row for row in body["features"] if row["key"] == CHAT_STEER)
+
+
+async def _put(client: AsyncClient, path: str, value: bool | str | None, key: str = CHAT_STEER):
+    etag = (await client.get(path)).headers["ETag"]
+    return await client.put(f"{path}/{key}", json={"value": value}, headers={"If-Match": etag})
+
+
+async def test_a_member_sees_that_the_company_has_it_off(client: AsyncClient) -> None:
+    response = await client.get(COMPANY)
+
+    assert response.status_code == 200, response.text
+    assert _steer(response.json()) == {
+        "key": CHAT_STEER,
+        "value": False,
+        "source": "default",
+        "blocked_by": "company",
+        "reason": "company_off",
+        "stored": None,
+        "own": False,
+        "allowed_above": True,
+    }
+    assert response.json()["history"] == []
+
+
+async def test_a_foreign_company_is_404_and_a_member_cannot_change(client: AsyncClient) -> None:
+    assert (await client.get(f"/api/tenants/{uuid4()}/features")).status_code == 404
+
+    refused = await _put(client, COMPANY, True)
+
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "permission_required"
+
+
+async def test_a_company_admin_turns_it_on_with_a_version_and_a_record(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    before = await client.get(COMPANY)
+    stale = await client.put(
+        f"{COMPANY}/{CHAT_STEER}", json={"value": True}, headers={"If-Match": '"x"'}
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "stale_version"
+
+    changed = await _put(client, COMPANY, True)
+
+    assert changed.status_code == 200, changed.text
+    assert changed.headers["ETag"] != before.headers["ETag"]
+    row = _steer(changed.json())
+    assert (row["value"], row["source"], row["stored"], row["blocked_by"]) == (
+        True,
+        "company",
+        True,
+        None,
+    )
+    [entry] = changed.json()["history"]
+    assert (entry["key"], entry["before"], entry["after"], entry["actor_email"]) == (
+        CHAT_STEER,
+        None,
+        True,
+        MEMBER.email,
+    )
+    [event] = [e for e in await actions(TEST_TENANT_ID) if e.action == "feature.setting_update"]
+    assert event.outcome == "success" and event.target_type == "tenant"
+    assert event.event_metadata == {"key": CHAT_STEER, "before": None, "after": True}
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    await db.refresh(tenant)
+    assert tenant.settings["features"] == {CHAT_STEER: True}
+
+    # Saving the same value again changes neither the version nor the history.
+    again = await _put(client, COMPANY, True)
+    assert again.headers["ETag"] == changed.headers["ETag"]
+    assert len(again.json()["history"]) == 1
+
+    cleared = await _put(client, COMPANY, None)
+    assert _steer(cleared.json())["stored"] is None
+    assert _steer(cleared.json())["value"] is False
+    await db.refresh(tenant)
+    assert tenant.settings["features"] == {}
+
+
+async def test_an_operator_stop_does_not_change_what_the_company_itself_says(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "chat_steer_enabled", False)
+
+    row = _steer((await client.get(COMPANY)).json())
+    inherited = _steer((await client.get(ORG)).json())
+
+    # Off because of the operator, and the company's own switch is still off by default.
+    assert (row["value"], row["blocked_by"], row["allowed_above"]) == (False, "operator", False)
+    assert (inherited["blocked_by"], inherited["own"], inherited["allowed_above"]) == (
+        "operator",
+        True,
+        False,
+    )
+
+
+async def test_a_setting_the_layer_does_not_have_is_refused(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+
+    unknown = await _put(client, COMPANY, True, key="chat.unknown")
+    user_only = await _put(client, COMPANY, True, key=CHAT_RUNNING_ENTER)
+
+    assert unknown.status_code == user_only.status_code == 422
+    assert unknown.json()["error"]["code"] == "SETTING_UNKNOWN"
+    assert (await client.get(COMPANY)).json()["history"] == []
+
+
+async def test_an_organization_cannot_exceed_the_company(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    listed = await client.get(ORG)
+    assert listed.status_code == 200, listed.text
+    assert _steer(listed.json())["allowed_above"] is False
+
+    refused = await _put(client, ORG, True)
+
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "SETTING_EXCEEDS_PARENT"
+    organization = await db.get(Organization, TEST_ORG_ID)
+    assert organization is not None
+    await db.refresh(organization)
+    assert "features" not in (organization.settings or {})
+
+
+async def test_an_organization_turns_off_what_the_company_allows(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    assert (await _put(client, COMPANY, True)).status_code == 200
+    inherited = _steer((await client.get(ORG)).json())
+    assert (inherited["value"], inherited["source"], inherited["stored"]) == (True, "company", None)
+
+    changed = await _put(client, ORG, False)
+
+    assert changed.status_code == 200, changed.text
+    row = _steer(changed.json())
+    assert (row["value"], row["source"], row["blocked_by"], row["reason"], row["stored"]) == (
+        False,
+        "organization",
+        "organization",
+        "organization_off",
+        False,
+    )
+    [entry] = changed.json()["history"]
+    assert (entry["before"], entry["after"]) == (None, False)
+    [event] = [e for e in await actions(TEST_ORG_ID) if e.action == "feature.setting_update"]
+    assert event.org_id == TEST_ORG_ID and event.tenant_id == TEST_TENANT_ID
+    # The company's own history is separate from the organization's.
+    assert len((await client.get(COMPANY)).json()["history"]) == 1
+    mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
+    assert (mine[CHAT_STEER]["value"], mine[CHAT_STEER]["blocked_by"]) == (False, "organization")
+
+
+async def test_a_member_reads_the_organization_but_cannot_change_it(client: AsyncClient) -> None:
+    listed = await client.get(ORG)
+    assert listed.status_code == 200, listed.text
+    assert _steer(listed.json())["value"] is False
+
+    refused = await client.put(
+        f"{ORG}/{CHAT_STEER}", json={"value": False}, headers={"If-Match": listed.headers["ETag"]}
+    )
+
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "permission_required"
+    assert (await client.get(f"/api/orgs/{uuid4()}/features")).status_code == 404
+
+
+async def test_my_settings_show_what_applies_and_keep_my_choice(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    response = await client.get(MINE)
+
+    assert response.status_code == 200, response.text
+    mine = {row["key"]: row for row in response.json()["settings"]}
+    assert mine[CHAT_STEER]["value"] is False and mine[CHAT_STEER]["editable"] is False
+    assert mine[CHAT_RUNNING_ENTER] == {
+        "key": CHAT_RUNNING_ENTER,
+        "value": "queue",
+        "source": "default",
+        "blocked_by": None,
+        "reason": None,
+        "choices": ["queue", "steer"],
+        "editable": True,
+        "stored": None,
+    }
+
+    changed = await client.patch(MINE, json={"values": {CHAT_RUNNING_ENTER: "steer"}})
+
+    assert changed.status_code == 200, changed.text
+    chosen = {row["key"]: row for row in changed.json()["settings"]}[CHAT_RUNNING_ENTER]
+    assert (chosen["value"], chosen["source"], chosen["stored"]) == ("steer", "user", "steer")
+    assert (await client.get(MINE)).json() == changed.json()
+    user = await db.get(User, TEST_USER_ID)
+    assert user is not None
+    await db.refresh(user)
+    assert user.preferences == {CHAT_RUNNING_ENTER: "steer"}
+
+    cleared = await client.patch(MINE, json={"values": {CHAT_RUNNING_ENTER: None}})
+    assert {r["key"]: r for r in cleared.json()["settings"]}[CHAT_RUNNING_ENTER]["value"] == "queue"
+
+
+async def test_my_settings_refuse_what_is_not_mine_to_choose(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    for values in ({CHAT_STEER: True}, {CHAT_RUNNING_ENTER: "later"}, {"chat.unknown": "x"}):
+        refused = await client.patch(MINE, json={"values": values})
+        assert refused.status_code == 422, refused.text
+    user = await db.get(User, TEST_USER_ID)
+    assert user is not None
+    await db.refresh(user)
+    assert user.preferences == {}
+
+
+async def test_operator_stop_rejects_enabling_but_allows_reset(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    assert (await _put(client, COMPANY, True)).status_code == 200
+    monkeypatch.setattr(settings, "chat_steer_enabled", False)
+    for path in (COMPANY, ORG):
+        row = _steer((await client.get(path)).json())
+        assert not row["allowed_above"] and not row["value"]
+        assert (await _put(client, path, True)).status_code == 422
+        assert (await _put(client, path, None)).status_code == 200
+
+
+async def test_feature_updates_require_json_boolean(client: AsyncClient, db: AsyncSession) -> None:
+    await make_admin(db)
+    version = (await client.get(COMPANY)).headers["ETag"]
+    for invalid in (1, "true"):
+        response = await client.put(
+            f"{COMPANY}/{CHAT_STEER}", json={"value": invalid}, headers={"If-Match": version}
+        )
+        assert response.status_code == 422
+    assert (await client.get(COMPANY)).json()["history"] == []
+
+
+async def test_persistent_workspace_keeps_legacy_choice_and_is_bounded_by_operator(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    organization = await db.get(Organization, TEST_ORG_ID)
+    assert organization is not None
+    organization.settings = {"goal_sandbox_enabled": True}
+    await db.commit()
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    monkeypatch.setattr(settings, "goal_sandbox_idle_seconds", 150)
+
+    def workspace(body: dict) -> dict:
+        return next(row for row in body["features"] if row["key"] == CHAT_WORKSPACE)
+
+    blocked = workspace((await client.get(ORG)).json())
+    assert blocked["stored"] is True and blocked["reason"] == "operator_stop"
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", True)
+    active = (await client.get(ORG)).json()
+    assert workspace(active)["value"] is True
+    idle = next(row for row in active["limits"] if row["key"] == WORKSPACE_IDLE_SECONDS)
+    assert idle["value"] == "150" and idle["source"] == "operator"
+    assert idle["choices"] == ["15", "30", "60", "120"]
+    assert (await _put(client, ORG, "300", key=WORKSPACE_IDLE_SECONDS)).status_code == 422
+    assert (await _put(client, ORG, "120", key=WORKSPACE_IDLE_SECONDS)).status_code == 200
+
+    reset = await _put(client, ORG, None, key=CHAT_WORKSPACE)
+    assert reset.status_code == 200
+    assert workspace(reset.json())["stored"] is None and workspace(reset.json())["value"] is False
+    await db.refresh(organization)
+    assert "goal_sandbox_enabled" not in organization.settings
+
+
+async def test_update_merges_the_latest_locked_preferences(db: AsyncSession) -> None:
+    from sqlalchemy import update
+
+    from app.services.feature_settings_admin import update_my_settings
+    from tests.authz.unit_scope_fixture import unit_context
+
+    cached = await db.get(User, TEST_USER_ID)
+    assert cached is not None and cached.preferences == {}
+    await db.execute(
+        update(User)
+        .where(User.id == TEST_USER_ID)
+        .values(preferences={"other.choice": "saved"})
+        .execution_options(synchronize_session=False)
+    )
+    await update_my_settings(db, MEMBER, unit_context(TEST_USER_ID), {CHAT_RUNNING_ENTER: "steer"})
+    await db.refresh(cached)
+    assert cached.preferences == {"other.choice": "saved", CHAT_RUNNING_ENTER: "steer"}
+
+
+async def test_the_workspace_row_says_why_the_measurement_does_not_let_reuse_run(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D2: with the installation switch on, the settings say what the operator still owes."""
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", False)
+    assert (await client.get(ORG)).json()["workspace"] is None
+
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "skill_sandbox_image", "worker:latest")
+    assert (await client.get(ORG)).json()["workspace"] == {
+        "readiness": "image_not_pinned",
+        "approved_packages": 0,
+    }
+    monkeypatch.setattr(settings, "skill_sandbox_image", "sha256:" + "a" * 64)
+    monkeypatch.setattr(settings, "goal_sandbox_evidence_path", None)
+    assert (await client.get(ORG)).json()["workspace"]["readiness"] == "no_evidence"
+
+
+async def test_my_settings_keep_showing_my_choice_while_the_organization_has_it_off(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """stage4e: a locked setting still says what I saved, so turning it back on restores it."""
+    from app.feature_settings import CHAT_PAST_CONVERSATIONS
+
+    user = await db.get(User, TEST_USER_ID)
+    organization = await db.get(Organization, TEST_ORG_ID)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert user is not None and organization is not None and tenant is not None
+    tenant.settings = {**(tenant.settings or {}), "features": {CHAT_PAST_CONVERSATIONS: True}}
+    user.preferences = {CHAT_PAST_CONVERSATIONS: True}
+    organization.settings = {
+        **(organization.settings or {}),
+        "features": {CHAT_PAST_CONVERSATIONS: False},
+    }
+    await db.commit()
+
+    mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
+    past = mine[CHAT_PAST_CONVERSATIONS]
+    assert (past["value"], past["blocked_by"], past["stored"]) == (False, "organization", True)
+    # A setting the user has no layer of stores nothing for the user.
+    assert mine[CHAT_STEER]["stored"] is None

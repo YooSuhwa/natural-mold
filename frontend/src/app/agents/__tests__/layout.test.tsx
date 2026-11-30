@@ -21,6 +21,18 @@ vi.mock('@/i18n/scoped-messages', () => ({
 }))
 
 describe('AgentsLayout', () => {
+  it('loads the approval inbox messages for child task cards in conversations', () => {
+    render(
+      <AgentsLayout>
+        <span>conversation</span>
+      </AgentsLayout>,
+    )
+
+    expect(
+      screen.getByTestId('scoped-provider').getAttribute('data-namespaces')?.split(','),
+    ).toContain('approvals')
+  })
+
   it('includes skill messages when agent dialogs render skill quality badges', async () => {
     const layout = await AgentsLayout({ children: <span>agent settings</span> })
 

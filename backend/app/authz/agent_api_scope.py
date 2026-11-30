@@ -43,8 +43,8 @@ def private_api_key_predicate(context: OrgContext) -> ColumnElement[bool]:
     return and_(private_scope_predicate(AgentApiKey, context), ~invalid_child)
 
 
-def api_run_of_key_owner(owner_id: uuid.UUID, tenant_id: uuid.UUID) -> ColumnElement[bool]:
-    """An API run the key's owner started, in the key's company (``GET /v1/runs/{id}``)."""
+def api_run_of_key_owner(owner_id: uuid.UUID | None, tenant_id: uuid.UUID) -> ColumnElement[bool]:
+    """Bind an API run to the key owner and company for reads and job claims."""
     return and_(AgentApiRun.user_id == owner_id, AgentApiRun.tenant_id == tenant_id)
 
 

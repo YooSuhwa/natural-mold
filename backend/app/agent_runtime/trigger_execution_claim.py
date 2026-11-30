@@ -43,7 +43,12 @@ class TriggerClaim:
 
 
 async def claim_trigger_run(
-    db: AsyncSession, trigger_id: str, trigger_uuid: uuid.UUID, *, force: bool
+    db: AsyncSession,
+    trigger_id: str,
+    trigger_uuid: uuid.UUID,
+    *,
+    force: bool,
+    firing_id: uuid.UUID | None = None,
 ) -> TriggerClaim | AgentTriggerRun | None:
     # SEC-3 duplicate guard: lock the trigger row so concurrent entries
     # (scheduled fire vs user run-now, which bypasses APScheduler's
@@ -76,6 +81,10 @@ async def claim_trigger_run(
         )
         if trigger is None:
             return None
+        if firing_id is not None:
+            accepted = await db.get(AgentTriggerRun, firing_id)
+            if accepted is not None:
+                return accepted
         use_runtime_link_view(db)  # F-03 (10.6): broken links are never bound to a run
         agent = await chat_service.get_agent_with_tools(db, trigger.agent_id, context)
         if agent is None:
@@ -89,7 +98,9 @@ async def claim_trigger_run(
         )
     except AppError as exc:
         logger.info("Trigger %s skipped (authorization: %s)", trigger_id, exc.code)
-        return await trigger_service.record_blocked_claim(db, trigger_uuid, exc, force=force)
+        return await trigger_service.record_blocked_claim(
+            db, trigger_uuid, exc, force=force, firing_id=firing_id
+        )
 
     in_flight = await trigger_service.find_in_flight_run(db, trigger_uuid)
     if in_flight is not None:
@@ -102,6 +113,7 @@ async def claim_trigger_run(
         db,
         trigger,
         source="run_now" if force else "scheduled",
+        firing_id=firing_id,
     )
     tools = runtime.tools_config
     return TriggerClaim(

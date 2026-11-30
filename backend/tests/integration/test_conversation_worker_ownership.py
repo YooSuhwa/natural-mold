@@ -1,0 +1,218 @@
+"""PostgreSQL row locks and attempt fencing for the durable conversation worker."""
+
+import asyncio
+import uuid
+from datetime import timedelta
+
+import pytest
+
+from app.jobs import service
+from app.models.job import Job
+from tests.authz.unit_scope_fixture import unit_context
+from tests.integration.test_conversation_queue_concurrency import (
+    _postgres_session_factory,
+    _seed_conversation,
+)
+
+pytestmark = pytest.mark.integration
+
+
+async def test_reclaimed_lease_rejects_the_previous_attempt_even_for_the_same_worker_id() -> None:
+    sessions, engine = _postgres_session_factory()
+    try:
+        user, _, _ = await _seed_conversation(sessions)
+        job_type = f"test.reclaim.{uuid.uuid4().hex}"
+        async with sessions() as db:
+            job = await service.enqueue(
+                db,
+                unit_context(user),
+                service.EnqueueRequest(job_type, {}, max_attempts=2),
+                actor_id=user,
+            )
+            await db.commit()
+            first = await service.claim(db, worker_id="same", types=(job_type,), lease={})
+            assert first and first.job_id == job.id
+        async with sessions() as replacement:
+            row = await replacement.get(Job, job.id, with_for_update=True)
+            assert row
+            row.lease_until = service.now() - timedelta(seconds=1)
+            await replacement.commit()
+            # Keep the replacement's row lock while the old attempt tries to finish.
+            row = await replacement.get(Job, job.id, with_for_update=True)
+            assert row
+            waiting = asyncio.Event()
+
+            async def old_finish() -> bool:
+                async with sessions() as old:
+                    waiting.set()
+                    return await service.succeed(old, job.id, "same", {}, attempt=first.attempt)
+
+            pending = asyncio.create_task(old_finish())
+            await waiting.wait()
+            next_claim = await service.claim(
+                replacement, worker_id="same", types=(job_type,), lease={}
+            )
+            assert next_claim and next_claim.attempt == first.attempt + 1
+            assert not await asyncio.wait_for(pending, 5)
+        async with sessions() as db:
+            assert await service.heartbeat(db, job.id, "same", lease_seconds=30, attempt=1) is None
+            assert not await service.canceled(db, job.id, "same", attempt=1)
+            assert (
+                await service.fail(
+                    db, job.id, "same", code="old", message="", retry=False, attempt=1
+                )
+                is None
+            )
+            assert await service.succeed(db, job.id, "same", {"winner": 2}, attempt=2)
+            final = await db.get(Job, job.id)
+            assert final and final.result == {"winner": 2} and final.state == "succeeded"
+    finally:
+        await engine.dispose()
+
+
+async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from app.conversation_runs.site import RUN_JOB
+    from app.jobs import registry
+    from app.jobs.context import JobContext
+    from app.jobs.worker import Worker
+
+    sessions, engine = _postgres_session_factory()
+    try:
+        user, _, _ = await _seed_conversation(sessions)
+        worker = Worker(worker_id="blocked-heartbeat", maker=sessions, types=(RUN_JOB,))
+        job_type = registry.get(RUN_JOB)
+        assert job_type
+        active, lost = asyncio.Event(), asyncio.Event()
+
+        async def running(context: JobContext) -> dict[str, bool]:
+            active.set()
+            await context.lease_lost.wait()
+            lost.set()
+            return {"lease_lost": True}
+
+        monkeypatch.setitem(
+            registry._TYPES, RUN_JOB, replace(job_type, handler=running, lease_seconds=3)
+        )
+        async with sessions() as db:
+            job = await service.enqueue(
+                db, unit_context(user), service.EnqueueRequest(RUN_JOB, {}), actor_id=user
+            )
+            job.state, job.attempts, job.locked_by = "running", 1, worker.worker_id
+            until = service.now() + timedelta(seconds=3)
+            job.lease_until = until
+            claim = service.Claim(
+                job.id,
+                job.tenant_id,
+                job.org_id,
+                user,
+                RUN_JOB,
+                1,
+                asyncio.get_running_loop().time() + 3,
+            )
+            await db.commit()
+        async with sessions() as blocker:
+            await blocker.get(Job, job.id, with_for_update=True)
+            handler = asyncio.create_task(worker._run(claim))
+            try:
+                await asyncio.wait_for(active.wait(), 2)
+                # The real heartbeat UPDATE cannot acquire its row, yet the chat handler
+                # must observe the last confirmed lease deadline and stop.
+                await asyncio.wait_for(lost.wait(), 5)
+                await asyncio.wait_for(handler, 3)
+                still_running = await blocker.get(Job, job.id)
+                assert (
+                    still_running and still_running.state == "running" and not still_running.result
+                )
+            finally:
+                await blocker.rollback()
+                if not handler.done():
+                    handler.cancel()
+                    await asyncio.gather(handler, return_exceptions=True)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("skew_seconds", [-45, 45])
+async def test_queue_timing_uses_postgres_time_on_a_skewed_host(
+    monkeypatch: pytest.MonkeyPatch, skew_seconds: int
+) -> None:
+    from sqlalchemy import func, select
+
+    from app.conversation_runs import site
+    from app.models.job import JobWorker
+
+    sessions, engine = _postgres_session_factory()
+    try:
+        user, _, _ = await _seed_conversation(sessions)
+        key = f"test.clock.{uuid.uuid4().hex}"
+        async with sessions() as db:
+            clock = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+            monkeypatch.setattr(service, "now", lambda: clock + timedelta(seconds=skew_seconds))
+            await service.record_worker(
+                db, key, hostname="skew", types=(key,), started=service.now()
+            )
+            worker = await db.get(JobWorker, key)
+            assert worker and abs((worker.heartbeat_at - clock).total_seconds()) < 5
+            assert await site.worker_alive(db, key)
+            worker.heartbeat_at = clock - timedelta(seconds=31)
+            await db.commit()
+            assert not await site.worker_alive(db, key)
+
+            job = await service.enqueue(
+                db, unit_context(user), service.EnqueueRequest(key, {}), actor_id=user
+            )
+            await db.commit()
+            assert abs((job.run_after - clock).total_seconds()) < 5
+            lease = await service.claim(db, worker_id=key, types=(key,), lease={key: 30})
+            assert lease and lease.job_id == job.id
+            assert 25 < lease.lease_deadline - asyncio.get_running_loop().time() <= 30
+            await db.refresh(job)
+            assert job.lease_until and 25 < (job.lease_until - clock).total_seconds() < 35
+            assert (
+                await service.heartbeat(db, job.id, key, lease_seconds=60, attempt=lease.attempt)
+                is False
+            )
+            await db.refresh(job)
+            assert job.lease_until and 55 < (job.lease_until - clock).total_seconds() < 65
+            assert (
+                await service.fail(
+                    db, job.id, key, code="retry", message="", retry=True, attempt=lease.attempt
+                )
+                == "queued"
+            )
+            await db.refresh(job)
+            assert 5 < (job.run_after - clock).total_seconds() < 15
+    finally:
+        await engine.dispose()
+
+
+async def test_waiting_for_a_row_lock_past_lease_expiry_rejects_the_heartbeat() -> None:
+    from sqlalchemy import func, select
+
+    sessions, engine = _postgres_session_factory()
+    try:
+        user, _, _ = await _seed_conversation(sessions)
+        key = f"test.expiry.{uuid.uuid4().hex}"
+        async with sessions() as db:
+            job = await service.enqueue(
+                db, unit_context(user), service.EnqueueRequest(key, {}), actor_id=user
+            )
+            await db.commit()
+            lease = await service.claim(db, worker_id=key, types=(key,), lease={key: 1})
+            assert lease
+        async with sessions() as blocker, sessions() as waiting:
+            await blocker.get(Job, job.id, with_for_update=True)
+            renewal = asyncio.create_task(
+                service.heartbeat(waiting, job.id, key, lease_seconds=60, attempt=lease.attempt)
+            )
+            # Sleep on the server while holding the same row the heartbeat has to lock.
+            await blocker.execute(select(func.pg_sleep(1.2)))
+            assert not renewal.done()
+            await blocker.commit()
+            assert await asyncio.wait_for(renewal, 5) is None
+    finally:
+        await engine.dispose()

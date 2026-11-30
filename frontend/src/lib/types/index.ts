@@ -247,6 +247,8 @@ export interface ConversationRun {
   interrupt_id: string | null
   last_event_id: string | null
   input_preview: string | null
+  steer_enabled?: boolean | null
+  refusal_retried?: boolean
   error_code: string | null
   error_message: string | null
   cancel_requested_at: string | null
@@ -358,6 +360,8 @@ export interface FileItem {
 }
 
 export interface Message {
+  is_steer?: boolean
+  is_inbox_input?: boolean
   id: string
   /** Checkpoint identity for chat actions during REST fallback hydration. */
   runtime_message_id?: string | null
@@ -420,6 +424,7 @@ export interface TokenUsageBreakdown {
  * Wraps the message list with branch/active-tip metadata.
  */
 export interface MessagesEnvelope {
+  export_title?: string | null
   conversation_source?: string | null
   messages: Message[]
   active_run?: ConversationRun | null

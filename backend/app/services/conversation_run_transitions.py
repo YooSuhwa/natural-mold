@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_types import TerminalRunState
@@ -22,6 +22,7 @@ from app.authz.conversation_run_scope import (
     owned_run_predicate,
 )
 from app.authz.worker_conversation_scope import WorkerConversationTarget, load_worker_conversation
+from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.database import TenantScoped
@@ -29,7 +30,6 @@ from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.services import conversation_run_service
-from app.services.cancel_deferred import finish_then_cancel
 from app.services.conversation_run_fence import (
     RunFence,
     RunOwnershipLost,
@@ -52,6 +52,8 @@ from app.services.partial_model_output import (
     PARTIAL_STREAM_ERROR,
     PartialOutput,
 )
+from app.services.run_feature_settings import configure_run_steering
+from app.services.run_state_observer import observe_run_state
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -90,6 +92,7 @@ async def _transition(
     llm_credential_scope: str | None = None,
     partial_output: PartialOutput | None = None,
     fork_target: WorkerConversationTarget | None = None,
+    persist_resume_outputs: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> tuple[ConversationRun | None, TerminalRunState]:
     async with _tenant_session(tenant) as session:
         fork_conversation = (
@@ -162,6 +165,8 @@ async def _transition(
                     **(run.metadata_json or {}),
                     PARTIAL_OUTPUT_KEY: partial_output.model_dump(mode="json"),
                 }
+            if effective_status == "completed" and persist_resume_outputs is not None:
+                await persist_resume_outputs(session)
             if job is not None:
                 await project_job_terminal(session, run, job)
             await persist_run_metrics_and_usage(
@@ -206,7 +211,7 @@ async def _transition_to_running(
     *,
     worker_instance_id: str,
     start: bool = True,
-    recovery_digest: str | None = None,
+    recovery_config: AgentConfig | None = None,
     recovery_model_attempt_limit: int | None = None,
 ) -> tuple[ConversationRun | None, bool]:
     """``queued -> running`` 전이 시도. ``(run, started)`` 반환.
@@ -264,22 +269,41 @@ async def _transition_to_running(
             worker_instance_id=worker_instance_id,
         )
         if (
-            recovery_digest is not None
+            recovery_config is not None
             and run.source in {"chat", "start"}
             and run.runtime_materialized_at is None
             and run.org_id
             and run.tenant_id
         ):
-            run.recovery_runtime_digest = recovery_digest
-            if recovery_model_attempt_limit is not None:
-                run.recovery_model_attempts = new_model_attempt_budget(recovery_model_attempt_limit)
-            claim_run_owner(run, worker_instance_id)
+            configure_run_steering(run, recovery_config)
+            digest = recovery_runtime_digest(recovery_config)
+            if digest is not None:
+                run.recovery_runtime_digest = digest
+                if recovery_config.attachment_inputs is not None:
+                    run.metadata_json = {**(run.metadata_json or {}), ATTACHMENT_LOADER: 1}
+                if recovery_model_attempt_limit is not None:
+                    run.recovery_model_attempts = new_model_attempt_budget(
+                        recovery_model_attempt_limit
+                    )
+                claim_run_owner(run, worker_instance_id)
         await session.commit()
         return run, True
 
 
 def _heartbeat_interval_seconds() -> float:
-    return max(1.0, min(30.0, settings.chat_run_stale_after_seconds / 3))
+    from app.conversation_runs.site import serving_runs
+
+    stale = settings.chat_run_stale_after_seconds
+    if serving_runs():
+        stale = min(stale, settings.chat_run_job_lease_seconds)
+    return max(1.0, min(30.0, stale / 3))
+
+
+def _enrolled_heartbeat_seconds(general: float) -> float:
+    """An enrolled run is taken over sooner than other runs go stale: beat within a third."""
+    from app.chat_recovery.timing import takeover_seconds
+
+    return min(general, max(1.0, takeover_seconds() / 3))
 
 
 async def _heartbeat_until_terminal(
@@ -289,8 +313,7 @@ async def _heartbeat_until_terminal(
     interval = worker_attr("_heartbeat_interval_seconds")()
     next_heartbeat = time.monotonic()
 
-    async def poll() -> bool:
-        """One poll/beat; ``True`` ends the heartbeat."""
+    async def poll() -> float | None:
         nonlocal next_heartbeat
         async with _tenant_session(tenant) as session:
             fence = current_run_fence()
@@ -299,15 +322,23 @@ async def _heartbeat_until_terminal(
                     run = await lock_run_fence(session, fence, allow_canceling=True)
                 except RunOwnershipLost:
                     registry.request_cancel(run_id, reason="ownership_lost")
-                    return True
+                    return None
             else:
-                run = await session.get(ConversationRun, run_id)
+                run = (
+                    await session.execute(
+                        select(
+                            ConversationRun.status,
+                            ConversationRun.is_active,
+                            ConversationRun.cancel_reason,
+                        ).where(ConversationRun.id == run_id)
+                    )
+                ).one_or_none()
             if run is None or not run.is_active:
                 # Terminalized elsewhere (archive cascade, stale sweep of another
                 # worker): stop the local task; the run finalizes nothing new.
                 if run is not None:
                     registry.request_cancel(run_id, reason="stop")
-                return True
+                return None
             if run.status == "canceling":
                 reason = (
                     cast(CancelReason, run.cancel_reason)
@@ -315,20 +346,18 @@ async def _heartbeat_until_terminal(
                     else "stop"
                 )
                 registry.request_cancel(run_id, reason=reason)
-                return True
+                return None
             if time.monotonic() >= next_heartbeat:
                 alive = await conversation_run_service.heartbeat_run(session, run_id)
                 await session.commit()
                 if not alive:
-                    return True
-                next_heartbeat = time.monotonic() + interval
-        return False
+                    return None
+                next_heartbeat = time.monotonic() + (
+                    interval if fence is None else _enrolled_heartbeat_seconds(interval)
+                )
+        return next_heartbeat
 
-    while True:
-        await asyncio.sleep(_CANCEL_POLL_SECONDS)
-        # The run's finally cancels this task; a cancel never tears a poll mid-statement.
-        if await finish_then_cancel(poll()):
-            return
+    await observe_run_state(run_id, poll, poll_seconds=_CANCEL_POLL_SECONDS)
 
 
 async def _persist_shutdown_intent(run_ids: list[uuid.UUID | RunFence]) -> None:

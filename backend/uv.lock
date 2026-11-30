@@ -1532,7 +1532,7 @@ wheels = [
 
 [[package]]
 name = "moldy-backend"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "ag-ui-protocol" },
@@ -1614,7 +1614,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.40,<2" },
     { name = "cryptography", specifier = ">=43.0" },
     { name = "ddgs", specifier = ">=9.0" },
-    { name = "deepagents", specifier = "==0.7.42" },
+    { name = "deepagents", specifier = ">=0.7.42,<0.8" },
     { name = "email-validator", specifier = ">=2.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastmcp", specifier = "==4.1.5" },

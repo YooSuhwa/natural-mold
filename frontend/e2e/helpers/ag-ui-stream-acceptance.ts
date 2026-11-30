@@ -30,6 +30,32 @@ export function agUiCommandThread(
   }
 }
 
+export function agUiStreamIdentity(
+  request: Pick<Request, 'method' | 'url' | 'postData'>,
+  apiBase: string,
+) {
+  if (request.method() === 'GET') {
+    const url = new URL(request.url())
+    if (
+      url.origin !== new URL(apiBase).origin ||
+      url.username ||
+      url.password ||
+      url.hash ||
+      request.postData()
+    )
+      return null
+    const threadId = /^\/api\/conversations\/([^/]+)\/ag-ui\/stream$/.exec(url.pathname)?.[1]
+    const runId = url.searchParams.get('runId')
+    return threadId && runId?.trim() && url.searchParams.size === 1 ? { threadId, runId } : null
+  }
+  const threadId = agUiCommandThread(request, apiBase)
+  if (!threadId) return null
+  const input = commandIdentity.safeParse(JSON.parse(request.postData() ?? ''))
+  return input.success && input.data.threadId === threadId && input.data.runId.trim()
+    ? { threadId, runId: input.data.runId }
+    : null
+}
+
 export function acceptedAgUiStream(
   status: number,
   headers: Headers,
@@ -52,13 +78,16 @@ export function hasAcceptedAgUiFetch(
   apiBase: string,
 ): boolean {
   if (request.resourceType() !== 'fetch' || response.status() !== 200) return false
-  const thread = agUiCommandThread(request, apiBase)
-  if (!thread || response.fromServiceWorker() || request.redirectedFrom()) return false
+  if (response.fromServiceWorker() || request.redirectedFrom()) return false
   try {
-    const input = commandIdentity.safeParse(JSON.parse(request.postData() ?? ''))
-    if (!input.success || input.data.threadId !== thread || !input.data.runId.trim()) return false
-    acceptedAgUiStream(response.status(), new Headers(response.headers()), input.data.runId)
-    return true
+    const identity = agUiStreamIdentity(request, apiBase)
+    if (!identity) return false
+    const receipt = acceptedAgUiStream(
+      response.status(),
+      new Headers(response.headers()),
+      identity.runId,
+    )
+    return request.method() === 'POST' || Boolean(receipt.physicalRunId)
   } catch {
     return false
   }

@@ -16,7 +16,6 @@ from app.agent_runtime.runtime_agent_builder import build_agent
 from app.authz.client import CheckQuery, Consistency
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.org_context import OrgContext
-from app.config import settings
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -32,6 +31,7 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.test_prepared_runtime_installed_compiler import echo, model, task_call
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ class DefaultChild:
 
 @pytest.fixture
 async def builtin_child(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> DefaultChild:
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     graph = await seed_graph(db, conversations=1)
     actor = graph.context
     root = graph.agent_id

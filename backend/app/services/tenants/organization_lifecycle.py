@@ -13,6 +13,7 @@ transaction. Restore applies stale ``If-Match``, then archived state, then the
 it never changes ``is_default`` and never re-enables or replays work.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from uuid import UUID
@@ -132,7 +133,7 @@ async def archive_organization(
         raise
     _stop_local_runs(failed_run_ids)
     try:
-        _unschedule(paused_trigger_ids)
+        await asyncio.to_thread(_unschedule, paused_trigger_ids)
     except Exception:  # noqa: BLE001 - the archive is committed; never turn it into a 500
         logger.exception("archive unschedule failed org_id=%s", org_id)
     return await _summary(mutation, organization)

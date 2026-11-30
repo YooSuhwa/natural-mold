@@ -7,6 +7,7 @@ behaviour (``SKIP LOCKED`` between two workers, RLS) is in
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -14,10 +15,10 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.jobs import registry, service
+from app.jobs import registry, service, wake
 from app.jobs.builtin import PROBE
 from app.jobs.context import JobContext
 from app.jobs.registry import JobFailed, JobType
@@ -58,6 +59,126 @@ async def _enqueue(job_type: str, **request: Any) -> uuid.UUID:
         )
         await db.commit()
         return job.id
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_worker_claims_waiting_job_as_soon_as_a_slot_opens() -> None:
+    ran = asyncio.Event()
+    order: list[str] = []
+
+    async def handler(ctx: JobContext) -> dict[str, Any]:
+        order.append(ctx.payload["name"])
+        if len(order) == 2:
+            ran.set()
+        return {}
+
+    _register("test.slot", handler)
+    for name in ("first", "next"):
+        await _enqueue("test.slot", payload={"name": name})
+    worker = Worker(concurrency=1, types=("test.slot",), poll_seconds=60, maker=TestSession)
+    serving = asyncio.create_task(worker.run_forever())
+    try:
+        await asyncio.wait_for(ran.wait(), timeout=3)
+        assert order == ["first", "next"]
+    finally:
+        worker.stop()
+        await asyncio.wait_for(serving, timeout=3)
+
+
+async def test_worker_retries_claims_after_a_disconnected_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = Worker(maker=TestSession, poll_seconds=0.01)
+    attempts = 0
+
+    async def claim(*, heartbeat: bool) -> int:
+        nonlocal attempts
+        assert heartbeat
+        attempts += 1
+        if attempts == 1:
+            raise ConnectionResetError
+        worker.stop()
+        return 0
+
+    monkeypatch.setattr(worker, "run_once", claim)
+    await asyncio.wait_for(worker.run_forever(), timeout=3)
+    assert attempts == 2
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_presence_and_first_scan_share_a_commit_and_retry_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commits: list[None] = []
+
+    def maker() -> AsyncSession:
+        session = TestSession()
+        event.listen(session.sync_session, "after_commit", lambda _: commits.append(None))
+        return session
+
+    worker = Worker(worker_id="tick", types=(PROBE,), maker=maker)
+
+    async def interrupted(db: AsyncSession, **_kwargs: Any) -> tuple[list[service.Claim], bool]:
+        assert await db.get(JobWorker, "tick") is not None
+        raise ConnectionResetError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "claim_batch", interrupted)
+        with pytest.raises(ConnectionResetError):
+            await worker.run_once(heartbeat=True)
+    assert not commits
+    async with TestSession() as db:
+        assert await db.get(JobWorker, "tick") is None
+
+    assert await worker.run_once(heartbeat=True) == 0
+    assert len(commits) == 1
+    async with TestSession() as db:
+        assert await db.get(JobWorker, "tick") is not None
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_failed_presence_write_does_not_prevent_claiming(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = Worker(worker_id="presence-retry", types=(PROBE,), maker=TestSession)
+    job_id = await _enqueue(PROBE)
+    record = service.record_worker
+
+    async def lost(*args: Any, **kwargs: Any) -> None:
+        await record(*args, **kwargs)
+        raise ConnectionResetError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "record_worker", lost)
+        assert await worker.run_once(heartbeat=True) == 1
+    await worker.drain()
+    assert (await _job(job_id)).state == "succeeded"
+    async with TestSession() as db:
+        assert await db.get(JobWorker, worker.worker_id) is None
+    assert await worker.run_once(heartbeat=True) == 0
+    async with TestSession() as db:
+        assert await db.get(JobWorker, worker.worker_id) is not None
+
+
+@pytest.mark.usefixtures("_scope")
+async def test_a_full_worker_advertises_without_claiming() -> None:
+    busy = asyncio.Event()
+
+    async def handler(_ctx: JobContext) -> dict[str, Any]:
+        await busy.wait()
+        return {}
+
+    _register("test.full", handler)
+    worker = Worker(worker_id="full", concurrency=1, types=("test.full",), maker=TestSession)
+    await _enqueue("test.full")
+    assert await worker.run_once() == 1
+    try:
+        assert await worker.run_once(heartbeat=True) == 0
+        async with TestSession() as db:
+            assert await db.get(JobWorker, "full") is not None
+    finally:
+        busy.set()
+        await worker.drain()
 
 
 async def _job(job_id: uuid.UUID) -> Job:
@@ -162,7 +283,10 @@ async def test_a_job_whose_worker_died_is_taken_again() -> None:
         row.lease_until = service.now() - timedelta(seconds=1)
         await db.commit()
 
+    # The old process may resume before or after another worker takes the row.
+    await _worker("dead")._run(dead)  # noqa: SLF001
     await _run_all(_worker("alive"))
+    await _worker("dead")._run(dead)  # noqa: SLF001
 
     job = await _job(job_id)
     assert CALLS == ["try 2"]
@@ -216,6 +340,28 @@ async def test_cancel_ends_a_queued_job_and_stops_a_running_one() -> None:
     assert (await _job(queued)).state == "canceled"
     assert (await _job(running)).state == "canceled"
     assert CALLS == []
+
+
+@pytest.mark.usefixtures("_scope")
+@pytest.mark.parametrize("finish", ["withdraw", "reclaim_canceled"])
+async def test_waiters_wake_when_unclaimed_or_abandoned_work_is_canceled(finish: str) -> None:
+    job_id = await _enqueue(PROBE)
+    async with TestSession() as db:
+        row = await db.get(Job, job_id)
+        assert row is not None
+        if finish == "reclaim_canceled":
+            first = await service.claim(db, worker_id="first", types=(PROBE,), lease={})
+            assert first is not None
+            await service.request_cancel(db, row)
+            row.lease_until = service.now() - timedelta(seconds=1)
+            await db.commit()
+        with wake.Waiter(wake.job_key(job_id)) as waiter:
+            if finish == "withdraw":
+                assert await service.withdraw_queued(db, row)
+            else:
+                assert await service.claim(db, worker_id="second", types=(PROBE,), lease={}) is None
+            assert await waiter.wait(0.1)
+    assert (await _job(job_id)).state == "canceled"
 
 
 @pytest.mark.usefixtures("_scope")
@@ -287,13 +433,100 @@ async def test_the_worker_process_starts_the_checkpointer_and_hooks_for_agent_ru
         calls.append("shutdown")
 
     class StubWorker:
+        types = ("workflow.run",)
+
         async def run_forever(self) -> None:
             calls.append("run")
             names = {hook.name for hook in hooks.all()}
             assert names >= {"logging_hook", "audit_hook", "spend_hook"}
 
+    from app.authz import runtime as authz_runtime
+    from app.services.spend_writer import spend_queue
+
+    def record(step: str) -> Any:
+        async def step_called(*_args: Any, **_kwargs: Any) -> None:
+            calls.append(step)
+
+        return step_called
+
     monkeypatch.setattr(checkpointer, "init_checkpointer", init)
     monkeypatch.setattr(checkpointer, "shutdown_checkpointer", shutdown)
     monkeypatch.setattr(hooks, "_hooks", [])
+    # A launch rechecks authorization and a run records spend: both must be up here too.
+    monkeypatch.setattr(authz_runtime, "open_authz_runtime", record("authz"))
+    monkeypatch.setattr(authz_runtime, "close_authz_runtime", record("authz closed"))
+    monkeypatch.setattr(spend_queue, "start", record("spend"))
+    monkeypatch.setattr(spend_queue, "stop", record("spend flushed"))
     await worker_module.serve(StubWorker())  # type: ignore[arg-type]
-    assert calls == ["init", "run", "shutdown"]
+    assert calls == ["init", "authz", "spend", "run", "spend flushed", "authz closed", "shutdown"]
+
+
+async def test_the_worker_process_can_authorize_a_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the authorization runtime every launch raised in a non-legacy mode."""
+    from app.agent_runtime import checkpointer
+    from app.authz import runtime as authz_runtime
+    from app.jobs import worker as worker_module
+
+    async def nothing(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    seen: list[object] = []
+
+    class StubWorker:
+        types = ("workflow.run",)
+
+        async def run_forever(self) -> None:
+            seen.append(authz_runtime._current)  # noqa: SLF001 - what a launch asks
+
+    monkeypatch.setattr(checkpointer, "init_checkpointer", nothing)
+    monkeypatch.setattr(checkpointer, "shutdown_checkpointer", nothing)
+    await worker_module.serve(StubWorker())  # type: ignore[arg-type]
+
+    assert seen and seen[0] is not None
+    assert authz_runtime._current is None  # noqa: SLF001 - closed again with the worker
+
+
+async def test_a_run_worker_ends_its_runs_when_it_is_told_to_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deploy must not wait for every answer in progress: the worker ends its runs."""
+    import asyncio
+
+    from app.agent_runtime import checkpointer
+    from app.conversation_runs import site
+    from app.jobs import worker as worker_module
+    from app.services import conversation_run_worker
+
+    calls: list[str] = []
+
+    async def nothing(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    class Runs:
+        async def shutdown(self) -> None:
+            calls.append("runs ended")
+
+    class StubWorker:
+        types = (site.RUN_JOB,)
+
+        def __init__(self) -> None:
+            self.stop_asked = asyncio.Event()
+
+        async def stopping(self) -> None:
+            await self.stop_asked.wait()
+
+        async def run_forever(self) -> None:
+            assert site.serving_runs()
+            self.stop_asked.set()
+            for _ in range(5):  # the handlers are still waiting for their runs
+                await asyncio.sleep(0)
+            calls.append("loop ended")
+
+    monkeypatch.setattr(checkpointer, "init_checkpointer", nothing)
+    monkeypatch.setattr(checkpointer, "shutdown_checkpointer", nothing)
+    monkeypatch.setattr(conversation_run_worker, "get_run_task_registry", Runs)
+
+    await worker_module.serve(StubWorker())  # type: ignore[arg-type]
+
+    assert calls == ["runs ended", "loop ended"]
+    assert not site.serving_runs()

@@ -56,7 +56,13 @@ export function installChatApi({
   activeRunId = null,
   delayNativeCheckpoint = false,
   textOnly = false,
-}: { activeRunId?: string | null; delayNativeCheckpoint?: boolean; textOnly?: boolean } = {}) {
+  withSteer = false,
+}: {
+  activeRunId?: string | null
+  delayNativeCheckpoint?: boolean
+  textOnly?: boolean
+  withSteer?: boolean
+} = {}) {
   let physicalRunId = firstPhysicalRunId
 
   const toolCallId = delayNativeCheckpoint ? 'ask-call' : docxApproval.toolCallId
@@ -111,6 +117,16 @@ export function installChatApi({
   }
   const doneMessage = { id: 'assistant-done', role: 'assistant', content: answer }
 
+  const steerMessages = [
+    { id: 'assistant-first', role: 'assistant', content: '첫 답변입니다.' },
+    {
+      id: '77a0e0ea-6c73-5eeb-b1fe-8be479e5a6d3',
+      role: 'user',
+      name: 'moldy_steer',
+      content: '표로 정리해줘',
+    },
+  ]
+  let finishStream: (() => void) | undefined
   function snapshot() {
     const pending = phase === 'interrupted'
     const active = phase === 'running'
@@ -136,7 +152,7 @@ export function installChatApi({
         ? []
         : active
           ? [user()]
-          : [user(), pending ? requestingTool : doneMessage]
+          : [user(), ...(withSteer ? steerMessages : []), pending ? requestingTool : doneMessage]
     const acceptedId = selectedRunId
     return {
       threadId,
@@ -204,6 +220,13 @@ export function installChatApi({
             { type: 'TOOL_CALL_END', toolCallId },
           ]
         : [
+            ...(withSteer
+              ? steerMessages.flatMap((msg) => [
+                  { type: 'TEXT_MESSAGE_START', messageId: msg.id, role: msg.role, name: msg.name },
+                  { type: 'TEXT_MESSAGE_CONTENT', messageId: msg.id, delta: msg.content },
+                  { type: 'TEXT_MESSAGE_END', messageId: msg.id },
+                ])
+              : []),
             { type: 'TEXT_MESSAGE_START', messageId: doneMessage.id, role: 'assistant' },
             { type: 'TEXT_MESSAGE_CONTENT', messageId: doneMessage.id, delta: answer },
             { type: 'TEXT_MESSAGE_END', messageId: doneMessage.id },
@@ -214,7 +237,21 @@ export function installChatApi({
         outcome: interrupt ? { type: 'interrupt', interrupts: [slot()] } : { type: 'success' },
       },
     ]
-    return new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''), {
+    const encode = (event: (typeof events)[number]) => 'data: ' + JSON.stringify(event) + '\n\n'
+    const body = withSteer
+      ? new ReadableStream<Uint8Array>({
+          start(controller) {
+            const encoder = new TextEncoder()
+            for (const event of events.slice(0, -1))
+              controller.enqueue(encoder.encode(encode(event)))
+            finishStream = () => {
+              controller.enqueue(encoder.encode(encode(events[events.length - 1])))
+              controller.close()
+            }
+          },
+        })
+      : events.map(encode).join('')
+    return new Response(body, {
       headers: {
         'Content-Type': 'text/event-stream',
         'X-Run-Id': runId,
@@ -280,6 +317,7 @@ export function installChatApi({
   }
   vi.stubGlobal('fetch', vi.fn(fetchFixture))
   return {
+    finishStream: () => finishStream?.(),
     commands,
     streamReads,
     writes,

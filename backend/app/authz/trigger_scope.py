@@ -7,8 +7,11 @@ whose account or membership no longer resolves raises ``DispatchBlockedError``
 (``owner_left`` / ``org_archived`` / ``tenant_suspended``, same code and status).
 """
 
-from sqlalchemy import select
+from uuid import UUID
+
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz import runtime
 from app.authz.conversation_agent_checks import require_agent_run
@@ -20,7 +23,13 @@ from app.error_codes import conversation_not_found, trigger_not_found
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
+from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
+
+
+def trigger_runs_of_owner(trigger_id: UUID, user_id: UUID) -> ColumnElement[bool]:
+    """Scope a trigger's execution history to the owner of its authorized parent."""
+    return and_(AgentTriggerRun.trigger_id == trigger_id, AgentTriggerRun.user_id == user_id)
 
 
 async def require_trigger_actor(db: AsyncSession, trigger: AgentTrigger) -> OrgContext:

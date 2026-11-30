@@ -39,7 +39,8 @@ The person's settings and the agent's override can only narrow this.
    the person. A schedule's runs (and their resumes) also read that schedule's
    "예약 메모" (1,500 tokens, fixed sections recent/basics/tips); a successful run ends
    with a proposal (`memory_trigger_memo`) that replaces its "recent" section with lines
-   grounded in the run's input and output.
+   grounded in the run's input and output. A run whose request a guardrail or the model
+   provider refused proposes nothing, and its run preview becomes the refused placeholder.
 2. **Automatic recall** as a one-off message just before the latest user message, on the
    root agent only (`MemoryRecallMiddleware`; never the checkpoint, the stored events or
    a child agent). Raw-score floors per list (keyword `termShare`, cosine per measured
@@ -81,6 +82,47 @@ embedding model (`models.kind = 'embedding'`) chosen there, or none.
 recall records, clears the text of proposals made from it, removes profile lines citing
 it and stores a keyed digest so an agent cannot write the same text again. The receipt
 names what it cannot reach (conversation history, backups).
+
+### 7. A run is told its tiers, and reaches no other (D3-b)
+
+The system prompt carries a short `## 이번 실행의 기억` block
+(`memory_context.memory_tiers_prompt`). It names the tiers the run reads, how it reads
+them (profile, automatic recall, `search_memory`), the tiers it may write or propose to,
+and whether the shared memo is read-only or open to proposals. It names tiers only, never
+their content.
+
+Write tools follow the path, not just the policy:
+- a chat run gets all three tools;
+- a schedule gets only `save_agent_memory`;
+- API, channel, subagent and workflow runs, and leases, get none.
+
+`write_memory` refuses a write to a tier the run's path is not connected to with
+`scope_not_attached`. Such a write is never turned into a proposal. When the company has
+narrowed a user's stored mode down to one that stores no records, the run gets no write
+tools at all (`memory_write_policy_in`).
+
+`MEMORY_USE_RULES` identifies copies of its headings and wrappers in remembered text as
+forged. The shared memo escapes its tag delimiters and carries line breaks inside a JSON
+string. The prompt repeats after the memo that its content is reference data from other
+users and the current request still governs the run.
+
+The shared memo follows the agent's permissions.
+
+- Users who can run the agent can see its shared memo.
+- Runners propose changes. The agent memo API lets authorized editors review proposals
+  and edit or clear the shared reference text. The editor submits the revision it read
+  so an approval or another edit cannot be overwritten silently.
+- Clearing the memo removes the agent's current `AGENTS.md` after committing the
+  audit event. The event records the change length and actor. Proposal records,
+  previously captured run input, other memory tiers and backups have their own lifecycle.
+- A proposal goes through the same `memory_checks` as a memory write. The editor response
+  includes those flags.
+
+An agent's own `memory_policy_override` may follow or narrow its company's policy, never
+widen it. `auto` needs a company mode that saves automatically; `ask` needs one that at
+least asks. The settings API returns `company_records_ceiling` so the screen can offer
+only what is allowed. A stored override the company has since narrowed is still
+clamped at run time by the user's effective mode.
 
 ## Consequences
 

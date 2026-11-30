@@ -27,6 +27,10 @@ from app.services.agent_execution_acceptance import OwnedExecutionRequest, accep
 from app.services.conversation_run_state import transition_run
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import (
+    company_allows_independent_work,
+    company_default_on,
+)
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
 
 
@@ -61,6 +65,7 @@ class JobRequest:
 @pytest.fixture
 def launch(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     # Hold the scheduled wakeup after commit. The worker suite covers actual execution.
     wakeup = AsyncMock(return_value=None)
@@ -224,18 +229,32 @@ async def test_parent_stop_propagates_only_when_selected(
     assert run is not None and run.status == ("canceling" if cascade else "queued")
 
 
-@pytest.mark.parametrize(
-    "flag", ["independent_chat_jobs_enabled", "chat_work_notifications_enabled"]
-)
+async def test_the_notice_stop_does_not_stop_new_work(
+    db: AsyncSession,
+    client: AsyncClient,
+    job_request: JobRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job = await job_request.create(client)
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
+    response = await client.get(job_request.listing, params={"run_id": str(job.parent_run_id)})
+    data = IndependentJobsOut.model_validate_json(response.content)
+    assert data.enabled and data.jobs == [job]
+    new = await client.post(
+        job_request.create_path, json={**job_request.payload(), "request_id": str(uuid4())}
+    )
+    assert new.status_code == 201, new.text
+    assert await db.scalar(select(func.count()).select_from(IndependentChatJob)) == 2
+
+
 async def test_disable_keeps_previous_jobs_accessible_and_stoppable(
     db: AsyncSession,
     client: AsyncClient,
     job_request: JobRequest,
     monkeypatch: pytest.MonkeyPatch,
-    flag: str,
 ) -> None:
     job = await job_request.create(client)
-    monkeypatch.setattr(settings, flag, False)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", False)
     response = await client.get(job_request.listing, params={"run_id": str(job.parent_run_id)})
     assert response.status_code == 200
     data = IndependentJobsOut.model_validate_json(response.content)
@@ -399,6 +418,7 @@ async def test_independent_room_rejects_goals_and_root_steer(
     context = unit_context(TEST_USER_ID)
     monkeypatch.setattr(settings, "conversation_goal_org_ids", frozenset({context.org_id}))
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     job = await job_request.create(client)
     base = f"/api/conversations/{job.child_conversation_id}"
     steer = f"{base}/runs/{job.child_run_id}/steers"
@@ -442,6 +462,7 @@ async def test_independent_steer_history_filters_run_lineage_before_pagination(
 
     monkeypatch.setattr(database, "async_session", TestSession)
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     issued = await job_request.create(client)
     job = await db.get(IndependentChatJob, issued.id)
     initial = await db.get(ConversationRun, issued.child_run_id)
@@ -551,3 +572,63 @@ async def test_removed_delegation_hides_prior_receipt_and_cancel_status(
     for denied in (replay, cancel):
         assert job.child_agent_name not in denied.text
         assert str(job.child_run_id) not in denied.text
+
+
+async def test_the_task_card_shows_the_model_the_latest_steps_and_the_answer(
+    db: AsyncSession,
+    client: AsyncClient,
+    job_request: JobRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    from app.models.agent import Agent
+    from app.models.model import Model
+    from app.services import independent_job_progress
+
+    job = await job_request.create(client)
+    target = await db.get(Agent, job.child_agent_id)
+    assert target is not None
+    model = await db.get(Model, target.model_id)
+    assert model is not None and job.model_name == model.display_name
+
+    calls = [{"name": f"step_{i}", "args": {"q": "secret-arg"}, "id": f"c{i}"} for i in range(7)]
+    messages = [
+        HumanMessage("조사해 줘"),
+        AIMessage("", tool_calls=calls),
+        *(ToolMessage("결과", tool_call_id=f"c{i}") for i in range(7)),
+        AIMessage("세 곳을 비교했습니다."),
+    ]
+
+    async def saved(*_args: object, **_kwargs: object) -> object:
+        return object()
+
+    async def history(*_args: object, **_kwargs: object) -> list[object]:
+        return messages
+
+    monkeypatch.setattr(independent_job_progress, "conversation_checkpointer", saved)
+    monkeypatch.setattr(independent_job_progress, "run_checkpoint", saved)
+    monkeypatch.setattr(independent_job_progress, "checkpoint_messages", history)
+    monkeypatch.setattr(
+        "app.async_tasks.results.task_answer", AsyncMock(return_value="세 곳을 비교했습니다.")
+    )
+    path = f"{job_request.listing}/{job.id}/progress"
+
+    running = (await client.get(path)).json()
+    assert running["step_count"] == 7
+    assert running["steps"] == ["step_2", "step_3", "step_4", "step_5", "step_6"]
+    assert running["answer"] is None and "secret-arg" not in str(running)
+
+    run = await db.get(ConversationRun, job.child_run_id)
+    assert run is not None
+    await transition_run(db, run, "running", worker_instance_id="test-child")
+    await transition_run(db, run, "completed")
+    await db.commit()
+    done = (await client.get(path)).json()
+    assert done["job"]["status"] == "completed" and done["answer"] == "세 곳을 비교했습니다."
+
+    # Only the parent conversation reads its task; anything else answers as missing.
+    child = job.child_conversation_id
+    child_path = f"/api/conversations/{child}/independent-jobs/{job.id}/progress"
+    assert (await client.get(child_path)).status_code == 404
+    assert (await client.get(f"{job_request.listing}/{uuid4()}/progress")).status_code == 404

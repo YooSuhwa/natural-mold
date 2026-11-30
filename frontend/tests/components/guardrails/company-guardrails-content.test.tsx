@@ -205,6 +205,11 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     await userEvent.click(
       within(dialog).getByRole('button', { name: '비밀값(API 키·토큰) 규칙 삭제' }),
     )
+    const warningSwitch = within(dialog).getByRole('switch', {
+      name: '다음 턴부터 경고 내용을 대체 문구로 전달',
+    })
+    expect(warningSwitch).not.toBeChecked()
+    await userEvent.click(warningSwitch)
     await userEvent.click(within(dialog).getByRole('button', { name: '초안 저장' }))
 
     expect(guardrailsApi.updateTemplate).toHaveBeenCalledWith(
@@ -214,6 +219,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
         name: '고객 상담',
         description: '',
         rules: [{ ...DEFAULT_RULES[1], stages: ['llm_send', 'output'] }],
+        replace_warning_history: true,
       },
       VERSION,
     )

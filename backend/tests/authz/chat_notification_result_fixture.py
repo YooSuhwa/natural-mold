@@ -22,6 +22,7 @@ from app.services.conversation_goal_evidence import inspect_goal_evidence
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
+from tests.feature_setting_helpers import enable_company_work_notifications
 
 RESULT_NAME = "comparison.csv"
 ORIGINAL = "업체,가격\n가,100\n".encode()
@@ -71,7 +72,7 @@ async def goal_result(
 ) -> GoalResult:
     storage = tmp_path / "objects"
     monkeypatch.setattr(settings, "artifact_storage_dir", str(storage))
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     conversation_id, agent_id = await seed_artifact_conversation()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None

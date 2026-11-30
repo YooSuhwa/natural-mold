@@ -260,5 +260,10 @@ describe('public AG-UI run summary', () => {
     expect(
       buildLiveRunSummary(apply([{ type: 'RUN_ERROR', message: 'private error' }], tools))?.status,
     ).toBe('failed')
+    expect(
+      buildLiveRunSummary(
+        apply([{ type: 'RUN_ERROR', code: 'worker_lost', message: 'Worker lost' }], tools),
+      )?.status,
+    ).toBe('stale')
   })
 })

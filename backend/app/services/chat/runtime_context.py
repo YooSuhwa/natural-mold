@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import contains_eager, selectinload
+from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.agent_runtime.identity import AgentRunIdentity
 from app.agent_runtime.mcp_auth_context import mcp_auth_fields
@@ -53,52 +53,30 @@ logger = logging.getLogger(__name__)
 
 
 def _agent_runtime_load_options() -> list[Any]:
-    child_agent = AgentSubAgentLink.sub_agent
-    return [
-        selectinload(Agent.model),
-        selectinload(Agent.llm_credential),
-        selectinload(Agent.tool_links)
-        .selectinload(AgentToolLink.tool)
-        .selectinload(Tool.credential),
+    # Scalar relationships can join their owner without multiplying collection rows.
+    # Keep independent collections in separate SELECTs even for a broad agent tree.
+    resources = [
+        joinedload(Agent.model),
+        joinedload(Agent.llm_credential),
+        selectinload(Agent.tool_links).joinedload(AgentToolLink.tool).joinedload(Tool.credential),
         selectinload(Agent.mcp_tool_links)
-        .selectinload(AgentMcpToolLink.mcp_tool)
-        .selectinload(McpTool.server)
-        .selectinload(McpServer.credential),
-        selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
+        .joinedload(AgentMcpToolLink.mcp_tool)
+        .joinedload(McpTool.server)
+        .joinedload(McpServer.credential),
+        selectinload(Agent.skill_links).joinedload(AgentSkillLink.skill),
+    ]
+    return [
+        *resources,
         selectinload(Agent.sub_agent_links)
-        .joinedload(child_agent)
-        .options(
-            selectinload(Agent.model),
-            selectinload(Agent.llm_credential),
-            selectinload(Agent.tool_links)
-            .selectinload(AgentToolLink.tool)
-            .selectinload(Tool.credential),
-            selectinload(Agent.mcp_tool_links)
-            .selectinload(AgentMcpToolLink.mcp_tool)
-            .selectinload(McpTool.server)
-            .selectinload(McpServer.credential),
-            selectinload(Agent.skill_links).selectinload(AgentSkillLink.skill),
-        ),
+        .joinedload(AgentSubAgentLink.sub_agent)
+        .options(*resources),
     ]
 
 
 async def get_owned_conversation_with_agent(
     db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
 ) -> Conversation | None:
-    """Single SELECT scoped by private conversation ownership and org/company + agent
-    runtime eager-loads (model / llm_credential / tool_links / mcp_tool_links
-    / skill_links). 결과 ``conv.agent`` 는 별도 query 없이 hydrated.
-
-    ``_resolve_agent_context`` 의 conv lookup + ``get_agent_with_tools`` 두
-    round-trip 을 하나로 축소 (W3-out 트랙 종료 retrospective MED follow-up).
-    runtime relations 의 selectin chain 자체는 동일하게 발사되므로 SELECT
-    수는 (2 + N) → (1 + N) — N=5 (model, llm_credential, tool_links, mcp_tool
-    _links, skill_links) 기준 약 14% 절감.
-
-    ``Model.default_credential`` 관계는 의도적으로 chain 에서 제외한다 —
-    ``credential_resolution`` 이 FK (``default_credential_id``) 만 읽고 tier 2
-    fallback 시 ownership 검증을 위해 ``credential_service.get_for_user`` 로
-    별도 fetch 하므로, eager-load 결과는 사용처가 없다.
+    """Load the private conversation, its agent, and the one-hop runtime resources.
 
     Returns ``None`` when the conversation doesn't exist *or* belongs to
     another user — caller should map both to a single 404 (rules/security.md

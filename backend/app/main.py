@@ -53,7 +53,8 @@ if not logging.getLogger().handlers:
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exception_handlers import register_exception_handlers
 
@@ -68,8 +69,9 @@ from app.authz.policies import PUBLIC, authz_policy, register_legacy_policies
 from app.authz.reconcile_launch import close_stale_at_startup
 from app.authz.runtime import open_authz_runtime
 from app.config import settings
-from app.database import platform_session
+from app.database import is_postgres, platform_session
 from app.hooks import register_default_hooks
+from app.jobs import wake
 from app.models.model import Model
 from app.models.template import Template
 from app.rate_limit import limiter
@@ -101,6 +103,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         yield
 
 
+async def _lock_seed_catalog(db: AsyncSession) -> None:
+    # Read/insert seeds in two replicas must agree on what the first one committed.
+    if is_postgres(db):
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('moldy.seed.catalog'))"))
+
+
 @asynccontextmanager
 async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     # Refuse boot on insecure prod config; emit dev hints otherwise.
@@ -113,6 +121,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Startup: seed default data.
     async with platform_session("seed.startup") as db:
+        await _lock_seed_catalog(db)
         # Seed default models (insert if table empty).
         result = await db.execute(select(Model).limit(1))
         if not result.scalar_one_or_none():
@@ -148,6 +157,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.exception("seed_e2e_user failed — continuing startup.")
 
         try:
+            await _lock_seed_catalog(db)
             await seed_e2e_scripted_model(db)
             await db.commit()
         except Exception:  # noqa: BLE001 — local e2e model seed is non-fatal
@@ -155,6 +165,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.exception("seed_e2e_scripted_model failed — continuing startup.")
 
         try:
+            await _lock_seed_catalog(db)
             await seed_e2e_llm(db)
             await db.commit()
         except Exception:  # noqa: BLE001 — local e2e LLM seed is non-fatal
@@ -162,6 +173,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.exception("seed_e2e_llm failed — continuing startup.")
 
         try:
+            await _lock_seed_catalog(db)
             await seed_default_marketplace_skills(db)
             await db.commit()
         except Exception:  # noqa: BLE001 — default marketplace seed is non-fatal
@@ -173,6 +185,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
         # lifecycle and surface only to super_user-gated endpoints.
         if getattr(settings, "encryption_keys", ""):
             try:
+                await _lock_seed_catalog(db)
                 await bootstrap_system_credentials(db)
                 await db.commit()
             except Exception:  # noqa: BLE001 — lifespan boundary
@@ -217,6 +230,8 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     # Spend writer — drain queue in the background so spend rows accumulate
     # without blocking agent runs. Must start before any hook is invoked.
     await spend_queue.start()
+    # Readers of runs that execute in another process wake on its commits.
+    wake.start()
 
     # One backend owns shared jobs at a time. Every process keeps checking the
     # PostgreSQL advisory lock so leadership fails over and DB-authored trigger
@@ -230,7 +245,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Moldy",
         description="AI Agent Builder API",
-        version="0.1.0",
+        version="0.1.1",
         lifespan=lifespan,
     )
 

@@ -82,13 +82,37 @@ export interface MemoryPolicy {
   tenant_consolidation_enabled: boolean
 }
 
+/** The widest new-memory handling any mode the company allows reaches (D3-b). */
+export type CompanyRecordsCeiling = 'auto' | 'approve' | 'off'
+
 export interface AgentMemorySettings {
   memory_policy_override: AgentMemoryPolicyOverride
   memory_scopes_override: AgentMemoryScopesOverride
   trigger_memory_policy_override: AgentTriggerMemoryPolicyOverride
+  /** Read-only: an override wider than this is refused (AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY). */
+  company_records_ceiling: CompanyRecordsCeiling
 }
 
-export type AgentMemorySettingsUpdate = Partial<AgentMemorySettings>
+/** The server rejects unknown fields, so the read-only ceiling is never sent back. */
+export type AgentMemorySettingsUpdate = Partial<
+  Omit<AgentMemorySettings, 'company_records_ceiling'>
+>
+
+export interface AgentMemo {
+  agent_id: string
+  content: string
+  enabled: boolean
+  revision: string
+}
+
+export interface AgentMemoProposal {
+  id: string
+  content: string
+  reason: string | null
+  flags?: Record<string, boolean>
+}
+
+export type AgentMemoDecision = 'approve' | 'reject'
 
 export interface MemoryRecord {
   id: string
@@ -300,6 +324,8 @@ export interface MemoryTenantPolicyValues {
   consolidation_enabled: boolean
   channel_personal_memory: boolean
   contacts_allowed: boolean
+  /** Runs may propose a change to an agent's shared memo; no run ever writes it. */
+  shared_memo_proposals: boolean
 }
 
 /** Company and personal tenants share the keys; only `defaults` differ (Q9). */
@@ -469,6 +495,7 @@ export interface MemoryVectorStatus {
 }
 
 export interface MemoryVectorUpdate {
+  expected_org_id?: string
   model_id: string | null
   /** Displayed company-wide candidate count (0 when changing only the mode or turning off). */
   confirm_count: number

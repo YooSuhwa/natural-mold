@@ -110,6 +110,8 @@ async def _collect_agent_secrets(
         if {row.id for row in fallback_models} != set(fallback_ids):
             raise HistorySecretSourceError("fallback model source is incomplete")
         for fallback in fallback_models:
+            if fallback.default_credential_id is not None:
+                credential_ids.add(fallback.default_credential_id)
             collect_url_userinfo(fallback.base_url, secrets)
 
     payloads = await _credential_payloads(db, credential_ids)

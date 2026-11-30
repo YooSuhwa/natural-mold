@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
+from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
+from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 
 PREPARED_START_FAILED = "prepared_run_start_failed"
@@ -92,6 +94,8 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     denial = denial_error_code(error)
     if denial is not None:
         return denial
+    if classify_refusal(error) is not None:
+        return REFUSAL_RUN_ERROR_CODE
     if any(isinstance(item, PartialModelStreamError) for item in _chain(error)):
         return PartialModelStreamError.code
     return prestart_error_code(error) or default

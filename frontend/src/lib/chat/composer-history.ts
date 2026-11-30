@@ -43,6 +43,13 @@ export function collectUserHistory(messages: unknown): string[] {
     if (!isRecord(message) || (message as MessageLike).role !== 'user') continue
     const text = extractMessageText((message as MessageLike).content).trim()
     if (!text) continue
+    // What an agent sent is a user-role message too, but not something the user typed.
+    if (
+      isRecord(message.metadata) &&
+      isRecord(message.metadata.custom) &&
+      message.metadata.custom.isInboxInput === true
+    )
+      continue
     if (history[history.length - 1] === text) continue
     history.push(text)
   }

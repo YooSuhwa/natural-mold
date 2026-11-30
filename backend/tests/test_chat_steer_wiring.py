@@ -32,6 +32,7 @@ from app.services.conversation_run_steers import CONVERSATION_STEERS, admit_stee
 from tests.authz import prepared_adapter_testkit as akit
 from tests.authz import prepared_materialization_testkit as kit
 from tests.conftest import TestSession
+from tests.feature_setting_helpers import company_default_on
 from tests.test_executor import _cfg
 
 
@@ -54,6 +55,9 @@ async def test_ordinary_compiler_wires_only_interactive_runs(
     expected: bool,
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", flag)
+    # The user's instructions alone; agents' inbox entries wire the same middleware.
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
+    company_default_on(monkeypatch)
     config = _cfg(steer_store=CONVERSATION_STEERS, thread_id=str(uuid4()), run_path=path)
     run_id = str(uuid4()) if real_run else None
     compiler = Mock()
@@ -98,6 +102,7 @@ async def test_prepared_steer_gate_refuses_changed_identity_before_reading(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, key: str
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     config = _cfg(
         steer_store=CONVERSATION_STEERS,
         thread_id=str(uuid4()),
@@ -140,6 +145,7 @@ async def test_prepared_child_isolated_and_next_root_call_receives_steers_once(
         }
 
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
+    company_default_on(monkeypatch)
     monkeypatch.setattr(
         chat_steer_middleware, "tenant_session", lambda ctx: tenant_session(ctx, maker=TestSession)
     )

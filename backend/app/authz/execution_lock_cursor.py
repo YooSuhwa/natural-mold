@@ -6,8 +6,10 @@ Conversation -> Run -> Input -> envelope -> queue``. A class may be skipped but
 never revisited; within a repeatable class resources are acquired in ascending
 UUID-byte order. Run/Input/envelope/queue rows are only ever locked under the
 held Conversation row lock, which already serializes them, so neither their
-mutual class order nor intra-class UUID order is enforced. Re-locking an exact held resource is
-allowed without SQL.
+mutual class order nor intra-class UUID order is enforced. A capped admission
+may take its company's RUN_CAPACITY mutex once its execution targets are held;
+later input/envelope work stays within the same locked targets. Re-locking an
+exact held resource is allowed without SQL.
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ class LockClass(IntEnum):
     INPUT = 10
     ENVELOPE = 11
     QUEUE = 12
+    RUN_CAPACITY = 13
+    # Instructions for a run. Like every class from RUN on, it may follow any of them.
+    STEER = 14
 
 
 class ExecutionProofError(PermissionError):

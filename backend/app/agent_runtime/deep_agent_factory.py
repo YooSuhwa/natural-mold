@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol, cast
 
 from deepagents.backends import BackendProtocol, StateBackend
@@ -31,12 +32,16 @@ from app.agent_runtime.deep_agent_middleware_factory import (
     with_moldy_deepagents_compatibility_impl as with_moldy_deepagents_compatibility_impl,
 )
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
-from app.agent_runtime.runtime.connection_guard_order import order_connection_guard
-from app.agent_runtime.runtime.goal_run import GoalRunMiddleware
+from app.agent_runtime.runtime.connection_guard_order import (
+    order_connection_guard,
+    settle_connection_guard_approval,
+)
+from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
+from app.conversation_reference import ConversationReferenceTool
 from app.guardrails.approval import has_approval_rules, with_approvals
-from app.guardrails.middleware import Guard, guard_stack
+from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
 from app.tools.keys import ToolRef, agent_ref
 
@@ -112,6 +117,14 @@ def actor_backend_impl(backend: Any, actor_id: Any) -> Any:
     return backend.for_actor(actor_id)
 
 
+def _child_tools(tools: Sequence[BaseTool]) -> list[BaseTool]:
+    return [
+        tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
+        for tool in tools
+        if not isinstance(tool, ConversationReferenceTool)
+    ]
+
+
 def normalize_declarative_subagents_impl(
     subagents: list[dict[str, Any]] | None,
     *,
@@ -142,13 +155,12 @@ def normalize_declarative_subagents_impl(
         child_permissions = spec.get("permissions", permissions)
         child = dict(spec)
         # The SDK also inherits the parent tool list when a child omits "tools".
-        # Preserve that default except when a root-only workspace must be unbound.
+        # Bind an explicit list whenever inheritance would copy a root capability.
         child_tools = child.get("tools", tools)
-        if child_tools and any(isinstance(tool, RootGoalSkillTool) for tool in child_tools):
-            child["tools"] = [
-                tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
-                for tool in child_tools
-            ]
+        if child_tools and any(
+            isinstance(tool, (RootGoalSkillTool, ConversationReferenceTool)) for tool in child_tools
+        ):
+            child["tools"] = _child_tools(child_tools)
         default_actor = (
             general_purpose_actor if spec.get("name") == general_purpose_subagent_name else None
         )
@@ -181,10 +193,7 @@ def normalize_declarative_subagents_impl(
         general_purpose = dict(
             general_purpose_subagent,
             model=model,
-            tools=[
-                tool.for_subagent() if isinstance(tool, RootGoalSkillTool) else tool
-                for tool in tools
-            ],
+            tools=_child_tools(tools),
             middleware=general_purpose_middleware,
             permissions=_agent_permissions(general_purpose_middleware, permissions),
             interrupt_on=interrupt_on,
@@ -240,7 +249,7 @@ def _guard_implicit_child_retries(
 def _guarded(
     middleware: list[Any],
     subagents: list[dict[str, Any]],
-    guard: Guard,
+    guard: Guard | None,
     model: BaseChatModel,
     backend: Any,
 ) -> tuple[list[Any], list[dict[str, Any]]]:
@@ -248,11 +257,12 @@ def _guarded(
 
     Deep Agents passes root middleware only to forked children, so each child gets its own
     copy; its summarizer is wrapped too. Precompiled and async specs are left alone (the
-    prepared path does not run with a guard).
+    prepared path does not run with a guard). Without a guard only the summarizer is
+    wrapped, so it reads provider refusals as placeholders.
     """
-    guarded_root = guard_stack(
+    stack = partial(guard_stack, guard=guard) if guard is not None else refusal_copy_stack
+    guarded_root = stack(
         middleware,
-        guard,
         create_summarizer=lambda: create_summarization_middleware(model, backend),
     )
     children: list[dict[str, Any]] = []
@@ -264,9 +274,8 @@ def _guarded(
         children.append(
             {
                 **spec,
-                "middleware": guard_stack(
+                "middleware": stack(
                     spec.get("middleware") or [],
-                    guard,
                     create_summarizer=lambda m=child_model: create_summarization_middleware(
                         m, backend
                     ),
@@ -380,6 +389,11 @@ def build_agent_impl(
                 guard,
                 create_summarizer=lambda: create_summarization_middleware(model, resolved_backend),
             )
+        else:
+            compatible_middleware = refusal_copy_stack(
+                compatible_middleware,
+                create_summarizer=lambda: create_summarization_middleware(model, resolved_backend),
+            )
     else:
         # F-07: the interactive ConnectionGuard checks before the HITL approval step.
         compatible_middleware = order_connection_guard(
@@ -446,10 +460,10 @@ def build_agent_impl(
             # Rules that ask before a tool runs ride the standard approval path (③).
             interrupt_on = with_approvals(interrupt_on, tools, guard.rules)
             compatible_subagents = _with_child_approvals(compatible_subagents, interrupt_on, guard)
-        if guard is not None:
-            compatible_middleware, compatible_subagents = _guarded(
-                compatible_middleware, compatible_subagents, guard, model, resolved_backend
-            )
+        # Without a guard the summarizer still reads provider refusals as placeholders (A2).
+        compatible_middleware, compatible_subagents = _guarded(
+            compatible_middleware, compatible_subagents, guard, model, resolved_backend
+        )
         if unattended is not None:
             # Nobody watches the run: approvals wait for the inbox or answer BLOCKED (17.3).
             interrupt_on, compatible_middleware, compatible_subagents = apply_unattended(
@@ -458,14 +472,13 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+        # The guarded approval step asks what the steps above settled, not the first draft.
+        compatible_middleware = settle_connection_guard_approval(
+            compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
+        )
     # A prepared task interceptor may execute a child without calling the next wrapper.
     # Put the goal restriction ahead of it and of application tool emulators in both graphs.
-    goal_checks = [item for item in middleware or () if isinstance(item, GoalRunMiddleware)]
-    if goal_checks:
-        compatible_middleware = [
-            *goal_checks,
-            *(item for item in compatible_middleware if not isinstance(item, GoalRunMiddleware)),
-        ]
+    compatible_middleware = place_goal_restrictions(middleware or (), compatible_middleware)
     # Recovery-aware graphs are built inside the worker's fenced scope. Keeping this
     # last puts tool receipts inside the existing guardrail and connection checks.
     if prepared_task_middleware is None:

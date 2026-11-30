@@ -37,11 +37,19 @@ def goal_workspace_metadata(workspace_id: UUID) -> dict[str, str]:
 
 
 async def open_workspace(
-    *, workspace_id: UUID, action: str, provider_id: str | None, timeout_seconds: float
+    *,
+    workspace_id: UUID,
+    action: str,
+    provider_id: str | None,
+    timeout_seconds: float,
+    retention_seconds: int | None = None,
 ) -> Sandbox:
     connection = skill_sandbox.connection_config(timeout_seconds)
     lifetime = timedelta(
-        seconds=max(settings.goal_sandbox_retention_seconds + 120, timeout_seconds + 300)
+        seconds=max(
+            (retention_seconds or settings.goal_sandbox_retention_seconds) + 120,
+            timeout_seconds + 300,
+        )
     )
     if action == "create":
         return await Sandbox.create(

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
+from app.conversation_runs.commands import store_fork
+from app.conversation_runs.inbox import StartedInput, UserMessage, post_to_inbox
 from app.exceptions import ConflictError
 from app.routers.conversation_agent_protocol_contracts import command_error
 from app.routers.conversation_agent_protocol_runtime import cfg_agent_uuid
@@ -20,7 +22,7 @@ from app.routers.conversation_protocol_start import (
     RunStartValidated,
     _resource_context_error,
 )
-from app.services import conversation_run_queue_service, conversation_run_service
+from app.services import conversation_run_service
 from app.services.ag_ui_start_effects import apply_start_effects
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
 from app.services.chat_resource_context_integration import (
@@ -31,14 +33,12 @@ from app.services.conversation_run_queue_promotion import interrupt_active_for_i
 
 if TYPE_CHECKING:
     from app.agent_runtime.runtime_config import AgentConfig
+    from app.conversation_runs.inbox import InboxReceipt
     from app.models.conversation_run import ConversationRun
     from app.models.conversation_run_input import ConversationRunInput
-    from app.services.conversation_run_queue_service import EnqueuedConversationInput
     from app.services.conversation_run_service import RunSource
 
-QueuedRunStart = tuple[
-    "ConversationRunInput", "EnqueuedConversationInput", "ConversationRun | None"
-]
+QueuedRunStart = tuple["ConversationRunInput", "InboxReceipt", "ConversationRun | None"]
 
 
 async def persist_queued_run_start(
@@ -77,18 +77,22 @@ async def persist_queued_run_start(
         )
     except HTTPException as exc:
         return _resource_context_error(command, exc)
-    enqueue_result = await conversation_run_queue_service.enqueue_input_with_result(
+    enqueue_result = await post_to_inbox(
         db,
-        conversation_id=conversation.id,
-        context=context,
-        client_request_id=client_request_id,
-        source="chat",
-        input_payload=runtime_input_payload,
-        attachment_ids=attachment_ids,
-        checkpoint_id=None,
-        priority=100 if strategy == "interrupt" else 0,
+        UserMessage(
+            conversation_id=conversation.id,
+            context=context,
+            client_request_id=client_request_id,
+            input_payload=runtime_input_payload,
+            attachment_ids=attachment_ids,
+            priority=100 if strategy == "interrupt" else 0,
+        ),
     )
-    queued = enqueue_result.input
+    queued = enqueue_result.queued
+    if not enqueue_result.created:
+        # Starting a replay must not restore an auto-title or audit already discarded.
+        await db.commit()
+        return queued, enqueue_result, None
     await apply_start_effects(
         db,
         context=context,
@@ -99,10 +103,10 @@ async def persist_queued_run_start(
         attachment_ids=attachment_ids,
         source="langgraph_protocol",
         cfg=cfg,
-        queued_input=queued if enqueue_result.created else None,
+        queued_input=queued,
     )
     active = None
-    if strategy == "interrupt" and enqueue_result.created:
+    if strategy == "interrupt":
         active = await interrupt_active_for_input(
             db, conversation_id=conversation.id, context=context, user=user, request=request
         )
@@ -116,7 +120,11 @@ async def persist_direct_run_start(
     run_source: RunSource,
     preview: str | None,
     runtime_input_payload: dict[str, Any],
+    *,
+    handed: bool = False,
 ) -> ConversationRun | JSONResponse:
+    """Accept the run. ``handed``: a run worker starts it, so an edit or a regeneration
+    stores what was submitted with the run (a plain message always does)."""
     conversation, command, db, context = entry.conversation, entry.command, entry.db, entry.context
     resolved_checkpoint_id, attachment_ids = (
         validated.resolved_checkpoint_id,
@@ -131,6 +139,7 @@ async def persist_direct_run_start(
                 context=context,
                 source="chat",
                 run_source=run_source,
+                store_private_command=handed and resolved_checkpoint_id is not None,
                 input_preview=preview,
                 run_metadata={
                     "protocol": "langgraph_v3",
@@ -149,12 +158,23 @@ async def persist_direct_run_start(
         if run is None:
             raise RuntimeError("accepted conversation run was not persisted")
         if resolved_checkpoint_id is None:
-            await conversation_run_queue_service.persist_direct_input(
+            await post_to_inbox(
                 db,
-                context=context,
-                run=run,
-                client_request_id=command.params.client_request_id or str(uuid.uuid4()),
-                input_payload=runtime_input_payload,
+                StartedInput(
+                    run=run,
+                    context=context,
+                    client_request_id=command.params.client_request_id or str(uuid.uuid4()),
+                    input_payload=runtime_input_payload,
+                    attachment_ids=attachment_ids,
+                ),
+            )
+        elif handed:
+            await store_fork(
+                db,
+                context,
+                run,
+                input_payload=validated.runtime_input_payload,
+                checkpoint_id=resolved_checkpoint_id,
                 attachment_ids=attachment_ids,
             )
     except ConflictError as exc:

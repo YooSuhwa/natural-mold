@@ -348,7 +348,6 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                 "DATABASE_URL_SYNC": pg.database_url_sync,
                 "MIGRATION_DATABASE_URL": pg.migration_database_url,
                 "CHAT_STEER_ENABLED": "true",
-                "NEXT_PUBLIC_CHAT_STEER_ENABLED": "true",
                 "CHAT_WORK_NOTIFICATIONS_ENABLED": "true",
                 "E2E_CHAT_GOAL_NOTIFICATIONS": "1",
                 "CONVERSATION_GOAL_ORG_IDS": json.dumps([str(scope)]),

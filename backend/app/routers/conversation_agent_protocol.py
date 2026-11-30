@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection
+from collections.abc import AsyncIterator, Collection
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -11,12 +11,13 @@ from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
+from app.database import close_session_shielded
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.routers import conversation_agent_protocol_state as state_api
 from app.routers.conversation_agent_protocol_attach import (
     live_broker_for_run,
+    run_broker_events,
     wait_for_live_broker_or_terminal,
-    while_broker_owner,
 )
 from app.routers.conversation_agent_protocol_commands import handle_thread_command
 from app.routers.conversation_agent_protocol_contracts import (
@@ -47,6 +48,7 @@ from app.routers.conversation_agent_protocol_state_snapshot import (
 from app.routers.conversation_agent_protocol_thread_stream import (
     needs_thread_stream,
     protocol_thread_stream_generator,
+    until_view_revoked,
 )
 from app.schemas.conversation_history_protocol import RunMetadata, ThreadStateResponse
 from app.services import conversation_run_service
@@ -284,6 +286,15 @@ async def get_thread_history(
     )
 
 
+async def _subscription_db(db: AsyncSession = Depends(get_db)) -> AsyncIterator[AsyncSession]:
+    # Authentication and the initial thread read share the request session. Release it
+    # before SSE starts. Replay and ownership checks each open a fresh scoped session.
+    try:
+        yield db
+    finally:
+        await close_session_shielded(db)
+
+
 @router.post("/api/conversations/{conversation_id}/langgraph/threads/{thread_id}/stream/events")
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def subscribe_thread_events(
@@ -293,7 +304,7 @@ async def subscribe_thread_events(
     http_request: Request,
     last_event_id: str | None = Query(None),
     last_event_id_header: str | None = Header(None, alias="Last-Event-ID"),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(_subscription_db, scope="function"),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
@@ -307,16 +318,16 @@ async def subscribe_thread_events(
     after_id = last_event_id or last_event_id_header
     params = request.as_params()
     if needs_thread_stream(params):
+        stream = protocol_thread_stream_generator(
+            context=context,
+            conversation_id=conversation.id,
+            thread_id=str(conversation.id),
+            params=params,
+            after_id=after_id,
+            is_disconnected=http_request.is_disconnected,
+        )
         return sse_response(
-            protocol_thread_stream_generator(
-                context=context,
-                conversation_id=conversation.id,
-                thread_id=str(conversation.id),
-                params=params,
-                after_id=after_id,
-                is_disconnected=http_request.is_disconnected,
-            ),
-            extra_headers=protocol_headers(mode="thread"),
+            until_view_revoked(stream), extra_headers=protocol_headers(mode="thread")
         )
 
     readable_run_ids = await conversation_run_service.readable_conversation_run_ids(
@@ -344,12 +355,16 @@ async def subscribe_thread_events(
                 extra_headers=protocol_headers(mode="replay"),
             )
         if broker is not None:
-            stream = protocol_broker_generator(
-                broker, thread_id=str(conversation.id), params=params, after_id=after_id
+            live_events = run_broker_events(
+                broker,
+                after_id=after_id,
+                conversation_id=conversation.id,
+                context=context,
+                authorize_publications=True,
             )
             return sse_response(
-                while_broker_owner(
-                    stream, broker=broker, conversation_id=conversation.id, context=context
+                protocol_broker_generator(
+                    broker, thread_id=str(conversation.id), params=params, events=live_events
                 ),
                 extra_headers=protocol_headers(mode="live", run_id=str(current_run.id)),
             )

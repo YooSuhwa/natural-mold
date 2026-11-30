@@ -107,6 +107,9 @@ class AgentMemorySettingsOut(BaseModel):
     memory_policy_override: AgentMemoryPolicyOverride
     memory_scopes_override: AgentMemoryScopesOverride
     trigger_memory_policy_override: AgentTriggerMemoryPolicyOverride
+    # The widest new-memory handling the company allows (``auto`` / ``approve`` / ``off``):
+    # an override past it is refused (``AGENT_MEMORY_OVERRIDE_EXCEEDS_COMPANY``).
+    company_records_ceiling: Literal["auto", "approve", "off"] = "auto"
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -338,6 +341,7 @@ class MemoryTenantPolicyValues(BaseModel):
     consolidation_enabled: bool
     channel_personal_memory: bool
     contacts_allowed: bool
+    shared_memo_proposals: bool = True
 
 
 class MemoryTenantPolicyOut(BaseModel):
@@ -494,6 +498,7 @@ class MemoryVectorStatusOut(BaseModel):
 
 
 class MemoryVectorUpdate(BaseModel):
+    expected_org_id: uuid.UUID | None = None
     model_id: uuid.UUID | None = None
     # The number of memories the screen said would be embedded again.
     confirm_count: int = Field(ge=0)

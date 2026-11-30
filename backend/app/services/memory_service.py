@@ -1002,6 +1002,17 @@ def memory_write(**fields: Any) -> Any:
     return memory_writes.MemoryWrite(**fields)
 
 
+async def record_axes(
+    db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | None, *, peek: bool = False
+) -> dict[str, str]:
+    """The company-clamped axes of this user's memory mode (``memory_writes.mode_for``),
+    for the agent runtime, which may import only this module (D3-b)."""
+    from app.services import memory_writes
+
+    _mode, axes, _tenant = await memory_writes.mode_for(db, context, agent_id, peek=peek)
+    return dict(axes)
+
+
 # Plan 15 (PR-B2) read side, for the agent runtime (it may import only this module).
 
 

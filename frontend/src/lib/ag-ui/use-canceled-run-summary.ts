@@ -33,5 +33,11 @@ export function useCanceledRunSummary(
   ) {
     return null
   }
-  return buildPersistedRunSummary(run.id, run.status, run.metrics, run.error_code)
+  return buildPersistedRunSummary(
+    run.id,
+    run.status,
+    run.metrics,
+    run.error_code,
+    run.refusal_retried,
+  )
 }

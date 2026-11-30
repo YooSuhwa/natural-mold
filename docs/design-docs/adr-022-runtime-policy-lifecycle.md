@@ -185,3 +185,23 @@ snapshot, every resumable `ConversationRun` has matching provenance, and no
 Agent API or trigger history still depends on null-era interpretation. Removal
 is a separate approved migration with rollback and full runtime/E2E gates; it is
 not part of this ADR's current implementation.
+
+
+### 기능 설정과 적용 시점
+
+대화의 런타임 정책 스냅숏은 대화를 만들 때 확정한다. 기존 대화에서 새 턴을
+시작해도 해당 대화의 정책 버전을 사용한다. 반면 회사·조직의 `chat.steer`는
+각 런을 생성할 때 회사·조직 행의 잠금 아래에서 판정해 런 메타데이터에 보관한다.
+실행 그래프는 일반·사전 준비 경로 모두 이 값을 사용한다. 관리자가 설정을 바꾸면 같은
+대화의 다음 런에도 적용된다. 이미 구성한 그래프의 미들웨어는 교체하지 않는다.
+
+새 보충 지시를 받을 때에는 요청자의 현재 회사·조직, 대화 소유권, 실행 권한과
+기능 설정을 다시 검사한다. 관리자가 기능을 끄면 이후 접수는 즉시 막힌다.
+기존에 접수한 지시의 영수증은 계속 조회할 수 있다. 사용자의
+`chat.running_enter`는 실행 중 단축키만 바꾸며, 런의 권한이나 기능 상한을
+변경하지 않는다.
+
+대화 정책 스냅숏을 처음 확정할 때 에이전트 정책이 비어 있으면 회사의
+`artifact_write`와 `todo` 기본값을 적용한다. 회사가 기능을 `disabled`로
+제한하면 개별 에이전트에도 그 상한을 적용한다. 이미 스냅숏을 가진 대화는
+기존 버전을 유지한다. 도구 승인과 실행 시점 권한 검사는 계속 적용한다.

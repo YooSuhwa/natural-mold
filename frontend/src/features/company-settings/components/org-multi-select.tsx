@@ -3,8 +3,7 @@
 import { useTranslations } from 'next-intl'
 
 import { Checkbox } from '@/components/ui/checkbox'
-import { useTenantOrganizations } from '@/lib/hooks/use-organizations'
-import { isTenantOrganizationAdminPage } from '@/lib/types/organization'
+import { useCompanyOrganizationOptions } from '@/lib/hooks/use-organizations'
 
 interface OrgMultiSelectProps {
   tenantId: string
@@ -24,11 +23,8 @@ export function OrgMultiSelect({
   allowAll = false,
 }: OrgMultiSelectProps) {
   const t = useTranslations('orgAdmin.companySettings.orgSelect')
-  const page = useTenantOrganizations(tenantId, { limit: 200 })
-  const orgs =
-    page.data && isTenantOrganizationAdminPage(page.data)
-      ? page.data.items.filter((org) => org.status !== 'archived')
-      : []
+  const page = useCompanyOrganizationOptions(tenantId)
+  const orgs = (page.data ?? []).filter((org) => org.status !== 'archived')
   const all = value === null
 
   function toggle(orgId: string, checked: boolean) {
@@ -70,12 +66,8 @@ export function OrgMultiSelect({
 /** Names for a list cell; `null` reads as every organization. */
 export function useOrgNames(tenantId: string): (ids: string[] | null) => string {
   const t = useTranslations('orgAdmin.companySettings.orgSelect')
-  const page = useTenantOrganizations(tenantId, { limit: 200 })
-  const names = new Map(
-    page.data && isTenantOrganizationAdminPage(page.data)
-      ? page.data.items.map((org) => [org.id, org.name] as const)
-      : [],
-  )
+  const page = useCompanyOrganizationOptions(tenantId)
+  const names = new Map((page.data ?? []).map((org) => [org.id, org.name] as const))
   return (ids) => {
     if (ids === null) return t('all')
     if (ids.length === 0) return t('none')

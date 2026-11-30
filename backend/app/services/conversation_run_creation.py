@@ -32,15 +32,18 @@ from app.authz.organization_execution_proof import (
     live_proof,
 )
 from app.authz.scoping import private_scope_predicate
+from app.conversation_runs.automatic import INBOX_SOURCE_KEY
+from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.exceptions import AppError, ConflictError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services.conversation_runtime_policy import (
     copy_snapshot_to_run,
     ensure_conversation_runtime_policy_from_locked_proof,
     require_parent_snapshot_match,
 )
+from app.services.run_feature_settings import capture_run_features
 from app.tenancy.attribution import RunAttribution
 from app.tenancy.limits import admit_run
 
@@ -147,6 +150,22 @@ async def create_run(
     )
 
 
+async def _job_stopped(db: AsyncSession, conversation_id: uuid.UUID) -> bool:
+    """The task this conversation belongs to was cancelled or ran out of time."""
+    from app.models.independent_chat_job import IndependentChatJob
+
+    stopped = await db.scalar(
+        select(IndependentChatJob.id)
+        .where(
+            IndependentChatJob.child_conversation_id == conversation_id,
+            IndependentChatJob.cancel_requested_at.is_not(None)
+            | IndependentChatJob.timed_out_at.is_not(None),
+        )
+        .execution_options(autoflush=False)
+    )
+    return stopped is not None
+
+
 async def create_run_from_locked_proof(
     db: AsyncSession,
     proof: ExecutionTransactionProof,
@@ -184,8 +203,17 @@ async def create_run_from_locked_proof(
         new_child = source in {"chat", "start"} and inserted_in_transaction(
             db, Conversation.__tablename__, conversation.id
         )
-        if not new_child and (source != "resume" or parent_run_id is None):
+        # The queue claims a follow-up the job's parent sent (``post_to_inbox`` admitted
+        # it for this job) and records its source on the run it starts.
+        follow_up = (
+            source == "chat"
+            and (metadata or {}).get(INBOX_SOURCE_KEY) == PARENT_INSTRUCTION
+            and "queue_input_id" in (metadata or {})
+        )
+        if not new_child and not follow_up and (source != "resume" or parent_run_id is None):
             raise _conflict("Independent work can only resume its own interrupted run")
+        if follow_up and await _job_stopped(db, conversation.id):
+            raise _conflict("Stopped independent work does not start again")
         if parent_run_id is not None and source == "resume":
             from app.authz.independent_job_execution import require_independent_resume_ready
 
@@ -242,6 +270,8 @@ async def create_run_from_locked_proof(
 
     # H-06 (8.7): company runs/rate and spend limits refuse a new run (a resume continues).
     await admit_run(db, attribution, enforce=source != "resume")
+    if attribution is None or attribution.run_source == "CHAT":
+        metadata = {**(metadata or {}), FEATURE_SNAPSHOT: capture_run_features(proof, context)}
     run = ConversationRun(
         conversation_id=conversation.id,
         agent_id=agent_id,
@@ -272,6 +302,11 @@ async def create_run_from_locked_proof(
     from app.services.conversation_goal_worker import capture_new_run
 
     await capture_new_run(
+        db, conversation=conversation, run=run, interrupted_parent=interrupted_parent
+    )
+    from app.services.conversation_run_steers import release_held_steers
+
+    await release_held_steers(
         db, conversation=conversation, run=run, interrupted_parent=interrupted_parent
     )
     return run

@@ -65,6 +65,11 @@ describe('RunSummaryPanel', () => {
     expect(rows[1]).toHaveTextContent('researcher')
   })
 
+  it('shows an authorized refusal retry without opening the activity history', () => {
+    render(<RunSummaryPanel summary={summary({ refusalRetried: true })} />)
+    expect(screen.getByText('다른 모델로 다시 시도함')).toBeInTheDocument()
+  })
+
   afterEach(() => vi.unstubAllGlobals())
 
   it('reads only the root response of the selected failed run when opening its history', async () => {

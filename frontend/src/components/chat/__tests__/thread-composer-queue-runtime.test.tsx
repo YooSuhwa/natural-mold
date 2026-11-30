@@ -13,12 +13,16 @@ import type {
   ServerMessageQueueController,
   ServerMessageQueueSnapshot,
 } from '@/lib/chat/message-queue/server-message-queue-contract'
-import { render, screen, userEvent } from '../../../../tests/test-utils'
+import { render, screen, userEvent, within } from '../../../../tests/test-utils'
 
 function RunningQueueRuntime({
   children,
   onSteer = vi.fn(),
-}: PropsWithChildren<{ onSteer?: () => void | Promise<void> }>) {
+  onEnqueue = vi.fn(),
+}: PropsWithChildren<{
+  onSteer?: () => void | Promise<void>
+  onEnqueue?: () => void | Promise<void>
+}>) {
   const runtime = useExternalStoreRuntime<ThreadMessage>({
     messages: [],
     isRunning: true,
@@ -26,7 +30,7 @@ function RunningQueueRuntime({
     queue: {
       items: [],
       steerItems: [],
-      enqueue: vi.fn(),
+      enqueue: onEnqueue,
       steer: onSteer,
       move: vi.fn(),
       edit: vi.fn(),
@@ -125,9 +129,7 @@ describe('ThreadComposer queue runtime controls', () => {
     )
 
     expect(screen.getByRole('button', { name: '중단' })).toBeVisible()
-    const steer = screen.getByRole('button', {
-      name: '현재 응답을 중단하고 바로 전송',
-    })
+    const steer = screen.getByRole('button', { name: '지금 반영' })
     expect(steer).toBeVisible()
     expect(steer).toHaveAttribute('data-moldy-queue-steer-new')
     expect(steer).toBeDisabled()
@@ -137,7 +139,7 @@ describe('ThreadComposer queue runtime controls', () => {
     expect(steer).toBeEnabled()
   })
 
-  it('requires Send now confirmation before steering a new composer message', async () => {
+  it('shows that the work will be stopped before applying a new message now', async () => {
     const user = userEvent.setup()
     const onSteer = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     render(
@@ -147,17 +149,39 @@ describe('ThreadComposer queue runtime controls', () => {
     )
 
     await user.type(screen.getByRole('textbox'), 'change direction')
-    await user.click(screen.getByRole('button', { name: '현재 응답을 중단하고 바로 전송' }))
+    await user.click(screen.getByRole('button', { name: '지금 반영' }))
 
     expect(onSteer).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: '지금 보내기' })).toBeVisible()
+    // This runtime cannot take the message into the running work: only stopping is offered.
+    expect(screen.queryByRole('button', { name: '진행 중인 작업에 반영' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '중단하고 새로 시작' })).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: '즉시 전송 취소' }))
+    await user.click(screen.getByRole('button', { name: '지금 반영 취소' }))
     expect(onSteer).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: '현재 응답을 중단하고 바로 전송' }))
-    await user.click(screen.getByRole('button', { name: '지금 보내기' }))
+    await user.click(screen.getByRole('button', { name: '지금 반영' }))
+    await user.click(screen.getByRole('button', { name: '중단하고 새로 시작' }))
 
+    expect(onSteer).toHaveBeenCalledOnce()
+  })
+
+  it('waits its turn on Enter and asks before stopping the work on Ctrl+Enter', async () => {
+    const user = userEvent.setup()
+    const onSteer = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+    const onEnqueue = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+    render(
+      <RunningQueueRuntime onSteer={onSteer} onEnqueue={onEnqueue}>
+        <ThreadComposer />
+      </RunningQueueRuntime>,
+    )
+
+    await user.type(screen.getByRole('textbox'), 'next request{Enter}')
+    expect(onEnqueue).toHaveBeenCalledOnce()
+    expect(onSteer).not.toHaveBeenCalled()
+
+    await user.type(screen.getByRole('textbox'), 'change direction{Control>}{Enter}{/Control}')
+    expect(onSteer).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '중단하고 새로 시작' }))
     expect(onSteer).toHaveBeenCalledOnce()
   })
 
@@ -168,9 +192,8 @@ describe('ThreadComposer queue runtime controls', () => {
       </PromotedQueueRuntime>,
     )
 
-    expect(document.querySelectorAll('[data-moldy-queue-item="input-steer"]')).toHaveLength(1)
-    expect(
-      screen.queryByRole('button', { name: '현재 응답을 중단하고 먼저 실행' }),
-    ).not.toBeInTheDocument()
+    const items = document.querySelectorAll<HTMLElement>('[data-moldy-queue-item="input-steer"]')
+    expect(items).toHaveLength(1)
+    expect(within(items[0]).queryByRole('button', { name: '지금 반영' })).not.toBeInTheDocument()
   })
 })

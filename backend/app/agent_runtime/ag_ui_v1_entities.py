@@ -5,13 +5,25 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from ag_ui.core import BaseEvent, EventType
+from ag_ui.core import (
+    BaseEvent,
+    EventType,
+    TextMessageContentEvent,
+    TextMessageEndEvent,
+    TextMessageStartEvent,
+)
 
 from app.agent_runtime.ag_ui_v1_calls import PublicToolCalls
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.agent_runtime.ag_ui_v1_text import PublicTextMessages, message_id
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.marketplace.redaction import prepare_secret_values
+from app.schemas.conversation_graph_input import (
+    INBOX_STEER_AUTHOR,
+    STEER_AUTHOR,
+    agent_inbox_metadata,
+    validated_steer_metadata,
+)
 
 
 class PublicChatEntities:
@@ -33,6 +45,7 @@ class PublicChatEntities:
             allow_scoped_tool=allow_scoped_tool,
             tool_continuations=tool_continuations,
         )
+        self._steer_ids: set[str] = set()
         self._non_assistant_streams: set[str | None] = set()
         self._non_assistant_ids: set[tuple[str | None, str]] = set()
 
@@ -80,17 +93,43 @@ class PublicChatEntities:
             return self._calls.tool(data, owner=owner, event_id=event["id"])
         if event["method"] != "messages":
             return []
-        return self._project_message(data, owner, event["id"])
+        return self._project_message(data, owner, event["id"], root=not event["namespace"])
 
     def _project_message(
-        self, data: Mapping[str, Any], owner: str | None, event_id: str
+        self, data: Mapping[str, Any], owner: str | None, event_id: str, *, root: bool
     ) -> list[BaseEvent]:
         lifecycle = data.get("event")
         if lifecycle is not None and not isinstance(lifecycle, str):
             return []
         kind = str(data.get("role") or data.get("type") or "").lower()
         raw_id = message_id(data)
+        source = data.get("metadata")
         assistant = kind in {"ai", "assistant", "aimessage", "aimessagechunk"}
+        if (
+            root
+            and lifecycle is None
+            and kind == "human"
+            and raw_id
+            and raw_id not in self._steer_ids
+            and isinstance(source, Mapping)
+            and source.get("langgraph_node")
+            in {"RunSteerMiddleware.before_model", "RunSteerMiddleware.after_agent"}
+            and validated_steer_metadata(data.get("response_metadata"))
+            and isinstance(data.get("content"), str)
+            and data["content"]
+        ):
+            self._steer_ids.add(raw_id)
+            return [
+                TextMessageStartEvent(
+                    message_id=raw_id,
+                    role="user",
+                    name=INBOX_STEER_AUTHOR
+                    if agent_inbox_metadata(data.get("response_metadata"))
+                    else STEER_AUTHOR,
+                ),
+                TextMessageContentEvent(message_id=raw_id, delta=data["content"]),
+                TextMessageEndEvent(message_id=raw_id),
+            ]
         if lifecycle == "message-start" and kind and not assistant:
             if raw_id is not None:
                 self._non_assistant_ids.add((owner, raw_id))

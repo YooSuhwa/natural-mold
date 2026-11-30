@@ -282,11 +282,14 @@ describe('useMoldyLangGraphStream', () => {
     )
     expect(result.current.stream).toBe(mocks.stream)
     expect(result.current.activities).toEqual([])
+    expect(result.current.approvalRunId).toBeNull()
     expect(result.current.deepAgentsState).toEqual({ todos: [], files: [] })
     expect(result.current.assistantRuntime).toEqual(expect.objectContaining({ kind: 'runtime' }))
     expect(Object.keys(result.current).toSorted()).toEqual([
       'activities',
+      'approvalRunId',
       'assistantRuntime',
+      'canRespondTo',
       'deepAgentsState',
       'messageQueue',
       'onResumeDecisions',
@@ -2570,7 +2573,8 @@ describe('useMoldyLangGraphStream', () => {
       }),
       new AIMessage({ id: 'assistant-preface-mount', content: '네, 골라봐요!' }),
     ]
-    mocks.apiFetch.mockResolvedValueOnce({
+    const hydration = Promise.withResolvers<void>()
+    const snapshot = {
       values: {
         messages: [
           {
@@ -2611,9 +2615,10 @@ describe('useMoldyLangGraphStream', () => {
           ],
         },
       ],
-    })
+    }
+    mocks.apiFetch.mockReturnValueOnce(hydration.promise.then(() => snapshot))
 
-    renderHook(
+    const { result } = renderHook(
       () =>
         useMoldyLangGraphStream({
           agentId: 'agent-ask-user-state',
@@ -2622,7 +2627,12 @@ describe('useMoldyLangGraphStream', () => {
       { wrapper: createQueryWrapper() },
     )
 
+    expect(result.current.canRespondTo('intr-ask-user-mount', 0)).toBe(false)
+    await act(async () => hydration.resolve())
     await waitFor(() => {
+      expect(result.current.canRespondTo('intr-ask-user-mount', 0)).toBe(true)
+      expect(result.current.canRespondTo('another-interrupt', 0)).toBe(false)
+      expect(result.current.canRespondTo('intr-ask-user-mount', 1)).toBe(false)
       expect(mocks.apiFetch).toHaveBeenCalledWith(
         `/api/conversations/${conversationId}/langgraph/threads/${conversationId}/state`,
       )
@@ -3117,6 +3127,45 @@ describe('useMoldyLangGraphStream', () => {
       | undefined
     expect(JSON.stringify(latest?.messages)).toContain('live B')
     expect(JSON.stringify(latest?.messages)).not.toContain('stale A')
+  })
+
+  it('selects the visible approval after another tab starts a new run', async () => {
+    const current = { id: 'other-tab-run', status: 'interrupted', interrupt_id: 'intr-1' }
+    const local = { id: 'local-run', status: 'completed' }
+    mocks.apiFetch.mockImplementation(async (path: string) => {
+      if (path.endsWith('/run-inputs')) return { queue_paused: false, items: [] }
+      return path.endsWith('/other-tab-run') ? current : local
+    })
+    const { result, rerender } = renderHook(
+      ({ latestRun }: { latestRun: ConversationRun | null }) =>
+        useMoldyLangGraphStream({
+          agentId: 'agent-hitl',
+          conversationId: 'conversation-hitl',
+          serverLatestRun: latestRun,
+        }),
+      {
+        initialProps: { latestRun: null as ConversationRun | null },
+        wrapper: createQueryWrapper(),
+      },
+    )
+    act(() => mocks.useStream.mock.calls.at(-1)?.[0].onCreated?.({ runId: local.id }))
+    mocks.stream.interrupts = [
+      {
+        id: current.interrupt_id,
+        value: {
+          action_requests: [{ name: 'send_email', args: {} }],
+          review_configs: [{ action_name: 'send_email', allowed_decisions: ['approve'] }],
+        },
+      },
+    ]
+    rerender({ latestRun: current as ConversationRun })
+    await waitFor(() => {
+      expect(mocks.apiFetch).toHaveBeenCalledWith(
+        '/api/conversations/conversation-hitl/runs/other-tab-run',
+        { signal: undefined },
+      )
+      expect(result.current.approvalRunId).toBe(current.id)
+    })
   })
 
   it('projects LangGraph HITL interrupts into assistant-ui tool call messages', () => {

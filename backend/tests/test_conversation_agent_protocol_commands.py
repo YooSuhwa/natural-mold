@@ -264,7 +264,9 @@ async def test_input_respond_command_preserves_batched_interrupt_responses(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("sdk_alias", [False, True])
 async def test_input_respond_command_restores_redacted_edit_placeholders(
+    sdk_alias: bool,
     client: AsyncClient,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -347,6 +349,10 @@ async def test_input_respond_command_restores_redacted_edit_placeholders(
         fake_start_conversation_run,
     )
 
+    edited_action = {
+        "name": "execute_in_skill",
+        "args": {"command": "node scripts/updated_docx.cjs", "api_key": "<redacted>"},
+    }
     response = await client.post(
         f"/api/conversations/{conversation.id}/langgraph/threads/{conversation.id}/commands",
         json={
@@ -359,13 +365,8 @@ async def test_input_respond_command_restores_redacted_edit_placeholders(
                     "decisions": [
                         {
                             "type": "edit",
-                            "edited_action": {
-                                "name": "execute_in_skill",
-                                "args": {
-                                    "command": "node scripts/updated_docx.cjs",
-                                    "api_key": "<redacted>",
-                                },
-                            },
+                            "edited_action": edited_action,
+                            **({"editedAction": edited_action} if sdk_alias else {}),
                         }
                     ]
                 },
@@ -388,6 +389,36 @@ async def test_input_respond_command_restores_redacted_edit_placeholders(
             }
         ]
     }
+
+
+def test_batched_sdk_edits_only_collapse_equivalent_aliases() -> None:
+    from app.routers.conversation_agent_protocol_contracts import AgentCommandParams
+    from app.services.conversation_resume_decisions import decision_problem
+
+    edited = {"args": {"field": True}}
+    responses = [
+        {
+            "interrupt_id": str(index),
+            "response": {
+                "decisions": [{"type": "edit", "edited_action": edited, "editedAction": alias}]
+            },
+        }
+        for index, alias in enumerate((edited, {"args": {"field": 1}}))
+    ]
+    params = AgentCommandParams.model_validate({"responses": responses})
+    assert params.responses is not None
+    canonical, ambiguous = (entry.response for entry in params.responses)
+    assert canonical == {"decisions": [{"type": "edit", "edited_action": edited}]}
+    pending = {
+        "action_requests": [{"name": "tool", "args": {}}],
+        "review_configs": [{"action_name": "tool", "allowed_decisions": ["edit"]}],
+    }
+    assert decision_problem(canonical, pending) is None
+    assert decision_problem(ambiguous, pending) == (
+        "INVALID_RESUME_DECISION",
+        "decision 0 has unsupported fields",
+        422,
+    )
 
 
 @pytest.mark.asyncio

@@ -36,6 +36,7 @@ export interface GuardrailRule {
 
 /** A template a policy or an agent can point at: `builtin:<name>` or `company:<uuid>`. */
 export interface GuardrailTemplateChoice {
+  replace_warning_history?: boolean
   ref: string
   name: string
   kind: 'builtin' | 'company'
@@ -68,6 +69,7 @@ export interface GuardrailPolicyUpdate {
 }
 
 export interface GuardrailTemplate {
+  replace_warning_history?: boolean
   id: string
   ref: string
   name: string
@@ -80,6 +82,7 @@ export interface GuardrailTemplate {
 
 /** One published version; never changes after publishing. */
 export interface GuardrailTemplateVersion {
+  replace_warning_history?: boolean
   version: number
   rules: GuardrailRule[]
   published_at: string
@@ -87,12 +90,14 @@ export interface GuardrailTemplateVersion {
 }
 
 export interface GuardrailTemplateCreate {
+  replace_warning_history?: boolean
   name: string
   description?: string
   copy_from: string
 }
 
 export interface GuardrailTemplateUpdate {
+  replace_warning_history?: boolean
   name?: string
   description?: string
   rules?: GuardrailRule[]

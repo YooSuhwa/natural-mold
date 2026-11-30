@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from app.agent_runtime.message_utils import langchain_messages_to_response, pars
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.guardrails.history import has_refusal_record, is_block_notice, viewer_copy
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.message_feedback import MessageFeedback
@@ -31,6 +32,7 @@ from app.services.chat.secrets import (
     collect_conversation_secret_values,
 )
 from app.services.chat.usage import _resolve_agent_model_pricing
+from app.services.conversation_steer_history import restore_legacy_steers
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,7 @@ async def list_messages_from_checkpointer(
     *,
     context: OrgContext,
     tree: Any = None,
+    audience: Literal["owner", "viewer", "model"] = "owner",
 ) -> list:
     """Return persisted messages, attaching stable per-message timestamps.
 
@@ -60,6 +63,10 @@ async def list_messages_from_checkpointer(
     When ``user_id`` is provided, each ``MessageResponse`` is hydrated with
     the caller's existing feedback rating (P0-1c) and any attachments linked
     by message id (P1-7).
+
+    ``audience``: the owner reads the history as stored. A ``viewer`` (a shared link) reads
+    what a guardrail or the provider refused as its placeholder. A ``model`` also reads
+    without the refusal notices.
     """
 
     conversation = await require_private_conversation(db, conversation.id, context)
@@ -71,7 +78,7 @@ async def list_messages_from_checkpointer(
         )
 
         return await load_retained_messages(
-            RetainedMessageReadRequest(db, conversation, user_id, context)
+            RetainedMessageReadRequest(db, conversation, user_id, context, audience)
         )
 
     # P0-D: tree를 호출자가 미리 만들어 넘기면 build_message_tree 중복 호출
@@ -89,12 +96,20 @@ async def list_messages_from_checkpointer(
             checkpointer,
             str(conversation.id),
             active_checkpoint_id=conversation.active_branch_checkpoint_id,
+            include_refusal_records=audience != "owner",
         )
 
     if not tree.nodes:
         return []
 
-    messages = [node.message for node in tree.nodes]
+    stored = await restore_legacy_steers(
+        db, conversation, context, [node.message for node in tree.nodes]
+    )
+    messages = (
+        stored
+        if audience == "owner"
+        else viewer_copy(stored, branch_records=getattr(tree, "refusal_records", ()))
+    )
 
     stored_timestamps: dict[str, str] = dict(conversation.message_timestamps or {})
     timestamps: list[datetime] = []
@@ -138,7 +153,14 @@ async def list_messages_from_checkpointer(
         synth = None if raw.startswith("synthetic-") else raw
         return parse_msg_id(synth, conversation.id, idx)
 
+    withhold_trace = False
     for idx, (resp, node) in enumerate(zip(responses, tree.nodes, strict=False)):
+        if audience != "owner":
+            if messages[idx] is not stored[idx] or has_refusal_record(stored[idx]):
+                withhold_trace = True
+                resp.withhold_unprojected_artifacts()
+            if withhold_trace:
+                resp.withhold_unprojected_trace()
         resp.branch_checkpoint_id = node.introduced_by_checkpoint_id
         if node.parent_id:
             resp.parent_id = raw_to_uuid.get(node.parent_id)
@@ -150,7 +172,7 @@ async def list_messages_from_checkpointer(
         resp.branch_index = node.branch_index
         resp.branch_total = node.branch_total
 
-    if user_id is not None:
+    if user_id is not None and audience == "owner":
         await _hydrate_pending_interrupt_tool_calls(
             db,
             conversation_id=conversation.id,
@@ -225,7 +247,9 @@ async def list_messages_from_checkpointer(
                 exc_info=True,
             )
 
-    for resp in responses:
+    for message, original, resp in zip(messages, stored, responses, strict=True):
+        if message is not original or resp.withhold_public_artifacts:
+            continue
         mid = str(resp.id)
         rating = feedback_by_msg.get(mid)
         if rating:
@@ -237,4 +261,10 @@ async def list_messages_from_checkpointer(
         if artifacts:
             resp.artifacts = artifacts
 
+    if audience == "model":
+        return [
+            response
+            for response, message in zip(responses, stored, strict=False)
+            if not is_block_notice(message)
+        ]
     return responses

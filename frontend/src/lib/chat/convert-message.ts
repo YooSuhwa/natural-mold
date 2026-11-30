@@ -56,9 +56,9 @@ export const convertMessage: useExternalMessageConverter.Callback<MessageForRend
     // M-CHAT1b — surface branch info via metadata.custom so the inline
     // BranchPicker UI can read it from useAuiState.
     const userBranchMeta = buildBranchMeta(message)
-    if (userBranchMeta) {
+    if (userBranchMeta || message.is_inbox_input) {
       ;(userMsg as unknown as { metadata: unknown }).metadata = {
-        custom: userBranchMeta,
+        custom: { ...userBranchMeta, ...(message.is_inbox_input && { isInboxInput: true }) },
       }
     }
     return userMsg

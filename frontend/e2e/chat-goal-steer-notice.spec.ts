@@ -48,7 +48,7 @@ async function collectChildProof(
       scopedRead(`${base}/ag-ui/snapshot`),
       pills.count(),
       pills.getByText(delegatedBrief, { exact: true }).first().isVisible(),
-      chat.locator('[data-moldy-run-steer-send]').isVisible(),
+      chat.locator('[data-moldy-queue-steer-new]').isVisible(),
     ])
   const children = rows(snapshot.body.subagents).filter(
     (child) => child.physicalRunId === ids.originalRun && !child.parentSubagentRunId,
@@ -315,6 +315,7 @@ test('a goal edited during a tool call delivers one verified result after a fres
         const receipt = chat.waitForResponse(
           (res) => res.url() === steerUrl && res.request().method() === 'POST',
         )
+        await chat.locator('[data-moldy-queue-steer-new]').click()
         await chat.locator('[data-moldy-run-steer-send]').click()
         return object(await apiJson(await receipt, 'submit active instruction'))
       })(),

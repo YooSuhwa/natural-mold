@@ -35,6 +35,7 @@ from app.guardrails.pinning import _snapshot
 from app.security import key_provider
 
 PREPARATION_DIGEST = "recovery_preparation_digest"
+ATTACHMENT_LOADER = "recovery_steer_attachment_loader"
 
 
 class RecoveryPolicyChanged(RuntimeError):
@@ -111,6 +112,7 @@ _SEPARATE_FIELDS = frozenset(
 
 def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
     """The authorized configuration before graph preparation, or None for an unpinnable run."""
+    attachments = cfg.attachment_inputs
     if (
         cfg.runtime_profile != "standard"
         or cfg.run_path != "chat"
@@ -120,10 +122,12 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         or not cfg.model_id
         or not cfg.resolved_model_credential_id
         or not cfg.api_key  # An SDK could select an unpinned environment credential.
-        or cfg.attachment_inputs is not None
+        or (attachments is not None and (attachments.files or attachments.load is None))
         or cfg.subagents_config
         or cfg.agent_skills
         or cfg.workflow_tools
+        or cfg.past_conversations  # their reads are not recorded as replay-safe
+        or cfg.conversation_messages  # a request it sent is not recorded as replay-safe
         or cfg.middleware_configs
         or cfg.model_fallback_chain
         or any(
@@ -142,6 +146,10 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         for field in fields(cfg)
         if field.name not in _SEPARATE_FIELDS
     }
+    if attachments is not None:
+        # Only the application's scoped, lazy upload reader can be reconstructed.
+        # Keep legacy digests (where attachment_inputs is None) byte for byte.
+        values["attachment_inputs"] = {"steer_loader": 1, "vision": attachments.supports_vision}
     # A missing delivery backend changes an eligible graph. Preserve existing pins
     # for real chats, which have always had the database-backed implementation.
     if settings.chat_steer_enabled and cfg.steer_store is None:

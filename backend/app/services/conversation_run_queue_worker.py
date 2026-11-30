@@ -6,13 +6,21 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy import Select, select
 
-from app.agent_runtime.executor import execute_agent_stream_langgraph
+from app.agent_runtime.executor import (
+    execute_agent_stream,
+    execute_agent_stream_langgraph,
+    resume_agent_stream,
+    resume_agent_stream_langgraph,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.site import runs_on_worker, serving_runs
+from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.database import SessionTenant, platform_session, platform_sessions, tenant_session
 from app.database import async_session as database_session
 from app.exceptions import AppError
@@ -72,6 +80,11 @@ async def dispatch_next_for_conversation(
     conversation_id: uuid.UUID,
 ) -> ConversationRunInput | None:
     """Claim, commit, then launch the next input for one conversation."""
+    # Only an API process admits new runs. A worker may still be draining jobs from
+    # before a rollback and cannot know the API's current routing setting. Its pending
+    # successor stays in the inbox for the API's five-second queue recovery.
+    if serving_runs():
+        return None
     scope = await _company_of(
         select(Conversation.tenant_id, Conversation.user_id).where(
             Conversation.id == conversation_id
@@ -81,6 +94,7 @@ async def dispatch_next_for_conversation(
         return None
     owner_id = scope.user_id
     assert owner_id is not None  # noqa: S101 - conversations always have an owner
+    handed = await runs_on_worker(_session_factory())
     async with _company_session(scope) as db:
         try:
             context = await resolve_conversation_actor(db, conversation_id, owner_id)
@@ -108,8 +122,14 @@ async def dispatch_next_for_conversation(
             await db.commit()
             return None
         input_id = claimed.input.id
+        # Only an agent-started task can receive a parent instruction.
+        handed = handed or claimed.input.source == PARENT_INSTRUCTION
+        if handed:
+            # The run and its job commit together: a worker starts it, never this process.
+            await enqueue_run(db, context, run_id=claimed.run.id, input_id=input_id)
         await db.commit()
-    await launch_claimed_input(input_id)
+    if not handed:
+        await launch_claimed_input(input_id)
     return claimed.input
 
 
@@ -120,4 +140,5 @@ __all__ += ["_fail_claimed_input", "conversation_input_parent", "conversation_ru
 __all__ += ["execute_agent_stream_langgraph", "finalize_workerless_cancel_before_start"]
 __all__ += ["get_run_task_registry", "load_agent_tree_for_execution", "metadata"]
 __all__ += ["private_parent_scoped", "reauthorize_resource_context_payload"]
-__all__ += ["resolve_agent_context", "start_conversation_run"]
+__all__ += ["resolve_agent_context", "resume_agent_stream_langgraph", "start_conversation_run"]
+__all__ += ["execute_agent_stream", "resume_agent_stream"]

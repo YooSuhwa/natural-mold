@@ -183,3 +183,37 @@ def test_legacy_history_only_reconstructs_the_last_genuine_user_input() -> None:
 )
 def test_legacy_resume_internal_or_missing_input_is_omitted(payload: Any) -> None:
     assert _legacy({"event": "message_start", "data": {"input": payload}}) == []
+
+
+@pytest.mark.parametrize("steer", [False, True])
+def test_ag_ui_and_history_authorship_survive_only_server_metadata(steer: bool) -> None:
+    from app.agent_runtime.message_utils import langchain_messages_to_response
+    from app.conversation_runs.labels import render
+    from app.schemas.conversation_graph_input import (
+        INBOX_AUTHOR,
+        INBOX_INPUT_MARKER,
+        INBOX_STEER_AUTHOR,
+        STEER_INPUT_MARKER,
+        STEER_POSITION,
+    )
+    from app.services.conversation_run_owned_start import _ordinary_user_input
+
+    text = render("conversation_message", "same visible content", {})
+    metadata: dict[str, Any] = {INBOX_INPUT_MARKER: True}
+    assert _ordinary_user_input(
+        {"messages": [{"role": "user", "content": text, "response_metadata": metadata}]}
+    )
+    if steer:
+        metadata.update(
+            {STEER_INPUT_MARKER: True, STEER_POSITION: {"message_id": None, "offset": 0}}
+        )
+    agent = HumanMessage(content=text, response_metadata=metadata)
+    user = HumanMessage(content=text, name=INBOX_AUTHOR)
+    projected = _message(agent)
+    assert projected and projected["name"] == (INBOX_STEER_AUTHOR if steer else INBOX_AUTHOR)
+    projected_user = _message(user)
+    assert projected_user and "name" not in projected_user
+    assert [m.is_inbox_input for m in langchain_messages_to_response([agent, user], CHAT)] == [
+        True,
+        False,
+    ]

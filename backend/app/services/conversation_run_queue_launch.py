@@ -11,13 +11,20 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import conversation_input_parent
+from app.authz.conversation_scope import require_private_conversation
+from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.conversation_runs import commands
+from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
+from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
 from app.services import conversation_run_queue_worker_metadata as metadata
 from app.services import conversation_run_service
 from app.services.chat_resource_context_integration import (
@@ -37,12 +44,24 @@ def facade_attr(name: str) -> Any:
 
 
 async def launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
-    """Reauthorize detached execution independently of its claim or HTTP request."""
+    """Reauthorize detached execution independently of its claim or HTTP request.
+
+    A claim that was handed to the workers (it has a ``conversation.run`` job) is theirs
+    to launch: this process leaves it alone, also when it recovers after a restart.
+    """
+    with fresh_run_decision_scope():
+        return await _launch_claimed_input(input_id, leave_to_workers=True)
+
+
+async def launch_claimed_input_here(input_id: uuid.UUID) -> ConversationRun | None:
+    """Launch in this process: the worker that holds the run's job."""
     with fresh_run_decision_scope():
         return await _launch_claimed_input(input_id)
 
 
-async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
+async def _launch_claimed_input(
+    input_id: uuid.UUID, *, leave_to_workers: bool = False
+) -> ConversationRun | None:
     registry = facade_attr("get_run_task_registry")()
     cfg: AgentConfig | None = None
     error_code: str | None = None
@@ -52,6 +71,10 @@ async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
     async with facade_attr("_company_session")(scope) as db:  # I-06: the input's company
         identity = await metadata.load_queue_input_identity(db, input_id)
         if identity is None or identity.run_id is None or identity.status != "claimed":
+            return None
+        if leave_to_workers and await runs_held_by_workers(
+            db, [identity.run_id], facade_attr("_session_factory")()
+        ):
             return None
         run = await db.scalar(
             select(ConversationRun)
@@ -94,7 +117,11 @@ async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
         row = (
             await db.execute(
                 private_parent_scoped(
-                    select(ConversationRunInput, Conversation.active_branch_checkpoint_id)
+                    select(
+                        ConversationRunInput,
+                        Conversation.active_branch_checkpoint_id,
+                        Conversation.source,
+                    )
                     .select_from(ConversationRunInput)
                     .where(ConversationRunInput.id == input_id),
                     conversation_input_parent(),
@@ -105,33 +132,70 @@ async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
         if row is None or user is None or row[0].agent_id is None:
             await _fail_claimed_input(input_id, error_code="queue_rehydrate_failed")
             return run
-        queued, selected = row
+        queued, selected, source = row
         context = target.context
+        if leave_to_workers and await requires_task_worker(db, queued.conversation_id, source):
+            # A prior version could accept a child input without a job during an outage.
+            await enqueue_run(db, context, run_id=run.id, input_id=input_id)
+            await db.commit()
+            return None
         current_user = metadata.queue_current_user(user)
-        input_payload = queued.input_payload
-        try:
-            from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
-
-            await validate_ag_ui_queue_delivery(
-                db, context, queued, selected_checkpoint_id=selected
+        input_payload: Any = queued.input_payload
+        # An edit, a regeneration or an interrupt answer was stored as a sealed command.
+        command = None
+        config_transform = None
+        # A run accepted through the legacy SSE routes is executed as those routes do.
+        legacy = commands.is_legacy(
+            await db.scalar(
+                select(ConversationRun.metadata_json).where(ConversationRun.id == run.id)
             )
-            cfg = await facade_attr("resolve_agent_context")(
+        )
+        try:
+            if commands.is_command(queued.source):
+                command = await commands.load_command(db, context, queued, run.id)
+            else:
+                from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
+
+                await validate_ag_ui_queue_delivery(
+                    db, context, queued, selected_checkpoint_id=selected
+                )
+            restricted = queued.source == "goal_followup" or (
+                command is not None and command.restricted
+            )
+            resolved: AgentConfig = await facade_attr("resolve_agent_context")(
                 db,
                 queued.conversation_id,
                 current_user,
                 context=context,
                 checkpoint_id=queued.checkpoint_id,
-                **({"include_subagents": False} if queued.source == "goal_followup" else {}),
+                **({"include_subagents": False} if restricted else {}),
             )
+            cfg = resolved
+            if command is not None:
+                conversation = await require_private_conversation(
+                    db, queued.conversation_id, context
+                )
+                prepared = await commands.prepare_command(
+                    db, command, conversation=conversation, context=context, cfg=resolved
+                )
+                input_payload, config_transform = (
+                    prepared.input_payload,
+                    prepared.config_transform,
+                )
+                if config_transform is not None:
+                    cfg = config_transform(resolved)
         except (AppError, HTTPException, ValueError) as exc:
             logger.warning("queued input rehydration failed input_id=%s", input_id, exc_info=True)
-            error_code = (
-                exc.code
-                if isinstance(exc, AppError)
-                and exc.code in {"independent_job_unsupported", "queue_branch_unpinned"}
-                else "queue_rehydrate_failed"
-            )
-        if error_code is None:
+            if isinstance(exc, commands.CommandUnavailable):
+                error_code = "run_command_unavailable"
+            elif isinstance(exc, AppError) and exc.code in {
+                "independent_job_unsupported",
+                "queue_branch_unpinned",
+            }:
+                error_code = exc.code
+            else:
+                error_code = "queue_rehydrate_failed"
+        if error_code is None and command is None:
             try:
                 input_payload = await reauthorize_resource_context_payload(
                     db,
@@ -152,13 +216,34 @@ async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
         )
         conversation_id = queued.conversation_id
         run_id = run.id
-        source = "chat" if queued.source in {"steer", "goal_followup"} else queued.source
+        source = (
+            "chat"
+            if queued.source in {"steer", "goal_followup"} or queued.source in AGENT_SOURCES
+            else queued.source
+        )
+        executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"
+        if queued.source in AGENT_SOURCES and error_code is None:
+            # Only the durable inbox writer can assign these sources. Never infer the
+            # author from text: the user may quote a complete task notification.
+            [message] = input_payload["messages"]
+            input_payload = {
+                **input_payload,
+                "messages": [
+                    {
+                        **message,
+                        "id": message.get("id") or str(queued.id),
+                        "response_metadata": {INBOX_INPUT_MARKER: True},
+                    }
+                ],
+            }
+        if legacy and command is None and error_code is None:
+            # The legacy send routes pass the message list itself to their executor.
+            input_payload = input_payload.get("messages")
+        elif not legacy:
+            executor += "_langgraph"
 
-    if error_code is not None:
-        await _fail_claimed_input(input_id, error_code=error_code)
-        return run
-    if cfg is None:
-        await _fail_claimed_input(input_id, error_code="queue_rehydrate_failed")
+    if error_code is not None or cfg is None:
+        await _fail_claimed_input(input_id, error_code=error_code or "queue_rehydrate_failed")
         return run
 
     local_task = registry.get(run_id)
@@ -172,9 +257,10 @@ async def _launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
             user=current_user,
             input_payload=input_payload,
             moldy_source=source,
-            executor_fn=facade_attr("execute_agent_stream_langgraph"),
+            executor_fn=facade_attr(executor),
             registry=registry,
             attachment_ids=attachment_ids,
+            **({"config_transform": config_transform} if config_transform else {}),
         )
     except RunTaskAlreadyRegisteredError:
         local_task = registry.get(run_id)
@@ -226,4 +312,14 @@ async def _fail_claimed_input(input_id: uuid.UUID, *, error_code: str) -> None:
             error_code=error_code,
             error_message="Queued input could not be reconstructed.",
         )
+        # A decision can already be committed when execution authority is withdrawn.
+        # Use the terminal run's bound identity to close dependent work.
+        context = None
+        if run.source == "resume" and run.org_id is not None and run.tenant_id is not None:
+            context = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
         await db.commit()
+
+    if context is not None:
+        from app.approvals.waiters import settle_best_effort
+
+        await settle_best_effort(identity.run_id, "failed", context)

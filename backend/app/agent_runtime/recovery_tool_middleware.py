@@ -13,6 +13,7 @@ from langgraph.types import Command
 
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool, before_read_return
+from app.agent_runtime.runtime.middleware_slots import place_recovery_boundary
 from app.chat_recovery.fence import RunFence, current_run_fence, lock_run_fence, open_run_session
 from app.chat_recovery.identity import recovery_digest
 from app.chat_recovery.receipts import (
@@ -158,5 +159,7 @@ def with_recovery_fence(
             guarded.append(spec)
         else:
             stack: Sequence[Any] = spec.get("middleware") or ()
-            guarded.append({**spec, "middleware": [*stack, RecoveryToolMiddleware()]})
-    return [*middleware, RecoveryToolMiddleware()], guarded
+            guarded.append(
+                {**spec, "middleware": place_recovery_boundary(stack, RecoveryToolMiddleware())}
+            )
+    return place_recovery_boundary(middleware, RecoveryToolMiddleware()), guarded

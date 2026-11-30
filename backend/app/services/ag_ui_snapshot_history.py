@@ -20,6 +20,7 @@ from app.authz.org_context import OrgContext
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
 from app.services.conversation_protocol_projection import project_todo_policy_values
+from app.services.conversation_steer_history import restore_legacy_steers
 from app.services.thread_branch_service import _unwrap_delta_snapshot
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
@@ -372,6 +373,19 @@ async def load_snapshot_history(
             conversation.active_branch_checkpoint_id,
             tenant_id=context.tenant_id,
             secret_values=secret_values,
+        )
+    restored = await restore_legacy_steers(
+        db, conversation, context, [ref.message for ref in history.messages]
+    )
+    if any(
+        ref.message is not message for ref, message in zip(history.messages, restored, strict=True)
+    ):
+        history = replace(
+            history,
+            messages=tuple(
+                replace(ref, message=message)
+                for ref, message in zip(history.messages, restored, strict=True)
+            ),
         )
     if history.todos and "todos" not in project_todo_policy_values(conversation, {"todos": []}):
         return replace(history, todos=())

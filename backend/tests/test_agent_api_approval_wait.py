@@ -74,7 +74,9 @@ async def _api_run(public_id: str) -> AgentApiRun:
         return row
 
 
-async def _resume(row: ApprovalRequest, *decisions: str, channel: str = "inbox") -> uuid.UUID:
+async def _resume(
+    row: ApprovalRequest, *decisions: str, channel: str = "inbox", active: bool = False
+) -> uuid.UUID:
     async with TestSession() as db:
         parent = await db.get(ConversationRun, row.run_id)
         assert parent is not None
@@ -84,8 +86,8 @@ async def _resume(row: ApprovalRequest, *decisions: str, channel: str = "inbox")
             user_id=parent.user_id,
             parent_run_id=parent.id,
             source="resume",
-            status="completed",
-            is_active=False,
+            status="running" if active else "completed",
+            is_active=active,
             tenant_id=parent.tenant_id,
             org_id=parent.org_id,
         )
@@ -137,6 +139,27 @@ async def test_an_inbox_deployment_answers_waiting_and_asks_its_owner(
     assert audit.event_metadata["awaiting_approval"] is True
 
 
+async def test_approval_write_failure_does_not_leave_the_run_waiting(
+    client, db, monkeypatch
+) -> None:
+    _agent, deployment, headers = await _deployed(db)
+    _pausing_invoke(monkeypatch, {})
+
+    async def fail_notification(*_args: Any) -> None:
+        raise RuntimeError("notification write failed")
+
+    monkeypatch.setattr(recording, "notify_requested", fail_notification)
+    response = await client.post(
+        "/v1/runs/wait", headers=headers, json={"agent_id": deployment.public_id, **RUN}
+    )
+
+    assert response.status_code == 500
+    async with TestSession() as check:
+        assert await check.scalar(select(ConversationRun.status)) == "failed"
+        assert await check.scalar(select(AgentApiRun.status)) == "failed"
+        assert await check.scalar(select(ApprovalRequest.id)) is None
+
+
 async def test_a_blocked_deployment_never_waits(client, db, monkeypatch) -> None:
     body, _headers, seen = await _wait(client, db, monkeypatch, policy="blocked")
 
@@ -186,6 +209,62 @@ async def test_the_caller_reads_the_answer_once_the_resumed_run_ends(
     assert (done["status"], done["output"]) == ("succeeded", {"answer": "메일을 보냈습니다"})
     assert done["pending_approvals"] == [] and done["error"] is None
     assert done["finished_at"] is not None
+
+
+async def test_completed_resume_commits_only_its_masked_api_result_with_the_run(
+    client, db, monkeypatch
+) -> None:
+    from functools import partial
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.agent_runtime.run_metrics import RunMetricsAccumulator
+    from app.approvals.waiters import persist_completed_outputs
+    from app.services.conversation_run_transitions import _transition
+
+    body, _headers, _ = await _wait(client, db, monkeypatch)
+    child = await _resume(await _request(), "approve", "approve", active=True)
+    secret = "retired-local-credential"
+    checkpoint = {"channel_values": {"messages": [AIMessage(content=f"result {secret}")]}}
+    saver = AsyncMock()
+    saver.aget_tuple.return_value = SimpleNamespace(checkpoint=checkpoint)
+    monkeypatch.setattr(
+        "app.agent_runtime.conversation_checkpointer.conversation_checkpointer",
+        AsyncMock(return_value=saver),
+    )
+    persist = partial(persist_completed_outputs, child, CONTEXT, [secret])
+
+    async def interrupted_commit(session: AsyncSession) -> None:
+        await persist(session)
+        raise RuntimeError("interrupted before commit")
+
+    with pytest.raises(RuntimeError, match="before commit"):
+        await _transition(
+            child,
+            "completed",
+            tenant=CONTEXT,
+            model_name="test",
+            run_metrics=RunMetricsAccumulator(started_at=None),
+            persist_resume_outputs=interrupted_commit,
+        )
+    assert (await _api_run(body["id"])).status == "waiting"
+    async with TestSession() as reader:
+        assert (
+            await reader.scalar(select(ConversationRun.status).where(ConversationRun.id == child))
+            == "running"
+        )
+
+    await _transition(
+        child,
+        "completed",
+        tenant=CONTEXT,
+        model_name="test",
+        run_metrics=RunMetricsAccumulator(started_at=None),
+        persist_resume_outputs=persist,
+    )
+    result = await _api_run(body["id"])
+    assert (result.status, result.output) == ("succeeded", {"answer": "result <redacted>"})
 
 
 async def test_an_expired_request_fails_the_api_run(client, db, monkeypatch) -> None:
@@ -270,8 +349,9 @@ async def test_reading_a_run_needs_its_owner_and_a_read_or_invoke_scope(
     assert refused.status_code == 403
 
 
+@pytest.mark.parametrize("delta", [False, True])
 async def test_the_answer_is_the_last_message_with_its_secrets_masked(
-    client, db, monkeypatch
+    client, db, monkeypatch, delta: bool
 ) -> None:
     from app.agent_runtime import checkpointer
 
@@ -282,8 +362,32 @@ async def test_the_answer_is_the_last_message_with_its_secrets_masked(
     class Saver:
         async def aget_tuple(self, config: dict[str, Any]) -> Any:
             assert config["configurable"]["thread_id"] == str(conversation_id)
-            message = AIMessage(content="보냈습니다 sk-live-123")
-            return SimpleNamespace(checkpoint={"channel_values": {"messages": [message]}})
+            message = AIMessage(id="answer", content="보냈습니다 sk-live-123")
+            if not delta:
+                return SimpleNamespace(checkpoint={"channel_values": {"messages": [message]}})
+            exact = {"configurable": {**config["configurable"], "checkpoint_id": "end"}}
+            return SimpleNamespace(
+                checkpoint={"channel_values": {}, "channel_versions": {"messages": "v2"}},
+                config=exact,
+            )
+
+        async def aget_delta_channel_history(
+            self, *, config: dict[str, Any], channels: list[str]
+        ) -> Any:
+            assert delta and config["configurable"]["checkpoint_id"] == "end"
+            assert channels == ["messages"]
+            return {
+                "messages": {
+                    "seed": [AIMessage(id="answer", content="초안")],
+                    "writes": [
+                        (
+                            "node",
+                            "messages",
+                            [AIMessage(id="answer", content="보냈습니다 sk-live-123")],
+                        )
+                    ],
+                }
+            }
 
     monkeypatch.setattr(checkpointer, "get_checkpointer", Saver)
 

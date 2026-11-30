@@ -13,6 +13,7 @@ from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 
+from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.runtime.direct_stream_retry import direct_stream_retry_for
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
@@ -97,6 +98,18 @@ def _model_chain(cfg: AgentConfig) -> list[dict[str, Any]]:
     return chain
 
 
+PROVIDER_TAG = "moldy_model_provider"
+
+
+def _candidate_key(cfg: AgentConfig, entry: dict[str, Any]) -> str | None:
+    if "api_key" not in entry and same_route(cfg.provider, cfg.base_url, entry):
+        return cfg.api_key
+    value = entry.get("api_key")
+    if isinstance(value, str) and value:
+        return value
+    raise MiddlewareModelCredentialRequiredError(entry["provider"])
+
+
 def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
     """Construct the primary chat model, walking ``model_fallback_chain``
     when the primary raises a recoverable error.
@@ -120,15 +133,21 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
 
     for idx, entry in enumerate(chain):
         try:
-            candidates.append(
-                create_chat_model(
-                    entry["provider"],
-                    entry["model_name"],
-                    cfg.api_key,
-                    entry.get("base_url"),
-                    **params,
-                )
+            model = create_chat_model(
+                entry["provider"],
+                entry["model_name"],
+                _candidate_key(cfg, entry),
+                entry.get("base_url"),
+                **params,
             )
+            # The fallback chain decides by provider whether a refused request may move on.
+            if isinstance(model, BaseChatModel):
+                model = model.model_copy(
+                    update={"metadata": {**(model.metadata or {}), PROVIDER_TAG: entry["provider"]}}
+                )
+                object.__setattr__(model, "_moldy_candidate_index", idx)
+                object.__setattr__(model, "_moldy_refusal_endpoint", entry.get("base_url"))
+            candidates.append(model)
         except Exception as exc:  # noqa: BLE001
             last_error = exc
             if not candidates:
@@ -154,6 +173,24 @@ def _build_model_candidates(cfg: AgentConfig) -> list[BaseChatModel]:
     raise last_error
 
 
+def single_send_candidate(cfg: AgentConfig, candidate: BaseChatModel) -> BaseChatModel:
+    """Use the identical configured route with provider SDK retries disabled."""
+    from app.agent_runtime.runtime_component_builder import create_chat_model
+
+    index = getattr(candidate, "_moldy_candidate_index", None)
+    if not isinstance(index, int):
+        raise ValueError("Unknown refusal retry model")
+    entry = _model_chain(cfg)[index]
+    params = {**_model_constructor_params(cfg), "_moldy_single_send": True}
+    return create_chat_model(
+        entry["provider"],
+        entry["model_name"],
+        _candidate_key(cfg, entry),
+        entry.get("base_url"),
+        **params,
+    )
+
+
 def _build_model_with_fallback(cfg: AgentConfig) -> BaseChatModel:
     """Backward-compatible helper that returns the first constructible candidate."""
 
@@ -162,7 +199,11 @@ def _build_model_with_fallback(cfg: AgentConfig) -> BaseChatModel:
 
 def _is_retryable_model_error(exc: Exception) -> bool:
     from app.agent_runtime.model_factory import _is_fallback_recoverable
+    from app.agent_runtime.runtime.model_refusal import classify_refusal, resending_refused_request
 
+    if resending_refused_request.get() or classify_refusal(exc) is not None:
+        # The provider declined the request; the same request gets the same answer.
+        return False
     if _is_fallback_recoverable(exc):
         return True
     return isinstance(exc, ValueError) and "No generations found in stream" in str(exc)

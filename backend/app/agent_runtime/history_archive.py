@@ -19,6 +19,7 @@ from langchain_core.messages import AnyMessage, BaseMessage, messages_from_dict
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agent_runtime.history_archive_render import render_archive_message
+from app.agent_runtime.history_archive_retention import archive_deadline, archive_expired
 from app.agent_runtime.offload_storage_fd import safe_dir
 from app.agent_runtime.offload_storage_io import atomic_write_new_or_equal, read_scoped_regular_file
 from app.agent_runtime.offload_storage_lock import conversation_mutation_lock
@@ -44,6 +45,7 @@ class _Chunk(BaseModel):
 class _Manifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     version: Literal[1] = 1
+    expires_at: int | None = None
     encoding: Literal["messages-jsonl", "legacy-markdown"]
     checkpoint: str
     previous: str | None
@@ -119,23 +121,26 @@ class HistoryArchive:
         checkpoint: str,
         previous: str | None,
         pieces: Iterable[bytes],
+        expires_at: int | None = None,
     ) -> str:
-        blobs = safe_dir(self.directory, ("chunks",))
+        parts_dir = ("retained", str(expires_at)) if expires_at is not None else ("chunks",)
+        blobs = None if archive_expired(expires_at) else safe_dir(self.directory, parts_dir)
         manifests = safe_dir(self.directory, ("manifests",))
         parts: list[_Chunk] = []
         total = hashlib.sha256()
         length = 0
         for data in _chunks(pieces):
             digest = hashlib.sha256(data).hexdigest()
-            atomic_write_new_or_equal(blobs / digest, data)
-            # A fresh manifest can only reference bytes verified on this storage.
-            saved = read_scoped_regular_file(blobs, (digest,), max_bytes=len(data))
-            if len(saved) != len(data) or hashlib.sha256(saved).hexdigest() != digest:
-                raise OffloadSecurityError(reason="archive chunk verification failed")
+            if blobs is not None:
+                atomic_write_new_or_equal(blobs / digest, data)
+                saved = read_scoped_regular_file(blobs, (digest,), max_bytes=len(data))
+                if len(saved) != len(data) or hashlib.sha256(saved).hexdigest() != digest:
+                    raise OffloadSecurityError(reason="archive chunk verification failed")
             parts.append(_Chunk(sha256=digest, length=len(data)))
             total.update(data)
             length += len(data)
         manifest = _Manifest(
+            expires_at=expires_at,
             encoding=encoding,
             checkpoint=checkpoint,
             previous=previous,
@@ -143,10 +148,27 @@ class HistoryArchive:
             sha256=total.hexdigest(),
             chunks=parts,
         )
-        encoded = manifest.model_dump_json().encode("utf-8")
+        # Leave v1 encoding (including its explicit null previous reference) byte-identical.
+        encoded = manifest.model_dump_json(
+            exclude={"expires_at"} if expires_at is None else set()
+        ).encode("utf-8")
         leaf = _manifest_leaf(encoded)
         atomic_write_new_or_equal(manifests / leaf, encoded)
         return leaf
+
+    def _checkpoint_deadline(self, checkpoint: str, proposed: int) -> int:
+        """Pin the first deadline inside the conversation lock even if a worker retries later."""
+        deadlines = safe_dir(self.directory, ("deadlines",))
+        try:
+            saved = read_scoped_regular_file(deadlines, (checkpoint,), max_bytes=12)
+        except OffloadSecurityError as error:
+            if not isinstance(error.__cause__, FileNotFoundError):
+                raise
+            atomic_write_new_or_equal(deadlines / checkpoint, str(proposed).encode("ascii"))
+            return proposed
+        if not saved.isdigit():
+            raise OffloadSecurityError(reason="invalid archive retention deadline")
+        return int(saved)
 
     def save(
         self,
@@ -155,11 +177,27 @@ class HistoryArchive:
         *,
         previous: str | None,
         read_legacy: Callable[[str], bytes],
+        retention_days: int | None = None,
     ) -> str:
         if not checkpoint_id or not messages:
             raise ValueError("an archive requires a checkpoint and evicted messages")
         checkpoint = token("history-checkpoint", checkpoint_id)
+        deadline = (
+            archive_deadline(checkpoint_id, retention_days) if retention_days is not None else None
+        )
         with conversation_mutation_lock(self.scope):
+            if deadline is not None:
+                deadline = self._checkpoint_deadline(checkpoint, deadline)
+            # Do not import an older format or retrospectively attach a deadline to it.
+            if (
+                deadline is not None
+                and previous
+                and (
+                    not ARCHIVE_FILE.fullmatch(previous)
+                    or self._manifest(previous).expires_at is None
+                )
+            ):
+                previous = None
             if previous:
                 if SESSION_FILE.fullmatch(previous):
                     # Freeze the single-file predecessor, which older runtimes append to.
@@ -176,6 +214,7 @@ class HistoryArchive:
                 checkpoint=checkpoint,
                 previous=previous,
                 pieces=_message_bytes(messages),
+                expires_at=deadline,
             )
 
     def _history(self, leaf: str) -> Iterator[_Manifest]:
@@ -189,13 +228,20 @@ class HistoryArchive:
             reverse.append(current)
             current = self._manifest(current).previous
         for item in reversed(reverse):
-            yield self._manifest(item)
+            manifest = self._manifest(item)
+            if not archive_expired(manifest.expires_at):
+                yield manifest
 
     def _bytes(self, manifest: _Manifest) -> Iterator[bytes]:
         combined = hashlib.sha256()
+        parts = (
+            ("chunks",) if manifest.expires_at is None else ("retained", str(manifest.expires_at))
+        )
         for chunk in manifest.chunks:
+            if archive_expired(manifest.expires_at):
+                raise OffloadSecurityError(reason="history archive expired")
             data = read_scoped_regular_file(
-                self.directory, ("chunks", chunk.sha256), max_bytes=chunk.length
+                self.directory, (*parts, chunk.sha256), max_bytes=chunk.length
             )
             if len(data) != chunk.length or hashlib.sha256(data).hexdigest() != chunk.sha256:
                 raise OffloadSecurityError(reason="archive chunk digest mismatch")
@@ -205,7 +251,10 @@ class HistoryArchive:
             raise OffloadSecurityError(reason="archive payload digest mismatch")
 
     def source_checkpoint_matches(self, leaf: str, checkpoint_id: str) -> bool:
-        return self._manifest(leaf).checkpoint == token("history-checkpoint", checkpoint_id)
+        manifest = self._manifest(leaf)
+        return not archive_expired(manifest.expires_at) and manifest.checkpoint == token(
+            "history-checkpoint", checkpoint_id
+        )
 
     def raw_messages(self, leaf: str) -> Iterator[bytes]:
         """Yield verified original JSON Lines, excluding a frozen legacy Markdown prefix."""

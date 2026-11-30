@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 
 from app.agent_runtime.prepared_run_inputs import MaterializerSeams
 from app.agent_runtime.prepared_run_transaction import (
@@ -72,34 +72,44 @@ async def finish(runtime: OwnedRuntime, outcome: TerminalOutcome) -> bool:
             db,
             run,
             terminal,
+            api_answer=runtime.flags.api_answer if terminal == "completed" else None,
             error_code="runtime_error" if terminal == "failed" else None,
             error_message="Owned execution failed" if terminal == "failed" else None,
             cancellation_ack_worker_id=(
                 runtime.worker_instance_id if terminal == "canceled" else None
             ),
         )
+        if terminal == "completed" and runtime.request.write_completion is not None:
+            await runtime.request.write_completion(db)
         await db.commit()
         return True
 
 
 @asynccontextmanager
-async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[None]:
+async def _owned_runtime(request: RuntimeOwnershipRequest) -> AsyncIterator[OwnedRuntime]:
     try:
         runtime = await _claim(request)
     except (AppError, RuntimeOwnershipConflict):
         await ack_prestart_cancel(request)
         raise
-    async with supervise_owned_run(runtime):
-        yield
+    # The stale sweep runs on the scheduler leader and protects only the leader's own
+    # tasks. A run in any other process (another API, a run worker) lives by its beat.
+    async with supervise_owned_run(runtime, heartbeat=True):
+        yield runtime
 
 
 async def run_owned_execution[T](
     request: RuntimeOwnershipRequest,
     operation: Callable[[], Awaitable[T]],
+    *,
+    store_api_answer: bool = False,
 ) -> T:
     """Run one awaitable after durable ownership is freshly claimed."""
-    async with _owned_runtime(request):
-        return await operation()
+    async with _owned_runtime(request) as runtime:
+        result = await operation()
+        if store_api_answer and isinstance(result, str):
+            runtime.flags.api_answer = result
+        return result
 
 
 async def stream_owned_execution[T](
@@ -107,8 +117,8 @@ async def stream_owned_execution[T](
     operation: Callable[[], AsyncGenerator[T, None]],
 ) -> AsyncGenerator[T, None]:
     """Yield a stream under the same ownership lifecycle as invoke execution."""
-    async with _owned_runtime(request):
-        async for item in operation():
+    async with _owned_runtime(request), aclosing(operation()) as stream:
+        async for item in stream:
             yield item
 
 

@@ -64,6 +64,8 @@ type SummarizationPolicyV1 = Annotated[
 
 ToolApprovalMode = Literal["ask_all", "auto"]
 MAX_TOOL_APPROVAL_TOOLS: Final = 200
+MAX_ASYNC_SUBAGENTS: Final = 50
+_UUID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 
 
 class ToolApprovalPathsV1(BaseModel):
@@ -112,6 +114,66 @@ class ToolApprovalPolicyV1(BaseModel):
         return self.paths == ToolApprovalPathsV1() and not self.tools
 
 
+class ReferencePolicyV1(BaseModel):
+    """What the agent may look up on its own. Connected unless the agent's editor turns it
+    off; whether it is available at all is the organization's and the user's setting."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    past_conversations: bool = True
+    # The agent may send a request to another conversation its user has with it. Off
+    # unless the agent's editor connects it.
+    # Stored only when on, so a policy from before the tool keeps its JSON and hash.
+    conversation_messages: bool = Field(default=False, exclude_if=lambda value: value is False)
+
+    @property
+    def is_default(self) -> bool:
+        return self.past_conversations and not self.conversation_messages
+
+
+class AsyncSubagentV1(BaseModel):
+    """How one connected subagent runs when the agent starts it in the background."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    # The agent is given the result. Off: only a notification for the user is left.
+    notify_parent: bool = True
+    # A follow-up sent while the subagent works: taken at its next model call
+    # (``enqueue``) or stops what it is doing and starts over with it (``interrupt``).
+    update_strategy: Literal["enqueue", "interrupt"] = "enqueue"
+
+
+class AsyncSubagentsPolicyV1(BaseModel):
+    """The connected subagents the agent may start in the background, by agent id."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    agents: Annotated[
+        dict[Annotated[str, Field(pattern=_UUID_PATTERN)], AsyncSubagentV1],
+        Field(max_length=MAX_ASYNC_SUBAGENTS),
+    ] = Field(default_factory=dict)
+
+    @property
+    def is_default(self) -> bool:
+        return not self.agents
+
+
+class GoalsPolicyV1(BaseModel):
+    """Whether a conversation with this agent may take a goal with completion criteria.
+
+    On unless the agent's editor turns it off; whether goals exist at all is the company's
+    and the organization's ``chat.goals``.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: bool = True
+
+    @property
+    def is_default(self) -> bool:
+        return self.enabled
+
+
 class RuntimePolicyV1(BaseModel):
     """Strict persisted runtime behavior policy, discriminated by version."""
 
@@ -125,6 +187,27 @@ class RuntimePolicyV1(BaseModel):
     tool_approval: ToolApprovalPolicyV1 | None = Field(
         default=None, exclude_if=lambda value: value is None or value.is_default
     )
+    reference: ReferencePolicyV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None or value.is_default
+    )
+    async_subagents: AsyncSubagentsPolicyV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None or value.is_default
+    )
+    goals: GoalsPolicyV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None or value.is_default
+    )
+
+    @property
+    def past_conversations(self) -> bool:
+        return self.reference is None or self.reference.past_conversations
+
+    @property
+    def conversation_messages(self) -> bool:
+        return self.reference is not None and self.reference.conversation_messages
+
+    @property
+    def goals_allowed(self) -> bool:
+        return self.goals is None or self.goals.enabled
 
     @field_validator("version", mode="before")
     @classmethod
@@ -159,6 +242,15 @@ def runtime_policy_to_json(policy: RuntimePolicyV1) -> JsonObject:
     }
     if policy.tool_approval is not None and not policy.tool_approval.is_default:
         result["tool_approval"] = policy.tool_approval.model_dump(mode="json", exclude_none=True)
+    reference: JsonObject = {}
+    if not policy.past_conversations:
+        reference["past_conversations"] = False
+    if policy.conversation_messages:
+        reference["conversation_messages"] = True
+    if reference:
+        result["reference"] = reference
+    if policy.async_subagents is not None and not policy.async_subagents.is_default:
+        result["async_subagents"] = policy.async_subagents.model_dump(mode="json")
     return result
 
 

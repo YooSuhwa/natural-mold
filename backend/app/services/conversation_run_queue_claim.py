@@ -13,9 +13,14 @@ from app.authz.conversation_run_scope import owned_run_predicate
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
+from app.config import settings
+from app.conversation_runs import automatic as inbox_runs
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
+from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.independent_chat_job import IndependentChatJob
 from app.services import conversation_run_service
 from app.services.ag_ui_queue_branch import (
     DEFAULT_BRANCH_AT_CLAIM,
@@ -89,6 +94,28 @@ async def claim_next_input(
         await db.flush()
         return None
 
+    job = None
+    if conversation.source == INDEPENDENT_JOB_SOURCE:
+        # A task can be stopped between runs. Serialize with cancellation before either
+        # side locks its pending inputs, then keep the job locked through run admission.
+        job = await db.scalar(
+            select(IndependentChatJob)
+            .where(IndependentChatJob.child_conversation_id == conversation_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if job is None or job.cancel_requested_at is not None or job.timed_out_at is not None:
+            return None
+
+    # Past its limit of runs nobody typed for, the conversation starts only what its
+    # user sent; an agent's input waits for the user's next run.
+    # A task's own conversation is exempt: only its parent's follow-ups arrive there, and
+    # the parent's runs are counted where they start.
+    capped = (
+        settings.inbox_agent_sources_enabled
+        and conversation.source != INDEPENDENT_JOB_SOURCE
+        and await inbox_runs.limit_reached(db, conversation_id, context)
+    )
     queued = await lock_query(
         db,
         LockClass.INPUT,
@@ -97,6 +124,7 @@ async def claim_next_input(
             ConversationRunInput.conversation_id == conversation_id,
             owned_input_predicate(context),
             ConversationRunInput.status == "pending",
+            *((~inbox_runs.automatic_input(),) if capped else ()),
         )
         .order_by(
             (ConversationRunInput.source == "goal_followup").asc(),
@@ -122,7 +150,12 @@ async def claim_next_input(
     if not await pin_steer_continuation(db, conversation, queued, context):
         return None
     version = await db.scalar(input_projection_version(context, conversation_id, queued.id))
-    if version is not None and not await pin_selected_queue_head(db, conversation, queued, context):
+    # Recorded on the run whatever the installation's switch says now: an input that was
+    # accepted is started as what it is.
+    sent_as = queued.source if queued.source in AGENT_SOURCES else None
+    # An agent's input continues the branch the user is looking at, like an AG-UI message.
+    pinned = version is not None or queued.source in AGENT_SOURCES
+    if pinned and not await pin_selected_queue_head(db, conversation, queued, context):
         return None
 
     automatic = queued.source == "goal_followup"
@@ -158,6 +191,7 @@ async def claim_next_input(
                 else {}
             ),
             **({"ag_ui_projection_version": version} if version is not None else {}),
+            **({inbox_runs.INBOX_SOURCE_KEY: sent_as} if sent_as else {}),
             "queue_input_id": str(queued.id),
             "client_request_id": queued.client_request_id,
             "checkpoint_id": queued.checkpoint_id,

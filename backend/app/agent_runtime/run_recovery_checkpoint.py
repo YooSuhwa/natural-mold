@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,7 +21,12 @@ from app.agent_runtime.model_input_receipt import text_digest
 from app.agent_runtime.recovery_stream import recovery_stream_cursor
 from app.agent_runtime.runtime_config import AgentConfig
 from app.chat_recovery.fence import current_run_fence
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, STEER_RECEIPTS_CHANNEL
+from app.chat_recovery.steer_delivery import verified_attachment_kwargs
+from app.schemas.conversation_graph_input import (
+    STEER_INPUT_MARKER,
+    STEER_RECEIPTS_CHANNEL,
+    validated_steer_metadata,
+)
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
 RECOVER_GRAPH_HEAD = object()
@@ -34,7 +39,7 @@ class RecoveryCheckpointBlocked(RuntimeError):
         super().__init__(code)
 
 
-def _input_id(run_id: uuid.UUID) -> str:
+def recoverable_input_id(run_id: uuid.UUID) -> str:
     return str(uuid.uuid5(run_id, "chat-recovery-input"))
 
 
@@ -51,7 +56,7 @@ def bind_recoverable_input(messages: list[BaseMessage], run_id: str | None) -> N
         raise RecoveryCheckpointBlocked()
     human = messages[0]
     if human.id is None:
-        human.id = _input_id(fence.run_id)
+        human.id = recoverable_input_id(fence.run_id)
     # The UI may already address this message by its client-generated id. Keep
     # that identity. This server-written marker lives in response metadata,
     # separate from the user's model-facing content and tool arguments.
@@ -90,10 +95,13 @@ class TurnTools:
     original_anchor_index: int
 
 
-def _confirmed_inputs(
-    run_id: uuid.UUID, value: object, claimed: Mapping[str, str]
-) -> list[tuple[str, str]]:
-    """Match the current root model's committed receipt IDs against owner-scoped SQL rows."""
+def _verified_inputs(
+    run_id: uuid.UUID,
+    value: object,
+    claimed: Mapping[str, str],
+    resumable: Collection[str],
+) -> list[tuple[str, str, bool]]:
+    """Match the ordered graph ledger against the confirmed or pre-dispatch SQL proof."""
     if (
         isinstance(value, dict)
         and value.get("run_id") == str(run_id)
@@ -101,14 +109,19 @@ def _confirmed_inputs(
     ):
         raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
     receipt = run_receipt(value, run_id)
-    if receipt is None or receipt["staged"]:
+    if receipt is None:
         raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
     ids = receipt["ids"]
+    staged = receipt["staged"]
+    if any(key not in resumable or claimed.get(key) != digest for key, digest in staged.items()):
+        raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
     # SQL orders these rows by their admission sequence. Match that order to
     # the graph receipt and then the actual model-facing message history.
-    if ids != list(claimed):
+    # JSON object ordering is not a checkpoint contract. Use SQL order for staged siblings.
+    staged_ids = [key for key in claimed if key in staged]
+    if [*ids, *staged_ids] != list(claimed):
         raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
-    return [(steer_message_id(uuid.UUID(raw)), claimed[raw]) for raw in ids]
+    return [(raw, claimed[raw], raw in staged) for raw in claimed]
 
 
 def turn_tools(
@@ -117,11 +130,17 @@ def turn_tools(
     *,
     steer_receipts: object = None,
     claimed_steers: Mapping[str, str] | None = None,
+    steer_attachment_refs: Mapping[str, str] | None = None,
+    resumable_steers: Collection[str] = (),
 ) -> TurnTools:
     """Only the original input and its verified supplemental messages form this turn."""
-    anchor = _input_id(run_id)
+    anchor = recoverable_input_id(run_id)
     anchor_index = None
-    expected = iter(_confirmed_inputs(run_id, steer_receipts, claimed_steers or {}))
+    expected = iter(
+        _verified_inputs(run_id, steer_receipts, claimed_steers or {}, resumable_steers)
+    )
+    attachment_refs = steer_attachment_refs or {}
+    at_dispatch_boundary = False
     names: dict[str, str] = {}
     completed: set[str] = set()
     for index, message in enumerate(messages):
@@ -138,20 +157,25 @@ def turn_tools(
                 if STEER_INPUT_MARKER in message.response_metadata:
                     raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
                 raise RecoveryCheckpointBlocked()
+            key, digest, staged = supplement
             if (
                 names.keys() != completed
-                or message.response_metadata.keys() != {STEER_INPUT_MARKER}
-                or message.response_metadata.get(STEER_INPUT_MARKER) is not True
-                or message.additional_kwargs
+                or not validated_steer_metadata(message.response_metadata)
+                or not verified_attachment_kwargs(
+                    message.additional_kwargs, attachment_refs.get(key)
+                )
                 or message.name is not None
-                or message.id != supplement[0]
+                or message.id != steer_message_id(uuid.UUID(key))
                 or not isinstance(message.content, str)
-                or text_digest(message.content) != supplement[1]
+                or text_digest(message.content) != digest
             ):
                 raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
+            at_dispatch_boundary |= staged
             continue
         if anchor_index is None:
             continue
+        if at_dispatch_boundary:
+            raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
         if isinstance(message, AIMessage):
             if message.invalid_tool_calls:
                 raise RecoveryCheckpointBlocked()
@@ -237,6 +261,8 @@ async def verified_resume_config(
         fence.run_id,
         steer_receipts=state.values.get(STEER_RECEIPTS_CHANNEL),
         claimed_steers=cursor.claimed_steers,
+        steer_attachment_refs=cursor.steer_attachment_refs,
+        resumable_steers=cursor.resumable_steers,
     )
     if not cursor.visible_tool_call_ids.issubset(tools.requested):
         raise RecoveryCheckpointBlocked("recovery_output_started")

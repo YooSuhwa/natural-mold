@@ -5,10 +5,15 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Collection
 from typing import Any, Literal
 
+from sqlalchemy import or_, select
+
 from app.agent_runtime import event_names
+from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
+from app.agent_runtime.memory_paths import origin_run
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
 from app.authz.worker_conversation_scope import (
     WorkerConversationTarget,
@@ -16,12 +21,17 @@ from app.authz.worker_conversation_scope import (
 )
 from app.database import TenantScoped
 from app.dependencies import CurrentUser
+from app.guardrails.conversation_copies import REFUSED_INPUT_PREVIEW
+from app.guardrails.detectors import mask_secret_spans
 from app.marketplace.redaction import replace_secret_values
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.services import conversation_run_service, thread_branch_service
 from app.services import conversation_stream_service as stream_service
 from app.services.conversation_audit_service import record_conversation_run_audit
 from app.services.conversation_run_fence import current_run_fence, lock_current_output
+from app.services.conversation_run_queue_payload import refused_payload, refused_text_digest
 from app.services.conversation_run_task_registry import (
     _tenant_session,
     worker_attr,
@@ -295,6 +305,80 @@ async def _backfill_turn_attachments(
             conversation_id=conversation.id,
             context=target.context,
         )
+        await session.commit()
+
+
+async def _forget_refused_input(
+    target: WorkerConversationTarget,
+    run_id: uuid.UUID,
+    refused_preview: str | None = "",
+    steer_message_ids: Collection[str] = (),
+) -> None:
+    """Drop the copies of a refused request kept outside the conversation history.
+
+    The run's input preview feeds memory recall and consolidation, and a first message
+    becomes the conversation title; neither may keep what a guardrail or the provider
+    refused. The history itself keeps what the user wrote.
+    """
+    from app.services.chat.chat_execution_preparation import conversation_title_from_content
+
+    async with _tenant_session(target.context) as session:
+        run = await session.get(ConversationRun, run_id)
+        conversation = await load_worker_conversation(session, target)
+        if run is None or conversation is None:
+            return
+        # An approval resume carries no preview: the request is on the run it continues.
+        run = await origin_run(session, run) or run
+        runs = [run] if refused_preview is not None else []
+        if run.source == "regenerate" and refused_preview:
+            matches = await session.scalars(
+                select(ConversationRun).where(
+                    ConversationRun.conversation_id == conversation.id,
+                    ConversationRun.input_preview == refused_preview,
+                    ConversationRun.id != run.id,
+                )
+            )
+            runs.extend(matches)
+        queued_inputs = await session.scalars(
+            select(ConversationRunInput).where(
+                ConversationRunInput.conversation_id == conversation.id,
+                ConversationRunInput.run_id.in_([item.id for item in runs]),
+            )
+        )
+        bound_inputs = list(queued_inputs)
+        for queued in bound_inputs:
+            queued.input_payload = refused_payload(queued.id, queued.input_payload)
+        # A supplement can be refused as a staged message or as a later queued input.
+        # Remove only copies bound to the denied input. The original HMAC still detects
+        # a conflicting client retry after the receipt text has been masked.
+        bound_ids = {item.id for item in bound_inputs}
+        if steer_message_ids or bound_ids:
+            steers = await session.scalars(
+                select(ConversationRunSteer).where(
+                    ConversationRunSteer.conversation_id == conversation.id,
+                    or_(
+                        ConversationRunSteer.run_id == run_id,
+                        ConversationRunSteer.run_id == run.id,
+                        ConversationRunSteer.queued_input_id.in_(bound_ids),
+                    ),
+                )
+            )
+            for steer in steers:
+                if (
+                    steer_message_id(steer.id) not in steer_message_ids
+                    and steer.queued_input_id not in bound_ids
+                ):
+                    continue
+                masked = mask_secret_spans(steer.text)
+                if masked != steer.text:
+                    steer.refused_text_digest = refused_text_digest(steer.id, steer.text)
+                    steer.text = masked
+        for item in runs:
+            if item.input_preview and conversation.title == conversation_title_from_content(
+                item.input_preview
+            ):
+                conversation.title = "새 대화"
+            item.input_preview = REFUSED_INPUT_PREVIEW
         await session.commit()
 
 

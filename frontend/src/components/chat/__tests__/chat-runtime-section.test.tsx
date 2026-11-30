@@ -3,6 +3,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render } from '../../../../tests/test-utils'
 import { ChatRuntimeSection } from '../chat-runtime-section'
 import type { ConversationRun, Message, SSEEvent } from '@/lib/types'
+import { useHiTL } from '@/lib/chat/hitl-context'
+import { canRespondToAction } from '@/lib/chat/hitl-readiness'
 
 const mocks = vi.hoisted(() => ({
   dictationAdapter: { listen: vi.fn() },
@@ -48,9 +50,14 @@ vi.mock('../assistant-thread', () => ({
     commandActions?: unknown
   }) => {
     mocks.assistantThreadProps(props)
+    const hitl = useHiTL()
     const { activities, conversationId } = props
     return (
       <div
+        data-answer-ready={canRespondToAction(hitl, {
+          hitl_interrupt_id: 'ask',
+          hitl_action_index: 0,
+        })}
         data-activity-count={activities?.length ?? 0}
         data-conversation-id={conversationId ?? 'draft'}
         data-testid="assistant-thread"
@@ -157,6 +164,24 @@ describe('ChatRuntimeSection', () => {
       }),
     )
     expect(document.querySelector('[data-runtime="langgraph-runtime"]')).toBeInTheDocument()
+  })
+
+  it('gates a restored v3 form until its interrupt and action slot can respond', () => {
+    const runtime = {
+      assistantRuntime: 'langgraph-runtime',
+      stream: langGraphStream(false),
+      registerDecision: vi.fn(),
+    }
+    mocks.useMoldyLangGraphStream.mockReturnValue({ ...runtime, canRespondTo: () => false })
+    const view = renderSection({ useLangGraphRuntime: true })
+    expect(view.getByTestId('assistant-thread')).toHaveAttribute('data-answer-ready', 'false')
+
+    mocks.useMoldyLangGraphStream.mockReturnValue({
+      ...runtime,
+      canRespondTo: (id: string, index: number) => id === 'ask' && index === 0,
+    })
+    view.rerenderSection({})
+    expect(view.getByTestId('assistant-thread')).toHaveAttribute('data-answer-ready', 'true')
   })
 
   it('marks a durable active run for immediate queue routing after hydration', () => {

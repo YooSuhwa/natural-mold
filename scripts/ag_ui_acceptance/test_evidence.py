@@ -187,7 +187,7 @@ def test_attachment_has_typed_fields_and_requires_owned_files(tmp_path: Path) ->
         "runId": "run",
         "goalRevision": 3,
         "steerId": "steer",
-        "movedInputId": "in-1",
+        "appliedRunId": "run",
         "nextInputId": "in-2",
         "physicalRuns": [
             {"id": "id", "parent_run_id": None, "status": "running", "private": marker}
@@ -203,6 +203,7 @@ def test_attachment_has_typed_fields_and_requires_owned_files(tmp_path: Path) ->
     result = {"attachments": [attachment]}
     exported = cutover_attachments([result], tmp_path)[attachment["name"]]
     assert exported["conversationId"].startswith("sha256:")
+    assert exported["appliedRunId"] == exported["runId"]
     assert marker not in json.dumps(exported)
     attachment.pop("body")
     attachment["path"] = str(tmp_path.parent / "unowned.json")

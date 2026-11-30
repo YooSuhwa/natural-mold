@@ -3507,6 +3507,23 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "parent_conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Conversation Id"
+            }
           }
         ],
         "responses": {
@@ -6911,6 +6928,55 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/inbox": {
+      "get": {
+        "description": "Everything waiting in the conversation, whoever sent it, in the order it is taken.",
+        "operationId": "list_conversation_inbox_api_conversations__conversation_id__inbox_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationInboxItem"
+                  },
+                  "title": "Response List Conversation Inbox Api Conversations  Conversation Id  Inbox Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversation Inbox",
+        "tags": [
+          "conversations",
+          "conversation-inbox"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/independent-jobs": {
       "get": {
         "operationId": "list_jobs_api_conversations__conversation_id__independent_jobs_get",
@@ -7020,6 +7086,60 @@
           }
         },
         "summary": "Cancel Job",
+        "tags": [
+          "conversations",
+          "conversations"
+        ]
+      }
+    },
+    "/api/conversations/{conversation_id}/independent-jobs/{job_id}/progress": {
+      "get": {
+        "operationId": "job_progress_api_conversations__conversation_id__independent_jobs__job_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndependentJobProgressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Progress",
         "tags": [
           "conversations",
           "conversations"
@@ -7438,6 +7558,20 @@
             "schema": {
               "format": "uuid",
               "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "owner",
+              "enum": [
+                "owner",
+                "export"
+              ],
+              "title": "View",
               "type": "string"
             }
           }
@@ -13944,6 +14078,66 @@
         ]
       }
     },
+    "/api/me/settings": {
+      "get": {
+        "operationId": "get_my_settings_api_me_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get My Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_my_settings_api_me_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MySettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch My Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/me/usage-limits": {
       "get": {
         "operationId": "get_my_usage_limit_api_me_usage_limits_get",
@@ -16490,6 +16684,127 @@
         "summary": "Get Catalog Policy Impact",
         "tags": [
           "organization catalog"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/features": {
+      "get": {
+        "operationId": "get_organization_features_api_orgs__org_id__features_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Organization Features",
+        "tags": [
+          "organization administration"
+        ]
+      }
+    },
+    "/api/orgs/{org_id}/features/{key}": {
+      "put": {
+        "operationId": "put_organization_feature_api_orgs__org_id__features__key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Organization Feature",
+        "tags": [
+          "organization administration"
         ]
       }
     },
@@ -24071,6 +24386,127 @@
         ]
       }
     },
+    "/api/tenants/{tenant_id}/features": {
+      "get": {
+        "operationId": "get_company_features_api_tenants__tenant_id__features_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Company Features",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/features/{key}": {
+      "put": {
+        "operationId": "put_company_feature_api_tenants__tenant_id__features__key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureSettingsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Company Feature",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
     "/api/tenants/{tenant_id}/guardrails": {
       "get": {
         "operationId": "get_guardrail_policy_api_tenants__tenant_id__guardrails_get",
@@ -25730,6 +26166,75 @@
           }
         },
         "summary": "Post Company Model",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/models/prompt-cache": {
+      "put": {
+        "operationId": "put_company_prompt_cache_api_tenants__tenant_id__models_prompt_cache_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptCacheUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCacheSetting"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Company Prompt Cache",
         "tags": [
           "company administration"
         ]
@@ -33235,12 +33740,18 @@
         "enabled": {
           "title": "Enabled",
           "type": "boolean"
+        },
+        "revision": {
+          "readOnly": true,
+          "title": "Revision",
+          "type": "string"
         }
       },
       "required": [
         "agent_id",
         "content",
-        "enabled"
+        "enabled",
+        "revision"
       ],
       "title": "AgentMemoOut",
       "type": "object"
@@ -33344,6 +33855,13 @@
           "title": "Created At",
           "type": "string"
         },
+        "flags": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Flags",
+          "type": "object"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -33430,6 +33948,18 @@
             }
           ],
           "title": "Enabled"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Revision"
         }
       },
       "title": "AgentMemoUpdate",
@@ -33437,6 +33967,16 @@
     },
     "AgentMemorySettingsOut": {
       "properties": {
+        "company_records_ceiling": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "approve",
+            "off"
+          ],
+          "title": "Company Records Ceiling",
+          "type": "string"
+        },
         "memory_policy_override": {
           "enum": [
             "inherit",
@@ -35787,6 +36327,46 @@
       "title": "AssistantResumeRequest",
       "type": "object"
     },
+    "AsyncSubagentV1": {
+      "additionalProperties": false,
+      "description": "How one connected subagent runs when the agent starts it in the background.",
+      "properties": {
+        "notify_parent": {
+          "default": true,
+          "title": "Notify Parent",
+          "type": "boolean"
+        },
+        "update_strategy": {
+          "default": "enqueue",
+          "enum": [
+            "enqueue",
+            "interrupt"
+          ],
+          "title": "Update Strategy",
+          "type": "string"
+        }
+      },
+      "title": "AsyncSubagentV1",
+      "type": "object"
+    },
+    "AsyncSubagentsPolicyV1": {
+      "additionalProperties": false,
+      "description": "The connected subagents the agent may start in the background, by agent id.",
+      "properties": {
+        "agents": {
+          "maxProperties": 50,
+          "patternProperties": {
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$": {
+              "$ref": "#/components/schemas/AsyncSubagentV1"
+            }
+          },
+          "title": "Agents",
+          "type": "object"
+        }
+      },
+      "title": "AsyncSubagentsPolicyV1",
+      "type": "object"
+    },
     "AudioPart": {
       "additionalProperties": true,
       "description": "An audio part.",
@@ -37113,6 +37693,82 @@
       "title": "Clause",
       "type": "object"
     },
+    "CompanyExecutionSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "registration_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "default_org",
+                "invite_only",
+                "closed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Registration Policy"
+        },
+        "runtime": {
+          "$ref": "#/components/schemas/CompanyRuntimeSettings",
+          "default": {
+            "artifact_write": "enabled",
+            "todo": "enabled"
+          }
+        },
+        "schedules_max_per_user": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Schedules Max Per User"
+        },
+        "timezone": {
+          "default": "Asia/Seoul",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Timezone",
+          "type": "string"
+        }
+      },
+      "title": "CompanyExecutionSettings",
+      "type": "object"
+    },
+    "CompanyRuntimeSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_write": {
+          "default": "enabled",
+          "enum": [
+            "enabled",
+            "opt_in",
+            "disabled"
+          ],
+          "title": "Artifact Write",
+          "type": "string"
+        },
+        "todo": {
+          "default": "enabled",
+          "enum": [
+            "enabled",
+            "opt_in",
+            "disabled"
+          ],
+          "title": "Todo",
+          "type": "string"
+        }
+      },
+      "title": "CompanyRuntimeSettings",
+      "type": "object"
+    },
     "CompanySharedCredentialResponse": {
       "description": "A company shared credential the caller's organization may use (never its values).",
       "properties": {
@@ -37788,6 +38444,134 @@
       "title": "ConversationHistoryUsageResponse",
       "type": "object"
     },
+    "ConversationInboxItem": {
+      "description": "One input that has not finished reaching the conversation.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "input",
+            "steer"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "placement": {
+          "enum": [
+            "next_run",
+            "running",
+            "held"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "sender_conversation_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender Conversation Id"
+        },
+        "sender_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender Run Id"
+        },
+        "sender_task_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sender Task Id"
+        },
+        "source": {
+          "enum": [
+            "user_message",
+            "user_steer",
+            "goal_followup",
+            "subagent_result",
+            "parent_instruction",
+            "conversation_message",
+            "conversation_reply"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "held",
+            "needs_review"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Text"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "source",
+        "status",
+        "placement",
+        "text",
+        "run_id",
+        "sender_conversation_id",
+        "sender_run_id",
+        "sender_task_id",
+        "created_at"
+      ],
+      "title": "ConversationInboxItem",
+      "type": "object"
+    },
     "ConversationListEnvelope": {
       "properties": {
         "has_more": {
@@ -38141,6 +38925,11 @@
           ],
           "title": "Parent Run Id"
         },
+        "refusal_retried": {
+          "default": false,
+          "title": "Refusal Retried",
+          "type": "boolean"
+        },
         "runtime_policy_hash": {
           "anyOf": [
             {
@@ -38192,6 +38981,17 @@
         "status": {
           "title": "Status",
           "type": "string"
+        },
+        "steer_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Steer Enabled"
         },
         "updated_at": {
           "title": "Updated At",
@@ -38270,6 +39070,18 @@
           "minimum": 1.0,
           "title": "Expected Revision",
           "type": "integer"
+        },
+        "target_run_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Run Id"
         }
       },
       "required": [
@@ -38786,6 +39598,11 @@
           ],
           "title": "Parent Run Id"
         },
+        "refusal_retried": {
+          "default": false,
+          "title": "Refusal Retried",
+          "type": "boolean"
+        },
         "runtime_policy_hash": {
           "anyOf": [
             {
@@ -38838,6 +39655,17 @@
           "title": "Status",
           "type": "string"
         },
+        "steer_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Steer Enabled"
+        },
         "updated_at": {
           "title": "Updated At",
           "type": "string"
@@ -38869,10 +39697,39 @@
     "ConversationRunSteerCreate": {
       "additionalProperties": false,
       "properties": {
+        "attachments": {
+          "items": {
+            "$ref": "#/components/schemas/SteerAttachment"
+          },
+          "maxItems": 10,
+          "title": "Attachments",
+          "type": "array"
+        },
         "client_request_id": {
           "format": "uuid",
           "title": "Client Request Id",
           "type": "string"
+        },
+        "queue_if_completed": {
+          "default": false,
+          "title": "Queue If Completed",
+          "type": "boolean"
+        },
+        "resource_context": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource Context"
         },
         "text": {
           "maxLength": 12000,
@@ -38902,6 +39759,14 @@
             }
           ],
           "title": "Applied At"
+        },
+        "attachment_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Attachment Ids",
+          "type": "array"
         },
         "client_request_id": {
           "format": "uuid",
@@ -38935,6 +39800,14 @@
           ],
           "title": "Queued Input Id"
         },
+        "resources": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Resources",
+          "type": "array"
+        },
         "run_id": {
           "format": "uuid",
           "title": "Run Id",
@@ -38944,9 +39817,15 @@
           "title": "Sequence",
           "type": "integer"
         },
+        "source": {
+          "default": "user_steer",
+          "title": "Source",
+          "type": "string"
+        },
         "status": {
           "enum": [
             "pending",
+            "held",
             "applied",
             "queued",
             "needs_review"
@@ -41377,6 +42256,233 @@
       "title": "ExitResolution",
       "type": "object"
     },
+    "FeatureChange": {
+      "properties": {
+        "actor_email": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Actor Email"
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "After"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Before"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "before",
+        "after",
+        "actor_email",
+        "at"
+      ],
+      "title": "FeatureChange",
+      "type": "object"
+    },
+    "FeatureRow": {
+      "properties": {
+        "allowed_above": {
+          "title": "Allowed Above",
+          "type": "boolean"
+        },
+        "blocked_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked By"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "own": {
+          "title": "Own",
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "default",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        },
+        "stored": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stored"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "stored",
+        "own",
+        "allowed_above"
+      ],
+      "title": "FeatureRow",
+      "type": "object"
+    },
+    "FeatureSettingsView": {
+      "properties": {
+        "features": {
+          "items": {
+            "$ref": "#/components/schemas/FeatureRow"
+          },
+          "title": "Features",
+          "type": "array"
+        },
+        "history": {
+          "items": {
+            "$ref": "#/components/schemas/FeatureChange"
+          },
+          "title": "History",
+          "type": "array"
+        },
+        "limits": {
+          "default": [],
+          "items": {
+            "$ref": "#/components/schemas/LimitRow"
+          },
+          "title": "Limits",
+          "type": "array"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        },
+        "workspace": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WorkspaceReadiness"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "features",
+        "history",
+        "updated_at"
+      ],
+      "title": "FeatureSettingsView",
+      "type": "object"
+    },
+    "FeatureUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "FeatureUpdate",
+      "type": "object"
+    },
     "FgaHealthView": {
       "properties": {
         "checked_at": {
@@ -41983,6 +43089,19 @@
         "criteria"
       ],
       "title": "GoalWriteRequest",
+      "type": "object"
+    },
+    "GoalsPolicyV1": {
+      "additionalProperties": false,
+      "description": "Whether a conversation with this agent may take a goal with completion criteria.\n\nOn unless the agent's editor turns it off; whether goals exist at all is the company's\nand the organization's ``chat.goals``.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "GoalsPolicyV1",
       "type": "object"
     },
     "GrantCreate": {
@@ -42755,6 +43874,11 @@
           "title": "Ref",
           "type": "string"
         },
+        "replace_warning_history": {
+          "default": false,
+          "title": "Replace Warning History",
+          "type": "boolean"
+        },
         "rules": {
           "items": {
             "$ref": "#/components/schemas/GuardrailRuleOut"
@@ -42802,6 +43926,17 @@
           "minLength": 1,
           "title": "Name",
           "type": "string"
+        },
+        "replace_warning_history": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Replace Warning History"
         },
         "rules": {
           "anyOf": [
@@ -42862,6 +43997,11 @@
         "ref": {
           "title": "Ref",
           "type": "string"
+        },
+        "replace_warning_history": {
+          "default": false,
+          "title": "Replace Warning History",
+          "type": "boolean"
         },
         "status": {
           "enum": [
@@ -42933,6 +44073,17 @@
           ],
           "title": "Name"
         },
+        "replace_warning_history": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Replace Warning History"
+        },
         "rules": {
           "anyOf": [
             {
@@ -42971,6 +44122,11 @@
             }
           ],
           "title": "Published By"
+        },
+        "replace_warning_history": {
+          "default": false,
+          "title": "Replace Warning History",
+          "type": "boolean"
         },
         "rules": {
           "items": {
@@ -43689,6 +44845,26 @@
           "title": "Id",
           "type": "string"
         },
+        "model_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Name"
+        },
+        "origin": {
+          "default": "user",
+          "enum": [
+            "user",
+            "agent"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
         "parent_agent_id": {
           "format": "uuid",
           "title": "Parent Agent Id",
@@ -43742,6 +44918,42 @@
         "status"
       ],
       "title": "IndependentJobOut",
+      "type": "object"
+    },
+    "IndependentJobProgressOut": {
+      "description": "What an expanded task card shows: the steps taken so far and the final answer.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Answer"
+        },
+        "job": {
+          "$ref": "#/components/schemas/IndependentJobOut"
+        },
+        "step_count": {
+          "default": 0,
+          "title": "Step Count",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "job"
+      ],
+      "title": "IndependentJobProgressOut",
       "type": "object"
     },
     "IndependentJobsOut": {
@@ -44558,6 +45770,112 @@
         "password"
       ],
       "title": "LdapLoginRequest",
+      "type": "object"
+    },
+    "LimitRow": {
+      "description": "A value picked from a list (a count, a number of minutes) at this layer.",
+      "properties": {
+        "active": {
+          "default": true,
+          "title": "Active",
+          "type": "boolean"
+        },
+        "applies_to": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Applies To",
+          "type": "array"
+        },
+        "blocked_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked By"
+        },
+        "choices": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Choices",
+          "type": "array"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "default",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        },
+        "stored": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stored"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "stored",
+        "choices"
+      ],
+      "title": "LimitRow",
       "type": "object"
     },
     "LoginRequest": {
@@ -49313,6 +50631,11 @@
           ],
           "title": "Default Mode",
           "type": "string"
+        },
+        "shared_memo_proposals": {
+          "default": true,
+          "title": "Shared Memo Proposals",
+          "type": "boolean"
         }
       },
       "required": [
@@ -49472,6 +50795,18 @@
           "default": false,
           "title": "Drop Vectors",
           "type": "boolean"
+        },
+        "expected_org_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Org Id"
         },
         "model_id": {
           "anyOf": [
@@ -49775,6 +51110,16 @@
           "title": "Id",
           "type": "string"
         },
+        "is_inbox_input": {
+          "default": false,
+          "title": "Is Inbox Input",
+          "type": "boolean"
+        },
+        "is_steer": {
+          "default": false,
+          "title": "Is Steer",
+          "type": "boolean"
+        },
         "parent_id": {
           "anyOf": [
             {
@@ -49912,6 +51257,17 @@
             }
           ],
           "title": "Conversation Source"
+        },
+        "export_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Export Title"
         },
         "latest_run": {
           "anyOf": [
@@ -50222,6 +51578,32 @@
         "display_name"
       ],
       "title": "ModelCreate",
+      "type": "object"
+    },
+    "ModelRefusalRetry": {
+      "additionalProperties": false,
+      "description": "Whether a request a model provider refused may be sent once more, and where.\n\n``off``: never. ``same_provider``: one other model of the provider that refused.\n``allowed_providers``: one model of a provider named in ``providers``.",
+      "properties": {
+        "mode": {
+          "default": "off",
+          "enum": [
+            "off",
+            "same_provider",
+            "allowed_providers"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "providers": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Providers",
+          "type": "array"
+        }
+      },
+      "title": "ModelRefusalRetry",
       "type": "object"
     },
     "ModelTestErrorSchema": {
@@ -50682,6 +52064,166 @@
         }
       },
       "title": "ModelUpdate",
+      "type": "object"
+    },
+    "MySetting": {
+      "properties": {
+        "blocked_by": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Blocked By"
+        },
+        "choices": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Choices",
+          "type": "array"
+        },
+        "editable": {
+          "title": "Editable",
+          "type": "boolean"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "operator",
+                "company",
+                "organization",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "default",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        },
+        "stored": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stored"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "choices",
+        "editable"
+      ],
+      "title": "MySetting",
+      "type": "object"
+    },
+    "MySettings": {
+      "properties": {
+        "inbox_agent_sources_enabled": {
+          "title": "Inbox Agent Sources Enabled",
+          "type": "boolean"
+        },
+        "settings": {
+          "items": {
+            "$ref": "#/components/schemas/MySetting"
+          },
+          "title": "Settings",
+          "type": "array"
+        },
+        "steer_attachments_enabled": {
+          "default": false,
+          "title": "Steer Attachments Enabled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "settings",
+        "inbox_agent_sources_enabled"
+      ],
+      "title": "MySettings",
+      "type": "object"
+    },
+    "MySettingsPatch": {
+      "additionalProperties": false,
+      "description": "``null`` clears the user's own value so the default applies again.",
+      "properties": {
+        "values": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "title": "MySettingsPatch",
       "type": "object"
     },
     "MyUsageLimit": {
@@ -51285,6 +52827,13 @@
           "title": "Agent Trash Days",
           "type": "integer"
         },
+        "archive_days": {
+          "default": 0,
+          "maximum": 3650.0,
+          "minimum": 0.0,
+          "title": "Archive Days",
+          "type": "integer"
+        },
         "confirm": {
           "default": false,
           "title": "Confirm",
@@ -51342,6 +52891,17 @@
           "title": "Agent Trash Days",
           "type": "integer"
         },
+        "archive_days": {
+          "default": 0,
+          "maximum": 3650.0,
+          "minimum": 0.0,
+          "title": "Archive Days",
+          "type": "integer"
+        },
+        "archive_writes_available": {
+          "title": "Archive Writes Available",
+          "type": "boolean"
+        },
         "conversation_days": {
           "anyOf": [
             {
@@ -51387,6 +52947,7 @@
         }
       },
       "required": [
+        "archive_writes_available",
         "updated_at"
       ],
       "title": "OrgRetentionView",
@@ -52660,6 +54221,63 @@
       "title": "ProfileUpdateRequest",
       "type": "object"
     },
+    "PromptCacheSetting": {
+      "properties": {
+        "org_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Org Ids",
+          "type": "array"
+        },
+        "source": {
+          "enum": [
+            "installation",
+            "company"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "org_ids",
+        "source",
+        "updated_at"
+      ],
+      "title": "PromptCacheSetting",
+      "type": "object"
+    },
+    "PromptCacheUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "org_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Org Ids"
+        }
+      },
+      "required": [
+        "org_ids"
+      ],
+      "title": "PromptCacheUpdate",
+      "type": "object"
+    },
     "PublicChatResourceReference": {
       "properties": {
         "comment": {
@@ -53734,6 +55352,24 @@
         }
       },
       "title": "ReconcileStatus",
+      "type": "object"
+    },
+    "ReferencePolicyV1": {
+      "additionalProperties": false,
+      "description": "What the agent may look up on its own. Connected unless the agent's editor turns it\noff; whether it is available at all is the organization's and the user's setting.",
+      "properties": {
+        "conversation_messages": {
+          "default": false,
+          "title": "Conversation Messages",
+          "type": "boolean"
+        },
+        "past_conversations": {
+          "default": true,
+          "title": "Past Conversations",
+          "type": "boolean"
+        }
+      },
+      "title": "ReferencePolicyV1",
       "type": "object"
     },
     "RefreshResponse": {
@@ -54985,8 +56621,38 @@
       "additionalProperties": false,
       "description": "Strict persisted runtime behavior policy, discriminated by version.",
       "properties": {
+        "async_subagents": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AsyncSubagentsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "filesystem": {
           "$ref": "#/components/schemas/FilesystemPolicyV1"
+        },
+        "goals": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/GoalsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReferencePolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "summarization": {
           "$ref": "#/components/schemas/SummarizationPolicyV1"
@@ -55020,8 +56686,38 @@
       "additionalProperties": false,
       "description": "Strict persisted runtime behavior policy, discriminated by version.",
       "properties": {
+        "async_subagents": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/AsyncSubagentsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "filesystem": {
           "$ref": "#/components/schemas/FilesystemPolicyV1"
+        },
+        "goals": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/GoalsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reference": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReferencePolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "summarization": {
           "$ref": "#/components/schemas/SummarizationPolicyV1"
@@ -58666,6 +60362,22 @@
       "title": "SsoTestResult",
       "type": "object"
     },
+    "SteerAttachment": {
+      "additionalProperties": false,
+      "description": "An upload of this conversation, as a message's attachments are sent.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "SteerAttachment",
+      "type": "object"
+    },
     "SubscribeRequest": {
       "additionalProperties": false,
       "properties": {
@@ -60541,9 +62253,13 @@
           },
           "title": "Items",
           "type": "array"
+        },
+        "prompt_cache": {
+          "$ref": "#/components/schemas/PromptCacheSetting"
         }
       },
       "required": [
+        "prompt_cache",
         "items",
         "allow_system_models"
       ],
@@ -61419,6 +63135,16 @@
           "title": "Audit Retention Days",
           "type": "integer"
         },
+        "execution": {
+          "$ref": "#/components/schemas/CompanyExecutionSettings",
+          "default": {
+            "runtime": {
+              "artifact_write": "enabled",
+              "todo": "enabled"
+            },
+            "timezone": "Asia/Seoul"
+          }
+        },
         "marketplace_tenant_publish": {
           "enum": [
             "disabled",
@@ -61427,6 +63153,13 @@
           ],
           "title": "Marketplace Tenant Publish",
           "type": "string"
+        },
+        "model_refusal_retry": {
+          "$ref": "#/components/schemas/ModelRefusalRetry",
+          "default": {
+            "mode": "off",
+            "providers": []
+          }
         },
         "preview": {
           "anyOf": [
@@ -61454,7 +63187,7 @@
     },
     "TenantPoliciesUpdate": {
       "additionalProperties": false,
-      "description": "An omitted ``audit_retention_days`` keeps its value; shortening it needs ``confirm``.",
+      "description": "An omitted ``audit_retention_days`` keeps its value; shortening it needs ``confirm``.\n\nAn omitted ``model_refusal_retry`` keeps its value too.",
       "properties": {
         "audit_retention_days": {
           "anyOf": [
@@ -61474,6 +63207,16 @@
           "title": "Confirm",
           "type": "boolean"
         },
+        "execution": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/CompanyExecutionSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "marketplace_tenant_publish": {
           "enum": [
             "disabled",
@@ -61482,6 +63225,16 @@
           ],
           "title": "Marketplace Tenant Publish",
           "type": "string"
+        },
+        "model_refusal_retry": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ModelRefusalRetry"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -67190,6 +68943,33 @@
         "status"
       ],
       "title": "WorkflowWebhookUpdate",
+      "type": "object"
+    },
+    "WorkspaceReadiness": {
+      "description": "Whether the installation's measurement lets conversation workspaces be reused (D2).\n\n``ready`` with no package still runs every skill in a per-call environment.",
+      "properties": {
+        "approved_packages": {
+          "title": "Approved Packages",
+          "type": "integer"
+        },
+        "readiness": {
+          "enum": [
+            "ready",
+            "image_not_pinned",
+            "no_evidence",
+            "evidence_invalid",
+            "profile_mismatch",
+            "not_better"
+          ],
+          "title": "Readiness",
+          "type": "string"
+        }
+      },
+      "required": [
+        "readiness",
+        "approved_packages"
+      ],
+      "title": "WorkspaceReadiness",
       "type": "object"
     },
     "app__models__conversation_run_input__JsonValue-Input": {

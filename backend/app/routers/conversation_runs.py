@@ -7,10 +7,16 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
-from app.agent_runtime.event_broker import EventBroker, broker_for_run_owner, slice_events_after
+from app.agent_runtime.event_broker import (
+    BrokeredEvent,
+    EventBroker,
+    broker_for_run_owner,
+    slice_events_after,
+)
 from app.agent_runtime.event_broker import registry as broker_registry
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.streaming import format_sse
@@ -30,7 +36,7 @@ from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun, utc_now_naive
 from app.models.message_event import MessageEvent
-from app.routers.conversation_agent_protocol_attach import while_broker_owner
+from app.routers.conversation_agent_protocol_attach import run_broker_events
 from app.routers.conversation_run_cancel import (
     cancel_owned_conversation_run,
     wait_for_run_terminal,
@@ -52,24 +58,35 @@ async def _broker_run_generator(
     broker: EventBroker,
     after_id: str | None,
     *,
+    context: OrgContext,
+    conversation_id: uuid.UUID,
     secret_values: Iterable[str] | None = None,
 ) -> AsyncGenerator[str, None]:
+    gap: BrokeredEvent | None = None
     effective_after_id = after_id
     if after_id and not broker.has_event_id(after_id):
         # last_event_id 가 ring buffer 에서 이미 evict 됨 — 이대로 subscribe 하면
         # replay 단계가 통째로 건너뛰어져 silent gap 이 된다. 누락 구간을 stale
         # 마커로 알리고, buffer 에 남아 있는 구간 전체를 replay 한다 (중복 이벤트는
         # 클라이언트 stream guard 가 id 기준으로 dedup).
-        yield format_sse(
-            event_names.STALE,
-            {
+        gap = {
+            "id": "",
+            "event": event_names.STALE,
+            "data": {
                 "reason": "broker_gap",
                 "run_id": broker.run_id,
                 "last_event_id": broker.last_event_id,
             },
-        )
+        }
         effective_after_id = None
-    async for evt in broker.subscribe(after_id=effective_after_id):
+    async for evt in run_broker_events(
+        broker,
+        after_id=effective_after_id,
+        conversation_id=conversation_id,
+        context=context,
+        gap=gap,
+        resume_cursor=after_id,
+    ):
         yield format_sse(
             evt["event"],
             project_and_redact_protocol_data(
@@ -114,6 +131,26 @@ async def _stale_only_generator(run: ConversationRun) -> AsyncGenerator[str, Non
 def _run_is_stale(run: ConversationRun) -> bool:
     reference = run.heartbeat_at or run.started_at or run.created_at
     return reference <= utc_now_naive() - timedelta(seconds=settings.chat_run_stale_after_seconds)
+
+
+async def _waits_for_worker(db: AsyncSession, run: ConversationRun) -> bool:
+    """An accepted run a worker is responsible for is waiting its turn, not lost."""
+    from app.conversation_runs.site import runs_held_by_workers
+    from app.services.conversation_run_queue_worker import _session_factory
+
+    if await runs_held_by_workers(db, [run.id], _session_factory()):
+        return True
+    if run.status != "queued":
+        return False
+    from app.services.conversation_run_creation_persistence import accepted_worker_delivery
+
+    return bool(
+        await db.scalar(
+            select(ConversationRun.id).where(
+                ConversationRun.id == run.id, accepted_worker_delivery()
+            )
+        )
+    )
 
 
 def _retryable_attach_error() -> HTTPException:
@@ -191,9 +228,10 @@ async def stream_conversation_run(
         # enrolled worker must lock it on each flush while this stream remains open.
         await db.commit()
         return sse_response(
-            while_broker_owner(
-                _broker_run_generator(broker, after_id, secret_values=secrets),
-                broker=broker,
+            _broker_run_generator(
+                broker,
+                after_id,
+                secret_values=secrets,
                 conversation_id=conversation_id,
                 context=context,
             ),
@@ -201,7 +239,7 @@ async def stream_conversation_run(
         )
 
     if run.status in RUN_ACTIVE_STATUSES:
-        if run.owner_generation or not _run_is_stale(run):
+        if run.owner_generation or not _run_is_stale(run) or await _waits_for_worker(db, run):
             raise _retryable_attach_error()
         await conversation_run_service.transition_run(
             db,

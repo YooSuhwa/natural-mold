@@ -39,10 +39,23 @@ def _expected_interrupt_policy() -> dict:
     }
 
 
-def test_stored_interrupt_filter_preserves_unrelated_hitl_entries() -> None:
-    from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
+@pytest.mark.parametrize(
+    ("explicit", "retained"),
+    [
+        ({}, {}),
+        ({"edit_file": True, "write_file": False}, {"edit_file": True}),
+        (
+            {"write_file": {"allowed_decisions": ["approve", "reject"]}, "shell": True},
+            {"write_file": {"allowed_decisions": ["approve", "reject"]}},
+        ),
+    ],
+)
+def test_stored_interrupt_filter_preserves_explicit_approvals(
+    explicit: dict, retained: dict
+) -> None:
+    from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 
-    result = _without_stored_filesystem_interrupts(
+    result = stored_interrupt_policy(
         {
             "write_file": True,
             "edit_file": True,
@@ -53,13 +66,16 @@ def test_stored_interrupt_filter_preserves_unrelated_hitl_entries() -> None:
             "ask_user": {"allowed_decisions": ["respond"]},
             "publish_record": {"allowed_decisions": ["approve", "reject"]},
             "read_file": True,
-        }
+            **explicit,
+        },
+        [{"type": "human_in_the_loop", "params": {"interrupt_on": explicit}}],
     )
 
     assert result == {
         "ask_user": {"allowed_decisions": ["respond"]},
         "publish_record": {"allowed_decisions": ["approve", "reject"]},
         "read_file": True,
+        **retained,
     }
 
 
@@ -149,6 +165,7 @@ def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     assert [item.name for item in call["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     filesystem = call["middleware"][0]
     assert tuple(tool.name for tool in filesystem.tools) == _MOLDY_FILESYSTEM_TOOL_NAMES
@@ -168,6 +185,7 @@ def test_build_agent_calls_deep_agent(mock_create: MagicMock):
     assert [item.name for item in subagents[0]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     assert subagents[0]["middleware"][0].backend is call["backend"]
 
@@ -200,6 +218,7 @@ def test_build_agent_forwards_subagents_to_deep_agents(mock_create: MagicMock):
     assert [item.name for item in normalized[1]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
 
 
@@ -304,6 +323,7 @@ def test_build_agent_replaces_duplicate_compatibility_middleware_and_uses_child_
         "FilesystemMiddleware",
         "TodoListMiddleware",
         "RetainedMiddleware",
+        "SummarizationMiddleware",
     ]
     assert call["middleware"][0].backend is backend
     assert call["middleware"][0]._permissions == parent_permissions
@@ -312,6 +332,7 @@ def test_build_agent_replaces_duplicate_compatibility_middleware_and_uses_child_
         "FilesystemMiddleware",
         "TodoListMiddleware",
         "RetainedMiddleware",
+        "SummarizationMiddleware",
     ]
     assert child["middleware"][0].backend is backend
     assert child["middleware"][0]._permissions == child_permissions
@@ -342,6 +363,7 @@ def test_build_agent_normalizes_explicit_general_purpose_without_duplicate(
     assert [item.name for item in specs[0]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
 
 
@@ -439,7 +461,7 @@ def test_build_agent_applies_stored_todo_policy_to_parent_and_children(
     expected_with_summarization = [*expected_middleware_names, "SummarizationMiddleware"]
     assert [item.name for item in call["middleware"]] == expected_with_summarization
     for child in call["subagents"]:
-        assert [item.name for item in child["middleware"]] == expected_middleware_names
+        assert [item.name for item in child["middleware"]] == expected_with_summarization
         assert [tool.name for tool in child["tools"]] == ["safe_search"]
     custom_child = next(spec for spec in call["subagents"] if spec["name"] == "custom-child")
     assert custom_child["tools"] == [safe_tool]
@@ -485,10 +507,12 @@ def test_build_agent_preserves_nonstored_filesystem_manifest(
     assert [item.name for item in call["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     assert [item.name for item in call["subagents"][0]["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
 
 

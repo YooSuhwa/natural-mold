@@ -14,6 +14,8 @@ const recoveryErrorCodes = [
   'tool_result_unavailable',
   'tool_receipt_conflict',
   'tool_call_in_progress',
+  // Not a recovery stop, but a failure with its own notice: the provider declined (A2).
+  'model_refused',
 ] as const
 
 export type RecoveryErrorCode = (typeof recoveryErrorCodes)[number]

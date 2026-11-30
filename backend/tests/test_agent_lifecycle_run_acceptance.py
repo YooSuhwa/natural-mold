@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.models.agent import Agent
 from app.models.agent_api import AgentApiRun
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -24,6 +23,7 @@ from app.services.agent_execution_owner import (
     OwnedExecutionSource,
 )
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
+from tests.feature_setting_helpers import enable_child_instructions
 from tests.test_agent_lifecycle_run_ownership import (
     _seed_execution_tree,
     _skip_sqlite_advisory_locks,
@@ -38,7 +38,7 @@ async def test_all_sources_accept_one_run_complete_participants_and_exact_envelo
     source: OwnedExecutionSource,
 ) -> None:
     await _skip_sqlite_advisory_locks(monkeypatch)
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     root, child, conversation = await _seed_execution_tree(db)
     envelope: ExecutionEnvelopeRef | None = None
     if source == "api":
@@ -219,7 +219,7 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
         input_preview="Research",
     )
 
-    monkeypatch.setattr(settings, "child_tasks_enabled", initially_enabled)
+    enable_child_instructions(monkeypatch, initially_enabled)
     accepted = await agent_execution_owner.accept_owned_execution(db, request)
     await db.commit()
     expected = (
@@ -250,7 +250,7 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
     db.add(AgentSubAgentLink(parent_agent_id=root.id, sub_agent_id=sibling.id, position=1))
     await db.commit()
 
-    monkeypatch.setattr(settings, "child_tasks_enabled", enabled_on_resume)
+    enable_child_instructions(monkeypatch, enabled_on_resume)
     resumed = await agent_execution_owner.accept_owned_execution(
         db, replace(request, run_source="resume", parent_run_id=run.id, interrupt_id="approval")
     )
@@ -266,7 +266,7 @@ async def test_child_identity_control_for_forks_and_legacy_resumes(
     source: Literal["edit", "regenerate", "resume"],
 ) -> None:
     await _skip_sqlite_advisory_locks(monkeypatch)
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     root, child, conversation = await _seed_execution_tree(db)
     request = OwnedExecutionRequest(
         conversation.id, root.id, unit_context(root.user_id), "chat", "Research"
@@ -290,7 +290,7 @@ async def test_child_identity_control_for_forks_and_legacy_resumes(
         )
     else:
         # A fork is freshly admitted under the current flag despite its parent reference.
-        monkeypatch.setattr(settings, "child_tasks_enabled", False)
+        enable_child_instructions(monkeypatch, False)
         followup = replace(request, run_source=source, parent_run_id=run.id)
     next_run = await agent_execution_owner.accept_owned_execution(db, followup)
     assert await _identity_modes(db, next_run.run_id) == {root.id: None, child.id: None}

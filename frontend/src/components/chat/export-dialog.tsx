@@ -13,16 +13,15 @@ import {
   exportFilename,
   type ExportLabels,
 } from '@/lib/chat/conversation-export'
-import { useMessagesEnvelope } from '@/lib/hooks/use-conversations'
+import { isExportWaiting, useExportMessages } from '@/lib/hooks/use-conversations'
 
 interface ExportDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   conversationId: string
-  title?: string | null
 }
 
-export function ExportDialog({ open, onOpenChange, conversationId, title }: ExportDialogProps) {
+export function ExportDialog({ open, onOpenChange, conversationId }: ExportDialogProps) {
   const t = useTranslations('conversationExport')
   return (
     <DialogShell open={open} onOpenChange={onOpenChange} size="md" height="auto">
@@ -33,11 +32,7 @@ export function ExportDialog({ open, onOpenChange, conversationId, title }: Expo
       />
       {/* Body is inert when closed (DialogPortal unmounts), so it can fetch freely. */}
       {open ? (
-        <ExportDialogBody
-          conversationId={conversationId}
-          title={title}
-          onDone={() => onOpenChange(false)}
-        />
+        <ExportDialogBody conversationId={conversationId} onDone={() => onOpenChange(false)} />
       ) : null}
     </DialogShell>
   )
@@ -50,18 +45,25 @@ function fileTimestamp(): string {
 
 function ExportDialogBody({
   conversationId,
-  title,
   onDone,
 }: {
   conversationId: string
-  title?: string | null
   onDone: () => void
 }) {
   const t = useTranslations('conversationExport')
-  const { data: envelope, isLoading, isError } = useMessagesEnvelope(conversationId)
+  const {
+    data: envelope,
+    isLoading,
+    isError,
+    error,
+    isFetching,
+    refetch,
+  } = useExportMessages(conversationId)
 
+  const tSteer = useTranslations('chat.runSteer')
   const labels: ExportLabels = {
     roleUser: t('role.user'),
+    steer: tSteer('bubbleLabel'),
     roleAssistant: t('role.assistant'),
     roleTool: t('role.tool'),
     toolCalls: t('toolCalls'),
@@ -69,32 +71,30 @@ function ExportDialogBody({
     exportedAt: t('exportedAt'),
   }
 
+  const waiting = isExportWaiting(error)
   const messageCount = envelope?.messages.length ?? 0
-  const disabled = isLoading || !envelope || messageCount === 0
+  const disabled = isFetching || !envelope || messageCount === 0
 
-  function handleMarkdown() {
-    if (!envelope) return
-    const content = conversationToMarkdown(envelope.messages, {
-      title: title?.trim() || conversationId,
-      exportedAt: new Date().toISOString(),
-      labels,
-    })
+  async function download(format: 'md' | 'json') {
+    // Recheck ownership, the selected branch and its policy decisions at click time.
+    const result = await refetch()
+    if (result.isError || !result.data?.messages.length) {
+      if (!isExportWaiting(result.error)) toast.error(t('error'))
+      return
+    }
+    const latest = result.data
+    const markdown = format === 'md'
+    const content = markdown
+      ? conversationToMarkdown(latest.messages, {
+          title: latest.export_title?.trim() || conversationId,
+          exportedAt: new Date().toISOString(),
+          labels,
+        })
+      : conversationToJson(latest)
     downloadTextFile(
       content,
-      exportFilename(conversationId, 'md', fileTimestamp()),
-      'text/markdown',
-    )
-    toast.success(t('toast.exported'))
-    onDone()
-  }
-
-  function handleJson() {
-    if (!envelope) return
-    const content = conversationToJson(envelope)
-    downloadTextFile(
-      content,
-      exportFilename(conversationId, 'json', fileTimestamp()),
-      'application/json',
+      exportFilename(conversationId, format, fileTimestamp()),
+      markdown ? 'text/markdown' : 'application/json',
     )
     toast.success(t('toast.exported'))
     onDone()
@@ -104,6 +104,8 @@ function ExportDialogBody({
     <DialogShell.Body>
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{t('loading')}</p>
+      ) : waiting ? (
+        <p className="text-sm text-muted-foreground">{t('waiting')}</p>
       ) : isError ? (
         <p className="text-sm text-status-danger">{t('error')}</p>
       ) : messageCount === 0 ? (
@@ -114,7 +116,7 @@ function ExportDialogBody({
           <div className="flex flex-col gap-2">
             <Button
               variant="outline"
-              onClick={handleMarkdown}
+              onClick={() => void download('md')}
               disabled={disabled}
               className="justify-start"
             >
@@ -123,7 +125,7 @@ function ExportDialogBody({
             </Button>
             <Button
               variant="outline"
-              onClick={handleJson}
+              onClick={() => void download('json')}
               disabled={disabled}
               className="justify-start"
             >

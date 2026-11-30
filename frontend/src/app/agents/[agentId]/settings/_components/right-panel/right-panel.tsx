@@ -34,6 +34,8 @@ interface RightPanelProps {
   runtimePolicy?: RuntimePolicyV1 | null
   onRuntimePolicyChange?: (value: RuntimePolicyV1 | null) => void
   modelContextWindow?: number | null
+  /** The draft's connected subagents, for the background-run settings. */
+  subAgentIds?: ReadonlySet<string>
   openerQuestions: string[]
   onOpenerQuestionsChange: (q: string[]) => void
   onRequestDeleteTrigger: (target: { id: string; description: string }) => void
@@ -54,6 +56,7 @@ export function RightPanel({
   runtimePolicy,
   onRuntimePolicyChange,
   modelContextWindow,
+  subAgentIds,
   openerQuestions,
   onOpenerQuestionsChange,
   onRequestDeleteTrigger,
@@ -176,6 +179,8 @@ export function RightPanel({
               runtimePolicy={runtimePolicy ?? null}
               onRuntimePolicyChange={onRuntimePolicyChange}
               modelContextWindow={modelContextWindow ?? null}
+              showSharedMemo={canEdit && tab === 'settings'}
+              subAgentIds={subAgentIds}
             />
           </fieldset>
         ) : (

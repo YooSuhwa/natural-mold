@@ -43,7 +43,8 @@
       "FilesystemMiddleware",
       "TodoListMiddleware",
       "retained-first",
-      "retained-second"
+      "retained-second",
+      "SummarizationMiddleware"
     ],
     "permissions": [
       {
@@ -63,7 +64,8 @@
         "has_skills": true,
         "middleware": [
           "FilesystemMiddleware",
-          "TodoListMiddleware"
+          "TodoListMiddleware",
+          "SummarizationMiddleware"
         ],
         "name": "general-purpose",
         "opaque_identity_preserved": false,
@@ -90,7 +92,8 @@
           "FilesystemMiddleware",
           "TodoListMiddleware",
           "retained-first",
-          "retained-second"
+          "retained-second",
+          "SummarizationMiddleware"
         ],
         "name": "child",
         "opaque_identity_preserved": false,
@@ -650,6 +653,24 @@
           "default": "none",
           "kind": "keyword_only",
           "name": "output_schema"
+        },
+        {
+          "annotation": "bool",
+          "default": "value:bool",
+          "kind": "keyword_only",
+          "name": "past_conversations"
+        },
+        {
+          "annotation": "tuple[AsyncSubagentTarget, ...]",
+          "default": "value:tuple",
+          "kind": "keyword_only",
+          "name": "async_subagents"
+        },
+        {
+          "annotation": "bool",
+          "default": "value:bool",
+          "kind": "keyword_only",
+          "name": "conversation_messages"
         }
       ],
       "return": "None"

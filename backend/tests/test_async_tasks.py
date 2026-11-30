@@ -1,0 +1,782 @@
+"""Background work an agent starts, and the result its conversation is given.
+
+The parent conversation gets the end of each task once, whether it is idle, working or
+waiting for the user's decision. A follow-up reaches the subagent without dropping an
+approval it waits for.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from typing import cast
+from unittest.mock import AsyncMock
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.deep_agent_factory import _child_tools
+from app.agent_runtime.runtime_config import AgentConfig, AsyncSubagentTarget
+from app.agent_runtime.runtime_policy import RuntimePolicyV1
+from app.async_tasks import AsyncTaskTool, results, service
+from app.async_tasks.service import TaskRefused, TaskScope
+from app.async_tasks.tools import (
+    ASYNC_TASK_TOOL_NAMES,
+    async_task_tools_for_run,
+    build_async_task_tools,
+)
+from app.config import settings
+from app.feature_settings import (
+    AGENTS_ASYNC_SUBAGENTS,
+    ASYNC_MAX_CONCURRENT,
+    ASYNC_MAX_MINUTES,
+    ASYNC_MAX_OPEN,
+    CHAT_WORK_NOTIFICATIONS,
+    REGISTRY,
+    Setting,
+    Stored,
+    decide,
+)
+from app.models.agent import Agent
+from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.independent_chat_job import IndependentChatJob
+from app.models.memory import AgentMemorySettings
+from app.models.model import Model
+from app.services import conversation_run_queue_service
+from app.services.agent_execution_acceptance import (
+    OwnedExecutionRequest,
+    accept_owned_execution,
+)
+from app.services.conversation_agent_context import async_subagent_targets
+from app.services.conversation_run_state import request_cancel_run, transition_run
+from app.services.conversation_run_steer_rollover import reconcile_terminal_steers
+from app.services.conversation_run_steers import (
+    claim_steers_for_model,
+    get_conversation_steer_watermarks,
+    review_held_steers,
+)
+from app.services.independent_job_runs import current_job_run
+from app.services.independent_jobs import jobs_allowed
+from app.tools.risk import ToolRiskLevel, get_tool_risk
+from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID
+from tests.feature_setting_helpers import company_allows_independent_work
+from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
+
+OWNER = unit_context(TEST_USER_ID)
+ANSWER = "국내 업체 세 곳을 비교했습니다."
+
+
+@dataclass(frozen=True)
+class Parent:
+    scope: TaskScope
+    target: AsyncSubagentTarget
+    run_id: uuid.UUID
+
+
+@pytest.fixture(autouse=True)
+def background_work_on(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    for flag in (
+        "inbox_agent_sources_enabled",
+        "independent_chat_jobs_enabled",
+        "chat_work_notifications_enabled",
+    ):
+        monkeypatch.setattr(settings, flag, True)
+    company_allows_independent_work(monkeypatch)
+    monkeypatch.setattr(results, "task_answer", AsyncMock(return_value=ANSWER))
+    # Starting what was queued is the queue worker's business, covered by its own suite.
+    dispatch = AsyncMock(return_value=None)
+    monkeypatch.setattr(
+        "app.services.conversation_run_queue_worker.dispatch_next_for_conversation", dispatch
+    )
+    return dispatch
+
+
+async def _parent_run(db: AsyncSession, conversation: Conversation) -> ConversationRun:
+    assert conversation.agent_id is not None
+    accepted = await accept_owned_execution(
+        db,
+        OwnedExecutionRequest(
+            conversation_id=conversation.id,
+            root_agent_id=conversation.agent_id,
+            context=OWNER,
+            source="chat",
+            input_preview="부모 조사",
+        ),
+    )
+    run = await db.get(ConversationRun, accepted.run_id)
+    assert run is not None
+    await transition_run(db, run, "running", worker_instance_id="parent")
+    await db.commit()
+    return run
+
+
+@pytest.fixture
+async def parent(db: AsyncSession) -> Parent:
+    _root, child, conversation = await _seed_execution_tree(db)
+    model = await db.get(Model, child.model_id)
+    assert model is not None
+    model.provider = "openai_compatible"
+    child.runtime_policy = {"version": 1}
+    db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
+    await db.commit()
+    run = await _parent_run(db, conversation)
+    return Parent(
+        TaskScope(OWNER, conversation.id, run.id),
+        AsyncSubagentTarget(str(child.id), "child", "Compares vendors."),
+        run.id,
+    )
+
+
+async def _start(
+    db: AsyncSession, parent: Parent, call: str = "call-1", **target: object
+) -> IndependentChatJob:
+    view, _created = await service.start_task(
+        db, parent.scope, replace(parent.target, **target), "업체 세 곳을 비교해 줘", call
+    )
+    await db.commit()
+    return view.job
+
+
+async def _run(db: AsyncSession, run_id: uuid.UUID) -> ConversationRun:
+    run = await db.get(ConversationRun, run_id, populate_existing=True)
+    assert run is not None
+    return run
+
+
+async def _end(
+    db: AsyncSession, run_id: uuid.UUID, status: str = "completed", **more: object
+) -> None:
+    run = await _run(db, run_id)
+    if run.status == "queued":
+        await transition_run(db, run, "running", worker_instance_id="child")
+    if status == "canceled" and run.status == "running":
+        await request_cancel_run(db, run)
+        more = {"cancellation_ack_worker_id": run.worker_instance_id, **more}
+    await transition_run(db, run, status, **more)  # type: ignore[arg-type]
+    await db.commit()
+
+
+async def _inbox(
+    db: AsyncSession, conversation_id: uuid.UUID
+) -> tuple[list[ConversationRunInput], list[ConversationRunSteer]]:
+    inputs = await db.scalars(
+        select(ConversationRunInput).where(
+            ConversationRunInput.conversation_id == conversation_id,
+            ConversationRunInput.source == "subagent_result",
+        )
+    )
+    steers = await db.scalars(
+        select(ConversationRunSteer).where(
+            ConversationRunSteer.conversation_id == conversation_id,
+            ConversationRunSteer.source == "subagent_result",
+        )
+    )
+    return list(inputs), list(steers)
+
+
+async def test_a_tool_call_starts_one_task_whose_run_waits_for_a_worker(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.conversation_runs import site
+    from app.models.job import Job
+    from app.services.conversation_run_queue_worker import _session_factory
+
+    monkeypatch.setattr(site, "run_worker_alive", AsyncMock(return_value=False))
+    job = await _start(db, parent)
+    again = await _start(db, parent)
+
+    assert again.id == job.id
+    assert (job.origin, job.tool_call_id, job.notify_parent, job.result_owed) == (
+        "agent",
+        "call-1",
+        True,
+        True,
+    )
+    assert job.request_id == service.request_id(parent.run_id, "call-1")
+    child = await _run(db, job.child_run_id)
+    assert (child.status, child.conversation_id) == ("queued", job.child_conversation_id)
+    started = await db.scalar(
+        select(ConversationRunInput).where(ConversationRunInput.run_id == child.id)
+    )
+    assert started is not None and started.status == "claimed"
+    handed = (await db.scalars(select(Job).where(Job.type == site.RUN_JOB))).one()
+    assert handed.payload == {"run_id": str(child.id), "input_id": str(started.id)}
+    assert await site.runs_held_by_workers(db, [child.id], _session_factory()) == {child.id}
+    # The recovery sweep can also see a claimed input accepted by an older API that
+    # had no worker available and never issued a job.
+    await db.delete(handed)
+    await db.commit()
+    from app.services.conversation_run_queue_worker import launch_claimed_input
+
+    assert await launch_claimed_input(started.id) is None
+    repaired = (await db.scalars(select(Job).where(Job.type == site.RUN_JOB))).one()
+    assert repaired.payload == {"run_id": str(child.id), "input_id": str(started.id)}
+    (view,) = await service.list_tasks(db, parent.scope)
+    assert (view.job.id, view.status) == (job.id, "pending")
+
+
+async def test_an_agent_starts_only_as_many_tasks_as_its_organization_allows(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = REGISTRY[ASYNC_MAX_OPEN]
+    monkeypatch.setitem(
+        cast("dict[str, Setting]", REGISTRY),
+        ASYNC_MAX_OPEN,
+        replace(limit, defaults={"personal": "1", "company": "1"}),
+    )
+    first = await _start(db, parent)
+
+    with pytest.raises(TaskRefused, match="limit"):
+        await _start(db, parent, call="call-2")
+
+    await _end(db, first.child_run_id)
+    assert (await _start(db, parent, call="call-2")).id != first.id
+
+
+async def test_one_child_waiting_for_approval_does_not_hold_nine_sibling_results(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = REGISTRY[ASYNC_MAX_CONCURRENT]
+    monkeypatch.setitem(
+        cast("dict[str, Setting]", REGISTRY),
+        ASYNC_MAX_CONCURRENT,
+        replace(limit, defaults={"personal": "10", "company": "10"}),
+    )
+    jobs = [await _start(db, parent, call=f"research-{index}") for index in range(10)]
+    waiting, *siblings = jobs
+    await _end(db, waiting.child_run_id, "interrupted", interrupt_id="review")
+    for sibling in siblings:
+        await _end(db, sibling.child_run_id)
+        await results.deliver_job_result(sibling.id, OWNER)
+
+    inputs, steers = await _inbox(db, parent.scope.conversation_id)
+    assert inputs == [] and len(steers) == len(siblings)
+    assert {row.sender_task_id for row in steers} == {job.id for job in siblings}
+    assert all(row.run_id == parent.run_id and row.status == "pending" for row in steers)
+    assert (await _run(db, parent.run_id)).status == "running"
+    assert (await _run(db, waiting.child_run_id)).status == "interrupted"
+
+
+@pytest.mark.parametrize("state", ["idle", "working", "waiting"])
+async def test_the_parent_is_given_the_result_once_whatever_it_is_doing(
+    db: AsyncSession, parent: Parent, background_work_on: AsyncMock, state: str
+) -> None:
+    job = await _start(db, parent)
+    if state == "idle":
+        await _end(db, parent.run_id)
+    elif state == "waiting":
+        await _end(db, parent.run_id, "interrupted", interrupt_id="A")
+    await _end(db, job.child_run_id)
+
+    await results.deliver_job_result(job.id, OWNER)
+    await results.deliver_job_result(job.id, OWNER)  # repeated after a crash: nothing new
+
+    inputs, steers = await _inbox(db, parent.scope.conversation_id)
+    await db.refresh(job)
+    assert (job.result_owed, job.result_delivered_run_id) == (False, job.child_run_id)
+    if state == "idle":
+        (queued,) = inputs
+        assert steers == [] and queued.status == "pending"
+        text = cast("list[dict[str, str]]", queued.input_payload["messages"])[0]["content"]
+        assert (queued.sender_task_id, queued.sender_run_id) == (job.id, job.child_run_id)
+        background_work_on.assert_awaited_once_with(parent.scope.conversation_id)
+    else:
+        (given,) = steers
+        assert inputs == [] and given.run_id == parent.run_id
+        assert given.status == ("pending" if state == "working" else "held")
+        text = given.text
+        background_work_on.assert_not_awaited()
+    assert text.startswith("An async subagent task you started has an update.")
+    assert f"<task-id>{job.id}</task-id>" in text and "<status>success</status>" in text
+    assert ANSWER in text
+
+
+async def test_a_subagent_set_to_leave_only_a_notice_gives_the_parent_nothing(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent, notify_parent=False)
+    await _end(db, job.child_run_id)
+
+    await results.deliver_job_result(job.id, OWNER)
+
+    await db.refresh(job)
+    assert await _inbox(db, parent.scope.conversation_id) == ([], [])
+    assert job.result_owed is False
+
+
+@pytest.mark.parametrize(
+    ("ended", "status"), [("failed", "error"), ("canceled", "cancelled"), ("stale", "error")]
+)
+async def test_a_run_that_did_not_finish_is_reported_as_what_happened(
+    db: AsyncSession, parent: Parent, ended: str, status: str
+) -> None:
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id, ended)
+
+    await results.deliver_job_result(job.id, OWNER)
+
+    _inputs, (given,) = await _inbox(db, parent.scope.conversation_id)
+    assert f"<status>{status}</status>" in given.text and ANSWER not in given.text
+
+
+async def test_a_follow_up_reaches_the_working_subagent_at_its_next_model_call(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    child = await _run(db, job.child_run_id)
+    await transition_run(db, child, "running", worker_instance_id="child")
+    await db.commit()
+
+    view, receipt, stopped = await service.update_task(
+        db, parent.scope, job.id, "2024년 자료만 써", "call-2"
+    )
+    await db.commit()
+
+    assert (view.job.id, receipt.placement, stopped) == (job.id, "running", None)
+    given = receipt.given
+    assert (given.source, given.run_id, given.sender_task_id) == (
+        "parent_instruction",
+        child.id,
+        job.id,
+    )
+    assert given.text.startswith("The agent that started this task sent a follow-up")
+    # The hidden conversation takes what its parent sends, and nothing a user typed.
+    claimed = await claim_steers_for_model(
+        db, conversation_id=job.child_conversation_id, run_id=child.id
+    )
+    assert [row.id for row in claimed] == [given.id]
+
+
+async def test_a_follow_up_never_drops_the_approval_a_subagent_waits_for(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent, update_strategy="interrupt")
+    await _end(db, job.child_run_id, "interrupted", interrupt_id="A")
+
+    _view, receipt, stopped = await service.update_task(
+        db, parent.scope, job.id, "표로 정리해", "call-2"
+    )
+    await db.commit()
+
+    child = await _run(db, job.child_run_id)
+    assert (receipt.placement, stopped) == ("held", None)
+    assert (child.status, child.interrupt_id, child.cancel_requested_at) == (
+        "interrupted",
+        "A",
+        None,
+    )
+    assert receipt.given.approval_run_id == child.id
+    tools = {tool.name: tool for tool in build_async_task_tools(parent.scope, (parent.target,))}
+    status = await tools["check_async_task"].ainvoke({"task_id": str(job.id)})
+    for text in (tools["start_async_task"].description, status):
+        assert "subagent's conversation" in text and "approval inbox" in text
+    queued = await db.scalars(
+        select(ConversationRunInput.id).where(
+            ConversationRunInput.conversation_id == job.child_conversation_id,
+            ConversationRunInput.status == "pending",
+        )
+    )
+    assert list(queued) == []
+
+
+async def test_a_follow_up_after_the_subagent_ended_continues_the_same_task(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id)
+    await results.deliver_job_result(job.id, OWNER)
+
+    _view, receipt, _stopped = await service.update_task(
+        db, parent.scope, job.id, "가격도 비교해", "call-2"
+    )
+    await db.commit()
+
+    assert receipt.placement == "next_run" and receipt.queued.sender_task_id == job.id
+    await db.refresh(job)
+    assert job.result_owed is True
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=job.child_conversation_id, context=OWNER
+    )
+    await db.commit()
+    assert claimed is not None and claimed.input.id == receipt.queued.id
+    # The run the follow-up started is the task's run now: the same task, not a new one.
+    current = await current_job_run(db, job, OWNER)
+    assert current is not None and current.id == claimed.run.id != job.child_run_id
+    (view,) = await service.list_tasks(db, parent.scope)
+    assert (view.job.id, view.status) == (job.id, "pending")
+
+    await _end(db, claimed.run.id)
+    await results.deliver_job_result(job.id, OWNER)
+    await db.refresh(job)
+    assert job.result_delivered_run_id == claimed.run.id
+    inputs, steers = await _inbox(db, parent.scope.conversation_id)
+    assert len(inputs) + len(steers) == 2
+
+
+async def test_an_earlier_runs_result_is_not_presented_as_the_follow_ups_answer(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id)
+    # The follow-up is queued before the ended run's result has been handed over.
+    await service.update_task(db, parent.scope, job.id, "가격도 비교해", "call-2")
+    await db.commit()
+
+    async with db.begin_nested():
+        receipt = await results.deliver_result(db, job, OWNER)
+    await db.commit()
+
+    assert receipt is not None
+    assert "from an earlier run of this task" in receipt.given.text
+    assert "not the result of the follow-up" in receipt.given.text
+
+
+async def test_the_follow_ups_own_result_is_delivered_after_the_earlier_one(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id)
+    await service.update_task(db, parent.scope, job.id, "가격도 비교해", "call-2")
+    await db.commit()
+    await results.deliver_job_result(job.id, OWNER)
+    await db.refresh(job)
+    # The earlier run's result went out; the task stays open for the follow-up's run.
+    assert job.result_owed is True and job.result_delivered_run_id == job.child_run_id
+
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=job.child_conversation_id, context=OWNER
+    )
+    await db.commit()
+    assert claimed is not None
+    await _end(db, claimed.run.id)
+    await results.deliver_job_result(job.id, OWNER)
+
+    await db.refresh(job)
+    assert (job.result_owed, job.result_delivered_run_id) == (False, claimed.run.id)
+    _inputs, steers = await _inbox(db, parent.scope.conversation_id)
+    assert ["earlier run" in row.text for row in sorted(steers, key=lambda r: r.sequence)] == [
+        True,
+        False,
+    ]
+
+
+async def test_a_stopped_task_does_not_start_again_for_a_follow_up_it_never_took(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    child = await _run(db, job.child_run_id)
+    await transition_run(db, child, "running", worker_instance_id="child")
+    await db.commit()
+    _view, receipt, _stopped = await service.update_task(
+        db, parent.scope, job.id, "2024년 자료만 써", "call-2"
+    )
+    await db.commit()
+
+    await service.cancel_task(db, parent.scope, job.id)
+    await db.commit()
+    await _end(db, child.id, "canceled", cancellation_ack_worker_id="child")
+    await reconcile_terminal_steers(
+        db, conversation_id=job.child_conversation_id, run_id=child.id, context=OWNER
+    )
+    await db.commit()
+
+    await db.refresh(receipt.given)
+    assert receipt.given.status == "needs_review"
+    assert (
+        await conversation_run_queue_service.claim_next_input(
+            db, conversation_id=job.child_conversation_id, context=OWNER
+        )
+        is None
+    )
+    runs = await db.scalars(
+        select(ConversationRun.id).where(
+            ConversationRun.conversation_id == job.child_conversation_id
+        )
+    )
+    assert list(runs) == [child.id]
+
+
+async def test_a_task_takes_as_many_follow_ups_as_its_parent_sends(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "inbox_auto_run_limit", 2)
+    job = await _start(db, parent)
+    await _end(db, job.child_run_id)
+    for index in range(4):
+        _view, receipt, _stopped = await service.update_task(
+            db, parent.scope, job.id, f"보완 {index}", f"call-{index + 2}"
+        )
+        await db.commit()
+        # The limit on runs nobody typed for belongs to conversations a user talks in.
+        claimed = await conversation_run_queue_service.claim_next_input(
+            db, conversation_id=job.child_conversation_id, context=OWNER
+        )
+        await db.commit()
+        assert claimed is not None and claimed.input.id == receipt.queued.id
+        await _end(db, claimed.run.id)
+
+
+async def test_repeating_an_interrupting_follow_up_does_not_stop_the_run_that_took_it(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent, update_strategy="interrupt")
+    child = await _run(db, job.child_run_id)
+    await transition_run(db, child, "running", worker_instance_id="child")
+    await db.commit()
+    _view, first, stopped = await service.update_task(
+        db, parent.scope, job.id, "처음부터 다시", "call-2"
+    )
+    await db.commit()
+    assert stopped == child.id
+
+    _view, again, stopped_again = await service.update_task(
+        db, parent.scope, job.id, "처음부터 다시", "call-2"
+    )
+
+    assert (again.created, again.given.id, stopped_again) == (False, first.given.id, None)
+
+
+async def test_a_result_held_for_an_approval_that_ends_undecided_is_not_lost(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    await _end(db, parent.run_id, "interrupted", interrupt_id="A")
+    await _end(db, job.child_run_id)
+    await results.deliver_job_result(job.id, OWNER)
+    _inputs, (held,) = await _inbox(db, parent.scope.conversation_id)
+    assert held.status == "held"
+
+    # The approval is withdrawn without a decision: nothing resumes the stopped run.
+    await review_held_steers(db, parent.run_id, "A")
+    await db.commit()
+    await db.refresh(held)
+    assert held.status == "pending"
+    watermarks = await get_conversation_steer_watermarks(db, parent.scope.conversation_id)
+    # A goal follows what its owner typed, not this.
+    assert (watermarks.latest_received, watermarks.has_unresolved) == (0, False)
+
+
+async def test_interrupting_stops_the_subagent_and_keeps_the_follow_up_for_its_next_run(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent, update_strategy="interrupt")
+    child = await _run(db, job.child_run_id)
+    await transition_run(db, child, "running", worker_instance_id="child")
+    await db.commit()
+
+    _view, receipt, stopped = await service.update_task(
+        db, parent.scope, job.id, "처음부터 다시", "call-2"
+    )
+    await db.commit()
+
+    child = await _run(db, job.child_run_id)
+    assert stopped == child.id and child.cancel_requested_at is not None
+    await db.refresh(job)
+    # The task itself is not cancelled: only the run it was on.
+    assert job.cancel_requested_at is None and receipt.given.status == "pending"
+
+
+async def test_a_cancelled_task_gives_its_parent_no_result(
+    db: AsyncSession, parent: Parent
+) -> None:
+    job = await _start(db, parent)
+    child = await _run(db, job.child_run_id)
+    await transition_run(db, child, "running", worker_instance_id="child")
+    await db.commit()
+
+    view, stopped = await service.cancel_task(db, parent.scope, job.id)
+    await db.commit()
+    await _end(db, child.id, "canceled", cancellation_ack_worker_id="child")
+    await results.deliver_job_result(job.id, OWNER)
+
+    assert stopped == child.id and view.job.cancel_requested_at is not None
+    assert await _inbox(db, parent.scope.conversation_id) == ([], [])
+    with pytest.raises(TaskRefused, match="stopped"):
+        await service.update_task(db, parent.scope, job.id, "계속해", "call-3")
+
+
+async def test_a_task_that_runs_too_long_is_stopped_and_reported_as_a_timeout(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = REGISTRY[ASYNC_MAX_MINUTES]
+    monkeypatch.setitem(
+        cast("dict[str, Setting]", REGISTRY),
+        ASYNC_MAX_MINUTES,
+        replace(limit, defaults={"personal": "10", "company": "10"}),
+    )
+    job = await _start(db, parent)
+    child = await _run(db, job.child_run_id)
+    await transition_run(db, child, "running", worker_instance_id="child")
+    await db.commit()
+
+    await results._stop_overdue(db, job, OWNER)
+    await db.commit()
+    assert job.timed_out_at is None and child.cancel_requested_at is None
+
+    child.started_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=11)
+    await db.commit()
+    await results._stop_overdue(db, job, OWNER)
+    await db.commit()
+    child = await _run(db, child.id)
+    assert job.timed_out_at is not None and child.cancel_requested_at is not None
+
+    await _end(db, child.id, "canceled", cancellation_ack_worker_id="child")
+    await results.deliver_job_result(job.id, OWNER)
+    _inputs, (given,) = await _inbox(db, parent.scope.conversation_id)
+    assert "<status>timeout</status>" in given.text
+    (view,) = await service.list_tasks(db, parent.scope)
+    assert view.status == "timeout"
+
+
+async def test_the_tools_speak_for_the_run_and_refuse_what_is_not_theirs(
+    db: AsyncSession, parent: Parent
+) -> None:
+    tools = {tool.name: tool for tool in build_async_task_tools(parent.scope, (parent.target,))}
+    assert set(tools) == ASYNC_TASK_TOOL_NAMES
+    assert {
+        name
+        for name, tool in tools.items()
+        if get_tool_risk(tool).risk_level == ToolRiskLevel.WRITE_INTERNAL
+    } == {"start_async_task", "update_async_task", "cancel_async_task"}
+    assert all(isinstance(tool, AsyncTaskTool) for tool in tools.values())
+    # A subagent never gets them: it cannot start background work of its own.
+    assert _child_tools(list(tools.values())) == []
+    assert "- child: Compares vendors." in tools["start_async_task"].description
+
+    unknown = await tools["start_async_task"].coroutine(  # type: ignore[misc]
+        description="x", subagent_type="other", tool_call_id="c0"
+    )
+    assert "Unknown async subagent type `other`" in unknown and "`child`" in unknown
+
+    started = await tools["start_async_task"].coroutine(  # type: ignore[misc]
+        description="업체 비교", subagent_type="child", tool_call_id="c1"
+    )
+    task_id = started.removeprefix("Launched async subagent. task_id: ")
+    assert uuid.UUID(task_id)
+    listed = await tools["list_async_tasks"].coroutine(status_filter="pending")  # type: ignore[misc]
+    assert task_id in listed and "status: pending" in listed
+    assert "No async subagent tasks" in await tools["list_async_tasks"].coroutine(  # type: ignore[misc]
+        status_filter="success"
+    )
+    for name, args in (
+        ("check_async_task", {"task_id": str(uuid.uuid4())}),
+        ("check_async_task", {"task_id": "not-an-id"}),
+        ("cancel_async_task", {"task_id": str(uuid.uuid4())}),
+        ("update_async_task", {"task_id": str(uuid.uuid4()), "message": "x", "tool_call_id": "c2"}),
+    ):
+        answer = await tools[name].coroutine(**args)  # type: ignore[misc]
+        assert "task" in answer.lower() and task_id not in answer
+
+
+async def test_a_run_gets_the_tools_only_with_subagents_it_may_start(parent: Parent) -> None:
+    cfg = AgentConfig(
+        provider="openai",
+        model_name="m",
+        api_key="k",
+        base_url=None,
+        system_prompt="s",
+        tools_config=[],
+        thread_id=str(parent.scope.conversation_id),
+        org_context=OWNER,
+        user_id=str(OWNER.user_id),
+    )
+    assert async_task_tools_for_run(cfg, str(parent.run_id)) == []
+    cfg.async_subagents = (parent.target,)
+    assert len(async_task_tools_for_run(cfg, str(parent.run_id))) == 5
+    assert async_task_tools_for_run(cfg, None) == []
+
+
+async def test_only_an_ordinary_conversation_names_subagents_to_start(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation = await db.get(Conversation, parent.scope.conversation_id)
+    assert conversation is not None
+    agent_id = parent.target.agent_id
+    spec = {"name": "child", "description": "Compares vendors.", "_moldy_actor_id": agent_id}
+    other = {"name": "other", "description": "", "_moldy_actor_id": str(uuid.uuid4())}
+    policy = RuntimePolicyV1.model_validate(
+        {
+            "version": 1,
+            "async_subagents": {
+                "agents": {agent_id: {"notify_parent": False, "update_strategy": "interrupt"}}
+            },
+        }
+    )
+
+    targets = await async_subagent_targets(db, conversation, OWNER, policy, [spec, other])
+
+    assert targets == (
+        AsyncSubagentTarget(agent_id, "child", "Compares vendors.", False, "interrupt"),
+    )
+    plain = RuntimePolicyV1.model_validate({"version": 1})
+    assert await async_subagent_targets(db, conversation, OWNER, plain, [spec]) == ()
+    conversation.source = "independent_job"
+    assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
+    conversation.source = "ui"
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", False)
+    assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
+
+
+@pytest.mark.parametrize("unsupported", ["native_moderation", "memory_writes"])
+async def test_an_unsupported_target_is_not_offered_and_a_stale_offer_cannot_launch(
+    db: AsyncSession, parent: Parent, unsupported: str
+) -> None:
+    conversation = await db.get(Conversation, parent.scope.conversation_id)
+    assert conversation is not None
+    agent_id = parent.target.agent_id
+    child = await db.get(Agent, uuid.UUID(agent_id))
+    assert child is not None
+    model = await db.get(Model, child.model_id)
+    assert model is not None
+    if unsupported == "native_moderation":
+        model.provider = "openai"
+    else:
+        memory = await db.get(AgentMemorySettings, child.id)
+        assert memory is not None
+        memory.memory_policy_override = "inherit"
+    await db.commit()
+    policy = RuntimePolicyV1.model_validate(
+        {"version": 1, "async_subagents": {"agents": {agent_id: {}}}}
+    )
+    spec = {"name": "child", "_moldy_actor_id": agent_id}
+
+    assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
+    with pytest.raises(TaskRefused):
+        await _start(db, parent)
+    assert await db.scalar(select(IndependentChatJob.id)) is None
+    assert (
+        await db.scalar(select(Conversation.id).where(Conversation.source == "independent_job"))
+        is None
+    )
+
+
+async def test_a_company_allows_background_work_before_its_agents_use_it(
+    db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert await jobs_allowed(db, OWNER, user_started=False) is True
+    for key in (CHAT_WORK_NOTIFICATIONS, AGENTS_ASYNC_SUBAGENTS):
+        monkeypatch.setitem(
+            cast("dict[str, Setting]", REGISTRY),
+            key,
+            replace(REGISTRY[key], defaults={"personal": True, "company": False}),
+        )
+
+    assert await jobs_allowed(db, OWNER, user_started=False) is False
+    with pytest.raises(TaskRefused):
+        await _start(db, parent, call="call-9")
+    company = Stored(kind="company", company={CHAT_WORK_NOTIFICATIONS: True})
+    assert decide(AGENTS_ASYNC_SUBAGENTS, company).reason == "company_off"
+    allowed = Stored(
+        kind="company",
+        company={CHAT_WORK_NOTIFICATIONS: True, AGENTS_ASYNC_SUBAGENTS: True},
+    )
+    assert decide(AGENTS_ASYNC_SUBAGENTS, allowed).value is True
+    assert decide(AGENTS_ASYNC_SUBAGENTS, Stored(kind="personal")).value is True
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", False)
+    assert decide(AGENTS_ASYNC_SUBAGENTS, allowed).reason == "operator_stop"

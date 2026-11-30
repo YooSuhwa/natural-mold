@@ -231,10 +231,11 @@ export function buildBackendWebServerCommand(
  * background jobs run there, not in the API process. Same interpreter and model lane as the
  * backend; Playwright waits for its start log line since it opens no port.
  */
-export function buildJobWorkerCommand(lane) {
+export function buildJobWorkerCommand(lane, runWorker = false) {
   getLaneDefaultPorts(lane)
   const scriptedModelEnabled = lane === 'scripted' ? 'true' : 'false'
-  return `E2E_SCRIPTED_MODEL_ENABLED=${scriptedModelEnabled} "\${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker`
+  const types = runWorker ? ' --types conversation.run,trigger.run,agent_api.run' : ''
+  return `E2E_SCRIPTED_MODEL_ENABLED=${scriptedModelEnabled} "\${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker${types}`
 }
 
 export const JOB_WORKER_READY = /job worker \S+ started/

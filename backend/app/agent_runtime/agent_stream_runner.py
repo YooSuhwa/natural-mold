@@ -14,7 +14,7 @@ import asyncio
 import time
 import uuid as _uuid
 from collections.abc import AsyncGenerator, Sequence
-from contextlib import nullcontext
+from contextlib import aclosing, nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
@@ -86,28 +86,12 @@ async def execute_agent_stream(
     # dict input — fork-edit가 Overwrite({"messages": [...]}) 같은 형태로
     # state 채널을 직접 덮어쓸 때 사용. 이 경우 _prepare_agent는 lc_messages
     # 변환을 건너뛰고(빈 리스트), stream_input으로 dict를 그대로 흘려보낸다.
-    if isinstance(messages_history, dict):
-        async for chunk in _run_agent_stream(
-            cfg,
-            messages_history=[],
-            stream_input=messages_history,
-            trace_sink=trace_sink,
-            msg_id_sink=msg_id_sink,
-            error_sink=error_sink,
-            broker=broker,
-            persist_callback=persist_callback,
-            run_id=run_id,
-            artifact_recorder=artifact_recorder,
-            moldy_source=moldy_source,
-            langfuse_sink=langfuse_sink,
-        ):
-            yield chunk
-        return
-
-    async for chunk in _run_agent_stream(
+    stream = _run_agent_stream(
         cfg,
-        messages_history=messages_history,
-        stream_input=_USE_PREPPED_LC_MESSAGES,
+        messages_history=[] if isinstance(messages_history, dict) else messages_history,
+        stream_input=messages_history
+        if isinstance(messages_history, dict)
+        else _USE_PREPPED_LC_MESSAGES,
         trace_sink=trace_sink,
         msg_id_sink=msg_id_sink,
         error_sink=error_sink,
@@ -117,8 +101,10 @@ async def execute_agent_stream(
         artifact_recorder=artifact_recorder,
         moldy_source=moldy_source,
         langfuse_sink=langfuse_sink,
-    ):
-        yield chunk
+    )
+    async with aclosing(stream):
+        async for chunk in stream:
+            yield chunk
 
 
 async def resume_agent_stream(

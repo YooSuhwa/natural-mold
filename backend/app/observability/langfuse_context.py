@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 import logging
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 
 from app.observability.langfuse_redaction import capture_io_enabled, redact_payload
 
 logger = logging.getLogger("app.observability.langfuse")
+
+
+@contextmanager
+def without_exception_details(observation: AbstractContextManager[Any]) -> Iterator[Any]:
+    """Keep request text embedded in exceptions out of the SDK's automatic error events."""
+    with ExitStack() as stack:
+        span = stack.enter_context(observation)
+        try:
+            yield span
+        finally:
+            stack.close()
 
 
 @dataclass(frozen=True)
@@ -28,6 +40,7 @@ class LangfuseRunContext:
     metadata: dict[str, Any] | None = None
     tags: list[str] | None = None
     root_name: str = "agent.chat"
+    chat: bool = False
 
     def configure_config(self, config: dict[str, Any]) -> dict[str, Any]:
         if not self.enabled or self.callback is None:
@@ -57,22 +70,27 @@ class LangfuseRunContext:
         if not hasattr(self.client, "start_as_current_observation"):
             return nullcontext()
 
-        payload = redact_payload(input_payload)
-        if not capture_io_enabled():
-            payload = "[redacted: input/output capture disabled]"
-
         kwargs: dict[str, Any] = {
             "as_type": "span",
             "name": self.root_name,
             "trace_context": {"trace_id": self.trace.trace_id},
         }
-        if payload is not None:
-            kwargs["input"] = payload
-        if output_payload is not None:
-            kwargs["output"] = redact_payload(output_payload)
+        if self.chat:
+            kwargs["metadata"] = self.metadata
+        else:
+            payload = (
+                redact_payload(input_payload)
+                if capture_io_enabled()
+                else "[redacted: input/output capture disabled]"
+            )
+            if payload is not None:
+                kwargs["input"] = payload
+            if output_payload is not None:
+                kwargs["output"] = redact_payload(output_payload)
 
         try:
-            return self.client.start_as_current_observation(**kwargs)
+            observation = self.client.start_as_current_observation(**kwargs)
+            return without_exception_details(observation) if self.chat else observation
         except Exception:
             logger.warning("Langfuse root span creation failed", exc_info=True)
             return nullcontext()

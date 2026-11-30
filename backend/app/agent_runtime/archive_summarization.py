@@ -10,12 +10,20 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from deepagents.backends import BackendProtocol
-from deepagents.middleware.summarization import SUMMARIZATION_EVENT_KEY, SummarizationMiddleware
+from deepagents.middleware.summarization import (
+    SUMMARIZATION_EVENT_KEY,
+    SummarizationMiddleware,
+)
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest, ModelResponse
 from langchain_core.messages import AnyMessage
 
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
 from app.agent_runtime.offload_storage_types import ARCHIVE_FILE, rollback_session_id
+from app.agent_runtime.private_chat_summarization import (
+    PolicyAwareSummarizer,
+    summary_without_media,
+)
+from app.guardrails.history import viewer_copy
 
 
 @dataclass(slots=True)
@@ -30,8 +38,14 @@ _archive_build: ContextVar[_ArchiveBuild | None] = ContextVar(
 
 
 @contextmanager
-def chat_archive_build(backend: ScopedOffloadBackend, *, writes_enabled: bool) -> Iterator[None]:
+def chat_archive_build(
+    backend: ScopedOffloadBackend, *, writes_enabled: bool, retention_days: int | None = None
+) -> Iterator[None]:
     """Select the root's compaction format only while its synchronous graph is built."""
+    if retention_days is not None:
+        backend.archive_days = retention_days if writes_enabled else 0
+        # Managed retention must never fall back to the unbounded Markdown writer.
+        writes_enabled = True
     build = _ArchiveBuild(backend, writes_enabled)
     token = _archive_build.set(build)
     try:
@@ -90,16 +104,20 @@ def _archive(backend: BackendProtocol, selected_count: int) -> str:
     # On a switch from single-file history retain the checkpoint's *full* canonical
     # prefix. A mutable Markdown snapshot cannot recover message fields or fork ownership.
     prior = compaction.previous_archive
-    start = to_state(event, 1, originals) if prior else 0
+    scoped = _scoped_backend(backend)
+    # Starting or resuming retention only saves messages evicted by this compaction.
+    start = to_state(event, 1, originals) if prior or (event and scoped.archive_days) else 0
     end = to_state(event, selected_count, originals)
     if not 0 <= start < end <= len(originals):
         raise RuntimeError("chat_archive_invalid_state_cutoff")
+    # The archive is read back by a model and outlives the turn: what a guardrail or the
+    # provider refused is archived as its placeholder, not as the user wrote it.
     return _scoped_backend(backend).archive_compaction(
-        compaction.checkpoint_id, originals[start:end], previous_file_path=prior
+        compaction.checkpoint_id, viewer_copy(originals)[start:end], previous_file_path=prior
     )
 
 
-class ArchiveSummarizationMiddleware(SummarizationMiddleware):
+class ArchiveSummarizationMiddleware(PolicyAwareSummarizer):
     """Replace the Deep Agents 0.7.42 markdown append while keeping its policy, model and media.
 
     Its media step runs after selection and before either the summary model or the legacy
@@ -149,6 +167,12 @@ class ArchiveSummarizationMiddleware(SummarizationMiddleware):
     def _offload_inline_media(
         self, backend: BackendProtocol, messages: list[AnyMessage]
     ) -> tuple[list[AnyMessage], int]:
+        scoped = _scoped_backend(backend)
+        if scoped.archive_days is not None:
+            if scoped.archive_days:
+                _compaction.get().history_path = _archive(backend, len(messages))
+            # The bounded JSONL contains original media. Do not create immortal sibling blobs.
+            return summary_without_media(messages), 0
         if self.writes_archives:
             _compaction.get().history_path = _archive(backend, len(messages))
         rewritten, failures = super()._offload_inline_media(backend, messages)
@@ -158,6 +182,8 @@ class ArchiveSummarizationMiddleware(SummarizationMiddleware):
     async def _aoffload_inline_media(
         self, backend: BackendProtocol, messages: list[AnyMessage]
     ) -> tuple[list[AnyMessage], int]:
+        if _scoped_backend(backend).archive_days is not None:
+            return await asyncio.to_thread(self._offload_inline_media, backend, messages)
         if self.writes_archives:
             _compaction.get().history_path = await asyncio.to_thread(
                 _archive, backend, len(messages)
@@ -170,6 +196,8 @@ class ArchiveSummarizationMiddleware(SummarizationMiddleware):
     def _offload_to_backend(
         self, backend: BackendProtocol, messages: list[AnyMessage], session_id: str
     ) -> str | None:
+        if _scoped_backend(backend).archive_days is not None:
+            return _compaction.get().history_path or ""
         return _compaction.get().history_path or super()._offload_to_backend(
             backend, messages, session_id
         )
@@ -177,6 +205,8 @@ class ArchiveSummarizationMiddleware(SummarizationMiddleware):
     async def _aoffload_to_backend(
         self, backend: BackendProtocol, messages: list[AnyMessage], session_id: str
     ) -> str | None:
+        if _scoped_backend(backend).archive_days is not None:
+            return _compaction.get().history_path or ""
         return _compaction.get().history_path or await super()._aoffload_to_backend(
             backend, messages, session_id
         )

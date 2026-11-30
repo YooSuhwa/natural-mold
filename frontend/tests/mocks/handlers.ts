@@ -37,6 +37,8 @@ const APPROVED_REGISTRATION = {
 export const handlers = [
   // ── Organizations (sidebar switcher; empty list renders nothing) ──
   http.get(`${API_BASE}/api/approvals/pending-count`, () => HttpResponse.json({ count: 0 })),
+  // No feature is on unless a test says so.
+  http.get(`${API_BASE}/api/me/settings`, () => HttpResponse.json({ settings: [] })),
   http.get(`${API_BASE}/api/me/organizations`, () => {
     return HttpResponse.json([])
   }),

@@ -18,7 +18,12 @@ import type { MemoryApprovalMode, MemoryTenantPolicy, MemoryTenantPolicyValues }
 import { APPROVAL_MODES } from './approval-mode-chooser'
 import { SelectField } from './memory-form-fields'
 
-const SWITCHES = ['consolidation_enabled', 'channel_personal_memory', 'contacts_allowed'] as const
+const SWITCHES = [
+  'consolidation_enabled',
+  'channel_personal_memory',
+  'contacts_allowed',
+  'shared_memo_proposals',
+] as const
 type SwitchKey = (typeof SWITCHES)[number]
 type PolicyKey = keyof MemoryTenantPolicyValues
 const KEYS: readonly PolicyKey[] = ['default_mode', 'allowed_modes', ...SWITCHES]
@@ -109,10 +114,24 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
     )
   }
 
+  /** The shared memo reaches every user of the agent and is only reference for the model. */
+  function notice(key: PolicyKey): ReactNode {
+    if (key !== 'shared_memo_proposals') return null
+    return (
+      <span
+        className="block text-xs text-muted-foreground"
+        data-testid="tenant-policy-notice-shared_memo_proposals"
+      >
+        {t('fields.shared_memo_proposals.notice')}
+      </span>
+    )
+  }
+
   function help(key: PolicyKey): ReactNode {
     return (
       <>
         {t(`fields.${key}.help`)}
+        {notice(key)}
         {defaultNote(key)}
       </>
     )
@@ -159,6 +178,7 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
             >
               <dt className="text-xs text-muted-foreground">{t(`fields.${key}.label`)}</dt>
               <dd className="text-sm font-medium text-foreground">{format(key, shown)}</dd>
+              {notice(key)}
               {defaultNote(key)}
             </div>
           ))}
@@ -206,7 +226,7 @@ function TenantPolicyForm({ policy }: { policy: MemoryTenantPolicy }) {
         </div>
       </fieldset>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2">
         {SWITCHES.map((key: SwitchKey) => (
           <FormFieldShell
             key={key}

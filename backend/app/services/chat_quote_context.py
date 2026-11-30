@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
+from app.guardrails.history import has_refusal_record, viewer_copy
 from app.models.conversation import Conversation
 from app.schemas.chat_resource_context import (
     MAX_RESOURCE_CONTEXT_ITEM_BYTES,
@@ -39,13 +40,20 @@ async def freeze_message_quote(
         await conversation_checkpointer(str(conversation.id), context, db=db),
         str(conversation.id),
         active_checkpoint_id=conversation.active_branch_checkpoint_id,
+        include_refusal_records=True,
     )
-    for index, node in enumerate(tree.nodes):
-        message = node.message
+    originals = [node.message for node in tree.nodes]
+    for index, (message, projected) in enumerate(
+        zip(originals, viewer_copy(originals, branch_records=tree.refusal_records), strict=True)
+    ):
         public_id = str(parse_msg_id(message.id, conversation.id, index))
         if reference.message_id not in {message.id, public_id}:
             continue
-        if message.type not in {"human", "ai"}:
+        if (
+            projected is not message
+            or has_refusal_record(message)
+            or message.type not in {"human", "ai"}
+        ):
             raise ResourceContextNotFoundError()
         text = json.dumps(
             {

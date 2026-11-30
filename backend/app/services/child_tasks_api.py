@@ -16,8 +16,8 @@ from app.authz.org_context import OrgContext
 from app.authz.run_decisions import open_request_memo
 from app.child_tasks.errors import ChildTaskStopped
 from app.child_tasks.persistence import settle_child_status_locked
-from app.config import settings
 from app.exceptions import AppError, ConflictError, NotFoundError
+from app.feature_settings import child_instructions_allowed
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_child_task import ConversationChildInstruction, ConversationChildTask
@@ -87,7 +87,9 @@ async def _in_conversation(
 async def allow_legacy_child_details(
     db: AsyncSession, conversation: Conversation, context: OrgContext
 ) -> bool:
-    if settings.child_tasks_enabled or conversation.source == INDEPENDENT_JOB_SOURCE:
+    if conversation.source == INDEPENDENT_JOB_SOURCE or await child_instructions_allowed(
+        db, context
+    ):
         return False
     # The immutable root pin also covers runs that never launched a child. Filtering
     # on child rows here would expose the existence of a currently inaccessible task.
@@ -134,7 +136,7 @@ async def list_child_tasks(
     offset: int = 0,
 ) -> ChildTaskPage:
     conversation = await require_private_conversation(db, conversation_id, context)
-    enabled = settings.child_tasks_enabled
+    enabled = await child_instructions_allowed(db, context)
     allow_legacy = await allow_legacy_child_details(db, conversation, context)
     scoped = await _in_conversation(db, conversation, context)
     result: list[ChildTaskResponse] = []
@@ -241,7 +243,7 @@ async def instruct_child(
                 "CHILD_INSTRUCTION_CONFLICT", "같은 요청 ID에 다른 지시가 있습니다."
             )
     else:
-        if not settings.child_tasks_enabled:
+        if not await child_instructions_allowed(db, context):
             raise ConflictError("CHILD_TASKS_DISABLED", "현재 새 지시를 접수할 수 없습니다.")
         await _require_open(db, context, child, run)
         last = await db.scalar(

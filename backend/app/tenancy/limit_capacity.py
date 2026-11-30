@@ -24,8 +24,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import denials
+from app.authz.organization_execution_locks import lock_run_capacity
 from app.authz.usage_limit_queries import is_company_member_email
 from app.config import settings
+from app.database import is_postgres
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.organization import Tenant, TenantMember
 from app.tenancy.limit_usage import int_limit
@@ -95,6 +97,8 @@ async def require_run_capacity(
     """A new run must fit the company's concurrent runs, then its request rate."""
     cap = int_limit(limits.get("concurrent_run_limit"))
     if cap is not None:
+        if is_postgres(db):
+            await lock_run_capacity(db, tenant_id)
         used = await active_run_count(db, tenant_id)
         if used >= cap:
             raise denials.quota_exceeded("concurrent_runs", "tenant", limit=cap, used=used)

@@ -8,31 +8,82 @@ evidence and notification intent are committed by the caller in one transaction.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_input_scope import owned_input_predicate
+from app.authz.conversation_steer_scope import steer_queue_input_scope
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
+from app.conversation_runs.sources import AGENT_SOURCES, USER_STEER
 from app.exceptions import AppError, ConflictError
+from app.feature_settings import (
+    CHAT_GOALS,
+    GOAL_MAX_COST_USD,
+    GOAL_MAX_FOLLOWUPS,
+    GOAL_MAX_NO_PROGRESS,
+    REGISTRY,
+    decide,
+    load_stored,
+    numeric_limit,
+)
 from app.models.conversation import Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.token_usage import TokenUsage
 from app.schemas.conversation_goal import GoalDetails, GoalResponse
 from app.services import conversation_run_service
+from app.services.steer_inputs import rollover_payload
 from app.tenancy.limits import Subject, UsageLimits
 
 if TYPE_CHECKING:
     from app.schemas.conversation_goal import GoalActionRequest, GoalWriteRequest
 
-MAX_FOLLOWUPS = 3
-MAX_NO_PROGRESS = 3
+
+@dataclass(frozen=True, slots=True)
+class GoalLimits:
+    """How far a goal goes on its own here (``chat.goals.*`` within the company's caps)."""
+
+    followups: int
+    no_progress: int
+    cost_usd: Decimal
+
+
+async def goal_limits(db: AsyncSession, conversation: Conversation) -> GoalLimits:
+    stored = await load_stored(db, _context(conversation))
+    return GoalLimits(
+        followups=numeric_limit(GOAL_MAX_FOLLOWUPS, stored),
+        no_progress=numeric_limit(GOAL_MAX_NO_PROGRESS, stored),
+        cost_usd=Decimal(numeric_limit(GOAL_MAX_COST_USD, stored)),
+    )
+
+
+async def followup_spend(db: AsyncSession, goal: ConversationGoal) -> Decimal:
+    """What the goal's automatic follow-up runs have cost so far, in USD."""
+    spent = await db.scalar(
+        select(func.coalesce(func.sum(TokenUsage.estimated_cost), 0))
+        .join(GoalAttempt, GoalAttempt.run_id == TokenUsage.run_id)
+        .where(GoalAttempt.goal_id == goal.id, GoalAttempt.followup_ordinal.is_not(None))
+    )
+    return Decimal(spent or 0)
+
+
+async def _followup_refused(
+    db: AsyncSession, goal: ConversationGoal, limits: GoalLimits
+) -> str | None:
+    if goal.auto_followups >= limits.followups:
+        return "followup_limit"
+    if await followup_spend(db, goal) >= limits.cost_usd:
+        return "cost_limit"
+    return None
 
 
 @dataclass(frozen=True)
@@ -53,21 +104,56 @@ async def _watermarks(
     return GoalSteerState(state.latest_received, state.latest_applied, state.has_unresolved)
 
 
-def goal_enabled(org_id: UUID) -> bool:
-    return org_id in settings.conversation_goal_org_ids
+async def goal_enabled(db: AsyncSession, scope: Conversation | OrgContext) -> bool:
+    """Whether goals are on for this organization (``chat.goals``).
+
+    An organization enrolled through ``CONVERSATION_GOAL_ORG_IDS`` before the setting
+    existed stays on while neither its company nor the organization has saved a choice.
+    """
+    if not settings.conversation_goals_enabled:
+        return False
+    if isinstance(scope, Conversation) and not await _agent_allows_goals(db, scope):
+        return False
+    context = OrgContext(org_id=scope.org_id, tenant_id=scope.tenant_id, user_id=scope.user_id)
+    stored = await load_stored(db, context)
+    if decide(CHAT_GOALS, stored).value is True:
+        return True
+    setting = REGISTRY[CHAT_GOALS]
+    unsaved = stored.at("company", setting) is None and stored.at("organization", setting) is None
+    return unsaved and scope.org_id in settings.conversation_goal_org_ids
+
+
+async def _agent_allows_goals(db: AsyncSession, conversation: Conversation) -> bool:
+    """The agent's own goal switch, as the conversation pinned it (or the agent has it now,
+    before the conversation's first run pins a policy)."""
+    from app.agent_runtime.runtime_policy import resolve_runtime_policy
+    from app.models.agent import Agent
+    from app.services.conversation_runtime_policy import snapshot_from_conversation
+
+    pinned = snapshot_from_conversation(conversation)
+    if pinned is not None:
+        return pinned.effective.goals_allowed
+    stored = await db.scalar(select(Agent.runtime_policy).where(Agent.id == conversation.agent_id))
+    try:
+        return resolve_runtime_policy(stored).effective.goals_allowed
+    except ValueError:
+        # An unreadable policy fails the run elsewhere; it does not decide goals here.
+        return True
 
 
 def ordinary_conversation(conversation: Conversation) -> bool:
     return conversation.source in {"ui", "draft"} and conversation.side_chat_parent_id is None
 
 
-def goal_response(conversation: Conversation, goal: ConversationGoal | None) -> GoalResponse:
+async def goal_response(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal | None
+) -> GoalResponse:
     return GoalResponse(
         enabled=(
             ordinary_conversation(conversation)
             and conversation.agent_lifecycle_state == "active"
             and conversation.agent_id is not None
-            and goal_enabled(conversation.org_id)
+            and await goal_enabled(db, conversation)
         ),
         goal=GoalDetails.model_validate(goal) if goal is not None else None,
     )
@@ -90,8 +176,10 @@ async def get_goal(db: AsyncSession, conversation: Conversation) -> Conversation
     )
 
 
-def _check_edit(conversation: Conversation, goal: ConversationGoal | None, revision: int) -> None:
-    if not ordinary_conversation(conversation) or not goal_enabled(conversation.org_id):
+async def _check_edit(
+    db: AsyncSession, conversation: Conversation, goal: ConversationGoal | None, revision: int
+) -> None:
+    if not ordinary_conversation(conversation) or not await goal_enabled(db, conversation):
         raise _conflict("goal_disabled")
     if (goal.revision if goal else 0) != revision:
         raise _conflict("goal_revision_conflict")
@@ -123,7 +211,7 @@ async def save_goal(
     db: AsyncSession, conversation: Conversation, payload: GoalWriteRequest
 ) -> ConversationGoal:
     goal = await get_goal(db, conversation)
-    _check_edit(conversation, goal, payload.expected_revision)
+    await _check_edit(db, conversation, goal, payload.expected_revision)
     criteria = [item.model_dump(mode="json") for item in payload.criteria]
     if goal and goal.title == payload.title and goal.criteria == criteria:
         return goal
@@ -229,7 +317,7 @@ async def apply_goal_action(
     db: AsyncSession, conversation: Conversation, payload: GoalActionRequest
 ) -> ConversationGoal:
     goal = await get_goal(db, conversation)
-    _check_edit(conversation, goal, payload.expected_revision)
+    await _check_edit(db, conversation, goal, payload.expected_revision)
     if goal is None or goal.status in {"completed", "canceled"}:
         raise _conflict("goal_action_unavailable")
     if payload.action == "resume":
@@ -259,15 +347,16 @@ async def _resume_work(
     """Continue previously admitted work after an explicit owner resume."""
     from app.services.conversation_goal_worker import enqueue_reserved_followup
 
+    limits = await goal_limits(db, conversation)
     if await _user_input_waits(db, conversation):
-        if goal.auto_followups >= MAX_FOLLOWUPS:
+        if goal.auto_followups >= limits.followups:
             raise _conflict("followup_limit")
         return
     active = await conversation_run_service.get_active_run(
         db, conversation_id=conversation.id, context=_context(conversation)
     )
     if active is not None:
-        if goal.auto_followups >= MAX_FOLLOWUPS:
+        if goal.auto_followups >= limits.followups:
             raise _conflict("followup_limit")
         if (
             active.run_source != "CHAT"
@@ -304,7 +393,7 @@ async def _resume_work(
         .limit(1)
     )
     if last is None:
-        if goal.auto_followups >= MAX_FOLLOWUPS:
+        if goal.auto_followups >= limits.followups:
             raise _conflict("followup_limit")
         return
     latest_owner_run = await db.scalar(
@@ -335,8 +424,8 @@ async def _resume_work(
         queued.revision += 1
         last.status = "followup_reserved"
         return
-    if goal.auto_followups >= MAX_FOLLOWUPS:
-        raise _conflict("followup_limit")
+    if refused := await _followup_refused(db, goal, limits):
+        raise _conflict(refused)
     goal.auto_followups += 1
     last.followup_ordinal = goal.auto_followups
     last.status = "followup_reserved"
@@ -370,12 +459,56 @@ def _same_run_scope(conversation: Conversation, run: ConversationRun) -> bool:
     )
 
 
+async def _continue_blocked_goal_from_steer(
+    db: AsyncSession, conversation: Conversation, run: ConversationRun, goal: ConversationGoal
+) -> bool:
+    """Only the exact rollover of the blocked goal's own completed attempt may resume it."""
+    input_id = (run.metadata_json or {}).get("queue_input_id")
+    if run.source != "chat" or not isinstance(input_id, str):
+        return False
+    try:
+        queued_id = UUID(input_id)
+    except ValueError:
+        return False
+    delivery = (
+        await db.execute(
+            select(ConversationRunSteer, ConversationRunInput)
+            .join(ConversationRunInput, steer_queue_input_scope())
+            .join(GoalAttempt, GoalAttempt.run_id == ConversationRunSteer.run_id)
+            .join(ConversationRun, ConversationRun.id == GoalAttempt.run_id)
+            .where(
+                ConversationRunInput.id == queued_id,
+                ConversationRunInput.source == "steer",
+                ConversationRunInput.status == "pending",
+                ConversationRunInput.agent_id == run.agent_id,
+                owned_input_predicate(conversation),
+                ConversationRunSteer.conversation_id == conversation.id,
+                same_private_scope(ConversationRunSteer, conversation),
+                ConversationRunSteer.status == "queued",
+                ConversationRunSteer.source == USER_STEER,
+                GoalAttempt.goal_id == goal.id,
+                GoalAttempt.goal_version == goal.version,
+                GoalAttempt.status == "blocked",
+                ConversationRun.status == "completed",
+            )
+        )
+    ).one_or_none()
+    if delivery is None:
+        return False
+    steer, queued = delivery
+    return (
+        queued.input_payload == rollover_payload(steer.text, steer.resource_context)
+        and queued.attachment_ids == list(steer.attachment_ids or [])
+        and queued.image_description_admission == steer.image_description_admission
+    )
+
+
 async def capture_goal_attempt(
     db: AsyncSession, *, conversation: Conversation, run: ConversationRun
 ) -> GoalAttempt | None:
     if not (
         ordinary_conversation(conversation)
-        and goal_enabled(conversation.org_id)
+        and await goal_enabled(db, conversation)
         and _same_run_scope(conversation, run)
         and run.run_source == "CHAT"
         and run.source in {"chat", "start", "resume"}
@@ -384,6 +517,14 @@ async def capture_goal_attempt(
     goal = await get_goal(db, conversation)
     if goal is None:
         return None
+    if (
+        goal.status == "blocked"
+        and goal.blocked_reason == "steer_pending"
+        and await _continue_blocked_goal_from_steer(db, conversation, run, goal)
+    ):
+        goal.status = "active"
+        goal.blocked_reason = None
+        goal.revision += 1
     if run.source == "resume":
         parent = await db.scalar(
             select(GoalAttempt).where(
@@ -551,6 +692,8 @@ async def _user_input_waits(db: AsyncSession, conversation: Conversation) -> boo
                 owned_input_predicate(conversation),
                 ConversationRunInput.status == "pending",
                 ConversationRunInput.source != "goal_followup",
+                # An agent's input waiting here is not a turn the owner started.
+                ConversationRunInput.source.notin_(AGENT_SOURCES),
             )
             .limit(1)
         )
@@ -591,7 +734,7 @@ async def evaluate_goal_attempt(
     marks = await _watermarks(db, conversation.id, goal.baseline_steer_seq)
     goal.latest_steer_seq = marks.latest_received
     reason = None
-    if not goal_enabled(conversation.org_id):
+    if not await goal_enabled(db, conversation):
         reason = "feature_disabled"
     elif run.status != "completed":
         reason = "approval_pending" if run.status == "interrupted" else "run_" + run.status
@@ -648,12 +791,13 @@ async def evaluate_goal_attempt(
         goal.no_progress_count = (
             0 if evidence.progress > prior_progress else goal.no_progress_count + 1
         )
+    limits = await goal_limits(db, conversation)
     if any(c.get("kind") == "manual" for c in goal.criteria):
         reason = "manual_review"
-    elif goal.no_progress_count >= MAX_NO_PROGRESS:
+    elif goal.no_progress_count >= limits.no_progress:
         reason = "no_progress"
-    elif goal.auto_followups >= MAX_FOLLOWUPS:
-        reason = "followup_limit"
+    elif refused := await _followup_refused(db, goal, limits):
+        reason = refused
     else:
         try:
             await _check_admission(db, conversation)
@@ -703,7 +847,7 @@ async def verify_goal_followup(
     if reservation is None:
         return False
     goal, attempt = reservation
-    if not goal_enabled(conversation.org_id) or not ordinary_conversation(conversation):
+    if not ordinary_conversation(conversation) or not await goal_enabled(db, conversation):
         await block_goal(db, goal, "feature_disabled", attempt=attempt)
         return False
     state = await _watermarks(db, conversation.id, goal.baseline_steer_seq)

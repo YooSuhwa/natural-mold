@@ -1,32 +1,37 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import anyio
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.authz.platform_scope import PlatformScope
 from app.config import settings
 from app.database import async_session, engine, platform_session, platform_sessions
+from app.database_errors import CONNECTION_ERRORS
+from app.scheduler_dispatch import ServingScheduler
 from app.scheduler_job_ids import LeaderSchedulerJobId
 from app.schemas.conversation_scope import DraftConversationCleanup
 
 logger = logging.getLogger(__name__)
 
-_scheduler: AsyncIOScheduler | None = None
+_DATE_MISFIRE_GRACE_SECONDS = 1
+_scheduler: ServingScheduler | None = None
+_scheduler_guard = Lock()
 _scheduler_leader_connection: AsyncConnection | None = None
 _scheduler_leader_guard: anyio.Lock | None = None
 _SCHEDULER_ADVISORY_LOCK_ID = 0x4D4F4C4459534348
@@ -35,9 +40,13 @@ _SCHEDULER_LOCK_OBJECT_ID = _SCHEDULER_ADVISORY_LOCK_ID & 0xFFFFFFFF
 
 
 async def _close_leader_connection(conn: AsyncConnection) -> None:
+    """Discard the connection. It is never returned to the pool: a session whose query
+    or unlock failed while the socket lived would keep the advisory lock there, and no
+    process could become leader until that pooled connection was recycled."""
     try:
+        await conn.invalidate()
         await conn.close()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         logger.warning("Scheduler leader connection close failed", exc_info=True)
 
 
@@ -65,7 +74,7 @@ async def _try_acquire_scheduler_leader_unlocked() -> bool:
 
     try:
         conn = await engine.connect()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         logger.warning("Scheduler leader database connection failed; will retry", exc_info=True)
         return False
     try:
@@ -78,7 +87,7 @@ async def _try_acquire_scheduler_leader_unlocked() -> bool:
             ).scalar()
         )
         await conn.commit()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
         await _close_leader_connection(conn)
         logger.warning("Scheduler leader lock attempt failed; will retry", exc_info=True)
         return False
@@ -130,7 +139,8 @@ async def _scheduler_leader_is_healthy_unlocked() -> bool:
         )
         lock_is_held = bool(result.scalar())
         await conn.commit()
-    except SQLAlchemyError:
+    except CONNECTION_ERRORS:
+        # The session lock went with its connection: this process is no longer leader.
         lock_is_held = False
     if lock_is_held:
         return True
@@ -162,6 +172,9 @@ async def _release_scheduler_leader_unlocked() -> None:
                 {"lock_id": _SCHEDULER_ADVISORY_LOCK_ID},
             )
             await conn.commit()
+    except CONNECTION_ERRORS:
+        # The connection is discarded below, which ends the session and its lock.
+        logger.warning("Scheduler leader unlock failed; closing its connection", exc_info=True)
     finally:
         await _close_leader_connection(conn)
 
@@ -173,27 +186,34 @@ async def release_scheduler_leader() -> None:
         await _release_scheduler_leader_unlocked()
 
 
-def get_scheduler() -> AsyncIOScheduler:
+def get_scheduler() -> ServingScheduler:
     global _scheduler
-    if _scheduler is None:
-        jobstores: dict[str, Any] = {}
-        try:
-            jobstores["default"] = SQLAlchemyJobStore(url=settings.database_url_sync)
-        except Exception:
-            # Fallback to memory jobstore (e.g., in test environment)
-            from apscheduler.jobstores.memory import MemoryJobStore
+    with _scheduler_guard:
+        if _scheduler is None:
+            jobstores: dict[str, Any] = {}
+            try:
+                url = make_url(settings.database_url_sync)
+                if url.drivername == "postgresql":
+                    # The checkpointer consumes a libpq DSN. SQLAlchemy needs our installed
+                    # psycopg 3 driver explicitly for the same database.
+                    url = url.set(drivername="postgresql+psycopg")
+                jobstores["default"] = SQLAlchemyJobStore(url=url)
+            except Exception:
+                # Fallback to memory jobstore (e.g., in test environment)
+                from apscheduler.jobstores.memory import MemoryJobStore
 
-            jobstores["default"] = MemoryJobStore()
-        _scheduler = AsyncIOScheduler(jobstores=jobstores)
-    return _scheduler
+                jobstores["default"] = MemoryJobStore()
+            _scheduler = ServingScheduler(jobstores=jobstores)
+        return _scheduler
 
 
 def stop_scheduler() -> None:
     """Stop and discard the process-local scheduler instance."""
 
     global _scheduler
-    scheduler = _scheduler
-    _scheduler = None
+    with _scheduler_guard:
+        scheduler = _scheduler
+        _scheduler = None
     if scheduler is not None and scheduler.running:
         scheduler.shutdown(wait=False)
 
@@ -252,15 +272,28 @@ def get_trigger_job_schedule_fingerprint(trigger_id: uuid.UUID) -> str | None:
             return None
 
 
-async def execute_scheduled_trigger(trigger_id: str, _schedule_fingerprint: str) -> None:
+async def execute_scheduled_trigger(trigger_id: str, schedule_fingerprint: str) -> None:
     """Fence a scheduled trigger immediately when this process loses leadership."""
 
     if not await scheduler_leader_is_healthy():
         logger.warning("Scheduled trigger skipped after scheduler leadership loss: %s", trigger_id)
         return
     from app.agent_runtime.trigger_executor import execute_trigger
+    from app.conversation_runs.triggers import hand_firing_to_workers
 
-    await execute_trigger(trigger_id)
+    # The scheduler only records that the trigger fired; a run worker executes it. With
+    # no such worker (or the operator's switch off) it runs here, as before.
+    # A date job can be submitted again within its misfire grace while its first
+    # worker is queued. The persisted schedule gives both submissions the same key.
+    try:
+        definition = json.loads(schedule_fingerprint)
+    except ValueError:
+        definition = None
+    occurrence = None
+    if isinstance(definition, dict) and definition.get("trigger_type") == "one_time":
+        occurrence = definition["schedule_config"].get("scheduled_at")
+    if await hand_firing_to_workers(uuid.UUID(trigger_id), occurrence=occurrence) is None:
+        await execute_trigger(trigger_id)
 
 
 def add_trigger_job(
@@ -312,9 +345,19 @@ def add_trigger_job(
         run_at = datetime.fromisoformat(str(raw_run_at).replace("Z", "+00:00"))
         if run_at.tzinfo is None:
             run_at = run_at.replace(tzinfo=timezone)
+        if run_at < datetime.now(UTC) - timedelta(seconds=_DATE_MISFIRE_GRACE_SECONDS):
+            # The scheduler removes a date job as soon as it fires. Its worker may
+            # still be queued when reconciliation sees the active trigger again.
+            existing = scheduler.get_job(job_id)
+            if existing is not None:
+                if get_trigger_job_schedule_fingerprint(trigger_id) == schedule_fingerprint:
+                    return _naive_utc(existing.next_run_time)
+                scheduler.remove_job(job_id)
+            return None
         job = scheduler.add_job(
             execute_scheduled_trigger,
             DateTrigger(run_date=run_at, timezone=timezone),
+            misfire_grace_time=_DATE_MISFIRE_GRACE_SECONDS,
             id=job_id,
             args=[str(trigger_id), schedule_fingerprint],
             replace_existing=True,
@@ -737,6 +780,7 @@ _BROKER_EVICTION_INTERVAL_SECONDS = 60
 _BROKER_EVICTION_TTL_SECONDS = 300
 
 CONVERSATION_RUN_STALE_SWEEP_JOB_ID = "conversation_run_stale_sweep"
+CHAT_RUN_RECOVERY_SWEEP_JOB_ID = "chat_run_recovery_sweep"
 APPROVAL_SWEEP_JOB_ID = "approval_sweep"
 
 
@@ -852,6 +896,15 @@ async def sweep_stale_conversation_runs() -> None:
     )
 
 
+async def sweep_recoverable_chat_runs() -> None:
+    """Take over enrolled chats whose API process stopped beating (short threshold)."""
+    from app.services.conversation_run_recovery import (
+        sweep_recoverable_chat_runs as sweep,
+    )
+
+    await sweep(session_factory=platform_sessions("scheduler.run_sweep", maker=async_session))
+
+
 def evict_expired_brokers() -> None:
     """Drop closed brokers past TTL + force-close stale live brokers.
 
@@ -888,6 +941,23 @@ def register_conversation_run_stale_sweep_job() -> None:
         max_instances=1,
     )
     logger.info("Scheduled conversation run stale sweep: every %ds", seconds)
+    # Enrolled chats only exist while recovery is on: without it the general sweep
+    # closes any that are left.
+    if not settings.chat_run_recovery_enabled:
+        if scheduler.get_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID) is not None:
+            scheduler.remove_job(CHAT_RUN_RECOVERY_SWEEP_JOB_ID)
+        return
+    recovery_seconds = max(int(settings.chat_run_recovery_sweep_interval_seconds), 1)
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=recovery_seconds),
+        id=CHAT_RUN_RECOVERY_SWEEP_JOB_ID,
+        args=[LeaderSchedulerJobId.CHAT_RUN_RECOVERY_SWEEP],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+    logger.info("Scheduled chat run recovery sweep: every %ds", recovery_seconds)
 
 
 # ---------------------------------------------------------------------------
@@ -1040,6 +1110,27 @@ async def retention_sweep_run() -> None:
         await job.run_retention_sweep(still_leader=scheduler_leader_is_healthy)
     except Exception:  # noqa: BLE001 — keep cron alive
         logger.exception("retention sweep failed; will retry next run")
+
+
+async def expire_chat_archives() -> None:
+    from app.agent_runtime.history_archive_retention import purge_expired_archive_chunks
+    from app.agent_runtime.runtime_config import runtime_data_dir
+
+    count = await asyncio.to_thread(
+        purge_expired_archive_chunks, runtime_data_dir(), int(datetime.now(UTC).timestamp())
+    )
+    if count:
+        logger.info("Removed %d expired chat archive chunks", count)
+
+
+def register_archive_expiry_job() -> None:
+    # Independent of the optional sweep that deletes whole conversations and accounts.
+    _register_cron_job(
+        job_id=LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY,
+        cron_expr=settings.retention_sweep_cron,
+        cron_setting_name="retention_sweep_cron",
+        log_label="chat archive expiry",
+    )
 
 
 def register_retention_sweep_job() -> None:

@@ -25,6 +25,7 @@ from app.models.organization import OrganizationMember, TenantMember
 from app.models.user import User
 from app.services import independent_job_runs as reads
 from tests.authz.test_independent_job_authority import delegation as delegation
+from tests.feature_setting_helpers import company_allows_independent_work
 
 pytestmark = pytest.mark.asyncio
 
@@ -138,6 +139,36 @@ async def test_initial_and_resumed_history_share_a_read_only_boundary(
     assert not writes
     assert list(db.new) == [unrelated]
     assert not (db.dirty or db.deleted)
+
+
+async def test_followed_legacy_run_rechecks_child_delegation_and_run_lineage(
+    db: AsyncSession, delegation: Delegation
+) -> None:
+    from app.exceptions import AppError
+    from app.routers.chat_run_handoff import _target
+
+    context, _, child, job = delegation
+    authorize_child = _target(job.child_conversation_id, child.id, context).authorize
+    assert callable(authorize_child)
+    await authorize_child(db)
+    unrelated = _child_run(db, job, source="start", parent_id=None)
+    await db.commit()
+    authorize_unrelated = _target(job.child_conversation_id, unrelated.id, context).authorize
+    assert callable(authorize_unrelated)
+    with pytest.raises(AppError) as outside_lineage:
+        await authorize_unrelated(db)
+    assert outside_lineage.value.status == 404
+
+    await db.execute(
+        delete(AgentSubAgentLink).where(
+            AgentSubAgentLink.parent_agent_id == job.parent_agent_id,
+            AgentSubAgentLink.sub_agent_id == job.child_agent_id,
+        )
+    )
+    await db.commit()
+    with pytest.raises(AppError) as no_longer_delegated:
+        await authorize_child(db)
+    assert no_longer_delegated.value.status == 404
 
 
 async def test_canceled_child_is_still_readable_to_its_owner(
@@ -329,6 +360,7 @@ async def test_enforced_visibility_rechecks_both_agent_grants_and_denies_on_outa
 async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
     db: AsyncSession, delegation: Delegation, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from app.config import settings
     from app.dependencies import CurrentUser
     from app.schemas.independent_chat_job import IndependentJobCreate
     from app.services import independent_jobs
@@ -372,7 +404,9 @@ async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
         )
 
     set_grants(caller_grants | {fixed_grant})
-    monkeypatch.setattr(independent_jobs, "independent_jobs_available", lambda: True)
+    monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
     accepted_parent = await accept_owned_execution(
         db, OwnedExecutionRequest(origin.id, parent.id, context, "chat", None)
     )

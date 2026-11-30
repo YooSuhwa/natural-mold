@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import aclosing
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,6 +9,7 @@ from sqlalchemy import select
 
 from app.agent_runtime import streaming
 from app.agent_runtime.event_broker import EventBroker
+from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.models.message_event import MessageEventChunk
 from app.services import trace_storage
 from tests.conftest import TestSession
@@ -134,3 +136,86 @@ async def test_delayed_legacy_flush_preserves_persisted_order(
         assert committed == [{**trace[2], "_moldy_journal_gap_before": True}, *trace[3:]]
     else:
         assert committed == trace
+
+
+async def test_committed_legacy_reader_gets_the_opening_event_without_the_commit_interval() -> None:
+    """A response that follows the journal shows nothing before the first commit."""
+    batches: list[list[str]] = []
+    received = asyncio.Event()
+
+    async def persist(batch: list[dict[str, Any]]) -> None:
+        batches.append([event["id"] for event in batch])
+        received.set()
+
+    with committed_journal_scope("r", enabled=True):
+        async with aclosing(
+            streaming.stream_agent_response(
+                _four_token_agent(), [], {}, run_id="r", persist_callback=persist
+            )
+        ) as stream:
+            assert "event: message_start" in await anext(stream)
+            # Stored before the model produced anything, well inside the commit interval.
+            await asyncio.wait_for(received.wait(), timeout=0.1)
+            assert batches == [["r-1"]]
+
+
+async def test_an_unjournaled_legacy_stream_keeps_its_opening_event_in_the_first_batch() -> None:
+    batches: list[list[str]] = []
+
+    async def persist(batch: list[dict[str, Any]]) -> None:
+        batches.append([event["id"] for event in batch])
+
+    async with aclosing(
+        streaming.stream_agent_response(
+            _four_token_agent(), [], {}, run_id="r", persist_callback=persist
+        )
+    ) as stream:
+        assert "event: message_start" in await anext(stream)
+        assert "event: content_delta" in await anext(stream)
+        await asyncio.sleep(0.05)
+        assert batches == []
+
+
+async def test_committed_legacy_reader_gets_first_delta_while_model_is_idle() -> None:
+    received = asyncio.Event()
+    stored: list[str] = []
+
+    async def persist(batch: list[dict[str, Any]]) -> None:
+        stored.extend(event["id"] for event in batch)
+        if len(stored) > 1:
+            received.set()
+
+    with committed_journal_scope("r", enabled=True):
+        async with aclosing(
+            streaming.stream_agent_response(
+                _four_token_agent(), [], {}, run_id="r", persist_callback=persist
+            )
+        ) as stream:
+            assert "event: message_start" in await anext(stream)
+            assert "event: content_delta" in await anext(stream)
+            await asyncio.wait_for(received.wait(), timeout=1)
+            assert stored == ["r-1", "r-2"]
+    assert stored == ["r-1", "r-2"]
+
+
+async def test_remote_legacy_reader_recovers_an_idle_batch_after_write_failure() -> None:
+    attempts: list[list[str]] = []
+    recovered = asyncio.Event()
+
+    async def persist(batch: list[dict[str, Any]]) -> None:
+        attempts.append([event["id"] for event in batch])
+        if len(attempts) == 1:
+            raise ConnectionError("connection lost")
+        recovered.set()
+
+    with committed_journal_scope("r", enabled=True):
+        async with aclosing(
+            streaming.stream_agent_response(
+                _four_token_agent(), [], {}, run_id="r", persist_callback=persist
+            )
+        ) as stream:
+            await anext(stream)
+            await anext(stream)
+            await asyncio.wait_for(recovered.wait(), timeout=1.5)
+    # The opening event's own write failed; it is stored again ahead of the next batch.
+    assert attempts == [["r-1"], ["r-1", "r-2"]]

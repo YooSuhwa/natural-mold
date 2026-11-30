@@ -44,8 +44,20 @@ class TenantModelView(BaseModel):
     allowed_org_ids: OrgIds | None  # None = every organization (platform models only)
 
 
+class PromptCacheSetting(BaseModel):
+    org_ids: OrgIds
+    source: Literal["installation", "company"]
+    updated_at: datetime
+
+
+class PromptCacheUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    org_ids: OrgIds | None
+
+
 class TenantModelList(BaseModel):
     model_config = ConfigDict(frozen=True)
+    prompt_cache: PromptCacheSetting
     items: tuple[TenantModelView, ...]
     allow_system_models: bool
 

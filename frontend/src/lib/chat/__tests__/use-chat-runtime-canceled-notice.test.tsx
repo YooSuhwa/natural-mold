@@ -254,6 +254,23 @@ describe('useChatRuntime durable canceled notice', () => {
     await waitFor(() => expect(threadTexts(result.current.runtime)).toEqual(['부분 응답']))
   })
 
+  it('shows the provider refusal notice for a run that failed as model_refused', async () => {
+    const run = conversationRun('failed', { error_code: 'model_refused' })
+    const { result } = renderHook(
+      () =>
+        useChatRuntime({
+          messages: [message({ id: 'm1', role: 'user', content: '질문' })],
+          streamFn: emptyStream,
+          conversationId: 'conversation-1',
+          latestRun: run,
+        }),
+      { wrapper: createWrapper() },
+    )
+    await waitFor(() => {
+      expect(threadTexts(result.current.runtime)).toEqual(['질문', 'recovery.model_refused'])
+    })
+  })
+
   it('latest_run이 completed면 notice를 렌더하지 않는다', async () => {
     const { result } = renderHook(
       () =>

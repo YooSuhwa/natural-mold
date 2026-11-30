@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -22,6 +21,7 @@ from app.authz.notifications import _lock_key
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import SessionTenant, tenant_session
+from app.feature_settings import CHAT_WORK_NOTIFICATIONS
 from app.models.approval_request import ApprovalRequest
 from app.models.chat_notification_outbox import ChatNotificationOutbox
 from app.models.conversation import Conversation
@@ -29,7 +29,7 @@ from app.models.conversation_goal import ConversationGoal, GoalAttempt
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.notification import Notification
-from app.models.organization import OrganizationMember
+from app.models.organization import Organization, OrganizationMember, Tenant
 from app.schemas.conversation_goal import GoalActionRequest
 from app.schemas.independent_chat_job import IndependentJobCreate
 from app.services import chat_notification_outbox as outbox
@@ -39,6 +39,7 @@ from app.services.conversation_goal_service import apply_goal_action, block_goal
 from app.services.conversation_run_state import transition_run
 from app.services.independent_jobs import accept_independent_job
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
+from tests.feature_setting_helpers import company_allows_independent_work
 from tests.integration.notification_process import kill_after_notice_flush, notification_poller
 from tests.integration.test_independent_chat_job_idempotency import _accepted_parent
 
@@ -63,16 +64,31 @@ async def sessions(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         await engine.dispose()
 
 
+async def _set_notice_policy(db: AsyncSession, group: Tenant | Organization, allowed: bool) -> None:
+    current = group.settings or {}
+    features = current.get("features", {})
+    assert isinstance(features, dict)
+    group.settings = {
+        **current,
+        "features": {**features, CHAT_WORK_NOTIFICATIONS: allowed},
+    }
+    await db.commit()
+
+
 @pytest.fixture
 async def completed_job(
     lab: RlsLab, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[tuple[OrgContext, UUID, UUID, UUID]]:
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
+    company_allows_independent_work(monkeypatch)
     engine = create_async_engine(async_url(lab.admin_url))
     admin = async_sessionmaker(engine, expire_on_commit=False)
     try:
         ctx, parent_id, parent_run_id, target_id = await _accepted_parent(admin)
         async with admin() as db:
+            company = await db.get(Tenant, ctx.tenant_id)
+            assert company is not None
+            await _set_notice_policy(db, company, True)
             parent = await db.get(Conversation, parent_id)
             assert parent is not None
             accepted = await accept_independent_job(
@@ -200,29 +216,32 @@ async def test_skipped_locked_delivery_survives_worker_rollback_and_reconnect(
         assert receipt is not None and receipt.notification_id == notice.id
 
 
-async def test_disabling_new_notices_honors_an_independent_jobs_prior_admission_once(
+async def test_the_installation_stop_queues_nothing_new_and_delivers_what_was_queued(
     sessions: Sessions,
     completed_job: tuple[OrgContext, UUID, UUID, UUID],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ctx, conversation_id, run_id, admitted_job = completed_job
+    ctx, conversation_id, run_id, queued_job = completed_job
     later_job = uuid4()
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
 
-    async with tenant_session(ctx, maker=sessions) as producer:
-        complete = partial(
-            outbox.enqueue_independent_completion,
-            producer,
-            tenant_id=ctx.tenant_id,
-            org_id=ctx.org_id,
-            user_id=ctx.user_id,
-            conversation_id=conversation_id,
-            run_id=run_id,
-        )
-        await complete(job_id=admitted_job, admitted_with_notice=True)
-        await complete(job_id=admitted_job, admitted_with_notice=True)
-        await complete(job_id=later_job)
-        await producer.commit()
+    async def complete(job_id: UUID) -> None:
+        async with tenant_session(ctx, maker=sessions) as producer:
+            await outbox.enqueue_independent_completion(
+                producer,
+                job_id=job_id,
+                tenant_id=ctx.tenant_id,
+                org_id=ctx.org_id,
+                user_id=ctx.user_id,
+                conversation_id=conversation_id,
+                run_id=run_id,
+            )
+            await producer.commit()
+
+    await complete(queued_job)
+    await complete(queued_job)  # the same transition again is the same notice
+    monkeypatch.setattr(settings, "chat_work_notifications_enabled", False)
+    # Work that ends while the stop is on leaves no notice, whenever it was accepted.
+    await complete(later_job)
 
     worker_scope = SessionTenant(ctx.tenant_id)
     async with tenant_session(worker_scope, maker=sessions) as worker:
@@ -240,7 +259,7 @@ async def test_disabling_new_notices_honors_an_independent_jobs_prior_admission_
             )
         ).all()
         assert (receipt.source_id, receipt.run_id, receipt.notification_id) == (
-            admitted_job,
+            queued_job,
             run_id,
             notice.id,
         )
@@ -253,6 +272,9 @@ async def completed_run(lab: RlsLab) -> AsyncIterator[tuple[OrgContext, UUID, UU
     try:
         ctx, conversation_id, run_id, _ = await _accepted_parent(admin)
         async with admin() as db:
+            company = await db.get(Tenant, ctx.tenant_id)
+            assert company is not None
+            await _set_notice_policy(db, company, True)
             try:
                 yield ctx, conversation_id, run_id
             finally:
@@ -399,6 +421,62 @@ async def blocked_goal(
             )
         ).one()
         return ctx, notice
+
+
+@pytest.mark.parametrize("layer", ["company", "organization"])
+async def test_muting_work_notices_suppresses_pending_and_new_transitions(
+    sessions: Sessions, blocked_goal: tuple[OrgContext, ChatNotificationOutbox], layer: str
+) -> None:
+    ctx, ref = blocked_goal
+    async with tenant_session(ctx, maker=sessions) as writer:
+        group = (
+            await writer.get(Tenant, ctx.tenant_id)
+            if layer == "company"
+            else await writer.get(Organization, ctx.org_id)
+        )
+        assert group is not None
+        original = group.settings
+        await _set_notice_policy(writer, group, False)
+        try:
+            assert ref.goal_id and ref.goal_version is not None and ref.goal_revision is not None
+            await outbox.enqueue_goal_transition(
+                writer,
+                goal_intent_id=uuid4(),
+                goal_id=ref.goal_id,
+                version=ref.goal_version,
+                revision=ref.goal_revision,
+                kind="blocked",
+                tenant_id=ctx.tenant_id,
+                org_id=ctx.org_id,
+                user_id=ctx.user_id,
+                conversation_id=ref.conversation_id,
+                run_id=ref.run_id,
+            )
+            await writer.commit()
+            async with tenant_session(SessionTenant(ctx.tenant_id), maker=sessions) as worker:
+                assert (
+                    await outbox.drain_chat_notification_outbox(worker, tenant_id=ctx.tenant_id)
+                    == 1
+                )
+                await worker.commit()
+            [receipt] = (
+                await writer.scalars(
+                    select(ChatNotificationOutbox).where(
+                        ChatNotificationOutbox.goal_id == ref.goal_id
+                    )
+                )
+            ).all()
+            assert (receipt.id, receipt.status, receipt.notification_id) == (
+                ref.id,
+                "suppressed",
+                None,
+            )
+            assert not await writer.scalar(
+                select(Notification.id).where(Notification.target_id == ref.id)
+            )
+        finally:
+            group.settings = original
+            await writer.commit()
 
 
 async def _cancel_goal(db: AsyncSession, ctx: OrgContext, receipt: ChatNotificationOutbox) -> None:

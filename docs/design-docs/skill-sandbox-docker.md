@@ -124,11 +124,17 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 - **공유 작업 폴더:** `openwiki`는 샌드박스에서 실행하지 않는다(위 1절).
 - 2단계(Kubernetes + gVisor + `secure_access`), Credential Vault.
 
-## 7. 목표별 작업환경 재사용
+## 7. 대화별 작업환경 재사용
 
-활성 목표에 연결된 일반 채팅에서, 승인된 두 단계가 큰 중간 파일을 주고받을 때 사용할 수 있다. 각 스킬은 중간 파일을 `MOLDY_GOAL_WORK_DIR`에 쓰고 최종 산출물을 `OUTPUTS_DIR`에 쓴다. 호출별 환경에서도 동작해야 하는 스킬은 `MOLDY_GOAL_WORK_DIR`이 없을 때 `OUTPUTS_DIR`를 사용한다.
+일반 채팅에서(목표가 없어도), 승인된 두 단계가 큰 중간 파일을 주고받을 때 사용할 수 있다. 각 스킬은 중간 파일을 `MOLDY_GOAL_WORK_DIR`에 쓰고 최종 산출물을 `OUTPUTS_DIR`에 쓴다. 호출별 환경에서도 동작해야 하는 스킬은 `MOLDY_GOAL_WORK_DIR`이 없을 때 `OUTPUTS_DIR`를 사용한다.
 
-환경 한 개는 테넌트·조직·사용자·대화·목표 버전·에이전트·실행 정책 버전과 해시·검증된 스킬 패키지 집합·공급자 환경을 공유한다. 워커는 명령 직전과 파일 발행 전에 권한을 다시 확인한다. 자격증명이나 네트워크가 필요한 스킬은 기존 호출별 환경에서 실행한다. 하위 에이전트·트리거·Agent API에는 목표 전용 작업공간을 전달하지 않는다. 사전 준비 실행 경로는 기존 스킬 실행 정책을 따른다.
+환경 한 개는 테넌트·조직·사용자·대화·에이전트·실행 정책 버전과 해시·검증된 스킬 패키지 집합·공급자 환경을 공유한다. 목표는 범위에 들어가지 않는다(D2, `i62_conversation_sandboxes`): 목표를 고치거나 멈춰도 같은 대화의 환경이 이어진다. 그 전에 목표 버전별로 만든 환경은 목표 버전을 기록한 채 남고, 복구할 때만 그 목표 버전이 아직 활성인지 확인한다.
+
+같은 대화·에이전트·스킬에 새 세대(실행 정책, 스킬 패키지, 공급자 이미지, 범위 지문)의 환경이 생기면 쉬고 있던 이전 환경은 바로 `retiring`(`resolution_reason = superseded`)이 되고, 정리 작업이 읽는 사람이 없을 때 삭제한다. 작업 중인 환경은 작업을 마치게 둔다. 사람의 판단을 기다리는 환경(`unresolved`)과 삭제를 기다리는 환경(`retiring`, `deleting`)은 대화의 자리를 차지하지 않는다. 다시 사용 가능한 상태로 돌아가지 않으므로 다음 호출은 새 환경을 만든다. 이전 세대 환경을 철회할 때 다른 트랜잭션이 잡고 있는 행은 건너뛰고(`SKIP LOCKED`) 다음 호출에서 철회한다.
+
+범위가 대화 단위라서, 사용자가 앞 메시지를 고치거나 다시 생성해 갈라진 분기에서도 같은 환경의 중간 파일이 이어진다(같은 사용자의 같은 대화이므로 권한 경계는 그대로다). 분기마다 새 환경이 필요하면 별도 과제로 다룬다.
+
+호출마다 `goal_sandbox_timing` 로그에 구간별 시간(`open_ms` 시작·재연결, `skill_delivery_ms` 스킬 전달, `execution_ms` 실행, `publish_ms` 결과 발행, `total_ms`)을 남긴다. 재사용이 호출별 환경보다 빠른지는 이 로그로 실환경에서 확인한다. 워커는 명령 직전과 파일 발행 전에 권한을 다시 확인한다. 자격증명이나 네트워크가 필요한 스킬은 기존 호출별 환경에서 실행한다. 하위 에이전트·트리거·Agent API에는 목표 전용 작업공간을 전달하지 않는다. 사전 준비 실행 경로는 기존 스킬 실행 정책을 따른다.
 
 스킬 코드는 패키지 해시별 읽기 전용 경로에 설치한다. 비공개 중간 파일은 샌드박스 안에서만 이어진다. 실행이 끝나면 몰디가 공개 산출물의 해시와 원래 실행 ID를 기록하고 파일과 산출물 버전을 회수한다. 같은 이름으로 다른 내용이 이미 있으면 발행을 중단한다. 실행이 도중에 끊겼을 때 워커는 해당 명령을 재실행하지 않고, 저장된 완료 기록으로 복구 가능한 파일만 발행한다. 미확정 상태는 `goal_sandboxes.resolution_reason`에 남는다.
 
@@ -147,10 +153,29 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 
 이 환경에서는 재사용 쪽이 두 번 모두 느렸다. 자원별 청구·원가 자료도 없어 채택 기준을 충족하지 못했다. `GOAL_SANDBOX_ENABLED`의 기본값은 `false`다. Docker의 일시정지는 컨테이너와 메모리를 유지한다. 실제 요금은 공급자 청구 내역 또는 기록된 사내 원가로 확인한다.
 
-다른 승인 워크로드를 평가할 때는 백엔드에서 다음 순서로 실행한다.
+2026년 11월 30일에는 로컬 고정 이미지(`moldy-skill-sandbox@sha256:3143…0cf0`, CPU 1, 메모리 512Mi)에서 1 MiB 입력으로 다시 쟀다. 문서 변환은 중앙값이 20.1%, XLSX 쓰기·읽기는 22.2% 줄었다. 두 측정 모두 단계 사이 간격이 1초였고, 재사용 샌드박스는 두 번째 단계 직후 지웠다. 비용 자료는 없다. 그래서 이 결과는 운영 승인 근거가 아니다.
 
-1. `scripts/benchmark_goal_sandbox.py run --help`에 따라 측정할 두 패키지와 각 진입점을 지정한다. `--provider opensandbox`와 불변 이미지 다이제스트를 사용하고, 같은 입력에 `--retained-first`를 추가해 순서를 바꿔 한 번 더 측정한다.
-2. 실제 리소스 ID별 비용을 `assess`에 전달한다. 같은 결과를 만들고 총 시간과 비용 모두 기존 이하이며 하나 이상 개선될 때만 해당 프로필을 승인한다.
-3. 승인된 운영자는 결과 파일을 사용자 데이터 디렉터리 밖의 읽기 전용 경로에 둔다. `GOAL_SANDBOX_EVIDENCE_PATH`로 지정하고 `GOAL_SANDBOX_ENABLED`를 켠다. 조직 관리자는 조직 정책에서 목표별 작업환경 재사용을 허용한다. 호출 시에도 이미지·CPU·메모리·허용 네트워크·실제 패키지 해시와 권한을 다시 대조한다.
+### 운영 출시 검증 절차
+
+재사용은 다음 조건을 모두 만족할 때만 일어난다(`goal_sandbox_policy.resolve_goal_sandbox_scope`, `goal_sandbox_profile.measured_skill_hashes`).
+
+- `SKILL_SANDBOX_ENABLED`와 `GOAL_SANDBOX_ENABLED`가 켜져 있다. 조직도 기능 화면에서 재사용을 켰다.
+- 스킬에 자격증명 바인딩이 없고 네트워크를 요구하지 않는다.
+- `GOAL_SANDBOX_EVIDENCE_PATH`가 데이터 디렉터리 밖의 절대 경로를 가리킨다. 파일은 64 KiB 이하다.
+- 보고서의 `profile`(`domain`, `image`, `cpu`, `memory`, `network_domains`, `use_server_proxy`)이 실행 중인 프로세스 설정과 글자 그대로 같다.
+- 호출하는 스킬 패키지 해시가 보고서의 패키지 해시 중 하나다.
+- 두 비교군의 결과 해시가 같고, 재사용 쪽 시간과 비용이 모두 기존 이하이며 둘 중 하나는 더 작다.
+
+하나라도 어긋나면 오류 없이 호출별 환경으로 실행한다. 다만 설치 단위 조건(이미지 다이제스트, 보고서 유무·형식, profile, 시간·비용 비교)이 어긋난 이유는 회사·조직 기능 화면의 작업환경 재사용 행에 표시된다(`FeatureSettingsView.workspace`, `goal_sandbox_profile.workspace_readiness`). 보고서가 승인한 패키지 수도 같이 보인다. 운영 승인은 다음 순서로 만든다.
+
+1. **운영과 같은 설정.** 측정하는 프로세스에 운영 런 워커와 같은 `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY`, `SKILL_SANDBOX_USE_SERVER_PROXY`를 쓰고, `SKILL_SANDBOX_IMAGE`에는 불변 다이제스트(`이름@sha256:…`)를 쓴다. Compose의 `run-environment`는 `SKILL_SANDBOX_IMAGE`를 태그(`moldy-skill-sandbox:local`)로 고정하고 `backend/.env`보다 우선한다. 운영에서는 override 파일로 `run-worker`(와 `CHAT_RUN_EXECUTION=api`이면 `backend`)의 값을 다이제스트로 바꿔야 한다. 그대로 두면 보고서 검사가 실패해 재사용이 일어나지 않는다.
+2. **대표 워크로드.** 실제로 재사용할 두 단계 스킬(자격증명·네트워크 없음)의 검토된 패키지를 고른다. 보고서 하나는 패키지 해시 하나 또는 두 개만 승인한다. 설치에 둘 수 있는 보고서는 하나뿐이다. 여러 워크로드를 승인하려면 보고서 여러 개를 받는 기능이 먼저 필요하다.
+3. **측정.** 백엔드에서 `python -m scripts.benchmark_goal_sandbox measure --provider opensandbox --skill-dir <패키지> --entrypoint <진입점> [--second-skill-dir <패키지> --second-entrypoint <진입점>] --size-mib <대표 입력 크기> --idle-seconds <운영의 단계 간 대기> --out m1.json`을 실행한다. 같은 조건에 `--retained-first`를 더해 `m2.json`을 만든다.
+4. **비용.** 각 보고서의 `sandbox_ids` 3개마다 금액 하나를 낸다. 공급자 청구 내역의 리소스 행이나 사내 배부 원가(코어·메모리·저장소·전송 단가와 근거 문서)를 쓰고, 근거 문서 번호를 `evidence_ref`에 적는다. 측정 도구는 재사용 샌드박스를 두 번째 단계 직후 지운다. 운영에서는 같은 샌드박스가 마지막 사용 뒤 `GOAL_SANDBOX_IDLE_SECONDS`까지 실행 상태로, `GOAL_SANDBOX_RETENTION_SECONDS`까지 일시정지(메모리 유지) 상태로 남는다. 따라서 재사용 쪽 금액에는 그 유지 시간의 원가를 반드시 더한다. 실제 유지 시간만큼 실행한 청구 행을 쓰거나, 같은 단가로 계산하고 계산식을 근거 문서에 남긴다. 호출별 샌드박스의 생성·정리 비용도 포함한다.
+5. **판정.** `python -m scripts.benchmark_goal_sandbox assess --measurement m1.json --billing b1.json --out r1.json`을 두 측정 모두에 실행한다. 두 결과 모두 `passes_time_and_cost: true`여야 승인한다. 둘 중 하나만 통과하면 순서에 따라 결과가 달라지는 것이므로 승인하지 않는다.
+6. **배치.** 통과한 보고서를 데이터 디렉터리 밖에 읽기 전용으로 두고 `run-worker`(와 런을 실행하는 API)에 같은 경로로 마운트한다. `GOAL_SANDBOX_EVIDENCE_PATH`를 지정하고 프로세스를 다시 시작한다. 같은 대화에서 두 단계를 실행해 `goal_sandbox_timing` 로그와 `goal_sandboxes` 행으로 재사용이 일어났는지 확인한다. 보고서와 다른 패키지를 실행해 호출별 환경으로 돌아가는지도 확인한다.
+7. **다시 측정할 때.** 이미지 다이제스트, CPU·메모리, 도메인, 패키지 해시, 서버 프록시 사용 여부, 유휴·보존 상한 중 하나라도 바뀌면 다시 측정한다. 앞의 다섯 가지가 바뀌면 보고서 검사가 실패해 재사용이 자동으로 멈춘다(서버 프록시 사용 여부는 `profile.use_server_proxy`로 검사한다. 이전 형식 보고서에는 이 항목이 없으므로 다시 측정해야 한다). 유휴·보존 상한은 보고서 검사에 들어가지 않으므로 운영자가 직접 맞춰야 한다.
+
+비상 정지는 `GOAL_SANDBOX_ENABLED=false`로 하고 런 워커를 다시 시작한다. 새 호출은 호출별 환경을 쓰고, 이미 만든 환경은 정리 작업이 기한에 맞춰 지운다(정리 작업은 이 스위치와 관계없이 돈다). 조직이 기능을 끄면 그 조직의 새 호출만 호출별 환경으로 돌아간다.
 
 측정 코드와 비용 형식은 [비교 도구](../../backend/scripts/benchmark_goal_sandbox.py)에 있다. 권한과 경합은 [사용권 시험](../../backend/tests/test_goal_sandbox_postgres.py), 실행과 복구는 [실행 시험](../../backend/tests/test_goal_sandbox_runner.py)과 [정리 시험](../../backend/tests/test_goal_sandbox_maintenance.py)에서 확인한다.

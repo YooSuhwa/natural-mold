@@ -120,6 +120,7 @@ async def _consume(path: RunPath, gateway: Gateway, *, fallback: Gateway | None 
                     "provider": "openai_compatible",
                     "model_name": "fallback-model",
                     "base_url": f"{fallback.origin}/v1",
+                    "api_key": "fallback-fixture",
                 }
             ]
             if fallback is not None

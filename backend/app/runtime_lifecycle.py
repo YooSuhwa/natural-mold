@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -48,6 +49,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
     from app.agent_runtime.tool_factory import close_tool_http_client
     from app.authz.runtime import close_authz_runtime
     from app.database import shutdown_database
+    from app.jobs import wake
     from app.scheduler import release_scheduler_leader, stop_scheduler
     from app.services.conversation_run_worker import get_run_task_registry
     from app.services.skill_evaluation_worker import skill_evaluation_worker
@@ -66,7 +68,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
         await checkpoint()
 
     async def close_scheduler() -> None:
-        stop_scheduler()
+        await asyncio.to_thread(stop_scheduler)
         await release_scheduler_leader()
 
     return await run_shutdown_steps(
@@ -76,6 +78,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
             ("brokers", close_brokers),
             ("scheduler", close_scheduler),
             ("spend_queue", spend_queue.stop),
+            ("wake", wake.close),
             ("tool_http_client", close_tool_http_client),
             ("authz", close_authz_runtime),
             ("checkpointer", shutdown_checkpointer),

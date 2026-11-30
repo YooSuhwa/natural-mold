@@ -11,12 +11,16 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import prepare_delivery_key
+from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.dependencies import CurrentUser
 from app.exceptions import ValidationError
 from app.models.conversation import Conversation
 from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start import accept_start, wake_queued_start
+from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,17 @@ async def submit_ag_ui_run(
     conversation_id = conversation.id
     try:
         digest = ag_ui_request_digest(wire_input if wire_input is not None else run_input)
+        # Resolve availability before the admission transaction takes write locks.
+        worker_available = await requires_task_worker(
+            db, conversation.id, conversation.source
+        ) or await runs_on_worker(queue_sessions())
+        # Reservation acquires the same execution proof reused by forks and approvals.
+        props = run_input.forwarded_props
+        controls = props.get("moldy") if isinstance(props, dict) else None
+        if run_input.resume or (
+            isinstance(controls, dict) and controls.get("operation") in ("edit", "regenerate")
+        ):
+            await prepare_delivery_key(db, context)
         admission = await find_or_reserve(db, context, conversation_id, run_input.run_id, digest)
         binding = admission.existing
         if binding is None:
@@ -78,6 +93,10 @@ async def submit_ag_ui_run(
                     run_input=run_input,
                     admission=admission,
                 )
+            if worker_available and binding.input_id is None and binding.run_id is not None:
+                # Forks and resumes already have a physical run. Its job and sealed
+                # delivery must survive the same commit, including a lost local wake.
+                await enqueue_run(db, context, run_id=binding.run_id)
         await db.commit()
     except Exception:
         await db.rollback()

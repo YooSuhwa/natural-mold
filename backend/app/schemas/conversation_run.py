@@ -57,6 +57,8 @@ class ConversationRunResponse(BaseModel):
     interrupt_id: str | None = None
     last_event_id: str | None = None
     input_preview: str | None = None
+    steer_enabled: bool | None = None
+    refusal_retried: bool = False
     error_code: str | None = None
     error_message: str | None = None
     runtime_policy_version: int | None = None

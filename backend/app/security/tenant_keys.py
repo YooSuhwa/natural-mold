@@ -182,7 +182,12 @@ async def ensure_active_key(db: AsyncSession, tenant_id: UUID) -> TenantDataKey:
         return _unwrap(tenant_id, active, _usable_entry(state, active))
     if state.get("destroyed_at"):
         raise TenantKeyDestroyedError("company data keys were destroyed")
-    tenant = await _lock(db, tenant_id)
+    return await ensure_locked_active_key(db, await _lock(db, tenant_id))
+
+
+async def ensure_locked_active_key(db: AsyncSession, tenant: Tenant) -> TenantDataKey:
+    """Return or create the active key while the caller holds this tenant FOR UPDATE."""
+    tenant_id = tenant.id
     state = _state(tenant.data_keys)
     active = state.get("active_key_id")
     if isinstance(active, str):

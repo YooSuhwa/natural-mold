@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Literal, TypedDict
 
 from pydantic import TypeAdapter
 from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload
 
 from app.agent_api.access import authorize_deployment
 from app.agent_api.dependencies import ApiKeyPrincipal
@@ -49,7 +51,9 @@ async def create_run_row(
     mode: str,
     input_payload: AgentApiRunInputPayload,
     metadata: dict[str, JsonValue] | None,
+    issue_job: Callable[[AgentApiRun], Awaitable[object]] | None = None,
 ) -> AgentApiRun:
+    """Accept a run. ``issue_job`` adds the run's worker job to the same transaction."""
     authorized = await authorize_deployment(db, principal, deployment.id)
     principal, deployment = authorized.principal, authorized.deployment
     scope_for_mode: dict[str, Literal["invoke", "stream"]] = {
@@ -121,9 +125,15 @@ async def create_run_row(
             envelope=ExecutionEnvelopeRef(kind="api", envelope_id=row.id),
         ),
     )
+    if issue_job is not None:
+        await issue_job(row)
     await db.commit()
     db.expunge(row)
-    accepted = await db.scalar(select(AgentApiRun).where(AgentApiRun.id == row.id))
+    accepted = await db.scalar(
+        select(AgentApiRun)
+        .where(AgentApiRun.id == row.id)
+        .options(raiseload(AgentApiRun.deployment), raiseload(AgentApiRun.thread))
+    )
     if accepted is None:
         raise RuntimeError("accepted API run disappeared after commit")
     return accepted

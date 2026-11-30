@@ -39,10 +39,15 @@ from app.agent_runtime.runtime.goal_run import (
     readable_goal_tool_configs,
 )
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
+from app.agent_runtime.runtime.middleware_slots import root_input_stack
+from app.agent_runtime.runtime.model_refusal import (
+    ProviderRefusalMiddleware,
+    RefusalNoticeMiddleware,
+)
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
-from app.agent_runtime.runtime_config import AgentConfig
-from app.agent_runtime.runtime_preparation import _without_stored_filesystem_interrupts
+from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
+from app.agent_runtime.runtime_preparation import stored_interrupt_policy
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.runtime_snapshot_catalog import SnapshotCatalogBuilder
 from app.approvals.unattended import strip_builtin_defaults
@@ -173,7 +178,7 @@ def _interrupts(
         include_ask_user=any(tool.name == "ask_user" for tool in tools.tools),
         is_trigger_mode=trigger,
     )
-    return _without_stored_filesystem_interrupts(policy) if stored else policy
+    return stored_interrupt_policy(policy, configs) if stored else policy
 
 
 def _refuse_unattended_approvals(
@@ -275,7 +280,10 @@ def build_preparation_inputs(
     skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
-    if not trigger:
+    # Nobody answers in an independent job's hidden conversation: its child asks through
+    # approvals shown on the parent conversation, never by waiting for typed input (C1).
+    interactive = not (trigger or cfg.independent_job)
+    if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     if skills_prefix is not None:
         prompt += _STORED_SKILL_RULES
@@ -300,7 +308,7 @@ def build_preparation_inputs(
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
-        ask_user_tool=None if trigger else bindings.ask_user_tool,
+        ask_user_tool=bindings.ask_user_tool if interactive else None,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
@@ -308,16 +316,14 @@ def build_preparation_inputs(
     )
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
-    root_middleware: list[AgentMiddleware[Any, Any, Any]] = []
-    if cfg.run_path == "chat":
-        root_middleware.append(OmittedMediaMiddleware())
+    goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []
     if cfg.goal_context or cfg.goal_followup:
         readers = [
             tool
             for tool, origin in zip(root_tools.tools, root_tools.origins, strict=True)
             if origin.source == "builtin" and origin.key in GOAL_READ_BUILTINS
         ]
-        root_middleware.append(
+        goal_middleware.append(
             GoalRunMiddleware(
                 cfg.thread_id, cfg.goal_context, automatic=cfg.goal_followup, read_tools=readers
             )
@@ -327,14 +333,18 @@ def build_preparation_inputs(
     conversation_prefix = f"/conversations/{cfg.thread_id}"
     # Same write surface as the stored policy: inspect mode gets no write route.
     writes = _write_allowed(cfg)
-    root_middleware.extend(
-        root_steer_middleware(
+    root_middleware = root_input_stack(
+        prepared_goal=goal_middleware,
+        omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
+        steer=root_steer_middleware(
             cfg, run_id=sources.run_id, is_trigger_mode=trigger, prepared_output_root=output
-        )
+        ),
+        memory_recall=[MemoryRecallMiddleware(cfg.memory_recall_block)]
+        if cfg.memory_recall_block
+        else (),
     )
-    if cfg.memory_recall_block:
-        root_middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
     return PreparationInputs(
+        private_summary_history=isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat",
         independent_job=cfg.independent_job,
         thread_id=cfg.thread_id,
         system_prompt=prompt,
@@ -349,7 +359,11 @@ def build_preparation_inputs(
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),
-        custom_middleware=(EmptyContentRetryMiddleware(max_retries=1),),
+        custom_middleware=(
+            RefusalNoticeMiddleware(),
+            EmptyContentRetryMiddleware(max_retries=1),
+            ProviderRefusalMiddleware(),
+        ),
         root_middleware=tuple(root_middleware),
         mcp_interrupts=not trigger,
         child_tools=child_tools,

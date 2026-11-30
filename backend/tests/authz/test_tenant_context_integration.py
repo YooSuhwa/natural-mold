@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 
 
 async def test_other_transaction_status_and_membership_changes_are_fresh_in_same_session() -> None:
-    async with async_organization_lab() as lab:
+    async with async_organization_lab(at_head=True) as lab:
         engine = create_async_engine(lab.engine.url.set(drivername="postgresql+asyncpg"))
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         try:

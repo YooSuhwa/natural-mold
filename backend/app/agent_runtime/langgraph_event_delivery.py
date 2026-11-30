@@ -28,7 +28,7 @@ _FLUSH_INTERVAL_SECONDS = 2.0
 _MAX_RETRY_BUFFER_EVENTS = 5000
 
 
-def _broker_event(event: StoredProtocolEvent) -> BrokeredEvent:
+def protocol_broker_event(event: StoredProtocolEvent) -> BrokeredEvent:
     return {
         "id": protocol_event_cursor(event),
         "event": "message",
@@ -193,7 +193,7 @@ class ProtocolEventDelivery:
         if self.trace_sink is not None:
             self.trace_sink.append(persistable)
         if self.broker is not None:
-            self.broker.publish_nowait(_broker_event(wire_event))
+            self.broker.publish_nowait(protocol_broker_event(wire_event))
         self._schedule_persist_flush()
         return format_protocol_sse(wire_event)
 

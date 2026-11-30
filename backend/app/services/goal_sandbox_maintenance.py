@@ -29,6 +29,14 @@ from app.agent_runtime.skill_sandbox import (
 from app.authz.scoping import same_private_scope
 from app.config import settings
 from app.database import SessionTenant, platform_session, tenant_sessions
+from app.feature_settings import (
+    CHAT_WORKSPACE,
+    WORKSPACE_IDLE_SECONDS,
+    WORKSPACE_RETENTION_SECONDS,
+    decide,
+    numeric_limit,
+    stored_values,
+)
 from app.models.conversation import Conversation
 from app.models.goal_sandbox import GoalSandbox
 from app.models.organization import Organization, Tenant
@@ -157,8 +165,8 @@ async def _apply(db: AsyncSession, claim: leases.SandboxClaim) -> None:
         else:
             await leases.mark_unresolved(db, claim, "scope_changed")
         return
-    if scope.image != goal_sandbox_provider_fingerprint():
-        # A 404 from the wrong endpoint is not a deletion receipt.
+    profile_changed = scope.image != goal_sandbox_provider_fingerprint()
+    if profile_changed and claim.action != "delete":
         await leases.fail_maintenance(db, claim)
         return
     async with asyncio.timeout(_PROVIDER_TIMEOUT):
@@ -168,7 +176,9 @@ async def _apply(db: AsyncSession, claim: leases.SandboxClaim) -> None:
         if claim.action == "pause":
             confirmed = await provider.pause(claim.workspace_id, claim.provider_id)
         elif claim.action == "delete":
-            confirmed = await provider.delete(claim.workspace_id, claim.provider_id)
+            confirmed = await provider.delete(
+                claim.workspace_id, claim.provider_id, require_match=profile_changed
+            )
         else:
             raise ValueError("Unexpected workspace maintenance operation.")
     if confirmed:
@@ -194,26 +204,22 @@ async def _sweep_org(
             if owning_org is None:
                 return
             org, tenant_status = owning_org
+            workspace = stored_values(None, org.settings)
             opted_in = (
-                settings.skill_sandbox_enabled
-                and settings.goal_sandbox_enabled
-                and tenant_status == "active"
+                tenant_status == "active"
                 and org.status == "active"
-                and (org.settings or {}).get("goal_sandbox_enabled") is True
+                and decide(CHAT_WORKSPACE, workspace).value is True
             )
+            retention_seconds = numeric_limit(WORKSPACE_RETENTION_SECONDS, workspace)
+            idle_seconds = min(numeric_limit(WORKSPACE_IDLE_SECONDS, workspace), retention_seconds)
             now = datetime.now(UTC)
             claim = await leases.claim_maintenance(
                 db,
                 tenant_id,
                 org_id=org_id,
                 ttl=_OPERATION_TTL,
-                idle_before=now
-                - timedelta(
-                    seconds=min(
-                        settings.goal_sandbox_idle_seconds, settings.goal_sandbox_retention_seconds
-                    )
-                ),
-                expire_before=now - timedelta(seconds=settings.goal_sandbox_retention_seconds),
+                idle_before=now - timedelta(seconds=idle_seconds),
+                expire_before=now - timedelta(seconds=retention_seconds),
                 disabled=not opted_in,
             )
             await db.commit()

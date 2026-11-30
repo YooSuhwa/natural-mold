@@ -4,7 +4,7 @@
  * `tenant_invitations.py` and `tenant_catalog.py`.
  */
 
-import type { TenantOverview } from './organization'
+import type { RegistrationPolicy, TenantOverview } from './organization'
 import type { ModelKind } from './model'
 
 export type TenantAccess = TenantOverview['access']
@@ -30,17 +30,39 @@ export interface RetentionPreview {
   guardrail_events?: number
 }
 
+export type ModelRefusalRetryMode = 'off' | 'same_provider' | 'allowed_providers'
+
+/** Whether a request a model provider refused may be sent once more, and to which providers. */
+export interface ModelRefusalRetry {
+  mode: ModelRefusalRetryMode
+  providers: string[]
+}
+
+export type CompanyCapabilitySetting = 'enabled' | 'opt_in' | 'disabled'
+
+export interface CompanyExecutionSettings {
+  timezone: string
+  schedules_max_per_user: number | null
+  registration_policy: RegistrationPolicy | null
+  runtime: { artifact_write: CompanyCapabilitySetting; todo: CompanyCapabilitySetting }
+}
+
 export interface TenantPolicies {
+  execution?: CompanyExecutionSettings
   marketplace_tenant_publish: TenantPublishPolicy
   audit_retention_days: number
+  model_refusal_retry: ModelRefusalRetry
   updated_at: string
   /** PUT only: a shortened retention was not saved yet; resend with `confirm`. */
   preview?: RetentionPreview | null
 }
 
 export interface TenantPoliciesUpdate {
+  execution?: CompanyExecutionSettings
   marketplace_tenant_publish: TenantPublishPolicy
   audit_retention_days?: number | null
+  /** Omitted: the stored value is kept. */
+  model_refusal_retry?: ModelRefusalRetry
   confirm?: boolean
 }
 
@@ -119,7 +141,14 @@ export interface TenantModel {
   allowed_org_ids: string[] | null
 }
 
+export interface PromptCacheSetting {
+  org_ids: string[]
+  source: 'company' | 'installation'
+  updated_at: string
+}
+
 export interface TenantModelList {
+  prompt_cache: PromptCacheSetting
   items: TenantModel[]
   allow_system_models: boolean
 }

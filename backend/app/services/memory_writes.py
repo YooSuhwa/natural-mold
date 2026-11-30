@@ -15,6 +15,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.memory_paths import memory_access
 from app.authz.memory_scope import memory_owned_by
 from app.authz.org_context import OrgContext
 from app.exceptions import ValidationError
@@ -151,6 +152,10 @@ async def write_memory(
     db: AsyncSession, *, context: OrgContext, write: MemoryWrite
 ) -> MemoryWriteResult:
     """Check, decide and store; raises ``ValidationError`` for text that may never be kept."""
+    access = memory_access(write.run_path)
+    if not (access.user_scope if write.scope == "user" else access.agent_scope):
+        # D3-b: a tier the run is not connected to is an error, never a proposal.
+        return MemoryWriteResult("rejected", reason="scope_not_attached")
     checked = memory_service.check_text(write.content)
     mode, axes, tenant = await _mode(db, context, write.agent_id)
     if "contact" in checked.flags and not tenant.contacts_allowed:

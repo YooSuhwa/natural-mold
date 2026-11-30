@@ -13,13 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from alembic import command
 from app.config import settings
 from app.database import tenant_session
-from app.models import Conversation, ConversationRun, ConversationRunInput
+from app.models import Conversation, ConversationRun
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation_run import utc_now_naive
-from app.services import ag_ui_commands as commands
-from app.services.conversation_run_queue_claim import claim_next_input
 from tests.authz.i06_rls_lab import BACKEND, RlsLab, async_url, rls_lab
-from tests.authz.test_ag_ui_command_receipt_integration import Actor, actor, enqueue_pending
+from tests.authz.test_ag_ui_command_receipt_integration import Actor, actor
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 _I39 = "i39_skill_approval_default"
@@ -79,12 +77,54 @@ def assert_catalog(lab: RlsLab, revision: str, *, guard: bool) -> None:
         assert count == int(guard)
 
 
-async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UUID:
-    admission = await commands.find_or_reserve(
-        db, owner.context, owner.conversation, _PUBLIC, _DIGEST
+async def deployed_queue(db: AsyncSession) -> sa.Table:
+    # A historical writer must only use columns present in the deployed catalog.
+    connection = await db.connection()
+    return await connection.run_sync(
+        lambda conn: sa.Table(
+            "conversation_run_inputs", sa.MetaData(), autoload_with=conn, resolve_fks=False
+        )
     )
-    input_id = await enqueue_pending(db, owner)
-    await commands.bind_command(db, admission, input_id=input_id)
+
+
+async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UUID:
+    # The i51 writer did not know current account or feature-setting columns.
+    # Insert the deployed queue and receipt shape under the ordinary application role.
+    room = await db.get(Conversation, owner.conversation)
+    assert room is not None
+    input_id = uuid4()
+    queue = await deployed_queue(db)
+    now = utc_now_naive()
+    await db.execute(
+        queue.insert().values(
+            id=input_id,
+            conversation_id=room.id,
+            agent_id=room.agent_id,
+            user_id=owner.context.user_id,
+            client_request_id=str(uuid4()),
+            source="chat",
+            position=1,
+            status="pending",
+            priority=0,
+            revision=1,
+            attachment_ids=[],
+            created_at=now,
+            updated_at=now,
+            input_payload={"messages": [{"role": "user", "content": "hello"}]},
+        )
+    )
+    db.add(
+        AgUiCommandReceipt(
+            input_id=input_id,
+            conversation_id=room.id,
+            user_id=owner.context.user_id,
+            org_id=owner.context.org_id,
+            tenant_id=owner.context.tenant_id,
+            public_run_id=_PUBLIC,
+            request_digest=_DIGEST,
+            projection_version="1",
+        )
+    )
     if selected:
         await db.execute(
             sa.update(Conversation)
@@ -98,11 +138,16 @@ async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UU
 async def assert_retained(db: AsyncSession, owner: Actor, input_id: UUID, status: str) -> None:
     room = await db.get(Conversation, owner.conversation)
     assert room and room.active_branch_checkpoint_id == _SELECTED
-    binding = await commands.load_run_binding(db, owner.context, owner.conversation, _PUBLIC)
-    assert binding and (binding.input_id, binding.input_status) == (input_id, status)
-    assert binding.public_run_id == _PUBLIC and binding.projection_version == "1"
-    input_row = await db.get(ConversationRunInput, input_id)
-    assert input_row and input_row.run_id is None and input_row.checkpoint_id is None
+    receipt = await db.get(AgUiCommandReceipt, (owner.conversation, _PUBLIC))
+    assert receipt and (receipt.input_id, receipt.request_digest) == (input_id, _DIGEST)
+    assert receipt.run_id is None and receipt.projection_version == "1"
+    queue = await deployed_queue(db)
+    input_row = (await db.execute(sa.select(queue).where(queue.c.id == input_id))).one()
+    assert (input_row.status, input_row.run_id, input_row.checkpoint_id) == (
+        status,
+        None,
+        None,
+    )
     assert input_row.input_payload == {"messages": [{"role": "user", "content": "hello"}]}
     assert not await db.scalar(
         sa.select(ConversationRun.id).where(ConversationRun.conversation_id == owner.conversation)
@@ -112,12 +157,10 @@ async def assert_retained(db: AsyncSession, owner: Actor, input_id: UUID, status
 async def saved_rows(db: AsyncSession, owner: Actor) -> list[dict[str, object]]:
     # Each table must have exactly the original row; include all columns in the comparison.
     result = []
+    queue = await deployed_queue(db)
     for table, predicate in (
         (Conversation.__table__, Conversation.id == owner.conversation),
-        (
-            ConversationRunInput.__table__,
-            ConversationRunInput.conversation_id == owner.conversation,
-        ),
+        (queue, queue.c.conversation_id == owner.conversation),
         (ConversationRun.__table__, ConversationRun.conversation_id == owner.conversation),
         (AgUiCommandReceipt.__table__, AgUiCommandReceipt.conversation_id == owner.conversation),
     ):
@@ -126,9 +169,11 @@ async def saved_rows(db: AsyncSession, owner: Actor) -> list[dict[str, object]]:
     return result
 
 
-async def claim_without_pin(db: AsyncSession, owner: Actor, input_id: UUID) -> UUID:
-    queued = await db.get(ConversationRunInput, input_id)
-    assert queued is not None
+async def claim_without_pin(
+    db: AsyncSession, owner: Actor, input_id: UUID, *, attested_default: bool = False
+) -> UUID:
+    queue = await deployed_queue(db)
+    queued = (await db.execute(sa.select(queue).where(queue.c.id == input_id))).one()
     run = ConversationRun(
         id=uuid4(),
         conversation_id=owner.conversation,
@@ -143,13 +188,23 @@ async def claim_without_pin(db: AsyncSession, owner: Actor, input_id: UUID) -> U
             "queue_input_id": str(queued.id),
             "client_request_id": queued.client_request_id,
             "checkpoint_id": None,
+            **({"ag_ui_default_branch_at_claim": True} if attested_default else {}),
         },
     )
     db.add(run)
     await db.flush()
-    queued.status, queued.run_id = "claimed", run.id
-    queued.claimed_at = utc_now_naive()
-    queued.revision += 1
+    now = utc_now_naive()
+    await db.execute(
+        queue.update()
+        .where(queue.c.id == input_id)
+        .values(
+            status="claimed",
+            run_id=run.id,
+            claimed_at=now,
+            updated_at=now,
+            revision=queued.revision + 1,
+        )
+    )
     await db.commit()
     return run.id
 
@@ -158,6 +213,7 @@ async def claim_without_pin(db: AsyncSession, owner: Actor, input_id: UUID) -> U
 async def test_upgrade_keeps_selected_pending_receipt(
     lab: RlsLab, config: Config, sessions: async_sessionmaker[AsyncSession], provisional: bool
 ) -> None:
+    owner = actor(lab, lab.tenant_a)
     await asyncio.to_thread(command.downgrade, config, _I39)
     await asyncio.to_thread(command.upgrade, config, _I51)
     assert_catalog(lab, _I51, guard=False)
@@ -166,7 +222,6 @@ async def test_upgrade_keeps_selected_pending_receipt(
         await asyncio.to_thread(command.upgrade, config, _I52)
         await asyncio.to_thread(command.stamp, config, _I51)
     assert_catalog(lab, _I51, guard=provisional)
-    owner = actor(lab, lab.tenant_a)
     async with tenant_session(owner.context, maker=sessions) as db:
         assert await db.scalar(
             sa.text(
@@ -190,10 +245,11 @@ async def test_upgrade_keeps_selected_pending_receipt(
     assert_catalog(lab, _I52, guard=True)
     async with tenant_session(owner.context, maker=sessions) as db:
         await assert_retained(db, owner, input_id, "pending")
+        queue = await deployed_queue(db)
         await db.execute(
-            sa.update(ConversationRunInput)
-            .where(ConversationRunInput.id == input_id)
-            .values(status="canceled")
+            queue.update()
+            .where(queue.c.id == input_id)
+            .values(status="canceled", updated_at=utc_now_naive())
         )
         await db.commit()
 
@@ -208,22 +264,19 @@ async def test_upgrade_keeps_selected_pending_receipt(
 async def test_upgrade_fails_only_unstarted_ambiguous_claim_and_preserves_worker_ownership(
     lab: RlsLab, config: Config, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
-    await asyncio.to_thread(command.downgrade, config, _I51)
     owner = actor(lab, lab.tenant_a)
+    default = actor(lab, lab.tenant_b)
+    active = actor(lab, lab.tenant_a)
+    await asyncio.to_thread(command.downgrade, config, _I51)
     async with tenant_session(owner.context, maker=sessions) as db:
         input_id = await persist_input(db, owner, selected=True)
         run_id = await claim_without_pin(db, owner, input_id)
         before = await saved_rows(db, owner)
 
-    # A current worker can attest the default branch at claim time on the original schema.
-    default = actor(lab, lab.tenant_b)
+    # This original claim carries positive evidence that the worker observed the default branch.
     async with tenant_session(default.context, maker=sessions) as db:
         default_input = await persist_input(db, default, selected=False)
-        claim = await claim_next_input(
-            db, conversation_id=default.conversation, context=default.context
-        )
-        assert claim and claim.input.id == default_input and claim.input.checkpoint_id is None
-        assert claim.run.metadata_json and claim.run.metadata_json["ag_ui_default_branch_at_claim"]
+        await claim_without_pin(db, default, default_input, attested_default=True)
         await db.execute(
             sa.update(Conversation)
             .where(Conversation.id == default.conversation)
@@ -232,7 +285,6 @@ async def test_upgrade_fails_only_unstarted_ambiguous_claim_and_preserves_worker
         await db.commit()
         default_before = await saved_rows(db, default)
 
-    active = actor(lab, lab.tenant_a)
     async with tenant_session(active.context, maker=sessions) as worker:
         active_input = await persist_input(worker, active, selected=True)
         active_run = await claim_without_pin(worker, active, active_input)
@@ -297,12 +349,9 @@ async def test_upgrade_fails_only_unstarted_ambiguous_claim_and_preserves_worker
             "updated_at": failed["updated_at"],
             "completed_at": failed["completed_at"],
         }
-        bound = await commands.load_run_binding(db, owner.context, owner.conversation, _PUBLIC)
-        assert bound and (bound.input_status, bound.run_id, bound.input_id) == (
-            "failed",
-            run_id,
-            input_id,
-        )
+        assert queued["id"] == receipt["input_id"] == input_id
+        assert queued["run_id"] == failed["id"] == run_id
+        assert receipt["public_run_id"] == _PUBLIC
 
     await asyncio.to_thread(command.downgrade, config, _I51)
     assert_catalog(lab, _I51, guard=False)
@@ -314,7 +363,6 @@ async def test_upgrade_fails_only_unstarted_ambiguous_claim_and_preserves_worker
 async def test_upgrade_preserves_existing_execution_evidence_and_unmatched_claims(
     lab: RlsLab, config: Config, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
-    await asyncio.to_thread(command.downgrade, config, _I51)
     now = utc_now_naive()
     updates = (
         {"runtime_materialized_at": now, "runtime_materialization_sha256": "0" * 64},
@@ -324,8 +372,9 @@ async def test_upgrade_preserves_existing_execution_evidence_and_unmatched_claim
         {"last_event_id": "previous-turn/1"},
     )
     snapshots = []
-    for values in updates:
-        owner = actor(lab, lab.tenant_a)
+    scenarios = [(actor(lab, lab.tenant_a), values) for values in updates]
+    await asyncio.to_thread(command.downgrade, config, _I51)
+    for owner, values in scenarios:
         async with tenant_session(owner.context, maker=sessions) as db:
             input_id = await persist_input(db, owner, selected=True)
             run_id = await claim_without_pin(db, owner, input_id)

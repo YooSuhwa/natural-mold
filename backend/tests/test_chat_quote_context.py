@@ -105,3 +105,54 @@ def test_distinct_excerpts_from_one_message_are_not_duplicates() -> None:
         }
     )
     assert len(request.resources) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other_branch", [False, True])
+async def test_refused_source_cannot_be_quoted_into_another_run(
+    db: AsyncSession, tmp_path: Path, other_branch: bool
+) -> None:
+    from langchain_core.messages import HumanMessage
+
+    from app.guardrails.history import REFUSED_INPUTS
+
+    seed = await seed_resource_context(db)
+    nodes = [
+        MessageTreeNode(
+            message=HumanMessage(content="private", id="h1"),
+            parent_id=None,
+            introduced_by_checkpoint_id="cp",
+        ),
+        MessageTreeNode(
+            message=AIMessage(
+                content="notice", response_metadata={REFUSED_INPUTS: ["h1"]}, id="a1"
+            ),
+            parent_id="h1",
+            introduced_by_checkpoint_id="cp",
+        ),
+    ]
+    tree = MessageTree(
+        nodes=nodes[:1] if other_branch else nodes,
+        active_tip_message_id="h1" if other_branch else "a1",
+        active_checkpoint_id="cp",
+        refusal_records=[nodes[1].message] if other_branch else [],
+    )
+    with (
+        patch("app.agent_runtime.checkpointer.get_checkpointer"),
+        patch(
+            "app.services.thread_branch_service.build_message_tree", AsyncMock(return_value=tree)
+        ),
+        pytest.raises(ResourceContextNotFoundError),
+    ):
+        await resource_context_resolver(db, seed, tmp_path).resolve(
+            ChatResourceContextRequest(
+                resources=[
+                    ChatResourceReference(
+                        kind="conversation",
+                        id=seed.conversation.id,
+                        message_id="h1",
+                        quote="private",
+                    )
+                ]
+            )
+        )

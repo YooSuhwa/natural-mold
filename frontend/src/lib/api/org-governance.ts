@@ -12,6 +12,8 @@ import type {
   OrgRetentionUpdate,
   OrgRetentionView,
   OrgRetentionWrite,
+  ResearchSearchPolicy,
+  ResearchSearchPolicyView,
   UsageLimitView,
 } from '@/lib/types/org-governance'
 
@@ -36,6 +38,15 @@ export const orgGovernanceApi = {
   getRetention: (orgId: string) => apiFetch<OrgRetentionView>(`${orgPath(orgId)}/retention`),
   putRetention: (orgId: string, data: OrgRetentionUpdate, version: string) =>
     apiFetch<OrgRetentionWrite>(`${orgPath(orgId)}/retention`, {
+      method: 'PUT',
+      headers: organizationVersionHeader(version),
+      body: JSON.stringify(data),
+    }),
+
+  getResearchSearch: (orgId: string) =>
+    apiFetch<ResearchSearchPolicyView>(`${orgPath(orgId)}/research-search-policy`),
+  putResearchSearch: (orgId: string, data: ResearchSearchPolicy, version: string) =>
+    apiFetch<ResearchSearchPolicyView>(`${orgPath(orgId)}/research-search-policy`, {
       method: 'PUT',
       headers: organizationVersionHeader(version),
       body: JSON.stringify(data),

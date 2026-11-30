@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.memory_paths import origin_run_path
@@ -18,6 +18,9 @@ from app.approvals.recording import claim_resume
 from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
+from app.conversation_runs.commands import store_respond
+from app.conversation_runs.jobs import enqueue_stored_run
+from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.dependencies import CurrentUser
 from app.exceptions import ConflictError
 from app.models.conversation import Conversation
@@ -49,7 +52,7 @@ from app.routers.conversation_protocol_start import RunStartEntry, RunStartValid
 from app.routers.session_consent_scope import SessionConsentPayload, SessionConsentTarget
 from app.services import chat_service, conversation_run_service
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
-from app.services.chat_resource_context_payload import apply_frozen_resource_context
+from app.services.chat_resource_context_payload import resource_context_user_message
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_stream_service import resolve_agent_context
 from app.workflows.tool_waits import adapt_resume as adapt_workflow_resume
@@ -68,29 +71,53 @@ def _commands_attr(name: str) -> Any:
     return getattr(conversation_agent_protocol_commands, name)
 
 
-async def seed_run_start(
-    entry: RunStartEntry, validated: RunStartValidated
-) -> tuple[dict[str, Any], RunSource]:
-    conversation, resolved_checkpoint_id = entry.conversation, validated.resolved_checkpoint_id
-    runtime_input_payload: dict[str, Any] = validated.runtime_input_payload
-    attachment_ids, direct_context = validated.attachment_ids, validated.direct_context
-    run_source = validated.run_source
-    if resolved_checkpoint_id:
-        append_messages = _messages_from_protocol_input(runtime_input_payload)
-        runtime_input_payload = await _commands_attr("_fork_overwrite_input")(
-            db=entry.db,
-            context=entry.context,
-            conversation_id=conversation.id,
-            checkpoint_id=resolved_checkpoint_id,
-            append_messages=append_messages,
-            drop_trailing_assistant=not append_messages and not attachment_ids,
-        )
-        if direct_context is not None:
-            runtime_input_payload = apply_frozen_resource_context(
-                runtime_input_payload, direct_context
-            )
-        run_source = "edit" if append_messages or attachment_ids else "regenerate"
-    return runtime_input_payload, run_source
+def run_start_source(validated: RunStartValidated) -> RunSource:
+    """``chat``, or for a start from a checkpoint ``edit`` (new input) or ``regenerate``."""
+    if not validated.resolved_checkpoint_id:
+        return validated.run_source
+    appended = _messages_from_protocol_input(validated.runtime_input_payload)
+    return "edit" if appended or validated.attachment_ids else "regenerate"
+
+
+async def seed_run_start(entry: RunStartEntry, validated: RunStartValidated) -> dict[str, Any]:
+    """The input the run starts from: for a fork, rebuilt from its checkpoint."""
+    if not validated.resolved_checkpoint_id:
+        return validated.runtime_input_payload
+    return await build_protocol_fork(
+        entry.db,
+        entry.context,
+        conversation_id=entry.conversation.id,
+        checkpoint_id=validated.resolved_checkpoint_id,
+        stored=validated.runtime_input_payload,
+        has_attachments=bool(validated.attachment_ids),
+    )
+
+
+async def build_protocol_fork(
+    db: AsyncSession,
+    context: OrgContext,
+    *,
+    conversation_id: uuid.UUID,
+    checkpoint_id: str,
+    stored: dict[str, Any],
+    has_attachments: bool,
+) -> dict[str, Any]:
+    # Render references while messages are still JSON. Rendering after the fork would
+    # replace its LangGraph Overwrite, dropping the branch history and the edited text.
+    submitted = _messages_from_protocol_input(stored)
+    materialized = resource_context_user_message(stored)
+    append = submitted if materialized is stored else _messages_from_protocol_input(materialized)
+    if has_attachments and not submitted:
+        # A file-only edit owns its files even when it also cites a resource excerpt.
+        append.append(HumanMessage(content=""))
+    return await _commands_attr("_fork_overwrite_input")(
+        db=db,
+        context=context,
+        conversation_id=conversation_id,
+        checkpoint_id=checkpoint_id,
+        append_messages=append,
+        drop_trailing_assistant=not submitted and not has_attachments,
+    )
 
 
 async def _fork_overwrite_input(
@@ -245,6 +272,16 @@ async def _handle_input_respond_command(
     # 순번 23 W2c: a workflow step keeps its output schema and keeps waiting for the inbox.
     await adapt_workflow_resume(db, parent_run, cfg)
     await db.commit()
+    # Decided before the acceptance writes anything: a run worker starts the resumed run
+    # from the answer stored with it, whoever recorded the decision (the chat, the approval
+    # inbox, the expiry sweep, a finished workflow).
+    from app.services import conversation_run_queue_worker
+
+    handed = await requires_task_worker(
+        db, conversation.id, conversation.source
+    ) or await runs_on_worker(
+        conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    )
 
     try:
         accepted = await accept_owned_execution(
@@ -255,6 +292,7 @@ async def _handle_input_respond_command(
                 context=context,
                 source="chat",
                 run_source="resume",
+                store_private_command=handed,
                 input_preview=None,
                 parent_run_id=parent_run.id,
                 interrupt_id=run_interrupt_id,
@@ -310,17 +348,28 @@ async def _handle_input_respond_command(
         },
     )
     run_id = accepted.run_id
+    if handed:
+        # The answer is stored as it was submitted and the job is issued with the run. The
+        # job is the transaction's last step (issuing it opens a savepoint).
+        resumed = await conversation_run_service.get_run_for_user(
+            db, conversation_id=conversation.id, run_id=run_id, context=context
+        )
+        if resumed is None:
+            raise RuntimeError("accepted conversation run was not persisted")
+        await store_respond(db, context, resumed, params=command.params)
+        await enqueue_stored_run(db, context, run_id)
     await db.commit()
 
-    await start_run(
-        run_id=run_id,
-        conversation_id=conversation.id,
-        cfg=cfg,
-        user=user,
-        input_payload=input_payload,
-        moldy_source="resume",
-        executor_fn=executor_fn,
-    )
+    if not handed:
+        await start_run(
+            run_id=run_id,
+            conversation_id=conversation.id,
+            cfg=cfg,
+            user=user,
+            input_payload=input_payload,
+            moldy_source="resume",
+            executor_fn=executor_fn,
+        )
     return command_success(
         command,
         conversation=conversation,

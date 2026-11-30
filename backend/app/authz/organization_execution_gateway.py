@@ -54,12 +54,16 @@ from app.authz.organization_execution_proof import (
     live_proof,
 )
 from app.authz.scoping import private_scope_predicate
+from app.config import settings
 from app.models.conversation import Conversation
+from app.models.organization import Tenant
+from app.security import tenant_keys
 from app.services import agent_lifecycle_locks
 
 install_execution_transaction_tracker()
 __all__ = [
     "acquire_execution_proof",
+    "prepare_delivery_key",
     "extend_proof_conversation",
     "held_conversation",
     "lock_many",
@@ -178,6 +182,38 @@ def _lease_admits_archive(
     except PreparedRunLeaseError:
         return False
     return True
+
+
+async def prepare_delivery_key(db: AsyncSession, context: OrgContext) -> None:
+    """Provision a first company key before command admission acquires its shared locks.
+
+    Creation locks the tenant FOR UPDATE. Once the execution prefix holds FOR SHARE,
+    two independent first commands could deadlock on that upgrade. Established keys
+    need no write lock. The key, command and run commit or roll back together.
+    """
+    if not settings.tenant_data_keys_enabled or live_proof(db) is not None:
+        return
+    state = current_state(db)
+    if state is None or state.lock_count:
+        raise ExecutionProofError(PROOF_REQUIRED)
+    # The WHERE clause is rechecked after a concurrent creator commits. A warm
+    # company takes no exclusive lock, even if its command runs for a long time.
+    keyless = await lock_row(
+        db,
+        ExecutionLockCursor(),
+        LockClass.TENANT,
+        context.tenant_id,
+        select(Tenant)
+        .where(
+            Tenant.id == context.tenant_id,
+            Tenant.status == "active",
+            Tenant.data_keys["active_key_id"].as_string().is_(None),
+            Tenant.data_keys["destroyed_at"].as_string().is_(None),
+        )
+        .with_for_update(),
+    )
+    if keyless is not None:
+        await tenant_keys.ensure_locked_active_key(db, keyless)
 
 
 async def acquire_execution_proof(

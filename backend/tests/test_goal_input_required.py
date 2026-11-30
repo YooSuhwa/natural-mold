@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.protocol_persistence import persistable_protocol_event
 from app.approvals import service
-from app.config import settings
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_goal import GoalAttempt, GoalTransitionIntent
@@ -33,6 +32,7 @@ from tests.authz.g03_support import (
     respond_command,
     resume_runs,
 )
+from tests.feature_setting_helpers import enable_company_work_notifications
 from tests.test_conversation_goal_worker import _accept, _seed
 
 IID = "pending-input"
@@ -109,7 +109,7 @@ async def test_only_tool_approval_uses_approval_inbox_and_every_answer_continues
 ) -> None:
     conversation, goal = await _seed(db, monkeypatch)
     run = await _accept(db, conversation)
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     if prompt == "ask_user":
         payload = {"type": "ask_user", "question": PRIVATE_PROMPT, "options": []}
         answer = {"text": "우리 조직만"}
@@ -174,7 +174,7 @@ async def test_unconfirmed_or_foreign_interrupt_never_creates_input_or_approval_
 ) -> None:
     conversation, _goal = await _seed(db, monkeypatch)
     run = await _accept(db, conversation)
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     if evidence != "missing":
         unknown = {"type": "unrecognized", "hint": PRIVATE_PROMPT}
         await _persist_question(
@@ -201,7 +201,7 @@ async def test_checkpoint_question_recovers_a_missing_trace_in_its_own_thread(
 ) -> None:
     conversation, goal = await _seed(db, monkeypatch)
     run = await _accept(db, conversation)
-    monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
+    enable_company_work_notifications(monkeypatch)
     saver = InMemorySaver()
     for thread_id, value in (
         (str(uuid4()), approval_payload()),

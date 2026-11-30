@@ -163,7 +163,7 @@ def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypa
     assert "tests/integration" not in commands[0]
 
 
-def test_child_timeout_budget_is_extended_only_for_all_mode(monkeypatch) -> None:
+def test_child_timeout_budgets_cover_the_two_large_lanes(monkeypatch) -> None:
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
     environment = {
         "DATABASE_URL": dsns.async_url,
@@ -189,7 +189,12 @@ def test_child_timeout_budget_is_extended_only_for_all_mode(monkeypatch) -> None
 
     assert set(observed) == set(modes)
     assert observed["all"] == 1800
-    assert {timeout for mode, timeout in observed.items() if mode != "all"} == {600}
+    assert observed["company-administration"] == 1200
+    assert {
+        timeout
+        for mode, timeout in observed.items()
+        if mode not in {"all", "company-administration"}
+    } == {600}
 
 
 def test_parent_signal_after_container_create_emits_progressive_cleanup_receipt(

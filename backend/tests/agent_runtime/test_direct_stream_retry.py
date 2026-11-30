@@ -64,6 +64,7 @@ class Gateway:
     respond: Callable[[], httpx.Response]
     models: list[str] = field(default_factory=list)
     hosts: list[str] = field(default_factory=list)
+    authorization: list[str] = field(default_factory=list)
     message_roles: tuple[str, ...] = ()
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -71,6 +72,7 @@ class Gateway:
         assert request.method == "POST" and request.url.path == "/v1/chat/completions"
         assert payload["stream"] is True
         self.hosts.append(request.url.host)
+        self.authorization.append(request.headers.get("Authorization", ""))
         self.models.append(payload["model"])
         self.message_roles = tuple(message["role"] for message in payload["messages"])
         return self.respond()
@@ -135,6 +137,7 @@ def _config(*, explicit_retries: int | None = None) -> AgentConfig:
                 "provider": "openai_compatible",
                 "model_name": "gpt-4o",
                 "base_url": "https://fallback.test/v1",
+                "api_key": "test-fallback-only",
             }
         ],
     )
@@ -384,6 +387,7 @@ async def test_general_purpose_retries_only_its_own_models(
                 "provider": "openai_compatible",
                 "model_name": "explicit-fallback",
                 "base_url": "https://child.test/v1",
+                "api_key": "test-child-only",
             }
         ]
         models = _build_model_candidates(child)
@@ -596,6 +600,7 @@ async def test_unverified_origin_stops_sse_retry(
                 "provider": "openai_compatible",
                 "model_name": "gpt-4o",
                 "base_url": f"https://{response_host}/v1",
+                "api_key": "test-fallback-only",
             }
         ]
     if mode == "redirect":
@@ -757,3 +762,121 @@ async def test_origin_change_during_stream_backoff_denies_the_pending_send(
     assert [entry.getMessage() for entry in caplog.records if entry.name == metric_logger] == [
         "model_stream_attempt attempt=1 output_started=False outcome=denied"
     ]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "partial", "fallback_fails", "expected_hosts"),
+    [
+        (False, False, False, ["gateway.test"]),
+        (True, False, False, ["gateway.test", "fallback.test"]),
+        (True, False, True, ["gateway.test", "fallback.test"]),
+        (True, True, False, ["gateway.test"]),
+    ],
+)
+async def test_direct_policy_resend_uses_one_authorized_send_before_output(
+    gateway: Gateway,
+    monkeypatch: pytest.MonkeyPatch,
+    allowed: bool,
+    partial: bool,
+    fallback_fails: bool,
+    expected_hosts: list[str],
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.runtime.model_refusal import RefusalRetry
+
+    def response() -> httpx.Response:
+        if len(gateway.hosts) == 2:
+            return (
+                httpx.Response(503, json={"error": {"message": "busy"}})
+                if fallback_fails
+                else _stream(_chunk(content="finished"))
+            )
+        if partial:
+            filtered = _chunk()
+            filtered["choices"][0]["finish_reason"] = "content_filter"
+            return _stream(_chunk(content="partial"), filtered)
+        return httpx.Response(
+            400, json={"error": {"message": "filtered", "code": "content_filter"}}
+        )
+
+    gateway.respond = response
+    policy = (
+        RefusalRetry("allowed_providers", frozenset({"openai_compatible"}))
+        if allowed
+        else RefusalRetry()
+    )
+    monkeypatch.setattr(
+        "app.agent_runtime.runtime_preparation.load_refusal_retry", AsyncMock(return_value=policy)
+    )
+    audit = AsyncMock()
+    monkeypatch.setattr("app.agent_runtime.runtime_preparation.record_refusal_resend", audit)
+    graph, history, config = await _prepare_agent(
+        _config(), messages_history=[{"role": "user", "content": "Test refusal handling"}]
+    )
+    if fallback_fails:
+        with pytest.raises(openai.InternalServerError):
+            _ = [frame async for frame in _messages(graph, history, config)]
+    else:
+        _ = [frame async for frame in _messages(graph, history, config)]
+    assert gateway.hosts == expected_hosts
+    assert (
+        gateway.authorization
+        == ["Bearer test-key", "Bearer test-fallback-only"][: len(expected_hosts)]
+    )
+    assert audit.await_count == len(expected_hosts) - 1
+
+
+async def test_normal_fallback_policy_uses_the_target_key_and_one_sdk_send(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.runtime.model_refusal import RefusalRetry
+
+    monkeypatch.setattr(settings, "chat_stream_retry_providers", set())
+    monkeypatch.setattr(
+        "app.agent_runtime.runtime_preparation.load_refusal_retry",
+        AsyncMock(return_value=RefusalRetry("allowed_providers", frozenset({"openai_compatible"}))),
+    )
+    audit = AsyncMock()
+    monkeypatch.setattr("app.agent_runtime.runtime_preparation.record_refusal_resend", audit)
+    gateway.respond = lambda: (
+        httpx.Response(400, json={"error": {"message": "filtered", "code": "content_filter"}})
+        if len(gateway.hosts) == 1
+        else httpx.Response(503, json={"error": {"message": "busy"}})
+    )
+    graph, history, config = await _prepare_agent(
+        _config(), messages_history=[{"role": "user", "content": "Test a refusal"}]
+    )
+    with pytest.raises(openai.InternalServerError):
+        _ = [frame async for frame in _messages(graph, history, config)]
+    assert gateway.hosts == ["gateway.test", "fallback.test"]
+    assert gateway.authorization == ["Bearer test-key", "Bearer test-fallback-only"]
+    audit.assert_awaited_once()
+
+
+async def test_missing_fallback_key_never_sends_the_primary_credential(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.runtime.model_refusal import RefusalRetry
+
+    monkeypatch.setattr(
+        "app.agent_runtime.runtime_preparation.load_refusal_retry",
+        AsyncMock(return_value=RefusalRetry("allowed_providers", frozenset({"openai_compatible"}))),
+    )
+    cfg = _config()
+    assert cfg.model_fallback_chain
+    cfg.model_fallback_chain[0]["api_key"] = None
+    gateway.respond = lambda: httpx.Response(
+        400, json={"error": {"message": "filtered", "code": "content_filter"}}
+    )
+    graph, history, config = await _prepare_agent(
+        cfg, messages_history=[{"role": "user", "content": "Test a refusal"}]
+    )
+    _ = [frame async for frame in _messages(graph, history, config)]
+    assert gateway.hosts == ["gateway.test"]
+    saved = (await graph.aget_state(config)).values["messages"][-1]
+    assert "자격증명" in saved.content

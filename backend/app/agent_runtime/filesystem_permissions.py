@@ -188,9 +188,11 @@ def build_filesystem_permissions(
         )
 
     if agent_id and agent_memory_file:
+        # Read only: everyone who uses the agent shares this memo, so a run never writes it.
+        # A change goes through a proposal the agent's owner decides (``propose_agent_memo``).
         permissions.append(
             FilesystemPermission(
-                operations=["read", "write"],
+                operations=["read"],
                 paths=[f"/agents/{agent_id}/AGENTS.md"],
                 mode="allow",
             )

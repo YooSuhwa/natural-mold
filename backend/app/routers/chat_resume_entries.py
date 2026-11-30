@@ -20,18 +20,21 @@ from app.approvals.recording import claim_resume
 from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import can_read_conversation_run_id, load_private_conversation
 from app.authz.org_context import OrgContext
+from app.conversation_runs.commands import is_legacy
+from app.conversation_runs.site import requires_task_worker
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found, resume_interrupt_pending, resume_not_found
 from app.models.message_event import MessageEvent
+from app.routers import chat_run_handoff
 from app.routers.chat_run_entries import _broker_resume_generator, _replay_resume_generator
-from app.routers.conversation_agent_protocol_attach import while_broker_owner
+from app.routers.conversation_agent_protocol_attach import run_broker_events
 from app.routers.conversation_agent_protocol_interrupts import require_allowed_rest_resume
 from app.schemas.conversation import ResumeRequest
 from app.services import chat_service, conversation_run_service, trace_storage
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
 from app.services.chat import secrets as chat_secrets
 from app.services.conversation_audit_service import record_conversation_audit
-from app.services.conversation_run_worker import start_conversation_run
+from app.services.conversation_run_worker import get_run_task_registry, start_conversation_run
 from app.services.conversation_stream_service import resolve_agent_context, sse_response
 
 logger = logging.getLogger("app.routers.conversation_messages")
@@ -153,17 +156,44 @@ async def stream_resume(
             after_id,
         )
         return sse_response(
-            while_broker_owner(
-                _broker_resume_generator(broker, after_id, secret_values=secrets),
-                broker=broker,
-                conversation_id=conversation_id,
-                context=context,
+            _broker_resume_generator(
+                broker,
+                after_id,
+                secret_values=secrets,
+                events=run_broker_events(
+                    broker,
+                    after_id=after_id,
+                    conversation_id=conversation_id,
+                    context=context,
+                ),
             ),
             extra_headers={
                 "X-Run-Id": run_id_str,
                 "X-Resume-Mode": "live",
             },
         )
+
+    if run is not None and run.is_active and is_legacy(run.metadata_json):
+        registry = get_run_task_registry()
+        task = registry.get(run_id)
+        # Only this process can prove its own producer exited. A missing local
+        # broker says nothing about a queued run or a producer on another API.
+        if run.worker_instance_id != registry.worker_instance_id or (task and not task.done()):
+            logger.info(
+                "stream_resume mode=committed conv=%s run_id=%s after_id=%s",
+                conversation_id,
+                run_id_str,
+                after_id,
+            )
+            await db.rollback()  # the stream opens its own short sessions
+            return chat_run_handoff.committed_response(
+                conversation_id,
+                run_id,
+                context,
+                after_id=after_id,
+                secret_values=secrets,
+                extra_headers={"X-Resume-Mode": "live"},
+            )
 
     record = await trace_storage.get_trace_by_msg_id(db, run_id_str)
     if run and run.is_active and generation and (record is None or record.status == "streaming"):
@@ -274,6 +304,15 @@ async def resume_message(
     if parent_run is not None:  # plan 15 (5.2): a resumed schedule or API run keeps its path
         cfg.run_path = await origin_run_path(db, parent_run)
     await db.commit()
+    # A resume of a trace without a run row has no parent to rebuild from: it stays here.
+    handed = (
+        parent_run is not None
+        and interrupt_id is not None
+        and (
+            await requires_task_worker(db, conv.id, conv.source) or await chat_run_handoff.handed()
+        )
+    )
+    metadata = {**(metadata or {}), **chat_run_handoff.LEGACY_METADATA}
     accepted = await accept_owned_execution(
         db,
         OwnedExecutionRequest(
@@ -282,6 +321,7 @@ async def resume_message(
             context=context,
             source="chat",
             run_source="resume",
+            store_private_command=handed,
             input_preview=None,
             parent_run_id=parent_run.id if parent_run else None,
             interrupt_id=interrupt_id,
@@ -315,7 +355,18 @@ async def resume_message(
         metadata={"decision_count": len(decisions_payload)},
     )
     run_id = accepted.run_id
+    if handed and interrupt_id is not None:
+        await chat_run_handoff.hand_respond(
+            db,
+            context,
+            conversation_id,
+            run_id,
+            interrupt_id=interrupt_id,
+            response=resume_payload,
+        )
     await db.commit()
+    if handed:
+        return chat_run_handoff.committed_response(conversation_id, run_id, context)
 
     ctx = await start_conversation_run(
         run_id=run_id,

@@ -10,6 +10,7 @@ from app.authz.artifact_scope import readable_artifact_predicate
 from app.authz.conversation_input_scope import lineage_input_predicate
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.scoping import private_scope_predicate
+from app.conversation_runs.commands import COMMAND_SOURCES
 from app.models.conversation_artifact import ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -56,7 +57,11 @@ async def read_conversation_history(
     )
     inputs_query = (
         select(ConversationRunInput)
-        .where(ConversationRunInput.conversation_id == conversation.id)
+        .where(
+            ConversationRunInput.conversation_id == conversation.id,
+            # A sealed command stored for a worker is not one of the conversation's inputs.
+            ConversationRunInput.source.notin_(COMMAND_SOURCES),
+        )
         .order_by(ConversationRunInput.position, ConversationRunInput.created_at)
     )
     usage_query = (

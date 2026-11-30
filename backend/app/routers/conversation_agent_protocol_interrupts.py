@@ -52,6 +52,20 @@ async def _checkpoint_interrupts(
     ]
 
 
+async def load_run_interrupts(
+    db: AsyncSession, conversation: Conversation, context: OrgContext, run_id: uuid.UUID
+) -> list[ThreadInterrupt]:
+    """The interrupts ``run_id`` stopped on: from its stored events, else the checkpoint."""
+    events = [
+        event
+        for event in await load_protocol_events(db, conversation.id, context=context)
+        if event["run_id"] == str(run_id)
+    ]
+    return _pending_interrupts_for_events(events) or await _checkpoint_interrupts(
+        conversation, db, context
+    )
+
+
 async def load_pending_interrupt_tasks(
     db: AsyncSession,
     conversation: Conversation,
@@ -71,18 +85,10 @@ async def load_pending_interrupt_tasks(
     if run is None:
         return []
 
-    run_id = str(run.id)
-    events = [
-        event
-        for event in await load_protocol_events(db, conversation.id, context=context)
-        if event["run_id"] == run_id
-    ]
-    interrupts: list[ThreadInterrupt] = _pending_interrupts_for_events(events)
-    if not interrupts:
-        interrupts = await _checkpoint_interrupts(conversation, db, context)
+    interrupts = await load_run_interrupts(db, conversation, context, run.id)
     if not interrupts:
         return []
-    task: ThreadTask = {"id": run_id, "name": "interrupted", "interrupts": interrupts}
+    task: ThreadTask = {"id": str(run.id), "name": "interrupted", "interrupts": interrupts}
     return [task]
 
 

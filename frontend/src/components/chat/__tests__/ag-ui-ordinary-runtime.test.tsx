@@ -1,7 +1,7 @@
 import * as navigation from 'next/navigation'
 import { cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { render, screen, userEvent, waitFor } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import {
   installChatApi,
   docxInterruptId,
@@ -47,6 +47,71 @@ afterEach(() => {
   csrfStore.clear()
 })
 
+it('shows the stale notice for an empty transcript only when its failed run is selected', async () => {
+  installChatApi()
+  const fetchFixture = globalThis.fetch
+  const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  let selectedRun = failedRun
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchFixture(input, init)
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
+    return Response.json({
+      ...(await response.json()),
+      runId: failedRun,
+      runStatus: 'stale',
+      errorCode: 'worker_lost',
+      failedPhysicalRunId: failedRun,
+      latestPhysicalRunId: failedRun,
+      selectedPhysicalRunId: selectedRun,
+    })
+  })
+  const first = openChat()
+  expect(await screen.findByText(/응답이 끊어져 일부가 누락/)).toBeVisible()
+  expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
+  first.unmount()
+
+  selectedRun = '80dc9daa-96b0-4d45-9810-13163c2cf715'
+  openChat()
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(/응답이 끊어져 일부가 누락/)).not.toBeInTheDocument()
+  expect(screen.getByText('대화를 시작하세요')).toBeVisible()
+})
+
+it('shows the provider refusal notice only on the selected failed run', async () => {
+  const api = installChatApi()
+  const fetchFixture = globalThis.fetch
+  const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  let selectedRun = failedRun
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchFixture(input, init)
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
+    return Response.json({
+      ...(await response.json()),
+      runId: failedRun,
+      runStatus: 'failed',
+      errorCode: 'model_refused',
+      failedPhysicalRunId: failedRun,
+      latestPhysicalRunId: failedRun,
+      selectedPhysicalRunId: selectedRun,
+    })
+  })
+
+  const first = openChat()
+  const notice = /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/
+  expect(await screen.findByText(notice)).toBeVisible()
+  expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
+  first.unmount()
+
+  const reads = api.snapshotReads.mock.calls.length
+  selectedRun = '80dc9daa-96b0-4d45-9810-13163c2cf715'
+  openChat()
+  await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(reads))
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+})
+
 it('sends once, reopens the pending approval by GET, then resumes the current interrupt from the chat card', async () => {
   csrfStore.set('synthetic-csrf')
   const api = installChatApi()
@@ -87,6 +152,50 @@ it('sends once, reopens the pending approval by GET, then resumes the current in
     ],
   })
   expect(api.commands[1].runId).not.toBe(api.commands[0].runId)
+})
+
+it('shows a live user supplement between two answers and restores the same order', async () => {
+  csrfStore.set('synthetic-csrf')
+  const api = installChatApi({ textOnly: true, withSteer: true })
+  const first = openChat()
+  await userEvent.setup().type(await screen.findByRole('textbox'), question + '{Enter}')
+  const assertBubbles = async () => {
+    await waitFor(() => {
+      const firstAnswer = screen
+        .getByText('첫 답변입니다.')
+        .closest<HTMLElement>('[data-moldy-message-role]')
+      const supplement = screen
+        .getByText('표로 정리해줘')
+        .closest<HTMLElement>('[data-moldy-message-role]')
+      const lastAnswer = screen.getByText(answer).closest<HTMLElement>('[data-moldy-message-role]')
+      if (!firstAnswer || !supplement || !lastAnswer) throw new Error('Missing chat bubble')
+      expect(firstAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
+      expect(supplement).toHaveAttribute('data-moldy-message-role', 'user')
+      expect(supplement).toHaveTextContent('보충')
+      for (const reply of [firstAnswer, lastAnswer]) {
+        expect(within(reply).getByRole('button', { name: '도움이 됨' })).toBeInTheDocument()
+        expect(within(reply).getByRole('button', { name: '도움이 안 됨' })).toBeInTheDocument()
+      }
+      expect(within(firstAnswer).queryByRole('button', { name: '재생성' })).not.toBeInTheDocument()
+      expect(within(lastAnswer).getByRole('button', { name: '재생성' })).toBeInTheDocument()
+      expect(lastAnswer).toHaveAttribute('data-moldy-message-role', 'assistant')
+      expect(
+        firstAnswer.compareDocumentPosition(supplement) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      expect(
+        supplement.compareDocumentPosition(lastAnswer) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    })
+  }
+  try {
+    await assertBubbles()
+  } finally {
+    api.finishStream()
+  }
+  await waitFor(() => expect(api.observedCompletedSnapshot).toHaveBeenCalled())
+  first.unmount()
+  openChat()
+  await assertBubbles()
 })
 
 it('replays another tab’s running answer without submitting a run or generating a new suggestion', async () => {

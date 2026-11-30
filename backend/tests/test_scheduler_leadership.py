@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import uuid
 from unittest.mock import AsyncMock
@@ -9,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from apscheduler.jobstores.memory import MemoryJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -115,7 +117,7 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
     class Scheduler:
         running = False
 
-        def start(self, *, paused: bool = False) -> None:
+        def start(self, *, paused: bool = False, event_loop: asyncio.AbstractEventLoop) -> None:
             self.running = True
             events.append(f"start:{paused}")
 
@@ -331,15 +333,16 @@ async def test_reconciliation_replaces_job_after_remote_schedule_change(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("broken", ["timezone", "null_config"])
 async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
+    broken: str,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Given two active triggers, one with a timezone that does not exist.
+    # Both jobs are registered before one schedule becomes unreadable.
     runtime = importlib.import_module("app.scheduler_runtime")
     good = await _seed_trigger(db, status="active")
     bad = await _seed_trigger(db, status="active")
-    bad.timezone = "Nowhere/Invalid"
     await db.commit()
     scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
     scheduler.start()
@@ -348,7 +351,15 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
     monkeypatch.setattr(runtime, "async_session", TestSession)
 
     try:
-        # When the leader reconciles.
+        assert await runtime.reconcile_trigger_jobs() == 2
+        if broken == "timezone":
+            bad.timezone = "Nowhere/Invalid"
+        else:
+            # JSON null is representable even when the SQL column is NOT NULL.
+            await db.execute(
+                update(AgentTrigger).where(AgentTrigger.id == bad.id).values(schedule_config=None)
+            )
+        await db.commit()
         count = await runtime.reconcile_trigger_jobs()
 
         # Then the good trigger is scheduled, the bad one is skipped but left active.
@@ -362,3 +373,46 @@ async def test_reconciliation_skips_an_unusable_schedule_and_keeps_the_rest(
             assert refreshed_bad.next_run_at is None
     finally:
         scheduler.shutdown(wait=False)
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_keeps_registered_schedule_after_store_read_failure(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = importlib.import_module("app.scheduler_runtime")
+    active = await _seed_trigger(db, status="active")
+    scheduler = AsyncIOScheduler(jobstores={"default": MemoryJobStore()})
+    scheduler.start()
+    monkeypatch.setattr("app.scheduler.get_scheduler", lambda: scheduler)
+    monkeypatch.setattr(runtime, "get_scheduler", lambda: scheduler)
+    monkeypatch.setattr(runtime, "async_session", TestSession)
+
+    def failed_lookup(trigger_id: uuid.UUID) -> str:
+        raise SQLAlchemyError("transient store failure")
+
+    try:
+        assert await runtime.reconcile_trigger_jobs() == 1
+        monkeypatch.setattr(runtime, "get_trigger_job_schedule_fingerprint", failed_lookup)
+        with pytest.raises(SQLAlchemyError, match="transient store failure"):
+            await runtime.reconcile_trigger_jobs()
+        assert scheduler.get_job(f"trigger_{active.id}") is not None
+    finally:
+        scheduler.shutdown(wait=False)
+
+
+def test_scheduler_uses_installed_postgres_driver_for_the_libpq_dsn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+
+    from app import scheduler as module
+    from app.config import settings
+
+    monkeypatch.setattr(module, "_scheduler", None)
+    monkeypatch.setattr(
+        settings, "database_url_sync", "postgresql://localhost/moldy_pg_lane_unused"
+    )
+    store = module.get_scheduler()._jobstores["default"]  # noqa: SLF001 - inspect without opening a DB
+    assert isinstance(store, SQLAlchemyJobStore)
+    assert store.engine.url.drivername == "postgresql+psycopg"
+    store.shutdown()

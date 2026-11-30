@@ -19,10 +19,30 @@ from app.services.conversation_run_queue_mutations import (
     queue_input_not_found,
     require_queue_executable,
 )
-from app.services.conversation_run_queue_payload import JsonValue, validate_queue_input_payload
+from app.services.conversation_run_queue_payload import (
+    JsonValue,
+    matches_queue_payload,
+    validate_queue_input_payload,
+)
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 
-QueueInputSource = Literal["chat", "steer"]
+QueueInputSource = Literal[
+    "chat",
+    "steer",
+    "subagent_result",
+    "parent_instruction",
+    "conversation_message",
+    "conversation_reply",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class InputSender:
+    """The agent side that put an input here; all empty for what the user typed."""
+
+    conversation_id: uuid.UUID | None = None
+    run_id: uuid.UUID | None = None
+    task_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,8 +94,15 @@ async def enqueue_input_with_result(
     checkpoint_id: str | None,
     priority: int,
     input_id: uuid.UUID | None = None,
+    sender: InputSender | None = None,
+    delivery_key: str | None = None,
+    job_child: bool = False,
 ) -> EnqueuedConversationInput:
-    """Persist an idempotent input without allocating an active run."""
+    """Persist an idempotent input without allocating an active run.
+
+    ``job_child``: the caller established that this input may enter an independent job's
+    own conversation (its parent's follow-up); nothing else is queued there.
+    """
     user_id = context.user_id
     input_payload = validate_queue_input_payload(input_payload)
     agent_id = await require_queue_executable(db, conversation_id, context)
@@ -84,7 +111,7 @@ async def enqueue_input_with_result(
         conversation_id=conversation_id,
         context=context,
     )
-    if conversation.source == INDEPENDENT_JOB_SOURCE:
+    if conversation.source == INDEPENDENT_JOB_SOURCE and not job_child:
         raise _conflict("Independent job conversations accept only approval resumes")
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))
     existing = await db.scalar(
@@ -104,7 +131,7 @@ async def enqueue_input_with_result(
             # The worker pinned this ordinary AG-UI input after it was accepted.
             submitted_checkpoint = None
         same_request = (
-            existing.input_payload == input_payload
+            matches_queue_payload(existing.id, existing.input_payload, input_payload)
             and existing.attachment_ids == attachment_values
             and submitted_checkpoint == checkpoint_id
             and existing.source == source
@@ -132,6 +159,10 @@ async def enqueue_input_with_result(
         input_payload=input_payload,
         attachment_ids=attachment_values,
         checkpoint_id=checkpoint_id,
+        sender_conversation_id=sender.conversation_id if sender else None,
+        sender_run_id=sender.run_id if sender else None,
+        sender_task_id=sender.task_id if sender else None,
+        delivery_key=delivery_key,
     )
     db.add(queued)
     await db.flush()
@@ -146,8 +177,10 @@ async def persist_direct_input(
     client_request_id: str,
     input_payload: dict[str, JsonValue],
     attachment_ids: list[uuid.UUID],
+    source: str = "chat",
+    checkpoint_id: str | None = None,
 ) -> ConversationRunInput:
-    """Bind an accepted direct chat input to its already-created run."""
+    """Bind an accepted direct input (a message, or a stored command) to its created run."""
     conversation = await lock_owned_conversation(
         db, conversation_id=run.conversation_id, context=context
     )
@@ -172,14 +205,14 @@ async def persist_direct_input(
         user_id=run.user_id,
         run_id=run.id,
         client_request_id=client_request_id,
-        source="chat",
+        source=source,
         status="claimed",
         priority=0,
         position=(max_position or 0) + 1,
         revision=1,
         input_payload=input_payload,
         attachment_ids=[str(item) for item in attachment_ids],
-        checkpoint_id=None,
+        checkpoint_id=checkpoint_id,
         claimed_at=utc_now_naive(),
     )
     db.add(persisted)

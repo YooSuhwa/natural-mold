@@ -150,7 +150,15 @@ export function messagesFromServerMessages(
     const id = message.runtime_message_id ?? message.id
     const additional_kwargs = { metadata: { publicMessageId: message.id } }
     if (message.role === 'user') {
-      return new HumanMessage({ id, content: message.content, additional_kwargs })
+      return new HumanMessage({
+        id,
+        content: message.content,
+        additional_kwargs,
+        response_metadata: {
+          ...(message.is_steer && { moldy_steer_position: {} }),
+          ...(message.is_inbox_input && { moldy_inbox_input: true }),
+        },
+      })
     }
     if (message.role === 'tool') {
       return new ToolMessage({

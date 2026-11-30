@@ -11,6 +11,7 @@ import { useMoldyAgUiActivityEffects } from '@/lib/ag-ui/activity-effects'
 import { mergeAgUiRunActivities } from '@/lib/ag-ui/activity-native-summary'
 import { toMoldyRunActivities } from '@/lib/ag-ui/activity-projection'
 import { AgUiFollowupCompletionContext } from '@/lib/ag-ui/followup-completion-context'
+import { AgUiInboxMessageContext, AgUiSteerMessageContext } from '@/lib/ag-ui/chat-message-identity'
 import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
 import { agUiAttachmentAdapter, agUiFeedbackAdapter } from '@/lib/ag-ui/chat-adapters'
 import { useAgUiChatActions } from '@/lib/ag-ui/chat-actions'
@@ -41,6 +42,7 @@ interface AgUiRuntimeSectionProps {
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly serverActiveRunId?: string | null
+  readonly unsteerableRunId?: string | null
   readonly serverLatestRun: ConversationRun | null
   readonly serverMessages: readonly Message[]
   readonly threadProps: ThreadRenderProps
@@ -49,6 +51,7 @@ interface AgUiRuntimeSectionProps {
 export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const { conversationId, agentId, serverMessages, threadProps } = props
   const t = useTranslations('chat.page')
+  const tReconnect = useTranslations('chat.reconnect')
   const { agent, session } = useChatSession(props)
   const readSnapshot = useCallback(
     (signal?: AbortSignal) => agent.readSnapshot({ signal }),
@@ -137,14 +140,40 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const fallbackNotice = props.serverLatestRun && terminalRunNotice(props.serverLatestRun)
   const currentFailure = state.failedPhysicalRunId ?? undefined
   const matchingNotice = fallbackNotice?.id === currentFailure ? fallbackNotice : null
+  const failureReason = state.recoveryError ?? matchingNotice?.recoveryError
+  const selectedRun = state.snapshot?.selectedPhysicalRunId
+  const isModelRefused =
+    !!currentFailure &&
+    currentFailure === activityRunId &&
+    (!selectedRun || currentFailure === selectedRun) &&
+    !state.activeRunId &&
+    failureReason === 'model_refused'
+  const isStale =
+    !!currentFailure &&
+    currentFailure === activityRunId &&
+    !state.activeRunId &&
+    state.nativeActivities.some(
+      (entry) => entry.runId === currentFailure && entry.terminalRunStatus === 'stale',
+    )
   return (
     <RuntimeFrame
       runtime={runtime}
       threadProps={{
         ...threadProps,
+        emptyContent: isStale || isModelRefused ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
+            {isStale && (
+              <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+                {tReconnect('stale')}
+              </p>
+            )}
+            {isModelRefused && (
+              <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+                {t('recovery.model_refused')}
+              </p>
+            )}
             {!threadProps.readOnlyConversation && (
               <AgUiChildPendingForms
                 conversationId={conversationId}
@@ -155,16 +184,24 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
           </>
         ),
       }}
+      steerTarget={{
+        activeRunId: state.physicalRunId === props.unsteerableRunId ? null : state.physicalRunId,
+        approvalRunId:
+          !threadProps.readOnlyConversation &&
+          !(
+            props.serverLatestRun?.steer_enabled === false &&
+            props.serverLatestRun.id === state.snapshot?.physicalInterruptRunId
+          ) &&
+          currentAgUiApprovalKey(conversationId, state, state.interrupts)
+            ? state.snapshot?.physicalInterruptRunId
+            : null,
+      }}
       hitlValue={hitl}
       resetContextOnQueueAcceptance={false}
       deepAgentsState={state.deepAgentsState}
       activities={activities}
       dataUI={DATA_UI}
-      failedRunId={
-        blocksInputRetry(state.recoveryError ?? matchingNotice?.recoveryError)
-          ? undefined
-          : currentFailure
-      }
+      failedRunId={blocksInputRetry(failureReason) ? undefined : currentFailure}
       partialOutput={
         state.partialOutput === undefined ? matchingNotice?.partialOutput : state.partialOutput
       }
@@ -184,11 +221,15 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
             links={state.messageLinks}
           >
             <AgUiFollowupCompletionContext.Provider value={state.followupRunId}>
-              <AgUiChatActionContext.Provider value={actions}>
-                <CanceledRunSummaryContext.Provider value={canceledSummary}>
-                  {children}
-                </CanceledRunSummaryContext.Provider>
-              </AgUiChatActionContext.Provider>
+              <AgUiInboxMessageContext.Provider value={state.liveInboxIds}>
+                <AgUiSteerMessageContext.Provider value={state.liveSteerIds}>
+                  <AgUiChatActionContext.Provider value={actions}>
+                    <CanceledRunSummaryContext.Provider value={canceledSummary}>
+                      {children}
+                    </CanceledRunSummaryContext.Provider>
+                  </AgUiChatActionContext.Provider>
+                </AgUiSteerMessageContext.Provider>
+              </AgUiInboxMessageContext.Provider>
             </AgUiFollowupCompletionContext.Provider>
           </AgUiActivityProvider>
         </AgUiSubagentRuntimeProvider>

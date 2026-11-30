@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
@@ -12,26 +13,44 @@ from app.agent_runtime.credential_resolution import (
     resolved_llm_credential_id,
     resolved_llm_credential_scope,
 )
+from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import (
     AgentRunSource,
     make_agent_runtime_name,
     resolve_agent_run_identity,
 )
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AsyncSubagentTarget,
+    OrganizationChatConfig,
+)
 from app.agent_runtime.runtime_policy import (
     SKILL_BUILDER_RUNTIME_POLICY,
     ResolvedRuntimePolicy,
     RuntimePolicySnapshotError,
+    RuntimePolicyV1,
 )
 from app.agent_runtime.subagents import build_subagents_config
+from app.async_tasks.targets import prepared_target_ids
 from app.authz.conversation_scope import require_private_conversation
+from app.authz.independent_job_authority import supports_independent_chat_memory
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
+from app.feature_settings import (
+    AGENTS_ASYNC_SUBAGENTS,
+    CHAT_PAST_CONVERSATIONS,
+    CHAT_STEER,
+    CONVERSATION_MESSAGES,
+    effective_setting,
+)
 from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER
-from app.models.conversation import INDEPENDENT_JOB_SOURCE
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.organization import Organization
+from app.schemas.retention import org_retention
 from app.services import chat_service
 from app.services.authorized_runtime import prepare_authorized_runtime
 from app.services.conversation_run_steers import CONVERSATION_STEERS
@@ -127,6 +146,9 @@ async def resolve_agent_context(
     )
 
     fallback_chain = await stream_attr("resolve_fallback_chain")(db, agent.model_fallback_list)
+    fallback_chain = await bind_fallback_credentials(
+        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+    )
     provider_api_keys: dict[str, str | None] | None = (
         {agent.model.provider: api_key} if api_key else None
     )
@@ -136,7 +158,20 @@ async def resolve_agent_context(
         user,
     )
 
-    cfg = AgentConfig(
+    # Decided once per run: a run keeps the graph it was built with (``app.feature_settings``).
+    steerable = settings.inbox_agent_sources_enabled or (
+        conv.source != INDEPENDENT_JOB_SOURCE
+        and (await effective_setting(db, CHAT_STEER, context)).value is True
+    )
+    archive_days = org_retention(
+        await db.scalar(
+            select(Organization.settings).where(
+                Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
+            )
+        )
+    ).archive_days
+    cfg = OrganizationChatConfig(
+        archive_days=archive_days,
         org_context=context,
         provider=agent.model.provider,
         independent_job=conv.source == INDEPENDENT_JOB_SOURCE,
@@ -173,7 +208,7 @@ async def resolve_agent_context(
         agent_owner_user_id=str(agent.user_id),
         caller_user_id=str(user.id),
         archive_owner_user_id=str(conv.user_id),
-        steer_store=CONVERSATION_STEERS if conv.source != INDEPENDENT_JOB_SOURCE else None,
+        steer_store=CONVERSATION_STEERS if steerable else None,
         credential_subject_user_id=str(identity.credential_subject_user_id),
         identity_mode=identity.identity_mode,
         agent_runtime_name=identity.runtime_name,
@@ -181,6 +216,20 @@ async def resolve_agent_context(
     from app.workflows.chat_tool import specs_for_agent
 
     cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
+    # Ordinary conversations only: a side chat or the hidden room of independent work
+    # neither searches nor is found.
+    cfg.past_conversations = (
+        conv.source == "ui"
+        and runtime_policy.effective.past_conversations
+        and (await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True
+    )
+    # The same conversations the agent can look up; the target's side is the user's choice.
+    cfg.conversation_messages = (
+        conv.source == "ui"
+        and runtime_policy.effective.conversation_messages
+        and settings.inbox_agent_sources_enabled
+        and (await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True
+    )
     from app.approvals.tool_grants import live as live_tool_grants
 
     cfg.tool_grants = await live_tool_grants(db, conversation_id)
@@ -190,6 +239,9 @@ async def resolve_agent_context(
             db=db,
             parent_cfg=cfg,
             is_trigger_mode=False,
+        )
+        cfg.async_subagents = await async_subagent_targets(
+            db, conv, context, runtime_policy.effective, cfg.subagents_config
         )
     # ``.update`` (not ``=``) so the subagent secrets already unioned into the
     # set by ``build_subagents_config`` above survive (ADR-021 H1).
@@ -301,3 +353,53 @@ async def _resolve_skill_builder_agent_context(
     )
     cfg.secret_values.update(collect_cfg_secret_values(cfg))
     return cfg
+
+
+async def async_subagent_targets(
+    db: AsyncSession,
+    conv: Conversation,
+    context: OrgContext,
+    policy: RuntimePolicyV1,
+    subagents: list[dict[str, Any]],
+) -> tuple[AsyncSubagentTarget, ...]:
+    """The connected subagents this conversation's agent may start in the background.
+
+    Only an ordinary conversation made on the chat screen starts them: not a side chat,
+    not the hidden room of independent work. The agent's editor names the subagents; the
+    organization allows the feature; the installation accepts agent input.
+    """
+    chosen = policy.async_subagents.agents if policy.async_subagents else {}
+    if (
+        not chosen
+        or not subagents
+        or conv.source not in {"ui", "draft"}
+        or conv.side_chat_parent_id is not None
+        or not settings.inbox_agent_sources_enabled
+        or (await effective_setting(db, AGENTS_ASYNC_SUBAGENTS, context)).value is not True
+    ):
+        return ()
+    from app.agent_runtime.runtime_subagent_normalization import (
+        _MOLDY_ACTOR_ID_KEY as MOLDY_ACTOR_ID_KEY,
+    )
+
+    candidates = {
+        uuid.UUID(str(spec[MOLDY_ACTOR_ID_KEY]))
+        for spec in subagents
+        if str(spec.get(MOLDY_ACTOR_ID_KEY)) in chosen
+    }
+    eligible = {
+        str(agent_id)
+        for agent_id in await prepared_target_ids(db, context, candidates)
+        if await supports_independent_chat_memory(db, context, agent_id)
+    }
+    return tuple(
+        AsyncSubagentTarget(
+            agent_id=str(spec[MOLDY_ACTOR_ID_KEY]),
+            name=str(spec["name"]),
+            description=str(spec.get("description") or ""),
+            notify_parent=chosen[str(spec[MOLDY_ACTOR_ID_KEY])].notify_parent,
+            update_strategy=chosen[str(spec[MOLDY_ACTOR_ID_KEY])].update_strategy,
+        )
+        for spec in subagents
+        if str(spec.get(MOLDY_ACTOR_ID_KEY)) in eligible
+    )

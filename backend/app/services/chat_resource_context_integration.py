@@ -13,7 +13,11 @@ from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_parent_scoped
 from app.exceptions import AppError
 from app.models.conversation import Conversation
-from app.models.conversation_run_input import ConversationRunInput, JsonValue
+from app.models.conversation_run_input import (
+    REFUSED_PAYLOAD_DIGEST,
+    ConversationRunInput,
+    JsonValue,
+)
 from app.schemas.chat_resource_context import (
     ChatResourceContextRequest,
     FrozenChatResourceContext,
@@ -111,6 +115,13 @@ async def freeze_queued_resource_context_payload(
             if request is not None
             else []
         )
+        if REFUSED_PAYLOAD_DIGEST in stored_payload and request is not None:
+            return {
+                **sanitized,
+                PUBLIC_RESOURCE_CONTEXT_KEY: [
+                    item.model_dump(mode="json", exclude_none=True) for item in request.resources
+                ],
+            }
         if public_input_payload(stored_payload) == sanitized and existing_refs == incoming_refs:
             return stored_payload
         return sanitized

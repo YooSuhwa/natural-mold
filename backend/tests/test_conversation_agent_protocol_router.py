@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 from contextlib import suppress
 from datetime import UTC, datetime
 from datetime import UTC as _FIXTURE_UTC
@@ -956,6 +957,35 @@ async def test_thread_state_falls_back_to_legacy_trace_when_checkpointer_is_empt
     assert messages[1]["type"] == "ai"
     assert messages[1]["content"] == "legacy hi"
     assert messages[1]["usage_metadata"]["input_tokens"] == 3
+
+
+@pytest.mark.asyncio
+async def test_thread_stream_releases_initial_read_before_sending_events(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.routers import conversation_agent_protocol as router
+
+    conversation = await _seed_conversation(db)
+    sessions: list[AsyncSession] = []
+    original = router.get_owned_thread
+
+    async def capture_session(session: AsyncSession, **kwargs: Any) -> Conversation:
+        thread = await original(session, **kwargs)
+        assert session.in_transaction()
+        sessions.append(session)
+        return thread
+
+    async def finite_stream(**kwargs: Any) -> AsyncIterator[str]:
+        assert kwargs["context"].user_id == TEST_USER_ID
+        assert not sessions[0].in_transaction()
+        yield ": ready\n\n"
+
+    monkeypatch.setattr(router, "get_owned_thread", capture_session)
+    monkeypatch.setattr(router, "protocol_thread_stream_generator", finite_stream)
+    path = f"/api/conversations/{conversation.id}/langgraph/threads/{conversation.id}/stream/events"
+    response = await client.post(path, json={})
+    assert response.status_code == 200
+    assert ": ready" in response.text
 
 
 @pytest.mark.asyncio

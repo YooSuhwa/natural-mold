@@ -21,6 +21,7 @@ from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.job import Job
 from app.services import ag_ui_deferred_delivery as delivery
 from app.services import (
     conversation_run_queue_worker,
@@ -35,8 +36,9 @@ from tests.test_ag_ui_pending_checkpoint import PausedChat, ask
 from tests.test_ag_ui_pending_checkpoint import chat as chat
 
 
+@pytest.mark.parametrize("worker_available", [False, True])
 async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
-    chat: PausedChat, monkeypatch: pytest.MonkeyPatch
+    chat: PausedChat, monkeypatch: pytest.MonkeyPatch, worker_available: bool
 ) -> None:
     for module in (
         conversation_run_queue_worker,
@@ -72,6 +74,9 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
         }
     )
     with monkeypatch.context() as before_crash:
+        before_crash.setattr(
+            "app.services.ag_ui_submission.runs_on_worker", AsyncMock(return_value=worker_available)
+        )
         lost_launch = AsyncMock()
         before_crash.setattr(delivery, "dispatch_ag_ui_run", lost_launch)
         accepted = await submit_ag_ui_run(
@@ -85,6 +90,11 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
         assert accepted.run_id is not None
         lost_launch.assert_awaited_once_with(accepted.run_id)
 
+    # Losing the wake after commit must leave both the sealed resume and its worker job.
+    jobs = list(await chat.db.scalars(select(Job).where(Job.type == "conversation.run")))
+    assert [job.payload for job in jobs] == (
+        [{"run_id": str(accepted.run_id)}] if worker_available else []
+    )
     await chat.db.refresh(approval)
     assert (approval.status, approval.decisions, approval.decision_no, approval.resumed_run_id) == (
         "approved",

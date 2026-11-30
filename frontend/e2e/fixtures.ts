@@ -35,6 +35,7 @@ type ErrorCollector = {
   console: string[]
   page: string[]
   network: NetworkFailureCode[]
+  confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string): boolean
 }
 
 const E2E_USER = {
@@ -168,6 +169,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     const errors: ErrorCollector = {
       console: [],
       page: [],
+      confirmStaleReattachment: (threadId, runId, physicalRunId) =>
+        completedResponses?.confirmStaleReattachment(threadId, runId, physicalRunId) ?? false,
       get network(): NetworkFailureCode[] {
         return collectNetworkFailureCodes(
           persistentNetworkCodes,

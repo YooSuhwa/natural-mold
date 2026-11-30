@@ -5,6 +5,7 @@ import { ScopedIntlProvider } from '@/i18n/scoped-messages'
 const AGENT_MESSAGE_NAMESPACES = [
   'agent',
   'chat',
+  'approvals',
   'model',
   'skill',
   'usage',
@@ -18,6 +19,8 @@ const AGENT_MESSAGE_NAMESPACES = [
   'workflows',
   // Tool approval: the settings panel, the approval card's grant and the chips (approval-modes-plan).
   'toolApproval',
+  // The agent settings say why a toggle is locked while its organization feature is off.
+  'featureSettings',
 ] as const
 
 export default function AgentsLayout({ children }: { children: ReactNode }) {

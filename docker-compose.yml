@@ -78,6 +78,19 @@ x-backend-environment: &backend-environment
   # gpu, kubernetes, airgapped); it changes no behaviour by itself.
   INSTALL_PROFILE: ${INSTALL_PROFILE:-minimal}
 
+x-run-environment: &run-environment
+  <<: *backend-environment
+  MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
+  # Skill scripts run in throwaway sandboxes; false runs them in this container.
+  SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
+  SKILL_SANDBOX_DOMAIN: opensandbox:8090
+  SKILL_SANDBOX_USE_SERVER_PROXY: "true"
+  SKILL_SANDBOX_IMAGE: moldy-skill-sandbox:local
+  # Empty runs the guardrail Korean rules pack only.
+  GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
+  # Empty uses the suffix list for Korean memory terms (`--profile search` adds Nori).
+  OPENSEARCH_URL: ${OPENSEARCH_URL-}
+
 # Secrets (ENCRYPTION_KEYS, JWT_SECRET, optional LLM keys) may come from
 # backend/.env — the same file the local-dev workflow creates. Optional: without
 # it the generated runtime files are used. `environment:` wins over this file.
@@ -420,7 +433,7 @@ services:
   # Generic background jobs (app/jobs): a separate process that claims due jobs from the
   # jobs table and runs them in each job's company session. More replicas share the
   # queue safely (FOR UPDATE SKIP LOCKED); a stopped worker's jobs are taken again.
-  worker:
+  worker: &job-worker
     build: *backend-build
     entrypoint: *backend-entrypoint
     command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker"]
@@ -444,20 +457,10 @@ services:
     ports:
       - "${MOLDY_BACKEND_PORT:-8001}:8000"
     environment:
-      <<: *backend-environment
+      <<: *run-environment
       CHECKPOINTER_POOL_MIN_SIZE: ${CHECKPOINTER_POOL_MIN_SIZE:-4}
       CHECKPOINTER_POOL_MAX_SIZE: ${CHECKPOINTER_POOL_MAX_SIZE:-20}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:${MOLDY_FRONTEND_PORT:-3000},http://127.0.0.1:${MOLDY_FRONTEND_PORT:-3000}}
-      MOLDY_DEMO_SCRIPTED_MODEL: ${MOLDY_DEMO_SCRIPTED_MODEL:-false}
-      # Skill scripts run in throwaway sandboxes; false runs them in this container.
-      SKILL_SANDBOX_ENABLED: ${SKILL_SANDBOX_ENABLED:-true}
-      SKILL_SANDBOX_DOMAIN: opensandbox:8090
-      SKILL_SANDBOX_USE_SERVER_PROXY: "true"
-      SKILL_SANDBOX_IMAGE: moldy-skill-sandbox:local
-      # Empty runs the guardrail Korean rules pack only.
-      GUARDRAIL_PII_MODEL_URL: ${GUARDRAIL_PII_MODEL_URL-http://pii-detector:8095}
-      # Empty uses the suffix list for Korean memory terms (`--profile search` adds Nori).
-      OPENSEARCH_URL: ${OPENSEARCH_URL-}
     env_file: *backend-env-file
     volumes:
       # Persist skills, uploads, artifacts, and agent images across recreation.
@@ -473,7 +476,7 @@ services:
       timeout: 5s
       retries: 30
       start_period: 20s
-    depends_on:
+    depends_on: &run-dependencies
       postgres:
         condition: service_healthy
       openfga:
@@ -487,6 +490,12 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  run-worker:
+    <<: *job-worker
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.jobs.worker", "--types", "conversation.run,trigger.run,agent_api.run"]
+    environment: *run-environment
+    depends_on: *run-dependencies
+
   frontend:
     build:
       context: .
@@ -498,7 +507,6 @@ services:
         # Changing it (or MOLDY_BACKEND_PORT) needs `up -d --build`.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
         NEXT_PUBLIC_CHAT_RUNTIME: ${NEXT_PUBLIC_CHAT_RUNTIME:-ag_ui}
-        NEXT_PUBLIC_CHAT_STEER_ENABLED: ${NEXT_PUBLIC_CHAT_STEER_ENABLED:-false}
     ports:
       - "${MOLDY_FRONTEND_PORT:-3000}:3000"
     environment:
@@ -506,7 +514,6 @@ services:
       # backend; pages fetch it from the browser.
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
       NEXT_PUBLIC_CHAT_RUNTIME: ${NEXT_PUBLIC_CHAT_RUNTIME:-ag_ui}
-      NEXT_PUBLIC_CHAT_STEER_ENABLED: ${NEXT_PUBLIC_CHAT_STEER_ENABLED:-false}
     healthcheck:
       test:
         - CMD

@@ -76,7 +76,10 @@ async def test_unknown_writer_never_reenters_sandbox_even_after_it_expires(
     assert not await leases.complete_maintenance(db, recovery, manifest={}, now=START + STEP)
     assert await leases.mark_unresolved(db, recovery, "unconfirmed_writer", now=START + STEP)
     assert await _maintenance(db, scope, 9) is None
-    assert await leases.acquire(db, scope, ttl=STEP, now=START + 9 * STEP) is None
+    # D2: the unresolved sandbox is never entered again, but it no longer blocks the
+    # conversation; the next call gets a new sandbox.
+    fresh = await leases.acquire(db, scope, ttl=STEP, now=START + 9 * STEP)
+    assert fresh and fresh.action == "create" and fresh.workspace_id != expired.workspace_id
     row = await db.get(GoalSandbox, expired.workspace_id)
     assert row and row.state == "unresolved" and row.resolution_reason == "unconfirmed_writer"
 
@@ -248,3 +251,118 @@ async def test_unapproved_or_changed_skill_cannot_attach_to_workspace(
         replace(shared, skill_id=uuid4())
     with pytest.raises(ValueError, match="approved sandbox skill set"):
         replace(shared, skill_set=((scope.skill_id, scope.skill_hash), (scope.skill_id, "4" * 64)))
+
+
+# --- D2: conversation workspaces ---------------------------------------------------------
+
+
+async def _ready(db: AsyncSession, scope: leases.SandboxScope, at: datetime) -> leases.SandboxClaim:
+    claim = await leases.acquire(db, scope, ttl=STEP, now=at)
+    assert claim is not None and claim.action == "create"
+    assert await leases.bind_provider(db, claim, f"provider-{uuid4()}", now=at)
+    assert await leases.record_outputs_ready(db, claim, manifest={}, run_id=uuid4(), now=at)
+    assert await leases.finish(db, claim, manifest={}, now=at)
+    return claim
+
+
+def test_a_goal_is_optional_but_whole() -> None:
+    base: dict = {
+        "tenant_id": TENANT,
+        "org_id": ORG,
+        "user_id": uuid4(),
+        "conversation_id": uuid4(),
+        "agent_id": uuid4(),
+        "skill_id": uuid4(),
+        "policy_version": 1,
+        "policy_hash": "1" * 64,
+        "skill_hash": "2" * 64,
+        "image": "sha256:123",
+    }
+    conversation = leases.SandboxScope(**base, goal_id=None, goal_version=None)
+    legacy = leases.SandboxScope(**base, goal_id=uuid4(), goal_version=1)
+    assert conversation.fingerprint != legacy.fingerprint
+    for goal_id, goal_version in ((uuid4(), None), (None, 1), (uuid4(), 0)):
+        with pytest.raises(ValueError, match="goal|version"):
+            leases.SandboxScope(**base, goal_id=goal_id, goal_version=goal_version)
+
+
+async def test_a_legacy_goal_workspace_keeps_its_stored_fingerprint(
+    db: AsyncSession, scope: leases.SandboxScope
+) -> None:
+    claim = await _ready(db, scope, START)
+    row = await db.get(GoalSandbox, claim.workspace_id)
+    assert row is not None and row.goal_id == scope.goal_id
+    assert leases.SandboxScope.from_workspace(row).fingerprint == row.scope_hash
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"goal_id": None, "goal_version": None},  # the legacy goal workspace → conversation
+        {"policy_version": 2, "policy_hash": "3" * 64},
+        {"skill_hash": "4" * 64},
+        {"image": "sha256:456"},
+    ],
+)
+async def test_a_new_generation_retires_the_old_workspace(
+    db: AsyncSession, scope: leases.SandboxScope, change: dict
+) -> None:
+    old = await _ready(db, scope, START)
+    new = await leases.acquire(db, replace(scope, **change), ttl=STEP * 10, now=START + STEP)
+    assert new is not None and new.action == "create" and new.workspace_id != old.workspace_id
+    row = await db.get(GoalSandbox, old.workspace_id)
+    assert row and (row.state, row.resolution_reason) == ("retiring", "superseded")
+    deleting = await _maintenance(db, scope, 2)
+    assert deleting and deleting.workspace_id == old.workspace_id and deleting.action == "delete"
+    assert await leases.complete_maintenance(db, deleting, now=START + 2 * STEP)
+    row = await db.get(GoalSandbox, old.workspace_id)
+    assert row and row.state == "deleted"
+
+
+async def test_a_retired_workspace_waits_for_its_reader(
+    db: AsyncSession, scope: leases.SandboxScope
+) -> None:
+    old = await _ready(db, scope, START)
+    token = await leases.acquire_read(db, scope, ttl=STEP * 5, now=START)
+    assert token is not None
+    newer = replace(scope, policy_version=2, policy_hash="3" * 64)
+    assert await leases.acquire(db, newer, ttl=STEP * 10, now=START + STEP)
+    assert await _maintenance(db, scope, 2) is None  # the read still holds it
+    assert await leases.release_read(db, scope, token, now=START + 2 * STEP)
+    deleting = await _maintenance(db, scope, 2)
+    assert deleting and deleting.workspace_id == old.workspace_id
+
+
+async def test_busy_and_other_skill_workspaces_are_left_alone(
+    db: AsyncSession, scope: leases.SandboxScope
+) -> None:
+    busy = await leases.acquire(db, scope, ttl=STEP * 10, now=START)
+    assert busy is not None
+    other_skill = await _ready(db, replace(scope, skill_id=uuid4()), START)
+    newer = replace(scope, policy_version=2, policy_hash="3" * 64)
+    assert await leases.acquire(db, newer, ttl=STEP, now=START + STEP)
+    busy_row = await db.get(GoalSandbox, busy.workspace_id)
+    other_row = await db.get(GoalSandbox, other_skill.workspace_id)
+    assert busy_row and busy_row.state == "executing"
+    assert other_row and other_row.state == "ready"
+
+
+async def test_a_workspace_waiting_for_deletion_does_not_block_the_conversation(
+    db: AsyncSession, scope: leases.SandboxScope
+) -> None:
+    """After a crash recovery the row waits for deletion (``retiring``) under the same
+    fingerprint; a conversation-wide scope would otherwise stay blocked until it is gone."""
+    run = uuid4()
+    claim = await _start(db, scope)
+    assert await leases.record_outputs_ready(db, claim, manifest=MANIFEST, run_id=run, now=START)
+    recovery = await _maintenance(db, scope, 2)
+    assert recovery and recovery.action == "recover"
+    assert await leases.complete_maintenance(db, recovery, manifest=MANIFEST, now=START + 2 * STEP)
+    row = await db.get(GoalSandbox, claim.workspace_id)
+    assert row and row.state == "retiring"
+    fresh = await leases.acquire(db, scope, ttl=STEP * 10, now=START + 2 * STEP)
+    assert fresh and fresh.action == "create" and fresh.workspace_id != claim.workspace_id
+    deleting = await _maintenance(db, scope, 3)
+    assert deleting and deleting.workspace_id == claim.workspace_id
+    assert deleting.action == "delete"
+    assert await leases.complete_maintenance(db, deleting, now=START + 3 * STEP)

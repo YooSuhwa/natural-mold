@@ -7,6 +7,7 @@ import { memoryApi, memoryExportPath, type MemoryListParams } from '@/lib/api/me
 import { downloadApiFile } from '@/lib/hooks/use-api-object-url'
 import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
 import type {
+  AgentMemoDecision,
   AgentMemorySettingsUpdate,
   MemoryExportFormat,
   MemoryProfileKind,
@@ -28,6 +29,8 @@ export const memoryKeys = {
   settings: ['memory', 'settings'] as const,
   userSettings: ['memory', 'settings', 'user'] as const,
   agentSettings: (agentId: string) => ['memory', 'settings', 'agent', agentId] as const,
+  agentMemo: (agentId: string) => ['memory', 'agent-memo', agentId] as const,
+  agentMemoProposals: (agentId: string) => [...memoryKeys.agentMemo(agentId), 'proposals'] as const,
   proposal: (proposalId: string) => ['memory', 'proposal', proposalId] as const,
   policy: ['memory', 'policy'] as const,
   list: (params?: MemoryListParams) => ['memory', 'records', params ?? {}] as const,
@@ -77,6 +80,46 @@ export function useUpdateAgentMemorySettings(agentId: string) {
   return useMutation({
     mutationFn: (data: AgentMemorySettingsUpdate) => memoryApi.updateAgentSettings(agentId, data),
     onSuccess: () => invalidateMemory(qc),
+  })
+}
+
+export function useAgentMemo(agentId: string) {
+  return useQuery({
+    queryKey: memoryKeys.agentMemo(agentId),
+    queryFn: () => memoryApi.getAgentMemo(agentId),
+  })
+}
+
+export function useAgentMemoProposals(agentId: string) {
+  return useQuery({
+    queryKey: memoryKeys.agentMemoProposals(agentId),
+    queryFn: () => memoryApi.listAgentMemoProposals(agentId),
+  })
+}
+
+export function useSetAgentMemoEnabled(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (enabled: boolean) => memoryApi.setAgentMemoEnabled(agentId, enabled),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId), exact: true }),
+  })
+}
+
+export function useUpdateAgentMemoContent(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ content, revision }: { content: string; revision: string }) =>
+      memoryApi.updateAgentMemoContent(agentId, content, revision),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId), exact: true }),
+  })
+}
+
+export function useDecideAgentMemoProposal(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ proposalId, decision }: { proposalId: string; decision: AgentMemoDecision }) =>
+      memoryApi.decideAgentMemoProposal(agentId, proposalId, decision),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId) }),
   })
 }
 

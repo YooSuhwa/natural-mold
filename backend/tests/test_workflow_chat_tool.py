@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_config import AgentConfig
 from app.models.audit_event import AuditEvent
+from app.models.conversation_run import ConversationRun
 from app.models.workflow import Workflow, WorkflowRun
 from app.workflows import chat_resume, chat_tool
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
@@ -283,7 +284,20 @@ async def test_the_sweep_picks_ended_chat_runs_once_and_skips_chats_no_longer_wa
         run("running", parent=True),
         run("failed", parent=False),
     )
-    db.add_all([ended, running, plain])
+    finishing = run("completed", parent=True)
+    parent = ConversationRun(
+        id=uuid.uuid4(),
+        conversation_id=finishing.parent_conversation_id,
+        agent_id=agent.id,
+        user_id=TEST_USER_ID,
+        org_id=TEST_ORG_ID,
+        tenant_id=TEST_TENANT_ID,
+        source="chat",
+        status="running",
+        is_active=True,
+    )
+    finishing.parent_conversation_run_id = parent.id
+    db.add_all([ended, running, plain, parent, finishing])
     await db.commit()
 
     due = await chat_resume._due()
@@ -293,6 +307,11 @@ async def test_the_sweep_picks_ended_chat_runs_once_and_skips_chats_no_longer_wa
     assert await chat_resume.resume_finished_chats() == {}
     await db.refresh(ended)
     assert ended.chat_resumed_at is not None
+    await db.refresh(finishing)
+    assert finishing.chat_resumed_at is None
+    parent.status, parent.is_active = "interrupted", False
+    await db.commit()
+    assert [row[0] for row in await chat_resume._due()] == [finishing.id]
 
 
 def test_the_waiting_interrupt_is_found_by_its_run() -> None:

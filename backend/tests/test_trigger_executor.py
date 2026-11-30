@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.dependencies import CurrentUser
@@ -692,6 +693,27 @@ async def test_execute_trigger_skips_when_run_in_flight():
             .all()
         )
         assert [row.id for row in rows] == [in_flight_id]  # no second run created
+
+
+@pytest.mark.asyncio
+async def test_run_now_returns_the_completed_run_from_the_request_session(
+    client: AsyncClient,
+) -> None:
+    trigger_id, _ = await _seed_full_setup()
+    with (
+        patch("app.agent_runtime.trigger_executor.execute_agent_invoke", return_value="result"),
+        patch("app.agent_runtime.trigger_executor.async_session", TestSession),
+    ):
+        response = await client.post(f"/api/triggers/{trigger_id}/run-now")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["status"], body["source"], body["output_preview"]) == (
+        "success",
+        "run_now",
+        "result",
+    )
+    assert body["error_message"] is None
 
 
 @pytest.mark.asyncio

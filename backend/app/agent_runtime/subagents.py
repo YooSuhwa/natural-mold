@@ -20,9 +20,9 @@ from app.agent_runtime.runtime_component_builder import (
 )
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
-from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
-from app.config import settings
+from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
 from app.error_codes import agent_not_found
+from app.feature_settings import child_instructions_allowed
 from app.guardrails.tool_risk import skills_on
 from app.models.agent import Agent
 from app.services import chat_service
@@ -103,28 +103,29 @@ async def build_subagents_config(
     """
 
     assert_pre_marker("build_subagents_config")
-    await load_agent_tree_for_execution(
+    snapshot = await require_executable_agent_tree(
         db,
         AgentExecutionTarget(parent_agent.id, parent_cfg.org_context, run=True),
     )
-    # The tree lock re-reads the Agent rows with populate_existing, which resets the
-    # children's lazy relationships (model, links, skills): re-hydrate the tree with the
-    # runtime eager loads before the loop reads them (F-08; MissingGreenlet otherwise).
-    if (
-        await chat_service.get_run_agent_with_tools(db, parent_agent.id, parent_cfg.org_context)
-        is None
-    ):
-        raise agent_not_found()
-    parent_identity = _parent_identity_from_config(
-        parent_cfg,
-        is_trigger_mode=is_trigger_mode,
+    parent_identity = _parent_identity_from_config(parent_cfg, is_trigger_mode=is_trigger_mode)
+    if not snapshot.edges:
+        return [], {}
+    loaded = await chat_service.get_run_agent_with_tools(
+        db, parent_agent.id, parent_cfg.org_context
     )
+    if loaded is None:
+        raise agent_not_found()
     subagents: list[dict[str, Any]] = []
     display_names: dict[str, str] = {}
 
     plan = parent_cfg.access_plan  # F-06: the links the parent's run may bind
     company = parent_cfg.tool_risk
-    links = plan.sub_agent_links if plan is not None else parent_agent.sub_agent_links
+    # The access plan can come from an earlier session. Keep its authorization
+    # decisions, but bind children from the tree loaded under the current locks.
+    links = loaded.sub_agent_links
+    if plan is not None:
+        allowed = {link.sub_agent_id for link in plan.sub_agent_links}
+        links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
     if links and parent_cfg.run_path == "chat" and not is_trigger_mode:
         from app.child_tasks.persistence import has_open_child_tasks
@@ -132,7 +133,7 @@ async def build_subagents_config(
 
         conversation_id = parse_uuid(parent_cfg.thread_id)
         if conversation_id and (
-            settings.child_tasks_enabled
+            await child_instructions_allowed(db, parent_cfg.org_context)
             or await has_open_child_tasks(
                 db, context=parent_cfg.org_context, conversation_id=conversation_id
             )

@@ -48,6 +48,9 @@ async def test_unsupported_shape_or_flag_off_uses_the_legacy_path(
     assert materialized == ([1] if enabled else []) and kit.SENDS == []
     state = await apikit.rows(api)
     assert state.run.status == "completed" and state.run.runtime_materialized_at is None
+    [envelope] = state.envelopes
+    assert envelope.output == {"answer": "legacy"}
+    assert envelope.finished_at == state.run.completed_at
 
 
 async def _post_wait(client: AsyncClient, api: apikit.ApiRun, agent_id: str) -> dict[str, Any]:

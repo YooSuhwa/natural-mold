@@ -16,6 +16,7 @@ from app import database
 from app.config import settings
 from app.database import SessionTenant, tenant_session
 from app.models import Organization, Tenant
+from app.models.goal_sandbox import GoalSandbox
 from app.services import goal_sandbox_leases as leases
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 
@@ -148,6 +149,69 @@ async def _ready_workspace(app_maker: Maker, scope: leases.SandboxScope) -> leas
         assert await leases.record_outputs_ready(db, claim, manifest={})
         assert await leases.finish(db, claim, manifest={})
     return claim
+
+
+@pytest.mark.parametrize("released_state", ["unresolved", "retiring", "deleting"])
+async def test_acquire_ignores_the_released_row_for_the_same_scope(
+    lab: RlsLab, app_maker: Maker, released_state: str
+) -> None:
+    scope = replace(_scope(lab), goal_id=None, goal_version=None)
+    released = await _ready_workspace(app_maker, scope)
+    tenant = SessionTenant(scope.tenant_id, scope.user_id)
+    operation = (
+        {
+            "operation_token": uuid4(),
+            "operation_until": datetime.now(UTC).replace(tzinfo=None) + TTL,
+        }
+        if released_state == "deleting"
+        else {}
+    )
+    async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+        await db.execute(
+            sa.update(GoalSandbox)
+            .where(GoalSandbox.id == released.workspace_id)
+            .values(state=released_state, **operation)
+        )
+
+    async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+        # PostgreSQL may use a heap scan for this lookup. The pre-existing row must
+        # be excluded even when it is visited before the newly inserted live row.
+        await db.execute(sa.text("SET LOCAL enable_indexscan = off"))
+        await db.execute(sa.text("SET LOCAL enable_bitmapscan = off"))
+        claim = await leases.acquire(db, scope, ttl=TTL)
+        assert claim is not None
+        assert claim.workspace_id != released.workspace_id
+        assert claim.action == "create"
+        prior = await db.get(GoalSandbox, released.workspace_id)
+        assert prior is not None and prior.state == released_state
+
+
+async def test_new_generations_skip_a_locked_workspace_and_retire_it_later(
+    lab: RlsLab, app_maker: Maker
+) -> None:
+    original = _scope(lab)
+    prior = await _ready_workspace(app_maker, original)
+    tenant = SessionTenant(original.tenant_id, original.user_id)
+    current = replace(original, policy_version=2)
+    next_scope = replace(original, policy_version=3)
+
+    async with tenant_session(tenant, maker=app_maker) as owner, owner.begin():
+        assert await owner.get(GoalSandbox, prior.workspace_id, with_for_update=True) is not None
+
+        async def acquire_new(scope: leases.SandboxScope) -> None:
+            async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+                await db.execute(sa.text("SET LOCAL lock_timeout = '2s'"))
+                claim = await leases.acquire(db, scope, ttl=TTL)
+                assert claim is not None and claim.action == "create"
+
+        await asyncio.gather(acquire_new(current), acquire_new(next_scope))
+
+    async with tenant_session(tenant, maker=app_maker) as db, db.begin():
+        retry = replace(original, policy_version=4)
+        assert await leases.acquire(db, retry, ttl=TTL) is not None
+        retired = await db.get(GoalSandbox, prior.workspace_id)
+        assert retired is not None
+        assert (retired.state, retired.resolution_reason) == ("retiring", "superseded")
 
 
 async def test_ready_workspace_can_be_claimed_for_execution_or_pause_once(

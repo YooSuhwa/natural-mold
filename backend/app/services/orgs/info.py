@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import audit_actions
 from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_control
+from app.feature_settings import CHAT_WORKSPACE, LEGACY_WORKSPACE_KEY, with_feature
 from app.schemas.org import OrganizationPatch, OrganizationSettings, OrganizationView
 from app.services import audit_service
 from app.services.orgs.versioning import bump_version, require_current_version, utc_timestamp
@@ -46,7 +47,10 @@ async def update_organization_info(
     require_current_version(organization, mutation.expected_version)
     settings = dict(organization.settings)
     if payload.settings is not None:
-        settings.update(payload.settings.update_values())
+        changes = payload.settings.update_values()
+        settings.update(changes)
+        if LEGACY_WORKSPACE_KEY in changes:
+            settings = with_feature(settings, CHAT_WORKSPACE, changes[LEGACY_WORKSPACE_KEY] is True)
     name = payload.name if payload.name is not None else organization.name
     if name == organization.name and settings == organization.settings:
         return organization_view(context)

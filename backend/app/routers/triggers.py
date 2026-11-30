@@ -30,7 +30,11 @@ from app.schemas.trigger import (
     TriggerUpdate,
 )
 from app.services import audit_service, trigger_service
-from app.services.trigger_schedule_service import LIMIT_MESSAGE, TOO_FREQUENT_MESSAGE
+from app.services.trigger_schedule_service import (
+    LIMIT_MESSAGE,
+    TOO_FREQUENT_MESSAGE,
+    get_trigger_run,
+)
 
 router = APIRouter(tags=["triggers"])
 # Triggers are PRIVATE; create/update/run-now also re-check agent#can_run (plan 9.1, D-06).
@@ -193,9 +197,22 @@ async def run_trigger_now(
     await require_agent_run(context, trigger.agent_id, authz=authz)
 
     from app.agent_runtime.trigger_executor import execute_trigger
+    from app.conversation_runs import triggers as trigger_jobs
 
     try:
-        run = await execute_trigger(str(trigger_id), force=True)
+        # A run worker executes it when one serves trigger firings; otherwise it runs here.
+        handled, run = await trigger_jobs.run_now(db, context, trigger_id)
+        if not handled:
+            # Execution rechecks the trigger in its own session. Release this read
+            # transaction while the model runs.
+            await db.commit()
+            executed = await execute_trigger(str(trigger_id), force=True)
+            # Execution uses its own session and can return a partially loaded run.
+            run = (
+                await get_trigger_run(db, trigger_id, user.id, executed.id)
+                if executed is not None
+                else None
+            )
     except trigger_service.TriggerRunInFlightError:
         raise trigger_already_running() from None
     if run is None:

@@ -11,7 +11,14 @@ from langchain_core.messages import BaseMessage
 from app.agent_runtime.message_utils import content_to_text, parse_msg_id
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.streaming import _is_tool_selector_json
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+from app.schemas.conversation_graph_input import (
+    INBOX_AUTHOR,
+    INBOX_STEER_AUTHOR,
+    STEER_AUTHOR,
+    STEER_INPUT_MARKER,
+    agent_inbox_metadata,
+    public_steer_metadata,
+)
 
 if TYPE_CHECKING:
     from app.services.ag_ui_snapshot_history import SnapshotMessageRef
@@ -49,7 +56,11 @@ def _visible_message(
     if (
         (isinstance(name, str) and name in _MODEL_INPUT_NAMES)
         or (isinstance(extra, Mapping) and extra.get("lc_source"))
-        or (isinstance(response, Mapping) and response.get(STEER_INPUT_MARKER))
+        or (
+            isinstance(response, Mapping)
+            and response.get(STEER_INPUT_MARKER)
+            and not (role == "user" and public_steer_metadata(response))
+        )
     ):
         return None
     raw_id = _saved_field(message, "id")
@@ -57,6 +68,11 @@ def _visible_message(
         "id": raw_id if isinstance(raw_id, str) and raw_id else fallback_id,
         "role": role,
     }
+    if role == "user":
+        if public_steer_metadata(response):
+            result["name"] = INBOX_STEER_AUTHOR if agent_inbox_metadata(response) else STEER_AUTHOR
+        elif agent_inbox_metadata(response):
+            result["name"] = INBOX_AUTHOR
     if role == "tool":
         call_id = _saved_field(message, "tool_call_id")
         if not isinstance(call_id, str) or not call_id or name == "ToolSelectionResponse":

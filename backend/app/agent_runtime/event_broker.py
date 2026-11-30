@@ -112,6 +112,7 @@ class EventBroker:
         self._closed = False
         self._error: Exception | None = None
         self._last_event_id: str | None = None
+        self._published_count = 0
         self.created_at: datetime = datetime.now(UTC).replace(tzinfo=None)
         self.closed_at: datetime | None = None
 
@@ -126,6 +127,11 @@ class EventBroker:
     @property
     def error(self) -> Exception | None:
         return self._error
+
+    @property
+    def published_count(self) -> int:
+        """Include anonymous events as well as events with resumable IDs."""
+        return self._published_count
 
     def has_event_id(self, event_id: str | None) -> bool:
         """Return whether ``event_id`` is still present in the in-memory buffer."""
@@ -148,6 +154,7 @@ class EventBroker:
         if self._closed:
             return
         self._buffer.append(evt)
+        self._published_count += 1
         evt_id = evt.get("id")
         if isinstance(evt_id, str) and evt_id:
             self._last_event_id = evt_id

@@ -76,7 +76,7 @@ class LimitState:
         return None if self.limit is None else max(self.limit - self.used, Decimal(0))
 
 
-def _zone(tenant_settings: Mapping[str, object] | None) -> ZoneInfo:
+def company_timezone(tenant_settings: Mapping[str, object] | None) -> ZoneInfo:
     name = (tenant_settings or {}).get("timezone")
     try:
         return ZoneInfo(name if isinstance(name, str) and name else DEFAULT_TIMEZONE)
@@ -95,7 +95,7 @@ def _boundary(first: date, zone: ZoneInfo) -> date:
 
 
 def period_of(tenant_settings: Mapping[str, object] | None, now: datetime | None = None) -> Period:
-    zone = _zone(tenant_settings)
+    zone = company_timezone(tenant_settings)
     moment = now or datetime.now(UTC)
     first = moment.astimezone(zone).date().replace(day=1)
     if moment.astimezone(UTC).date() < _boundary(first, zone):

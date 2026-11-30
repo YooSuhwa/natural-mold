@@ -58,6 +58,7 @@ async def _load_public_share_messages(
         conversation,
         user_id=None,
         context=share.context,
+        audience="viewer",
     )
 
 
@@ -103,13 +104,17 @@ def _filter_public_share_traces(
     messages: list[MessageResponse],
     secret_values: tuple[str, ...] | None = None,
 ) -> list[TurnTraceResponse]:
-    visible_message_ids = {str(message.id) for message in messages}
+    restricted_ids = {str(message.id) for message in messages if message.withhold_public_trace}
+    visible_message_ids = {str(message.id) for message in messages} - restricted_ids
     if not visible_message_ids:
         return []
     return [
         _public_share_trace(trace, secret_values=secret_values)
         for trace in traces
-        if _is_trace_visible_in_share(
+        if not _is_trace_visible_in_share(
+            trace, conversation_id=conversation_id, visible_message_ids=restricted_ids
+        )
+        and _is_trace_visible_in_share(
             trace,
             conversation_id=conversation_id,
             visible_message_ids=visible_message_ids,
@@ -122,7 +127,9 @@ async def _list_public_share_visible_artifacts(
     share: PublicShare,
 ) -> list[ArtifactSummary]:
     messages = await _load_public_share_messages(db, share)
-    visible_message_ids = [str(message.id) for message in messages]
+    visible_message_ids = [
+        str(message.id) for message in messages if not message.withhold_public_artifacts
+    ]
     if not visible_message_ids:
         return []
 
@@ -222,7 +229,7 @@ async def require_public_share(db: AsyncSession, share_token: str) -> PublicShar
 async def build_public_snapshot(db: AsyncSession, share: PublicShare) -> SharedConversationView:
     context, conversation = share.context, share.conversation
     messages = await chat_service.list_messages_from_checkpointer(
-        db, conversation, user_id=None, context=context
+        db, conversation, user_id=None, context=context, audience="viewer"
     )
     secrets = tuple(
         await chat_secrets.collect_conversation_secret_values(db, conversation, context)
@@ -245,6 +252,7 @@ async def build_public_envelope(db: AsyncSession, share: PublicShare) -> Message
         conversation,
         user_id=None,
         context=share.context,
+        audience="viewer",
     )
     return MessagesEnvelope(
         messages=messages,

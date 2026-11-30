@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import AsyncGenerator
@@ -11,10 +12,10 @@ from typing import assert_never
 
 import anyio
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.database import async_session, platform_session
+from app.database_errors import CONNECTION_ERRORS
 from app.models.agent_trigger import AgentTrigger
 from app.scheduler import (
     add_trigger_job,
@@ -23,6 +24,7 @@ from app.scheduler import (
     cleanup_skill_runtime_roots,
     draft_conversation_gc_run,
     evict_expired_brokers,
+    expire_chat_archives,
     fire_workflow_schedules,
     get_scheduler,
     get_trigger_job_next_run_at,
@@ -33,6 +35,7 @@ from app.scheduler import (
     recover_conversation_queue,
     refresh_token_gc_run,
     register_approval_sweep_job,
+    register_archive_expiry_job,
     register_authz_jobs,
     register_broker_eviction_job,
     register_catalog_update_job,
@@ -58,6 +61,7 @@ from app.scheduler import (
     skill_draft_gc_run,
     stop_scheduler,
     sweep_approvals,
+    sweep_recoverable_chat_runs,
     sweep_stale_conversation_runs,
     try_acquire_scheduler_leader,
     update_model_catalog,
@@ -75,6 +79,7 @@ from app.scheduler_tenant_purge import (
 )
 
 logger = logging.getLogger(__name__)
+_FAILED_CHECKS_ALARM = 3
 
 
 async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
@@ -104,6 +109,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await recover_conversation_queue()
         case LeaderSchedulerJobId.CONVERSATION_RUN_STALE_SWEEP:
             await sweep_stale_conversation_runs()
+        case LeaderSchedulerJobId.CHAT_RUN_RECOVERY_SWEEP:
+            await sweep_recoverable_chat_runs()
         case LeaderSchedulerJobId.GOAL_SANDBOX_MAINTENANCE:
             from app.services.goal_sandbox_maintenance import maintain_goal_sandboxes
 
@@ -128,6 +135,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await resume_workflow_chats()
         case LeaderSchedulerJobId.WORKFLOW_SCHEDULES:
             await fire_workflow_schedules()
+        case LeaderSchedulerJobId.CHAT_ARCHIVE_EXPIRY:
+            await expire_chat_archives()
         case LeaderSchedulerJobId.RETENTION_SWEEP:
             await retention_sweep_run()
         case LeaderSchedulerJobId.TENANT_PURGE:
@@ -165,29 +174,38 @@ async def reconcile_trigger_jobs() -> int:
         }
         stale_job_ids = {
             job.id
-            for job in scheduler.get_jobs()
+            for job in await asyncio.to_thread(scheduler.get_jobs)
             if job.id.startswith("trigger_") and job.id not in schedulable_ids
         }
         for job_id in stale_job_ids:
-            scheduler.remove_job(job_id)
+            await asyncio.to_thread(scheduler.remove_job, job_id)
 
         unscheduled = 0
         for trigger in triggers:
             if _is_schedulable(trigger, now):
-                schedule_config = {**trigger.schedule_config, "timezone": trigger.timezone}
-                schedule_fingerprint = build_trigger_schedule_fingerprint(
-                    trigger.trigger_type,
-                    schedule_config,
-                )
-                if get_trigger_job_schedule_fingerprint(trigger.id) == schedule_fingerprint:
-                    trigger.next_run_at = get_trigger_job_next_run_at(trigger.id)
-                    continue
                 try:
-                    trigger.next_run_at = add_trigger_job(
+                    schedule_config = {**trigger.schedule_config, "timezone": trigger.timezone}
+                    schedule_fingerprint = build_trigger_schedule_fingerprint(
+                        trigger.trigger_type,
+                        schedule_config,
+                    )
+                    if (
+                        await asyncio.to_thread(get_trigger_job_schedule_fingerprint, trigger.id)
+                        == schedule_fingerprint
+                    ):
+                        trigger.next_run_at = await asyncio.to_thread(
+                            get_trigger_job_next_run_at, trigger.id
+                        )
+                        continue
+                    trigger.next_run_at = await asyncio.to_thread(
+                        add_trigger_job,
                         trigger.id,
                         trigger.trigger_type,
                         schedule_config,
                     )
+                except CONNECTION_ERRORS:
+                    # A failed store read says nothing about the validity of this schedule.
+                    raise
                 except Exception:  # noqa: BLE001 — one bad schedule must not stop the others
                     # A bad cron, timezone or date (legacy rows, hand edits) would otherwise
                     # abort activation and leave every job paused. Left active so a fix
@@ -195,6 +213,9 @@ async def reconcile_trigger_jobs() -> int:
                     logger.exception(
                         "Trigger %s has an unusable schedule; not scheduled", trigger.id
                     )
+                    job_id = _job_id(trigger.id)
+                    if await asyncio.to_thread(scheduler.get_job, job_id) is not None:
+                        await asyncio.to_thread(scheduler.remove_job, job_id)
                     trigger.next_run_at = None
                     unscheduled += 1
                 continue
@@ -205,13 +226,7 @@ async def reconcile_trigger_jobs() -> int:
         return len(schedulable_ids) - unscheduled
 
 
-async def activate_scheduler() -> None:
-    """Start the local scheduler and rebuild every leader-owned job."""
-
-    scheduler = get_scheduler()
-    scheduler_was_started = not scheduler.running
-    if scheduler_was_started:
-        scheduler.start(paused=True)
+def _register_leader_jobs() -> None:
     register_credential_rotation_job()
     register_health_check_job()
     register_catalog_update_job()
@@ -228,12 +243,23 @@ async def activate_scheduler() -> None:
     register_goal_sandbox_maintenance_job()
     register_authz_jobs()
     register_retention_sweep_job()
+    register_archive_expiry_job()
     register_tenant_purge_job()
     register_tenant_export_gc_job()
     register_approval_sweep_job()
     register_chat_notification_job()
     register_workflow_chat_resume_job()
     register_workflow_schedules_job()
+
+
+async def activate_scheduler() -> None:
+    """Start the local scheduler and rebuild every leader-owned job."""
+
+    scheduler = get_scheduler()
+    scheduler_was_started = not scheduler.running
+    if scheduler_was_started:
+        await asyncio.to_thread(scheduler.start, paused=True, event_loop=asyncio.get_running_loop())
+    await asyncio.to_thread(_register_leader_jobs)
     trigger_count = await reconcile_trigger_jobs()
     if scheduler_was_started:
         scheduler.resume()
@@ -245,8 +271,8 @@ async def activate_scheduler_with_recovery() -> bool:
 
     try:
         await activate_scheduler()
-    except SQLAlchemyError:
-        stop_scheduler()
+    except CONNECTION_ERRORS:
+        await asyncio.to_thread(stop_scheduler)
         await release_scheduler_leader()
         logger.warning("Scheduler activation failed; leadership released for retry", exc_info=True)
         return False
@@ -260,23 +286,48 @@ async def maintain_scheduler_leadership() -> bool:
         if get_scheduler().running:
             try:
                 await reconcile_trigger_jobs()
-            except SQLAlchemyError:
+            except CONNECTION_ERRORS:
                 logger.warning("Scheduler trigger reconciliation failed; will retry", exc_info=True)
         else:
             return await activate_scheduler_with_recovery()
         return True
 
-    stop_scheduler()
+    await asyncio.to_thread(stop_scheduler)
     if not await try_acquire_scheduler_leader():
         return False
     return await activate_scheduler_with_recovery()
 
 
 async def _monitor_scheduler_leadership() -> None:
+    """Keep checking leadership for as long as the process serves.
+
+    This task shares the serving lifetime's task group: an error leaving it would end the
+    API (and close the checkpointer under requests that are still running). A database
+    that cannot be reached proves nothing about leadership, so the local scheduler is
+    fenced and the next round tries again.
+    """
     interval = max(settings.scheduler_leadership_poll_seconds, 1.0)
+    failures = 0
     while True:
         await anyio.sleep(interval)
-        await maintain_scheduler_leadership()
+        try:
+            await maintain_scheduler_leadership()
+            failures = 0
+        except Exception:  # noqa: BLE001 — drivers raise their own errors while reconnecting
+            failures += 1
+            # An outage passes. A check that keeps failing leaves this process without a
+            # scheduler, which an operator has to see.
+            logger.log(
+                logging.ERROR if failures >= _FAILED_CHECKS_ALARM else logging.WARNING,
+                "Scheduler leadership check failed %d time(s) in a row; will retry",
+                failures,
+                exc_info=True,
+            )
+            await asyncio.to_thread(stop_scheduler)
+            try:
+                await release_scheduler_leader()
+            except Exception:  # noqa: BLE001 — the lock went with its connection
+                logger.warning("Scheduler leader release failed after a failed check")
 
 
 @asynccontextmanager
@@ -296,5 +347,5 @@ async def scheduler_leadership_runtime() -> AsyncGenerator[None, None]:
                 task_group.cancel_scope.cancel()
     finally:
         with anyio.CancelScope(shield=True):
-            stop_scheduler()
+            await asyncio.to_thread(stop_scheduler)
             await release_scheduler_leader()

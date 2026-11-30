@@ -25,7 +25,9 @@ from app.agent_runtime.prepared_run_dispatch import (
 )
 from app.agent_runtime.run_start_events import excluded_capabilities_of
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.stream_dispatch_guard import guard_stream_config
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
 
@@ -127,12 +129,13 @@ async def _stream_with_secrets(
     if actual_input is _USE_PREPPED_LC_MESSAGES:
         actual_input = lc_messages if lc_messages else None
 
+    actual_input = await protect_checkpoint_input(cfg, actual_input, run_id)
     langfuse_ctx = stream_attr("build_langfuse_run_context")(
         cfg,
         run_id=run_id,
         source=moldy_source,
     )
-    config = langfuse_ctx.configure_config(config)
+    config = guard_stream_config(langfuse_ctx.configure_config(config))
     if langfuse_sink is not None and langfuse_ctx.trace is not None:
         langfuse_sink.append(langfuse_ctx.trace)
 

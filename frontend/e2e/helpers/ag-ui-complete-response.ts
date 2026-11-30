@@ -3,7 +3,7 @@ import { EventType } from '@ag-ui/core'
 import type { Page, Request, Response } from '@playwright/test'
 
 import { observeCompletedAgUiResponseReads } from './ag-ui-complete-response-reader'
-import { acceptedAgUiStream, agUiCommandThread } from './ag-ui-stream-acceptance'
+import { acceptedAgUiStream, agUiStreamIdentity } from './ag-ui-stream-acceptance'
 
 interface CommandObservation {
   readonly request: Request
@@ -12,6 +12,7 @@ interface CommandObservation {
   readonly document: string
   physicalReceipt?: string
   completedPhysical?: string
+  stalePhysical?: string
   cancelledTerminal?: boolean
   stop?: { headersReceived: boolean; matchesRun: boolean }
   invalid: boolean
@@ -51,7 +52,6 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
   function onRequest(request: Request) {
     if (
       !activeDocument ||
-      request.method() !== 'POST' ||
       request.resourceType() !== 'fetch' ||
       request.redirectedFrom() ||
       request.serviceWorker()
@@ -59,8 +59,9 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       return
     try {
       if (request.frame() !== page.mainFrame()) return
-      const thread = agUiCommandThread(request, apiBase)
-      if (!thread) {
+      const identity = agUiStreamIdentity(request, apiBase)
+      if (!identity) {
+        if (request.method() !== 'POST') return
         const url = new URL(request.url())
         if (
           url.origin !== new URL(apiBase).origin ||
@@ -92,19 +93,9 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
         }
         return
       }
-      const input: unknown = JSON.parse(request.postData() ?? '')
-      if (
-        !input ||
-        typeof input !== 'object' ||
-        !('protocolVersion' in input) ||
-        input.protocolVersion !== '1.0' ||
-        !('threadId' in input) ||
-        input.threadId !== thread ||
-        !('runId' in input) ||
-        !boundedId(input.runId)
-      )
-        return
-      const key = commandKey(thread, input.runId)
+      const { threadId, runId } = identity
+      if (!boundedId(runId)) return
+      const key = commandKey(threadId, runId)
       const previous = commands.get(key)
       if (previous) {
         // Idempotent retries can receive identical receipts. Neither request can
@@ -115,8 +106,8 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       }
       const item: CommandObservation = {
         request,
-        runId: input.runId,
-        threadId: thread,
+        runId,
+        threadId,
         document: activeDocument,
         invalid: false,
       }
@@ -207,7 +198,9 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       return
     }
     if (
-      !['invalid', 'eof', 'cancelled-terminal', 'cancelled-eof'].includes(String(signal.kind)) ||
+      !['invalid', 'eof', 'cancelled-terminal', 'cancelled-eof', 'stale-eof'].includes(
+        String(signal.kind),
+      ) ||
       !boundedId(signal.threadId) ||
       !boundedId(signal.runId) ||
       !boundedId(signal.physicalRunId)
@@ -215,7 +208,18 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
       return
     const item = commands.get(commandKey(signal.threadId, signal.runId))
     if (!item) return
-    if (signal.kind === 'cancelled-terminal') {
+    if (signal.kind === 'stale-eof') {
+      if (
+        item.request.method() !== 'GET' ||
+        item.stalePhysical ||
+        item.completedPhysical ||
+        item.cancelledTerminal
+      )
+        item.invalid = true
+      else item.stalePhysical = signal.physicalRunId
+    } else if (item.stalePhysical) {
+      item.invalid = true
+    } else if (signal.kind === 'cancelled-terminal') {
       if (
         !item.stop?.headersReceived ||
         item.physicalReceipt !== signal.physicalRunId ||
@@ -245,6 +249,21 @@ export async function installCompletedAgUiResponseObserver(page: Page, apiBase: 
   page.on('response', onResponse)
   return {
     hasCompleted: (request: Request) => !disposed && completed.has(request),
+    // The stale lifecycle test supplies the physical run only after checking its durable status.
+    confirmStaleReattachment(threadId: string, runId: string, physicalRunId: string) {
+      const item = commands.get(commandKey(threadId, runId))
+      if (
+        disposed ||
+        !item ||
+        item.invalid ||
+        item.document !== activeDocument ||
+        item.physicalReceipt !== physicalRunId ||
+        item.stalePhysical !== physicalRunId
+      )
+        return false
+      completed.add(item.request)
+      return true
+    },
     dispose() {
       disposed = true
       commands.clear()

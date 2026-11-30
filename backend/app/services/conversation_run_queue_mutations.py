@@ -12,6 +12,8 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import held_conversation, lock_many, lock_query
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
+from app.conversation_runs.commands import COMMAND_SOURCES
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
@@ -80,7 +82,12 @@ async def list_inputs(
     )
     query = (
         select(ConversationRunInput)
-        .where(ConversationRunInput.conversation_id == conversation_id)
+        .where(
+            ConversationRunInput.conversation_id == conversation_id,
+            # A sealed command (an edit, a regeneration, an interrupt answer) is not a
+            # queue item.
+            ConversationRunInput.source.notin_(COMMAND_SOURCES),
+        )
         .order_by(
             ConversationRunInput.priority.desc(),
             ConversationRunInput.position,
@@ -148,6 +155,9 @@ async def edit_pending_input(
         context=context,
         expected_revision=expected_revision,
     )
+    if queued.source in AGENT_SOURCES:
+        # What an agent sent is delivered as sent or removed, never reworded.
+        raise _conflict("Input sent by an agent cannot be edited")
     from app.services.ag_ui_queue_edit import public_queue_edit
     from app.services.chat_resource_context_integration import freeze_resource_context_payload
 

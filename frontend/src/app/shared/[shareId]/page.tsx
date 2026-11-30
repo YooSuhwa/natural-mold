@@ -7,9 +7,11 @@ import { AlertCircleIcon, ArrowLeftIcon, MessageSquareIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { AgentAvatar } from '@/components/agent/agent-avatar'
+import { InboxMessageNote } from '@/components/chat/inbox-message-note'
 import { CollapsiblePill } from '@/components/chat/tool-ui/collapsible-pill'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { parseInboxMessage } from '@/lib/chat/inbox-message'
 import { usePublicShare } from '@/lib/hooks/use-share'
 import { extractChips, type ChipInfo } from '@/lib/share/extract-chips'
 import { formatLongDate, formatMediumDate } from '@/lib/utils/format-relative-time'
@@ -268,9 +270,23 @@ function DividerLabel({ children }: { children: React.ReactNode }) {
 }
 
 function UserMessageItem({ message }: { message: Message }) {
+  const t = useTranslations('chat.runSteer')
+  if (message.is_inbox_input) {
+    return (
+      <li className="flex">
+        <InboxMessageNote
+          message={parseInboxMessage(message.content)}
+          fallbackText={message.content}
+        />
+      </li>
+    )
+  }
   return (
     <li className="flex justify-end">
       <div className="moldy-chat-card max-w-[85%] px-4 py-3 text-sm text-foreground">
+        {message.is_steer && (
+          <span className="text-xs text-muted-foreground">{t('bubbleLabel')}</span>
+        )}
         <p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p>
       </div>
     </li>

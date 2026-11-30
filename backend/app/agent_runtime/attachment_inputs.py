@@ -24,7 +24,7 @@ import asyncio
 import base64
 import io
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -33,9 +33,13 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 from langgraph.types import Overwrite
 
+from app.agent_runtime.model_input_receipt import content_digest
+from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+
 logger = logging.getLogger(__name__)
 
 ATTACHMENT_REFS_KEY = "moldy_attachments"
+STEER_ATTACHMENT_PROJECTION = "moldy_steer_attachment_projection"
 FORK_APPEND_COUNT = "_moldy_attachment_append_count"
 MAX_DESCRIPTION_INPUT_CHARS = 8000
 
@@ -69,6 +73,10 @@ class AttachmentInputs:
     files: Mapping[str, AttachmentFile]
     supports_vision: bool | None
     describe_image: Callable[[Mapping[str, Any], str], Awaitable[str]] | None = None
+    # Uploads linked to the conversation after the run started (an instruction for the
+    # working run, C2-c): looked up by id, in the run's own scope, the first time a
+    # model call refers to them.
+    load: Callable[[Collection[str]], Awaitable[Mapping[str, AttachmentFile]]] | None = None
 
 
 def _base_mime(mime: str) -> str:
@@ -308,6 +316,24 @@ class AttachmentInputMiddleware(AgentMiddleware):
         self._supports_vision = inputs.supports_vision
         self._blocks: dict[str, dict[str, Any]] = {}
         self._describe_image = inputs.describe_image
+        self._load_files = inputs.load
+        self._looked_up: set[str] = set()
+
+    async def _load_new_files(self, messages: Sequence[AnyMessage]) -> None:
+        if self._load_files is None:
+            return
+        wanted = {
+            str(ref["id"])
+            for message in messages
+            for ref in _refs_of(message)
+            if str(ref["id"]) not in self._files and str(ref["id"]) not in self._looked_up
+        }
+        if not wanted:
+            return
+        # Asked once per id: a file still missing stays a note, as at the run's start.
+        self._looked_up.update(wanted)
+        found = await self._load_files(wanted)
+        self._files.update({key: value for key, value in found.items() if key in wanted})
 
     def _block(self, ref: Mapping[str, Any], *, image_allowed: bool) -> dict[str, Any]:
         attachment = self._files.get(str(ref["id"]))
@@ -386,8 +412,15 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 else self._block(ref, image_allowed=str(ref["id"]) in allowed_images)
                 for position, ref in enumerate(refs)
             ]
-            # The provider gets the blocks, not Moldy's reference key.
-            expanded[index] = HumanMessage(content=blocks, id=message.id, name=message.name)
+            # This projection exists only on the model request, outside graph state.
+            metadata = (
+                {STEER_ATTACHMENT_PROJECTION: (refs, content_digest(blocks))}
+                if message.response_metadata.get(STEER_INPUT_MARKER)
+                else {}
+            )
+            expanded[index] = HumanMessage(
+                content=blocks, id=message.id, name=message.name, response_metadata=metadata
+            )
         return expanded
 
     def wrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
@@ -395,6 +428,7 @@ class AttachmentInputMiddleware(AgentMiddleware):
         return handler(request if expanded is None else request.override(messages=expanded))
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
+        await self._load_new_files(request.messages)
         descriptions = {}
         if self._describe_image is not None:
             recent = [

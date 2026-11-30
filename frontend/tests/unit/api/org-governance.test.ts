@@ -16,6 +16,7 @@ describe('orgGovernanceApi', () => {
   it('puts retention with the organization version', async () => {
     const body = {
       conversation_days: null,
+      archive_days: 0,
       agent_trash_days: 30,
       removed_member_days: 30,
       experience_memory_days: 'default' as const,

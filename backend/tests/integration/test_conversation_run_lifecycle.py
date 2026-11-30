@@ -510,12 +510,21 @@ async def test_interrupt_event_finalizes_run_as_interrupted(
     assert "conversation.run_interrupted" in await _audit_actions_for_run(run_id)
 
 
+@pytest.mark.parametrize("inbox_at_admission", [False, True], ids=["inbox-off", "inbox-on"])
+@pytest.mark.parametrize("scheduler_jobs", [False, True], ids=["owners", "leader-sweeps"])
 @pytest.mark.asyncio
 async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     monkeypatch: pytest.MonkeyPatch,
+    scheduler_jobs: bool,
+    inbox_at_admission: bool,
 ) -> None:
+    from functools import partial
+
+    from app.config import settings
+    from app.database import platform_sessions, tenant_session
     from app.services import conversation_run_recovery
     from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
+    from tests.feature_setting_helpers import company_default_on
     from tests.integration._chat_recovery import save_model_boundary, stale_chat
 
     launched: list[RunFence] = []
@@ -526,16 +535,38 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
         # The actual worker is exercised elsewhere. Capture what the scheduler hands off
         # after its independent PG transaction, including its no-new-input guarantee.
         assert input_payload is None
+        has_steer_store = kwargs["cfg"].steer_store is not None
+        assert has_steer_store is inbox_at_admission
         assert kwargs["cfg"].checkpoint_id is not None
         assert kwargs["registry"].worker_instance_id == recovery_fence.worker_instance_id
         launched.append(recovery_fence)
 
     monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", record_handoff)
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", inbox_at_admission)
     async with stale_chat(monkeypatch) as dead:
         await save_model_boundary(dead.fence)
-        results = await asyncio.gather(dead.sweep("next-a"), dead.sweep("next-b"))
-
-        assert sorted(results) == [0, 1]
+        # Change what a new run would get. Takeover must rebuild the original graph.
+        monkeypatch.setattr(settings, "inbox_agent_sources_enabled", not inbox_at_admission)
+        if not inbox_at_admission:
+            company_default_on(monkeypatch)
+        if scheduler_jobs:
+            # Both registered jobs run with separate transactions against the same owner.
+            monkeypatch.setattr(
+                conversation_run_recovery,
+                "recover_stale_chat_runs",
+                partial(
+                    conversation_run_recovery.recover_stale_chat_runs,
+                    company_session=partial(tenant_session, maker=dead.sessions),
+                ),
+            )
+            factory = platform_sessions("conversation_run.lifecycle", maker=dead.sessions)
+            await asyncio.gather(
+                conversation_run_recovery.sweep_recoverable_chat_runs(session_factory=factory),
+                conversation_run_service.sweep_stale_conversation_runs(session_factory=factory),
+            )
+        else:
+            results = await asyncio.gather(dead.sweep("next-a"), dead.sweep("next-b"))
+            assert sorted(results) == [0, 1]
         assert len(launched) == 1
         replacement = launched[0]
         assert replacement.run_id == dead.fence.run_id
@@ -561,6 +592,7 @@ async def test_recovery_competing_workers_claim_once_and_reject_old_fence(
     ("fault", "reason"),
     [
         ("uncertain_write", "recovery_effect_unconfirmed"),
+        ("completed_write", "recovery_effect_unconfirmed"),
         ("checkpoint_loss", "recovery_checkpoint_unavailable"),
         ("partial_output", "recovery_output_started"),
         ("revoked_membership", "recovery_authority_revoked"),
@@ -585,23 +617,25 @@ async def test_recovery_stops_under_lock_and_never_launches_again(
 
     monkeypatch.setattr(conversation_run_recovery, "start_conversation_run", unexpected_launch)
     async with stale_chat(monkeypatch) as dead:
-        if fault in {"uncertain_write", "partial_output"}:
+        if fault == "completed_write":
+            await save_model_boundary(dead.fence, completed_write="sent-mail")
+        elif fault in {"uncertain_write", "partial_output"}:
             await save_model_boundary(dead.fence)
         async with dead.sessions() as db:
             run = await db.get(ConversationRun, dead.fence.run_id, with_for_update=True)
             assert run is not None
-            if fault == "uncertain_write":
+            if fault in {"uncertain_write", "completed_write"}:
                 db.add(
                     ConversationRunToolReceipt(
                         run_id=run.id,
                         tenant_id=run.tenant_id,
                         org_id=run.org_id,
-                        tool_call_id="sent-without-receipt",
+                        tool_call_id="sent-mail",
                         tool_name="send_mail",
                         arguments_sha256="5" * 64,
                         effect_kind="external_write",
                         owner_generation=run.owner_generation,
-                        status="started",
+                        status="completed" if fault == "completed_write" else "started",
                     )
                 )
             elif fault == "partial_output":

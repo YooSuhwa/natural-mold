@@ -19,6 +19,7 @@ from app.agent_runtime.runtime_policy import (
 from app.authz.agent_execution_scope import (
     AgentExecutionTarget,
     load_agent_tree_for_execution,
+    require_executable_agent_tree,
 )
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_scope import lock_private_conversation
@@ -114,7 +115,7 @@ async def require_executable_conversation(
     await acquire_execution_proof(
         db, context, root_agent_id=row.agent_id, conversation_ids=(conversation_id,)
     )
-    await load_agent_tree_for_execution(db, AgentExecutionTarget(row.agent_id, context, run=True))
+    await require_executable_agent_tree(db, AgentExecutionTarget(row.agent_id, context, run=True))
     return row.agent_id
 
 

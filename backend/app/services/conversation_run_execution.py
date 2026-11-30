@@ -12,7 +12,7 @@ from functools import partial
 from typing import Any
 
 from app.agent_runtime.goal_sandbox_scope import goal_sandbox_scope
-from app.agent_runtime.journal_continuity import ag_ui_journal_scope
+from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.agent_runtime.openai_prompt_cache import conversation_prompt_cache
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
@@ -20,14 +20,17 @@ from app.agent_runtime.run_metrics_types import TerminalRunState
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_error_messages import public_stream_error_message
 from app.approvals.recording import record_interrupted_run_best_effort
-from app.approvals.waiters import settle_best_effort
+from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
+from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
+from app.guardrails.history import RefusedTurnInputs, watch_refused_input
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_branch import tracks_fork_branch
 from app.services.ag_ui_start_effects import materialize_builder_attachments
 from app.services.conversation_run_delivery import (
     _audit_action_for_terminal_status,
+    _forget_refused_input,
     _publish_error,
     _publish_message_end,
     _publish_stale,
@@ -54,6 +57,7 @@ from app.services.conversation_run_transitions import _execution_target
 from app.services.conversation_stream_service import StreamCtx
 from app.services.goal_sandbox_runner import run_if_eligible as run_goal_sandbox
 from app.services.partial_model_output import PARTIAL_STREAM_ERROR, capture_partial_output
+from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
 
 logger = logging.getLogger("app.services.conversation_run_worker")
@@ -98,6 +102,7 @@ async def _run_conversation(
     workerless_cancel_before_start = False
     has_goal_attempt = False
     executor_exhausted_normally = False
+    refused_input = RefusedTurnInputs()
     terminal_delivery = OwnerTerminalDelivery(
         run_id=ctx.run_id,
         broker=ctx.broker,
@@ -162,8 +167,10 @@ async def _run_conversation(
                     attachment_ids=attachment_ids,
                 )
         owner_context.enter_context(
-            ag_ui_journal_scope(
-                str(run.id), version=(run.metadata_json or {}).get("ag_ui_projection_version")
+            committed_journal_scope(
+                str(run.id),
+                enabled=is_legacy(run.metadata_json)
+                or (run.metadata_json or {}).get("ag_ui_projection_version") == "1",
             )
         )
         await run_audit(action="conversation.run_start", run=run, status="running")
@@ -189,10 +196,15 @@ async def _run_conversation(
             run_id=ctx.run_id,
             output_dir=prepared_start.lease_output_dir(start),  # M1: index the lease output
         )
+        configure_run_steering(run, cfg)
+        cache_enabled = run_feature(run, PROMPT_CACHE)
         with (
-            conversation_prompt_cache(cfg.org_context, conversation_id, run_path=cfg.run_path),
+            conversation_prompt_cache(
+                cfg.org_context, conversation_id, run_path=cfg.run_path, enabled=cache_enabled
+            ),
             goal_sandbox_scope(str(run_id), run_goal_sandbox),
             stream_attempt_owner(_execution_target(run_id, conversation_id, cfg), registry),
+            watch_refused_input() as refused_input,
         ):
             async for chunk in (start.executor or executor_fn)(
                 cfg,
@@ -259,8 +271,14 @@ async def _run_conversation(
         await prepared_start.release_unclaimed(start)
         if heartbeat_task is not None:
             heartbeat_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                # A failed poll must not skip closing the broker and the owner context.
+                # The terminal transaction rechecks ownership under its row lock.
+                logger.exception("run heartbeat ended unexpectedly run_id=%s", run_id)
 
         if executor_exhausted_normally:
             terminal_delivery.remove_staged_terminal_from_trace()
@@ -285,8 +303,10 @@ async def _run_conversation(
             except Exception:
                 logger.exception("conversation run trace finalization failed run_id=%s", run_id)
 
+        terminal_status_committed = False
+
         async def _finalize_run_status() -> TerminalRunState:
-            nonlocal has_goal_attempt
+            nonlocal has_goal_attempt, terminal_status_committed
             sealed_fork = (
                 moldy_source in {"edit", "regenerate"}
                 and start is not None
@@ -322,12 +342,25 @@ async def _run_conversation(
                         if final_status == "failed" and error_code == PARTIAL_STREAM_ERROR
                         else {}
                     ),
+                    **(
+                        {
+                            "persist_resume_outputs": partial(
+                                persist_completed_outputs,
+                                run_id,
+                                cfg.org_context,
+                                cfg.secret_values,
+                            )
+                        }
+                        if moldy_source == "resume"
+                        else {}
+                    ),
                     terminal_event_for_status=(
                         lambda status: terminal_delivery.terminal_events_for_status(status)[1]
                     )
                     if executor_exhausted_normally
                     else None,
                 )
+                terminal_status_committed = final_run is not None
                 has_goal_attempt = final_run is not None and bool(
                     (final_run.metadata_json or {}).get("goal_attempt_id")
                 )
@@ -372,11 +405,28 @@ async def _run_conversation(
 
                 if fence is None and final_status != "interrupted":
                     effective_status = await _finalize_run_status()
-                if moldy_source == "resume":
-                    # A schedule or API run that waited for the inbox ends with its resume (17.3).
+                if moldy_source == "resume" and terminal_status_committed:
+                    # Successful API/step outputs were masked in the terminal transaction.
                     await settle_best_effort(
-                        run_id, effective_status, cfg.org_context, cfg.secret_values
+                        run_id,
+                        effective_status,
+                        cfg.org_context,
+                        cfg.secret_values,
+                        completed_outputs_committed=effective_status == "completed",
                     )
+
+                if refused_input or refused_input.steer_message_ids:
+                    # The run's own request was refused: the preview and an auto title must
+                    # not keep it. Best-effort, like the backfill below.
+                    try:
+                        await _forget_refused_input(
+                            WorkerConversationTarget(conversation_id, cfg.org_context),
+                            run_id,
+                            refused_input[-1] if refused_input else None,
+                            refused_input.steer_message_ids,
+                        )
+                    except Exception:
+                        logger.exception("refused input cleanup failed run_id=%s", run_id)
 
                 if attachment_ids:
                     # M1 — stamp this send's uploads with the user message id the read
@@ -428,4 +478,17 @@ async def _run_conversation(
                     await reconcile_committed_goal(run_id, conversation_id, cfg.org_context)
                 except Exception:
                     logger.exception("goal decision pending recovery run_id=%s", run_id)
+            from app.conversation_messages.service import reply_after_run
+
+            # A request another conversation sent, handled by this run, is answered once.
+            await reply_after_run(run_id, cfg.org_context)
+            if cfg.independent_job:
+                # The conversation that started this work is given its end (best effort
+                # here; the queue recovery settles what a stopped worker leaves).
+                from app.async_tasks.results import deliver_after_run
+                from app.async_tasks.slots import release_after_run
+
+                # Its turn is free, also when it stopped for the user's approval.
+                await release_after_run(run_id, cfg.org_context)
+                await deliver_after_run(run_id, cfg.org_context)
             await dispatch_next_for_conversation(conversation_id)

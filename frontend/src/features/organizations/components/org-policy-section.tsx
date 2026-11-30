@@ -50,20 +50,15 @@ function OrgPolicyForm({ view, canEdit }: { view: OrganizationView; canEdit: boo
     initial.registration_policy ?? 'inherit',
   )
   const [publicLinks, setPublicLinks] = useState(initial.allow_public_share_links)
-  const initialGoalSandbox = initial.goal_sandbox_enabled ?? false
-  const [goalSandbox, setGoalSandbox] = useState(initialGoalSandbox)
-  const goalSandboxChanged = goalSandbox !== initialGoalSandbox
   const next: OrganizationSettings = {
     default_member_role: role,
     registration_policy: registration === 'inherit' ? null : registration,
     allow_public_share_links: publicLinks,
-    ...(goalSandboxChanged && { goal_sandbox_enabled: goalSandbox }),
   }
   const dirty =
     next.default_member_role !== initial.default_member_role ||
     next.registration_policy !== initial.registration_policy ||
-    next.allow_public_share_links !== initial.allow_public_share_links ||
-    goalSandboxChanged
+    next.allow_public_share_links !== initial.allow_public_share_links
 
   function save() {
     update.mutate(
@@ -109,20 +104,6 @@ function OrgPolicyForm({ view, canEdit }: { view: OrganizationView; canEdit: boo
             checked={publicLinks}
             disabled={!canEdit}
             onCheckedChange={setPublicLinks}
-          />
-        </FormFieldShell>
-        <FormFieldShell
-          id="org-goal-sandbox"
-          label={t('goalSandbox')}
-          description={t('goalSandboxHint')}
-          layout="inline"
-        >
-          <Switch
-            id="org-goal-sandbox"
-            aria-describedby="org-goal-sandbox-description"
-            checked={goalSandbox}
-            disabled={!canEdit}
-            onCheckedChange={setGoalSandbox}
           />
         </FormFieldShell>
         {canEdit ? (

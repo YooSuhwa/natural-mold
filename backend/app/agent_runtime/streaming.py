@@ -15,7 +15,11 @@ from langgraph.types import Command
 
 from app.agent_runtime import event_names
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
-from app.agent_runtime.journal_continuity import JOURNAL_GAP_BEFORE, trim_journal_retry_buffer
+from app.agent_runtime.journal_continuity import (
+    JOURNAL_GAP_BEFORE,
+    journal_commit_interval,
+    trim_journal_retry_buffer,
+)
 from app.agent_runtime.langgraph_compaction_start import is_internal_summary
 from app.agent_runtime.memory_event_projection import (
     MEMORY_TOOL_NAMES,
@@ -222,9 +226,8 @@ def _interrupt_to_standard_chunk(
                 }
             ],
         }
-    if intr_value.get("type") == "auth_required":
-        # F-07 ConnectionGuard: kept discriminated (``type``) with its ``attempt`` so the
-        # legacy SSE card, reconnect synthesis and the checkpoint fallback see it (G-05).
+    if intr_value.get("type") in {"auth_required", "workflow_wait"}:
+        # Preserve native waits in SSE and checkpoint replay so their parent stays interrupted.
         return {"interrupt_id": intr_id, **intr_value}
     return None
 
@@ -278,7 +281,12 @@ async def stream_agent_response(
     # mutate된다.
     seq = 0
     flush_buffer: list[dict[str, Any]] = []
-    last_flush_at = time.monotonic()
+    journal_interval = journal_commit_interval(msg_id)
+    # A response that follows the stored journal shows nothing before the first commit,
+    # so the opening event is stored at once. Later events keep the commit interval.
+    last_flush_at = time.monotonic() - (journal_interval or 0.0)
+    flush_timer: asyncio.TimerHandle | None = None
+    closing = False
     background_persist_tasks: set[asyncio.Task[None]] = set()
     # Keep writes ordered even when several flush tasks are waiting on the DB.
     persist_lock = asyncio.Lock()
@@ -311,8 +319,40 @@ async def stream_agent_response(
             else:
                 retry_buffer.clear()
 
+    def flush_partial() -> None:
+        nonlocal flush_timer, last_flush_at
+        if flush_timer is not None:
+            flush_timer.cancel()
+            flush_timer = None
+        if not flush_buffer and not retry_buffer:
+            return
+        chunk = flush_buffer.copy()
+        flush_buffer.clear()
+        last_flush_at = time.monotonic()
+        task = asyncio.create_task(_safe_persist(chunk))
+        background_persist_tasks.add(task)
+        task.add_done_callback(persist_done)
+
+    def schedule_partial() -> None:
+        nonlocal flush_timer
+        if len(background_persist_tasks) >= _MAX_INFLIGHT_FLUSHES:
+            return
+        if not flush_buffer and (not retry_buffer or background_persist_tasks):
+            return
+        remaining = last_flush_at + (journal_interval or _FLUSH_INTERVAL_SECONDS) - time.monotonic()
+        if len(flush_buffer) >= _FLUSH_BATCH_SIZE or remaining <= 0:
+            flush_partial()
+        elif journal_interval is not None and flush_timer is None:
+            # A remote reader must see this batch even when the model stops emitting.
+            flush_timer = asyncio.get_running_loop().call_later(remaining, flush_partial)
+
+    def persist_done(task: asyncio.Task[None]) -> None:
+        background_persist_tasks.discard(task)
+        if journal_interval is not None and not closing:
+            schedule_partial()
+
     def emit(event: str, data: dict[str, Any]) -> str:
-        nonlocal seq, last_flush_at
+        nonlocal seq
         seq += 1
         event_id = f"{msg_id}-{seq}"
         # 단일 dict 인스턴스를 trace_sink/broker/flush_buffer 가 공유. 구조가
@@ -329,22 +369,7 @@ async def stream_agent_response(
             broker.publish_nowait(cast(BrokeredEvent, evt_dict))
         if persist_callback is not None:
             flush_buffer.append(evt_dict)
-            now = time.monotonic()
-            # Backpressure: in-flight task 한도 초과 시 새 chunk를 flush 하지
-            # 않고 buffer에 그대로 둔다. 다음 emit에서 다시 임계치 검사 →
-            # in-flight가 비면 flush 재개. 최악의 경우 finally의 final flush가
-            # 모든 잔여를 한꺼번에 처리.
-            should_flush = (
-                len(flush_buffer) >= _FLUSH_BATCH_SIZE
-                or (now - last_flush_at) >= _FLUSH_INTERVAL_SECONDS
-            ) and len(background_persist_tasks) < _MAX_INFLIGHT_FLUSHES
-            if should_flush:
-                chunk = flush_buffer.copy()
-                flush_buffer.clear()
-                last_flush_at = now
-                task = asyncio.create_task(_safe_persist(chunk))
-                background_persist_tasks.add(task)
-                task.add_done_callback(background_persist_tasks.discard)
+            schedule_partial()
         return format_sse(event, live_data, event_id=event_id)
 
     # None → LangGraph time-travel resume (no new input, just re-run from
@@ -396,8 +421,8 @@ async def stream_agent_response(
     if debug_input is not None:
         start_data["input"] = debug_input
     stream_started_at = time.monotonic()
-    yield emit(event_names.MESSAGE_START, start_data)
     try:
+        yield emit(event_names.MESSAGE_START, start_data)
         if excluded := excluded_capabilities_payload(excluded_capabilities):
             yield emit(event_names.EXCLUDED_CAPABILITIES, excluded)  # F-06 / plan 13.6
         try:
@@ -641,6 +666,9 @@ async def stream_agent_response(
         # 순서가 중요: (1) background tasks join → 진행 중 partial flush가
         # 끝나서 retry_buffer가 확정. (2) retry_buffer + flush_buffer 합쳐서
         # 한 번에 final flush → DB 일시 장애로 누락된 chunk 회복 마지막 기회.
+        closing = True
+        if flush_timer is not None:
+            flush_timer.cancel()
         if background_persist_tasks:
             # 진행 중 fire-and-forget 태스크들 회수. 이 시점 이후로
             # retry_buffer에 새로 추가될 일은 없다.

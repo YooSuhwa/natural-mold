@@ -1,4 +1,5 @@
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
+import { OrgMemoryRecallSection } from '@/features/organizations/components/org-memory-recall-section'
 import MemorySettingsPage from '@/app/settings/memory/page'
 import { ApiError } from '@/lib/api/client'
 import type {
@@ -172,6 +173,7 @@ const TENANT_VALUES: MemoryTenantPolicy['values'] = {
   consolidation_enabled: false,
   channel_personal_memory: false,
   contacts_allowed: true,
+  shared_memo_proposals: true,
 }
 
 function tenantPolicy(overrides: Partial<MemoryTenantPolicy> = {}): MemoryTenantPolicy {
@@ -744,7 +746,7 @@ describe('memory settings page', () => {
 
       expect(screen.getByTestId('memory-vector-state')).toHaveTextContent('꺼져 있습니다')
       expect(screen.getByTestId('memory-vector-model-trigger')).toBeDisabled()
-      expect(screen.getByTestId('memory-vector-recall-mode-trigger')).toBeDisabled()
+      expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
       const note = screen.getByTestId('memory-vector-no-models')
       expect(note).toHaveTextContent('등록된 임베딩 모델이 없어 켤 수 없습니다.')
       expect(within(note).getByRole('link')).toHaveAttribute('href', '/settings/models')
@@ -773,10 +775,7 @@ describe('memory settings page', () => {
       expect(screen.getByTestId('memory-vector-other')).toHaveTextContent('3개')
       expect(screen.queryByTestId('memory-vector-unmeasured')).not.toBeInTheDocument()
       expect(screen.getByTestId('memory-vector-card')).toHaveTextContent('0.42')
-      expect(screen.getByTestId('memory-vector-recall-mode-trigger')).toBeDisabled()
-      expect(screen.getByTestId('memory-vector-recall-mode-trigger')).toHaveTextContent(
-        '비교만 하기',
-      )
+      expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
       expect(screen.getByTestId('memory-vector-model-trigger')).toBeDisabled()
       expect(screen.getByTestId('memory-vector-read-only')).toHaveTextContent(
         '회사 관리자만 바꿀 수 있습니다.',
@@ -791,7 +790,7 @@ describe('memory settings page', () => {
       expect(screen.getByTestId('memory-vector-unmeasured')).toHaveTextContent(
         '선택한 모델이 품질 평가를 통과하면 비교와 혼합 검색을 사용할 수 있습니다.',
       )
-      expect(screen.getByTestId('memory-vector-recall-mode-trigger')).toBeDisabled()
+      expect(screen.queryByLabelText('현재 조직의 기억 검색 방식')).not.toBeInTheDocument()
 
       await chooseVectorOption('Embedding Small (512차원)')
       // Vectors of a model other than the current one are not counted: all 12 again.
@@ -820,8 +819,8 @@ describe('memory settings page', () => {
         },
       )
 
-      await openSettingsTab()
-      const mode = screen.getByTestId('memory-vector-recall-mode-trigger')
+      render(<OrgMemoryRecallSection orgId="org-1" canEdit />)
+      const mode = await screen.findByRole('combobox', { name: '현재 조직의 기억 검색 방식' })
       expect(screen.getByText('현재 조직의 기억 검색 방식')).toBeInTheDocument()
       expect(mode).toHaveTextContent('키워드 검색')
       for (const [value, label] of [
@@ -834,6 +833,7 @@ describe('memory settings page', () => {
         await waitFor(() =>
           expect(api.updateVector).toHaveBeenLastCalledWith({
             model_id: LARGE.id,
+            expected_org_id: 'org-1',
             confirm_count: 0,
             recall_mode: value,
           }),
@@ -847,16 +847,15 @@ describe('memory settings page', () => {
         vectorStatus({ model: LARGE, floor_measured: true, quality_floor: 0.42 }),
       )
       api.updateVector.mockRejectedValue(new Error('The selected model changed.'))
-      await openSettingsTab()
+      render(<OrgMemoryRecallSection orgId="org-1" canEdit />)
 
-      const mode = screen.getByTestId('memory-vector-recall-mode-trigger')
+      const mode = await screen.findByRole('combobox', { name: '현재 조직의 기억 검색 방식' })
       api.getVectorStatus.mockResolvedValue(vectorStatus({ model: SMALL }))
       await userEvent.click(mode)
       await pickOption(await screen.findByRole('option', { name: '혼합 검색' }))
 
       await waitFor(() => expect(mode).toBeDisabled())
       expect(mode).toHaveTextContent('키워드 검색')
-      expect(screen.getByTestId('memory-vector-model-trigger')).toHaveTextContent('Embedding Small')
     })
 
     it('re-reads and asks again with the server count when the count changed', async () => {
@@ -1078,6 +1077,17 @@ describe('memory settings page', () => {
         within(card).queryByTestId('tenant-policy-default-default_mode'),
       ).not.toBeInTheDocument()
       expect(screen.queryByTestId('tenant-policy-save')).not.toBeInTheDocument()
+      expect(
+        within(card).getByTestId('tenant-policy-notice-shared_memo_proposals'),
+      ).toHaveTextContent('모델에는 참고 자료로만 전달됩니다')
+    })
+
+    it('says next to the shared memo switch that the memo is shared reference text', async () => {
+      await openSettingsTab()
+      await screen.findByTestId('tenant-policy-form')
+      expect(screen.getByTestId('tenant-policy-notice-shared_memo_proposals')).toHaveTextContent(
+        '공유 메모는 에이전트를 쓰는 모든 사람에게 보이고 다른 사람이 쓴 내용이 있을 수 있어, 모델에는 참고 자료로만 전달됩니다. 다른 사람의 변경은 에이전트 소유자가 승인하는 제안입니다.',
+      )
     })
 
     it('limits the default mode to allowed modes and saves the whole policy', async () => {
@@ -1110,6 +1120,7 @@ describe('memory settings page', () => {
           consolidation_enabled: true,
           channel_personal_memory: false,
           contacts_allowed: true,
+          shared_memo_proposals: true,
         }),
       )
     })

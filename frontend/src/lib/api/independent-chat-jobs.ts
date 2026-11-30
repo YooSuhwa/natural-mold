@@ -1,4 +1,8 @@
-import { independentJobSchema, independentJobListSchema } from '@/lib/types/independent-chat-job'
+import {
+  independentJobListSchema,
+  independentJobProgressSchema,
+  independentJobSchema,
+} from '@/lib/types/independent-chat-job'
 import { apiFetch } from './client'
 
 function jobsPath(conversationId: string) {
@@ -26,6 +30,10 @@ export const independentJobsApi = {
     return independentJobSchema.parse(
       await apiFetch<unknown>(path, { method: 'POST', body: JSON.stringify(request) }),
     )
+  },
+  async progress(parentConversationId: string, id: string, signal?: AbortSignal) {
+    const path = `${jobsPath(parentConversationId)}/${encodeURIComponent(id)}/progress`
+    return independentJobProgressSchema.parse(await apiFetch<unknown>(path, { signal }))
   },
   async cancel(parentConversationId: string, id: string) {
     const path = `${jobsPath(parentConversationId)}/${encodeURIComponent(id)}/cancel`

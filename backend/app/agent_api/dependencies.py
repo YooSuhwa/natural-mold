@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from typing import Protocol
 
 from fastapi import Depends, Request
 from sqlalchemy import select
@@ -15,8 +16,16 @@ from app.authz.org_context import OrgContext
 from app.database import platform_scope
 from app.dependencies import get_db
 from app.exceptions import AppError, ForbiddenError
-from app.models.agent_api import AgentApiKey, AgentApiKeyDeployment, AgentDeployment
+from app.models.agent_api import AgentApiKey, AgentApiKeyDeployment
 from app.tenancy.session_binding import bind_company_once
+
+
+class TenantOwner(Protocol):
+    """Who an accepted run belongs to (a job's context)."""
+
+    tenant_id: uuid.UUID
+    org_id: uuid.UUID
+    actor_id: uuid.UUID | None
 
 
 @dataclass(frozen=True)
@@ -47,12 +56,11 @@ def _extract_api_key(request: Request) -> str | None:
     return None
 
 
-def _key_options():
-    return (
-        selectinload(AgentApiKey.deployment_links)
-        .selectinload(AgentApiKeyDeployment.deployment)
-        .selectinload(AgentDeployment.agent)
-    )
+# Runtime authorization needs the link IDs. Only the selected deployment supplies
+# execution settings. Management uses its own loader to display every linked agent.
+_KEY_GRANT_LINKS = selectinload(AgentApiKey.deployment_links).raiseload(
+    AgentApiKeyDeployment.deployment
+)
 
 
 async def _bind_key_company(db: AsyncSession, key_id: str) -> None:
@@ -92,7 +100,7 @@ async def get_api_key_principal(
         result = await db.execute(
             select(AgentApiKey)
             .where(AgentApiKey.key_id == key_id)
-            .options(_key_options())
+            .options(_KEY_GRANT_LINKS)
             .execution_options(populate_existing=True, autoflush=False)
         )
         key = result.scalar_one_or_none()
@@ -118,13 +126,35 @@ async def refresh_api_key_principal(
         key = await db.scalar(
             select(AgentApiKey)
             .where(AgentApiKey.id == principal.key_id)
-            .options(_key_options())
+            .options(_KEY_GRANT_LINKS)
             .execution_options(populate_existing=True, autoflush=False)
         )
         if key is None or (key.user_id, key.org_id, key.tenant_id) != (
             principal.user_id,
             principal.context.org_id,
             principal.context.tenant_id,
+        ):
+            raise AppError("AGENT_API_KEY_INVALID", "Agent API key is invalid", 401)
+        context = await resolve_api_key_actor(db, key)
+        return ApiKeyPrincipal(key=key, user_id=key.user_id, context=context)
+
+
+async def stored_api_key_principal(
+    db: AsyncSession, key_id: uuid.UUID, owner: TenantOwner
+) -> ApiKeyPrincipal:
+    """The principal of an accepted run, for the worker that executes it: the key is read
+    again (revocation, expiry, grants) and must still belong to the run's owner."""
+    with db.no_autoflush:
+        key = await db.scalar(
+            select(AgentApiKey)
+            .where(AgentApiKey.id == key_id)
+            .options(_KEY_GRANT_LINKS)
+            .execution_options(populate_existing=True, autoflush=False)
+        )
+        if key is None or (key.user_id, key.org_id, key.tenant_id) != (
+            owner.actor_id,
+            owner.org_id,
+            owner.tenant_id,
         ):
             raise AppError("AGENT_API_KEY_INVALID", "Agent API key is invalid", 401)
         context = await resolve_api_key_actor(db, key)

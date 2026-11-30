@@ -15,6 +15,7 @@ from deepagents.middleware.filesystem import FilesystemPermission
 from langchain_core.tools import tool
 
 from app.agent_runtime import temporal
+from app.agent_runtime.attachment_inputs import AttachmentInputs
 from app.agent_runtime.run_error_codes import run_error_code
 from app.agent_runtime.runtime.prompts import _system_prompt_with_temporal_context
 from app.agent_runtime.runtime_config import AgentConfig
@@ -139,6 +140,20 @@ def test_unpinned_resources_are_not_reconstructed() -> None:
         replace(cfg, resolved_model_credential_id=None),
     ):
         assert recovery_runtime_digest(changed) is None
+
+
+def test_recovery_pin_accepts_an_empty_steer_loader_but_binds_vision() -> None:
+    async def load(_ids):
+        return {}
+
+    cfg = _config()
+    original = recovery_runtime_digest(cfg)
+    with_steer = replace(cfg, attachment_inputs=AttachmentInputs({}, False, load=load))
+    pinned = recovery_runtime_digest(with_steer)
+    assert pinned not in (None, original)
+    assert recovery_runtime_digest(
+        replace(with_steer, attachment_inputs=AttachmentInputs({}, True, load=load))
+    ) not in (None, pinned)
 
 
 @tool

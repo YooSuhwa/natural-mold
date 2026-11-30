@@ -111,8 +111,9 @@ async def blocking_receipt_code(
     missing_read = False
     for call_id, effect, status, missing_result in rows:
         if effect != "read":
-            if status != "completed" or call_id not in confirmed:
-                return "recovery_effect_unconfirmed"
-        elif status == "completed" and missing_result and call_id not in confirmed:
+            # A checkpoint can confirm a tool result, but only a person can authorize
+            # continuing an orphaned run that already made an external change.
+            return "recovery_effect_unconfirmed"
+        if status == "completed" and missing_result and call_id not in confirmed:
             missing_read = True
     return "tool_result_unavailable" if missing_read else None

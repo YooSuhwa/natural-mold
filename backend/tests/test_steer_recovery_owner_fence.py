@@ -14,6 +14,8 @@ from app.services.conversation_run_steers import CONVERSATION_STEERS
 from tests.sqlite_test_engine import TestSession
 from tests.test_conversation_run_steers_service import _admit, _running
 
+pytestmark = pytest.mark.usefixtures("steering_enabled")
+
 
 async def test_replaced_worker_cannot_claim_or_confirm_a_steer(db: AsyncSession) -> None:
     run = await _running(db)

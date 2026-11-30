@@ -125,3 +125,47 @@ async def test_direct_run_start_injects_context_only_as_user_input(
     frozen = frozen_resource_context_from_payload(persisted.input_payload)
     assert frozen is not None
     assert frozen.resources[0].text == "enqueue snapshot"
+
+
+@pytest.mark.asyncio
+async def test_context_edit_preserves_checkpoint_and_submitted_message(
+    client: AsyncClient,
+    db: AsyncSession,
+    dispatch_capture: DispatchCapture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.messages import BaseMessage, HumanMessage
+    from langgraph.types import Overwrite
+
+    from app.agent_runtime.attachment_inputs import FORK_APPEND_COUNT
+
+    async def fork(*, append_messages: list[BaseMessage], **_: Any) -> dict[str, Any]:
+        return {
+            "messages": Overwrite(value=[HumanMessage("prior turn"), *append_messages]),
+            FORK_APPEND_COUNT: len(append_messages),
+        }
+
+    monkeypatch.setattr(
+        "app.routers.conversation_agent_protocol_commands._fork_overwrite_input", fork
+    )
+    conversation_id = await seed_conversation_with_agent()
+    attachment = await seed_context_attachment(db, conversation_id, dispatch_capture.storage_root)
+    await db.commit()
+    body = resource_context_run_start_body(attachment.id, "context-fork")
+    body["params"].update(
+        multitask_strategy="reject", checkpoint={"checkpoint_id": "before-the-original-turn"}
+    )
+
+    response = await client.post(
+        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+        json=body,
+    )
+
+    assert response.status_code == 200
+    (payload,) = dispatch_capture.payloads
+    assert isinstance(payload["messages"], Overwrite)
+    prior, excerpt, edited = payload["messages"].value
+    assert prior.content == "prior turn"
+    assert "enqueue snapshot" in excerpt.content and excerpt.type == "human"
+    assert edited.content == "use context"
+    assert payload[FORK_APPEND_COUNT] == 2

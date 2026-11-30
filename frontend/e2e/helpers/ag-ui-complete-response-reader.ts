@@ -120,7 +120,7 @@ export function observeCompletedAgUiResponseReads(options: {
     const decoder = new TextDecoder('utf-8', { fatal: true })
     let pending = ''
     let started = false
-    let completedKind: 'eof' | 'cancelled-eof' | undefined
+    let completedKind: 'eof' | 'cancelled-eof' | 'stale-eof' | undefined
     let invalid = false
     let eof = false
     let acquired = false
@@ -151,8 +151,7 @@ export function observeCompletedAgUiResponseReads(options: {
         (event.timestamp !== undefined && !Number.isSafeInteger(event.timestamp)) ||
         (event.metadata !== undefined && !record(event.metadata)) ||
         event.rawEvent === null ||
-        completedKind !== undefined ||
-        event.type === 'RUN_ERROR'
+        completedKind !== undefined
       )
         return invalidate()
       if (event.type === 'RUN_STARTED') {
@@ -168,6 +167,18 @@ export function observeCompletedAgUiResponseReads(options: {
         started = true
       } else if (!started) {
         invalidate()
+      } else if (event.type === 'RUN_ERROR') {
+        if (
+          !url.pathname.endsWith('/ag-ui/stream') ||
+          event.code !== 'worker_lost' ||
+          !identifier(event.message) ||
+          event.subagentRunId !== undefined ||
+          (event.threadId !== undefined && event.threadId !== threadId) ||
+          (event.runId !== undefined && event.runId !== runId) ||
+          !validUsage(event.usage)
+        )
+          return invalidate()
+        completedKind = 'stale-eof'
       } else if (event.type === 'RUN_FINISHED') {
         if (
           event.threadId !== threadId ||
@@ -285,33 +296,33 @@ export function observeCompletedAgUiResponseReads(options: {
       if (
         !active ||
         (typeof input !== 'string' && !(input instanceof URL)) ||
-        init?.method !== 'POST' ||
-        init.credentials !== 'include' ||
-        typeof init.body !== 'string' ||
+        init?.credentials !== 'include' ||
         !init.signal ||
         init.signal.aborted
       )
         return promise
       const url = new URL(input, window.location.href)
-      const threadId = /^\/api\/conversations\/([^/]+)\/ag-ui\/runs$/.exec(url.pathname)?.[1]
-      if (
-        url.origin !== options.origin ||
-        url.search ||
-        url.hash ||
-        url.username ||
-        url.password ||
-        !identifier(threadId)
-      )
-        return promise
-      const command: unknown = JSON.parse(init.body)
-      if (
-        !record(command) ||
-        command.protocolVersion !== '1.0' ||
-        command.threadId !== threadId ||
-        !identifier(command.runId)
-      )
-        return promise
-      const runId = command.runId
+      if (url.origin !== options.origin || url.hash || url.username || url.password) return promise
+      const path = /^\/api\/conversations\/([^/]+)\/ag-ui\/(runs|stream)$/.exec(url.pathname)
+      if (!path) return promise
+      const threadId = path[1]
+      let runId: unknown
+      if (path[2] === 'stream') {
+        if (init.method !== 'GET' || init.body || url.searchParams.size !== 1) return promise
+        runId = url.searchParams.get('runId')
+      } else {
+        if (init.method !== 'POST' || typeof init.body !== 'string' || url.search) return promise
+        const command: unknown = JSON.parse(init.body)
+        if (
+          !record(command) ||
+          command.protocolVersion !== '1.0' ||
+          command.threadId !== threadId
+        ) {
+          return promise
+        }
+        runId = command.runId
+      }
+      if (!identifier(threadId) || !identifier(runId)) return promise
       const signal = init.signal
       void promise
         .then((response) => observe(response, url, threadId, runId, signal))

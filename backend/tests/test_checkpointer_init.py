@@ -30,6 +30,12 @@ def _install_fake_checkpointer_modules(monkeypatch, pool_cls: type, saver_cls: t
     monkeypatch.setitem(sys.modules, "langgraph.checkpoint.postgres.aio", aio_module)
     # Fake pools have no connections; I-06's migration-version probe is covered elsewhere.
     monkeypatch.setattr(mod, "_needs_setup", AsyncMock(return_value=True))
+    gate = AsyncMock()
+    gate.transaction = MagicMock()
+    gate.execute.return_value.fetchone.return_value = (True,)
+    connection = MagicMock()
+    connection.__aenter__.return_value = gate
+    monkeypatch.setattr("psycopg.AsyncConnection.connect", AsyncMock(return_value=connection))
 
 
 @pytest.mark.asyncio
@@ -102,6 +108,8 @@ async def test_init_checkpointer_passes_configured_pool_bounds(monkeypatch):
         assert pool_kwargs["max_size"] == 12
         assert pool_kwargs["open"] is False
         assert pool_kwargs["kwargs"] == {"autocommit": True, "prepare_threshold": 0}
+        # A connection closed while it sat in the pool is replaced when it is taken out.
+        assert pool_kwargs["check"] is mod._check_connection
         assert isinstance(mod._pool, FakePool)
         assert mod._pool.opened is True
         assert isinstance(mod._checkpointer, FakeSaver)

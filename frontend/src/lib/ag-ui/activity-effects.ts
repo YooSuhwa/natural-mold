@@ -263,7 +263,7 @@ export function useMoldyAgUiActivityEffects(
           content.conversation_id === conversationId &&
           physicalRunId &&
           content.run_id === physicalRunId &&
-          ['pending', 'applied', 'queued', 'needs_review'].includes(status) &&
+          ['pending', 'held', 'applied', 'queued', 'needs_review'].includes(status) &&
           changed([steerId, status])
         )
           steersChanged = true
@@ -307,11 +307,16 @@ export function useMoldyAgUiActivityEffects(
     }
     if (memoriesChanged)
       void client.invalidateQueries({ queryKey: memoryKeys.all }, { cancelRefetch: false })
-    if (steersChanged)
+    if (steersChanged) {
       void client.invalidateQueries(
         { queryKey: conversationQueryKeys.steers(conversationId), exact: true },
         { cancelRefetch: false },
       )
+      void client.invalidateQueries(
+        { queryKey: conversationQueryKeys.inbox(conversationId), exact: true },
+        { cancelRefetch: false },
+      )
+    }
     if (!sameValue(store.get(chatMemoryRecallAtom)[conversationId] ?? [], recalls)) {
       store.set(setConversationMemoryRecallAtom, { conversationId, memories: recalls })
     }

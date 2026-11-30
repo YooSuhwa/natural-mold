@@ -18,16 +18,20 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
 )
 from app.authz.conversation_scope import resolve_conversation_actor
-from app.chat_recovery.identity import recovery_runtime_digest
+from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
+from app.chat_recovery.timing import takeover_before
 from app.config import settings
+from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
 from app.guardrails.pinning import guardrails_for_takeover
+from app.jobs import wake
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
 from app.services.audit_service import record_event
+from app.services.chat.attachment_inputs import model_supports_vision, scoped_attachment_loader
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_fence import claim_run_owner
@@ -41,6 +45,7 @@ from app.services.conversation_run_recovery_checkpoint import (
 from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_task_registry import RunTaskRegistry
 from app.services.conversation_run_worker import get_run_task_registry, start_conversation_run
+from app.services.run_feature_settings import configure_run_steering
 
 logger = logging.getLogger(__name__)
 type SessionFactory = Callable[[], AsyncSession]
@@ -199,6 +204,17 @@ async def _recover(
         cfg = replace(
             cfg, guardrail_rules=pinned.rules, guardrail_resolved=True, tool_risk=pinned.tool_risk
         )
+        configure_run_steering(run, cfg)
+        if (run.metadata_json or {}).get(ATTACHMENT_LOADER) == 1:
+            cfg = replace(
+                cfg,
+                attachment_inputs=scoped_attachment_loader(
+                    context,
+                    row.conversation_id,
+                    run.id,
+                    await model_supports_vision(db, cfg.model_id),
+                ),
+            )
         if (
             not run.recovery_runtime_digest
             or recovery_runtime_digest(cfg) != run.recovery_runtime_digest
@@ -214,6 +230,7 @@ async def _recover(
             return False
         fence = claim_run_owner(run, registry.worker_instance_id)
         run.recovery_attempts += 1
+        await wake.announce(db, run.id)
         await _audit(db, run)
         await db.commit()
 
@@ -245,16 +262,36 @@ async def _recover(
     return True
 
 
+async def sweep_recoverable_chat_runs(*, session_factory: SessionFactory) -> None:
+    """The leader's short sweep: only enrolled chats, on their own threshold.
+
+    The general stale sweep runs the same takeover on its slower schedule. Both lock the
+    run and recheck its owner generation and heartbeat, so one of them takes it over.
+    """
+    try:
+        await recover_stale_chat_runs(
+            session_factory=session_factory, stale_before=takeover_before()
+        )
+    except Exception:  # noqa: BLE001 — keep cron alive
+        logger.exception("Chat run recovery sweep failed; will retry next run")
+
+
 async def recover_stale_chat_runs(
     *,
     session_factory: SessionFactory,
     stale_before: datetime,
     registry: RunTaskRegistry | None = None,
     company_session: Callable[[SessionTenant], AsyncSession] = tenant_session,
+    run_id: uuid.UUID | None = None,
 ) -> int:
+    """Take over stale enrolled runs here. ``run_id``: only that run, for the job that holds it.
+
+    A run with an unfinished ``conversation.run`` job belongs to the workers: the sweep
+    leaves it for the worker that claims the job next.
+    """
     registry = registry or get_run_task_registry()
     async with session_factory() as db:
-        rows = await db.execute(
+        query = (
             select(
                 ConversationRun.id,
                 ConversationRun.conversation_id,
@@ -279,10 +316,19 @@ async def recover_stale_chat_runs(
             )
             .order_by(ConversationRun.heartbeat_at, ConversationRun.id)
         )
-        candidates = [_Candidate(*row) for row in rows]
+        if run_id is not None:
+            query = query.where(ConversationRun.id == run_id)
+        candidates = [_Candidate(*row) for row in await db.execute(query)]
+        held = (
+            set()
+            if run_id is not None
+            else await runs_held_by_workers(
+                db, [candidate.id for candidate in candidates], session_factory
+            )
+        )
     launched = 0
     for candidate in candidates:
-        if candidate.id in registry.active_run_ids():
+        if candidate.id in registry.active_run_ids() or candidate.id in held:
             continue
         try:
             launched += int(

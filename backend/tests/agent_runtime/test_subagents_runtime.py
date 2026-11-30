@@ -33,6 +33,7 @@ from tests.authz.unit_scope_fixture import (
     ensure_unit_scope,
     unit_context,
 )
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 def _agent(
@@ -72,9 +73,8 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
 ) -> None:
     from app.agent_runtime.delegated_child_control import task_lifecycles
     from app.agent_runtime.subagents import build_subagents_config
-    from app.config import settings
 
-    monkeypatch.setattr(settings, "child_tasks_enabled", enable_child_tasks)
+    enable_child_instructions(monkeypatch, enable_child_tasks)
     owner_id = uuid.uuid4()
     caller_id = uuid.uuid4()
     await ensure_unit_scope(
@@ -243,6 +243,58 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
     assert observed_cfgs[0].runtime_policy is parent_cfg.runtime_policy
     # Memory policy plan 15 (5.2): a child reads no personal memory and gets no writes.
     assert observed_cfgs[0].run_path == "subagent"
+
+
+@pytest.mark.parametrize("new_archived_child", [False, True])
+async def test_leaf_uses_the_locked_tree_without_loading_runtime_relationships(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, new_archived_child: bool
+) -> None:
+    from app.agent_runtime.subagents import build_subagents_config
+    from app.services import chat_service
+    from tests.authz.execution_gateway_testkit import seed_graph
+
+    owner = await seed_graph(db)
+    parent = await chat_service.get_agent_with_tools(db, owner.agent_id, owner.context)
+    assert parent is not None and parent.sub_agent_links == []
+    model = parent.model
+    cfg = AgentConfig(
+        org_context=owner.context,
+        provider=model.provider,
+        model_name=model.model_name,
+        api_key=None,
+        base_url=None,
+        system_prompt="test",
+        tools_config=[],
+        thread_id=str(owner.conversation_ids[0]),
+        agent_id=str(owner.agent_id),
+        user_id=str(owner.context.user_id),
+    )
+    reload_runtime = AsyncMock(side_effect=AssertionError("unexpected graph hydration"))
+    monkeypatch.setattr(chat_service, "get_run_agent_with_tools", reload_runtime)
+    if new_archived_child:
+        child = Agent(
+            org_id=parent.org_id,
+            tenant_id=parent.tenant_id,
+            user_id=parent.user_id,
+            name="Archived child",
+            model_id=model.id,
+            system_prompt="test",
+            archived_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+        db.add(child)
+        await db.flush()
+        db.add(AgentSubAgentLink(parent_agent_id=parent.id, sub_agent_id=child.id))
+        await db.commit()
+        assert parent.sub_agent_links == []  # the cached relationship predates the new edge
+        with pytest.raises(AppError) as error:
+            await build_subagents_config(parent, db=db, parent_cfg=cfg, is_trigger_mode=False)
+        assert error.value.code == "AGENT_ARCHIVED"
+    else:
+        assert await build_subagents_config(
+            parent, db=db, parent_cfg=cfg, is_trigger_mode=False
+        ) == ([], {})
+        assert parent.model is model and parent.sub_agent_links == []
+    reload_runtime.assert_not_awaited()
 
 
 @pytest.mark.asyncio

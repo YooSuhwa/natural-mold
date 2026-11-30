@@ -1,6 +1,6 @@
 # E2E Coverage Matrix
 
-<!-- e2e-current-source: profile-personalization=covered; nightly-setup=utc; refreshed=2026-11-27 -->
+<!-- e2e-current-source: profile-personalization=covered; nightly-setup=utc; refreshed=2026-11-28 -->
 
 Living record of Playwright E2E coverage across Moldy's feature surface.
 Update this whenever you add/change a spec or ship a user-facing feature.
@@ -31,6 +31,17 @@ backend and frontend processes, then removes owned resources even after failures
 Its manifest records selected/executed tests, failures and cleanup checks. Logs
 are exported under `output/e2e-captures/`; they are not committed. No shared/main
 DB migration, reused development server, or production credential is needed.
+
+## Guardrail recovery, 2026-11-28
+
+An authenticated AG-UI HTTP check on isolated PostgreSQL 16 applied the company
+`kr-default` template to a synthetic API key. The blocked turn made zero provider
+requests. The next turn in the same conversation made one request to the live
+OpenAI-compatible model and returned the requested marker. Its recorded request
+contained the policy placeholder. The dummy key, original blocked text and block
+notice were absent. The saved conversation contained the masked user input.
+PostgreSQL recorded one block across both turns and one pseudonymization event
+after the i55 migration. Provider-side policy refusal was not observed in this check.
 
 ## Run model
 

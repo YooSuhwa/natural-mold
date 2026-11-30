@@ -81,6 +81,33 @@ def test_lifecycle_keys_are_unique_and_uuid_byte_sorted() -> None:
     assert len({(item.key1, item.key2) for item in ordered}) == len(sampled)
 
 
+async def test_tree_snapshot_reads_a_diamond_and_cycle_in_one_statement(db: AsyncSession) -> None:
+    root, child = await _seed_tree(db, archived_child=True)
+    parent = await db.get(Agent, root)
+    assert parent is not None
+    sibling = await make_agent(db, user_id=TEST_USER_ID, model_id=parent.model_id)
+    db.add_all(
+        [
+            AgentSubAgentLink(parent_agent_id=root, sub_agent_id=sibling.id),
+            AgentSubAgentLink(parent_agent_id=sibling.id, sub_agent_id=child),
+            AgentSubAgentLink(parent_agent_id=child, sub_agent_id=root),
+        ]
+    )
+    await db.commit()
+    reads = Mock(return_value=None)
+    event.listen(db.sync_session, "do_orm_execute", reads)
+    try:
+        snapshot = await read_agent_tree(db, root)
+    finally:
+        event.remove(db.sync_session, "do_orm_execute", reads)
+    assert reads.call_count == 1
+    assert snapshot.agent_ids == tuple(sorted((root, child, sibling.id)))
+    assert [(edge.parent_agent_id, edge.child_agent_id) for edge in snapshot.edges] == sorted(
+        [(root, child), (root, sibling.id), (sibling.id, child), (child, root)]
+    )
+    assert {member.agent_id for member in snapshot.members if member.archived} == {child}
+
+
 async def test_history_loader_keeps_archived_tree_available(db: AsyncSession) -> None:
     # Given: an archived child remains part of retained history.
     root_id, child_id = await _seed_tree(db, archived_child=True)

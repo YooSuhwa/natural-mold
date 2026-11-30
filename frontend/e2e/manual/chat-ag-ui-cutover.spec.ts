@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { z } from 'zod'
 
@@ -325,7 +326,31 @@ test('reads one delegated chat across replicas, approval, AG-UI cutover and roll
   }
 })
 
+function expectOrderedTurn(text: string, steer: string) {
+  const original = text.indexOf('E2E visual stream fixture')
+  const supplement = text.indexOf(steer)
+  const followup = text.indexOf('일상을 도와드리는 비서예요')
+  expect(original).toBeGreaterThanOrEqual(0)
+  expect(supplement).toBeGreaterThan(original)
+  expect(followup).toBeGreaterThan(supplement)
+}
+
+async function exportedTurn(page: Page, conversationPath: string, format: 'Markdown' | 'JSON') {
+  const row = page.locator(`[data-chat-session-href="${conversationPath}"]`)
+  await row.hover()
+  await row.getByRole('button', { name: '대화 메뉴' }).click()
+  await page.getByRole('menuitem', { name: '내보내기' }).click()
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: new RegExp(format) }).click(),
+  ])
+  const path = await download.path()
+  if (!path) throw new Error('Missing conversation download')
+  return readFile(path, 'utf8')
+}
+
 test('preserves a paused goal, pending steer and queued input through an in-flight transport change', async ({
+  browser,
   page,
   request,
 }, testInfo) => {
@@ -412,9 +437,12 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
     const { result: queued } = z
       .object({ result: z.object({ input_id: z.string(), run_id: z.null().nullish() }) })
       .parse(await apiJson(queuedResponse, 'v3 queued input'))
+    const queuedIds = (await queueState(request, conversationId)).items.map((row) => row.id).sort()
+    expect(queuedIds).toContain(queued.input_id)
     const runUrl = `${base}/runs/${runId}/steers`
-    const steerText = `작업 중 보충 ${randomUUID()}`
+    const steerText = `E2E_DAILY_GREETING 작업 중 보충 ${randomUUID()}`
     await page.locator('textarea[data-moldy-composer-input="true"]').last().fill(steerText)
+    await page.locator('[data-moldy-queue-steer-new]').click()
     const [accepted] = await Promise.all([
       page.waitForResponse((res) => res.request().method() === 'POST' && res.url() === runUrl),
       page.locator('[data-moldy-run-steer-send]').click(),
@@ -430,34 +458,117 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
     const readSteers = async () => z.array(steerSchema).parse(await apiGetJson(request, runUrl))
     await expect
       .poll(async () => (await readSteers()).map((item) => [item.id, item.status]), polling)
-      .toEqual([[steer.id, 'queued']])
-    const [rolled] = await readSteers()
-    expect(rolled).toMatchObject({
+      .toEqual([[steer.id, 'applied']])
+    const [applied] = await readSteers()
+    expect(applied).toMatchObject({
+      run_id: runId,
+      queued_input_id: null,
       sequence: steer.sequence,
       client_request_id: steer.client_request_id,
     })
-    expect(rolled.queued_input_id).not.toBeNull()
-    expect(rolled.queued_input_id).not.toBe(queued.input_id)
     const visibleReceipt = page
-      .locator('[data-moldy-run-steer-status="queued"]')
+      .locator('[data-moldy-run-steer-status="applied"]')
       .filter({ hasText: steerText })
-    await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
+    const { metrics } = z
+      .object({
+        metrics: z.object({
+          elapsed_ms: z.number().positive(),
+          prompt_tokens: z.number(),
+          completion_tokens: z.number(),
+        }),
+      })
+      .parse(await apiGetJson(request, `${base}/runs/${runId}`))
+    // The scripted initial reply uses 30 + 12 tokens and its follow-up uses 18 + 7.
+    expect([metrics.prompt_tokens, metrics.completion_tokens]).toEqual([48, 19])
+    const expectAppliedTurn = async (vote: 'up' | 'down') => {
+      await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
+      const bubble = page.locator('[data-moldy-message-role="user"]').filter({ hasText: steerText })
+      await expect(bubble.getByText('보충', { exact: true })).toBeVisible()
+      const timeline = page.locator('[data-moldy-message-role]')
+      await expect
+        .poll(async () => {
+          const contents = await timeline.allTextContents()
+          const original = contents.findIndex((text) => text.includes('E2E visual stream fixture'))
+          const supplement = contents.findIndex((text) => text.includes(steerText))
+          const followup = contents.findIndex((text) => text.includes('일상을 도와드리는 비서예요'))
+          return original >= 0 && original < supplement && supplement < followup
+        }, polling)
+        .toBe(true)
+      const replies = page.locator('[data-moldy-message-role="assistant"]')
+      const initial = replies.filter({ hasText: 'E2E visual stream fixture' })
+      const last = replies.filter({ hasText: '일상을 도와드리는 비서예요' })
+      for (const reply of [initial, last]) {
+        await expect(reply.getByRole('button', { name: '도움이 됨', exact: true })).toBeEnabled()
+        await expect(reply.getByRole('button', { name: '도움이 안 됨', exact: true })).toBeEnabled()
+      }
+      await expect(initial.getByRole('button', { name: '재생성' })).toHaveCount(0)
+      await expect(last.getByRole('button', { name: '재생성' })).toBeEnabled()
+      await expect(initial.getByTestId('run-summary')).toHaveCount(0)
+      await expect(last.getByTestId('run-summary')).toHaveAttribute('data-run-id', runId)
+      await expect(last.getByTestId('run-summary')).toContainText(/\d초/)
+      const tokens = { name: '토큰 사용량 보기' }
+      await expect(initial.getByRole('button', tokens)).toHaveCount(0)
+      await expect(last.getByRole('button', tokens)).toHaveText(
+        String(metrics.prompt_tokens + metrics.completion_tokens),
+      )
+      const [reply, label] =
+        vote === 'up' ? ([initial, '도움이 됨'] as const) : ([last, '도움이 안 됨'] as const)
+      const [feedback] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith('/feedback'),
+        ),
+        reply.getByRole('button', { name: label, exact: true }).click(),
+      ])
+      expect(feedback.ok()).toBe(true)
+    }
+    await expectAppliedTurn('up')
     await page.goto(previousUrl)
     await expect(page.locator('#conversation-goal')).toContainText(goalTitle)
-    await expect(visibleReceipt).toBeVisible({ timeout: 30_000 })
-    expect(await readSteers()).toEqual([rolled])
+    await expectAppliedTurn('down')
+    const rated = (await savedMessages(request, conversationId)).filter(
+      (message) => message.feedback,
+    )
+    expect(rated.map((message) => message.feedback?.rating)).toEqual(['up', 'down'])
+    expect(rated[0].content).toContain('E2E visual stream fixture')
+    expect(rated[1].content).toContain('일상을 도와드리는 비서예요')
+    expect(await readSteers()).toEqual([applied])
     const currentGoal = goalSchema.parse(await apiGetJson(request, `${base}/goal`))
     expect(currentGoal.goal).toEqual(paused.goal)
     const queue = await queueState(request, conversationId)
-    for (const inputId of [queued.input_id, rolled.queued_input_id]) {
-      expect(queue.items.filter((item) => item.id === inputId)).toHaveLength(1)
-    }
+    expect(queue.items.map((item) => item.id).sort()).toEqual(queuedIds)
     const observed = databaseState(conversationId)
-    expect(observed.runs.length).toBeLessThanOrEqual(3)
+    expect(observed.runs.length).toBeLessThanOrEqual(2)
     expect(observed.inputs.map((item) => item.id).sort()).toEqual(
       queue.items.map((item) => item.id).sort(),
     )
     expect(mutations).toEqual(['run.start', 'run.start'])
+    const markdown = await exportedTurn(page, path, 'Markdown')
+    expectOrderedTurn(markdown, steerText)
+    expect(markdown).toContain('· 보충 ·')
+    const exported = z
+      .object({
+        messages: z.array(z.object({ content: z.string(), is_steer: z.boolean().optional() })),
+      })
+      .parse(JSON.parse(await exportedTurn(page, path, 'JSON')))
+    expectOrderedTurn(exported.messages.map((m) => m.content).join('\n'), steerText)
+    expect(exported.messages.filter((m) => m.is_steer).map((m) => m.content)).toEqual([steerText])
+
+    const share = z
+      .object({ share_token: z.string() })
+      .parse(await apiPostJson(request, `${base}/share`, csrfHeaders))
+    const visitor = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+    try {
+      const shared = await visitor.newPage()
+      await shared.goto(new URL(`/shared/${share.share_token}`, primaryUrl).href)
+      await expect(shared.getByText('보충', { exact: true })).toBeVisible()
+      await expect(async () => {
+        expectOrderedTurn(await shared.locator('main').innerText(), steerText)
+      }).toPass(polling)
+    } finally {
+      await visitor.close()
+      await apiDeleteOk(request, `${base}/share`, csrfHeaders)
+    }
     await testInfo.attach('steer-and-goal-cutover', {
       contentType: 'application/json',
       body: JSON.stringify({
@@ -466,7 +577,7 @@ test('preserves a paused goal, pending steer and queued input through an in-flig
         goalId: paused.goal.id,
         goalRevision: paused.goal.revision,
         steerId: steer.id,
-        movedInputId: rolled.queued_input_id,
+        appliedRunId: applied.run_id,
         nextInputId: queued.input_id,
         physicalRuns: observed.runs,
       }),

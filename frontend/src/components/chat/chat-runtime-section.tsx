@@ -168,6 +168,7 @@ export function ChatRuntimeSection({
         onRuntimeStatusChange={onRuntimeStatusChange}
         onStreamEnd={onStreamEnd}
         serverActiveRunId={activeRun?.id}
+        unsteerableRunId={activeRun?.steer_enabled === false ? activeRun.id : null}
         serverLatestRun={latestRun}
         serverMessages={messages}
         threadProps={threadProps}
@@ -189,6 +190,7 @@ export function ChatRuntimeSection({
         onStreamEnd={onStreamEnd}
         serverLatestRun={latestRun}
         serverRunIsActive={isActiveRunStatus(activeRun?.status)}
+        activeRunId={activeRun?.steer_enabled === false ? undefined : activeRun?.id}
         serverMessages={messages}
         threadProps={threadProps}
       />
@@ -280,6 +282,7 @@ interface LangGraphRuntimeSectionProps {
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly serverLatestRun: ConversationRun | null
   readonly serverRunIsActive: boolean
+  readonly activeRunId?: string
   readonly serverMessages: readonly Message[]
   readonly threadProps: ThreadRenderProps
 }
@@ -296,6 +299,7 @@ function LangGraphRuntimeSection({
   onStreamEnd,
   serverLatestRun,
   serverRunIsActive,
+  activeRunId,
   serverMessages,
   threadProps,
 }: LangGraphRuntimeSectionProps) {
@@ -304,10 +308,12 @@ function LangGraphRuntimeSection({
     runtimeIsRunning,
     activities,
     deepAgentsState,
+    approvalRunId,
     stream,
     messageQueue,
     retryFailedInput,
     threadRunNotice,
+    canRespondTo,
     onResumeDecisions,
     registerDecision,
   } = useMoldyLangGraphStream({
@@ -327,8 +333,8 @@ function LangGraphRuntimeSection({
   const isRunning = runtimeIsRunning ?? stream.isLoading
   const wasRunningRef = useRef(false)
   const hitlValue = useMemo(
-    () => ({ onResumeDecisions, registerDecision, agentId }),
-    [onResumeDecisions, registerDecision, agentId],
+    () => ({ onResumeDecisions, registerDecision, canRespondTo, agentId }),
+    [onResumeDecisions, registerDecision, canRespondTo, agentId],
   )
   usePublishSubagentRuntime(conversationId, stream)
 
@@ -353,6 +359,10 @@ function LangGraphRuntimeSection({
         activities={activities}
         deepAgentsState={deepAgentsState}
         hitlValue={hitlValue}
+        steerTarget={{
+          activeRunId,
+          approvalRunId,
+        }}
         runtime={assistantRuntime}
         messageQueue={messageQueue}
         retryFailedInput={retryFailedInput}

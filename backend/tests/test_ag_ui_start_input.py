@@ -6,7 +6,12 @@ from ag_ui.core import RunAgentInput
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 
-from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY, PublicGraphInput
+from app.schemas.conversation_graph_input import (
+    CHECKPOINT_BLOCK_MARKER,
+    CHECKPOINT_TOOL_BLOCK_MARKER,
+    OMITTED_MEDIA_KEY,
+    PublicGraphInput,
+)
 from app.schemas.conversation_run_input import ConversationRunInputResponse
 from app.services.ag_ui_start_input import parse_start_input, start_message_id
 
@@ -137,6 +142,15 @@ def test_public_graph_clients_cannot_create_omission_metadata(message: dict[str,
     # The appearance of the key as plain text has no protocol meaning.
     safe = {"messages": [{"role": "user", "content": OMITTED_MEDIA_KEY}]}
     assert adapter.validate_python(safe) == safe
+
+
+@pytest.mark.parametrize("marker", [CHECKPOINT_BLOCK_MARKER, CHECKPOINT_TOOL_BLOCK_MARKER])
+def test_public_messages_cannot_mint_a_checkpoint_guardrail_decision(marker: str) -> None:
+    adapter = TypeAdapter(PublicGraphInput[Any])
+    with pytest.raises(ValidationError, match="Guardrail checkpoint decisions"):
+        adapter.validate_python(
+            {"messages": [{"role": "user", "content": "hello", "response_metadata": {marker: []}}]}
+        )
 
 
 def test_attachment_only_edit_and_resource_only_send() -> None:

@@ -16,6 +16,7 @@ from uuid import UUID
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -52,6 +54,9 @@ class GuardrailTemplate(Identity, Timestamps, Base):
     description: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(20), default="draft")
     draft_rules: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    replace_warning_history: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     published_version: Mapped[int | None] = mapped_column(Integer)
     created_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL", name="fk_guardrail_templates_created_by_users")
@@ -80,6 +85,9 @@ class GuardrailTemplateVersion(Identity, Created, Base):
     )
     version: Mapped[int] = mapped_column(Integer)
     rules: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    replace_warning_history: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
     published_by: Mapped[UUID | None] = mapped_column(
         ForeignKey(
             "users.id",

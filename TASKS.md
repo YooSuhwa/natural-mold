@@ -1,6 +1,6 @@
 # Moldy — TASKS
 
-<!-- project-current-source: migration=i52_ag_ui_queue_claim_guard; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-27 -->
+<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source-aligned snapshot: Alembic head `m77_side_chat_link`. The
@@ -44,7 +44,8 @@
   agent blueprints, dependency snapshots, credential rebinding, shared publish/install wizards.
 - [x] assistant-ui 0.15.18 and chat features: queued input (M73), persisted run
   metrics (M74), MCP Apps provenance (M75), pinned conversation summaries (M76).
-  Direct injection into the currently running run is not implemented.
+  A message can also be applied to the running run ("apply now"), where the company and
+  organization allow it (`chat.steer`); otherwise the run is stopped and restarted.
 - [x] Backend Pyright basic-mode debt cleared and made blocking in CI (PR #302);
   see `docs/pyright-burndown-plan.md`. This is not a claim of strict-mode coverage.
 - [x] Selected-message quotes with editable comments and source previews; independent

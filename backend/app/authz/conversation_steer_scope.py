@@ -1,5 +1,7 @@
 """Owner, organization and company bindings for same-run instructions and rollovers."""
 
+from uuid import UUID
+
 from sqlalchemy import and_, or_
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -22,6 +24,11 @@ def steer_run_actor_scope(context: OrgContext) -> ColumnElement[bool]:
         private_scope_predicate(ConversationRun, context),
         and_(owned_run_predicate(context), _legacy_run_scope()),
     )
+
+
+def steer_owned_by(user_id: UUID) -> ColumnElement[bool]:
+    """Match the owner under an already checked steer conversation or run."""
+    return ConversationRunSteer.user_id == user_id
 
 
 def steer_run_parent_scope() -> ColumnElement[bool]:

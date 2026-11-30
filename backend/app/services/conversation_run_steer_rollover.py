@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
@@ -18,22 +19,47 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
 )
 from app.authz.conversation_steer_scope import steer_run_parent_scope
+from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import lock_many
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
+from app.conversation_runs.sources import PARENT_INSTRUCTION, USER_STEER
 from app.database import TenantScoped
 from app.exceptions import AppError
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun, utc_now_naive
 from app.models.conversation_run_steer import ConversationRunSteer
-from app.services.conversation_run_queue_persistence import enqueue_input_with_result
+from app.services.conversation_run_queue_persistence import (
+    InputSender,
+    QueueInputSource,
+    enqueue_input_with_result,
+)
+from app.services.conversation_run_service import get_latest_interrupted_run
 from app.services.conversation_run_steers import lock_steer_conversation
+from app.services.conversation_steer_approval import pending_approval_batch
+from app.services.steer_inputs import rollover_payload
 
 logger = logging.getLogger(__name__)
 
 
 def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
     """A recovery scan needs only identities, including for an owner who lost membership."""
+    # A close/expiry can race an admission still in flight. Reconcile these stopped runs
+    # as well, so even a close that could not yet see the receipt is eventually settled.
+    retired_approval = (
+        select(ApprovalRequest.id)
+        .where(
+            ApprovalRequest.run_id == ConversationRun.id,
+            ApprovalRequest.kind == "tool",
+            or_(
+                ApprovalRequest.status.in_(("expired", "canceled")),
+                and_(ApprovalRequest.status == "pending", ApprovalRequest.expires_at <= func.now()),
+            ),
+        )
+        .exists()
+    )
     return (
         select(
             ConversationRun.id,
@@ -46,7 +72,14 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
         .join(ConversationRun, ConversationRun.id == ConversationRunSteer.run_id)
         .join(Conversation, Conversation.id == ConversationRun.conversation_id)
         .where(
-            ConversationRunSteer.status == "pending",
+            # A held instruction waits with its stopped run until that run is resumed.
+            or_(
+                ConversationRunSteer.status == "pending",
+                and_(
+                    ConversationRunSteer.status == "held",
+                    or_(ConversationRun.status != "interrupted", retired_approval),
+                ),
+            ),
             steer_run_parent_scope(),
             ConversationRun.status.in_(RUN_TERMINAL_STATUSES),
             ConversationRun.is_active.is_(False),
@@ -55,20 +88,30 @@ def _pending_terminal_targets() -> Select[tuple[UUID, UUID, UUID, UUID, UUID]]:
     )
 
 
-async def _queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
+async def queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: OrgContext) -> None:
     # The receipt and input commit together under the conversation lock. An unrelated
     # caller-supplied key that happens to match must never be adopted as our input.
+    typed = steer.source == USER_STEER
     try:
         result = await enqueue_input_with_result(
             db,
             conversation_id=steer.conversation_id,
             context=context,
             client_request_id=f"steer:{steer.id}",
-            source="steer",
-            input_payload={"messages": [{"role": "user", "content": steer.text}]},
+            # What the user typed continues its own run's branch (``pin_steer_continuation``).
+            # An agent's input becomes the next-run input it would have been had the
+            # conversation been idle: it starts on the branch the user has selected.
+            source="steer" if typed else cast("QueueInputSource", steer.source),
+            # The same uploads, references and image admission, handled at the next start.
+            input_payload=rollover_payload(steer.text, steer.resource_context),
             checkpoint_id=None,
-            attachment_ids=[],
+            attachment_ids=[UUID(item) for item in steer.attachment_ids or []],
             priority=0,
+            # What an agent sent keeps its sender on the next-run input it becomes.
+            sender=InputSender(
+                steer.sender_conversation_id, steer.sender_run_id, steer.sender_task_id
+            ),
+            job_child=steer.source == PARENT_INSTRUCTION,
         )
     except HTTPException as exc:
         if exc.status_code != 409:
@@ -76,6 +119,8 @@ async def _queue_at_end(db: AsyncSession, steer: ConversationRunSteer, context: 
         steer.status = "needs_review"
         return
     if result.created:
+        if steer.image_description_admission:
+            result.input.image_description_admission = steer.image_description_admission
         steer.queued_input_id = result.input.id
         steer.status = "queued"
     else:
@@ -129,10 +174,10 @@ async def _reconcile(
         ConversationRunSteer.conversation_id == conversation_id,
         ConversationRunSteer.run_id == run_id,
         private_scope_predicate(ConversationRunSteer, context),
-        ConversationRunSteer.status == "pending",
+        ConversationRunSteer.status.in_(("pending", "held")),
     )
     try:
-        agent_id = await lock_steer_conversation(db, conversation_id, context)
+        agent_id = await lock_steer_conversation(db, conversation_id, context, job_child=True)
     except (AppError, HTTPException) as exc:
         status = exc.status if isinstance(exc, AppError) else exc.status_code
         if status >= 500:
@@ -154,23 +199,44 @@ async def _reconcile(
         return
     if run.is_active or run.status not in RUN_TERMINAL_STATUSES:
         return
-    rows = list(
-        await db.scalars(
-            select(ConversationRunSteer)
-            .where(*pending)
-            .order_by(ConversationRunSteer.sequence)
-            .with_for_update()
-        )
+    rows = await lock_many(
+        db,
+        LockClass.STEER,
+        select(ConversationRunSteer)
+        .where(*pending)
+        .order_by(ConversationRunSteer.sequence)
+        .with_for_update(),
     )
     confirmed = await _confirmed_deliveries(db, context, run, rows)
+    # A held row stays bound to its original approval, even if the interrupted run ends.
+    stopped = None
+    if run.status == "interrupted":
+        stopped = await get_latest_interrupted_run(
+            db, conversation_id=conversation_id, context=context
+        )
+    waiting = stopped is not None and stopped.id == run.id
+    batch = await pending_approval_batch(db, run) if waiting else []
     for row in rows:
+        # Nobody resends what an agent sent: where the user's instruction is left for the
+        # user to review, an agent's input that was never given becomes a next-run input.
+        typed = row.source == USER_STEER
         if row.id in confirmed:
             row.status = "applied"
             row.applied_at = utc_now_naive()
         elif row.delivery_started_at is not None:
             row.status = "needs_review"
+        elif waiting and (batch and (row.status != "held" or row.approval_interrupt_ids == batch)):
+            # The run stopped for an approval: the run that resumes it takes the instruction.
+            row.approval_run_id = run.id
+            row.approval_interrupt_ids = batch
+            row.status = "held"
+        elif typed and (waiting or row.status == "held"):
+            if waiting and row.status != "held":
+                row.approval_run_id = run.id
+                row.approval_interrupt_ids = None
+            row.status = "needs_review"
         else:
-            await _queue_at_end(db, row, context)
+            await queue_at_end(db, row, context)
 
     if any(row.status == "queued" for row in rows) and (
         run.status == "stale"

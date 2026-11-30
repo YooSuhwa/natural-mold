@@ -614,7 +614,6 @@ export default function ChatPage({
             open={exportOpen}
             onOpenChange={setExportOpen}
             conversationId={activeConversationId}
-            title={currentTitle}
           />
         ) : null}
       </div>

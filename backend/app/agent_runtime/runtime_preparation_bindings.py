@@ -35,6 +35,7 @@ def _runtime_preparation_bindings() -> _RuntimePreparationBindings:
         artifact_file_instruction_prompt=runtime_attr("_artifact_file_instruction_prompt"),
         interactive_tool_instruction_prompt=runtime_attr("_interactive_tool_instruction_prompt"),
         build_model_candidates=runtime_attr("_build_model_candidates"),
+        single_send_candidate=runtime_attr("_single_send_candidate"),
         build_skill_dependency_tool_configs=runtime_attr("build_skill_dependency_tool_configs"),
         create_tool_for_runtime=runtime_attr("create_tool_for_runtime"),
         build_mcp_tools=runtime_attr("_build_mcp_tools"),

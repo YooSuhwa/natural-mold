@@ -52,9 +52,9 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
 from app.child_tasks.persistence import has_open_child_tasks
-from app.config import settings
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found
+from app.feature_settings import child_instructions_allowed
 from app.guardrails.approval import has_approval_rules
 from app.guardrails.pinning import run_guardrails
 from app.guardrails.run import effective_rules, guardrail_versions
@@ -63,6 +63,7 @@ from app.services import chat_service
 from app.services.chat.attachment_inputs import conversation_has_attachments
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.prepared_run_children import resolve_prepared_children
+from app.services.run_feature_settings import configure_run_steering
 
 ResolveConfig = Callable[[AsyncSession, ConversationRun], Awaitable[AgentConfig]]
 
@@ -85,6 +86,7 @@ def chat_config_resolver(
 
         await configure_goal_runtime(db, run, cfg)
         cfg.run_path = await origin_run_path(db, run)  # plan 15 (5.2): a resume keeps its origin
+        configure_run_steering(run, cfg)
         return cfg
 
     return resolve
@@ -211,15 +213,33 @@ class PreparedRunResolver:
         cfg.secret_values |= resolved.secret_values
         cfg.memory_run_id = str(run.id)  # plan 15 (5.4): recall keyed by the resume chain
         memory_prompt, recalled = await self._memory.context(cfg, db)
+        read_scopes = cfg.memory_search_scopes
         # A lease carries no ``search_memory`` yet (it would need a snapshot-safe tool).
         cfg.memory_search_scopes = None
+        from app.agent_runtime.runtime.memory_context import memory_tiers_prompt
+
+        # A lease never writes memory (``memory_tools`` is refused) and reads by recall only.
+        tiers = memory_tiers_prompt(
+            read_scopes=read_scopes,
+            write_scopes=None,
+            recall=cfg.memory_recall_block is not None,
+            search=False,
+            shared_memo="read" if "<shared_agent_notes>" in memory_prompt else None,
+        )
+        if tiers:
+            memory_prompt = f"{memory_prompt}\n\n{tiers}" if memory_prompt else tiers
+        # Nor the tools that read earlier conversations: they open their own sessions.
+        cfg.past_conversations = False
+        # Nor background subagents: their tools open their own sessions too.
+        cfg.async_subagents = ()
+        cfg.conversation_messages = False
         cfg.recalled_memories = recalled or None
         names = {child.runtime_name: child.display_name for child in resolved.children}
         self.execution_cfg = _execution_metadata(cfg, names)
         refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
         track_child_tasks = False
         if resolved.children and cfg.run_path == "chat" and not trigger:
-            track_child_tasks = settings.child_tasks_enabled or (
+            track_child_tasks = await child_instructions_allowed(db, request.context) or (
                 run.source == "resume"
                 and run.parent_run_id is not None
                 and await has_open_child_tasks(

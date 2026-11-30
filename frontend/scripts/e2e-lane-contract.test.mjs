@@ -309,6 +309,9 @@ describe('E2E lane contract', () => {
     expect(scripted).toBe(
       'E2E_SCRIPTED_MODEL_ENABLED=true "${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker',
     )
+    expect(buildJobWorkerCommand('scripted', true)).toBe(
+      scripted + ' --types conversation.run,trigger.run,agent_api.run',
+    )
     expect(buildJobWorkerCommand('live')).toContain('E2E_SCRIPTED_MODEL_ENABLED=false ')
     expect(() => buildJobWorkerCommand('other')).toThrow()
     // The worker's start log line (app/jobs/worker.py run_forever) is what Playwright waits on.
@@ -1064,6 +1067,12 @@ describe('E2E lane contract', () => {
       E2E_LLM_API_KEY: 'secret-not-logged',
       E2E_LLM_MODEL: 'gpt-test',
     })
+
+    // The E2E company allows chat steering; only scripted-full leaves it running.
+    expect(buildLaneEnvironment('scripted', {}, 'scripted-smoke').CHAT_STEER_ENABLED).toBe('false')
+    expect(live.CHAT_STEER_ENABLED).toBe('false')
+    expect(buildLaneEnvironment('scripted', {}, 'scripted-full').CHAT_STEER_ENABLED).toBe('true')
+    expect(scripted.NEXT_PUBLIC_CHAT_STEER_ENABLED).toBeUndefined()
 
     // When: each lane derives the auth state passed to config, setup, and raw capture contexts.
     const scriptedAuthPath = getE2EAuthStatePath('scripted', scripted)

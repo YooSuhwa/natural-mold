@@ -125,7 +125,7 @@ class _SteerAndGoal(_BrowserEvidence):
     goal_id: PublicId
     goal_revision: Annotated[StrictInt, Field(ge=1)]
     steer_id: PublicId
-    moved_input_id: PublicId
+    applied_run_id: PublicId
     next_input_id: PublicId
     physical_runs: Annotated[list[_PhysicalRun], Field(min_length=1)]
 

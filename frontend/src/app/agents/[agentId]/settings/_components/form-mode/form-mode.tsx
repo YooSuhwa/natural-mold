@@ -6,6 +6,7 @@ import { SectionModel } from './section-model'
 import { ToolsMiddlewaresGrid } from './tools-middlewares-grid'
 import { AgentLinkRequiredProvider } from '@/components/agent/link-required-context'
 import { RuntimePolicySettings } from '@/components/agent/runtime-policy-settings'
+import { useLinkedSubAgents } from '@/components/agent/use-linked-sub-agents'
 import type { RuntimePolicyV1 } from '@/lib/types'
 
 interface FormModeProps {
@@ -80,6 +81,7 @@ export function FormMode({
   requiredLinkIds,
   onToggleRequired,
 }: FormModeProps) {
+  const subAgents = useLinkedSubAgents(onRuntimePolicyChange ? selectedSubAgentIds : undefined)
   const content = (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-4">
       <SectionInstructions
@@ -111,6 +113,7 @@ export function FormMode({
           contextWindow={modelContextWindow ?? null}
           surface="new-agent"
           collapsible
+          subAgents={subAgents}
         />
       ) : null}
       <ToolsMiddlewaresGrid

@@ -2,12 +2,13 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
+    private_actor_current_predicate,
     require_private_actor,
     resolve_private_actor,
 )
@@ -57,6 +58,30 @@ async def can_read_conversation_run_id(
 
     return await can_read_independent_child_run(
         db, conversation_id=conversation.id, run_id=run_id, context=context
+    )
+
+
+def conversation_read_predicate(
+    conversation_id: UUID, context: OrgContext
+) -> ColumnElement[bool] | None:
+    """``load_private_conversation`` as a predicate, where it can be one.
+
+    True exactly when that load returns an ordinary conversation of this scope. A
+    published context has no such predicate (``None``), and a background child reads as
+    false: both keep the full check, which looks at the live delegation.
+    """
+    if isinstance(context, PublishedConversationContext):
+        return None
+    actor = PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
+    return and_(
+        private_actor_current_predicate(actor),
+        select(Conversation.id)
+        .where(
+            Conversation.id == conversation_id,
+            private_scope_predicate(Conversation, context),
+            Conversation.source != INDEPENDENT_JOB_SOURCE,
+        )
+        .exists(),
     )
 
 

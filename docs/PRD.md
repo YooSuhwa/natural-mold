@@ -1,6 +1,6 @@
 # Moldy PRD
 
-<!-- project-current-source: migration=i52_ag_ui_queue_claim_guard; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-27 -->
+<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Version: v0.7
@@ -309,7 +309,8 @@ Current source markers:
   allowlist, timeout, filesystem permission, and redaction controls.
 - Tool marketplace for user-defined tools. Tools remain code/registry/system
   resources; Skill, MCP and Agent marketplace resources are already implemented.
-- Direct Steer injection into an active run; current priority input cancels and restarts.
+- Attachments and references in a message applied to an active run (text only today; such a
+  message stops the run and starts over instead).
 - Mobile-native app.
 
 ## 5. Key Data Model Groups

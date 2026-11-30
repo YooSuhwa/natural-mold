@@ -100,3 +100,11 @@ services:
     volumes:
       - backend_data:/app/data
       - *tls-certs
+
+  worker: &worker-tls
+    environment: *backend-tls-env
+    volumes:
+      - *tls-certs
+
+  run-worker:
+    <<: *worker-tls

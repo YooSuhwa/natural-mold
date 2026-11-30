@@ -83,10 +83,13 @@ async def test_two_workers_never_take_the_same_job(lab: RlsLab, app_maker: Maker
         taken: list[UUID] = []
         while True:
             async with platform_session("jobs.worker", maker=app_maker) as db:
-                claim = await service.claim(db, worker_id=worker, types=("test.pg",), lease={})
-            if claim is None:
+                claims, full_batch = await service.claim_batch(
+                    db, worker_id=worker, types=("test.pg",), lease={}, limit=2
+                )
+            assert len(claims) <= 2
+            taken.extend(claim.job_id for claim in claims)
+            if not full_batch:
                 return taken
-            taken.append(claim.job_id)
 
     first, second = await asyncio.gather(take("w1"), take("w2"))
 

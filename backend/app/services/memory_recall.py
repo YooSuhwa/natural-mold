@@ -40,6 +40,7 @@ from app.authz.run_decisions import decisions_sealed, fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.config import settings
 from app.database import bind_tenant
+from app.guardrails.detectors import mask_secret_spans
 from app.models.conversation_run import ConversationRun
 from app.models.memory import (
     MemoryEmbedding,
@@ -373,7 +374,11 @@ async def _projected_scores(
         if query_vectors is None:
             seconds = settings.memory_embedding_timeout_seconds
             async with asyncio.timeout(seconds):
-                query_vectors = await embedder.embed([query.text()], seconds=seconds)
+                # The run's own input reaches here before any guardrail check, and the
+                # embedding provider is another destination: no secret leaves with it (A1).
+                query_vectors = await embedder.embed(
+                    [mask_secret_spans(query.text())], seconds=seconds
+                )
             if len(query_vectors) != 1:
                 return {}, "embedding_unavailable"
         if not query_vectors or not all(

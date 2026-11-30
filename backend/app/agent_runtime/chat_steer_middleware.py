@@ -15,6 +15,7 @@ from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
     PrivateStateAttr,
+    hook_config,
 )
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -22,22 +23,33 @@ from langgraph.config import get_config
 from langgraph.runtime import Runtime
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.chat_steer_checkpoint import confirmed_steer_ids
 from app.agent_runtime.chat_steer_model_delivery import (
     SteerReceipt,
     observe_model_delivery,
     run_receipt,
+    steer_context_message_id,
     steer_message_id,
 )
+from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_input_receipt import text_digest
 from app.agent_runtime.prepared_run_write_capability import (
     PreparedRunWriteCapability,
     RunWriteBinding,
     RunWriteCapabilityDeniedError,
 )
+from app.chat_recovery.steer_delivery import record_recoverable_steer_stage, seal_steer_dispatch
 from app.config import settings
+from app.conversation_runs.sources import AGENT_SOURCES
 from app.database import SessionTenant, tenant_session
-from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, STEER_RECEIPTS_CHANNEL
+from app.guardrails.checkpoint_input import protect_checkpoint_input
+from app.schemas.conversation_graph_input import (
+    INBOX_INPUT_MARKER,
+    STEER_INPUT_MARKER,
+    STEER_POSITION,
+    STEER_RECEIPTS_CHANNEL,
+)
 
 if TYPE_CHECKING:
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
@@ -95,10 +107,15 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
     state_schema = RunSteerState
 
     def __init__(
-        self, store: ChatSteerStore, capability: PreparedRunWriteCapability | None = None
+        self,
+        store: ChatSteerStore,
+        capability: PreparedRunWriteCapability | None = None,
+        *,
+        config: AgentConfig | None = None,
     ) -> None:
         super().__init__()
         self._store = store
+        self._config = config
         self._capability = capability
         # Only an optimization: a fresh worker always consults the durable saver.
         self._confirmed: set[UUID] = set()
@@ -112,10 +129,8 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                 raise RunWriteCapabilityDeniedError("tenant")
         return run
 
-    async def abefore_model(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
-        run = self._bound_run()
-        if run is None or not tool_results_complete(state["messages"]):
-            return None
+    async def _stage(self, run: _Run, state: RunSteerState) -> dict[str, Any] | None:
+        """Claim what is waiting for this run and hand it to the graph as user messages."""
         receipt = run_receipt(state.get("moldy_run_steer_receipts"), run.run_id)
         if receipt is None:
             return None
@@ -127,27 +142,94 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                     conversation_id=run.conversation_id,
                     run_id=run.run_id,
                     checkpointed_ids=seen,
+                    # Files reach the model only through the attachment middleware.
+                    attachments_ready=self._config is None
+                    or self._config.attachment_inputs is not None,
                 )
-                messages = [
-                    HumanMessage(
-                        content=row.text,
-                        id=steer_message_id(row.id),
-                        response_metadata={STEER_INPUT_MARKER: True},
+                position: dict[str, str | int | None] = {"message_id": None, "offset": 0}
+                if rows:
+                    for previous in reversed(state["messages"]):
+                        if isinstance(previous, AIMessage):
+                            position = {
+                                "message_id": previous.id,
+                                "offset": len(content_to_text(previous.content)),
+                            }
+                            break
+                        if isinstance(
+                            previous, HumanMessage
+                        ) and not previous.response_metadata.get(STEER_INPUT_MARKER):
+                            break
+                ids = {row.id: steer_message_id(row.id) for row in rows}
+                extras = (
+                    await self._store.stage(
+                        db,
+                        rows,
+                        run_id=run.run_id,
+                        conversation_id=run.conversation_id,
+                        model_id=self._config.model_id if self._config is not None else None,
+                        message_ids=ids,
                     )
-                    for row in rows
-                ]
+                    if any(row.attachment_ids or row.resource_context for row in rows)
+                    else {}
+                )
+                messages = []
+                for row in rows:
+                    marker = {STEER_INPUT_MARKER: True, STEER_POSITION: position}
+                    staged = extras.get(row.id)
+                    if staged is not None and staged.context_text:
+                        # The same untrusted context message a run's input gets for references.
+                        messages.append(
+                            HumanMessage(
+                                content=staged.context_text,
+                                id=steer_context_message_id(row.id),
+                                response_metadata=marker,
+                            )
+                        )
+                    messages.append(
+                        HumanMessage(
+                            content=row.text,
+                            id=ids[row.id],
+                            # Light references the attachment middleware expands per call.
+                            additional_kwargs=(
+                                {ATTACHMENT_REFS_KEY: staged.refs}
+                                if staged is not None and staged.refs
+                                else {}
+                            ),
+                            response_metadata={
+                                **marker,
+                                **(
+                                    {INBOX_INPUT_MARKER: True}
+                                    if row.source in AGENT_SOURCES
+                                    else {}
+                                ),
+                            },
+                        )
+                    )
                 receipt["staged"].update({str(row.id): text_digest(row.text) for row in rows})
+                await record_recoverable_steer_stage(db, run.run_id, rows, extras)
                 await db.commit()
         except SQLAlchemyError:
             logger.warning("Chat steer claim failed for run %s", run.run_id, exc_info=True)
             return None
         if not messages:
             return None
+        if self._config is not None:
+            # A supplement has its own receipt. Blocking one must not mark its siblings.
+            messages = [
+                (await protect_checkpoint_input(self._config, [message], str(run.run_id)))[0]
+                for message in messages
+            ]
         # The private channel and stable messages share the same graph update.
         return {
             "messages": messages,
             STEER_RECEIPTS_CHANNEL: receipt,
         }
+
+    async def abefore_model(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
+        run = self._bound_run()
+        if run is None or not tool_results_complete(state["messages"]):
+            return None
+        return await self._stage(run, state)
 
     async def awrap_model_call(
         self,
@@ -160,6 +242,12 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         receipt = run_receipt(request.state.get(STEER_RECEIPTS_CHANNEL), run.run_id)
         if not receipt or not receipt["staged"]:
             return await handler(request)
+        staged_message_ids = {steer_message_id(UUID(raw)) for raw in receipt["staged"]}
+        if any(
+            message.id in staged_message_ids and ATTACHMENT_REFS_KEY in message.additional_kwargs
+            for message in request.state["messages"]
+        ):
+            await seal_steer_dispatch(run.run_id, receipt["staged"].keys())
         return await observe_model_delivery(request, handler, receipt)
 
     async def aafter_model(self, state: RunSteerState, runtime: Runtime) -> None:
@@ -172,6 +260,25 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         outstanding = {UUID(raw) for raw in receipt["ids"]}.difference(self._confirmed)
         if outstanding:
             await self._confirm(run, outstanding)
+
+    @hook_config(can_jump_to=["model"])
+    async def aafter_agent(self, state: RunSteerState, runtime: Runtime) -> dict[str, Any] | None:
+        """An answer is final only once nothing is waiting for the run that wrote it.
+
+        The model answered without asking for a tool, so the run is about to end. What the
+        user sent while that answer was being written goes back to the model in this run;
+        what arrives after the run has ended becomes the next input (rollover).
+
+        This runs after every ``after_model`` hook has seen the answer (moderation, call
+        limits, output redaction), and as the first ``after_agent`` hook because this
+        middleware is listed last: the others run once the agent really ends.
+        """
+        run = self._bound_run()
+        last = state["messages"][-1] if state["messages"] else None
+        if run is None or not isinstance(last, AIMessage) or last.tool_calls:
+            return None
+        staged = await self._stage(run, state)
+        return {**staged, "jump_to": "model"} if staged else None
 
     async def _confirm(self, run: _Run, outstanding: Collection[UUID]) -> None:
         # The graph's in-memory view can lead its async saver. Never acknowledge a
@@ -205,7 +312,7 @@ def root_steer_middleware(
     prepared_output_root: Path | None = None,
 ) -> tuple[RunSteerMiddleware, ...]:
     if (
-        settings.chat_steer_enabled
+        (settings.chat_steer_enabled or settings.inbox_agent_sources_enabled)
         and cfg.steer_store is not None
         and run_id is not None
         and cfg.run_path == "chat"
@@ -224,5 +331,5 @@ def root_steer_middleware(
                     output_root=prepared_output_root,
                 )
             )
-        return (RunSteerMiddleware(cfg.steer_store, capability),)
+        return (RunSteerMiddleware(cfg.steer_store, capability, config=cfg),)
     return ()

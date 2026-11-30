@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped
 
@@ -82,6 +82,39 @@ async def lock_many[T: IdentifiedRow](
         if proof.cursor.admit(lock_class, resource_id):
             proof.cursor.record(lock_class, resource_id, row)
     return rows
+
+
+async def _run_capacity_mutex(db: AsyncSession, tenant_id: UUID) -> None:
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))").execution_options(
+            **issue_claim(db)
+        ),
+        {"key": f"moldy:run-capacity:{tenant_id}"},
+    )
+
+
+async def lock_run_capacity(db: AsyncSession, tenant_id: UUID) -> None:
+    """Serialize capped admissions after the caller has locked the execution targets.
+
+    PostgreSQL releases the mutex on commit or rollback. Checking the count in
+    the next statement gives a fresh snapshot even if this one had to wait.
+    """
+    proof = live_proof(db)
+    if proof is not None and not proof.cursor.admit(LockClass.RUN_CAPACITY, tenant_id):
+        return
+    await _run_capacity_mutex(db, tenant_id)
+    if proof is not None:
+        proof.cursor.record(LockClass.RUN_CAPACITY, tenant_id)
+
+
+async def lock_run_capacity_last(db: AsyncSession, tenant_id: UUID) -> None:
+    """The same mutex as the last lock of a transaction, without consulting its proof.
+
+    Issuing a job opens a savepoint, after which the transaction's proof can no longer be
+    read. Whoever counts capacity after that step takes the mutex here: it is reentrant
+    for a transaction that already holds it, and nothing may be locked after it.
+    """
+    await _run_capacity_mutex(db, tenant_id)
 
 
 async def extend_proof_conversation(

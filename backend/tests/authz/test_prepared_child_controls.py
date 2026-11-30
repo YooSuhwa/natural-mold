@@ -22,7 +22,6 @@ from app.agent_runtime.prepared_run_registry import (
 )
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
-from app.config import settings
 from app.database import session_tenant
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
@@ -34,6 +33,7 @@ from tests.authz import prepared_run_testkit as kit
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.test_prepared_child_launch import CATALOG, CHILD
 from tests.conftest import TestSession
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 @pytest.mark.asyncio
@@ -115,7 +115,7 @@ async def test_real_prepared_chat_adapter_freezes_and_tracks_only_linked_child(
 ) -> None:
     registry = materialization.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     seeded = await adapter.seed(db)
     context = seeded.graph.context
     run = await db.get(ConversationRun, seeded.run_id)
@@ -175,7 +175,7 @@ async def test_disabled_rollout_rebinds_controls_only_for_unfinished_resume(
 ) -> None:
     registry = materialization.fresh_registry(monkeypatch)
     adapter.patch_keys(monkeypatch)
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     seeded = await adapter.seed(db)
     ctx = seeded.graph.context
     prior = await db.get(ConversationRun, seeded.run_id)

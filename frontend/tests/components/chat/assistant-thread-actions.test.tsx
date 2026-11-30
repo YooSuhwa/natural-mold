@@ -110,7 +110,7 @@ vi.mock('@assistant-ui/react', () => {
       }),
     useAuiState: (selector: (state: unknown) => unknown) =>
       selector({
-        composer: { dictation: null, isEditing: true, runConfig: {}, text: '' },
+        composer: { dictation: null, isEditing: true, runConfig: {}, text: '', attachments: [] },
         message: {
           id: 'assistant-message-1',
           content: [{ type: 'text', text: '메시지' }],

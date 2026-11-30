@@ -25,6 +25,7 @@ from app.agent_runtime import (
     agent_stream_runner,
     credential_resolution,
     prepared_run_inputs,
+    subagents,
     trigger_executor,
 )
 from app.config import settings
@@ -60,6 +61,7 @@ class Harness:
     factory: kit.ScriptedFactory
     at_activation: list[tuple[int, int]] = field(default_factory=list)
     legacy_invokes: list[str] = field(default_factory=list)
+    legacy_children: list[str] = field(default_factory=list)
     hydrations: list[str] = field(default_factory=list)
 
 
@@ -156,6 +158,7 @@ def install(
 
     monkeypatch.setattr(credential_resolution, "resolve_llm_api_key_for_agent", root_key)
     monkeypatch.setattr(prepared_run_children, "resolve_llm_api_key_for_agent", child_key)
+    monkeypatch.setattr(subagents, "resolve_llm_api_key_for_agent", child_key)
     monkeypatch.setattr(
         prepared_run_inputs,
         "materializer_seams",
@@ -170,6 +173,7 @@ def install(
 
     async def legacy(request: Any) -> str:
         harness.legacy_invokes.append(request.input_message)
+        harness.legacy_children.extend((request.config.subagent_display_names or {}).values())
         return "legacy output"
 
     monkeypatch.setattr(trigger_executor, "_invoke_trigger", legacy)

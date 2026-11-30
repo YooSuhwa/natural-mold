@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import logging
 from collections.abc import AsyncGenerator, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -233,8 +234,9 @@ async def test_unsuitable_skills_use_ephemeral_sandbox(
 
 @pytest.mark.parametrize("pause", [False, True])
 async def test_followup_uses_same_provider_workspace_after_idle(
-    skill: SkillRun, pause: bool
+    skill: SkillRun, pause: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.INFO, logger=runner.__name__)
     assert "finished" in await skill.invoke()
     if pause:
         async with TestSession() as db:
@@ -266,6 +268,15 @@ async def test_followup_uses_same_provider_workspace_after_idle(
     assert (skill.ctx.output_dir / "result.txt").read_bytes() == CONTENT
     record = await skill.workspace()
     assert record and record.state == "ready" and record.receipt == MANIFEST
+    # D2: each call is timed by phase, so reuse can be compared with a fresh workspace.
+    timings = [r.getMessage() for r in caplog.records if "goal_sandbox_timing" in r.getMessage()]
+    assert [line.split(" action=")[1].split()[0] for line in timings] == [
+        "create",
+        "resume" if pause else "connect",
+    ]
+    for line in timings:
+        for phase in ("open", "skill_delivery", "execution", "publish", "total"):
+            assert f" {phase}_ms=" in line
 
 
 @pytest.mark.parametrize("boundary", ["after_open", "after_upload", "before_publish"])

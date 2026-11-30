@@ -29,6 +29,7 @@ RUN_ACTIVE_STATUSES = ("queued", "running", "canceling")
 RUN_TERMINAL_STATUSES = ("completed", "failed", "interrupted", "canceled", "stale")
 RUN_STATUS_VALUES = RUN_ACTIVE_STATUSES + RUN_TERMINAL_STATUSES
 RUN_EVENT_ID_MAX_LENGTH = 255
+FEATURE_SNAPSHOT = "feature_settings"
 
 _RUNTIME_MATERIALIZATION_HEX_CHECK = (
     "runtime_materialization_sha256 IS NULL OR ("
@@ -140,6 +141,22 @@ class ConversationRun(NullableOrgScope, Base):
         nullable=False,
     )
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+    def captured_feature(self, key: str) -> bool | None:
+        snapshot = (self.metadata_json or {}).get(FEATURE_SNAPSHOT)
+        value = snapshot.get(key) if isinstance(snapshot, dict) else None
+        return value if isinstance(value, bool) else None
+
+    @property
+    def steer_enabled(self) -> bool | None:
+        from app.feature_settings import CHAT_STEER
+
+        return self.captured_feature(CHAT_STEER)
+
+    @property
+    def refusal_retried(self) -> bool:
+        return (self.metadata_json or {}).get("refusal_retried") is True
+
     # F-14 (11.10): user_id is the requester/billed user; these record the rest.
     run_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     invoker_type: Mapped[str | None] = mapped_column(String(20), nullable=True)

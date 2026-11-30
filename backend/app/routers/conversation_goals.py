@@ -53,7 +53,7 @@ async def read_conversation_goal(
     context: OrgContext = Depends(get_org_context),
 ) -> GoalResponse:
     conversation = await require_private_conversation(db, conversation_id, context)
-    return goal_response(conversation, await get_goal(db, conversation))
+    return await goal_response(db, conversation, await get_goal(db, conversation))
 
 
 @router.put("", response_model=GoalResponse, dependencies=[Depends(verify_csrf)])
@@ -67,7 +67,7 @@ async def put_conversation_goal(
 ) -> GoalResponse:
     await _require_goal_execution(db, conversation_id, context, authz)
     conversation = await lock_private_conversation(db, conversation_id, context)
-    result = goal_response(conversation, await save_goal(db, conversation, payload))
+    result = await goal_response(db, conversation, await save_goal(db, conversation, payload))
     await db.commit()
     return result
 
@@ -84,7 +84,9 @@ async def change_conversation_goal_state(
     if payload.action == "resume":
         await _require_goal_execution(db, conversation_id, context, authz)
     conversation = await lock_private_conversation(db, conversation_id, context)
-    result = goal_response(conversation, await apply_goal_action(db, conversation, payload))
+    result = await goal_response(
+        db, conversation, await apply_goal_action(db, conversation, payload)
+    )
     await db.commit()
     return result
 

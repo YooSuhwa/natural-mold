@@ -17,6 +17,7 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage,
 )
+from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.tools import BaseTool
 from pydantic import PrivateAttr
@@ -134,7 +135,7 @@ ARTIFACT_SLOW_FINAL_PARTS = (
 )
 TOKEN_USAGE_MARKER = "E2E_TOKEN_USAGE_STREAM"  # noqa: S105 — E2E marker, not a secret
 TOKEN_USAGE_CONTENT = "E2E token usage isolated conversation response."  # noqa: S105 — E2E fixture text, not a secret
-TOKEN_USAGE_METADATA = {
+TOKEN_USAGE_METADATA: UsageMetadata = {
     "input_tokens": 30,
     "output_tokens": 12,
     "total_tokens": 42,
@@ -988,12 +989,15 @@ class E2EScriptedChatModel(BaseChatModel):
             message = AIMessage(content="".join(SLOW_STREAM_PARTS))
             return ChatResult(generations=[ChatGeneration(message=message)])
         if VISUAL_SLOW_STREAM_MARKER in human_text:
-            message = AIMessage(content="".join(VISUAL_SLOW_STREAM_PARTS))
+            message = AIMessage(
+                content="".join(VISUAL_SLOW_STREAM_PARTS),
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
             return ChatResult(generations=[ChatGeneration(message=message)])
         if TOKEN_USAGE_MARKER in human_text:
             message = AIMessage(
                 content=TOKEN_USAGE_CONTENT,
-                usage_metadata=dict(TOKEN_USAGE_METADATA),
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
         if _is_rich_output_request(human_text):
@@ -1154,7 +1158,10 @@ class E2EScriptedChatModel(BaseChatModel):
                 return ChatResult(generations=[ChatGeneration(message=message)])
 
         if DAILY_GREETING_MARKER in human_text:
-            message = AIMessage(content=DAILY_GREETING_CONTENT)
+            message = AIMessage(
+                content=DAILY_GREETING_CONTENT,
+                usage_metadata={"input_tokens": 18, "output_tokens": 7, "total_tokens": 25},
+            )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
         message = AIMessage(content="E2E scripted document model is ready.")
@@ -1201,6 +1208,9 @@ class E2EScriptedChatModel(BaseChatModel):
                 if self.slow_stream_delay_seconds > 0:
                     time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content="", usage_metadata=TOKEN_USAGE_METADATA.copy())
+            )
             return
 
         result = self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)

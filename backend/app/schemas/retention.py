@@ -31,6 +31,7 @@ class OrgRetention(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     conversation_days: ConversationDays | None = None
+    archive_days: Annotated[int, Field(strict=True, ge=0, le=3650)] = 0
     agent_trash_days: AgentTrashDays = 30
     removed_member_days: RemovedMemberDays = 30
     experience_memory_days: ExperienceDays | Literal["default"] | None = "default"
@@ -38,6 +39,7 @@ class OrgRetention(BaseModel):
     def as_setting(self) -> dict[str, JsonValue]:
         return {
             "conversation_days": self.conversation_days,
+            "archive_days": self.archive_days,
             "agent_trash_days": self.agent_trash_days,
             "removed_member_days": self.removed_member_days,
             "experience_memory_days": self.experience_memory_days,
@@ -67,6 +69,7 @@ class RetentionPreview(BaseModel):
 
 
 class OrgRetentionView(OrgRetention):
+    archive_writes_available: bool
     updated_at: datetime
 
 
