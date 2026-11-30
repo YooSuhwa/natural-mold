@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol, cast
 
 from deepagents.backends import BackendProtocol, StateBackend
@@ -40,7 +41,7 @@ from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
 from app.conversation_reference import ConversationReferenceTool
 from app.guardrails.approval import has_approval_rules, with_approvals
-from app.guardrails.middleware import Guard, guard_stack
+from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
 from app.tools.keys import ToolRef, agent_ref
 
@@ -248,7 +249,7 @@ def _guard_implicit_child_retries(
 def _guarded(
     middleware: list[Any],
     subagents: list[dict[str, Any]],
-    guard: Guard,
+    guard: Guard | None,
     model: BaseChatModel,
     backend: Any,
 ) -> tuple[list[Any], list[dict[str, Any]]]:
@@ -256,11 +257,12 @@ def _guarded(
 
     Deep Agents passes root middleware only to forked children, so each child gets its own
     copy; its summarizer is wrapped too. Precompiled and async specs are left alone (the
-    prepared path does not run with a guard).
+    prepared path does not run with a guard). Without a guard only the summarizer is
+    wrapped, so it reads provider refusals as placeholders.
     """
-    guarded_root = guard_stack(
+    stack = partial(guard_stack, guard=guard) if guard is not None else refusal_copy_stack
+    guarded_root = stack(
         middleware,
-        guard,
         create_summarizer=lambda: create_summarization_middleware(model, backend),
     )
     children: list[dict[str, Any]] = []
@@ -272,9 +274,8 @@ def _guarded(
         children.append(
             {
                 **spec,
-                "middleware": guard_stack(
+                "middleware": stack(
                     spec.get("middleware") or [],
-                    guard,
                     create_summarizer=lambda m=child_model: create_summarization_middleware(
                         m, backend
                     ),
@@ -388,6 +389,11 @@ def build_agent_impl(
                 guard,
                 create_summarizer=lambda: create_summarization_middleware(model, resolved_backend),
             )
+        else:
+            compatible_middleware = refusal_copy_stack(
+                compatible_middleware,
+                create_summarizer=lambda: create_summarization_middleware(model, resolved_backend),
+            )
     else:
         # F-07: the interactive ConnectionGuard checks before the HITL approval step.
         compatible_middleware = order_connection_guard(
@@ -454,10 +460,10 @@ def build_agent_impl(
             # Rules that ask before a tool runs ride the standard approval path (③).
             interrupt_on = with_approvals(interrupt_on, tools, guard.rules)
             compatible_subagents = _with_child_approvals(compatible_subagents, interrupt_on, guard)
-        if guard is not None:
-            compatible_middleware, compatible_subagents = _guarded(
-                compatible_middleware, compatible_subagents, guard, model, resolved_backend
-            )
+        # Without a guard the summarizer still reads provider refusals as placeholders (A2).
+        compatible_middleware, compatible_subagents = _guarded(
+            compatible_middleware, compatible_subagents, guard, model, resolved_backend
+        )
         if unattended is not None:
             # Nobody watches the run: approvals wait for the inbox or answer BLOCKED (17.3).
             interrupt_on, compatible_middleware, compatible_subagents = apply_unattended(

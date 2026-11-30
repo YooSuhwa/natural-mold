@@ -192,6 +192,9 @@ Runtime details:
 - trigger mode uses non-streaming invoke and disables `ask_user`/HiTL interrupts; an
   independent job (user- or agent-started) gets no `ask_user` either, because nobody
   types into its hidden conversation;
+- the summarizer reads what a guardrail or the model provider refused as its placeholder
+  (`viewer_copy`) on every run: behind the guardrail when one applies, otherwise through
+  `RefusalCopySummarizationMiddleware` (`refusal_copy_stack`);
 - chat and Agent API sources carry identity metadata for credential resolution
   and audit/hooks;
 - LangGraph v3 `messages` events keep the SDK wire shape `[payload, metadata]`

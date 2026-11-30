@@ -27,7 +27,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -40,6 +40,7 @@ from langchain.agents.middleware.types import (
 )
 from langchain_core.messages import (
     AIMessage,
+    AnyMessage,
     BaseMessage,
     ToolMessage,
 )
@@ -580,6 +581,57 @@ class GuardedSummarizationMiddleware(AgentMiddleware):
             await self.guard.flush()
 
 
+class RefusalCopySummarizationMiddleware(AgentMiddleware):
+    """The summarizer of a run without a guardrail, reading refused turns as placeholders.
+
+    A model provider's refusal is recorded whether or not a guardrail runs (A2), and the
+    summarizer sits outside the refusal middleware, so it would otherwise send the refused
+    request to the summary model again and write it into the offloaded history.
+    """
+
+    state_schema = SummarizationState
+
+    def __init__(
+        self,
+        inner: AgentMiddleware | None = None,
+        *,
+        create: Callable[[], AgentMiddleware] | None = None,
+    ) -> None:
+        """``inner``: the summarizer it wraps; ``create``: build it on first use instead.
+
+        Deep Agents builds the default summarizer only inside its own graph; taking its
+        slot by name means building the same one, which waits for the first model call.
+        """
+        super().__init__()
+        if (inner is None) == (create is None):
+            raise ValueError("pass the summarizer or how to create it")
+        self._inner = inner
+        self._create = create
+
+    @property
+    def name(self) -> str:
+        return SUMMARIZATION_MIDDLEWARE_NAME
+
+    @property
+    def inner(self) -> AgentMiddleware:
+        if self._inner is None and self._create is not None:
+            self._inner = self._create()
+        return cast(AgentMiddleware, self._inner)
+
+    @staticmethod
+    def _readable(request: ModelRequest) -> ModelRequest:
+        # Same length and order as the stored list: the summarizer's cutoff indexes it.
+        return request.override(messages=cast(list[AnyMessage], viewer_copy(request.messages)))
+
+    def wrap_model_call(self, request: Any, handler: Any) -> Any:
+        return self.inner.wrap_model_call(self._readable(request), handler)
+
+    async def awrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
+    ) -> Any:
+        return await self.inner.awrap_model_call(self._readable(request), handler)
+
+
 class _StreamGuard:
     """The run's guard for display copies: same rules and cache, decisions not recorded twice."""
 
@@ -615,4 +667,23 @@ def guard_stack(
     else:
         stack.append(GuardedSummarizationMiddleware(create_summarizer(), guard))
     stack.append(GuardrailMiddleware(guard))
+    return stack
+
+
+def refusal_copy_stack(
+    middleware: Sequence[Any],
+    *,
+    create_summarizer: Callable[[], AgentMiddleware],
+) -> list[Any]:
+    """``middleware`` with the summarizer reading refused turns as placeholders (no guard).
+
+    Placed like ``guard_stack`` places its summarizer, so a run gets the same slot either way.
+    """
+    stack = list(middleware)
+    for i, item in enumerate(stack):
+        if middleware_name(item) == SUMMARIZATION_MIDDLEWARE_NAME:
+            if not isinstance(item, RefusalCopySummarizationMiddleware):
+                stack[i] = RefusalCopySummarizationMiddleware(item)
+            return stack
+    stack.append(RefusalCopySummarizationMiddleware(create=create_summarizer))
     return stack

@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, get_type_hints
 
 import pytest
@@ -112,8 +113,9 @@ def test_factory_wrappers_preserve_legacy_patch_points(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, object]] = []
-    compatible = object()
-    normalized = object()
+    retained = SimpleNamespace(name="retained")
+    compatible = [retained]
+    normalized: list[Any] = []
     result = object()
 
     def compatibility(
@@ -149,8 +151,10 @@ def test_factory_wrappers_preserve_legacy_patch_points(
             "name",
             "subagents",
         }
-        assert kwargs["middleware"] is compatible
-        assert kwargs["subagents"] is normalized
+        # What the patch points returned, behind the summarizer's refusal copy (A2).
+        assert kwargs["middleware"][0] is retained
+        assert [item.name for item in kwargs["middleware"][1:]] == ["SummarizationMiddleware"]
+        assert kwargs["subagents"] == normalized
         return result
 
     monkeypatch.setattr(builder, "_with_moldy_deepagents_compatibility", compatibility)
@@ -237,6 +241,7 @@ def test_factory_preserves_opaque_subagent_identity_and_non_deleting_middleware(
     assert [item.name for item in captured["middleware"]] == [
         "FilesystemMiddleware",
         "TodoListMiddleware",
+        "SummarizationMiddleware",
     ]
     assert tuple(tool.name for tool in captured["middleware"][0].tools) == (
         "ls",

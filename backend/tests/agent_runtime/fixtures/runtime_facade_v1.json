@@ -43,7 +43,8 @@
       "FilesystemMiddleware",
       "TodoListMiddleware",
       "retained-first",
-      "retained-second"
+      "retained-second",
+      "SummarizationMiddleware"
     ],
     "permissions": [
       {
@@ -63,7 +64,8 @@
         "has_skills": true,
         "middleware": [
           "FilesystemMiddleware",
-          "TodoListMiddleware"
+          "TodoListMiddleware",
+          "SummarizationMiddleware"
         ],
         "name": "general-purpose",
         "opaque_identity_preserved": false,
@@ -90,7 +92,8 @@
           "FilesystemMiddleware",
           "TodoListMiddleware",
           "retained-first",
-          "retained-second"
+          "retained-second",
+          "SummarizationMiddleware"
         ],
         "name": "child",
         "opaque_identity_preserved": false,

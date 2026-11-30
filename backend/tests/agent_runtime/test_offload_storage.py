@@ -19,6 +19,7 @@ from app.agent_runtime.offload_storage import (
     ScopedOffloadStorage,
 )
 from app.agent_runtime.offload_storage_types import OffloadMutationScope
+from app.guardrails.middleware import RefusalCopySummarizationMiddleware
 
 
 def _storage(
@@ -283,4 +284,6 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         summary = next(
             item for item in subagent["middleware"] if item.name == "SummarizationMiddleware"
         )
-        assert summary._backend is filesystem.backend
+        # Every summarizer reads refused turns as placeholders (A2).
+        assert isinstance(summary, RefusalCopySummarizationMiddleware)
+        assert summary.inner._backend is filesystem.backend

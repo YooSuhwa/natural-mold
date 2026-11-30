@@ -30,6 +30,7 @@ from app.agent_runtime.private_chat_summarization import (
 )
 from app.agent_runtime.runtime_config import OrganizationChatConfig
 from app.agent_runtime.runtime_subagent_normalization import _with_actor_summarization
+from app.guardrails.middleware import RefusalCopySummarizationMiddleware
 from tests.agent_runtime.test_archive_summarization import _agent, _input, _Model
 from tests.test_executor import _cfg
 
@@ -158,7 +159,9 @@ async def test_prepared_compilation_suppresses_raw_files_in_root_and_child_graph
     assert child_stacks
     for stack in child_stacks:
         summaries = [m for m in stack if m.name == "SummarizationMiddleware"]
-        assert len(summaries) == 1 and isinstance(summaries[0], NoArchiveSummarizer)
+        # Wrapped in place so it reads refused turns as placeholders (A2).
+        assert len(summaries) == 1 and isinstance(summaries[0], RefusalCopySummarizationMiddleware)
+        assert isinstance(summaries[0].inner, NoArchiveSummarizer)
     graph = compile_root(
         model=model,
         tools=[],

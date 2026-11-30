@@ -24,6 +24,7 @@ from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.runtime_config import RuntimeComponents
 from app.agent_runtime.runtime_policy import resolve_runtime_policy
 from app.config import settings
+from app.guardrails.middleware import RefusalCopySummarizationMiddleware
 from tests.test_executor import _cfg
 
 
@@ -38,8 +39,9 @@ def _agent(
     *,
     stored: bool,
     archive: bool | None,
+    model: _Model | None = None,
 ) -> Any:
-    model = _Model(messages=itertools.cycle(["비교한 결과"]))
+    model = model or _Model(messages=itertools.cycle(["비교한 결과"]))
     model.profile = {"max_input_tokens": 12_000}
     policy = (
         resolve_runtime_policy(
@@ -166,12 +168,19 @@ def test_archiving_only_replaces_trusted_root_slot(
     for mode in (True, False, None):
         _agent(backend, InMemorySaver(), stored=stored, archive=mode)
         args = captured.call_args.kwargs
-        root = [m for m in args["middleware"] if isinstance(m, ArchiveSummarizationMiddleware)]
+        # Every run reads the summarizer's input through the refusal copy (A2).
+        root = [
+            m.inner
+            for m in args["middleware"]
+            if isinstance(m, RefusalCopySummarizationMiddleware)
+            and isinstance(m.inner, ArchiveSummarizationMiddleware)
+        ]
         assert [m.writes_archives for m in root] == ([] if mode is None else [mode])
         assert args["subagents"]
         for child in args["subagents"]:
             assert all(
-                not isinstance(m, ArchiveSummarizationMiddleware) for m in child["middleware"]
+                not isinstance(getattr(m, "inner", m), ArchiveSummarizationMiddleware)
+                for m in child["middleware"]
             )
 
 
@@ -252,3 +261,39 @@ async def test_a_refused_request_is_archived_as_its_placeholder(tmp_path: Path) 
     assert REFUSED_INPUT_TEXT.encode() in archived
     # The checkpoint keeps what the user wrote.
     assert state["messages"][0].content.startswith("원문-1")
+
+
+class _Recording(_Model):
+    sent: list[str] = []
+
+    async def _agenerate(self, messages: Any, *args: Any, **kwargs: Any) -> Any:
+        self.sent.append("\n".join(str(m.content) for m in messages))
+        return await super()._agenerate(messages, *args, **kwargs)
+
+
+@pytest.mark.parametrize("archive", [True, False, None])
+async def test_the_summary_model_never_reads_a_refused_request(
+    tmp_path: Path, archive: bool | None
+) -> None:
+    """Without a guardrail the summarizer still reads the provider's refusal (A2)."""
+    from app.guardrails.history import REFUSED_INPUT_TEXT, REFUSED_INPUTS
+
+    backend = ScopedOffloadBackend(tmp_path, OffloadIdentity("owner", "thread", "run"), uuid4())
+    model = _Recording(messages=itertools.cycle(["비교한 결과"]))
+    model.sent = []
+    agent = _agent(backend, InMemorySaver(), stored=True, archive=archive, model=model)
+    config: Any = {"configurable": {"thread_id": "thread"}}
+    await agent.ainvoke(_input(1), config)
+    notice = AIMessage(content="거부 안내", response_metadata={REFUSED_INPUTS: ["turn-1"]})
+    await agent.aupdate_state(config, {"messages": [notice]})
+    model.sent.clear()
+
+    await agent.ainvoke(_input(2), config)
+    await agent.ainvoke(_input(3), config)
+
+    state = (await agent.aget_state(config)).values
+    assert state.get("_summarization_event")
+    summaries = [text for text in model.sent if "원문-2" in text and "원문-3" not in text]
+    assert summaries, "the summary call ran"
+    assert all("원문-1" not in text for text in model.sent)
+    assert any(REFUSED_INPUT_TEXT in text for text in summaries)

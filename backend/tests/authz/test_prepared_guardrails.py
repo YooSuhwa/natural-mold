@@ -219,3 +219,43 @@ async def test_every_compiled_child_gets_the_guardrail_and_tool_risk(
         kinds = {type(m) for m in spec["middleware"]}
         assert GuardrailMiddleware in kinds and ToolRiskMiddleware in kinds
     await get_prepared_run_registry().terminalize(seeded.run_id)
+
+
+@pytest.mark.asyncio
+async def test_without_guardrails_every_lease_summarizer_reads_refusals_as_placeholders(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider refusal is recorded without a guardrail too; no summary call resends it."""
+    import deepagents.graph as deepagents_graph
+    import deepagents.middleware.subagents as deepagents_subagents
+
+    from app.guardrails.middleware import (
+        SUMMARIZATION_MIDDLEWARE_NAME,
+        RefusalCopySummarizationMiddleware,
+    )
+
+    monkeypatch.setattr(settings, "guardrail_default_template", "")
+    stacks: list[list[Any]] = []
+    # The root compiles through Deep Agents' graph, each child through its sub-agent factory.
+    for module in (deepagents_graph, deepagents_subagents):
+        original = module.create_agent  # pyright: ignore[reportPrivateImportUsage]
+
+        def capture(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            stacks.append(list(kwargs["middleware"]))
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(module, "create_agent", capture)
+
+    lease, seeded, _, _ = await _materialize(db, tmp_path, monkeypatch, "hi")
+
+    summarizers = [
+        item
+        for stack in stacks
+        for item in stack
+        if getattr(item, "name", None) == SUMMARIZATION_MIDDLEWARE_NAME
+    ]
+    # The root and every child (general-purpose and the linked one) compile a summarizer.
+    assert len(summarizers) >= 3
+    assert all(isinstance(item, RefusalCopySummarizationMiddleware) for item in summarizers)
+    await get_prepared_run_registry().terminalize(seeded.run_id)
+    assert lease is not None
