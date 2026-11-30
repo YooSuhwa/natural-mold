@@ -460,7 +460,7 @@
       },
       "policy": {
         "title": "Membership, sharing, and execution policies",
-        "description": "Manage how members join, their default role, public conversation links, and workspace reuse.",
+        "description": "Manage how members join, their default role and public conversation links.",
         "defaultRole": "Default role for new members",
         "defaultRoleHint": "You can change it when inviting.",
         "role": {
@@ -477,8 +477,6 @@
         },
         "publicLinks": "Allow public conversation links",
         "publicLinksHint": "Turning this off also stops existing public links immediately.",
-        "goalSandbox": "Allow conversation workspace reuse",
-        "goalSandboxHint": "Later steps in the same conversation can reuse intermediate files from earlier steps. This applies to skills an operator has approved after comparing execution time and cost.",
         "submit": "Save policy",
         "saved": "Policy saved.",
         "readOnly": "Only organization admins can change this."
@@ -8623,6 +8621,14 @@
       "organization": "Choose which of the company's allowed features this organization uses."
     },
     "saved": "Feature settings saved",
+    "workspaceReadiness": {
+      "ready": "Applies only to the {count} skills the operator measured and approved for time and cost. Other skills run in a new workspace on every call.",
+      "image_not_pinned": "The operator has not pinned the sandbox image to a digest, so every skill runs in a new workspace on every call.",
+      "no_evidence": "The operator has not registered a reuse measurement, so every skill runs in a new workspace on every call.",
+      "evidence_invalid": "The operator's measurement can't be read, so every skill runs in a new workspace on every call.",
+      "profile_mismatch": "The measured sandbox setup (image, CPU, memory, proxy) differs from this installation, so every skill runs in a new workspace on every call.",
+      "not_better": "The measurement did not show reuse doing better on time and cost, so every skill runs in a new workspace on every call."
+    },
     "features": {
       "chat": {
         "steer": {

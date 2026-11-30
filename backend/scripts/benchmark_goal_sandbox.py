@@ -347,6 +347,8 @@ def provider_profile(provider: Provider) -> dict:
         "cpu": settings.skill_sandbox_cpu,
         "memory": settings.skill_sandbox_memory,
         "network_domains": [],
+        # The deployment's proxy route is part of what was measured (G4).
+        "use_server_proxy": settings.skill_sandbox_use_server_proxy,
     }
 
 

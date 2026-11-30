@@ -127,6 +127,31 @@ describe('feature settings sections', () => {
     expect(toggle).toHaveAccessibleDescription(reason)
   })
 
+  it('says on the workspace row what the operator still owes before reuse runs', async () => {
+    const workspace = feature({ key: 'chat.workspace' })
+    api.organization.mockResolvedValue({
+      ...view({}),
+      features: [workspace],
+      workspace: { readiness: 'no_evidence', approved_packages: 0 },
+    })
+    const { unmount } = render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+    expect(await screen.findByTestId('feature-chat.workspace-readiness')).toHaveTextContent(
+      '운영자가 재사용 측정 결과를 등록하지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요.',
+    )
+    unmount()
+
+    api.organization.mockResolvedValue({
+      ...view({}),
+      features: [workspace, feature({ key: ASYNC })],
+      workspace: { readiness: 'ready', approved_packages: 2 },
+    })
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+    expect(await screen.findByTestId('feature-chat.workspace-readiness')).toHaveTextContent(
+      '승인한 스킬 2개에만 적용돼요',
+    )
+    expect(screen.getAllByTestId('feature-chat.workspace-readiness')).toHaveLength(1)
+  })
+
   it('shows the operator stop and lets the organization go back to the company setting', async () => {
     api.organization.mockResolvedValue(
       view(

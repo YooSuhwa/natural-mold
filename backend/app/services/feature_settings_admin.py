@@ -4,6 +4,7 @@ Every write goes through ``check_storable`` and leaves an audit event; the scree
 change history back from those events.
 """
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Final
@@ -42,8 +43,10 @@ from app.schemas.feature_settings import (
     LimitRow,
     MySetting,
     MySettings,
+    WorkspaceReadiness,
 )
 from app.services import audit_service
+from app.services.goal_sandbox_profile import workspace_readiness
 from app.services.orgs.info import OrgMutationRequest
 from app.services.orgs.versioning import bump_version
 from app.services.orgs.versioning import require_current_version as require_org_version
@@ -130,12 +133,21 @@ async def _history(
     return tuple(changes)
 
 
+async def _workspace() -> WorkspaceReadiness | None:
+    """Why reuse cannot run yet, read from the operator's measurement file (D2)."""
+    if not settings.goal_sandbox_enabled:
+        return None
+    readiness, approved = await asyncio.to_thread(workspace_readiness)
+    return WorkspaceReadiness(readiness=readiness, approved_packages=approved)
+
+
 async def company_features(db: AsyncSession, tenant: Tenant) -> FeatureSettingsView:
     return FeatureSettingsView(
         features=_rows("company", stored_values(tenant.settings)),
         limits=_limits("company", stored_values(tenant.settings)),
         history=await _history(db, target_type="tenant", target_id=tenant.id, tenant_id=tenant.id),
         updated_at=utc_timestamp(tenant.updated_at),
+        workspace=await _workspace(),
     )
 
 
@@ -191,6 +203,7 @@ async def organization_features(
             tenant_id=organization.tenant_id,
         ),
         updated_at=utc_timestamp(organization.updated_at),
+        workspace=await _workspace(),
     )
 
 

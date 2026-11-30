@@ -42439,6 +42439,16 @@
           "format": "date-time",
           "title": "Updated At",
           "type": "string"
+        },
+        "workspace": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/WorkspaceReadiness"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -68886,6 +68896,33 @@
         "status"
       ],
       "title": "WorkflowWebhookUpdate",
+      "type": "object"
+    },
+    "WorkspaceReadiness": {
+      "description": "Whether the installation's measurement lets conversation workspaces be reused (D2).\n\n``ready`` with no package still runs every skill in a per-call environment.",
+      "properties": {
+        "approved_packages": {
+          "title": "Approved Packages",
+          "type": "integer"
+        },
+        "readiness": {
+          "enum": [
+            "ready",
+            "image_not_pinned",
+            "no_evidence",
+            "evidence_invalid",
+            "profile_mismatch",
+            "not_better"
+          ],
+          "title": "Readiness",
+          "type": "string"
+        }
+      },
+      "required": [
+        "readiness",
+        "approved_packages"
+      ],
+      "title": "WorkspaceReadiness",
       "type": "object"
     },
     "app__models__conversation_run_input__JsonValue-Input": {

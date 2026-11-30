@@ -339,3 +339,21 @@ async def test_update_merges_the_latest_locked_preferences(db: AsyncSession) -> 
     await update_my_settings(db, MEMBER, unit_context(TEST_USER_ID), {CHAT_RUNNING_ENTER: "steer"})
     await db.refresh(cached)
     assert cached.preferences == {"other.choice": "saved", CHAT_RUNNING_ENTER: "steer"}
+
+
+async def test_the_workspace_row_says_why_the_measurement_does_not_let_reuse_run(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D2: with the installation switch on, the settings say what the operator still owes."""
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", False)
+    assert (await client.get(ORG)).json()["workspace"] is None
+
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "skill_sandbox_image", "worker:latest")
+    assert (await client.get(ORG)).json()["workspace"] == {
+        "readiness": "image_not_pinned",
+        "approved_packages": 0,
+    }
+    monkeypatch.setattr(settings, "skill_sandbox_image", "sha256:" + "a" * 64)
+    monkeypatch.setattr(settings, "goal_sandbox_evidence_path", None)
+    assert (await client.get(ORG)).json()["workspace"]["readiness"] == "no_evidence"

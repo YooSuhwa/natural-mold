@@ -60,10 +60,27 @@ export interface FeatureChange {
   at: string
 }
 
+/** Why the installation's measurement does or does not let workspaces be reused (D2). */
+export type WorkspaceReadinessCode =
+  | 'ready'
+  | 'image_not_pinned'
+  | 'no_evidence'
+  | 'evidence_invalid'
+  | 'profile_mismatch'
+  | 'not_better'
+
+export interface WorkspaceReadiness {
+  readiness: WorkspaceReadinessCode
+  /** Skill packages the measurement covers; every other skill runs in a per-call environment. */
+  approved_packages: number
+}
+
 export interface FeatureSettingsView {
   features: FeatureRow[]
   /** Absent from a server that has no limits yet. */
   limits?: LimitRow[]
   history: FeatureChange[]
   updated_at: string
+  /** Only while the installation switch is on; off, the row's own note says so. */
+  workspace?: WorkspaceReadiness | null
 }

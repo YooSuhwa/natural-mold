@@ -23,6 +23,7 @@ import type {
   FeatureSettingsView,
   LimitRow,
   SettingValue,
+  WorkspaceReadiness,
 } from '@/lib/types/feature-settings'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 import { type AdminLayer, OTHER_BLOCK, settingBlock } from '../lib/setting-block'
@@ -123,6 +124,7 @@ function FeatureSection({
             <FeatureField
               key={row.key}
               row={row}
+              workspace={row.key === 'chat.workspace' ? view.workspace : null}
               layer={layer}
               canEdit={canEdit}
               saving={save.isPending}
@@ -161,6 +163,7 @@ interface RowAccess {
 
 function FeatureField({
   row,
+  workspace,
   layer,
   canEdit,
   saving,
@@ -168,6 +171,7 @@ function FeatureField({
   onChange,
 }: RowAccess & {
   row: FeatureRow
+  workspace?: WorkspaceReadiness | null
   onChange: (key: string, value: boolean | null) => void
 }) {
   const t = useTranslations('featureSettings')
@@ -189,6 +193,13 @@ function FeatureField({
           {KNOWN_FEATURES.has(row.key) ? <span>{t(`features.${row.key}.description`)}</span> : null}
           {block ? (
             <SettingBlockNote id={noteId} block={block} testId={`feature-${row.key}-reason`} />
+          ) : null}
+          {workspace ? (
+            <span data-testid="feature-chat.workspace-readiness">
+              {t(`workspaceReadiness.${workspace.readiness}`, {
+                count: workspace.approved_packages,
+              })}
+            </span>
           ) : null}
           {row.stored !== null && !disabled ? (
             <Button

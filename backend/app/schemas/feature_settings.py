@@ -67,12 +67,32 @@ class FeatureChange(BaseModel):
     at: datetime
 
 
+class WorkspaceReadiness(BaseModel):
+    """Whether the installation's measurement lets conversation workspaces be reused (D2).
+
+    ``ready`` with no package still runs every skill in a per-call environment.
+    """
+
+    model_config = ConfigDict(frozen=True)
+    readiness: Literal[
+        "ready",
+        "image_not_pinned",
+        "no_evidence",
+        "evidence_invalid",
+        "profile_mismatch",
+        "not_better",
+    ]
+    approved_packages: int
+
+
 class FeatureSettingsView(BaseModel):
     model_config = ConfigDict(frozen=True)
     features: tuple[FeatureRow, ...]
     limits: tuple[LimitRow, ...] = ()
     history: tuple[FeatureChange, ...]
     updated_at: datetime
+    # Only while the installation switch is on; off, the setting row already says so.
+    workspace: WorkspaceReadiness | None = None
 
 
 class FeatureUpdate(BaseModel):

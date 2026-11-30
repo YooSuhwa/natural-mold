@@ -12,6 +12,7 @@ from app.services.goal_sandbox_profile import (
     goal_sandbox_provider_fingerprint,
     measured_skill_hashes,
     skill_tree_digest,
+    workspace_readiness,
 )
 from app.skills.package_hash import compute_package_tree_hash
 
@@ -43,6 +44,7 @@ def report(tmp_path, monkeypatch):
             "memory": settings.skill_sandbox_memory,
             "image": image,
             "network_domains": [],
+            "use_server_proxy": settings.skill_sandbox_use_server_proxy,
         },
         "workload": {"input_sha256": data_hash, "input_bytes": 1234, "skill_tree_sha256": "c" * 64},
         "arms": {
@@ -109,6 +111,37 @@ def test_refuse_mutable_images_and_files_under_data_root(report, monkeypatch):
         settings, "goal_sandbox_evidence_path", Path(settings.data_root) / "assessed.json"
     )
     assert not accepted(report)
+
+
+def test_a_report_measured_through_another_proxy_route_authorizes_nothing(report, monkeypatch):
+    """G4: whether traffic leaves through the server proxy is part of the measured deployment."""
+    assert accepted(report)
+    before = goal_sandbox_provider_fingerprint()
+    monkeypatch.setattr(
+        settings, "skill_sandbox_use_server_proxy", not settings.skill_sandbox_use_server_proxy
+    )
+    assert not accepted(report)
+    assert goal_sandbox_provider_fingerprint() != before
+
+
+def test_the_settings_screen_reads_why_the_measurement_does_not_authorize_reuse(
+    report, monkeypatch
+):
+    path = settings.goal_sandbox_evidence_path
+    assert path is not None
+    assert workspace_readiness() == ("no_evidence", 0)
+    path.write_text(json.dumps(report))
+    assert workspace_readiness() == ("ready", 1)
+    path.write_text("{not json")
+    assert workspace_readiness() == ("evidence_invalid", 0)
+    path.write_text(json.dumps({**report, "profile": {**report["profile"], "cpu": "64"}}))
+    assert workspace_readiness() == ("profile_mismatch", 0)
+    slower = json.loads(json.dumps(report))
+    slower["arms"]["retained"]["total_seconds"] = 11
+    path.write_text(json.dumps(slower))
+    assert workspace_readiness() == ("not_better", 0)
+    monkeypatch.setattr(settings, "skill_sandbox_image", "worker:latest")
+    assert workspace_readiness() == ("image_not_pinned", 0)
 
 
 def test_org_setting_explicit_enable_and_reset():
