@@ -301,12 +301,12 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
 | `CHAT_RUN_RECOVERY_ENABLED` | `true` | 등록된 채팅의 소유 API가 heartbeat를 보내지 않으면 다른 API가 같은 런을 이어받습니다. `false`로 두면 새 채팅 등록을 멈추고, 소유자를 잃은 기존 런은 일반 스위프에서 종료합니다. |
 | `CHAT_RUN_EXECUTION` | `worker` | 채팅·트리거·Agent API 실행을 해당 유형의 워커가 맡습니다. 워커가 없거나 `api`로 설정하면 API 프로세스에서 실행합니다. |
 | `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | 일반·사이드 채팅 통신 방식. 이전 방식은 빌드할 때 `langgraph_v3`를 지정합니다. |
-| `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. |
+| `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. 목표가 혼자 갈 수 있는 범위도 같은 화면에서 정합니다: `chat.goals.max_followups`(기본 3), `chat.goals.max_no_progress`(기본 3), `chat.goals.max_cost_usd`(후속 실행 추정 비용, 기본 20). 조직은 회사 상한 안에서 고릅니다. 에이전트 편집자는 그 에이전트 대화에서 목표를 끌 수 있습니다(실행 정책 `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | `chat.goals` 설정이 생기기 전에 등록한 조직. 회사나 조직이 설정을 저장하기 전까지 목표를 계속 사용하며, 새 등록은 설정으로 합니다. |
 | `CHAT_STEER_ENABLED` | `true` | 실행 중 보충 지시의 비상 정지입니다. 사용 여부는 회사 설정과 조직 설정의 기능 항목에서 정합니다(개인 테넌트 기본 켬, 회사 테넌트 기본 끔). |
 | `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | 독립 작업(에이전트 시작, 사용자 시작)의 설치 전체 긴급 정지 스위치입니다. 서버는 기능을 제공하고, 회사와 조직이 설정 → 기능 화면(`agents.async_subagents`)에서 켭니다. `.env` 편집이나 재시작이 필요 없습니다. |
 | `CHILD_TASKS_ENABLED` | `false` | 실행 중인 하위 에이전트 하나에 지시를 보내는 기능(F04)의 설치 전체 긴급 정지 스위치입니다. 켜면 회사와 조직이 설정 → 기능 화면(`agents.async_subagents` 아래 `agents.async_subagents.child_instructions`)에서 정합니다. 끄면 새 지시 경로가 모두 닫히고, 이미 실행에 묶인 하위 작업은 그대로 끝납니다. |
-| `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | 사용자 알림함으로 가는 작업 종료 알림(`chat.work_notifications`)의 설치 전체 긴급 정지 스위치입니다. 다른 것은 멈추지 않습니다. 알림을 꺼도 자식 작업을 맡길 수 있고 결과는 맡긴 대화로 옵니다. 정지 전에 쌓인 알림은 발송됩니다. |
+| `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | 사용자 알림함으로 가는 작업 종료 알림(`chat.work_notifications`)의 설치 전체 긴급 정지 스위치입니다. 다른 것은 멈추지 않습니다. 알림을 꺼도 자식 작업을 맡길 수 있고 결과는 맡긴 대화로 옵니다. 정지 전에 쌓인 알림은 발송됩니다. 사용자는 설정 → 화면에서 받을 알림을 고릅니다(`chat.work_notifications.delivery`: 모두, 내가 할 일이 있을 때만, 받지 않기). |
 | `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | 실행 중인 런에 바로 반영하는 지시("지금 반영")에 첨부와 자료 참조를 함께 보낼 수 있게 합니다. 런의 입력과 같은 방식으로 처리합니다. 모든 API와 워커가 이를 읽는 버전이 된 뒤 켭니다(`docs/operator-setup.md` 10절). `false`는 비상 정지로, 새 지시는 거절하고 이미 받은 지시는 첨부와 함께 다음 런으로 넘깁니다. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | 에이전트가 대화에 입력을 넣을 수 있게 합니다(백그라운드 서브에이전트 결과, 부모의 후속 지시, 다른 대화의 요청과 회신). 구버전 서버가 남아 있는 롤링 업그레이드 동안에는 `false`로 두었다가 모든 서버가 이 행을 읽는 버전이 되면 지웁니다(`docs/operator-setup.md` 9.2). 긴급 정지로도 씁니다. 다른 대화의 요청은 사용자가 수신을 켠 뒤 받습니다. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |

@@ -362,6 +362,33 @@ by whichever process executes it.
 | Workflow agent steps | the workflow job worker that runs the step (`workflow.run`); a step's approved tool call resumes as a chat run (row above) |
 | Builder, Assistant | accepting API process (out of scope) |
 
+How each moved path was verified, and why the rest stays where it is. The verification
+reports themselves are kept with the release records, outside the repository; the commit
+is where to start reading.
+
+| Path | Moved in | Verified on PostgreSQL with separate API and run worker processes |
+| --- | --- | --- |
+| Default chat (AG-UI) new and queued messages, goal follow-ups | `60676919f` | stage 3 (first slice), stage 3b |
+| Scheduled triggers and "run now" | `3037c9ab8` | stage 3b (no repeated external call on a worker re-claim) |
+| Agent API blocking calls | `4842a3cb5` | stage 3b (no empty success, approval request kept) |
+| v3 direct messages without a checkpoint | `8d3033cff` | stage 3b |
+| v3 edit, regenerate and interrupt answers; approval inbox resumes | `6f2e81092` | stage 3d, stage 3g |
+| Legacy send / start / edit / regenerate / resume and reattachment | `17833e16a` | stage 3d, stage 3g |
+| Agent API streaming calls | `013123194` | stage 3d, stage 3h (CPU measured; the worker default accepts it, `ccc35f267`) |
+| Agent-started background tasks | `cd2ad30e1` | stage 4b, stage 4d (SIGKILL hand-over, one result per task) |
+
+Not moved, on purpose:
+
+- **Builder and Assistant.** Out of the first scope. Moving them waits for the measure in
+  plan section 12, decision 8: a p95 above 60 seconds, or their share of API CPU and
+  connections, is the trigger to reconsider.
+- **A legacy resume of a trace that has no run row.** There is no parent run to rebuild
+  the job from, so it stays in the accepting process. No move is planned; such traces only
+  exist from before run rows.
+- **The first execution of a workflow agent step.** The workflow job worker
+  (`workflow.run`) runs it by design; only a resume after an approved tool call becomes a
+  chat run and goes to a run worker.
+
 Handover recovery for eligible chats defaults to `CHAT_RUN_RECOVERY_ENABLED=true`.
 Set it to `false` to stop enrolling chats and let the general sweep close abandoned
 enrolled runs with `recovery_disabled`. Execution defaults to `CHAT_RUN_EXECUTION=worker` across the supported routes.
@@ -520,7 +547,7 @@ Internal interface. The names are where the rest of the app enters this structur
 
 | Function | Responsibility | Today |
 | --- | --- | --- |
-| `post_to_inbox` | Record an input for a conversation; the conversation's state decides between a new run, the running one and holding it for after an approval | `conversation_run_queue_service.enqueue_input` (next-run inputs) and `conversation_run_steers` (inputs for the running run); the single write function arrives with C2-b |
+| `post_to_inbox` | Record an input for a conversation; the conversation's state decides between a new run, the running one and holding it for after an approval | `conversation_runs/inbox.post_to_inbox`, called by the steer route, the AG-UI and v3 command persistence, the chat handoff and conversation messages; it writes `conversation_run_queue_service.enqueue_input` (next-run inputs) or `conversation_run_steers` (inputs for the running run). Goal follow-ups still enqueue their input directly (`conversation_goal_worker`) |
 | `create_run(target, input, strategy)` | Store the run and its job in one transaction; `reject`, `enqueue` or `interrupt` when a run is active | queue promotion (`dispatch_next_for_conversation`), AG-UI command admission (`ag_ui_submission`), the direct Agent Protocol start, `agent_api/run_acceptance.create_run_row`, `conversation_runs/triggers` |
 | `cancel_run` | Write the cancel request to the run row; the executing process cleans up and records the end | `conversation_run_service.request_cancel_run`, the one function every cancel path calls |
 | `wait_run` | Read the final state; woken by commits, confirmed by reading | `conversation_runs/lifecycle.wait_run` |

@@ -162,11 +162,11 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 - `SKILL_SANDBOX_ENABLED`와 `GOAL_SANDBOX_ENABLED`가 켜져 있다. 조직도 기능 화면에서 재사용을 켰다.
 - 스킬에 자격증명 바인딩이 없고 네트워크를 요구하지 않는다.
 - `GOAL_SANDBOX_EVIDENCE_PATH`가 데이터 디렉터리 밖의 절대 경로를 가리킨다. 파일은 64 KiB 이하다.
-- 보고서의 `profile`(`domain`, `image`, `cpu`, `memory`, `network_domains`)이 실행 중인 프로세스 설정과 글자 그대로 같다.
+- 보고서의 `profile`(`domain`, `image`, `cpu`, `memory`, `network_domains`, `use_server_proxy`)이 실행 중인 프로세스 설정과 글자 그대로 같다.
 - 호출하는 스킬 패키지 해시가 보고서의 패키지 해시 중 하나다.
 - 두 비교군의 결과 해시가 같고, 재사용 쪽 시간과 비용이 모두 기존 이하이며 둘 중 하나는 더 작다.
 
-하나라도 어긋나면 오류 없이 호출별 환경으로 실행한다. 운영 승인은 다음 순서로 만든다.
+하나라도 어긋나면 오류 없이 호출별 환경으로 실행한다. 다만 설치 단위 조건(이미지 다이제스트, 보고서 유무·형식, profile, 시간·비용 비교)이 어긋난 이유는 회사·조직 기능 화면의 작업환경 재사용 행에 표시된다(`FeatureSettingsView.workspace`, `goal_sandbox_profile.workspace_readiness`). 보고서가 승인한 패키지 수도 같이 보인다. 운영 승인은 다음 순서로 만든다.
 
 1. **운영과 같은 설정.** 측정하는 프로세스에 운영 런 워커와 같은 `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY`, `SKILL_SANDBOX_USE_SERVER_PROXY`를 쓰고, `SKILL_SANDBOX_IMAGE`에는 불변 다이제스트(`이름@sha256:…`)를 쓴다. Compose의 `run-environment`는 `SKILL_SANDBOX_IMAGE`를 태그(`moldy-skill-sandbox:local`)로 고정하고 `backend/.env`보다 우선한다. 운영에서는 override 파일로 `run-worker`(와 `CHAT_RUN_EXECUTION=api`이면 `backend`)의 값을 다이제스트로 바꿔야 한다. 그대로 두면 보고서 검사가 실패해 재사용이 일어나지 않는다.
 2. **대표 워크로드.** 실제로 재사용할 두 단계 스킬(자격증명·네트워크 없음)의 검토된 패키지를 고른다. 보고서 하나는 패키지 해시 하나 또는 두 개만 승인한다. 설치에 둘 수 있는 보고서는 하나뿐이다. 여러 워크로드를 승인하려면 보고서 여러 개를 받는 기능이 먼저 필요하다.
@@ -174,7 +174,7 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 4. **비용.** 각 보고서의 `sandbox_ids` 3개마다 금액 하나를 낸다. 공급자 청구 내역의 리소스 행이나 사내 배부 원가(코어·메모리·저장소·전송 단가와 근거 문서)를 쓰고, 근거 문서 번호를 `evidence_ref`에 적는다. 측정 도구는 재사용 샌드박스를 두 번째 단계 직후 지운다. 운영에서는 같은 샌드박스가 마지막 사용 뒤 `GOAL_SANDBOX_IDLE_SECONDS`까지 실행 상태로, `GOAL_SANDBOX_RETENTION_SECONDS`까지 일시정지(메모리 유지) 상태로 남는다. 따라서 재사용 쪽 금액에는 그 유지 시간의 원가를 반드시 더한다. 실제 유지 시간만큼 실행한 청구 행을 쓰거나, 같은 단가로 계산하고 계산식을 근거 문서에 남긴다. 호출별 샌드박스의 생성·정리 비용도 포함한다.
 5. **판정.** `python -m scripts.benchmark_goal_sandbox assess --measurement m1.json --billing b1.json --out r1.json`을 두 측정 모두에 실행한다. 두 결과 모두 `passes_time_and_cost: true`여야 승인한다. 둘 중 하나만 통과하면 순서에 따라 결과가 달라지는 것이므로 승인하지 않는다.
 6. **배치.** 통과한 보고서를 데이터 디렉터리 밖에 읽기 전용으로 두고 `run-worker`(와 런을 실행하는 API)에 같은 경로로 마운트한다. `GOAL_SANDBOX_EVIDENCE_PATH`를 지정하고 프로세스를 다시 시작한다. 같은 대화에서 두 단계를 실행해 `goal_sandbox_timing` 로그와 `goal_sandboxes` 행으로 재사용이 일어났는지 확인한다. 보고서와 다른 패키지를 실행해 호출별 환경으로 돌아가는지도 확인한다.
-7. **다시 측정할 때.** 이미지 다이제스트, CPU·메모리, 도메인, 패키지 해시, 서버 프록시 사용 여부, 유휴·보존 상한 중 하나라도 바뀌면 다시 측정한다. 앞의 네 가지가 바뀌면 보고서 검사가 실패해 재사용이 자동으로 멈춘다. 서버 프록시 사용 여부와 유휴·보존 상한은 보고서 검사에 들어가지 않으므로 운영자가 직접 맞춰야 한다.
+7. **다시 측정할 때.** 이미지 다이제스트, CPU·메모리, 도메인, 패키지 해시, 서버 프록시 사용 여부, 유휴·보존 상한 중 하나라도 바뀌면 다시 측정한다. 앞의 다섯 가지가 바뀌면 보고서 검사가 실패해 재사용이 자동으로 멈춘다(서버 프록시 사용 여부는 `profile.use_server_proxy`로 검사한다. 이전 형식 보고서에는 이 항목이 없으므로 다시 측정해야 한다). 유휴·보존 상한은 보고서 검사에 들어가지 않으므로 운영자가 직접 맞춰야 한다.
 
 비상 정지는 `GOAL_SANDBOX_ENABLED=false`로 하고 런 워커를 다시 시작한다. 새 호출은 호출별 환경을 쓰고, 이미 만든 환경은 정리 작업이 기한에 맞춰 지운다(정리 작업은 이 스위치와 관계없이 돈다). 조직이 기능을 끄면 그 조직의 새 호출만 호출별 환경으로 돌아간다.
 
