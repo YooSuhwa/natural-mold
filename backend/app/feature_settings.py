@@ -65,6 +65,9 @@ CHAT_STEER: Final = "chat.steer"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
 CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
 CHAT_GOALS: Final = "chat.goals"
+GOAL_MAX_FOLLOWUPS: Final = "chat.goals.max_followups"
+GOAL_MAX_NO_PROGRESS: Final = "chat.goals.max_no_progress"
+GOAL_MAX_COST_USD: Final = "chat.goals.max_cost_usd"
 CHAT_WORKSPACE: Final = "chat.workspace"
 WORKSPACE_IDLE_SECONDS: Final = "chat.workspace.idle_seconds"
 WORKSPACE_RETENTION_SECONDS: Final = "chat.workspace.retention_seconds"
@@ -104,6 +107,33 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": False, "company": False},
             stop_flag="conversation_goals_enabled",
+        ),
+        # How far a goal goes on its own before it stops and asks the user: automatic
+        # follow-up runs, evaluations in a row without progress, and what its follow-ups
+        # may spend in total (USD). An organization picks within the company's cap.
+        Setting(
+            GOAL_MAX_FOLLOWUPS,
+            layers=("company", "organization"),
+            defaults={"personal": "3", "company": "3"},
+            choices=("1", "2", "3", "5", "10"),
+            is_limit=True,
+            applies_to=(CHAT_GOALS,),
+        ),
+        Setting(
+            GOAL_MAX_NO_PROGRESS,
+            layers=("company", "organization"),
+            defaults={"personal": "3", "company": "3"},
+            choices=("1", "2", "3", "5"),
+            is_limit=True,
+            applies_to=(CHAT_GOALS,),
+        ),
+        Setting(
+            GOAL_MAX_COST_USD,
+            layers=("company", "organization"),
+            defaults={"personal": "20", "company": "20"},
+            choices=("1", "2", "5", "10", "20", "50", "100"),
+            is_limit=True,
+            applies_to=(CHAT_GOALS,),
         ),
         Setting(
             CHAT_WORKSPACE,

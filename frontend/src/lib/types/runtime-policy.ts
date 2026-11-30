@@ -76,6 +76,11 @@ export interface AsyncSubagentsPolicyV1 {
   agents: Record<string, AsyncSubagentV1>
 }
 
+/** Whether this agent's conversations may take a goal; stored only when off. */
+export interface GoalsPolicyV1 {
+  enabled: boolean
+}
+
 export interface RuntimePolicyV1 {
   version: 1
   filesystem: RuntimePolicyFilesystemV1
@@ -84,4 +89,5 @@ export interface RuntimePolicyV1 {
   tool_approval?: ToolApprovalPolicyV1
   reference?: ReferencePolicyV1
   async_subagents?: AsyncSubagentsPolicyV1
+  goals?: GoalsPolicyV1
 }

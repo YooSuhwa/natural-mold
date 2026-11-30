@@ -158,6 +158,22 @@ class AsyncSubagentsPolicyV1(BaseModel):
         return not self.agents
 
 
+class GoalsPolicyV1(BaseModel):
+    """Whether a conversation with this agent may take a goal with completion criteria.
+
+    On unless the agent's editor turns it off; whether goals exist at all is the company's
+    and the organization's ``chat.goals``.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    enabled: bool = True
+
+    @property
+    def is_default(self) -> bool:
+        return self.enabled
+
+
 class RuntimePolicyV1(BaseModel):
     """Strict persisted runtime behavior policy, discriminated by version."""
 
@@ -177,6 +193,9 @@ class RuntimePolicyV1(BaseModel):
     async_subagents: AsyncSubagentsPolicyV1 | None = Field(
         default=None, exclude_if=lambda value: value is None or value.is_default
     )
+    goals: GoalsPolicyV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None or value.is_default
+    )
 
     @property
     def past_conversations(self) -> bool:
@@ -185,6 +204,10 @@ class RuntimePolicyV1(BaseModel):
     @property
     def conversation_messages(self) -> bool:
         return self.reference is not None and self.reference.conversation_messages
+
+    @property
+    def goals_allowed(self) -> bool:
+        return self.goals is None or self.goals.enabled
 
     @field_validator("version", mode="before")
     @classmethod

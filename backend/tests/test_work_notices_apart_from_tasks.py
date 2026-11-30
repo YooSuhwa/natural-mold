@@ -221,7 +221,9 @@ def test_a_limit_names_the_feature_it_belongs_to_and_whether_it_is_in_use() -> N
     assert all(row.active and row.reason is None for row in enabled)
     # The runs a result may start also follow requests between conversations.
     messages_only = Stored(kind="company", company={TASKS: False, CONVERSATION_MESSAGES: True})
-    in_use = {row.key: row.active for row in _limits("company", messages_only)}
+    in_use = {
+        row.key: row.active for row in _limits("company", messages_only) if row.key in expected
+    }
     assert in_use == {
         ASYNC_MAX_CONCURRENT: False,
         ASYNC_MAX_OPEN: False,

@@ -8,10 +8,11 @@ evidence and notification intent are committed by the caller in one transaction.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.emergency import refuse_run
@@ -22,12 +23,22 @@ from app.authz.scoping import same_private_scope
 from app.config import settings
 from app.conversation_runs.sources import AGENT_SOURCES, USER_STEER
 from app.exceptions import AppError, ConflictError
-from app.feature_settings import CHAT_GOALS, REGISTRY, decide, load_stored
+from app.feature_settings import (
+    CHAT_GOALS,
+    GOAL_MAX_COST_USD,
+    GOAL_MAX_FOLLOWUPS,
+    GOAL_MAX_NO_PROGRESS,
+    REGISTRY,
+    decide,
+    load_stored,
+    numeric_limit,
+)
 from app.models.conversation import Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.token_usage import TokenUsage
 from app.schemas.conversation_goal import GoalDetails, GoalResponse
 from app.services import conversation_run_service
 from app.services.steer_inputs import rollover_payload
@@ -36,8 +47,43 @@ from app.tenancy.limits import Subject, UsageLimits
 if TYPE_CHECKING:
     from app.schemas.conversation_goal import GoalActionRequest, GoalWriteRequest
 
-MAX_FOLLOWUPS = 3
-MAX_NO_PROGRESS = 3
+
+@dataclass(frozen=True, slots=True)
+class GoalLimits:
+    """How far a goal goes on its own here (``chat.goals.*`` within the company's caps)."""
+
+    followups: int
+    no_progress: int
+    cost_usd: Decimal
+
+
+async def goal_limits(db: AsyncSession, conversation: Conversation) -> GoalLimits:
+    stored = await load_stored(db, _context(conversation))
+    return GoalLimits(
+        followups=numeric_limit(GOAL_MAX_FOLLOWUPS, stored),
+        no_progress=numeric_limit(GOAL_MAX_NO_PROGRESS, stored),
+        cost_usd=Decimal(numeric_limit(GOAL_MAX_COST_USD, stored)),
+    )
+
+
+async def followup_spend(db: AsyncSession, goal: ConversationGoal) -> Decimal:
+    """What the goal's automatic follow-up runs have cost so far, in USD."""
+    spent = await db.scalar(
+        select(func.coalesce(func.sum(TokenUsage.estimated_cost), 0))
+        .join(GoalAttempt, GoalAttempt.run_id == TokenUsage.run_id)
+        .where(GoalAttempt.goal_id == goal.id, GoalAttempt.followup_ordinal.is_not(None))
+    )
+    return Decimal(spent or 0)
+
+
+async def _followup_refused(
+    db: AsyncSession, goal: ConversationGoal, limits: GoalLimits
+) -> str | None:
+    if goal.auto_followups >= limits.followups:
+        return "followup_limit"
+    if await followup_spend(db, goal) >= limits.cost_usd:
+        return "cost_limit"
+    return None
 
 
 @dataclass(frozen=True)
@@ -66,6 +112,8 @@ async def goal_enabled(db: AsyncSession, scope: Conversation | OrgContext) -> bo
     """
     if not settings.conversation_goals_enabled:
         return False
+    if isinstance(scope, Conversation) and not await _agent_allows_goals(db, scope):
+        return False
     context = OrgContext(org_id=scope.org_id, tenant_id=scope.tenant_id, user_id=scope.user_id)
     stored = await load_stored(db, context)
     if decide(CHAT_GOALS, stored).value is True:
@@ -73,6 +121,24 @@ async def goal_enabled(db: AsyncSession, scope: Conversation | OrgContext) -> bo
     setting = REGISTRY[CHAT_GOALS]
     unsaved = stored.at("company", setting) is None and stored.at("organization", setting) is None
     return unsaved and scope.org_id in settings.conversation_goal_org_ids
+
+
+async def _agent_allows_goals(db: AsyncSession, conversation: Conversation) -> bool:
+    """The agent's own goal switch, as the conversation pinned it (or the agent has it now,
+    before the conversation's first run pins a policy)."""
+    from app.agent_runtime.runtime_policy import resolve_runtime_policy
+    from app.models.agent import Agent
+    from app.services.conversation_runtime_policy import snapshot_from_conversation
+
+    pinned = snapshot_from_conversation(conversation)
+    if pinned is not None:
+        return pinned.effective.goals_allowed
+    stored = await db.scalar(select(Agent.runtime_policy).where(Agent.id == conversation.agent_id))
+    try:
+        return resolve_runtime_policy(stored).effective.goals_allowed
+    except ValueError:
+        # An unreadable policy fails the run elsewhere; it does not decide goals here.
+        return True
 
 
 def ordinary_conversation(conversation: Conversation) -> bool:
@@ -281,15 +347,16 @@ async def _resume_work(
     """Continue previously admitted work after an explicit owner resume."""
     from app.services.conversation_goal_worker import enqueue_reserved_followup
 
+    limits = await goal_limits(db, conversation)
     if await _user_input_waits(db, conversation):
-        if goal.auto_followups >= MAX_FOLLOWUPS:
+        if goal.auto_followups >= limits.followups:
             raise _conflict("followup_limit")
         return
     active = await conversation_run_service.get_active_run(
         db, conversation_id=conversation.id, context=_context(conversation)
     )
     if active is not None:
-        if goal.auto_followups >= MAX_FOLLOWUPS:
+        if goal.auto_followups >= limits.followups:
             raise _conflict("followup_limit")
         if (
             active.run_source != "CHAT"
@@ -326,7 +393,7 @@ async def _resume_work(
         .limit(1)
     )
     if last is None:
-        if goal.auto_followups >= MAX_FOLLOWUPS:
+        if goal.auto_followups >= limits.followups:
             raise _conflict("followup_limit")
         return
     latest_owner_run = await db.scalar(
@@ -357,8 +424,8 @@ async def _resume_work(
         queued.revision += 1
         last.status = "followup_reserved"
         return
-    if goal.auto_followups >= MAX_FOLLOWUPS:
-        raise _conflict("followup_limit")
+    if refused := await _followup_refused(db, goal, limits):
+        raise _conflict(refused)
     goal.auto_followups += 1
     last.followup_ordinal = goal.auto_followups
     last.status = "followup_reserved"
@@ -724,12 +791,13 @@ async def evaluate_goal_attempt(
         goal.no_progress_count = (
             0 if evidence.progress > prior_progress else goal.no_progress_count + 1
         )
+    limits = await goal_limits(db, conversation)
     if any(c.get("kind") == "manual" for c in goal.criteria):
         reason = "manual_review"
-    elif goal.no_progress_count >= MAX_NO_PROGRESS:
+    elif goal.no_progress_count >= limits.no_progress:
         reason = "no_progress"
-    elif goal.auto_followups >= MAX_FOLLOWUPS:
-        reason = "followup_limit"
+    elif refused := await _followup_refused(db, goal, limits):
+        reason = refused
     else:
         try:
             await _check_admission(db, conversation)

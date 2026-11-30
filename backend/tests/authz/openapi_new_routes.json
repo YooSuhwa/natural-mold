@@ -43091,6 +43091,19 @@
       "title": "GoalWriteRequest",
       "type": "object"
     },
+    "GoalsPolicyV1": {
+      "additionalProperties": false,
+      "description": "Whether a conversation with this agent may take a goal with completion criteria.\n\nOn unless the agent's editor turns it off; whether goals exist at all is the company's\nand the organization's ``chat.goals``.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        }
+      },
+      "title": "GoalsPolicyV1",
+      "type": "object"
+    },
     "GrantCreate": {
       "additionalProperties": false,
       "properties": {
@@ -56607,6 +56620,16 @@
         "filesystem": {
           "$ref": "#/components/schemas/FilesystemPolicyV1"
         },
+        "goals": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/GoalsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "reference": {
           "anyOf": [
             {
@@ -56661,6 +56684,16 @@
         },
         "filesystem": {
           "$ref": "#/components/schemas/FilesystemPolicyV1"
+        },
+        "goals": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/GoalsPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "reference": {
           "anyOf": [

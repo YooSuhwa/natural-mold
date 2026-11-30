@@ -39,6 +39,8 @@ function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): Runtime
     ...(policy.tool_approval ? { tool_approval: structuredClone(policy.tool_approval) } : {}),
     ...(policy.reference ? { reference: { ...policy.reference } } : {}),
     ...cloneAsyncSubagents(policy),
+    // Goals allowed is the default and is not stored.
+    ...(policy.goals?.enabled === false ? { goals: { enabled: false } } : {}),
   }
 }
 
@@ -80,7 +82,8 @@ function runtimePoliciesEqual(
     (left.reference?.conversation_messages ?? false) !==
       (right.reference?.conversation_messages ?? false) ||
     // No section and a section without subagents are the same policy too.
-    asyncSubagentsKey(left) !== asyncSubagentsKey(right)
+    asyncSubagentsKey(left) !== asyncSubagentsKey(right) ||
+    (left.goals?.enabled ?? true) !== (right.goals?.enabled ?? true)
   ) {
     return false
   }

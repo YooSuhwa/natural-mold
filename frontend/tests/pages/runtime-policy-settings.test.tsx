@@ -175,6 +175,30 @@ describe('RuntimePolicySettings', () => {
     expect(onValueChange).toHaveBeenLastCalledWith(custom)
   })
 
+  it('turns goals off for the agent and back on without storing the default', async () => {
+    const user = userEvent.setup()
+    const onValueChange = vi.fn()
+    const custom: RuntimePolicyV1 = {
+      version: 1,
+      filesystem: { mode: 'artifact_write' },
+      todo: { enabled: true },
+      summarization: { mode: 'auto' },
+    }
+    const { rerender } = render(
+      <RuntimePolicySettings {...DEFAULT_PROPS} value={custom} onValueChange={onValueChange} />,
+    )
+    const toggle = screen.getByRole('switch', { name: '목표 허용' })
+    expect(toggle).toBeChecked()
+
+    await user.click(toggle)
+    const off = { ...custom, goals: { enabled: false } }
+    expect(onValueChange).toHaveBeenLastCalledWith(off)
+    rerender(<RuntimePolicySettings {...DEFAULT_PROPS} value={off} onValueChange={onValueChange} />)
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    expect(onValueChange).toHaveBeenLastCalledWith(custom)
+  })
+
   it('stores requests to other conversations only while connected, next to past conversations', async () => {
     const user = userEvent.setup()
     const record = vi.fn()

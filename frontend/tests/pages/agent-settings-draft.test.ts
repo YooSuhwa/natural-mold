@@ -247,6 +247,23 @@ describe('agent settings draft helpers', () => {
     expect(isAgentSettingsDraftDirty(unset, plain)).toBe(false)
   })
 
+  it('keeps goals turned off through reload and save, and treats unset as allowed', () => {
+    const base = {
+      version: 1 as const,
+      filesystem: { mode: 'artifact_write' as const },
+      todo: { enabled: true },
+      summarization: { mode: 'auto' as const },
+    }
+    const off = { ...base, goals: { enabled: false } }
+    const stored = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: off }))
+    const plain = buildAgentSettingsDraftFromAgent(makeAgent({ runtime_policy: base }))
+
+    expect(buildAgentUpdateRequest(stored).runtime_policy).toEqual(off)
+    expect(isAgentSettingsDraftDirty(stored, plain)).toBe(true)
+    const allowed = { ...plain, runtimePolicy: { ...base, goals: { enabled: true } } }
+    expect(isAgentSettingsDraftDirty(allowed, plain)).toBe(false)
+  })
+
   it('keeps background subagents through reload and save, whatever their order', () => {
     const base = {
       version: 1 as const,

@@ -14,6 +14,7 @@ import { hasPositiveContextWindow } from '@/lib/agents/runtime-policy-validation
 import {
   AGENTS_ASYNC_SUBAGENTS,
   CHAT_CONVERSATION_MESSAGES,
+  CHAT_GOALS,
   CHAT_PAST_CONVERSATIONS,
 } from '@/lib/hooks/use-feature-settings'
 import type {
@@ -84,6 +85,13 @@ function updateReference(policy: RuntimePolicyV1, change: ReferencePolicyV1): Ru
   }
 }
 
+/** Goals allowed is the default: the section is stored only to turn them off. */
+function updateGoals(policy: RuntimePolicyV1, enabled: boolean): RuntimePolicyV1 {
+  const rest = { ...policy }
+  delete rest.goals
+  return enabled ? rest : { ...rest, goals: { enabled: false } }
+}
+
 /** `null` takes the subagent out; the section goes with its last subagent. */
 function updateAsyncSubagent(
   policy: RuntimePolicyV1,
@@ -125,6 +133,8 @@ export function RuntimePolicySettings({
   const pastBlock = useMySettingBlock(CHAT_PAST_CONVERSATIONS, 'agent')
   const messagesBlock = useMySettingBlock(CHAT_CONVERSATION_MESSAGES, 'agent')
   const asyncBlock = useMySettingBlock(AGENTS_ASYNC_SUBAGENTS, 'agent')
+  const goalsBlock = useMySettingBlock(CHAT_GOALS, 'agent')
+  const goalsNoteId = useId()
   const pastNoteId = useId()
   const messagesNoteId = useId()
   const asyncNoteId = useId()
@@ -153,6 +163,11 @@ export function RuntimePolicySettings({
   function changeReference(change: ReferencePolicyV1) {
     if (!value) return
     onValueChange(updateReference(value, change))
+  }
+
+  function changeGoals(enabled: boolean) {
+    if (!value) return
+    onValueChange(updateGoals(value, enabled))
   }
 
   function changeAsyncSubagent(agentId: string, next: AsyncSubagentV1 | null) {
@@ -259,6 +274,24 @@ export function RuntimePolicySettings({
                 block={messagesBlock}
                 className="moldy-ui-caption"
               />
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">{t('goals.title')}</span>
+            <div className="flex items-center justify-between gap-3">
+              <p className="moldy-ui-caption text-muted-foreground">{t('goals.description')}</p>
+              <Switch
+                disabled={controlDisabled || goalsBlock !== null}
+                checked={value?.goals?.enabled ?? true}
+                onCheckedChange={changeGoals}
+                aria-label={t('goals.label')}
+                aria-describedby={goalsBlock ? goalsNoteId : undefined}
+                data-testid="runtime-policy-goals"
+              />
+            </div>
+            {goalsBlock ? (
+              <SettingBlockNote id={goalsNoteId} block={goalsBlock} className="moldy-ui-caption" />
             ) : null}
           </div>
 

@@ -2047,6 +2047,11 @@
           "description": "The agent can send a request to another conversation of the same user and get its reply. Works only where the organization and the user allow it.",
           "label": "Connect requests to other conversations"
         },
+        "goals": {
+          "title": "Goals and completion criteria",
+          "description": "Conversations with this agent can set a goal and keep running follow-ups until its criteria are met.",
+          "label": "Allow goals"
+        },
         "asyncSubagents": {
           "title": "Background subagents",
           "description": "Run a connected subagent apart from the conversation and get its result when it ends. Works only where the organization allows it.",
@@ -3238,6 +3243,7 @@
         "approval_pending": "Resolve the pending approval first.",
         "input_required": "Answer the question or connect the requested account in chat.",
         "followup_limit": "The automatic follow-up limit has been reached.",
+        "cost_limit": "The automatic follow-up cost cap was reached.",
         "no_progress": "Several runs made no progress toward the conditions.",
         "manual_review": "Review the result and edit the condition so it can be verified automatically.",
         "steer_changed": "The updated goal needs a fresh check.",
@@ -8649,7 +8655,19 @@
         },
         "goals": {
           "label": "Goals with completion criteria",
-          "description": "When a conversation has a goal and completion criteria, the agent keeps running follow-up work until the criteria are met."
+          "description": "When a conversation has a goal and completion criteria, the agent keeps running follow-up work until the criteria are met.",
+          "max_followups": {
+            "label": "Automatic goal follow-ups",
+            "description": "How many runs a goal may start on its own without user input."
+          },
+          "max_no_progress": {
+            "label": "Goal evaluations without progress",
+            "description": "The goal stops after this many evaluations in a row without progress on its criteria."
+          },
+          "max_cost_usd": {
+            "label": "Goal follow-up cost cap (USD)",
+            "description": "The goal stops once the estimated cost of its automatic follow-ups reaches this value."
+          }
         },
         "workspace": {
           "label": "Conversation workspace reuse",
