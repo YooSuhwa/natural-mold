@@ -39,6 +39,7 @@ from app.agent_runtime.prepared_run_write_capability import (
     RunWriteBinding,
     RunWriteCapabilityDeniedError,
 )
+from app.chat_recovery.steer_delivery import record_recoverable_steer_stage, seal_steer_dispatch
 from app.config import settings
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.database import SessionTenant, tenant_session
@@ -205,6 +206,7 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                         )
                     )
                 receipt["staged"].update({str(row.id): text_digest(row.text) for row in rows})
+                await record_recoverable_steer_stage(db, run.run_id, rows, extras)
                 await db.commit()
         except SQLAlchemyError:
             logger.warning("Chat steer claim failed for run %s", run.run_id, exc_info=True)
@@ -240,6 +242,12 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
         receipt = run_receipt(request.state.get(STEER_RECEIPTS_CHANNEL), run.run_id)
         if not receipt or not receipt["staged"]:
             return await handler(request)
+        staged_message_ids = {steer_message_id(UUID(raw)) for raw in receipt["staged"]}
+        if any(
+            message.id in staged_message_ids and ATTACHMENT_REFS_KEY in message.additional_kwargs
+            for message in request.state["messages"]
+        ):
+            await seal_steer_dispatch(run.run_id, receipt["staged"].keys())
         return await observe_model_delivery(request, handler, receipt)
 
     async def aafter_model(self, state: RunSteerState, runtime: Runtime) -> None:

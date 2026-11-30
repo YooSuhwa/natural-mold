@@ -15,6 +15,7 @@ import orjson
 from app.agent_runtime import event_names
 from app.agent_runtime.chat_steer_model_delivery import steer_message_id
 from app.agent_runtime.model_input_receipt import text_digest
+from app.chat_recovery.steer_delivery import verified_attachment_kwargs
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER, validated_steer_metadata
 
 
@@ -188,7 +189,12 @@ def state_fingerprint(data: Any) -> bytes:
 
 
 def _verified_steer_message(
-    event: Mapping[str, Any], expected: Mapping[str, str], *, run_id: str, thread_id: str
+    event: Mapping[str, Any],
+    expected: Mapping[str, str],
+    attachments: Mapping[str, str],
+    *,
+    run_id: str,
+    thread_id: str,
 ) -> str | None:
     """Recognize the root before-model HumanMessage already proved by SQL and checkpoint."""
     if event.get("method") != "messages" or event.get("namespace") != []:
@@ -208,7 +214,7 @@ def _verified_steer_message(
         data["type"] != "human"
         or not isinstance(message_id, str)
         or message_id not in expected
-        or data["additional_kwargs"] != {}
+        or not verified_attachment_kwargs(data["additional_kwargs"], attachments.get(message_id))
         or not validated_steer_metadata(data["response_metadata"])
         or not isinstance(content, str)
         or text_digest(content) != expected[message_id]
@@ -235,6 +241,8 @@ class RecoveryStreamCursor:
     claimed_steers: Mapping[str, str] = field(default_factory=dict)
 
     published_steer_messages: Mapping[str, str] = field(default_factory=dict)
+    steer_attachment_refs: Mapping[str, str] = field(default_factory=dict)
+    resumable_steers: frozenset[str] = frozenset()
 
     def already_published_steer_message(self, event: Mapping[str, Any]) -> bool:
         data = event.get("data")
@@ -245,7 +253,14 @@ class RecoveryStreamCursor:
             return False
         if (
             _verified_steer_message(
-                event, self.published_steer_messages, run_id=self.run_id, thread_id=self.thread_id
+                event,
+                self.published_steer_messages,
+                {
+                    steer_message_id(UUID(raw)): digest
+                    for raw, digest in self.steer_attachment_refs.items()
+                },
+                run_id=self.run_id,
+                thread_id=self.thread_id,
             )
             is None
         ):
@@ -261,6 +276,8 @@ class RecoveryStreamCursor:
         *,
         verified_steer_events: frozenset[str] = frozenset(),
         claimed_steers: Mapping[str, str] | None = None,
+        steer_attachment_refs: Mapping[str, str] | None = None,
+        resumable_steers: frozenset[str] = frozenset(),
     ) -> RecoveryStreamCursor:
         seq = -1
         seen: set[str] = set()
@@ -271,9 +288,15 @@ class RecoveryStreamCursor:
         expected = {
             steer_message_id(UUID(raw)): digest for raw, digest in (claimed_steers or {}).items()
         }
+        attachments = {
+            steer_message_id(UUID(raw)): digest
+            for raw, digest in (steer_attachment_refs or {}).items()
+        }
         published_messages: dict[str, str] = {}
         for event in events:
-            steer_id = _verified_steer_message(event, expected, run_id=run_id, thread_id=thread_id)
+            steer_id = _verified_steer_message(
+                event, expected, attachments, run_id=run_id, thread_id=thread_id
+            )
             cursor = event.get("upstream_event_id") or event.get("id")
             event_seq = event.get("seq")
             if (
@@ -322,6 +345,8 @@ class RecoveryStreamCursor:
             frozenset(usage),
             dict(claimed_steers or {}),
             published_messages,
+            dict(steer_attachment_refs or {}),
+            resumable_steers,
         )
 
 

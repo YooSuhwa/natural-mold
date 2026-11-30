@@ -41,6 +41,8 @@ async def load_recovery_stream_cursor(
         events,
         verified_steer_events=proof.public_ids(events, conversation_id, run_id),
         claimed_steers=proof.claimed,
+        steer_attachment_refs=proof.attachment_refs,
+        resumable_steers=frozenset(proof.resumable),
     )
     if observe_prefix is not None:
         observe_prefix(events)

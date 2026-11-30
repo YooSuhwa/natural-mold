@@ -84,18 +84,36 @@ async def _recovery_head_and_cursor(
     # its result. A write tool receipt always requires human review after owner loss.
     try:
         steers = await recovery_steers(
-            db, scope, run_id=run.id, conversation_id=run.conversation_id
+            db,
+            scope,
+            run_id=run.id,
+            conversation_id=run.conversation_id,
+            metadata=run.metadata_json,
         )
     except RecoveryOutputStarted as error:
         raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed") from error
     ledger = values.get(STEER_RECEIPTS_CHANNEL)
-    committed = turn_tools(messages, run.id, steer_receipts=ledger, claimed_steers=steers.claimed)
+    committed = turn_tools(
+        messages,
+        run.id,
+        steer_receipts=ledger,
+        claimed_steers=steers.claimed,
+        steer_attachment_refs=steers.attachment_refs,
+        resumable_steers=steers.resumable,
+    )
     for _, channel, value in saved.pending_writes or ():
         if channel == STEER_RECEIPTS_CHANNEL and value != ledger:
             raise RecoveryCheckpointBlocked("recovery_steer_unconfirmed")
         if channel == "messages":
             messages.extend(flatten_base_messages(value, source="recovery pending writes"))
-    tools = turn_tools(messages, run.id, steer_receipts=ledger, claimed_steers=steers.claimed)
+    tools = turn_tools(
+        messages,
+        run.id,
+        steer_receipts=ledger,
+        claimed_steers=steers.claimed,
+        steer_attachment_refs=steers.attachment_refs,
+        resumable_steers=steers.resumable,
+    )
     if code := await blocking_receipt_code(db, run.id, completed_call_ids=committed.completed):
         raise RecoveryCheckpointBlocked(code)
     prefix: list[dict[str, Any]] = []

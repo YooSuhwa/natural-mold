@@ -202,9 +202,22 @@ async def prepare_attachment_inputs(
         return input_payload, None
     if steerable and supports_vision is None:
         supports_vision = await model_supports_vision(db, model_id)
+    return input_payload, scoped_attachment_loader(
+        context, conversation_id, run_id, supports_vision, files
+    )
+
+
+def scoped_attachment_loader(
+    context: OrgContext,
+    conversation_id: uuid.UUID,
+    run_id: uuid.UUID,
+    supports_vision: bool | None,
+    files: dict[str, AttachmentFile] | None = None,
+) -> AttachmentInputs:
+    """Rebuild the scoped reader without treating later uploads as the initial snapshot."""
     resolver = DescriptionRun.for_run(context, conversation_id, run_id)
-    return input_payload, AttachmentInputs(
-        files,
+    return AttachmentInputs(
+        files or {},
         supports_vision,
         resolver.model_note,
         # Also when switched off: a recovered run may hold an instruction an earlier claim

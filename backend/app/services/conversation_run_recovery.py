@@ -18,7 +18,7 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
 )
 from app.authz.conversation_scope import resolve_conversation_actor
-from app.chat_recovery.identity import recovery_runtime_digest
+from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.timing import takeover_before
 from app.config import settings
 from app.conversation_runs.site import runs_held_by_workers
@@ -31,6 +31,7 @@ from app.models.conversation_run import ConversationRun, ConversationRunToolRece
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
 from app.services.audit_service import record_event
+from app.services.chat.attachment_inputs import model_supports_vision, scoped_attachment_loader
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
 from app.services.conversation_run_fence import claim_run_owner
@@ -204,6 +205,16 @@ async def _recover(
             cfg, guardrail_rules=pinned.rules, guardrail_resolved=True, tool_risk=pinned.tool_risk
         )
         configure_run_steering(run, cfg)
+        if (run.metadata_json or {}).get(ATTACHMENT_LOADER) == 1:
+            cfg = replace(
+                cfg,
+                attachment_inputs=scoped_attachment_loader(
+                    context,
+                    row.conversation_id,
+                    run.id,
+                    await model_supports_vision(db, cfg.model_id),
+                ),
+            )
         if (
             not run.recovery_runtime_digest
             or recovery_runtime_digest(cfg) != run.recovery_runtime_digest

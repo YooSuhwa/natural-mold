@@ -132,7 +132,6 @@ async def prepare_owned_start(
         and cfg.run_path == "chat"
         and cfg.runtime_profile == "standard"
         and not attachment_ids
-        and cfg.attachment_inputs is None
         and config_transform is None
         and executor_fn is execute_agent_stream_langgraph
         and _ordinary_user_input(input_payload)

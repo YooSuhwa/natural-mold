@@ -12,9 +12,10 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.chat_steer_middleware import RunSteerState
 from app.agent_runtime.chat_steer_model_delivery import steer_message_id
-from app.agent_runtime.model_input_receipt import text_digest
+from app.agent_runtime.model_input_receipt import content_digest, text_digest
 from app.agent_runtime.recovery_stream import RecoveryStreamCursor, continue_protocol_delivery
 from app.agent_runtime.run_recovery_checkpoint import (
     RecoveryCheckpointBlocked,
@@ -192,3 +193,37 @@ def test_inherited_receipt_does_not_change_root_turn_boundary() -> None:
     )
     assert tools.original_anchor_index == len(history)
     assert tools.requested == {"current"}
+
+
+def test_certified_attachment_can_resume_only_before_dispatch() -> None:
+    fence, *_ = context()
+    key = uuid4()
+    raw = str(key)
+    steer = instruction(key, "compare the attachment")
+    refs = [
+        {"id": str(uuid4()), "filename": "source.txt", "mime_type": "text/plain", "form": "text"}
+    ]
+    steer.additional_kwargs[ATTACHMENT_REFS_KEY] = refs
+    claims = {raw: text_digest("compare the attachment")}
+    receipt = {"run_id": str(fence.run_id), "staged": claims, "ids": []}
+    messages = [enrolled_input(fence), tool_call("previous"), completion("previous"), steer]
+    digest = content_digest(refs)
+
+    def verify(items: list[BaseMessage], *, before_send: bool = True) -> None:
+        assert turn_tools(
+            items,
+            fence.run_id,
+            steer_receipts=receipt,
+            claimed_steers=claims,
+            steer_attachment_refs={raw: digest},
+            resumable_steers={raw} if before_send else (),
+        ).completed == {"previous"}
+
+    verify(messages)
+    with pytest.raises(RecoveryCheckpointBlocked, match="recovery_steer_unconfirmed"):
+        verify(messages, before_send=False)
+    with pytest.raises(RecoveryCheckpointBlocked, match="recovery_steer_unconfirmed"):
+        verify([*messages, tool_call("later")])
+    refs[0]["filename"] = "different.txt"
+    with pytest.raises(RecoveryCheckpointBlocked, match="recovery_steer_unconfirmed"):
+        verify(messages)

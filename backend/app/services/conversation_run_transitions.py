@@ -22,7 +22,7 @@ from app.authz.conversation_run_scope import (
     owned_run_predicate,
 )
 from app.authz.worker_conversation_scope import WorkerConversationTarget, load_worker_conversation
-from app.chat_recovery.identity import recovery_runtime_digest
+from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
 from app.database import TenantScoped
@@ -279,6 +279,8 @@ async def _transition_to_running(
             digest = recovery_runtime_digest(recovery_config)
             if digest is not None:
                 run.recovery_runtime_digest = digest
+                if recovery_config.attachment_inputs is not None:
+                    run.metadata_json = {**(run.metadata_json or {}), ATTACHMENT_LOADER: 1}
                 if recovery_model_attempt_limit is not None:
                     run.recovery_model_attempts = new_model_attempt_budget(
                         recovery_model_attempt_limit
