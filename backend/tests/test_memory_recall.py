@@ -212,6 +212,30 @@ async def test_vectors_find_a_paraphrase_only_with_a_measured_floor(
 
 
 @pytest.mark.asyncio
+async def test_a_recall_query_reaches_the_embedder_without_its_secrets(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run's input is embedded before any guardrail check (A1)."""
+    await _seed_agent(db)
+    record = await _save(db, "아침에는 커피 대신 녹차를 마신다")
+    await _embed(db, record, [1.0, 0.0, 0.0], "fake-embed")
+    secret = "sk-abcdefghijklmnopqrstuvwx"
+    embedder = _FakeEmbedder({})
+    monkeypatch.setitem(memory_recall.VECTOR_FLOORS, "fake-embed@3", 0.5)
+
+    await memory_recall.rank(
+        db,
+        unit_context(TEST_USER_ID),
+        Query.of([f"이 키로 오전 음료 취향 찾아줘 {secret}"]),
+        USER,
+        embedder=embedder,
+    )
+
+    [[sent]] = embedder.calls
+    assert secret not in sent and "오전 음료 취향" in sent
+
+
+@pytest.mark.asyncio
 async def test_vectors_of_another_model_are_never_compared(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
