@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,6 +21,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_goal import GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.services import conversation_run_service as runs
 from app.services.conversation_goal_worker import reconcile_goal_run
 from app.services.conversation_run_queue_claim import claim_next_input
@@ -187,6 +189,55 @@ async def test_unconsumed_steer_rolls_over_without_starting_a_goal_followup(
     )
     intent = (await db.scalars(select(GoalTransitionIntent))).one()
     assert (intent.kind, intent.run_id) == ("blocked", run.id)
+
+
+@pytest.mark.parametrize("edited", [False, True])
+async def test_a_blocked_goal_adjudicates_its_exact_steer_rollover(
+    edited: bool,
+    db: AsyncSession,
+    client: AsyncClient,
+    pending_steer: PendingSteer,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    context = unit_context(TEST_USER_ID)
+    original = pending_steer.run
+    steer = await db.get(ConversationRunSteer, pending_steer.receipt_id)
+    assert steer is not None
+    steer.attachment_ids = [str(uuid4())]
+    await runs.transition_run(db, original, "completed")
+    await db.commit()
+    await reconcile_terminal_steers(
+        db, conversation_id=original.conversation_id, run_id=original.id, context=context
+    )
+    await reconcile_goal_run(db, original.id, original.conversation_id)
+    await db.commit()
+
+    queued = await db.get(ConversationRunInput, steer.queued_input_id)
+    assert queued is not None and queued.source == "steer"
+    assert queued.attachment_ids == steer.attachment_ids
+    if edited:
+        queued.attachment_ids = []
+        await db.commit()
+    monkeypatch.setattr(
+        "app.services.conversation_run_queue_claim.pin_steer_continuation",
+        AsyncMock(return_value=True),
+    )
+    successor = await claim_next_input(
+        db, conversation_id=original.conversation_id, context=context
+    )
+    assert successor and successor.input.id == queued.id
+    await runs.transition_run(db, successor.run, "running")
+    await db.commit()
+    await _record_table(pending_steer.conversation, successor.run, tmp_path / "rollover", b"new")
+    await _complete_and_redeliver(db, successor.run)
+
+    marks = await get_conversation_steer_watermarks(db, original.conversation_id)
+    assert marks.has_unresolved == edited
+    goal = (await client.get(pending_steer.goal_url)).json()["goal"]
+    assert goal["status"] == ("blocked" if edited else "completed")
+    if not edited:
+        assert goal["last_evidence"]["checks"][0]["source_run_id"] == str(successor.run.id)
 
 
 @pytest.mark.parametrize("edit_goal", [False, True], ids=["steer-only", "steer-and-goal-edit"])

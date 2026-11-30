@@ -16,18 +16,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_input_scope import owned_input_predicate
+from app.authz.conversation_steer_scope import steer_queue_input_scope
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
-from app.conversation_runs.sources import AGENT_SOURCES
+from app.conversation_runs.sources import AGENT_SOURCES, USER_STEER
 from app.exceptions import AppError, ConflictError
 from app.feature_settings import CHAT_GOALS, REGISTRY, decide, load_stored
 from app.models.conversation import Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
 from app.schemas.conversation_goal import GoalDetails, GoalResponse
 from app.services import conversation_run_service
+from app.services.steer_inputs import rollover_payload
 from app.tenancy.limits import Subject, UsageLimits
 
 if TYPE_CHECKING:
@@ -389,6 +392,50 @@ def _same_run_scope(conversation: Conversation, run: ConversationRun) -> bool:
     )
 
 
+async def _continue_blocked_goal_from_steer(
+    db: AsyncSession, conversation: Conversation, run: ConversationRun, goal: ConversationGoal
+) -> bool:
+    """Only the exact rollover of the blocked goal's own completed attempt may resume it."""
+    input_id = (run.metadata_json or {}).get("queue_input_id")
+    if run.source != "chat" or not isinstance(input_id, str):
+        return False
+    try:
+        queued_id = UUID(input_id)
+    except ValueError:
+        return False
+    delivery = (
+        await db.execute(
+            select(ConversationRunSteer, ConversationRunInput)
+            .join(ConversationRunInput, steer_queue_input_scope())
+            .join(GoalAttempt, GoalAttempt.run_id == ConversationRunSteer.run_id)
+            .join(ConversationRun, ConversationRun.id == GoalAttempt.run_id)
+            .where(
+                ConversationRunInput.id == queued_id,
+                ConversationRunInput.source == "steer",
+                ConversationRunInput.status == "pending",
+                ConversationRunInput.agent_id == run.agent_id,
+                owned_input_predicate(conversation),
+                ConversationRunSteer.conversation_id == conversation.id,
+                same_private_scope(ConversationRunSteer, conversation),
+                ConversationRunSteer.status == "queued",
+                ConversationRunSteer.source == USER_STEER,
+                GoalAttempt.goal_id == goal.id,
+                GoalAttempt.goal_version == goal.version,
+                GoalAttempt.status == "blocked",
+                ConversationRun.status == "completed",
+            )
+        )
+    ).one_or_none()
+    if delivery is None:
+        return False
+    steer, queued = delivery
+    return (
+        queued.input_payload == rollover_payload(steer.text, steer.resource_context)
+        and queued.attachment_ids == list(steer.attachment_ids or [])
+        and queued.image_description_admission == steer.image_description_admission
+    )
+
+
 async def capture_goal_attempt(
     db: AsyncSession, *, conversation: Conversation, run: ConversationRun
 ) -> GoalAttempt | None:
@@ -403,6 +450,14 @@ async def capture_goal_attempt(
     goal = await get_goal(db, conversation)
     if goal is None:
         return None
+    if (
+        goal.status == "blocked"
+        and goal.blocked_reason == "steer_pending"
+        and await _continue_blocked_goal_from_steer(db, conversation, run, goal)
+    ):
+        goal.status = "active"
+        goal.blocked_reason = None
+        goal.revision += 1
     if run.source == "resume":
         parent = await db.scalar(
             select(GoalAttempt).where(

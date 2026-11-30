@@ -730,6 +730,7 @@ async def get_conversation_steer_watermarks(
             receipt.status,
             receipt.text,
             receipt.attachment_ids.label("steer_attachment_ids"),
+            receipt.image_description_admission.label("steer_image_admission"),
             receipt.resource_context,
             receipt.user_id,
             receipt.org_id,
@@ -737,6 +738,7 @@ async def get_conversation_steer_watermarks(
             queued.id.label("input_id"),
             queued.input_payload,
             queued.attachment_ids,
+            queued.image_description_admission,
             run.id.label("successor_id"),
             run.status.label("successor_status"),
             run.agent_id,
@@ -748,7 +750,7 @@ async def get_conversation_steer_watermarks(
             and_(
                 steer_queue_input_scope(),
                 queued.status == "claimed",
-                queued.source == "chat",
+                queued.source.in_(("chat", "steer")),
             ),
         )
         .outerjoin(
@@ -781,6 +783,7 @@ async def get_conversation_steer_watermarks(
                 and row.input_payload
                 == steer_inputs_module.rollover_payload(row.text, row.resource_context)
                 and row.attachment_ids == list(row.steer_attachment_ids or [])
+                and row.image_description_admission == row.steer_image_admission
                 and isinstance(row.metadata_json, dict)
                 and row.metadata_json.get("queue_input_id") == str(row.input_id)
             )
