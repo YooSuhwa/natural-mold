@@ -191,7 +191,9 @@ async def execute_trigger(
             return invoked.run
         if isinstance(invoked.output, TriggerAwaitingApproval):
             return await deliver_trigger_waiting(db, trigger_id, materialized)
-        return await deliver_trigger_success(db, trigger_id, materialized, invoked.output)
+        return await deliver_trigger_success(
+            db, trigger_id, materialized, invoked.output, refused_run_id=invoked.refused_run_id
+        )
 
 
 __all__ = ["AgentCredentialAccess", "resolve_llm_api_key_for_agent", "AgentIdentityError"]

@@ -222,7 +222,10 @@ async def finish_trigger_run(
     checkpoint_id: str | None = None,
     trace_id: str | None = None,
     reason_code: str | None = None,
+    refused: bool = False,
 ) -> None:
+    """``refused``: a guardrail or the model provider refused the run's request, so no memo
+    proposal may read the instruction or the notice it answered with (A1, A2)."""
     finished_at = _now()
     run.status = status
     run.error_message = error_message
@@ -260,7 +263,7 @@ async def finish_trigger_run(
         ):
             trigger.status = "paused"
             trigger.next_run_at = None
-    if status == "success":
+    if status == "success" and not refused:
         from app.services import memory_trigger_memo  # it imports the memory stack
 
         await memory_trigger_memo.maybe_schedule(db, trigger, run)

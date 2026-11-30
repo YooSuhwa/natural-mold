@@ -39,7 +39,8 @@ The person's settings and the agent's override can only narrow this.
    the person. A schedule's runs (and their resumes) also read that schedule's
    "예약 메모" (1,500 tokens, fixed sections recent/basics/tips); a successful run ends
    with a proposal (`memory_trigger_memo`) that replaces its "recent" section with lines
-   grounded in the run's input and output.
+   grounded in the run's input and output. A run whose request a guardrail or the model
+   provider refused proposes nothing, and its run preview becomes the refused placeholder.
 2. **Automatic recall** as a one-off message just before the latest user message, on the
    root agent only (`MemoryRecallMiddleware`; never the checkpoint, the stored events or
    a child agent). Raw-score floors per list (keyword `termShare`, cosine per measured
