@@ -40,17 +40,10 @@ def _validate_opener_questions(v: list[str] | None) -> list[str] | None:
 class MiddlewareConfigEntry(BaseModel):
     """Per-agent middleware configuration."""
 
+    # The services check the type against the catalog, not this schema: an agent may keep
+    # a stored entry whose type the catalog no longer has (``reject_unknown_types``).
     type: str
     params: dict[str, Any] = {}
-
-    @field_validator("type")
-    @classmethod
-    def validate_type(cls, v: str) -> str:
-        from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
-
-        if v not in MIDDLEWARE_REGISTRY:
-            raise ValueError(f"Unknown middleware type: {v}")
-        return v
 
 
 def _validate_sub_agent_ids(v: list[uuid.UUID] | None) -> list[uuid.UUID] | None:

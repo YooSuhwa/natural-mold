@@ -151,8 +151,8 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
     """Validate publisher-controlled middleware configs against the catalog.
 
     Unknown keys are rejected with ``marketplace_invalid_package`` (naming
-    the offending keys) instead of leaking a 500 from the AgentCreate
-    pydantic validator.
+    the offending keys), the package error an install answers with, before
+    agent creation would refuse them as ``middleware_unknown``.
     """
 
     configs = agent_spec.get("middleware_configs")

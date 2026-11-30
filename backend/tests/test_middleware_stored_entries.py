@@ -2,11 +2,16 @@
 
 * The builder and the assistant could add a type the settings catalog hides (the runtime
   installs its own ``summarization``), and the builder stored any name its model wrote.
+* An unknown stored type failed request validation, so an agent carrying one could not be
+  saved at all: the settings screen sends stored entries back.
 """
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
+from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.middleware_registry import (
@@ -14,10 +19,12 @@ from app.agent_runtime.middleware_registry import (
     get_middleware_registry,
     is_offered,
 )
+from app.models.agent import Agent
 from app.schemas.builder import BuilderStatus
 from app.services.builder_service import _get_middlewares_catalog, confirm_build, create_session
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.test_agents import _create_model
 from tests.test_builder_service import _seed_model, _seed_user
 
 # What the runtime installs itself (Deep Agents, or Moldy's own todo/filesystem surface).
@@ -71,3 +78,55 @@ async def test_builder_finalization_keeps_only_offered_types(db: AsyncSession) -
         {"type": "tool_retry", "params": {}},
         {"type": "human_in_the_loop", "params": {}},
     ]
+
+
+def _payload(model_id: str, configs: list[dict]) -> dict:
+    return {
+        "name": "A",
+        "description": "d",
+        "system_prompt": "p",
+        "model_id": model_id,
+        "middleware_configs": configs,
+    }
+
+
+@pytest.mark.asyncio
+async def test_create_refuses_an_unknown_type(client: AsyncClient) -> None:
+    model_id = await _create_model(client)
+    for params in ({}, {"knob": 1}):
+        configs = [{"type": "retired_type", "params": params}]
+        resp = await client.post("/api/agents", json=_payload(model_id, configs))
+        assert resp.status_code == 422
+        assert resp.json()["error"]["code"] == "middleware_unknown"
+        assert "retired_type" in resp.json()["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_update_keeps_a_stored_unknown_entry_and_refuses_a_new_one(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    model_id = await _create_model(client)
+    created = await client.post("/api/agents", json=_payload(model_id, []))
+    agent_id = created.json()["id"]
+    agent = await db.get(Agent, uuid.UUID(agent_id))
+    assert agent is not None
+    stored = {"type": "retired_type", "params": {"knob": 1}}
+    agent.middleware_configs = [stored]  # saved before the type left the catalog
+    await db.commit()
+
+    kept = await client.put(
+        f"/api/agents/{agent_id}", json={"name": "Renamed", "middleware_configs": [stored]}
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["middleware_configs"] == [stored]
+
+    added = {"type": "invented_type", "params": {}}
+    resp = await client.put(f"/api/agents/{agent_id}", json={"middleware_configs": [stored, added]})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "middleware_unknown"
+    assert "invented_type" in resp.json()["error"]["message"]
+    assert "retired_type" not in resp.json()["error"]["message"]
+
+    dropped = await client.put(f"/api/agents/{agent_id}", json={"middleware_configs": []})
+    assert dropped.status_code == 200
+    assert dropped.json()["middleware_configs"] == []

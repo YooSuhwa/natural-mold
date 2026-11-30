@@ -733,6 +733,23 @@ def run_blocker(
     return None
 
 
+def reject_unknown_types(requested: Iterable[str], existing: Iterable[str] = ()) -> None:
+    """Refuse a type the catalog does not have; one an agent already carries may stay.
+
+    The settings screen sends stored entries back, so refusing a stored one would stop the
+    agent from being saved at all (it never runs).
+    """
+    kept = set(existing)
+    if unknown := sorted({t for t in requested if t not in MIDDLEWARE_REGISTRY and t not in kept}):
+        from app.exceptions import AppError
+
+        raise AppError(
+            code="middleware_unknown",
+            message=f"알 수 없는 미들웨어는 추가할 수 없습니다: {', '.join(unknown)}",
+            status=422,
+        )
+
+
 def newly_disabled_types(requested: Iterable[str], existing: Iterable[str] = ()) -> list[str]:
     """Disabled types in ``requested`` that ``existing`` did not already carry."""
     kept = set(existing)
