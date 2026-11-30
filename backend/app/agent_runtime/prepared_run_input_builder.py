@@ -280,7 +280,10 @@ def build_preparation_inputs(
     skills_prefix = None if cfg.goal_followup else _freeze_skills(cfg, builder)
     memory = _freeze_agents_md(cfg, sources.data_dir, builder)
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
-    if not trigger:
+    # Nobody answers in an independent job's hidden conversation: its child asks through
+    # approvals shown on the parent conversation, never by waiting for typed input (C1).
+    interactive = not (trigger or cfg.independent_job)
+    if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     if skills_prefix is not None:
         prompt += _STORED_SKILL_RULES
@@ -305,7 +308,7 @@ def build_preparation_inputs(
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
-        ask_user_tool=None if trigger else bindings.ask_user_tool,
+        ask_user_tool=bindings.ask_user_tool if interactive else None,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (

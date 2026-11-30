@@ -189,7 +189,9 @@ Runtime details:
 - memory tools are added only when the effective memory write policy allows it, and
   only for the tiers the run path is connected to (a schedule gets `save_agent_memory`
   only); the prompt's `## 이번 실행의 기억` block names those tiers (ADR-025 §7);
-- trigger mode uses non-streaming invoke and disables `ask_user`/HiTL interrupts;
+- trigger mode uses non-streaming invoke and disables `ask_user`/HiTL interrupts; an
+  independent job (user- or agent-started) gets no `ask_user` either, because nobody
+  types into its hidden conversation;
 - chat and Agent API sources carry identity metadata for credential resolution
   and audit/hooks;
 - LangGraph v3 `messages` events keep the SDK wire shape `[payload, metadata]`
