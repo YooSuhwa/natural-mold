@@ -8,7 +8,7 @@ is not yet installed, build_middleware_instances() returns an empty list.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -120,6 +120,8 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "쉘 명령어 실행",
         "description": "에이전트에 영속 쉘 세션을 제공합니다",
         "category": "safety",
+        # The stock policy runs commands on the server host as the app's own user.
+        "disabled_reason": "host_execution",
         "config_schema": {},
         "provider_specific": None,
     },
@@ -225,6 +227,8 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "도구 에뮬레이터",
         "description": "LLM으로 도구 실행을 에뮬레이션합니다 (테스트용)",
         "category": "reliability",
+        # Replaces real tool results with model-written ones, on an env-key default model.
+        "disabled_reason": "test_only",
         "config_schema": {},
         "provider_specific": None,
     },
@@ -250,6 +254,7 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "Anthropic Bash 도구",
         "description": "Claude 모델에서 Bash 명령어 실행을 지원합니다",
         "category": "provider",
+        "disabled_reason": "host_execution",
         "config_schema": {},
         "provider_specific": "anthropic",
     },
@@ -398,6 +403,10 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
         if not registry_entry:
             logger.warning("Unknown middleware type: %s", middleware_type)
             continue
+        if registry_entry.get("disabled_reason"):
+            # Stored before the type was disabled: the run goes on without it.
+            logger.warning("Middleware '%s' is disabled. Skipping.", middleware_type)
+            continue
 
         cls = _resolve_middleware_class(middleware_type)
         if cls is None:
@@ -522,6 +531,26 @@ DEEPAGENT_BUILTIN_TYPES: frozenset[str] = (
 def is_superseded(middleware_type: str) -> bool:
     """A catalog type replaced by another feature (``pii`` → guardrails); not offered anew."""
     return bool(MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("superseded_by"))
+
+
+def is_disabled(middleware_type: str) -> bool:
+    """A catalog type that never runs (host shells, the test-only tool emulator)."""
+    return bool(MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("disabled_reason"))
+
+
+def is_offered(middleware_type: str) -> bool:
+    """A catalog type that may be added to an agent."""
+    return (
+        middleware_type in MIDDLEWARE_REGISTRY
+        and not is_superseded(middleware_type)
+        and not is_disabled(middleware_type)
+    )
+
+
+def newly_disabled_types(requested: Iterable[str], existing: Iterable[str] = ()) -> list[str]:
+    """Disabled types in ``requested`` that ``existing`` did not already carry."""
+    kept = set(existing)
+    return sorted({t for t in requested if is_disabled(t) and t not in kept})
 
 
 def get_middleware_registry(*, exclude_builtin: bool = False) -> list[dict[str, Any]]:

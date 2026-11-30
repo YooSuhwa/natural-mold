@@ -880,4 +880,6 @@ export interface MiddlewareRegistryItem {
   provider_specific: string | null
   /** Replaced by another feature (`pii` → `guardrails`): not offered for new agents. */
   superseded_by?: string | null
+  /** Never runs (`host_execution`, `test_only`): not offered; an agent that has it can remove it. */
+  disabled_reason?: string | null
 }

@@ -20,6 +20,7 @@ const item = (type: string, display: string, extra: Partial<MiddlewareRegistryIt
 const CATALOG: MiddlewareRegistryItem[] = [
   item('pii', 'PII 보호', { superseded_by: 'guardrails' }),
   item('tool_retry', '도구 재시도'),
+  item('shell_tool', '쉘 명령어 실행', { disabled_reason: 'host_execution' }),
 ]
 
 describe('MiddlewaresDialog and superseded types', () => {
@@ -51,5 +52,31 @@ describe('MiddlewaresDialog and superseded types', () => {
 
     expect(screen.getByText('PII 보호')).toBeInTheDocument()
     expect(screen.getByText(/가드레일로 대체됐습니다/)).toBeInTheDocument()
+  })
+
+  it('does not offer a disabled type and labels one an agent already has', () => {
+    const { unmount } = render(
+      <MiddlewaresDialog
+        open
+        onOpenChange={() => {}}
+        selectedTypes={new Set()}
+        onToggleMiddleware={() => {}}
+        allMiddlewares={CATALOG}
+      />,
+    )
+    expect(screen.queryByText('쉘 명령어 실행')).not.toBeInTheDocument()
+    unmount()
+
+    render(
+      <MiddlewaresDialog
+        open
+        onOpenChange={() => {}}
+        selectedTypes={new Set(['shell_tool'])}
+        onToggleMiddleware={() => {}}
+        allMiddlewares={CATALOG}
+      />,
+    )
+    expect(screen.getByText('쉘 명령어 실행')).toBeInTheDocument()
+    expect(screen.getByText(/더 이상 실행되지 않습니다/)).toBeInTheDocument()
   })
 })

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
+from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY, is_disabled
 from app.agent_runtime.runtime_policy import (
     RuntimePolicyV1,
     resolve_runtime_policy,
@@ -162,13 +162,13 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
         if not isinstance(row, dict):
             raise marketplace_invalid_package("middleware config is malformed")
         key = str(row.get("type") or "")
-        if key not in MIDDLEWARE_REGISTRY:
+        if key not in MIDDLEWARE_REGISTRY or is_disabled(key):
             unknown.append(key or "<missing type>")
             continue
         validated.append(MiddlewareConfigEntry.model_validate(row))
     if unknown:
         raise marketplace_invalid_package(
-            f"unknown middleware keys: {', '.join(sorted(set(unknown)))}"
+            f"unknown or disabled middleware keys: {', '.join(sorted(set(unknown)))}"
         )
     return validated
 

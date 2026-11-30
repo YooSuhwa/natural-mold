@@ -353,6 +353,19 @@ async def test_add_middleware_unknown(db: AsyncSession, patch_write_session):
     assert "추가할 미들웨어가 없습니다" in result
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disabled", ["shell_tool", "anthropic_bash_tool", "llm_tool_emulator"])
+async def test_add_middleware_refuses_disabled_types(
+    db: AsyncSession, patch_write_session, disabled: str
+):
+    agent_id, _ = await _seed_full(db)
+    tools = _build_write_tools(db, agent_id)
+    tool = _find_tool(tools, "add_middleware_to_agent")
+
+    result = await tool.ainvoke({"middleware_names": [disabled]})
+    assert "추가할 미들웨어가 없습니다" in result
+
+
 # ---------------------------------------------------------------------------
 # remove_middleware_from_agent
 # ---------------------------------------------------------------------------

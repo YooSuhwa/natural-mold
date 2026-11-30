@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import validate_identity_mode
+from app.agent_runtime.middleware_registry import newly_disabled_types
 from app.agent_runtime.runtime_policy import runtime_policy_to_json
 from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
@@ -108,6 +109,15 @@ async def update_agent(
     if data.model_params is not None:
         agent.model_params = data.model_params
     if data.middleware_configs is not None:
+        disabled = newly_disabled_types(
+            (mc.type for mc in data.middleware_configs),
+            (str(mc.get("type")) for mc in agent.middleware_configs or []),
+        )
+        if disabled:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Middleware cannot be added: {', '.join(disabled)}",
+            )
         agent.middleware_configs = [mc.model_dump() for mc in data.middleware_configs]
     if "runtime_policy" in data.model_fields_set:
         await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)
