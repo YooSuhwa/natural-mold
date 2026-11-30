@@ -109,7 +109,11 @@ The shared memo follows the agent's permissions.
 
 - Users who can run the agent can see its shared memo.
 - Runners propose changes. The agent memo API lets authorized editors review proposals
-  and edit the shared memo. It audits changes to the text.
+  and edit or clear the shared reference text. The editor submits the revision it read
+  so an approval or another edit cannot be overwritten silently.
+- Clearing the memo removes the agent's current `AGENTS.md` after committing the
+  audit event. The event records the change length and actor. Proposal records,
+  previously captured run input, other memory tiers and backups have their own lifecycle.
 - A proposal goes through the same `memory_checks` as a memory write. The editor response
   includes those flags.
 

@@ -102,6 +102,7 @@ export interface AgentMemo {
   agent_id: string
   content: string
   enabled: boolean
+  revision: string
 }
 
 export interface AgentMemoProposal {

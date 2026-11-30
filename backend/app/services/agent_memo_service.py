@@ -22,7 +22,7 @@ from app.exceptions import ConflictError, ValidationError
 from app.models.agent import Agent
 from app.models.memory import AgentMemorySettings, MemoryProposal
 from app.models.organization import Tenant
-from app.schemas.agent_memo import MAX_AGENT_MEMO_LENGTH
+from app.schemas.agent_memo import MAX_AGENT_MEMO_LENGTH, memo_revision
 from app.services import audit_service, memory_service
 from app.services.agent_memo_files import commit_then_write, memo_path, read_memo
 from app.services.memory_policy import tenant_memory_policy
@@ -83,6 +83,7 @@ async def update_memo(
     agent: Agent,
     content: str | None,
     enabled: bool | None = None,
+    expected_revision: str | None = None,
 ) -> tuple[str, bool]:
     if content is not None:
         memory_service.validate_memory_text(content)
@@ -94,7 +95,19 @@ async def update_memo(
         await db.commit()
         text = read_memo(agent.id)
     else:
-        text = await commit_then_write(agent.id, lambda _current: content, db.commit)
+
+        def render(current: str) -> str:
+            if expected_revision is not None and memo_revision(current) != expected_revision:
+                raise ConflictError(
+                    "AGENT_MEMO_CHANGED", "공유 메모가 변경되었습니다. 다시 확인해 주세요"
+                )
+            return content
+
+        try:
+            text = await commit_then_write(agent.id, render, db.commit)
+        except ConflictError:
+            await db.rollback()
+            raise
     return text, await memo_enabled(db, agent.id)
 
 

@@ -105,6 +105,15 @@ export function useSetAgentMemoEnabled(agentId: string) {
   })
 }
 
+export function useUpdateAgentMemoContent(agentId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ content, revision }: { content: string; revision: string }) =>
+      memoryApi.updateAgentMemoContent(agentId, content, revision),
+    onSettled: () => qc.invalidateQueries({ queryKey: memoryKeys.agentMemo(agentId), exact: true }),
+  })
+}
+
 export function useDecideAgentMemoProposal(agentId: string) {
   const qc = useQueryClient()
   return useMutation({

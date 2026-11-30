@@ -96,6 +96,11 @@ export const memoryApi = {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
     }),
+  updateAgentMemoContent: (agentId: string, content: string, revision: string) =>
+    apiFetch<AgentMemo>(`/api/agents/${agentId}/memo`, {
+      method: 'PUT',
+      body: JSON.stringify({ content, expected_revision: revision }),
+    }),
   listAgentMemoProposals: (agentId: string) =>
     apiFetch<AgentMemoProposal[]>(`/api/agents/${agentId}/memo/proposals`),
   decideAgentMemoProposal: (agentId: string, proposalId: string, decision: AgentMemoDecision) =>

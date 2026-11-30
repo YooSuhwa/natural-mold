@@ -33686,12 +33686,18 @@
         "enabled": {
           "title": "Enabled",
           "type": "boolean"
+        },
+        "revision": {
+          "readOnly": true,
+          "title": "Revision",
+          "type": "string"
         }
       },
       "required": [
         "agent_id",
         "content",
-        "enabled"
+        "enabled",
+        "revision"
       ],
       "title": "AgentMemoOut",
       "type": "object"
@@ -33795,6 +33801,13 @@
           "title": "Created At",
           "type": "string"
         },
+        "flags": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Flags",
+          "type": "object"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -33881,6 +33894,18 @@
             }
           ],
           "title": "Enabled"
+        },
+        "expected_revision": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Revision"
         }
       },
       "title": "AgentMemoUpdate",
