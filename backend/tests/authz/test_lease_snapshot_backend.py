@@ -127,10 +127,16 @@ def test_snapshot_paths_are_read_only_and_writes_land_only_in_run_roots(
         "/../data/agents/agent-1/AGENTS.md",
         "/skills/writer/SKILL.md",
         "/agents/agent-1/../agent-1/AGENTS.md",
+        "/.env",
+        "/skills/.env",
+        "/agents/agent-1/.notes",
     ],
 )
 def test_shared_root_and_path_escapes_are_unreachable(tmp_path: Path, path: str) -> None:
     data = _sources(tmp_path)
+    dotfiles = [data / ".env", data / "skills" / ".env", data / "agents" / "agent-1" / ".notes"]
+    for dotfile in dotfiles:
+        dotfile.write_text("shared secret\n")
     backend, _run_root = _backend(tmp_path, _catalog(data, bytearray(b"r")))
     before = sorted(p.relative_to(data).as_posix() for p in data.rglob("*"))
 
@@ -139,6 +145,7 @@ def test_shared_root_and_path_escapes_are_unreachable(tmp_path: Path, path: str)
     assert write.error is not None
     after = sorted(p.relative_to(data).as_posix() for p in data.rglob("*"))
     assert before == after
+    assert {dotfile.read_text() for dotfile in dotfiles} == {"shared secret\n"}
 
 
 def test_symlink_inside_run_root_cannot_escape(tmp_path: Path) -> None:

@@ -10,7 +10,11 @@ from wcmatch import glob as wcglob
 
 FilesystemAccess = Literal["allow", "deny", "interrupt"]
 FilesystemOperation = Literal["read", "write"]
-_MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE
+# DOTGLOB: ``*`` and ``**`` also match leading-dot names, so a run's own tree covers
+# ``.gitignore`` or ``.github/`` and each protected tree's deny names its dot-paths. Deep
+# Agents reads its rules this way from 0.7.43. The guard lets an interrupt-mode path through
+# because Deep Agents' approval step has already asked, so both must read a pattern alike.
+_MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE | wcglob.DOTGLOB
 _RULE_META: Final = frozenset("*?[]{}!%")
 
 

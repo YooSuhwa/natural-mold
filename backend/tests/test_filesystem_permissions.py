@@ -3,14 +3,15 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
+from typing import Any, Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from deepagents.backends import FilesystemBackend
-from deepagents.middleware.filesystem import FilesystemMiddleware
+from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
 from langchain_core.messages import ToolCall
 
+from app.agent_runtime.filesystem_permissions import FilesystemOperation
 from app.agent_runtime.runtime_config import AgentConfig
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -786,6 +787,127 @@ def test_permission_calculator_denies_unknown_and_prefix_collision() -> None:
     )
 
 
+# One dot-path per protected tree, plus the run's own agent folder (only its memo is
+# mounted, and the memo's temporary file has a dot name) and the final catch-all.
+_PROTECTED_DOT_PATHS = (
+    "/skills/canonical/.env",
+    "/skills/canonical/.hidden/notes.md",
+    "/agents/agent-a/.AGENTS.md.0a1b.tmp",
+    "/agents/agent-b/.notes",
+    "/runtime/thread-a/skills/stale-unselected/.env",
+    "/runtime/thread-b/skills/selected/.env",
+    "/conversations/thread-b/.env",
+    "/skill-drafts/session-b/.env",
+    "/uploads/user-b/.env",
+    "/artifacts/.env",
+    "/.moldy-offload/owner-b/thread-a/actor-a/large_tool_results/.env",
+    "/.moldy-internal/offload/.env",
+    "/.env",
+    "/.ssh/id_ed25519",
+)
+
+
+def _moldy_rule_sets() -> dict[str, list[FilesystemPermission]]:
+    from functools import partial
+
+    from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
+    from app.agent_runtime.runtime_policy_capabilities import (
+        build_stored_filesystem_permissions,
+        sanitize_child_filesystem_permissions,
+    )
+
+    chat = partial(
+        build_filesystem_permissions,
+        thread_id="thread-a",
+        agent_id="agent-a",
+        user_id="user-a",
+        selected_skill_slugs=["selected"],
+    )
+    stored = build_stored_filesystem_permissions(
+        thread_id="thread-a",
+        agent_id="agent-a",
+        user_id="user-a",
+        selected_skill_slugs=["selected"],
+        agent_runtime_name=None,
+        include_agent_memory_file=True,
+        mode="artifact_write",
+    )
+    return {
+        "chat": chat(),
+        "stored": stored,
+        "stored-child": sanitize_child_filesystem_permissions(
+            stored, stored, child_name=None, trusted_child=False, allow_child_writes=True
+        ),
+        "skill-builder": chat(draft_workspace_path="skill-drafts/session-a"),
+    }
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+@pytest.mark.parametrize("rule_set", ["chat", "stored", "stored-child", "skill-builder"])
+def test_dot_paths_in_protected_trees_are_denied(
+    rule_set: str, operation: FilesystemOperation
+) -> None:
+    from app.agent_runtime.filesystem_permissions import calculate_filesystem_access
+
+    rules = _moldy_rule_sets()[rule_set]
+
+    decisions = {
+        path: calculate_filesystem_access(rules, operation, path)[0]
+        for path in _PROTECTED_DOT_PATHS
+    }
+
+    assert decisions == dict.fromkeys(_PROTECTED_DOT_PATHS, "deny")
+
+
+@pytest.mark.parametrize("rule_set", ["chat", "stored", "stored-child"])
+def test_dot_paths_in_the_runs_own_trees_follow_their_allow_rules(rule_set: str) -> None:
+    from app.agent_runtime.filesystem_permissions import calculate_filesystem_access
+
+    rules = _moldy_rule_sets()[rule_set]
+
+    def decide(operation: FilesystemOperation, path: str) -> str:
+        return calculate_filesystem_access(rules, operation, path)[0]
+
+    assert decide("read", "/conversations/thread-a/.gitignore") == "allow"
+    assert decide("write", "/conversations/thread-a/.github/workflows/ci.yml") == "allow"
+    assert decide("read", "/runtime/thread-a/skills/selected/.config/defaults.json") == "allow"
+    assert decide("write", "/runtime/thread-a/skills/selected/.config/defaults.json") == "deny"
+
+
+def test_dot_paths_in_the_draft_workspace_and_offload_follow_their_allow_rules() -> None:
+    from app.agent_runtime.filesystem_permissions import (
+        add_scoped_offload_permissions,
+        calculate_filesystem_access,
+    )
+
+    offload_root = "/.moldy-offload/owner-a/thread-a/actor-a"
+    builder = _moldy_rule_sets()["skill-builder"]
+    chat = add_scoped_offload_permissions(_moldy_rule_sets()["chat"], offload_root)
+    own_spill = f"{offload_root}/large_tool_results/.call-1"
+
+    def decide(rules: list[FilesystemPermission], operation: FilesystemOperation, path: str) -> str:
+        return calculate_filesystem_access(rules, operation, path)[0]
+
+    assert decide(builder, "write", "/skill-drafts/session-a/.env.example") == "allow"
+    assert decide(builder, "write", "/conversations/thread-a/.gitignore") == "deny"
+    assert decide(chat, "read", own_spill) == "allow"
+    assert decide(chat, "write", own_spill) == "deny"
+
+
+def test_dot_path_under_an_interrupt_rule_asks_instead_of_being_denied() -> None:
+    from app.agent_runtime.filesystem_permissions import calculate_filesystem_access
+
+    rules = [
+        FilesystemPermission(operations=["write"], paths=["/locked/**"], mode="interrupt"),
+        FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny"),
+    ]
+
+    assert calculate_filesystem_access(rules, "write", "/locked/.env") == (
+        "interrupt",
+        "/locked/.env",
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
@@ -1057,6 +1179,109 @@ async def test_compiled_agent_keeps_the_moldy_filesystem_guard(tmp_path: Path) -
 
     assert result.status == "error"
     assert result.content == "Error: filesystem permission denied"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_policy", [False, True])
+async def test_compiled_stacks_keep_dot_paths_inside_the_runs_own_trees(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stored_policy: bool,
+) -> None:
+    """The root, a declared child and the general-purpose child, as compiled.
+
+    Deep Agents 0.7.42 reads ``*`` and ``**`` without leading-dot names and allows what no
+    rule matches, so its own checks let ``/skills/<other>/.env`` through. Moldy's guard runs
+    first and denies what no rule allows; its rules also cover the run's own dotfiles.
+    """
+    import itertools
+    import posixpath
+
+    from deepagents.middleware import subagents as installed_subagents
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.offload_storage_backends import HiddenFilesystemBackend
+    from app.agent_runtime.runtime_agent_builder import build_agent
+    from app.agent_runtime.runtime_policy import resolve_runtime_policy
+    from tests.agent_runtime.test_langgraph_streaming_compaction import _FakeModel
+
+    for path in _PROTECTED_DOT_PATHS:
+        (tmp_path / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path.lstrip("/")).write_text(f"SECRET {path}\n")
+    own = tmp_path / "conversations" / "thread-a" / ".gitignore"
+    own.parent.mkdir(parents=True)
+    own.write_text("node_modules/\n")
+    before = _files(tmp_path)
+    children: dict[str, Any] = {}
+    original = installed_subagents.create_sub_agent
+
+    def capture(spec: Any, **kwargs: Any) -> Any:
+        children[spec["name"]] = compiled = original(spec, **kwargs)
+        return compiled
+
+    monkeypatch.setattr(installed_subagents, "create_sub_agent", capture)
+    rule_set = "stored" if stored_policy else "chat"
+    graph = build_agent(
+        _FakeModel(messages=itertools.cycle([AIMessage(content="ok")])),
+        [],
+        "sys",
+        backend=HiddenFilesystemBackend(root_dir=tmp_path, virtual_mode=True),
+        permissions=_moldy_rule_sets()[rule_set],
+        subagents=[{"name": "researcher", "description": "r", "system_prompt": "s"}],
+        runtime_policy=resolve_runtime_policy(
+            {"version": 1, "filesystem": {"mode": "artifact_write"}, "todo": {"enabled": True}}
+        )
+        if stored_policy
+        else None,
+    )
+    assert set(children) == {"general-purpose", "researcher"}
+    folders = sorted({posixpath.dirname(path) for path in _PROTECTED_DOT_PATHS})
+    probes = [
+        *(("read_file", {"file_path": path}) for path in _PROTECTED_DOT_PATHS),
+        *(
+            ("edit_file", {"file_path": path, "old_string": "SECRET", "new_string": "X"})
+            for path in _PROTECTED_DOT_PATHS
+        ),
+        *(
+            ("write_file", {"file_path": f"{path}.new", "content": "X"})
+            for path in _PROTECTED_DOT_PATHS
+        ),
+        *(("ls", {"path": folder}) for folder in folders),
+        *(("glob", {"pattern": "**/.*", "path": folder}) for folder in folders),
+        *(("grep", {"pattern": "SECRET", "path": folder}) for folder in folders),
+    ]
+
+    async def call(compiled: Any, tool: str, **kwargs: object) -> Any:
+        found = compiled.nodes["tools"].bound.tools_by_name[tool]
+        return await tool_coroutine(found)(runtime=SimpleNamespace(tool_call_id="c"), **kwargs)
+
+    for name, compiled in {"root": graph, **children}.items():
+        reached = [
+            (tool, kwargs)
+            for tool, kwargs in probes
+            if (await call(compiled, tool, **kwargs)).status != "error"
+        ]
+        assert reached == [], name
+
+        read = await call(compiled, "read_file", file_path="/conversations/thread-a/.gitignore")
+        written = await call(
+            compiled,
+            "write_file",
+            file_path=f"/conversations/thread-a/.github/workflows/{name}.yml",
+            content="on: push\n",
+        )
+        assert read.status == "success" and "node_modules/" in read.content, name
+        assert written.status == "success", name
+
+    workflows = {
+        f"conversations/thread-a/.github/workflows/{name}.yml": "on: push\n"
+        for name in ("root", "researcher", "general-purpose")
+    }
+    assert _files(tmp_path) == {**before, **workflows}
+
+
+def _files(root: Path) -> dict[str, str]:
+    return {p.relative_to(root).as_posix(): p.read_text() for p in root.rglob("*") if p.is_file()}
 
 
 @pytest.mark.asyncio
