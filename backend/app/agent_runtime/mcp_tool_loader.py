@@ -38,13 +38,15 @@ def _auth_config_to_headers(auth_config: dict[str, str] | None) -> dict[str, str
 def _url_to_server_key(url: str) -> str:
     """MCP 서버 URL을 고유 키로 변환 (호스트 + 경로 포함).
 
-    URL userinfo (``user:password@``) enters as a digest only: two URLs that differ only in
-    their credentials stay two connections and two cache entries, and no key carries them.
+    The parts that can carry credentials, userinfo (``user:password@``) and the query, enter
+    as a digest only: two URLs that differ only there stay two connections and two cache
+    entries, and no key carries the credentials themselves.
     """
     parsed = urlparse(url)
     userinfo, _, host = parsed.netloc.rpartition("@")
-    if userinfo:
-        host = f"{hashlib.sha256(userinfo.encode()).hexdigest()[:16]}@{host}"
+    if userinfo or parsed.query:
+        secret = f"{userinfo}?{parsed.query}"  # the netloc never holds a "?"
+        host = f"{hashlib.sha256(secret.encode()).hexdigest()[:16]}@{host}"
     key = host + parsed.path.rstrip("/")
     return key.replace(".", "_").replace(":", "_").replace("/", "_")
 

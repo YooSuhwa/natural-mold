@@ -283,13 +283,20 @@ async def test_logs_name_the_server_never_its_credentials(
     assert not any(part in caplog.text for part in CREDENTIALS)
 
 
+@pytest.mark.parametrize(
+    "other_url",
+    [
+        SECRET_URL.replace("alice:SuperSecretPassw0rd", "bob:AnotherPassw0rd"),
+        SECRET_URL.replace("sk-query-secret", "sk-other-secret"),
+    ],
+    ids=["userinfo", "query"],
+)
 async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, other_url: str
 ) -> None:
-    other_url = SECRET_URL.replace("alice:SuperSecretPassw0rd", "bob:AnotherPassw0rd")
     keys = {_url_to_server_key(SECRET_URL), _url_to_server_key(other_url)}
     assert len(keys) == 2
-    assert not any(part in key for key in keys for part in ("alice", "bob", "Passw0rd"))
+    assert not any(part in key for key in keys for part in ("alice", "bob", "Passw0rd", "sk-"))
 
     discovered: list[str] = []
     await mcp_cache.clear_mcp_tool_cache()
