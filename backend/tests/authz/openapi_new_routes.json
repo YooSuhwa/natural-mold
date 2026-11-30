@@ -7092,6 +7092,60 @@
         ]
       }
     },
+    "/api/conversations/{conversation_id}/independent-jobs/{job_id}/progress": {
+      "get": {
+        "operationId": "job_progress_api_conversations__conversation_id__independent_jobs__job_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndependentJobProgressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Progress",
+        "tags": [
+          "conversations",
+          "conversations"
+        ]
+      }
+    },
     "/api/conversations/{conversation_id}/langgraph/state": {
       "get": {
         "operationId": "get_compat_thread_state_api_conversations__conversation_id__langgraph_state_get",
@@ -44768,6 +44822,17 @@
           "title": "Id",
           "type": "string"
         },
+        "model_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Name"
+        },
         "origin": {
           "default": "user",
           "enum": [
@@ -44830,6 +44895,42 @@
         "status"
       ],
       "title": "IndependentJobOut",
+      "type": "object"
+    },
+    "IndependentJobProgressOut": {
+      "description": "What an expanded task card shows: the steps taken so far and the final answer.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Answer"
+        },
+        "job": {
+          "$ref": "#/components/schemas/IndependentJobOut"
+        },
+        "step_count": {
+          "default": 0,
+          "title": "Step Count",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "job"
+      ],
+      "title": "IndependentJobProgressOut",
       "type": "object"
     },
     "IndependentJobsOut": {

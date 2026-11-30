@@ -147,6 +147,34 @@ describe('IndependentJobPanel', () => {
     expect(cancel).toHaveBeenCalledExactlyOnceWith(parentId, job.id)
   })
 
+  it('shows the model and, when expanded, the latest steps and the final answer', async () => {
+    const done = { ...job, status: 'completed' as const, model_name: 'GPT-5 mini' }
+    const progress = vi.spyOn(independentJobsApi, 'progress').mockResolvedValue({
+      job: done,
+      steps: ['web_search', 'read_file'],
+      step_count: 4,
+      answer: '세 곳을 비교했습니다.',
+    })
+    const user = userEvent.setup()
+    render(
+      <IndependentJobPanel
+        conversationId={parentId}
+        runId={runId}
+        list={{ ...base, jobs: [done] }}
+        onJob={vi.fn()}
+      />,
+    )
+    const row = screen.getByText('조사 담당').closest('li') as HTMLElement
+    expect(row).toHaveTextContent('모델 GPT-5 mini')
+    expect(progress).not.toHaveBeenCalled()
+    await user.click(within(row).getByRole('button', { name: '진행·결과 보기' }))
+    expect(await within(row).findByText('세 곳을 비교했습니다.')).toBeVisible()
+    expect(row).toHaveTextContent('단계 4개 · 최근: web_search, read_file')
+    expect(progress).toHaveBeenCalledWith(parentId, job.id, expect.anything())
+    await user.click(within(row).getByRole('button', { name: '접기' }))
+    expect(within(row).queryByText('세 곳을 비교했습니다.')).not.toBeInTheDocument()
+  })
+
   it('marks the tasks the agent started, next to the ones the user started', () => {
     const background = {
       ...job,

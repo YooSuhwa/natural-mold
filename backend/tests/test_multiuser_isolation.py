@@ -429,6 +429,7 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
         f"/api/conversations/{conv_id}/inbox",
         f"/api/conversations/{conv_id}/share",
         f"/api/conversations/{conv_id}/messages",
+        f"/api/conversations/{conv_id}/independent-jobs/{uuid.uuid4()}/progress",
     ]
     for url in get_cases:
         resp = await raw_client.get(url)

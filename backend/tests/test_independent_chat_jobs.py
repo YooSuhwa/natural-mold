@@ -572,3 +572,63 @@ async def test_removed_delegation_hides_prior_receipt_and_cancel_status(
     for denied in (replay, cancel):
         assert job.child_agent_name not in denied.text
         assert str(job.child_run_id) not in denied.text
+
+
+async def test_the_task_card_shows_the_model_the_latest_steps_and_the_answer(
+    db: AsyncSession,
+    client: AsyncClient,
+    job_request: JobRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    from app.models.agent import Agent
+    from app.models.model import Model
+    from app.services import independent_job_progress
+
+    job = await job_request.create(client)
+    target = await db.get(Agent, job.child_agent_id)
+    assert target is not None
+    model = await db.get(Model, target.model_id)
+    assert model is not None and job.model_name == model.display_name
+
+    calls = [{"name": f"step_{i}", "args": {"q": "secret-arg"}, "id": f"c{i}"} for i in range(7)]
+    messages = [
+        HumanMessage("조사해 줘"),
+        AIMessage("", tool_calls=calls),
+        *(ToolMessage("결과", tool_call_id=f"c{i}") for i in range(7)),
+        AIMessage("세 곳을 비교했습니다."),
+    ]
+
+    async def saved(*_args: object, **_kwargs: object) -> object:
+        return object()
+
+    async def history(*_args: object, **_kwargs: object) -> list[object]:
+        return messages
+
+    monkeypatch.setattr(independent_job_progress, "conversation_checkpointer", saved)
+    monkeypatch.setattr(independent_job_progress, "run_checkpoint", saved)
+    monkeypatch.setattr(independent_job_progress, "checkpoint_messages", history)
+    monkeypatch.setattr(
+        "app.async_tasks.results.task_answer", AsyncMock(return_value="세 곳을 비교했습니다.")
+    )
+    path = f"{job_request.listing}/{job.id}/progress"
+
+    running = (await client.get(path)).json()
+    assert running["step_count"] == 7
+    assert running["steps"] == ["step_2", "step_3", "step_4", "step_5", "step_6"]
+    assert running["answer"] is None and "secret-arg" not in str(running)
+
+    run = await db.get(ConversationRun, job.child_run_id)
+    assert run is not None
+    await transition_run(db, run, "running", worker_instance_id="test-child")
+    await transition_run(db, run, "completed")
+    await db.commit()
+    done = (await client.get(path)).json()
+    assert done["job"]["status"] == "completed" and done["answer"] == "세 곳을 비교했습니다."
+
+    # Only the parent conversation reads its task; anything else answers as missing.
+    child = job.child_conversation_id
+    child_path = f"/api/conversations/{child}/independent-jobs/{job.id}/progress"
+    assert (await client.get(child_path)).status_code == 404
+    assert (await client.get(f"{job_request.listing}/{uuid4()}/progress")).status_code == 404

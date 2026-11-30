@@ -17,6 +17,8 @@ import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
 import { conversationRuntimeStatusAtom } from '@/lib/stores/chat-navigator-store'
 
 const listKey = (id: string | null) => ['conversations', id, 'independent-jobs'] as const
+const progressKey = (conversationId: string, jobId: string) =>
+  [...listKey(conversationId), 'progress', jobId] as const
 
 export function useIndependentChatJobs(
   conversationId: string | null,
@@ -126,5 +128,18 @@ export function useCancelIndependentJob(
   return useMutation({
     mutationFn: () => independentJobsApi.cancel(job.parent_conversation_id, job.id),
     onSuccess: onJob,
+  })
+}
+
+/** An expanded task card's steps and answer, re-read while the task is still open. */
+export function useIndependentJobProgress(job: IndependentChatJob, expanded: boolean) {
+  const open = isOpenIndependentJob(job)
+  return useQuery({
+    // The status is in the key: a finished task reads its answer once, without a stale poll.
+    queryKey: [...progressKey(job.parent_conversation_id, job.id), job.status],
+    queryFn: ({ signal }) =>
+      independentJobsApi.progress(job.parent_conversation_id, job.id, signal),
+    enabled: expanded,
+    refetchInterval: expanded && open ? 3000 : false,
   })
 }

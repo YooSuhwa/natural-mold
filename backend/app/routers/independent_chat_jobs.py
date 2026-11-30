@@ -21,8 +21,10 @@ from app.error_codes import resume_not_found
 from app.schemas.independent_chat_job import (
     IndependentJobCreate,
     IndependentJobOut,
+    IndependentJobProgressOut,
     IndependentJobsOut,
 )
+from app.services import independent_job_progress
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_run_queue_launch import launch_claimed_input
 from app.services.conversation_run_worker import get_run_task_registry
@@ -43,6 +45,18 @@ async def list_jobs(
 ) -> IndependentJobsOut:
     conversation = await owned_conversation(conversation_id, db, context)
     return await list_independent_jobs(db, conversation, context, run_id)
+
+
+@router.get("/api/conversations/{conversation_id}/independent-jobs/{job_id}/progress")
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def job_progress(
+    conversation_id: UUID,
+    job_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+) -> IndependentJobProgressOut:
+    await owned_conversation(conversation_id, db, context)
+    return await independent_job_progress.job_progress(db, conversation_id, job_id, context)
 
 
 @router.post("/api/conversations/{conversation_id}/runs/{run_id}/independent-jobs", status_code=201)

@@ -1,9 +1,11 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import { useTaskApprovals } from '@/lib/hooks/use-approvals'
 import {
   useCancelIndependentJob,
+  useIndependentJobProgress,
   useRefreshIndependentJobs,
 } from '@/lib/hooks/use-independent-chat-jobs'
 import { useTranslations } from 'next-intl'
@@ -53,6 +55,36 @@ function StopJob({
   )
 }
 
+/** The task's latest steps (tool names only) and, once it finished, its answer. */
+function JobProgress({ job }: { job: IndependentChatJob }) {
+  const t = useTranslations('chat.independentJobs')
+  const progress = useIndependentJobProgress(job, true)
+  if (progress.isPending) {
+    return <p className="text-xs text-muted-foreground">{t('progressLoading')}</p>
+  }
+  if (progress.isError) {
+    return (
+      <p role="alert" className="text-xs text-destructive">
+        {t('progressFailed')}
+      </p>
+    )
+  }
+  const { steps, step_count: count, answer } = progress.data
+  return (
+    <div className="w-full space-y-1 pb-1 text-xs">
+      <p className="text-muted-foreground">
+        {count > 0 ? t('steps', { count, names: steps.join(', ') }) : t('noSteps')}
+      </p>
+      {answer && (
+        <div>
+          <p className="font-medium">{t('answer')}</p>
+          <p className="whitespace-pre-wrap break-words">{answer}</p>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function JobRow({
   job,
   onJob,
@@ -61,6 +93,7 @@ function JobRow({
   onJob: (job: IndependentChatJob) => void
 }) {
   const t = useTranslations('chat.independentJobs')
+  const [expanded, setExpanded] = useState(false)
   const action =
     job.status === 'waiting_for_approval'
       ? 'openApproval'
@@ -75,6 +108,11 @@ function JobRow({
         {t('reference', { id: job.id.slice(0, 8) })}
       </span>
       <span>{t(`status.${job.status}`)}</span>
+      {job.model_name && (
+        <span className="text-xs text-muted-foreground">
+          {t('model', { name: job.model_name })}
+        </span>
+      )}
       <Link
         className="text-primary-strong-text underline"
         prefetch={false}
@@ -86,6 +124,16 @@ function JobRow({
         <span className="text-muted-foreground">{t('runtimeUnavailable')}</span>
       )}
       <StopJob job={job} onJob={onJob} />
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {expanded ? t('hideProgress') : t('showProgress')}
+      </Button>
+      {expanded && <JobProgress job={job} />}
     </li>
   )
 }

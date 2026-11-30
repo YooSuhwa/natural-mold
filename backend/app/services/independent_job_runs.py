@@ -19,10 +19,12 @@ from app.authz.organization_execution_locks import lock_run_capacity
 from app.authz.scoping import private_scope_predicate
 from app.database import is_postgres
 from app.feature_settings import ASYNC_MAX_OPEN, effective_limit
+from app.models.agent import Agent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
+from app.models.model import Model
 from app.schemas.independent_chat_job import IndependentJobOut, JobStatus
 
 
@@ -268,7 +270,19 @@ async def describe_jobs(
         .execution_options(populate_existing=True, autoflush=False)
     )
     by_job = {ident: (run, name) for ident, run, name in rows}
-    return [_job_view(job, *by_job[job.id]) for job in jobs if job.id in by_job]
+    named = await db.execute(
+        select(Agent.id, Model.display_name)
+        .join(Model, Model.id == Agent.model_id)
+        .where(Agent.id.in_({job.child_agent_id for job in jobs}))
+    )
+    models: dict[UUID, str] = dict(named.tuples().all())
+    return [
+        _job_view(job, *by_job[job.id]).model_copy(
+            update={"model_name": models.get(job.child_agent_id)}
+        )
+        for job in jobs
+        if job.id in by_job
+    ]
 
 
 async def describe_readable_jobs(
