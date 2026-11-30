@@ -267,6 +267,26 @@ async def test_same_owner_commit_before_publication_delivers_tail_once(
     broker.owner_generation = 2
     after_commit = asyncio.Event()
     monkeypatch.setattr(attach, "_RUN_OWNER_POLL_SECONDS", 0.03)
+    check_owner = attach._broker_owner_state
+    initial_check = True
+
+    async def check_after_commit(
+        candidate: EventBroker,
+        candidate_conversation_id: uuid.UUID,
+        context: OrgContext,
+        *,
+        fixed: bool,
+    ) -> tuple[bool, bool]:
+        nonlocal initial_check
+        if initial_check:
+            initial_check = False
+        else:
+            # The SQLite fixture shares one connection across sessions. Let the
+            # writer finish before a polling reader can roll back that connection.
+            await after_commit.wait()
+        return await check_owner(candidate, candidate_conversation_id, context, fixed=fixed)
+
+    monkeypatch.setattr(attach, "_broker_owner_state", check_after_commit)
     payload = stored_protocol_event(
         run_id=str(run_id),
         thread_id=str(conversation_id),
@@ -316,7 +336,7 @@ async def test_same_owner_commit_before_publication_delivers_tail_once(
         case _:
             request = client.post(_url(conversation_id), json={"channels": ["messages"]})
 
-    response, _ = await asyncio.wait_for(asyncio.gather(request, finish()), timeout=4)
+    response, _ = await asyncio.wait_for(asyncio.gather(request, finish()), timeout=15)
     assert after_commit.is_set()
     assert response.status_code == 200
     assert response.headers["x-resume-mode"] == "live"

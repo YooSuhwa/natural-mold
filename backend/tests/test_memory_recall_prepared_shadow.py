@@ -59,6 +59,8 @@ async def case(
     monkeypatch.setattr(memory_embedder, "resolve_embedder", AsyncMock(return_value=approved))
     embed = AsyncMock(return_value=[memory_embedder.normalized([1, 0, 0])])
     monkeypatch.setattr(memory_embedder.OpenAIShapedEmbedder, "embed", embed)
+    # This fixture tests transaction receipts, with no real provider call or latency budget.
+    monkeypatch.setattr(memory_recall_shadow.settings, "memory_embedding_timeout_seconds", 10.0)
     schedule = Mock(wraps=memory_recall_shadow.schedule)
     monkeypatch.setattr(memory_recall_shadow, "schedule", schedule)
 

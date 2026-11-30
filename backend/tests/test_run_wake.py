@@ -46,11 +46,17 @@ def _isolated() -> Iterator[None]:
 
 
 async def _started_run(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, release: asyncio.Event
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    release: asyncio.Event,
+    *,
+    started: asyncio.Event | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """A run that executes in this process until ``release`` is set."""
 
     async def executor(_cfg: Any, _payload: Any, **_: Any) -> AsyncGenerator[str, None]:
+        if started is not None:
+            started.set()
         await release.wait()
         if False:
             yield ""
@@ -146,9 +152,11 @@ async def test_wait_run_reads_again_when_no_wake_arrives(
 async def test_wait_run_reports_a_run_that_is_still_working(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    release = asyncio.Event()
-    _, run_id = await _started_run(db, monkeypatch, release)
+    started, release = asyncio.Event(), asyncio.Event()
+    _, run_id = await _started_run(db, monkeypatch, release, started=started)
     try:
+        # The executor is entered only after the worker commits the running state.
+        await asyncio.wait_for(started.wait(), 10)
         outcome = await wait_run(OWNER, run_id, seconds=0.1, sessions=TestSession)
         assert outcome is not None
         assert (outcome.status, outcome.ended) == ("running", False)
