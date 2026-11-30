@@ -687,11 +687,14 @@ async def test_a_saved_choice_replaces_environment_enrollment(
 
 
 async def _org_features(db: AsyncSession, conversation: Conversation, **values: str) -> None:
+    from pydantic import JsonValue
+
     from app.models.organization import Organization
 
     org = await db.get(Organization, conversation.org_id)
     assert org is not None
-    features = dict((org.settings or {}).get("features") or {})
+    stored = (org.settings or {}).get("features")
+    features: dict[str, JsonValue] = dict(stored) if isinstance(stored, dict) else {}
     features.update({f"chat.goals.{key}": value for key, value in values.items()})
     org.settings = {**(org.settings or {}), "features": features}
     await db.commit()
