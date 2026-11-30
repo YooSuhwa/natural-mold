@@ -129,7 +129,7 @@ def test_publishing_leaves_disabled_types_out_of_the_package() -> None:
         identity_mode="per_user",
         middleware_configs=[
             {"type": "file_search", "params": {}},
-            {"type": "tool_retry", "params": {}},
+            {"type": "tool_retry", "params": {"max_retries": 2, "on_failure": "continue"}},
         ],
     )
     for links in ("tool_links", "skill_links", "mcp_tool_links", "sub_agent_links"):
@@ -137,7 +137,9 @@ def test_publishing_leaves_disabled_types_out_of_the_package() -> None:
 
     payload = build_agent_spec_payload(agent)
 
-    assert payload["agent"]["middleware_configs"] == [{"type": "tool_retry", "params": {}}]
+    assert payload["agent"]["middleware_configs"] == [
+        {"type": "tool_retry", "params": {"max_retries": 2}}
+    ]
 
 
 def _agent_payload(model_id: str, middleware: list[str]) -> dict[str, object]:

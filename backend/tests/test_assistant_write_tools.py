@@ -631,6 +631,27 @@ async def test_update_middleware_config_refuses_undeclared_or_bad_params(
 
 
 @pytest.mark.asyncio
+async def test_update_middleware_config_keeps_older_stored_keys(
+    db: AsyncSession, patch_write_session
+):
+    agent_id, _ = await _seed_full(db)
+    agent = await db.get(Agent, agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": "tool_retry", "params": {"old_knob": True}}]
+    await db.commit()
+    tool = _find_tool(_build_write_tools(db, agent_id), "update_middleware_config")
+
+    result = await tool.ainvoke({"middleware_name": "tool_retry", "params": {"max_retries": 4}})
+    assert "변경 완료" in result
+    async with TestSession() as check:
+        stored = await check.get(Agent, agent_id)
+        assert stored is not None
+        assert stored.middleware_configs == [
+            {"type": "tool_retry", "params": {"old_knob": True, "max_retries": 4}}
+        ]
+
+
+@pytest.mark.asyncio
 async def test_update_middleware_config_not_found(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)

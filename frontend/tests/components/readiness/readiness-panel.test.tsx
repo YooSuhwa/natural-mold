@@ -2,7 +2,7 @@ import { toast } from 'sonner'
 
 import { ReadinessDialog } from '@/components/readiness/readiness-dialog'
 import type { AgentReadiness } from '@/lib/types/readiness'
-import { render, screen, userEvent, waitFor } from '../../test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 
 const readiness = vi.hoisted(() => ({ get: vi.fn(), notifyOwner: vi.fn(), summary: vi.fn() }))
 const bindings = vi.hoisted(() => ({ bind: vi.fn(), list: vi.fn(), unbind: vi.fn() }))
@@ -121,9 +121,17 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     } satisfies AgentReadiness)
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
 
-    expect(await screen.findByText('OpenAI 콘텐츠 모더레이션')).toBeInTheDocument()
-    expect(screen.getByText(/이 설정으로는 실행되지 않아요/)).toBeInTheDocument()
-    expect(screen.getByText(/실행할 때 빠져요/)).toBeInTheDocument()
+    const row = async (name: string) => {
+      const item = (await screen.findByText(name)).closest('li')
+      expect(item).not.toBeNull()
+      return within(item as HTMLElement)
+    }
+    const moderation = await row('OpenAI 콘텐츠 모더레이션')
+    expect(moderation.getByText(/이 미들웨어 설정으로는 실행되지 않아요/)).toBeInTheDocument()
+    expect(moderation.getByText(/필수/)).toBeInTheDocument()
+    const shell = await row('쉘 명령어 실행')
+    expect(shell.getByText(/이 미들웨어는 실행할 때 빠져요/)).toBeInTheDocument()
+    expect(shell.getByText(/선택/)).toBeInTheDocument()
     expect(screen.queryByText(/관리자 점검을 기다리고 있어요/)).not.toBeInTheDocument()
   })
 

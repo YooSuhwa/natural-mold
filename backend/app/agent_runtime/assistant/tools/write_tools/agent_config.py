@@ -11,7 +11,7 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
     get_agent_with_session,
 )
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
-from app.agent_runtime.middleware_registry import middleware_param_errors
+from app.agent_runtime.middleware_registry import param_change_errors
 from app.authz.assistant_scope import actor_active_trigger_count
 from app.services.model_service import resolve_model
 
@@ -151,7 +151,8 @@ def build_agent_config_tools(ctx: WriteToolContext) -> list[StructuredTool]:
             for mc in configs:
                 if mc.get("type", "").lower() == middleware_name.lower():
                     merged = {**mc.get("params", {}), **params}
-                    errors = middleware_param_errors(mc["type"], merged)
+                    # Only the keys being changed: older stored keys stay as they are.
+                    errors = param_change_errors(mc["type"], mc.get("params", {}), params)
                     if errors:
                         details = "; ".join(f"{key}: {why}" for key, why in errors.items())
                         return f"'{middleware_name}' 미들웨어 설정을 바꿀 수 없습니다: {details}"

@@ -186,7 +186,7 @@ class LinkAssessor:
         items: list[ReadinessItem] = []
         for config in self.agent.middleware_configs or []:
             middleware_type = str(config.get("type") or "")
-            blocker = run_blocker(middleware_type, provider)
+            blocker = run_blocker(middleware_type, provider, config.get("params"))
             if blocker is None:
                 continue
             name = MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("display_name")

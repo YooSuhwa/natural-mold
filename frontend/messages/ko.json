@@ -7757,8 +7757,8 @@
         "no_permission": "권한이 없어 이번 실행에서 제외돼요",
         "no_permission_required": "권한이 없어 실행할 수 없어요",
         "unavailable": "관리자 점검을 기다리고 있어요",
-        "middleware_fails": "이 설정으로는 실행되지 않아요. 미들웨어를 빼거나 모델을 바꿔 주세요",
-        "middleware_skipped": "실행할 때 빠져요. 에이전트 설정에서 제거할 수 있어요"
+        "middleware_fails": "이 미들웨어 설정으로는 실행되지 않아요. 에이전트 설정을 바꿔야 해요",
+        "middleware_skipped": "이 미들웨어는 실행할 때 빠져요"
       },
       "chip": {
         "ready": "사용 가능",

@@ -193,6 +193,24 @@ describe('agent settings draft helpers', () => {
     expect(request.middleware_configs?.[0].params).not.toBe(agent.middleware_configs[0].params)
   })
 
+  it('keeps every saved entry of a type the agent has more than once', () => {
+    const configs = [
+      { type: 'pii', params: { pii_type: 'email', strategy: 'block' } },
+      { type: 'tool_retry', params: {} },
+      { type: 'pii', params: { pii_type: 'credit_card', strategy: 'mask' } },
+    ]
+    const draft = {
+      ...buildAgentSettingsDraftFromAgent(makeAgent({ middleware_configs: configs })),
+      name: 'Renamed',
+    }
+
+    expect(buildAgentUpdateRequest(draft).middleware_configs).toEqual([
+      { type: 'pii', params: { pii_type: 'email', strategy: 'block' } },
+      { type: 'pii', params: { pii_type: 'credit_card', strategy: 'mask' } },
+      { type: 'tool_retry', params: {} },
+    ])
+  })
+
   it('drops a middleware type the user removed', () => {
     const draft = buildAgentSettingsDraftFromAgent(
       makeAgent({ middleware_configs: storedMiddlewareConfigs() }),

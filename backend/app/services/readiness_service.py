@@ -114,7 +114,10 @@ async def agent_items(
         child = link.sub_agent
         child_identity = derive_child_agent_run_identity(identity, child)
         for child_item in await agent_items(db, authz, context, child, child_identity, root=False):
-            child_item.required = child_item.required and item.required
+            # A child middleware that fails preparation fails the parent run, whatever the
+            # link: the child is prepared with the parent (subagents.build_subagents_config).
+            fails_run = child_item.kind == "middleware" and child_item.required
+            child_item.required = child_item.required and (item.required or fails_run)
             items.append(child_item)
     return items
 

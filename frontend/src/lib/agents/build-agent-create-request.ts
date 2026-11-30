@@ -36,21 +36,21 @@ type AgentCreateRequestInput = {
 }
 
 /**
- * One entry per selected middleware type. A type the agent already has keeps
- * its saved params (the editors only choose types, so they cannot show them),
- * a newly selected type starts with none, and an unselected type is dropped.
+ * The entries for the selected middleware types. A type the agent already has
+ * keeps every saved entry of it with its params (the editors only choose types,
+ * so they cannot show them; a type may be saved more than once, such as one PII
+ * entry per kind), a newly selected type starts with one entry without params,
+ * and an unselected type is dropped.
  */
 export function buildMiddlewareConfigs(
   types: Iterable<string>,
   savedConfigs: readonly MiddlewareConfigEntry[] | null | undefined,
 ): MiddlewareConfigEntry[] {
-  const savedParams = new Map<string, Record<string, unknown>>(
-    savedConfigs?.map((config) => [config.type, config.params]),
-  )
-  return Array.from(types, (type) => ({
-    type,
-    params: structuredClone(savedParams.get(type) ?? {}),
-  }))
+  return Array.from(types).flatMap((type) => {
+    const saved = (savedConfigs ?? []).filter((config) => config.type === type)
+    if (saved.length === 0) return [{ type, params: {} }]
+    return saved.map((config) => ({ type, params: structuredClone(config.params ?? {}) }))
+  })
 }
 
 /** The saved model params with the three the editors set replaced; other keys are kept. */

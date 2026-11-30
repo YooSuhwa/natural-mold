@@ -29,7 +29,7 @@ from tests.test_agents import _create_model
 @pytest.mark.parametrize(
     ("middleware_type", "params", "bad"),
     [
-        ("tool_call_limit", {"run_limit": 0}, "run_limit"),
+        ("tool_call_limit", {"run_limit": -1}, "run_limit"),
         ("tool_call_limit", {"on_failure": "x"}, "on_failure"),
         ("tool_call_limit", {"exit_behavior": "explode"}, "exit_behavior"),
         ("model_retry", {"max_retries": 99}, "max_retries"),
@@ -39,7 +39,16 @@ from tests.test_agents import _create_model
         ("llm_tool_selector", {"always_include": ["ok", 3]}, "always_include"),
         ("openai_moderation", {"model": "openai:omni-moderation-latest"}, "model"),
         ("openai_moderation", {"client": {}}, "client"),
-        ("pii", {"detector": "(a+)+$"}, "detector"),
+        ("pii", {"detector": "(a+)+$"}, "detector"),  # honoured only as stored before
+        ("pii", {"pii_type": "api_key"}, "pii_type"),
+        (
+            "openai_moderation",
+            {"violation_message": "{categories:>2000000000}"},
+            "violation_message",
+        ),
+        ("openai_moderation", {"violation_message": "{0.__class__}"}, "violation_message"),
+        ("tool_call_limit", {"run_limit": 50, "thread_limit": 10}, "run_limit"),
+        ("summarization", {"trigger": [["tokens"], 5]}, "trigger"),
         (
             "human_in_the_loop",
             {"interrupt_on": {"send": {"allowed_decisions": ["x"]}}},
@@ -64,10 +73,65 @@ def test_undeclared_or_out_of_range_params_are_named(
         ("openai_moderation", {"model": "omni-moderation-latest", "check_tool_results": True}),
         ("human_in_the_loop", {"interrupt_on": {"send": True, "x": {"allowed_decisions": []}}}),
         ("summarization", {"trigger": ["tokens", 4000]}),
+        ("tool_retry", {"tools": ["web_search"], "backoff_factor": 2.0, "jitter": False}),
+        ("model_retry", {"initial_delay": 0.5, "max_delay": 30}),
+        ("pii", {"pii_type": "email", "apply_to_output": True, "apply_to_tool_results": True}),
+        ("tool_call_limit", {"tool_name": "send_email", "run_limit": 0}),
+        ("llm_tool_selector", {"on_parsing_failure": ["web_search"], "max_retries": 2}),
+        ("openai_moderation", {"violation_message": "Blocked: {categories}"}),
+        ("context_editing", {"token_count_method": "model"}),
     ],
 )
 def test_declared_params_pass(middleware_type: str, params: dict) -> None:
     assert middleware_param_errors(middleware_type, params) == {}
+
+
+def test_nested_unhashable_values_are_named_not_raised() -> None:
+    params = {"interrupt_on": {"send": {"allowed_decisions": [{"x": 1}]}}}
+    assert set(middleware_param_errors("human_in_the_loop", params)) == {"interrupt_on"}
+
+
+@pytest.mark.parametrize(
+    ("config", "attribute", "expected"),
+    [
+        # Constructor kwargs honoured before the schema keep their effect at run time.
+        (
+            {"type": "tool_retry", "params": {"tools": ["web_search"]}},
+            "_tool_filter",
+            ["web_search"],
+        ),
+        (
+            {"type": "pii", "params": {"pii_type": "email", "apply_to_tool_results": True}},
+            "apply_to_tool_results",
+            True,
+        ),
+        ({"type": "tool_call_limit", "params": {"run_limit": 0}}, "run_limit", 0),
+        (
+            {
+                "type": "pii",
+                "params": {
+                    "pii_type": "api_key",
+                    "detector": "sk-[A-Za-z0-9]{8,}",
+                    "strategy": "block",
+                },
+            },
+            "pii_type",
+            "api_key",
+        ),
+    ],
+)
+def test_stored_restrictions_keep_their_effect(
+    config: dict, attribute: str, expected: object
+) -> None:
+    [middleware] = build_middleware_instances([config])
+    assert getattr(middleware, attribute) == expected
+
+
+def test_a_run_limit_above_the_thread_limit_keeps_the_thread_limit() -> None:
+    [limit] = build_middleware_instances(
+        [{"type": "tool_call_limit", "params": {"run_limit": 50, "thread_limit": 10}}]
+    )
+    assert (limit.run_limit, limit.thread_limit) == (None, 10)
 
 
 def test_a_bad_stored_key_no_longer_drops_the_middleware() -> None:
@@ -112,6 +176,9 @@ def test_packages_keep_only_valid_params() -> None:
 
 
 def test_run_blocker_names_what_does_not_run() -> None:
+    selector_on = {"model": "anthropic:claude-haiku-4-5"}
+    assert run_blocker("llm_tool_selector", "openai", selector_on) == "fails"
+    assert run_blocker("llm_tool_selector", "anthropic", selector_on) is None
     assert run_blocker("shell_tool", "openai") == "skipped"
     assert run_blocker("no_such_type", "openai") == "skipped"
     assert run_blocker("openai_moderation", "anthropic") == "fails"
@@ -148,7 +215,7 @@ async def test_update_keeps_an_unchanged_stored_entry_and_rejects_a_changed_one(
     agent_id = created.json()["id"]
     agent = await db.get(Agent, uuid.UUID(agent_id))
     assert agent is not None
-    legacy = {"type": "tool_retry", "params": {"max_retries": 3, "jitter": True}}
+    legacy = {"type": "tool_retry", "params": {"max_retries": 3, "old_knob": True}}
     agent.middleware_configs = [legacy]  # saved before the schema existed
     await db.commit()
 
@@ -156,8 +223,42 @@ async def test_update_keeps_an_unchanged_stored_entry_and_rejects_a_changed_one(
     assert kept.status_code == 200
     assert kept.json()["middleware_configs"] == [legacy]
 
-    changed = {"type": "tool_retry", "params": {"max_retries": 4, "jitter": True}}
+    changed = {"type": "tool_retry", "params": {"max_retries": 4, "old_knob": True}}
     resp = await client.put(f"/api/agents/{agent_id}", json={"middleware_configs": [changed]})
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "middleware_params_invalid"
-    assert "tool_retry.jitter" in resp.json()["error"]["message"]
+    assert "tool_retry.old_knob" in resp.json()["error"]["message"]
+
+
+@pytest.mark.asyncio
+async def test_an_unchanged_entry_survives_the_browser_number_round_trip(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """JSON.parse turns a stored 2.0 into 2: the entry is still the one that was stored."""
+    model_id = await _create_model(client)
+    created = await client.post("/api/agents", json=_payload(model_id, []))
+    agent_id = created.json()["id"]
+    agent = await db.get(Agent, uuid.UUID(agent_id))
+    assert agent is not None
+    agent.middleware_configs = [{"type": "model_retry", "params": {"old_knob": 2.0}}]
+    await db.commit()
+
+    sent_back = [{"type": "model_retry", "params": {"old_knob": 2}}]
+    resp = await client.put(
+        f"/api/agents/{agent_id}", json={"name": "Renamed", "middleware_configs": sent_back}
+    )
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_nested_value_is_a_422_not_a_500(client: AsyncClient) -> None:
+    model_id = await _create_model(client)
+    configs = [
+        {
+            "type": "human_in_the_loop",
+            "params": {"interrupt_on": {"send": {"allowed_decisions": [{"x": 1}]}}},
+        }
+    ]
+    resp = await client.post("/api/agents", json=_payload(model_id, configs))
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "middleware_params_invalid"

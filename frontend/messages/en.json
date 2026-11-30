@@ -7757,8 +7757,8 @@
         "no_permission": "Left out of this run: no permission",
         "no_permission_required": "Can't run: no permission",
         "unavailable": "Waiting for an administrator check",
-        "middleware_fails": "Can't run with this setup: remove the middleware or switch the model",
-        "middleware_skipped": "Left out of the run: you can remove it in the agent settings"
+        "middleware_fails": "Can't run with this middleware setup: the agent settings need a change",
+        "middleware_skipped": "This middleware is left out of the run"
       },
       "chip": {
         "ready": "Ready",

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.models.agent import Agent
+from app.models.model import Model
 from app.models.tool import Tool
 from app.models.user import User
 from app.services import readiness_cache, readiness_service
@@ -181,3 +182,25 @@ async def test_summary_follows_a_middleware_change(
         row.middleware_configs = [{"type": "shell_tool", "params": {}}]
         await other.commit()
     assert await overall() == "limited"
+
+
+async def test_summary_follows_a_model_provider_change(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OpenAI moderation fails the run once the agent's model is no longer OpenAI."""
+    agent = await add_agent(db, owner=CALLER)  # an OpenAI model
+    agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
+    await db.commit()
+
+    async def overall() -> str:
+        body = {"agent_ids": [str(agent.id)]}
+        response = await client.post("/api/agents/readiness-summary", json=body)
+        return response.json()[str(agent.id)]["overall"]
+
+    assert await overall() == "ready"
+    async with TestSession() as other:
+        model = await other.get(Model, agent.model_id)
+        assert model is not None
+        model.provider = "anthropic"
+        await other.commit()
+    assert await overall() == "blocked"
