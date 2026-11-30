@@ -369,7 +369,7 @@ flowchart LR
   [CLAUDE.md](CLAUDE.md)에 있습니다.
 - CI는 백엔드, PostgreSQL, 타입 검사, 프론트엔드, OpenFGA 모델, E2E smoke 작업을 병렬로
   돌리며 전체 약 20분 걸립니다.
-- `git push`는 `.husky/pre-push` 훅(백엔드 pytest, 프론트엔드 vitest)을 실행합니다.
+- `git push`는 `.husky/pre-push` 훅에서 변경과 관련된 백엔드·프론트엔드 테스트를 실행합니다. 전체 테스트는 PR에서 실행합니다.
 
 ## 문서
 

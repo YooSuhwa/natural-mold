@@ -97,7 +97,7 @@ jobs:
       # tests/integration/ drives background run workers via asyncio timing;
       # under xdist -n 4 on a 2-core runner those tasks starve and the poll
       # times out (flaky). Run the parallel suite without them; backend-postgres
-      # runs them serially. tests/integration/conftest.py auto-applies
+      # runs each isolated group serially. tests/integration/conftest.py auto-applies
       # the `integration` marker to the whole directory, so the serial step
       # must select it explicitly — the trailing `-m` overrides the addopts
       # `-m 'not integration'` filter. Without it everything is deselected
@@ -114,11 +114,15 @@ jobs:
           bash scripts/run-isolated-command.sh --cwd backend -- \
             uv run python ../scripts/run_coverage_gate.py backend --workers 4
 
-  # The canonical serial lane provisions PostgreSQL 16, migrates twice,
+  # Each shard provisions its own PostgreSQL 16, migrates twice,
   # forces INTEGRATION_DATABASE_URL, verifies exact node execution, and
   # proves owned-resource cleanup from its immutable manifest. It runs in
   # parallel with the backend job and needs only the backend environment.
-  backend-postgres:
+  postgres-shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shard-1, shard-2]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -137,7 +141,7 @@ jobs:
         id: postgres_lane
         working-directory: .
         run: |
-          bash scripts/run-isolated-postgres-tests.sh all \
+          bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \
             --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json
       - name: Validate PostgreSQL integration receipt
         if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}
@@ -173,6 +177,42 @@ jobs:
                   if isinstance(item, str) and (where.fullmatch(item) or error.fullmatch(item)):
                       print(f"failure record: {item}")
           PY
+
+      - name: Export executed test IDs and full collection digest
+        working-directory: .
+        run: |
+          jq -e '.scenarios[0] | {collection_sha256, executed: .test_receipt.executed_node_ids}' \
+            .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json > "$RUNNER_TEMP/${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: postgres-${{ matrix.shard }}
+          path: ${{ runner.temp }}/${{ matrix.shard }}.json
+          retention-days: 3
+
+  backend-postgres:
+    needs: postgres-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both PostgreSQL jobs
+        run: test "${{ needs.postgres-shard.result }}" = success
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: postgres-shard-*
+          merge-multiple: true
+          path: receipts
+      - name: Verify every collected test ran exactly once
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path("receipts")
+          receipts = [json.loads((root / f"shard-{n}.json").read_text()) for n in (1, 2)]
+          nodes = sorted(node for r in receipts for node in r["executed"])
+          digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+          if len(nodes) != len(set(nodes)) or not all(r["executed"] and r["collection_sha256"] == digest for r in receipts):
+              raise SystemExit("Incomplete, overlapping or inconsistent PostgreSQL shards")
+          print(f"{len(nodes)} integration tests passed across both databases")
+          PYTHON
 
   # Project-wide Pyright is a blocking basic-mode gate. Keep standard-mode
   # promotion as a separate decision so the zero-error baseline stays stable.
@@ -276,7 +316,6 @@ jobs:
       - run: pnpm lint:design-system
       - run: pnpm lint:type-safety
       - run: pnpm lint:e2e-hygiene
-      - run: pnpm exec vitest run
       - name: Enforce reviewed frontend coverage floor
         run: python3 ../scripts/run_coverage_gate.py frontend
       - run: pnpm build

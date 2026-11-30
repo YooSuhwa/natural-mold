@@ -138,7 +138,10 @@ def _validate_progressive_observations(
         _require(storage_inspected is True, "storage_observation")
         _require(port_observed is True, "port_observation")
     if not container_created:
-        _require(storage_inspected is False and port_observed is False, "container_observation")
+        _require(
+            storage_inspected is False and port_observed is False,
+            "container_observation",
+        )
     if storage_inspected:
         _require(scenario.get("tmpfs_storage") is True, "tmpfs_storage")
     else:
@@ -170,7 +173,10 @@ def _validate_scenario(scenario: dict[str, object], *, require_test_receipt: boo
     _validate_container_identity(scenario, required=True)
     _validate_progressive_observations(scenario, container_created=True, require_complete=True)
     _validate_run_root(scenario, require_created=True)
-    _require(scenario.get("alembic_head") == scenario.get("alembic_current"), "alembic_current")
+    _require(
+        scenario.get("alembic_head") == scenario.get("alembic_current"),
+        "alembic_current",
+    )
     _require(scenario.get("second_upgrade_idempotent") is True, "alembic_idempotence")
     _validate_cleanup_receipt(scenario)
     _require(scenario.get("warning_scan_complete") is True, "warning_observation")
@@ -207,6 +213,8 @@ def validate_payload(payload: dict[str, object]) -> None:
     match payload.get("mode"):
         case (
             "all"
+            | "shard-1"
+            | "shard-2"
             | "migration-roundtrip"
             | "stream-resume"
             | "run-lifecycle+stream-resume"
@@ -217,6 +225,8 @@ def validate_payload(payload: dict[str, object]) -> None:
             _require(payload.get("concurrent_pair") is False, "concurrent_pair")
             if mode == "all":
                 scenario_reason = "all_scenarios"
+            elif mode in {"shard-1", "shard-2"}:
+                scenario_reason = "shard_scenarios"
             elif mode == "migration-roundtrip":
                 scenario_reason = "migration_roundtrip_scenarios"
             elif mode == "stream-resume":
@@ -248,13 +258,19 @@ def validate_payload(payload: dict[str, object]) -> None:
                             "lifecycle_graph_receipt",
                         )
                         rows = _mapping(graph.get("row_counts"), "lifecycle_graph_rows")
-                        _require(rows.get("conversation_run_agents") == 9, "graph_participants")
+                        _require(
+                            rows.get("conversation_run_agents") == 9,
+                            "graph_participants",
+                        )
                         _require(rows.get("artifact_versions") == 2, "graph_versions")
                         _require(
                             _integer(graph.get("attachment_bytes"), "graph_bytes") > 0,
                             "graph_bytes",
                         )
-                        _require(graph.get("provider_invocations") == 0, "provider_invocations")
+                        _require(
+                            graph.get("provider_invocations") == 0,
+                            "provider_invocations",
+                        )
                     if mode == "migration-roundtrip":
                         _require(
                             scenarios[0].get("child_exit_code") == 0,
@@ -282,7 +298,10 @@ def validate_payload(payload: dict[str, object]) -> None:
                 if interrupted and index == len(scenarios) - 1:
                     _validate_interrupted_scenario(scenario)
                 else:
-                    _require(scenario.get("child_exit_code") == expected_code, "self_test_outcomes")
+                    _require(
+                        scenario.get("child_exit_code") == expected_code,
+                        "self_test_outcomes",
+                    )
                     _validate_scenario(scenario, require_test_receipt=False)
         case _:
             raise ManifestValidationError("mode")

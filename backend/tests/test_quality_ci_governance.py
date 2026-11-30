@@ -123,7 +123,7 @@ def test_artifacts_upload_only_after_redaction_cleanup_with_fixed_retention() ->
 
 
 def test_pr_smoke_preserves_failure_artifacts_for_diagnosis() -> None:
-    workflow_steps = _workflow_steps(_workflow("ci.yml"))
+    workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
     uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
     diagnostic_upload, full_upload = uploads[:2]
@@ -187,7 +187,8 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
     assert "- uses: astral-sh/setup-uv@v5" in frontend
     assert "cache-dependency-glob: backend/uv.lock" in frontend
     assert backend_sync in frontend
-    assert frontend.index(backend_sync) < frontend.index("- run: pnpm exec vitest run")
+    assert frontend.index(backend_sync) < frontend.index("run_coverage_gate.py frontend")
+    assert "- run: pnpm exec vitest run" not in frontend
 
 
 def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() -> None:
@@ -231,11 +232,11 @@ def test_backend_suite_is_measured_once_by_the_isolated_coverage_gate() -> None:
 
 def test_postgres_lane_runs_in_its_own_parallel_job() -> None:
     backend = _job("backend")
-    postgres = _job("backend-postgres")
+    postgres = _job("postgres-shard")
 
     assert "run-isolated-postgres-tests.sh" not in backend
     assert "check-isolation-cleanup.py" not in backend
-    assert "run-isolated-postgres-tests.sh all" in postgres
+    assert "run-isolated-postgres-tests.sh ${{ matrix.shard }}" in postgres
     assert "needs:" not in postgres
     assert "timeout-minutes: 45" in postgres
     assert "fetch-depth: 0" in postgres
@@ -243,14 +244,14 @@ def test_postgres_lane_runs_in_its_own_parallel_job() -> None:
 
 
 def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() -> None:
-    steps = _workflow_steps(_job("backend-postgres"))
+    steps = _workflow_steps(_job("postgres-shard"))
     execution = _named_step(steps, "Run disposable PostgreSQL integration lane")
     receipt = _named_step(steps, "Validate PostgreSQL integration receipt")
     cleanup = _named_step(steps, "Verify PostgreSQL integration cleanup")
 
     assert "id: postgres_lane" in execution
     assert _run_body(execution).splitlines() == [
-        "bash scripts/run-isolated-postgres-tests.sh all \\",
+        "bash scripts/run-isolated-postgres-tests.sh ${{ matrix.shard }} \\",
         "  --manifest .omo/evidence/project-restart-consolidated-roadmap/ci-postgres.json",
     ]
     expected_followup_condition = "if: ${{ always() && steps.postgres_lane.outcome != 'skipped' }}"
@@ -263,7 +264,7 @@ def test_backend_ci_validates_postgres_receipt_and_cleanup_after_lane_failure() 
 
 
 def test_pr_smoke_uploads_only_the_validated_export_directory() -> None:
-    workflow_steps = _workflow_steps(_workflow("ci.yml"))
+    workflow_steps = _workflow_steps(_job("pr-scripted-smoke"))
     validation = _named_step(workflow_steps, "Validate cleanup and redacted artifact contract")
     uploads = tuple(step for step in workflow_steps if "actions/upload-artifact@v4" in step)
     full_upload = uploads[1]

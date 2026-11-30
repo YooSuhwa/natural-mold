@@ -462,7 +462,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   and the seeded account are described in [CLAUDE.md](CLAUDE.md).
 - CI runs the backend, PostgreSQL, type-check, frontend, OpenFGA model and E2E
   smoke jobs in parallel; a full run takes about 20 minutes.
-- `git push` runs the `.husky/pre-push` hook (backend pytest and frontend vitest).
+- `git push` runs the `.husky/pre-push` hook for pushed changes (matching backend tests and related frontend tests). The full suites run on PRs.
 
 ## Documentation
 
