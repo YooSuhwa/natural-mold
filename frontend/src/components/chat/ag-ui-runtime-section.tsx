@@ -139,6 +139,15 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
 
   const fallbackNotice = props.serverLatestRun && terminalRunNotice(props.serverLatestRun)
   const currentFailure = state.failedPhysicalRunId ?? undefined
+  const matchingNotice = fallbackNotice?.id === currentFailure ? fallbackNotice : null
+  const failureReason = state.recoveryError ?? matchingNotice?.recoveryError
+  const selectedRun = state.snapshot?.selectedPhysicalRunId
+  const isModelRefused =
+    !!currentFailure &&
+    currentFailure === activityRunId &&
+    (!selectedRun || currentFailure === selectedRun) &&
+    !state.activeRunId &&
+    failureReason === 'model_refused'
   const isStale =
     !!currentFailure &&
     currentFailure === activityRunId &&
@@ -146,19 +155,23 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     state.nativeActivities.some(
       (entry) => entry.runId === currentFailure && entry.terminalRunStatus === 'stale',
     )
-  const matchingNotice = fallbackNotice?.id === currentFailure ? fallbackNotice : null
   return (
     <RuntimeFrame
       runtime={runtime}
       threadProps={{
         ...threadProps,
-        emptyContent: isStale ? false : threadProps.emptyContent,
+        emptyContent: isStale || isModelRefused ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
             {isStale && (
               <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
                 {tReconnect('stale')}
+              </p>
+            )}
+            {isModelRefused && (
+              <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+                {t('recovery.model_refused')}
               </p>
             )}
             {!threadProps.readOnlyConversation && (
@@ -188,11 +201,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       deepAgentsState={state.deepAgentsState}
       activities={activities}
       dataUI={DATA_UI}
-      failedRunId={
-        blocksInputRetry(state.recoveryError ?? matchingNotice?.recoveryError)
-          ? undefined
-          : currentFailure
-      }
+      failedRunId={blocksInputRetry(failureReason) ? undefined : currentFailure}
       partialOutput={
         state.partialOutput === undefined ? matchingNotice?.partialOutput : state.partialOutput
       }

@@ -78,6 +78,40 @@ it('shows the stale notice for an empty transcript only when its failed run is s
   expect(screen.getByText('대화를 시작하세요')).toBeVisible()
 })
 
+it('shows the provider refusal notice only on the selected failed run', async () => {
+  const api = installChatApi()
+  const fetchFixture = globalThis.fetch
+  const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  let selectedRun = failedRun
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetchFixture(input, init)
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
+    return Response.json({
+      ...(await response.json()),
+      runId: failedRun,
+      runStatus: 'failed',
+      errorCode: 'model_refused',
+      failedPhysicalRunId: failedRun,
+      latestPhysicalRunId: failedRun,
+      selectedPhysicalRunId: selectedRun,
+    })
+  })
+
+  const first = openChat()
+  const notice = /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/
+  expect(await screen.findByText(notice)).toBeVisible()
+  expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
+  first.unmount()
+
+  const reads = api.snapshotReads.mock.calls.length
+  selectedRun = '80dc9daa-96b0-4d45-9810-13163c2cf715'
+  openChat()
+  await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(reads))
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+})
+
 it('sends once, reopens the pending approval by GET, then resumes the current interrupt from the chat card', async () => {
   csrfStore.set('synthetic-csrf')
   const api = installChatApi()
