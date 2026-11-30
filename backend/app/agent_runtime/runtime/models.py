@@ -14,6 +14,7 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 
 from app.agent_runtime.fallback_credentials import same_route
+from app.agent_runtime.model_client_cache import moderation_clients
 from app.agent_runtime.runtime.direct_stream_retry import direct_stream_retry_for
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
@@ -115,34 +116,21 @@ def _with_moderation_clients(
     """
     if not any(config.get("type") == "openai_moderation" for config in configs):
         return configs
-    from openai import AsyncOpenAI, OpenAI
-
     from app.agent_runtime.middleware_registry import run_blocker
     from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
-    from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
     if run_blocker("openai_moderation", cfg.provider) == "fails":
         raise OpenAIModerationModelRequiredError
     api_key = (cfg.provider_api_keys or {}).get("openai")
     if not api_key:
         raise MiddlewareModelCredentialRequiredError("openai")
-    base_url = cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
+    client, async_client = moderation_clients(
+        api_key, cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
+    )
     resolved = []
     for config in configs:
         if config.get("type") == "openai_moderation":
-            params = {
-                **config.get("params", {}),
-                "client": OpenAI(
-                    api_key=api_key,
-                    base_url=base_url,
-                    http_client=outbound_sync_http_client(timeout=5.0),
-                ),
-                "async_client": AsyncOpenAI(
-                    api_key=api_key,
-                    base_url=base_url,
-                    http_client=outbound_http_client(timeout=5.0),
-                ),
-            }
+            params = {**config.get("params", {}), "client": client, "async_client": async_client}
             config = {**config, "params": params}
         resolved.append(config)
     return resolved

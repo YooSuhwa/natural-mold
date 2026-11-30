@@ -1,4 +1,4 @@
-"""Shared chat-model instance cache, cache keys, client cleanup and SSL context."""
+"""Shared chat-model and moderation client caches, cache keys, client cleanup and SSL context."""
 
 from __future__ import annotations
 
@@ -12,15 +12,20 @@ import ssl
 from collections import OrderedDict
 from collections.abc import Awaitable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import certifi
 from langchain_core.language_models import BaseChatModel
+
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI, OpenAI
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
 _MODEL_CACHE_MAXSIZE = 64
 _MODEL_CACHE: OrderedDict[tuple[Any, ...], BaseChatModel] = OrderedDict()
+# Keyed by (key fingerprint, base URL), never by the key itself.
+_MODERATION_CLIENTS: OrderedDict[tuple[str | None, str], tuple[OpenAI, AsyncOpenAI]] = OrderedDict()
 
 
 def _api_key_fingerprint(api_key: str | None) -> str | None:
@@ -98,12 +103,53 @@ def _close_cached_model(model: BaseChatModel) -> None:
         _close_maybe_async(getattr(model, attr, None))
 
 
+def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI]:
+    """The ``openai_moderation`` clients for one key and endpoint, kept like cached models.
+
+    Reused across runs, bounded by ``_MODEL_CACHE_MAXSIZE`` and closed on eviction and by
+    ``clear_model_cache``: httpx does not close a client's connection pool when it is
+    garbage collected, so a pair built per run stayed open.
+    """
+    slot = (_api_key_fingerprint(api_key), base_url)
+    cached = _MODERATION_CLIENTS.get(slot)
+    if cached is not None:
+        _MODERATION_CLIENTS.move_to_end(slot)
+        return cached
+    from openai import AsyncOpenAI, OpenAI
+
+    # Call-time lookup so a test that replaces the outbound constructors sees them.
+    from app.outbound.client import outbound_http_client, outbound_sync_http_client
+
+    clients = (
+        OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            http_client=outbound_sync_http_client(timeout=5.0),
+        ),
+        AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            http_client=outbound_http_client(timeout=5.0),
+        ),
+    )
+    _MODERATION_CLIENTS[slot] = clients
+    while len(_MODERATION_CLIENTS) > _MODEL_CACHE_MAXSIZE:
+        _, evicted = _MODERATION_CLIENTS.popitem(last=False)
+        for client in evicted:
+            _close_maybe_async(client)
+    return clients
+
+
 def clear_model_cache() -> None:
-    """Clear cached model instances and close owned HTTP clients when present."""
+    """Clear cached model instances and moderation clients, closing their HTTP clients."""
 
     while _MODEL_CACHE:
         _, model = _MODEL_CACHE.popitem()
         _close_cached_model(model)
+    while _MODERATION_CLIENTS:
+        _, clients = _MODERATION_CLIENTS.popitem()
+        for client in clients:
+            _close_maybe_async(client)
 
 
 # SSL 컨텍스트.

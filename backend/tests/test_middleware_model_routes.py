@@ -1,8 +1,12 @@
-"""Middleware models run on the agent's own model route.
+"""Middleware models run on the agent's own model route; moderation clients are kept.
 
-A run carries only its agent's provider key, and that key belongs to the agent's model
-route (provider and base URL). A middleware ``provider:model`` was built without the
-base URL, so a gateway's key went to the provider's default endpoint.
+* A run carries only its agent's provider key, and that key belongs to the agent's model
+  route (provider and base URL). A middleware ``provider:model`` was built without the
+  base URL, so a gateway's key went to the provider's default endpoint.
+* ``openai_moderation`` built an OpenAI client pair on fresh httpx clients for every run
+  and never closed them (httpx does not close a pool when it is collected). The pair is
+  now kept per key and route like a cached chat model: bounded, closed on eviction and by
+  ``clear_model_cache``.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import httpx2
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime import model_client_cache
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime.identity import (
     AGENT_IDENTITY_FIXED,
@@ -26,7 +31,10 @@ from app.agent_runtime.identity import (
     resolve_agent_run_identity,
 )
 from app.agent_runtime.model_client_cache import clear_model_cache
-from app.agent_runtime.runtime.models import MiddlewareModelCredentialRequiredError
+from app.agent_runtime.runtime.models import (
+    MiddlewareModelCredentialRequiredError,
+    _with_moderation_clients,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.runtime_access_planner import RuntimeAccessPlan, RuntimeAccessPlanner
 from app.credentials.run_subject import subject_for_agent
@@ -42,6 +50,8 @@ from tests.authz.unit_scope_fixture import (
 )
 from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import enable_child_instructions
+
+MODERATION = [{"type": "openai_moderation", "params": {}}]
 
 
 @pytest.fixture(autouse=True)
@@ -315,3 +325,71 @@ async def test_a_child_agent_middleware_model_runs_on_the_child_route(
         "https://child-gateway.example/v1/chat/completions",
         "child-key",
     )
+
+
+def _moderation(cfg: AgentConfig) -> tuple[Any, Any]:
+    [config] = _with_moderation_clients(MODERATION, cfg)
+    return config["params"]["client"], config["params"]["async_client"]
+
+
+async def test_two_runs_on_one_route_share_the_moderation_clients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _stop_at_middleware_build(monkeypatch)
+    route = "https://openai-proxy.example/v1"
+
+    await _prepare(_cfg(base_url=route, middleware=MODERATION))
+    await _prepare(_cfg(base_url=route, middleware=MODERATION))
+
+    first, second = ([config["params"] for config in configs] for configs in captured)
+    assert first[0]["client"] is second[0]["client"]
+    assert first[0]["async_client"] is second[0]["async_client"]
+    for client in (first[0]["client"], first[0]["async_client"]):
+        assert (str(client.base_url), client.api_key) == (f"{route}/", "sk-agent-route")
+        assert not client.is_closed()
+
+
+@pytest.mark.parametrize(
+    ("key", "base_url", "endpoint"),
+    [
+        ("sk-other-key", None, "https://api.openai.com/v1/"),
+        ("sk-agent-route", "https://other-proxy.example/v1", "https://other-proxy.example/v1/"),
+    ],
+)
+def test_another_key_or_route_gets_its_own_moderation_clients(
+    key: str, base_url: str | None, endpoint: str
+) -> None:
+    first = _moderation(_cfg())
+    second = _moderation(_cfg(key=key, base_url=base_url))
+
+    assert first[0] is not second[0]
+    assert first[1] is not second[1]
+    for client in second:
+        assert (str(client.base_url), client.api_key) == (endpoint, key)
+
+
+def test_an_evicted_moderation_pair_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Moderation clients share the chat model cache's bound.
+    monkeypatch.setattr(model_client_cache, "_MODEL_CACHE_MAXSIZE", 1)
+
+    oldest = _moderation(_cfg(key="sk-oldest"))
+    newest = _moderation(_cfg(key="sk-newest"))
+
+    assert [client.is_closed() for client in oldest] == [True, True]
+    assert [client.is_closed() for client in newest] == [False, False]
+    assert _moderation(_cfg(key="sk-newest"))[1] is newest[1]
+
+
+def test_clear_model_cache_closes_the_moderation_clients() -> None:
+    kept = _moderation(_cfg())
+
+    clear_model_cache()
+
+    assert [client.is_closed() for client in kept] == [True, True]
+    assert _moderation(_cfg())[1] is not kept[1]
+
+
+def test_the_moderation_cache_is_not_keyed_by_the_key() -> None:
+    _moderation(_cfg(key="sk-never-a-cache-key"))
+
+    assert "sk-never-a-cache-key" not in repr(list(model_client_cache._MODERATION_CLIENTS))

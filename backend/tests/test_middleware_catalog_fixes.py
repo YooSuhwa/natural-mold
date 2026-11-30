@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -29,6 +30,7 @@ from app.agent_runtime.middleware_registry import (
     build_middleware_instances,
     get_provider_middleware,
 )
+from app.agent_runtime.model_client_cache import clear_model_cache
 from app.agent_runtime.runtime.models import (
     MiddlewareModelCredentialRequiredError,
     OpenAIModerationModelRequiredError,
@@ -40,6 +42,14 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 
 MODERATION = [{"type": "openai_moderation", "params": {}}]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_moderation_clients() -> Iterator[None]:
+    """Moderation clients are kept per key and route; each test builds them on its own wire."""
+    clear_model_cache()
+    yield
+    clear_model_cache()
 
 
 def _cfg(**overrides: Any) -> AgentConfig:
