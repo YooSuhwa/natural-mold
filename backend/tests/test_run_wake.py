@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
@@ -45,18 +46,16 @@ def _isolated() -> Iterator[None]:
     registry._TYPES.update(saved)  # noqa: SLF001
 
 
-async def _started_run(
+@asynccontextmanager
+async def _running_run(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
-    release: asyncio.Event,
-    *,
-    started: asyncio.Event | None = None,
-) -> tuple[uuid.UUID, uuid.UUID]:
-    """A run that executes in this process until ``release`` is set."""
+) -> AsyncIterator[tuple[uuid.UUID, uuid.UUID, asyncio.Event, asyncio.Task[None]]]:
+    """Keep the executor running while the test reads or changes the run."""
+    started, release = asyncio.Event(), asyncio.Event()
 
     async def executor(_cfg: Any, _payload: Any, **_: Any) -> AsyncGenerator[str, None]:
-        if started is not None:
-            started.set()
+        started.set()
         await release.wait()
         if False:
             yield ""
@@ -76,8 +75,17 @@ async def _started_run(
     )
     await db.commit()
     await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
-    [run_id] = conversation_run_worker.get_run_task_registry().active_run_ids()
-    return conversation_id, run_id
+    registry = conversation_run_worker.get_run_task_registry()
+    [run_id] = registry.active_run_ids()
+    task = registry.get(run_id)
+    assert task is not None
+    try:
+        # Entering the executor means the running transition is already committed.
+        await asyncio.wait_for(started.wait(), 15)
+        yield conversation_id, run_id, release, task
+    finally:
+        release.set()
+        await asyncio.wait_for(task, 15)
 
 
 async def test_a_wake_is_sent_at_commit_and_never_on_rollback(db: AsyncSession) -> None:
@@ -107,20 +115,42 @@ async def test_a_commit_between_read_and_sleep_still_wakes(db: AsyncSession) -> 
         assert await waiter.wait(0.01) is False  # one commit wakes once
 
 
+@pytest.mark.parametrize("notification", [True, False], ids=["notified", "timer"])
 async def test_wait_run_returns_when_the_run_has_ended(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, notification: bool
 ) -> None:
-    release = asyncio.Event()
-    conversation_id, run_id = await _started_run(db, monkeypatch, release)
-    # The slow timer would not fire within this test: only the commit's wake ends the wait.
-    monkeypatch.setattr(lifecycle, "_UNHEARD_SECONDS", 30.0)
+    async with _running_run(db, monkeypatch) as (conversation_id, run_id, release, worker_task):
+        if not notification:
 
-    waiting = asyncio.create_task(wait_run(OWNER, run_id, seconds=20, sessions=TestSession))
-    await asyncio.sleep(0.05)
-    assert not waiting.done()
-    release.set()
-    outcome = await asyncio.wait_for(waiting, 5)
+            async def lost(_db: AsyncSession, _key: object) -> None:
+                return None
 
+            monkeypatch.setattr(wake, "announce", lost)
+        # In notification mode any timer expiry fails the test's outer deadline.
+        interval = 30.0 if notification else 0.05
+        monkeypatch.setattr(lifecycle, "_UNHEARD_SECONDS", interval)
+        monkeypatch.setattr(lifecycle, "_HEARD_SECONDS", interval)
+        entering_wait = asyncio.Event()
+        wait_for_wake = wake.Waiter.wait
+        wake_results: list[bool] = []
+
+        async def wait_after_commit(waiter: wake.Waiter, seconds: float) -> bool:
+            entering_wait.set()
+            # The reader has subscribed and released its transaction. On the shared
+            # SQLite connection it can read again once the worker has committed.
+            await asyncio.shield(worker_task)
+            woke = await wait_for_wake(waiter, seconds)
+            wake_results.append(woke)
+            return woke
+
+        monkeypatch.setattr(wake.Waiter, "wait", wait_after_commit)
+        async with asyncio.timeout(15), asyncio.TaskGroup() as readers:
+            waiting = readers.create_task(wait_run(OWNER, run_id, seconds=30, sessions=TestSession))
+            await entering_wait.wait()
+            release.set()
+        outcome = waiting.result()
+
+    assert wake_results == [notification]
     assert outcome is not None
     assert (outcome.conversation_id, outcome.status, outcome.ended) == (
         conversation_id,
@@ -129,65 +159,31 @@ async def test_wait_run_returns_when_the_run_has_ended(
     )
 
 
-async def test_wait_run_reads_again_when_no_wake_arrives(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Another API instance whose listener is down: the run row is still the answer."""
-    release = asyncio.Event()
-    _, run_id = await _started_run(db, monkeypatch, release)
-
-    async def lost(_db: AsyncSession, _key: object) -> None:
-        return None
-
-    monkeypatch.setattr(wake, "announce", lost)
-    monkeypatch.setattr(lifecycle, "_UNHEARD_SECONDS", 0.05)
-    waiting = asyncio.create_task(wait_run(OWNER, run_id, seconds=20, sessions=TestSession))
-    await asyncio.sleep(0.05)
-    release.set()
-
-    outcome = await asyncio.wait_for(waiting, 5)
-    assert outcome is not None and outcome.status == "completed"
-
-
 async def test_wait_run_reports_a_run_that_is_still_working(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    started, release = asyncio.Event(), asyncio.Event()
-    _, run_id = await _started_run(db, monkeypatch, release, started=started)
-    try:
-        # The executor is entered only after the worker commits the running state.
-        await asyncio.wait_for(started.wait(), 10)
+    async with _running_run(db, monkeypatch) as (_, run_id, _, _):
         outcome = await wait_run(OWNER, run_id, seconds=0.1, sessions=TestSession)
         assert outcome is not None
         assert (outcome.status, outcome.ended) == ("running", False)
         # Someone else's scope has no such run, whatever its state.
         stranger = unit_context(uuid.uuid4())
         assert await wait_run(stranger, run_id, seconds=0.1, sessions=TestSession) is None
-    finally:
-        release.set()
-        task = conversation_run_worker.get_run_task_registry().get(run_id)
-        if task is not None:
-            await task
 
 
 async def test_a_run_transition_wakes_its_conversation(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    release = asyncio.Event()
-    conversation_id, run_id = await _started_run(db, monkeypatch, release)
-    with wake.Waiter(conversation_id) as waiter:
-        async with TestSession() as other:
-            run = await other.scalar(
-                select(ConversationRun).where(ConversationRun.id == run_id).with_for_update()
-            )
-            assert run is not None
-            await conversation_run_service.request_cancel_run(other, run)
-            await other.commit()
-        assert await waiter.wait(5) is True
-    release.set()
-    task = conversation_run_worker.get_run_task_registry().get(run_id)
-    if task is not None:
-        await asyncio.gather(task, return_exceptions=True)
+    async with _running_run(db, monkeypatch) as (conversation_id, run_id, _, _):
+        with wake.Waiter(conversation_id) as waiter:
+            async with TestSession() as other:
+                run = await other.scalar(
+                    select(ConversationRun).where(ConversationRun.id == run_id).with_for_update()
+                )
+                assert run is not None
+                await conversation_run_service.request_cancel_run(other, run)
+                await other.commit()
+            assert await waiter.wait(5) is True
 
 
 async def test_an_enqueued_job_is_claimed_without_waiting_for_the_poll(db: AsyncSession) -> None:
