@@ -39,6 +39,7 @@ from app.agent_runtime.runtime.goal_run import (
     readable_goal_tool_configs,
 )
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
+from app.agent_runtime.runtime.middleware_slots import root_input_stack
 from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalNoticeMiddleware,
@@ -312,16 +313,14 @@ def build_preparation_inputs(
     )
     if trigger or cfg.unattended_approval is not None:
         _refuse_unattended_approvals(sources, bindings, root_tools, child_sets)
-    root_middleware: list[AgentMiddleware[Any, Any, Any]] = []
-    if cfg.run_path == "chat":
-        root_middleware.append(OmittedMediaMiddleware())
+    goal_middleware: list[AgentMiddleware[Any, Any, Any]] = []
     if cfg.goal_context or cfg.goal_followup:
         readers = [
             tool
             for tool, origin in zip(root_tools.tools, root_tools.origins, strict=True)
             if origin.source == "builtin" and origin.key in GOAL_READ_BUILTINS
         ]
-        root_middleware.append(
+        goal_middleware.append(
             GoalRunMiddleware(
                 cfg.thread_id, cfg.goal_context, automatic=cfg.goal_followup, read_tools=readers
             )
@@ -331,13 +330,16 @@ def build_preparation_inputs(
     conversation_prefix = f"/conversations/{cfg.thread_id}"
     # Same write surface as the stored policy: inspect mode gets no write route.
     writes = _write_allowed(cfg)
-    root_middleware.extend(
-        root_steer_middleware(
+    root_middleware = root_input_stack(
+        prepared_goal=goal_middleware,
+        omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
+        steer=root_steer_middleware(
             cfg, run_id=sources.run_id, is_trigger_mode=trigger, prepared_output_root=output
-        )
+        ),
+        memory_recall=[MemoryRecallMiddleware(cfg.memory_recall_block)]
+        if cfg.memory_recall_block
+        else (),
     )
-    if cfg.memory_recall_block:
-        root_middleware.append(MemoryRecallMiddleware(cfg.memory_recall_block))
     return PreparationInputs(
         private_summary_history=isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat",
         independent_job=cfg.independent_job,

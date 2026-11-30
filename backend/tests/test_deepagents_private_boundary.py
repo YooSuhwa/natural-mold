@@ -87,7 +87,6 @@ SIGNATURES: dict[str, list[str]] = {
         "required_names",
     ],
     "append_prompt_caching_middleware": ["middleware"],
-    "resolve_model": ["model"],
 }
 
 

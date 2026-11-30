@@ -35,7 +35,7 @@ from app.agent_runtime.runtime.connection_guard_order import (
     order_connection_guard,
     settle_connection_guard_approval,
 )
-from app.agent_runtime.runtime.goal_run import GoalRunMiddleware
+from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
 from app.conversation_reference import ConversationReferenceTool
@@ -472,12 +472,7 @@ def build_agent_impl(
         )
     # A prepared task interceptor may execute a child without calling the next wrapper.
     # Put the goal restriction ahead of it and of application tool emulators in both graphs.
-    goal_checks = [item for item in middleware or () if isinstance(item, GoalRunMiddleware)]
-    if goal_checks:
-        compatible_middleware = [
-            *goal_checks,
-            *(item for item in compatible_middleware if not isinstance(item, GoalRunMiddleware)),
-        ]
+    compatible_middleware = place_goal_restrictions(middleware or (), compatible_middleware)
     # Recovery-aware graphs are built inside the worker's fenced scope. Keeping this
     # last puts tool receipts inside the existing guardrail and connection checks.
     if prepared_task_middleware is None:

@@ -7,7 +7,7 @@ moves one fails a test instead of a run.
 
 Why each group is needed:
 
-* graph assembly (``graph``, ``_excluded_middleware``, ``_models``, ``_tools``,
+* graph assembly (``graph``, ``_excluded_middleware``, ``_tools``,
   ``_prompt_caching``, ``_tool_exclusion``, ``harness_profiles``): a prepared lease
   compiles each child's stack ahead of the run exactly as ``create_deep_agent`` would
   (``prepared_child_stack``);
@@ -28,7 +28,6 @@ from deepagents._excluded_middleware import (
     _validate_excluded_middleware_config,
     _verify_excluded_middleware_coverage,
 )
-from deepagents._models import resolve_model
 from deepagents._tools import _apply_tool_description_overrides
 from deepagents.backends.utils import _get_backend_read_file_type
 from deepagents.graph import (
@@ -72,5 +71,4 @@ __all__ = [
     "_validate_excluded_middleware_config",
     "_verify_excluded_middleware_coverage",
     "append_prompt_caching_middleware",
-    "resolve_model",
 ]

@@ -36,6 +36,7 @@ from app.agent_runtime.deep_agent_factory import (
 )
 from app.agent_runtime.filesystem_permissions import add_scoped_offload_permissions
 from app.agent_runtime.offload_storage import ScopedOffloadBackend
+from app.agent_runtime.runtime.middleware_slots import place_summarizer
 from app.agent_runtime.runtime_facade_bindings import runtime_attr
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_NAMES
@@ -275,19 +276,15 @@ def build_agent(
             if archive_chat_history
             else LegacyArchiveSummarizationMiddleware
         )
-        middleware = [
-            *(
-                item
-                for item in middleware or ()
-                if _middleware_name_impl(item) != _SUMMARIZATION_MIDDLEWARE_NAME
-            ),
+        middleware = place_summarizer(
+            middleware or (),
             summarizer(
                 model=model,
                 backend=backend,
                 trim_tokens_to_summarize=None,
                 **compute_summarization_defaults(model),
             ),
-        ]
+        )
     return _build_agent_impl(
         model=model,
         tools=effective_tools,

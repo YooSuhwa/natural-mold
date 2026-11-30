@@ -116,6 +116,31 @@ The backend keeps the Router -> Service -> Model direction:
 | `middleware_registry.py` | 22 middleware catalog and explicit/provider middleware split |
 | `subagents.py` | parent/child agent delegation config |
 
+### Middleware assembly
+
+`agent_runtime/runtime/middleware_slots.py` places the app's input middleware
+for ordinary and prepared roots. Delegated dispatch wraps the app's configured
+middleware. Steer stages the next input before attachment projection. The input
+guardrail can then inspect the expanded blocks. The goal restriction runs before
+app tool handlers that may execute directly. Recovery receipts wrap only calls that
+passed the connection and guardrail checks. Archiving uses Deep Agents' native
+summarization slot by middleware name.
+
+Prepared children resolve string models through LangChain's public
+`init_chat_model` with Deep Agents' provider profiles. The installed Deep Agents
+factory exposes a public root factory and accepts compiled children. It currently
+does not expose the declarative child-stack builder that is needed before compile
+to attach lease guards, project the allowed tools and validate output variants.
+The prepared-child tests compare against the installed declarative stack.
+
+The remaining internal calls are catalogued in `agent_runtime/deepagents_private.py`.
+For graph and harness assembly, migrate as the upstream child builder exposes
+the filesystem binding, profile, middleware exclusions and tool descriptions.
+Replace the two approval helpers together after proving filesystem and inherited
+interrupt rules match. For file and inline media handling, use provider/SDK
+formats with fixtures for permission failures, URL rewrites and summary replay.
+The boundary test catches installed signature changes while these paths migrate.
+
 ### Chat Flow
 
 Legacy SSE path:
