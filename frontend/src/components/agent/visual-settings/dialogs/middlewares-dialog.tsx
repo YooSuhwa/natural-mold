@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { middlewareTypesMissingFromCatalog } from '@/lib/agents/middleware-catalog'
 import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import type { MiddlewareRegistryItem } from '@/lib/types'
 
@@ -62,6 +63,11 @@ export function MiddlewaresDialog({
     () => allMiddlewares.filter((m) => selectedTypes.has(m.type)),
     [allMiddlewares, selectedTypes],
   )
+  // Not allMiddlewares: it is [] while the catalog loads, which would list every saved type.
+  const missing = useMemo(
+    () => middlewareTypesMissingFromCatalog(selectedTypes, providedAll ?? fetched),
+    [selectedTypes, providedAll, fetched],
+  )
   const available = useMemo(() => {
     const q = query.trim().toLowerCase()
     return allMiddlewares
@@ -88,6 +94,7 @@ export function MiddlewaresDialog({
           <CurrentColumn
             isLoading={isLoading}
             selected={selected}
+            missing={missing}
             onRemove={onToggleMiddleware}
             t={t}
           />
@@ -110,26 +117,34 @@ export function MiddlewaresDialog({
 function CurrentColumn({
   isLoading,
   selected,
+  missing,
   onRemove,
   t,
 }: {
   isLoading: boolean
   selected: MiddlewareRegistryItem[]
+  missing: string[]
   onRemove: (type: string) => void
   t: ReturnType<typeof useTranslations>
 }) {
+  const count = selected.length + missing.length
   return (
     <section className="flex min-h-0 flex-col">
-      <h3 className="mb-3 text-sm font-medium">{t('current', { count: selected.length })}</h3>
+      <h3 className="mb-3 text-sm font-medium">{t('current', { count })}</h3>
       <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1 sm:h-[60vh]">
         {isLoading ? (
           <Skeleton className="h-20 w-full" />
-        ) : selected.length === 0 ? (
+        ) : count === 0 ? (
           <EmptyBox>{t('selectedEmpty')}</EmptyBox>
         ) : (
-          selected.map((m) => (
-            <SelectedCard key={m.type} item={m} onRemove={() => onRemove(m.type)} />
-          ))
+          <>
+            {selected.map((m) => (
+              <SelectedCard key={m.type} item={m} onRemove={() => onRemove(m.type)} />
+            ))}
+            {missing.map((type) => (
+              <MissingCard key={type} type={type} onRemove={() => onRemove(type)} />
+            ))}
+          </>
         )}
       </div>
     </section>
@@ -219,19 +234,41 @@ function SelectedCard({ item, onRemove }: { item: MiddlewareRegistryItem; onRemo
         </>
       }
       categoryBadgeVariant="secondary"
-      action={
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onRemove}
-          className="shrink-0"
-          aria-label={t('removeNamed', { name: item.display_name })}
-        >
-          <Trash2Icon className="size-3.5" />
-          {t('remove')}
-        </Button>
-      }
+      action={<RemoveButton name={item.display_name} onRemove={onRemove} />}
     />
+  )
+}
+
+/** A saved type the catalog does not list, shown by its type so it can be removed. */
+function MissingCard({ type, onRemove }: { type: string; onRemove: () => void }) {
+  const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
+  return (
+    <div className="flex items-center gap-3 rounded-lg border p-3">
+      <span className="moldy-dashboard-action-icon moldy-status-warn flex size-8 shrink-0 items-center justify-center rounded-md">
+        <LayersIcon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-mono text-sm font-medium">{type}</p>
+        <p className="moldy-ui-caption text-muted-foreground">{t('missing')}</p>
+      </div>
+      <RemoveButton name={type} onRemove={onRemove} />
+    </div>
+  )
+}
+
+function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }) {
+  const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={onRemove}
+      className="shrink-0"
+      aria-label={t('removeNamed', { name })}
+    >
+      <Trash2Icon className="size-3.5" />
+      {t('remove')}
+    </Button>
   )
 }
 

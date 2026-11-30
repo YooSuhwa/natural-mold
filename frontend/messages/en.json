@@ -2185,6 +2185,8 @@
           "test_only": "It is a test-only feature and does not run. Remove it."
         },
         "disabledShort": "Not running",
+        "missing": "It is not in the middleware list, so its saved setting is not used when the agent runs. Remove it.",
+        "missingShort": "Not in list",
         "selectToPreview": "Select To Preview",
         "configSchema": "Config Schema",
         "providerOnly": "{provider} only",

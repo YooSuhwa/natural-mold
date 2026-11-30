@@ -69,7 +69,7 @@ export default function VisualSettingsPage({ params }: { params: Promise<{ agent
           models={models ?? EMPTY_RESOURCE_LIST}
           tools={tools ?? EMPTY_RESOURCE_LIST}
           skills={skills ?? EMPTY_RESOURCE_LIST}
-          middlewares={middlewares ?? EMPTY_RESOURCE_LIST}
+          middlewares={middlewares}
           triggers={triggers ?? EMPTY_RESOURCE_LIST}
         />
       </fieldset>

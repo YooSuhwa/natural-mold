@@ -75,6 +75,7 @@ export interface VisualSettingsFlowProps {
   models: Model[]
   tools: Tool[]
   skills: Skill[]
+  /** Undefined until the catalog has loaded. */
   middlewares?: MiddlewareRegistryItem[]
   triggers?: AgentTrigger[]
   mode?: 'create' | 'edit'
@@ -96,7 +97,6 @@ const FLOW_EDGE = {
   middlewares: 'var(--flow-edge-middlewares)',
 } as const
 
-const EMPTY_MIDDLEWARES: MiddlewareRegistryItem[] = []
 const EMPTY_TRIGGERS: AgentTrigger[] = []
 
 function edgeStyle(stroke: string, active: boolean, opacity = 0.3): Edge['style'] {
@@ -111,7 +111,7 @@ export function VisualSettingsFlow({
   models,
   tools,
   skills,
-  middlewares = EMPTY_MIDDLEWARES,
+  middlewares,
   triggers = EMPTY_TRIGGERS,
   mode = 'edit',
   embedded = false,

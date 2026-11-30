@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { WrenchIcon, LayersIcon, ServerIcon, SparklesIcon } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
+import { middlewareTypesMissingFromCatalog } from '@/lib/agents/middleware-catalog'
 import { useAttachableTools } from '@/lib/hooks/use-attachable-tools'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useAllMcpTools } from '@/lib/hooks/use-mcp-servers'
@@ -196,6 +197,7 @@ function MiddlewaresBox({
   const { data: middlewares } = useMiddlewares()
 
   const selected = middlewares?.filter((mw) => selectedMiddlewareTypes.has(mw.type)) ?? []
+  const missing = middlewareTypesMissingFromCatalog(selectedMiddlewareTypes, middlewares)
 
   return (
     <div className="rounded-lg border">
@@ -210,7 +212,7 @@ function MiddlewaresBox({
         <div className="p-3">
           <Skeleton className="h-12 w-full" />
         </div>
-      ) : selected.length === 0 ? (
+      ) : selected.length + missing.length === 0 ? (
         <div className="px-4 py-6 text-center text-sm text-muted-foreground">
           {t('middlewaresEmpty')}
         </div>
@@ -223,6 +225,15 @@ function MiddlewaresBox({
               name={mw.display_name}
               note={mw.disabled_reason ? tm('disabledShort') : undefined}
               onRemove={() => onToggleMiddleware(mw.type)}
+            />
+          ))}
+          {missing.map((type) => (
+            <Row
+              key={type}
+              icon={<LayersIcon className="size-3.5 text-muted-foreground" />}
+              name={type}
+              note={tm('missingShort')}
+              onRemove={() => onToggleMiddleware(type)}
             />
           ))}
         </div>
