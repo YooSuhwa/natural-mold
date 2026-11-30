@@ -757,6 +757,31 @@ async def test_an_unsupported_target_is_not_offered_and_a_stale_offer_cannot_lau
     )
 
 
+async def test_stored_middleware_that_never_runs_keeps_a_target_offered(
+    db: AsyncSession, parent: Parent
+) -> None:
+    """A disabled or unknown stored type installs nothing; one that runs still refuses."""
+    conversation = await db.get(Conversation, parent.scope.conversation_id)
+    assert conversation is not None
+    agent_id = parent.target.agent_id
+    child = await db.get(Agent, uuid.UUID(agent_id))
+    assert child is not None
+    never = [{"type": "shell_tool", "params": {}}, {"type": "retired_type", "params": {}}]
+    child.middleware_configs = never
+    await db.commit()
+    policy = RuntimePolicyV1.model_validate(
+        {"version": 1, "async_subagents": {"agents": {agent_id: {}}}}
+    )
+    spec = {"name": "child", "_moldy_actor_id": agent_id}
+
+    offered = await async_subagent_targets(db, conversation, OWNER, policy, [spec])
+    assert [target.agent_id for target in offered] == [agent_id]
+
+    child.middleware_configs = [*never, {"type": "tool_retry", "params": {}}]
+    await db.commit()
+    assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
+
+
 async def test_a_company_allows_background_work_before_its_agents_use_it(
     db: AsyncSession, parent: Parent, monkeypatch: pytest.MonkeyPatch
 ) -> None:

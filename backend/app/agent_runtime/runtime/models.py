@@ -63,12 +63,18 @@ def _resolve_middleware_model_params(
     The caller provides only user-owned provider keys; missing keys become a
     clear 422 error before LangChain model construction.
     """
+    from app.agent_runtime.middleware_registry import never_runs
+
     # Call-time facade lookup: 테스트가 runtime_component_builder.create_chat_model
     # 을 patch 하므로 builder 모듈 경유로 조회해야 patch 가 유효하다 (monkeypatch 투명성).
     from app.agent_runtime.runtime_component_builder import create_chat_model
 
     resolved = []
     for config in configs:
+        if never_runs(str(config.get("type"))):
+            # The build skips it; its stored model must not stop the run either.
+            resolved.append(config)
+            continue
         params = dict(config.get("params", {}))
         for field_name in _MIDDLEWARE_MODEL_FIELDS:
             val = params.get(field_name)

@@ -4,6 +4,8 @@
   installs its own ``summarization``), and the builder stored any name its model wrote.
 * An unknown stored type failed request validation, so an agent carrying one could not be
   saved at all: the settings screen sends stored entries back.
+* An entry that never runs (unknown or disabled type) still kept the run off the lease,
+  off background targets and off recovery, and its stored model could stop the run.
 """
 
 from __future__ import annotations
@@ -18,7 +20,10 @@ from app.agent_runtime.middleware_registry import (
     MIDDLEWARE_REGISTRY,
     get_middleware_registry,
     is_offered,
+    never_runs,
 )
+from app.agent_runtime.runtime.models import MiddlewareModelCredentialRequiredError
+from app.agent_runtime.runtime_component_builder import _resolve_middleware_model_params
 from app.models.agent import Agent
 from app.schemas.builder import BuilderStatus
 from app.services.builder_service import _get_middlewares_catalog, confirm_build, create_session
@@ -44,6 +49,14 @@ def test_the_offered_set_is_what_the_settings_picker_shows() -> None:
     for hidden in (*RUNTIME_INSTALLED, "anthropic_prompt_caching"):
         assert not is_offered(hidden), hidden
     assert is_offered("human_in_the_loop")  # its stored interrupt_on is read at run time
+
+
+def test_never_runs_is_an_unknown_or_disabled_type() -> None:
+    assert never_runs("retired_type") and never_runs("")
+    assert never_runs("shell_tool") and never_runs("model_fallback")
+    assert not never_runs("tool_retry")
+    assert not never_runs("human_in_the_loop")
+    assert not never_runs("summarization")
 
 
 @pytest.mark.asyncio
@@ -130,3 +143,14 @@ async def test_update_keeps_a_stored_unknown_entry_and_refuses_a_new_one(
     dropped = await client.put(f"/api/agents/{agent_id}", json={"middleware_configs": []})
     assert dropped.status_code == 200
     assert dropped.json()["middleware_configs"] == []
+
+
+def test_a_stored_model_on_an_entry_that_never_runs_does_not_stop_the_run() -> None:
+    """Readiness calls it skipped; resolving its model needed a key the run does not carry."""
+    keys: dict[str, str | None] = {"openai": "sk-agent"}
+    for skipped in ("llm_tool_emulator", "retired_type"):
+        config = {"type": skipped, "params": {"model": "anthropic:claude-haiku-4-5"}}
+        assert _resolve_middleware_model_params([config], keys) == [config]
+    running = {"type": "llm_tool_selector", "params": {"model": "anthropic:claude-haiku-4-5"}}
+    with pytest.raises(MiddlewareModelCredentialRequiredError):
+        _resolve_middleware_model_params([running], keys)

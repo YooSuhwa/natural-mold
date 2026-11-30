@@ -267,6 +267,32 @@ async def test_unsupported_shapes_fail_typed_before_marker(
     assert row is not None and row.status == "queued" and row.runtime_materialized_at is None
 
 
+@pytest.mark.asyncio
+async def test_stored_middleware_that_never_runs_does_not_keep_the_run_off_the_lease(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disabled or unknown stored type installs nothing on either path (one that runs
+    still refuses: ``CASES["middleware"]``)."""
+    kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db)
+    for agent_id in (seeded.graph.agent_id, seeded.child_agent_id):
+        agent = await db.get(Agent, agent_id)
+        assert agent is not None
+        agent.middleware_configs = [
+            {"type": "shell_tool", "params": {"startup_commands": ["id"]}},
+            {"type": "retired_type", "params": {}},
+        ]
+    await db.commit()
+    prepare = akit.resolver(seeded, tmp_path, akit.Memory())
+
+    lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
+
+    assert lease.binding.run_id == seeded.run_id
+    assert f"root/{seeded.child_name}" in lease.binding.participant_paths
+    await get_prepared_run_registry().terminalize(seeded.run_id)
+
+
 def test_prepared_run_lease_gate_defaults_off() -> None:
     assert settings.prepared_run_lease_enabled is False
 

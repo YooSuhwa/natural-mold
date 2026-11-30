@@ -707,6 +707,15 @@ def is_offered(middleware_type: str) -> bool:
     )
 
 
+def never_runs(middleware_type: str) -> bool:
+    """A stored type the run goes on without: unknown, or disabled.
+
+    It installs nothing, so it must not change what a run may do (the lease, background
+    targets, recovery, a model its params name).
+    """
+    return middleware_type not in MIDDLEWARE_REGISTRY or is_disabled(middleware_type)
+
+
 def run_blocker(
     middleware_type: str, provider: str | None, params: Any = None
 ) -> Literal["skipped", "fails"] | None:
@@ -716,7 +725,7 @@ def run_blocker(
     the run raises: OpenAI moderation needs the agent's own OpenAI model route, and a
     middleware ``provider:model`` gets only the agent's own provider key.
     """
-    if middleware_type not in MIDDLEWARE_REGISTRY or is_disabled(middleware_type):
+    if never_runs(middleware_type):
         return "skipped"
     if middleware_type == "openai_moderation" and provider != "openai":
         return "fails"
