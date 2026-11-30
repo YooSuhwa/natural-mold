@@ -874,6 +874,23 @@ def test_dot_paths_in_the_runs_own_trees_follow_their_allow_rules(rule_set: str)
     assert decide("write", "/runtime/thread-a/skills/selected/.config/defaults.json") == "deny"
 
 
+@pytest.mark.parametrize("rule_set", ["chat", "stored", "stored-child", "skill-builder"])
+def test_a_run_never_writes_the_preview_cache_the_server_serves(rule_set: str) -> None:
+    """Previews sit next to conversation files and are served as immutable."""
+    from app.agent_runtime.filesystem_permissions import calculate_filesystem_access
+
+    rules = _moldy_rule_sets()[rule_set]
+    preview = "/conversations/thread-a/.previews/chart.png.0123456789abcdef01234567.webp"
+
+    def decide(operation: FilesystemOperation, path: str) -> str:
+        return calculate_filesystem_access(rules, operation, path)[0]
+
+    assert decide("write", preview) == "deny"
+    assert decide("write", "/conversations/thread-a/.previews") == "deny"
+    assert decide("write", "/skill-drafts/session-a/out/.previews/x.webp") == "deny"
+    assert decide("read", preview) == ("deny" if rule_set == "skill-builder" else "allow")
+
+
 def test_dot_paths_in_the_draft_workspace_and_offload_follow_their_allow_rules() -> None:
     from app.agent_runtime.filesystem_permissions import (
         add_scoped_offload_permissions,
