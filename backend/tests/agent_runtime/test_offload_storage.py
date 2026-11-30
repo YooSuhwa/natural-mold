@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Barrier
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
@@ -286,4 +287,5 @@ def test_build_agent_scopes_parent_linked_and_general_purpose_actors(
         )
         # Every summarizer reads refused turns as placeholders (A2).
         assert isinstance(summary, RefusalCopySummarizationMiddleware)
-        assert summary.inner._backend is filesystem.backend
+        # The wrapped summarizer is Deep Agents' private class; only its backend matters.
+        assert cast(Any, summary.inner)._backend is filesystem.backend
