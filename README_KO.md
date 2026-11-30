@@ -306,7 +306,7 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
 | `CHAT_STEER_ENABLED` | `true` | 실행 중 보충 지시의 비상 정지입니다. 사용 여부는 회사 설정과 조직 설정의 기능 항목에서 정합니다(개인 테넌트 기본 켬, 회사 테넌트 기본 끔). |
 | `INDEPENDENT_CHAT_JOBS_ENABLED` | `true` | 독립 작업(에이전트 시작, 사용자 시작)의 설치 전체 긴급 정지 스위치입니다. 서버는 기능을 제공하고, 회사와 조직이 설정 → 기능 화면(`agents.async_subagents`)에서 켭니다. `.env` 편집이나 재시작이 필요 없습니다. |
 | `CHAT_WORK_NOTIFICATIONS_ENABLED` | `true` | 사용자 알림함으로 가는 작업 종료 알림(`chat.work_notifications`)의 설치 전체 긴급 정지 스위치입니다. 다른 것은 멈추지 않습니다. 알림을 꺼도 자식 작업을 맡길 수 있고 결과는 맡긴 대화로 옵니다. 정지 전에 쌓인 알림은 발송됩니다. |
-| `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | 실행 중인 런에 바로 반영하는 지시("지금 반영")에 첨부와 자료 참조를 함께 보낼 수 있게 합니다. 런의 입력과 같은 방식으로 처리합니다. 모든 API와 워커가 이를 읽는 버전이 된 뒤 켭니다. |
+| `CHAT_STEER_ATTACHMENTS_ENABLED` | `false` | 실행 중인 런에 바로 반영하는 지시("지금 반영")에 첨부와 자료 참조를 함께 보낼 수 있게 합니다. 런의 입력과 같은 방식으로 처리합니다. 모든 API와 워커가 이를 읽는 버전이 된 뒤 켭니다(`docs/operator-setup.md` 10절). `false`는 비상 정지로, 새 지시는 거절하고 이미 받은 지시는 첨부와 함께 다음 런으로 넘깁니다. |
 | `INBOX_AGENT_SOURCES_ENABLED` | `true` | 에이전트가 대화에 입력을 넣을 수 있게 합니다(백그라운드 서브에이전트 결과, 부모의 후속 지시, 다른 대화의 요청과 회신). 구버전 서버가 남아 있는 롤링 업그레이드 동안에는 `false`로 두었다가 모든 서버가 이 행을 읽는 버전이 되면 지웁니다(`docs/operator-setup.md` 9.2). 긴급 정지로도 씁니다. 다른 대화의 요청은 사용자가 수신을 켠 뒤 받습니다. |
 | `INBOX_AUTO_RUN_LIMIT`, `INBOX_AUTO_RUN_COST_LIMIT` | `5`, `0` | 사용자가 입력하지 않았는데 한 대화가 연달아 시작할 수 있는 런 수와 그 비용 합계 상한입니다(`0`은 상한 없음). 조직은 횟수를 더 낮출 수 있습니다. |
 | `OPENAI_PROMPT_CACHE_ORG_IDS` | `[]` | 공식 OpenAI API 캐시 키를 사용할 조직의 초기 목록. 회사 설정 → 모델에서 이 회사에 해당하는 조직을 확인하고 저장하면 다음 런부터 회사 목록을 쓴다. 빈 목록도 회사 설정으로 적용한다. 같은 선택을 다시 저장해도 변경 이력이 늘지 않는다. ‘설치 설정 따르기’로 되돌릴 수 있다. |

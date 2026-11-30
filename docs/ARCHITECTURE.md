@@ -315,7 +315,10 @@ the entire attachment projection when present, and the staged reference context 
 present. An unavailable resource can be represented by a note, just as it is on run start.
 An instruction the
 run did not take becomes the next run's input with the same uploads, references and image
-admission.
+admission. A run worker that reads the switch as off, or a run without the attachment
+middleware, does not take such an instruction, nor any after it, so it reaches the next run
+with its files instead of without them (`claim_steers_for_model`; rollout and emergency stop
+in `docs/operator-setup.md` 10).
 `ScopedOffloadBackend` already subclasses CompositeBackend for scoped offloads;
 general StoreBackend-backed memory and async subagent execution remain separate work.
 

@@ -92,6 +92,7 @@ uv run alembic upgrade head
 - `backend/app/security/production_check.py` — 검증 로직 (단일 소스)
 - `backend/app/security/internal_tls_check.py` — 내부 구간 TLS 검증 (7절)
 - `docker-compose.tls.yml` — 내부 구간 TLS Compose 오버레이 (7절)
+- `backend/app/services/steer_inputs.py` — 실행 중 지시의 첨부·참조 처리 (10절)
 
 ---
 
@@ -259,3 +260,56 @@ bash scripts/run-internal-tls-lane.sh
 5. 회사 관리자가 기능 화면에서 필요한 기능을 켜고, 에이전트 편집자나 API 연동이 백그라운드 서브에이전트와 대화 간 요청 정책을 저장합니다.
 
 되돌릴 때는 먼저 `INBOX_AGENT_SOURCES_ENABLED=false`로 새 쓰기를 멈춥니다. 에이전트 출처 행이나 회신 대기 상태가 남아 있으면 i58~i60의 downgrade는 거부합니다. 데이터는 지우지 말고 새 버전으로 다시 올린 뒤 정리하세요.
+
+## 10. 실행 중 지시의 첨부·자료 참조 (`CHAT_STEER_ATTACHMENTS_ENABLED`)
+
+실행 중인 런에 「지금 반영」으로 보내는 지시에 첨부와 자료 참조를 함께 싣는 스위치입니다. 기본값은 `false`이고, 지시 자체(`chat.steer` 기능)는 이 스위치와 별개로 회사·조직 기능 화면에서 켭니다. 이 스위치는 화면이 아니라 프로세스 환경으로 정하며, 값을 바꾸면 프로세스를 다시 시작해야 적용됩니다(설정은 시작할 때 한 번 읽습니다).
+
+### 10.1 값이 정해지는 곳
+
+| 순서 | 출처 | 비고 |
+|---|---|---|
+| 1 | 프로세스 환경 변수 | Compose의 `environment:` 블록은 이 변수를 넘기지 않습니다. 루트 `.env`나 셸에 적어도 컨테이너에 닿지 않습니다. |
+| 2 | `backend/.env` | Compose의 `backend`, `run-worker`, `worker`가 같은 `env_file`을 읽으므로 세 프로세스가 같은 값을 받습니다. 이미지에는 `.env`가 들어가지 않습니다(`backend/.dockerignore`). |
+| 3 | 코드 기본값 | `app/config.py`의 `chat_steer_attachments_enabled`. |
+
+값을 읽는 프로세스는 두 종류입니다. API는 새 지시의 첨부·참조를 받을지(꺼지면 HTTP 409 `STEER_ATTACHMENTS_DISABLED`)와 화면에 첨부 버튼을 보일지(`steer_attachments_enabled`)를 정합니다. 런 워커(`run-worker`, `CHAT_RUN_EXECUTION=api`인 설치는 API 프로세스)는 이미 받은 지시를 지금 런에 넣을지를 정합니다. 일반 `worker`는 대화 런을 맡지 않습니다. Compose 밖에서 배포할 때는 API와 런 워커 배포 모두에 같은 값을 명시하세요. `docker compose config`의 `services.<이름>.environment`에서 실제로 받은 값을 확인할 수 있습니다.
+
+### 10.2 켜기 (혼합 버전 배포 순서)
+
+i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 않습니다. 그런 워커가 첨부가 실린 지시를 가져가면 본문만 모델에 넣고 반영 완료로 기록하므로 파일이 조용히 빠집니다. 그래서 구버전 프로세스가 하나라도 남아 있는 동안에는 켜지 않습니다.
+
+1. 새 버전을 올리기 전에 `backend/.env`(또는 배포 환경)에 `CHAT_STEER_ATTACHMENTS_ENABLED=false`를 명시합니다.
+2. `alembic upgrade head`로 i61·i62를 적용합니다.
+3. API, 런 워커, 일반 워커를 모두 새 버전으로 교체하고 구버전 프로세스가 0개인지 확인합니다.
+4. 비전 미지원 모델을 쓰는 조직이 있으면, 그 조직의 이미지 설명 목적지(조직 설정의 이미지 설명 정책과 외부 접속 허용 호스트)로 런 시작 첨부 이미지가 설명되는지 먼저 확인합니다. 지시의 이미지도 같은 목적지를 씁니다.
+5. 값을 `true`로 바꾸고 런 워커를 먼저, API를 다음에 다시 시작합니다. 이 순서면 API만 켜진 순간이 생겨도 받은 지시는 다음 런으로 넘어갈 뿐 유실되지 않습니다(10.3).
+
+### 10.3 비상 정지 (`false`로 되돌림)
+
+`false`로 바꾸고 API와 런 워커를 다시 시작하면 다음과 같이 동작합니다.
+
+- 새 지시: 첨부나 참조가 있으면 API가 409로 거절하고, 화면은 텍스트만 보내거나 다음 요청으로 보내라고 안내합니다. 본문만 있는 지시는 앞에 기다리는 첨부 지시가 없으면 지금 런에 들어갑니다.
+- 이미 받았지만 런이 아직 가져가지 않은 지시: 런 워커가 가져가지 않습니다. 순서를 지키려고 그 뒤에 온 지시도 함께 기다립니다. 런이 끝나면 같은 첨부·참조·이미지 설명 허용을 실은 다음 런 입력이 되고, 다음 런은 시작할 때 이를 일반 첨부처럼 읽습니다.
+- 런이 이미 가져가 체크포인트에 실린 지시(재시작 뒤 복구된 런 등): 파일을 그대로 읽어 모델에 넣습니다. 스위치는 새로 가져가는 것만 멈춥니다.
+- 대기열의 입력을 지금 런으로 앞당길 때 첨부·참조가 있으면 409로 거절합니다.
+
+런 워커가 켜져 있어도 첨부를 펼치는 미들웨어가 없는 런은 같은 규칙으로 첨부가 실린 지시를 다음 런으로 넘깁니다(`claim_steers_for_model`의 `attachments_ready`).
+
+### 10.4 구버전으로 되돌리기
+
+1. 10.3처럼 `false`로 바꾸고 새 버전의 API와 런 워커를 다시 시작합니다.
+2. 아직 런에 들어가지 않은 첨부·참조 지시가 0건이 될 때까지 기다립니다. 실행 중인 런이 끝나면 다음 런 입력으로 넘어가며 줄어듭니다. `needs_review` 행은 사용자가 처리해야 줄어듭니다.
+
+   ```sql
+   BEGIN;
+   SET LOCAL app.scope = 'platform';
+   SELECT status, count(*) FROM conversation_run_steers
+   WHERE status IN ('pending', 'held', 'needs_review')
+     AND (resource_context IS NOT NULL OR image_description_admission IS NOT NULL
+          OR CAST(attachment_ids AS TEXT) NOT IN ('[]', '[ ]'))
+   GROUP BY status;
+   COMMIT;
+   ```
+
+3. 코드만 되돌리고 스키마는 i62에 둡니다. 새 열은 기본값이 있어 구버전 코드의 쓰기를 막지 않습니다. i61의 downgrade는 첨부·참조가 실린 지시가 한 건이라도 남아 있으면(이미 반영된 기록 포함) 거부합니다. i62의 downgrade는 목표 없는 대화 작업공간이 있으면 거부합니다. 기록을 지우지 말고, 필요하면 새 버전으로 다시 올린 뒤 정리하세요.
