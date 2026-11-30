@@ -90,6 +90,27 @@ async def test_host_memo_lock_serializes_writers_without_blocking_the_event_loop
     assert agent_memo_files.read_memo(agent_id) == "onetwo"
 
 
+async def test_memo_committed_during_cancellation_is_still_published() -> None:
+    agent_id = uuid4()
+    at_commit = asyncio.Event()
+    release = asyncio.Event()
+
+    async def commit() -> None:
+        at_commit.set()
+        await release.wait()
+
+    write = asyncio.create_task(
+        agent_memo_files.commit_then_write(agent_id, lambda _: "committed", commit)
+    )
+    await asyncio.wait_for(at_commit.wait(), timeout=5)
+    write.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(write, timeout=5)
+    assert agent_memo_files.read_memo(agent_id) == "committed"
+
+
 async def test_runners_read_and_propose_editors_write_and_decide(
     client: AsyncClient, install
 ) -> None:

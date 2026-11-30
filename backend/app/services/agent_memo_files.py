@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from app.agent_runtime.runtime_config import runtime_data_dir
+from app.services.cancel_deferred import finish_then_cancel
 
 
 def memo_path(agent_id: uuid.UUID) -> Path:
@@ -63,14 +64,19 @@ async def commit_then_write(
         tmp = path.with_name(f".AGENTS.md.{uuid.uuid4().hex}.tmp") if content else None
         if tmp is not None:
             tmp.write_text(content, encoding="utf-8")
-        try:
+
+        async def publish() -> None:
             await commit()
-        except BaseException:
+            if tmp is None:
+                path.unlink(missing_ok=True)
+            else:
+                tmp.replace(path)
+
+        try:
+            # Keep the memo locked through publication if a client disconnects
+            # while the database commit is in flight.
+            await finish_then_cancel(publish())
+        finally:
             if tmp is not None:
                 tmp.unlink(missing_ok=True)
-            raise
-        if tmp is None:
-            path.unlink(missing_ok=True)
-        else:
-            tmp.replace(path)
         return content
