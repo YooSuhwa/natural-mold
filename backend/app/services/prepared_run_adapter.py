@@ -52,9 +52,9 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import live_proof
 from app.child_tasks.persistence import has_open_child_tasks
-from app.config import settings
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found
+from app.feature_settings import child_instructions_allowed
 from app.guardrails.approval import has_approval_rules
 from app.guardrails.pinning import run_guardrails
 from app.guardrails.run import effective_rules, guardrail_versions
@@ -239,7 +239,7 @@ class PreparedRunResolver:
         refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
         track_child_tasks = False
         if resolved.children and cfg.run_path == "chat" and not trigger:
-            track_child_tasks = settings.child_tasks_enabled or (
+            track_child_tasks = await child_instructions_allowed(db, request.context) or (
                 run.source == "resume"
                 and run.parent_run_id is not None
                 and await has_open_child_tasks(

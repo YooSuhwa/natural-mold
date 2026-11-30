@@ -21,8 +21,8 @@ from app.agent_runtime.runtime_component_builder import (
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.authz.agent_execution_scope import AgentExecutionTarget, require_executable_agent_tree
-from app.config import settings
 from app.error_codes import agent_not_found
+from app.feature_settings import child_instructions_allowed
 from app.guardrails.tool_risk import skills_on
 from app.models.agent import Agent
 from app.services import chat_service
@@ -133,7 +133,7 @@ async def build_subagents_config(
 
         conversation_id = parse_uuid(parent_cfg.thread_id)
         if conversation_id and (
-            settings.child_tasks_enabled
+            await child_instructions_allowed(db, parent_cfg.org_context)
             or await has_open_child_tasks(
                 db, context=parent_cfg.org_context, conversation_id=conversation_id
             )

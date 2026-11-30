@@ -73,6 +73,7 @@ CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
 WORK_NOTICE_DELIVERY: Final = "chat.work_notifications.delivery"
 AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
 ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
+ASYNC_CHILD_INSTRUCTIONS: Final = "agents.async_subagents.child_instructions"
 ASYNC_MAX_CONCURRENT: Final = "agents.async_subagents.max_concurrent"
 ASYNC_MAX_OPEN: Final = "agents.async_subagents.max_open"
 ASYNC_MAX_MINUTES: Final = "agents.async_subagents.max_minutes"
@@ -152,6 +153,15 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": True, "company": True},
             requires=(AGENTS_ASYNC_SUBAGENTS,),
+        ),
+        # F04: the user sends an instruction to one running child of the parent's run. The
+        # installation's CHILD_TASKS_ENABLED stays its emergency stop.
+        Setting(
+            ASYNC_CHILD_INSTRUCTIONS,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
+            requires=(AGENTS_ASYNC_SUBAGENTS,),
+            stop_flag="child_tasks_enabled",
         ),
         # Tasks of one conversation that work at the same time. More may be accepted: the
         # rest wait their turn, and a task waiting for the user's approval gives its turn up.
@@ -453,6 +463,11 @@ def limit_in_use(setting: Setting, stored: Stored) -> Effective | None:
             return None
         off = off or state
     return off
+
+
+async def child_instructions_allowed(db: AsyncSession, context: OrgContext) -> bool:
+    """Whether a run of this user may open child tasks that take instructions (F04)."""
+    return (await effective_setting(db, ASYNC_CHILD_INSTRUCTIONS, context)).value is True
 
 
 # Work notices that only report an end; the rest ask the user for something.

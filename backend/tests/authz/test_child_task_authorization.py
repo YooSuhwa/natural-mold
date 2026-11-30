@@ -16,7 +16,6 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
 from app.authz.principal import Principal
 from app.child_tasks.errors import ChildTaskStopped
-from app.config import settings
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -28,6 +27,7 @@ from app.models.user import User
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ class ChildCase:
 
 @pytest.fixture
 async def child_case(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> ChildCase:
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     graph = await seed_graph(db, conversations=1)
     ctx = graph.context
     parent = await db.get(Agent, graph.agent_id)

@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.org_context import OrgContext
-from app.config import settings
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -25,6 +24,7 @@ from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ async def _historical_chat(
 ) -> HistoricalChat:
     # Before F04, ordinary acceptance stored F14 actor/subject attribution but
     # never wrote identity_mode_at_accept or a ConversationChildTask.
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     graph = await seed_graph(db, conversations=1)
     ctx = graph.context
     root = await db.get(Agent, graph.agent_id)

@@ -26,7 +26,7 @@ from app.authz.organization_execution_gateway import (
     prepare_delivery_key,
 )
 from app.authz.organization_execution_proof import ExecutionTransactionProof
-from app.config import settings
+from app.feature_settings import child_instructions_allowed
 from app.models.agent import Agent
 from app.models.agent_api import AgentApiRun
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -305,7 +305,7 @@ async def accept_owned_execution(
                     ).where(ConversationRunAgent.run_id == run.parent_run_id)
                 )
                 child_modes = dict(prior.tuples().all())
-        elif settings.child_tasks_enabled:
+        elif await child_instructions_allowed(db, request.context):
             child_modes = {agent_id: agent.identity_mode for agent_id, agent in agents.items()}
     db.add_all(
         [

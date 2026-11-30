@@ -36,9 +36,9 @@ from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.authz.org_context import OrgContext
 from app.child_tasks import persistence as store
 from app.child_tasks.errors import ChildTaskStopped
-from app.config import settings
 from app.database import tenant_session
 from app.exceptions import AppError
+from app.feature_settings import child_instructions_allowed
 from app.schemas.conversation_graph_input import CHILD_RECEIPTS_CHANNEL, STEER_INPUT_MARKER
 
 type ToolResult = ToolMessage | Command[Any]
@@ -165,7 +165,7 @@ class ChildTaskLifecycle:
                     role=self.role,
                     checkpoint_ns=namespace,
                     brief=brief,
-                    allow_create=settings.child_tasks_enabled,
+                    allow_create=await child_instructions_allowed(db, self.context),
                 )
                 await db.commit()
             if child_id is None:

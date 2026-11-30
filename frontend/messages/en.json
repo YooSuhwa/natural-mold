@@ -8680,6 +8680,10 @@
             "label": "Background work started by the user",
             "description": "The user can start background work from the chat screen."
           },
+          "child_instructions": {
+            "label": "Instructions to a running subagent",
+            "description": "While the agent's subagents work, the user can send an instruction to one of them."
+          },
           "max_concurrent": {
             "label": "Background tasks at once",
             "description": "How many tasks of one conversation work at the same time. More can be accepted and wait their turn, and a task waiting for approval gives its turn up."

@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.child_tasks.errors import ChildTaskStopped
 from app.child_tasks.persistence import begin_child_task, next_child_instructions
-from app.config import settings
 from app.dependencies import get_org_context
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -27,6 +26,7 @@ from app.services.agent_execution_acceptance import OwnedExecutionRequest
 from app.services.conversation_run_service import RunSource
 from app.services.conversation_run_state import transition_run
 from tests.authz.unit_scope_fixture import unit_context
+from tests.feature_setting_helpers import enable_child_instructions
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
 from tests.test_independent_chat_jobs import JobRequest
 from tests.test_independent_chat_jobs import job_request as job_request
@@ -51,7 +51,7 @@ class Delegation:
 
 @pytest.fixture
 async def delegation(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Delegation:
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     root, researcher, conversation = await _seed_execution_tree(db)
     context = unit_context(root.user_id)
     sibling = Agent(
@@ -219,7 +219,7 @@ async def test_disabled_feature_preserves_replay_wait_and_cancel(
     payload = {"client_request_id": "previous", "text": "이전 지시 확인"}
     sent = await client.post(f"{target}/instructions", json=payload)
     assert sent.status_code == 200
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     listed = await client.get(delegation.base)
     assert listed.status_code == 200 and listed.json()["enabled"] is False
     assert {row["id"] for row in listed.json()["items"]} == {
@@ -377,7 +377,7 @@ async def test_legacy_detail_access_uses_immutable_root_in_this_conversation(
     enabled_history = await client.get(history_url)
     assert enabled_history.status_code == 200
     assert enabled_history.json()["allow_legacy_details"] is False
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     new_history = await client.get(delegation.base)
     old_history = await client.get(history_url)
     assert new_history.status_code == old_history.status_code == 200
@@ -478,7 +478,7 @@ async def test_independent_room_preserves_child_history_and_rejects_nested_comma
     job_request: JobRequest,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     target = await db.get(Agent, job_request.target_id)
     assert target is not None
     context = unit_context(target.user_id)
@@ -588,7 +588,7 @@ async def test_independent_room_preserves_child_history_and_rejects_nested_comma
     assert history.json()["status"] == "running"
     assert history.json()["instructions"] == []
 
-    monkeypatch.setattr(settings, "child_tasks_enabled", False)
+    enable_child_instructions(monkeypatch, False)
     disabled = await client.get(base)
     assert disabled.status_code == 200, disabled.text
     assert disabled.json()["allow_legacy_details"] is False

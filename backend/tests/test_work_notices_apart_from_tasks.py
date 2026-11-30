@@ -121,8 +121,26 @@ def test_only_real_dependencies_are_registered() -> None:
     needs = {key: setting.requires for key, setting in REGISTRY.items() if setting.requires}
     assert needs == {
         ASYNC_USER_STARTED: (TASKS,),
+        # F04 instructions to a running child live under the same company switch (C1).
+        "agents.async_subagents.child_instructions": (TASKS,),
         "chat.conversation_messages.receive": (CONVERSATION_MESSAGES,),
     }
+
+
+@pytest.mark.parametrize(
+    ("stop", "tasks", "allowed"), [(True, True, True), (True, False, False), (False, True, False)]
+)
+def test_child_instructions_follow_the_company_switch_and_the_emergency_stop(
+    monkeypatch: pytest.MonkeyPatch, stop: bool, tasks: bool, allowed: bool
+) -> None:
+    from app.config import settings
+    from app.feature_settings import ASYNC_CHILD_INSTRUCTIONS
+
+    monkeypatch.setattr(settings, "child_tasks_enabled", stop)
+    stored = Stored(kind="company", company={TASKS: tasks})
+    assert decide(ASYNC_CHILD_INSTRUCTIONS, stored).value is allowed
+    # A personal tenant has background work on by default, so only the stop decides.
+    assert decide(ASYNC_CHILD_INSTRUCTIONS, Stored(kind="personal")).value is stop
     independent = (CHAT_STEER, CHAT_GOALS, CHAT_PAST_CONVERSATIONS, NOTICES, TASKS)
     assert all(not REGISTRY[key].requires for key in independent)
 

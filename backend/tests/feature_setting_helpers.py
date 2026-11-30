@@ -38,3 +38,15 @@ def company_allows_independent_work(monkeypatch: pytest.MonkeyPatch) -> None:
 
     for key in (CHAT_WORK_NOTIFICATIONS, AGENTS_ASYNC_SUBAGENTS):
         company_default_on(monkeypatch, key)
+
+
+def enable_child_instructions(monkeypatch: pytest.MonkeyPatch, enabled: bool = True) -> None:
+    """F04 as a run of a company sees it: the emergency stop and the company's switch.
+
+    Instructions to a running child live under ``agents.async_subagents``, which a
+    company has off by default.
+    """
+    from app.feature_settings import AGENTS_ASYNC_SUBAGENTS
+
+    monkeypatch.setattr(settings, "child_tasks_enabled", enabled)
+    company_default_on(monkeypatch, AGENTS_ASYNC_SUBAGENTS)

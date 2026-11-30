@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.authz.org_context import OrgContext
 from app.child_tasks import persistence as runtime
 from app.child_tasks.errors import ChildTaskStopped
-from app.config import settings
 from app.exceptions import ConflictError
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -27,6 +26,7 @@ from app.services import child_tasks_api as api
 from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
 from app.services.conversation_run_state import transition_run
 from tests.authz.execution_gateway_testkit import seed_graph
+from tests.feature_setting_helpers import enable_child_instructions
 from tests.integration.test_conversation_queue_concurrency import _postgres_session_factory
 
 
@@ -78,7 +78,7 @@ async def _accept(
 
 @pytest.fixture
 async def children(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Children]:
-    monkeypatch.setattr(settings, "child_tasks_enabled", True)
+    enable_child_instructions(monkeypatch, True)
     sessions, engine = _postgres_session_factory()
     try:
         async with sessions() as db:
@@ -332,7 +332,7 @@ async def test_approval_resume_cannot_add_child_control_to_untracked_run(
         await db.commit()
 
         # An untracked chat receives no child-control authority at acceptance.
-        monkeypatch.setattr(settings, "child_tasks_enabled", False)
+        enable_child_instructions(monkeypatch, False)
         untracked_id = await _accept(
             db, children.context, children.agent_id, children.conversation_id
         )
@@ -342,7 +342,7 @@ async def test_approval_resume_cannot_add_child_control_to_untracked_run(
         await db.commit()
 
         # Approval resumes the untracked parent even after administrators enable tracking.
-        monkeypatch.setattr(settings, "child_tasks_enabled", True)
+        enable_child_instructions(monkeypatch, True)
         resumed_id = await _accept(
             db, children.context, children.agent_id, children.conversation_id, untracked_id
         )

@@ -33,6 +33,7 @@ from tests.authz.unit_scope_fixture import (
     ensure_unit_scope,
     unit_context,
 )
+from tests.feature_setting_helpers import enable_child_instructions
 
 
 def _agent(
@@ -72,9 +73,8 @@ async def test_build_subagents_config_uses_child_identity_tools_skills_and_inter
 ) -> None:
     from app.agent_runtime.delegated_child_control import task_lifecycles
     from app.agent_runtime.subagents import build_subagents_config
-    from app.config import settings
 
-    monkeypatch.setattr(settings, "child_tasks_enabled", enable_child_tasks)
+    enable_child_instructions(monkeypatch, enable_child_tasks)
     owner_id = uuid.uuid4()
     caller_id = uuid.uuid4()
     await ensure_unit_scope(
