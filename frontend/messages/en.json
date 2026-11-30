@@ -2969,7 +2969,8 @@
         "recovery_model_attempt_unproven": "The run stopped because the previous number of sends for this model call could not be verified.",
         "recovery_output_started": "Recovery stopped because part of the response was already delivered. Open the activity details to read the saved response.",
         "recovery_authority_revoked": "The run stopped because permission to continue is no longer available.",
-        "recovery_launch_failed": "The run stopped because the saved work could not restart."
+        "recovery_launch_failed": "The run stopped because the saved work could not restart.",
+        "model_refused": "The model provider declined to answer this request under its policy. Change the request rather than sending it again."
       },
       "partialModelStream": "The response stopped partway through.",
       "runFailed": "The request couldn't be completed. Please try again.",
