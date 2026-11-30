@@ -168,9 +168,11 @@ async def test_list_available_middlewares(db: AsyncSession):
     assert isinstance(data, list)
     assert len(data) > 0
     types = [item["type"] for item in data]
-    assert "summarization" in types
+    assert "tool_retry" in types
     # Host shells and the test-only emulator are never proposed to the assistant.
     assert not {"shell_tool", "anthropic_bash_tool", "llm_tool_emulator"} & set(types)
+    # Neither is what the runtime installs itself: the settings screen hides it.
+    assert "summarization" not in types
 
 
 # ---------------------------------------------------------------------------

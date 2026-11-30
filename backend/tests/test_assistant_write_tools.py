@@ -325,9 +325,9 @@ async def test_add_middleware_to_agent(db: AsyncSession, patch_write_session):
     tools = _build_write_tools(db, agent_id)
     tool = _find_tool(tools, "add_middleware_to_agent")
 
-    result = await tool.ainvoke({"middleware_names": ["summarization"]})
+    result = await tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "추가 완료" in result
-    assert "summarization" in result
+    assert "tool_retry" in result
 
 
 @pytest.mark.asyncio
@@ -337,9 +337,9 @@ async def test_add_middleware_already_exists(db: AsyncSession, patch_write_sessi
     tool = _find_tool(tools, "add_middleware_to_agent")
 
     # First add
-    await tool.ainvoke({"middleware_names": ["summarization"]})
+    assert "추가 완료" in await tool.ainvoke({"middleware_names": ["tool_retry"]})
     # Second add should say already exists
-    result = await tool.ainvoke({"middleware_names": ["summarization"]})
+    result = await tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "추가할 미들웨어가 없습니다" in result
 
 
@@ -366,6 +366,23 @@ async def test_add_middleware_refuses_disabled_types(
     assert "추가할 미들웨어가 없습니다" in result
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("installed", ["summarization", "filesystem", "subagent", "todo_list"])
+async def test_add_middleware_refuses_what_the_runtime_installs(
+    db: AsyncSession, patch_write_session, installed: str
+):
+    """The settings screen hides it: stored, it could neither be seen nor run."""
+    agent_id, _ = await _seed_full(db)
+    tool = _find_tool(_build_write_tools(db, agent_id), "add_middleware_to_agent")
+
+    result = await tool.ainvoke({"middleware_names": [installed]})
+    assert "추가할 미들웨어가 없습니다" in result
+    async with TestSession() as check:
+        agent = await check.get(Agent, agent_id)
+        assert agent is not None
+        assert not agent.middleware_configs
+
+
 # ---------------------------------------------------------------------------
 # remove_middleware_from_agent
 # ---------------------------------------------------------------------------
@@ -378,12 +395,12 @@ async def test_remove_middleware_from_agent(db: AsyncSession, patch_write_sessio
 
     # Add first, then remove
     add_tool = _find_tool(tools, "add_middleware_to_agent")
-    await add_tool.ainvoke({"middleware_names": ["summarization"]})
+    await add_tool.ainvoke({"middleware_names": ["tool_retry"]})
 
     remove_tool = _find_tool(tools, "remove_middleware_from_agent")
-    result = await remove_tool.ainvoke({"middleware_names": ["summarization"]})
+    result = await remove_tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "제거 완료" in result
-    assert "summarization" in result
+    assert "tool_retry" in result
 
 
 @pytest.mark.asyncio
@@ -598,13 +615,13 @@ async def test_update_middleware_config(db: AsyncSession, patch_write_session):
 
     # Add middleware first
     add_tool = _find_tool(tools, "add_middleware_to_agent")
-    await add_tool.ainvoke({"middleware_names": ["summarization"]})
+    await add_tool.ainvoke({"middleware_names": ["model_call_limit"]})
 
     tool = _find_tool(tools, "update_middleware_config")
     result = await tool.ainvoke(
         {
-            "middleware_name": "summarization",
-            "params": {"trigger": ["tokens", 8000]},
+            "middleware_name": "model_call_limit",
+            "params": {"run_limit": 10},
         }
     )
     assert "변경 완료" in result

@@ -678,6 +678,9 @@ DEEPAGENT_BUILTIN_TYPES: frozenset[str] = (
     DEEPAGENT_AUTO_INJECTED_TYPES | MOLDY_COMPAT_INJECTED_TYPES | EXPLICITLY_INSTANTIATED_TYPES
 )
 
+# The runtime installs its own: the settings catalog hides them and nothing offers them.
+_HIDDEN_FROM_CATALOG: frozenset[str] = DEEPAGENT_AUTO_INJECTED_TYPES | MOLDY_COMPAT_INJECTED_TYPES
+
 
 def is_superseded(middleware_type: str) -> bool:
     """A catalog type replaced by another feature (``pii`` → guardrails); not offered anew."""
@@ -690,9 +693,15 @@ def is_disabled(middleware_type: str) -> bool:
 
 
 def is_offered(middleware_type: str) -> bool:
-    """A catalog type that may be added to an agent."""
+    """A type that may be added to an agent: what the settings picker shows.
+
+    The builder and the assistant add only these. A type the runtime installs itself is
+    hidden from the settings screen and left out of the run, so an added one would be
+    invisible and do nothing.
+    """
     return (
         middleware_type in MIDDLEWARE_REGISTRY
+        and middleware_type not in _HIDDEN_FROM_CATALOG
         and not is_superseded(middleware_type)
         and not is_disabled(middleware_type)
     )
@@ -1017,6 +1026,5 @@ def get_middleware_registry(*, exclude_builtin: bool = False) -> list[dict[str, 
     return [
         {"type": key, **entry}
         for key, entry in MIDDLEWARE_REGISTRY.items()
-        if not exclude_builtin
-        or key not in (DEEPAGENT_AUTO_INJECTED_TYPES | MOLDY_COMPAT_INJECTED_TYPES)
+        if not exclude_builtin or key not in _HIDDEN_FROM_CATALOG
     ]
