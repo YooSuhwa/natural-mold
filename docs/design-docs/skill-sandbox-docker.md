@@ -153,10 +153,29 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 
 이 환경에서는 재사용 쪽이 두 번 모두 느렸다. 자원별 청구·원가 자료도 없어 채택 기준을 충족하지 못했다. `GOAL_SANDBOX_ENABLED`의 기본값은 `false`다. Docker의 일시정지는 컨테이너와 메모리를 유지한다. 실제 요금은 공급자 청구 내역 또는 기록된 사내 원가로 확인한다.
 
-다른 승인 워크로드를 평가할 때는 백엔드에서 다음 순서로 실행한다.
+2026년 11월 30일에는 로컬 고정 이미지(`moldy-skill-sandbox@sha256:3143…0cf0`, CPU 1, 메모리 512Mi)에서 1 MiB 입력으로 다시 쟀다. 문서 변환은 중앙값이 20.1%, XLSX 쓰기·읽기는 22.2% 줄었다. 두 측정 모두 단계 사이 간격이 1초였고, 재사용 샌드박스는 두 번째 단계 직후 지웠다. 비용 자료는 없다. 그래서 이 결과는 운영 승인 근거가 아니다.
 
-1. `scripts/benchmark_goal_sandbox.py run --help`에 따라 측정할 두 패키지와 각 진입점을 지정한다. `--provider opensandbox`와 불변 이미지 다이제스트를 사용하고, 같은 입력에 `--retained-first`를 추가해 순서를 바꿔 한 번 더 측정한다.
-2. 실제 리소스 ID별 비용을 `assess`에 전달한다. 같은 결과를 만들고 총 시간과 비용 모두 기존 이하이며 하나 이상 개선될 때만 해당 프로필을 승인한다.
-3. 승인된 운영자는 결과 파일을 사용자 데이터 디렉터리 밖의 읽기 전용 경로에 둔다. `GOAL_SANDBOX_EVIDENCE_PATH`로 지정하고 `SKILL_SANDBOX_ENABLED`와 `GOAL_SANDBOX_ENABLED`를 켠다. 조직 관리자는 조직 설정의 기능에서 대화 작업공간 재사용을 켠다. 기존 조직의 `goal_sandbox_enabled` 값은 이어받는다. 조직은 설치 운영 한도(`GOAL_SANDBOX_IDLE_SECONDS`, `GOAL_SANDBOX_RETENTION_SECONDS`)를 그대로 쓰거나 각 시간을 줄일 수 있다. 호출 시에도 이미지·CPU·메모리·허용 네트워크·실제 패키지 해시와 권한을 다시 대조한다.
+### 운영 출시 검증 절차
+
+재사용은 다음 조건을 모두 만족할 때만 일어난다(`goal_sandbox_policy.resolve_goal_sandbox_scope`, `goal_sandbox_profile.measured_skill_hashes`).
+
+- `SKILL_SANDBOX_ENABLED`와 `GOAL_SANDBOX_ENABLED`가 켜져 있다. 조직도 기능 화면에서 재사용을 켰다.
+- 스킬에 자격증명 바인딩이 없고 네트워크를 요구하지 않는다.
+- `GOAL_SANDBOX_EVIDENCE_PATH`가 데이터 디렉터리 밖의 절대 경로를 가리킨다. 파일은 64 KiB 이하다.
+- 보고서의 `profile`(`domain`, `image`, `cpu`, `memory`, `network_domains`)이 실행 중인 프로세스 설정과 글자 그대로 같다.
+- 호출하는 스킬 패키지 해시가 보고서의 패키지 해시 중 하나다.
+- 두 비교군의 결과 해시가 같고, 재사용 쪽 시간과 비용이 모두 기존 이하이며 둘 중 하나는 더 작다.
+
+하나라도 어긋나면 오류 없이 호출별 환경으로 실행한다. 운영 승인은 다음 순서로 만든다.
+
+1. **운영과 같은 설정.** 측정하는 프로세스에 운영 런 워커와 같은 `SKILL_SANDBOX_DOMAIN`, `SKILL_SANDBOX_CPU`, `SKILL_SANDBOX_MEMORY`, `SKILL_SANDBOX_USE_SERVER_PROXY`를 쓰고, `SKILL_SANDBOX_IMAGE`에는 불변 다이제스트(`이름@sha256:…`)를 쓴다. Compose의 `run-environment`는 `SKILL_SANDBOX_IMAGE`를 태그(`moldy-skill-sandbox:local`)로 고정하고 `backend/.env`보다 우선한다. 운영에서는 override 파일로 `run-worker`(와 `CHAT_RUN_EXECUTION=api`이면 `backend`)의 값을 다이제스트로 바꿔야 한다. 그대로 두면 보고서 검사가 실패해 재사용이 일어나지 않는다.
+2. **대표 워크로드.** 실제로 재사용할 두 단계 스킬(자격증명·네트워크 없음)의 검토된 패키지를 고른다. 보고서 하나는 패키지 해시 하나 또는 두 개만 승인한다. 설치에 둘 수 있는 보고서는 하나뿐이다. 여러 워크로드를 승인하려면 보고서 여러 개를 받는 기능이 먼저 필요하다.
+3. **측정.** 백엔드에서 `python -m scripts.benchmark_goal_sandbox measure --provider opensandbox --skill-dir <패키지> --entrypoint <진입점> [--second-skill-dir <패키지> --second-entrypoint <진입점>] --size-mib <대표 입력 크기> --idle-seconds <운영의 단계 간 대기> --out m1.json`을 실행한다. 같은 조건에 `--retained-first`를 더해 `m2.json`을 만든다.
+4. **비용.** 각 보고서의 `sandbox_ids` 3개마다 금액 하나를 낸다. 공급자 청구 내역의 리소스 행이나 사내 배부 원가(코어·메모리·저장소·전송 단가와 근거 문서)를 쓰고, 근거 문서 번호를 `evidence_ref`에 적는다. 측정 도구는 재사용 샌드박스를 두 번째 단계 직후 지운다. 운영에서는 같은 샌드박스가 마지막 사용 뒤 `GOAL_SANDBOX_IDLE_SECONDS`까지 실행 상태로, `GOAL_SANDBOX_RETENTION_SECONDS`까지 일시정지(메모리 유지) 상태로 남는다. 따라서 재사용 쪽 금액에는 그 유지 시간의 원가를 반드시 더한다. 실제 유지 시간만큼 실행한 청구 행을 쓰거나, 같은 단가로 계산하고 계산식을 근거 문서에 남긴다. 호출별 샌드박스의 생성·정리 비용도 포함한다.
+5. **판정.** `python -m scripts.benchmark_goal_sandbox assess --measurement m1.json --billing b1.json --out r1.json`을 두 측정 모두에 실행한다. 두 결과 모두 `passes_time_and_cost: true`여야 승인한다. 둘 중 하나만 통과하면 순서에 따라 결과가 달라지는 것이므로 승인하지 않는다.
+6. **배치.** 통과한 보고서를 데이터 디렉터리 밖에 읽기 전용으로 두고 `run-worker`(와 런을 실행하는 API)에 같은 경로로 마운트한다. `GOAL_SANDBOX_EVIDENCE_PATH`를 지정하고 프로세스를 다시 시작한다. 같은 대화에서 두 단계를 실행해 `goal_sandbox_timing` 로그와 `goal_sandboxes` 행으로 재사용이 일어났는지 확인한다. 보고서와 다른 패키지를 실행해 호출별 환경으로 돌아가는지도 확인한다.
+7. **다시 측정할 때.** 이미지 다이제스트, CPU·메모리, 도메인, 패키지 해시, 서버 프록시 사용 여부, 유휴·보존 상한 중 하나라도 바뀌면 다시 측정한다. 앞의 네 가지가 바뀌면 보고서 검사가 실패해 재사용이 자동으로 멈춘다. 서버 프록시 사용 여부와 유휴·보존 상한은 보고서 검사에 들어가지 않으므로 운영자가 직접 맞춰야 한다.
+
+비상 정지는 `GOAL_SANDBOX_ENABLED=false`로 하고 런 워커를 다시 시작한다. 새 호출은 호출별 환경을 쓰고, 이미 만든 환경은 정리 작업이 기한에 맞춰 지운다(정리 작업은 이 스위치와 관계없이 돈다). 조직이 기능을 끄면 그 조직의 새 호출만 호출별 환경으로 돌아간다.
 
 측정 코드와 비용 형식은 [비교 도구](../../backend/scripts/benchmark_goal_sandbox.py)에 있다. 권한과 경합은 [사용권 시험](../../backend/tests/test_goal_sandbox_postgres.py), 실행과 복구는 [실행 시험](../../backend/tests/test_goal_sandbox_runner.py)과 [정리 시험](../../backend/tests/test_goal_sandbox_maintenance.py)에서 확인한다.
