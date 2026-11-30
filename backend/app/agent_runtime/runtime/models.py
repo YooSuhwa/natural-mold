@@ -56,12 +56,18 @@ _MIDDLEWARE_MODEL_FIELDS = frozenset({"model", "fallback_model"})
 def _resolve_middleware_model_params(
     configs: list[dict[str, Any]],
     provider_api_keys: dict[str, str | None],
+    *,
+    base_urls: dict[str, str | None] | None = None,
 ) -> list[dict[str, Any]]:
     """미들웨어 config의 model 문자열을 BaseChatModel 객체로 사전 해석.
 
     User-facing agent runtime must not fall through to env/system credentials.
     The caller provides only user-owned provider keys; missing keys become a
     clear 422 error before LangChain model construction.
+
+    ``base_urls`` names the endpoint each of those keys belongs to (the agent's own
+    model route). A key goes only there, the rule ``same_route`` applies to fallback
+    models: without it a gateway's key would reach the provider's default endpoint.
     """
     from app.agent_runtime.middleware_registry import never_runs
 
@@ -83,11 +89,15 @@ def _resolve_middleware_model_params(
                 api_key = provider_api_keys.get(prov)
                 if not api_key:
                     raise MiddlewareModelCredentialRequiredError(prov)
+                route: dict[str, Any] = {}
+                if base_url := (base_urls or {}).get(prov):
+                    route["base_url"] = base_url
                 params[field_name] = create_chat_model(
                     prov,
                     mname,
                     api_key=api_key,
                     allow_env_fallback=False,
+                    **route,
                 )
         resolved.append({**config, "params": params})
     return resolved

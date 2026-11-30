@@ -217,6 +217,8 @@ async def prepare_runtime_components_impl(
         bindings.resolve_middleware_model_params(
             filtered_middleware,
             cfg.provider_api_keys or {},
+            # The run carries only this agent's key; it belongs to this model route.
+            base_urls={cfg.provider: cfg.base_url},
         ),
         cfg,
     )

@@ -1042,6 +1042,12 @@
           "default": "required",
           "kind": "positional_or_keyword",
           "name": "provider_api_keys"
+        },
+        {
+          "annotation": "dict[str, str | None] | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "base_urls"
         }
       ],
       "return": "list[dict[str, Any]]"

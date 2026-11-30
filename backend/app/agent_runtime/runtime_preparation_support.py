@@ -72,6 +72,16 @@ class BuildMemoryTools(Protocol):
     ) -> list[BaseTool]: ...
 
 
+class ResolveMiddlewareModels(Protocol):
+    def __call__(
+        self,
+        configs: list[dict[str, Any]],
+        provider_api_keys: dict[str, str | None],
+        *,
+        base_urls: dict[str, str | None],
+    ) -> list[dict[str, Any]]: ...
+
+
 class BuildReliabilityMiddleware(Protocol):
     def __call__(
         self,
@@ -166,9 +176,7 @@ class RuntimePreparationBindings:
     append_e2e_ui_data_demo_tool: Callable[[list[BaseTool]], None]
     memory_write_policy_for_run: MemoryWritePolicy
     build_memory_tools: BuildMemoryTools
-    resolve_middleware_model_params: Callable[
-        [list[dict[str, Any]], dict[str, str | None]], list[dict[str, Any]]
-    ]
+    resolve_middleware_model_params: ResolveMiddlewareModels
     with_moderation_clients: Callable[[list[dict[str, Any]], AgentConfig], list[dict[str, Any]]]
     build_default_reliability_middleware: BuildReliabilityMiddleware
     build_middleware_instances: Callable[[list[dict[str, Any]]], list[AgentMiddleware]]
