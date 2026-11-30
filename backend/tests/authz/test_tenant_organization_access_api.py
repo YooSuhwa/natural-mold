@@ -51,8 +51,9 @@ async def test_archived_rename_is_denied_without_version_or_audit_change(
     assert organization is not None
     organization.status = "archived"
     organization.archived_at = datetime.now(UTC)
-    version = organization.updated_at
     await db.commit()
+    await db.refresh(organization)
+    version = organization.updated_at
     audits = await _update_audits(db, case.actor_id, case.org_id)
     response = await task7_client.patch(
         f"/api/tenants/{case.tenant_id}/organizations/{case.org_id}",
