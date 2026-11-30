@@ -1,0 +1,65 @@
+"""Verify the two unit test receipts and enforce the existing floor on merged coverage."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import tempfile
+from pathlib import Path
+
+from coverage import Coverage, CoverageData
+
+from check_coverage_baseline import CoverageContractError, baseline_source_commit, check_backend
+from project_gate_toolchain import resolve_provenance, verify_provenance
+
+
+def verified_test_count(shards: list[Path], commit: str) -> int:
+    receipts = [json.loads((shard / "receipt.json").read_text()) for shard in shards]
+    nodes = sorted(node for receipt in receipts for node in receipt["executed"])
+    digest = hashlib.sha256("\n".join(nodes).encode()).hexdigest()
+    if len(nodes) != len(set(nodes)) or not all(
+        receipt["executed"]
+        and receipt["collection_sha256"] == digest
+        and receipt["commit"] == commit
+        for receipt in receipts
+    ):
+        raise CoverageContractError("incomplete, overlapping or mismatched unit shards")
+    return len(nodes)
+
+
+def merge_coverage(shards: list[Path], config: Path, report: Path) -> None:
+    coverage = Coverage(
+        data_file=str(report.parent / ".coverage"),
+        config_file=str(config),
+    )
+    for shard in shards:
+        # combine(strict=True) accepts a good file alongside a corrupt one.
+        # Read each database explicitly so both must contribute coverage.
+        data = CoverageData(basename=str(shard / "coverage.db"))
+        data.read()
+        if not data.measured_files():
+            raise CoverageContractError(f"empty or missing coverage in {shard.name}")
+        coverage.get_data().update(data)
+    coverage.save()
+    coverage.json_report(outfile=str(report))
+
+
+def combine(artifacts: Path) -> None:
+    repo = Path(__file__).resolve().parents[1]
+    baseline = repo / "backend/quality/coverage-baseline.json"
+    provenance = resolve_provenance(baseline_source_commit(baseline, "backend"), repo)
+    shards = [artifacts / f"backend-unit-{n}" for n in (1, 2)]
+    count = verified_test_count(shards, provenance.head_sha)
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "report.json"
+        merge_coverage(shards, repo / "backend/quality/shard.coveragerc", report)
+        metric = check_backend(baseline, report)["line"]
+        verify_provenance(provenance, repo)
+        print(f"{count} distinct tests accounted for; line coverage {metric.percent:.2f}%")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("artifacts", type=Path)
+    combine(parser.parse_args().artifacts)

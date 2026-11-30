@@ -192,8 +192,7 @@ def test_frontend_ci_provisions_backend_python_before_script_tests() -> None:
 
 
 def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() -> None:
-    workflow = _workflow("ci.yml")
-    backend = workflow[workflow.index("  backend:") : workflow.index("  backend-typecheck:")]
+    backend = _job("backend-unit")
     workspace_install = "\n".join(
         (
             "      - run: pnpm install --frozen-lockfile",
@@ -209,25 +208,20 @@ def test_backend_ci_provisions_frontend_dependencies_before_isolated_pytest() ->
     assert backend.index(workspace_install) < backend.index(isolated_pytest)
 
 
-def test_backend_suite_is_measured_once_by_the_isolated_coverage_gate() -> None:
-    backend = _job("backend")
-    gate = _named_step(
-        _workflow_steps(backend), "Run backend suite and enforce reviewed coverage floor"
-    )
-
-    assert _run_body(gate).splitlines() == [
-        "bash scripts/run-isolated-command.sh --cwd backend -- \\",
-        "  uv run python ../scripts/run_coverage_gate.py backend --workers 4",
-    ]
-    other_commands = tuple(
-        line
-        for step in _workflow_steps(backend)
-        if step != gate
-        for line in step.splitlines()
-        if not line.lstrip().startswith("#")
-    )
-    assert not any("pytest" in line or "run_coverage_gate" in line for line in other_commands)
-    assert "timeout-minutes: 45" in backend
+def test_backend_suite_is_measured_once_per_shard_and_the_floor_is_enforced() -> None:
+    unit = _job("backend-unit")
+    gate = _named_step(_workflow_steps(unit), "Measure the backend unit shard")
+    assert "shard: [1, 2]" in unit
+    assert "fail-fast: false" in unit
+    assert "bash scripts/run-isolated-command.sh --cwd backend" in _run_body(gate)
+    assert _run_body(gate).count("run_coverage_gate.py backend --workers 4") == 1
+    assert "--shard ${{ matrix.shard }}" in _run_body(gate)
+    aggregate = _job("backend")
+    assert "needs: [backend-static, backend-unit]" in aggregate
+    assert 'needs.backend-unit.result }}" = success' in aggregate
+    assert 'needs.backend-static.result }}" = success' in aggregate
+    assert "combine_backend_coverage.py" in aggregate
+    assert "pytest" not in aggregate
 
 
 def test_postgres_lane_runs_in_its_own_parallel_job() -> None:

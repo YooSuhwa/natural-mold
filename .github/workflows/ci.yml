@@ -45,10 +45,8 @@ jobs:
           fga model transform --file backend/app/authz/model.fga > "$RUNNER_TEMP/model.json"
           diff backend/app/authz/model.json "$RUNNER_TEMP/model.json"
 
-  backend:
+  backend-static:
     runs-on: ubuntu-latest
-    # Lint, ratchets and one parallel coverage-measured suite; the PostgreSQL lane
-    # runs in backend-postgres. Stop a hung run instead of using the 6 h default.
     timeout-minutes: 45
     defaults:
       run:
@@ -61,15 +59,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      # Backend isolation tests exercise the real prepared frontend mirror and
-      # Next type-generation boundary, so the clean runner needs workspace deps.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-        working-directory: .
       # --all-extras: ruff lives in [project.optional-dependencies].dev,
       # not in the default dev dependency-group.
       - run: uv sync --frozen --all-extras
@@ -93,26 +82,71 @@ jobs:
         run: uv run python scripts/check_changed_python_types.py --base "$QUALITY_BASE_SHA"
       - name: Changed Python format ratchet
         run: uv run python scripts/check_changed_python_format.py --base "$QUALITY_BASE_SHA"
-      # Test suite runs on aiosqlite in-memory — no Postgres service needed.
-      # tests/integration/ drives background run workers via asyncio timing;
-      # under xdist -n 4 on a 2-core runner those tasks starve and the poll
-      # times out (flaky). Run the parallel suite without them; backend-postgres
-      # runs each isolated group serially. tests/integration/conftest.py auto-applies
-      # the `integration` marker to the whole directory, so the serial step
-      # must select it explicitly — the trailing `-m` overrides the addopts
-      # `-m 'not integration'` filter. Without it everything is deselected
-      # and this dir-scoped step fails loudly (exit 5, NO_TESTS_COLLECTED);
-      # the *silent* variant is a full-suite `pytest tests/` run, where
-      # passing sibling tests mask the deselection with exit 0. Both
-      # contracts are pinned by tests/test_integration_marker_hook.py.
-      # The coverage gate runs that parallel suite itself, once, under pytest-cov:
-      # the JSON report is written inside the wrapper-owned isolated root by this
-      # run and checked against the reviewed floor, so nothing re-runs the suite.
-      - name: Run backend suite and enforce reviewed coverage floor
+
+  backend-unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      # Backend isolation tests exercise the real prepared frontend mirror and
+      # Next type-generation boundary, so the clean runner needs workspace deps.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: uv sync --frozen --all-extras
+      - name: Measure the backend unit shard
         working-directory: .
         run: |
           bash scripts/run-isolated-command.sh --cwd backend -- \
-            uv run python ../scripts/run_coverage_gate.py backend --workers 4
+            uv run python ../scripts/run_coverage_gate.py backend --workers 4 \
+              --shard ${{ matrix.shard }} --artifact "$RUNNER_TEMP/backend-unit-${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/backend-unit-${{ matrix.shard }}
+          if-no-files-found: error
+          retention-days: 3
+
+  backend:
+    needs: [backend-static, backend-unit]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require static checks and both unit shards
+        run: test "${{ needs.backend-static.result }}" = success && test "${{ needs.backend-unit.result }}" = success
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen --all-extras
+        working-directory: backend
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-unit-*
+          path: ${{ runner.temp }}/unit-receipts
+      - name: Verify test execution and enforce merged backend coverage
+        working-directory: backend
+        run: uv run python ../scripts/combine_backend_coverage.py "$RUNNER_TEMP/unit-receipts"
 
   # Each shard provisions its own PostgreSQL 16, migrates twice,
   # forces INTEGRATION_DATABASE_URL, verifies exact node execution, and
