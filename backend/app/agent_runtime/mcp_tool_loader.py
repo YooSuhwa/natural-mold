@@ -81,6 +81,44 @@ def _create_mcp_auth_stub(name: str, error: McpAuthError, config: dict[str, Any]
     return attach_tool_risk(wrapped, mcp_tool_risk(name))
 
 
+def _create_mcp_missing_stub(name: str, config: dict[str, Any]) -> BaseTool:
+    """A selected tool the server no longer lists: calls say so instead of the tool vanishing.
+
+    A plain tool (no retry wrapper, auth or decision context), so the connection guard and
+    ``mcp.tool_call`` decisions never see it as a live call. It keeps the live tool's ref and
+    risk level, so company actions, approvals and ``interrupt_on`` decide as for that tool.
+    The text names the server, never its URL (which can carry credentials).
+    """
+    server_name = config.get("mcp_server_name")
+    server = f"MCP server '{server_name}'" if server_name else "this MCP server"
+    remedy = (
+        "Ask the agent's owner to refresh that server's tool list on the MCP servers "
+        "screen, or to remove this tool from the agent."
+    )
+
+    async def _call(**kwargs: Any) -> str:
+        return f"MCP tool '{name}' was not run: {server} no longer offers it. {remedy}"
+
+    stub = StructuredTool.from_function(
+        coroutine=_call,
+        name=name,
+        description=f"MCP tool '{name}' is no longer offered by {server}. {remedy}",
+    )
+    approved = config.get("mcp_approved_definition")
+    approved = approved if isinstance(approved, dict) else {}
+    annotations = approved.get("annotations")
+    risk_config = _risk_config(
+        config, name, config.get("mcp_server_url"), str(approved.get("description") or "")
+    )
+    risk = mcp_tool_risk(
+        name,
+        metadata=dict(annotations) if isinstance(annotations, dict) else None,
+        config=risk_config,
+    )
+    attach_tool_ref(stub, ref_from_config({"definition_key": "mcp", **config}, name=name))
+    return attach_tool_risk(stub, risk)
+
+
 def server_inject(plan: _McpPlan, key: str) -> dict[str, dict[str, Any]]:
     """Only this server's ``auth_config`` is injected (the cache key covers it)."""
     return {name: dict(auth) for name, auth in plan.server_tool_auth.get(key, {}).items()}
@@ -212,6 +250,20 @@ def _apply_approved_definition(tool: BaseTool, config: dict[str, Any]) -> None:
     tool.metadata = metadata
 
 
+def _risk_config(
+    tool_config: dict[str, Any], name: str, server_url: Any, description: str | None
+) -> dict[str, Any]:
+    """The config one selected tool's risk level and ref are read from."""
+    risk_config = dict(tool_config)
+    risk_config.setdefault("definition_key", "mcp")
+    risk_config.setdefault("name", name)
+    risk_config.setdefault("mcp_tool_name", name)
+    risk_config.setdefault("mcp_server_url", server_url)
+    if description and not risk_config.get("description"):
+        risk_config["description"] = description
+    return risk_config
+
+
 def _wrap_selected_tool(
     t: BaseTool,
     key: str,
@@ -227,13 +279,9 @@ def _wrap_selected_tool(
 
     _apply_approved_definition(t, plan.tool_configs.get((key, t.name), {}))
     _hide_auth_params_from_schema(t, plan.auth_param_keys if auth_keys is None else auth_keys)
-    risk_config = dict(plan.tool_configs.get((key, t.name), {}))
-    risk_config.setdefault("definition_key", "mcp")
-    risk_config.setdefault("name", t.name)
-    risk_config.setdefault("mcp_tool_name", t.name)
-    risk_config.setdefault("mcp_server_url", config.get("url"))
-    if t.description and not risk_config.get("description"):
-        risk_config["description"] = t.description
+    risk_config = _risk_config(
+        plan.tool_configs.get((key, t.name), {}), t.name, config.get("url"), t.description
+    )
     metadata = getattr(t, "metadata", None)
     raw_meta = metadata.get("_meta") if isinstance(metadata, dict) else None
     tool_ui_meta = normalize_tool_ui_meta(raw_meta)
@@ -316,13 +364,24 @@ async def _build_mcp_tools(mcp_configs: list[dict]) -> list[BaseTool]:
                 tags=cache_tags,
             )
             needed = plan.tool_filter[key]
+            # Appended once the whole server is done: a failure midway falls to the stubs
+            # below without leaving a live tool beside a stub of the same name.
+            server_collected: list[tuple[BaseTool, str]] = []
             for t in server_tools:
                 if t.name in needed:
                     wrapped = _wrap_selected_tool(
                         t, key, config, plan, float(_settings.mcp_connection_timeout)
                     )
                     if wrapped is not None:
-                        collected.append((wrapped, key))
+                        server_collected.append((wrapped, key))
+            # Missing from what the server lists, not from what was wrapped: a tool hidden
+            # on purpose (MCP Apps visibility) stays hidden.
+            for tool_name in sorted(needed - {t.name for t in server_tools}):
+                logger.warning("MCP server %s no longer offers tool %s", key, tool_name)
+                server_collected.append(
+                    (_create_mcp_missing_stub(tool_name, plan.tool_configs[(key, tool_name)]), key)
+                )
+            collected.extend(server_collected)
         except Exception as exc:
             auth_error = classify_mcp_error(exc)
             if auth_error is None:
