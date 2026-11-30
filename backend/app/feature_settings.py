@@ -70,6 +70,7 @@ WORKSPACE_IDLE_SECONDS: Final = "chat.workspace.idle_seconds"
 WORKSPACE_RETENTION_SECONDS: Final = "chat.workspace.retention_seconds"
 LEGACY_WORKSPACE_KEY: Final = "goal_sandbox_enabled"
 CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
+WORK_NOTICE_DELIVERY: Final = "chat.work_notifications.delivery"
 AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
 ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
 ASYNC_MAX_CONCURRENT: Final = "agents.async_subagents.max_concurrent"
@@ -204,6 +205,15 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("user",),
             defaults={"personal": False, "company": False},
             requires=(CONVERSATION_MESSAGES,),
+        ),
+        # Which work notices the user takes: all of them, only those that need the user (an
+        # approval asked for, a goal that is stuck), or none. The approval inbox keeps every
+        # request either way; this is about the notices in the user's inbox only.
+        Setting(
+            WORK_NOTICE_DELIVERY,
+            layers=("user",),
+            defaults={"personal": "all", "company": "all"},
+            choices=("all", "needs_me", "off"),
         ),
         # What Enter does while the agent is working; Cmd+Enter does the other one.
         Setting(
@@ -445,11 +455,24 @@ def limit_in_use(setting: Setting, stored: Stored) -> Effective | None:
     return off
 
 
-async def work_notices_permitted(db: AsyncSession, context: OrgContext) -> bool:
-    """Whether the company and the organization leave work notices on for this user.
+# Work notices that only report an end; the rest ask the user for something.
+_REPORT_ONLY_NOTICES: Final = frozenset({"chat_task.completed", "chat_goal.completed"})
+
+
+async def work_notices_permitted(
+    db: AsyncSession, context: OrgContext, kind: str | None = None
+) -> bool:
+    """Whether the company and the organization leave work notices on for this user, and
+    whether the user takes a notice of ``kind`` (``None``: any notice at all).
 
     The installation's stop is not part of it: it stops new notices where they are
     queued, and notices queued before it are still delivered under this policy.
     """
-    off, _ = _first_off(REGISTRY[CHAT_WORK_NOTIFICATIONS], await load_stored(db, context))
-    return off is None
+    stored = await load_stored(db, context)
+    off, _ = _first_off(REGISTRY[CHAT_WORK_NOTIFICATIONS], stored)
+    if off is not None:
+        return False
+    delivery = decide(WORK_NOTICE_DELIVERY, stored).value
+    if delivery == "off":
+        return False
+    return not (delivery == "needs_me" and kind in _REPORT_ONLY_NOTICES)

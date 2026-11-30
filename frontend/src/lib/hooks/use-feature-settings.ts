@@ -10,6 +10,8 @@ import { useTenantMutation } from './use-tenant-admin'
 
 export const CHAT_STEER = 'chat.steer'
 export const CHAT_RUNNING_ENTER = 'chat.running_enter'
+export const CHAT_WORK_NOTIFICATIONS = 'chat.work_notifications'
+export const WORK_NOTICE_DELIVERY = 'chat.work_notifications.delivery'
 export const CHAT_PAST_CONVERSATIONS = 'chat.past_conversations'
 export const CHAT_CONVERSATION_MESSAGES = 'chat.conversation_messages'
 export const CHAT_CONVERSATION_MESSAGES_RECEIVE = 'chat.conversation_messages.receive'

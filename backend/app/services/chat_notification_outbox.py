@@ -67,7 +67,7 @@ async def _enqueue(db: AsyncSession, intent: _Transition) -> None:
     ).one_or_none()
     if source is None:
         raise ValueError("Work notification source does not match its recipient and conversation")
-    if not await work_notices_permitted(db, _recipient(intent)):
+    if not await work_notices_permitted(db, _recipient(intent), intent.kind):
         return
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     statement = insert(ChatNotificationOutbox).values(asdict(intent))
@@ -190,7 +190,7 @@ async def drain_chat_notification_outbox(
         try:
             async with db.begin_nested():
                 # Preferences may have changed since enqueue, including while a retry waited.
-                if not await work_notices_permitted(db, _recipient(row)):
+                if not await work_notices_permitted(db, _recipient(row), row.kind):
                     row.status = "suppressed"
                     row.finished_at = now
                     continue

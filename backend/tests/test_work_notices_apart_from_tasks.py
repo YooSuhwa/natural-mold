@@ -539,3 +539,51 @@ async def test_i59_keeps_what_a_company_stored_and_adds_only_what_is_missing(
         else {"features": {"other": True, NOTICES: True, TASKS: True}}
     )
     assert sa.inspect(used).persistent
+
+
+@pytest.mark.parametrize(
+    ("delivery", "completed", "stuck"),
+    [("all", True, True), ("needs_me", False, True), ("off", False, False)],
+)
+async def test_the_user_picks_which_work_notices_reach_the_inbox(
+    db: AsyncSession, parent: Parent, delivery: str, completed: bool, stuck: bool
+) -> None:
+    """C1 setting 3: a report of an end, a request that needs the user, or no notice at all."""
+    from app.feature_settings import WORK_NOTICE_DELIVERY
+    from app.models.user import User
+
+    user = await db.get(User, OWNER.user_id)
+    assert user is not None
+    user.preferences = {**(user.preferences or {}), WORK_NOTICE_DELIVERY: delivery}
+    await db.commit()
+
+    assert await work_notices_permitted(db, OWNER) is (delivery != "off")
+    assert await work_notices_permitted(db, OWNER, "chat_task.completed") is completed
+    assert await work_notices_permitted(db, OWNER, "chat_goal.completed") is completed
+    assert await work_notices_permitted(db, OWNER, "chat_goal.blocked") is stuck
+    assert await work_notices_permitted(db, OWNER, "chat_goal.approval_requested") is stuck
+
+    job = await _start(db, parent)
+    await _end_as_worker(db, job.child_run_id)
+    assert [row.source_id for row in await _notices(db)] == ([job.id] if completed else [])
+
+
+async def test_a_queued_notice_follows_the_choice_the_user_made_after_it_was_queued(
+    db: AsyncSession, parent: Parent
+) -> None:
+    from app.feature_settings import WORK_NOTICE_DELIVERY
+    from app.models.user import User
+    from app.services.chat_notification_outbox import drain_chat_notification_outbox
+
+    job = await _start(db, parent)
+    await _end_as_worker(db, job.child_run_id)
+    [queued] = await _notices(db)
+    user = await db.get(User, OWNER.user_id)
+    assert user is not None
+    user.preferences = {**(user.preferences or {}), WORK_NOTICE_DELIVERY: "needs_me"}
+    await db.commit()
+
+    await drain_chat_notification_outbox(db, tenant_id=OWNER.tenant_id, outbox_id=queued.id)
+    await db.commit()
+    [after] = await _notices(db)
+    assert after.status == "suppressed" and after.notification_id is None

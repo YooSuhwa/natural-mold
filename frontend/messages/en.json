@@ -7068,6 +7068,14 @@
         "steer": "Apply to the running work now",
         "failed": "Could not save the setting."
       },
+      "workNotices": {
+        "title": "Work notices",
+        "description": "Notices in your inbox when work you were not watching ends or needs you. Approval requests stay in the approval inbox whatever you pick.",
+        "all": "Every work notice",
+        "needs_me": "Only when something needs me (approval requests, stuck goals)",
+        "off": "No work notices",
+        "failed": "Couldn't save the setting."
+      },
       "pastConversations": {
         "title": "Past conversations",
         "description": "Let the agent find and read my earlier conversations and the files made in them. Only conversations with the same agent.",

@@ -5,6 +5,8 @@ import {
   CHAT_PAST_CONVERSATIONS,
   CHAT_RUNNING_ENTER,
   CHAT_STEER,
+  CHAT_WORK_NOTIFICATIONS,
+  WORK_NOTICE_DELIVERY,
 } from '@/lib/hooks/use-feature-settings'
 import type { MySetting, SettingLayer } from '@/lib/types/feature-settings'
 
@@ -286,5 +288,64 @@ describe('다른 대화의 요청 받기 설정', () => {
     const toggle = await screen.findByTestId('conversation-messages-receive-switch')
     await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'))
     expect(toggle).not.toHaveAccessibleDescription()
+  })
+})
+
+describe('작업 알림 설정', () => {
+  function notices(value: string, blockedBy: SettingLayer | null = null) {
+    return {
+      settings: [
+        {
+          key: WORK_NOTICE_DELIVERY,
+          value,
+          source: value === 'all' ? 'default' : 'user',
+          blocked_by: null,
+          reason: null,
+          choices: ['all', 'needs_me', 'off'],
+          editable: true,
+        },
+        {
+          key: CHAT_WORK_NOTIFICATIONS,
+          value: blockedBy === null,
+          source: blockedBy ?? 'default',
+          blocked_by: blockedBy,
+          reason: blockedBy === null ? null : `${blockedBy}_off`,
+          choices: [false, true],
+          editable: false,
+        },
+      ],
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('saves which work notices reach my inbox', async () => {
+    api.mine.mockResolvedValue(notices('all'))
+    api.patchMine.mockResolvedValue(notices('needs_me'))
+    render(<AppearanceSettingsContent />)
+
+    const all = await screen.findByTestId('work-notices-all')
+    await waitFor(() => expect(all).toHaveAttribute('aria-pressed', 'true'))
+    expect(screen.queryByTestId('work-notices-reason')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('work-notices-needs_me'))
+
+    expect(api.patchMine).toHaveBeenCalledWith(
+      { [WORK_NOTICE_DELIVERY]: 'needs_me' },
+      expect.anything(),
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('work-notices-needs_me')).toHaveAttribute('aria-pressed', 'true'),
+    )
+  })
+
+  it('keeps my choice and says why nothing arrives while the company has notices off', async () => {
+    api.mine.mockResolvedValue(notices('off', 'company'))
+    render(<AppearanceSettingsContent />)
+
+    const off = await screen.findByTestId('work-notices-off')
+    await waitFor(() => expect(off).toHaveAttribute('aria-pressed', 'true'))
+    expect(await screen.findByTestId('work-notices-reason')).toHaveTextContent('작업 종료 알림')
   })
 })
