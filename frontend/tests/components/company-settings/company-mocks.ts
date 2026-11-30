@@ -5,6 +5,7 @@ export const tenantAdminApiMock = {
   tenantAdminApi: {
     rename: vi.fn(),
     getPolicies: vi.fn(),
+    getLimits: vi.fn(),
     putPolicies: vi.fn(),
     listPublicationRequests: vi.fn(),
     approvePublication: vi.fn(),

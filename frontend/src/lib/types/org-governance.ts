@@ -75,6 +75,9 @@ export interface UsageLimitView {
   parent_limit: string | null
   allocated: string | null
   default_member_limit: string | null
+  /** Company scope only; older servers omit them. */
+  concurrent_run_limit?: number | null
+  active_runs?: number | null
 }
 
 export type CatalogKind = 'model' | 'tool' | 'skill' | 'mcp_server'

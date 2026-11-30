@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useOrgErrorMessage } from '@/features/organizations/lib/error-message'
-import { useRenameTenant } from '@/lib/hooks/use-tenant-admin'
+import { useRenameTenant, useTenantLimits } from '@/lib/hooks/use-tenant-admin'
+import { formatDisplayNumber } from '@/lib/utils/display-format'
 import { CompanyAdminGate, type CompanyScope } from './company-admin-gate'
 
 /** S05 company overview: profile, counts and (company admin) rename. */
@@ -28,6 +29,9 @@ function CompanyProfileCard({ scope }: { scope: CompanyScope }) {
   const errorMessage = useOrgErrorMessage()
   const { overview, isAdmin, tenantId } = scope
   const rename = useRenameTenant(tenantId)
+  // Shown to those who may read the company's usage; others get no figure, not an error.
+  const limits = useTenantLimits(tenantId, overview.access !== 'member')
+  const runs = limits.data?.active_runs
   const [name, setName] = useState(overview.name)
   const trimmed = name.trim()
   const stats = [
@@ -52,6 +56,21 @@ function CompanyProfileCard({ scope }: { scope: CompanyScope }) {
               </div>
             ),
           )}
+          {runs !== undefined && runs !== null ? (
+            <div className="moldy-muted-panel p-3" data-testid="company-active-runs">
+              <dt className="moldy-ui-caption text-muted-foreground">{t('activeRuns')}</dt>
+              <dd className="text-lg font-semibold tabular-nums">
+                {t('activeRunsOf', {
+                  used: formatDisplayNumber(runs),
+                  limit:
+                    limits.data?.concurrent_run_limit === null ||
+                    limits.data?.concurrent_run_limit === undefined
+                      ? t('noRunLimit')
+                      : formatDisplayNumber(limits.data.concurrent_run_limit),
+                })}
+              </dd>
+            </div>
+          ) : null}
         </dl>
         <p className="text-sm text-muted-foreground">{t('slug', { slug: overview.slug })}</p>
         {isAdmin ? (

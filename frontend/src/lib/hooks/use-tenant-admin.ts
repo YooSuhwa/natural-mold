@@ -52,6 +52,17 @@ export function useTenantPolicies(tenantId: string) {
   })
 }
 
+/** Runs in progress against the company's concurrent run limit; refreshed while shown. */
+export function useTenantLimits(tenantId: string, enabled = true) {
+  return useQuery({
+    queryKey: tenantAdminKeys.limits(tenantId),
+    queryFn: () => tenantAdminApi.getLimits(tenantId),
+    enabled,
+    retry: false,
+    refetchInterval: 15_000,
+  })
+}
+
 export function useUpdateTenantPolicies(tenantId: string) {
   return useTenantMutation(
     tenantId,

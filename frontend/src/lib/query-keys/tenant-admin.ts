@@ -2,6 +2,7 @@
 export const tenantAdminKeys = {
   all: (tenantId: string) => ['tenant-admin', tenantId] as const,
   policies: (tenantId: string) => ['tenant-admin', tenantId, 'policies'] as const,
+  limits: (tenantId: string) => ['tenant-admin', tenantId, 'limits'] as const,
   publications: (tenantId: string, cursor: string | null) =>
     ['tenant-admin', tenantId, 'publication-requests', cursor] as const,
   members: (tenantId: string, cursor: string | null) =>

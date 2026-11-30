@@ -968,6 +968,9 @@
       "adminOnly": "Company admins only",
       "adminOnlyDescription": "This page needs company administrator permission. Ask a company admin if you need access.",
       "profile": {
+        "activeRuns": "Runs in progress",
+        "activeRunsOf": "{used} / {limit}",
+        "noRunLimit": "no limit",
         "title": "Company overview",
         "description": "Manage the organizations, members and shared settings of the company. Organization conversations and resource contents are not visible here.",
         "access": {

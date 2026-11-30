@@ -1,4 +1,5 @@
 import { apiFetch } from './client'
+import type { UsageLimitView } from '@/lib/types/org-governance'
 import type { TenantOverview } from '@/lib/types/organization'
 import type {
   PublicationRequestItem,
@@ -46,6 +47,8 @@ export const tenantAdminApi = {
     apiFetch<TenantOverview>(tenantPath(tenantId), write('PATCH', version, { name })),
 
   getPolicies: (tenantId: string) => apiFetch<TenantPolicies>(tenantPath(tenantId, '/policies')),
+  /** Company limits with this month's use and the runs in progress (company admins, auditors). */
+  getLimits: (tenantId: string) => apiFetch<UsageLimitView>(tenantPath(tenantId, '/limits')),
   putPolicies: (tenantId: string, data: TenantPoliciesUpdate, version: string) =>
     apiFetch<TenantPolicies>(tenantPath(tenantId, '/policies'), write('PUT', version, data)),
 
