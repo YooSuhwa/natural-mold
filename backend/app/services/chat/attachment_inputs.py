@@ -207,7 +207,9 @@ async def prepare_attachment_inputs(
         files,
         supports_vision,
         resolver.model_note,
-        load=_later_uploads(context, conversation_id) if steerable else None,
+        # Also when switched off: a recovered run may hold an instruction an earlier claim
+        # staged. The switch stops new claims (claim_steers_for_model), not those.
+        load=_later_uploads(context, conversation_id),
     )
 
 

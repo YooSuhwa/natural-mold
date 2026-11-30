@@ -545,6 +545,35 @@ async def test_a_run_without_uploads_still_reads_an_instruction_with_attachments
     assert list(found) == [str(upload.id)]
 
 
+async def test_a_switched_off_worker_still_reads_files_an_earlier_claim_staged(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run recovered after the switch was turned off may find an instruction with files
+    in its checkpoint, staged while the switch was on. Its files are read, not reported
+    missing: the switch stops new claims, not what an earlier claim already gave the run."""
+    from app.services.chat.attachment_inputs import prepare_attachment_inputs
+
+    run = await _running(db)
+    model_id = await _vision(db, run, True)
+    await _upload(db, tmp_path, conversation_id=run.conversation_id, body=b"earlier file")
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", False)
+
+    _payload, inputs = await prepare_attachment_inputs(
+        db,
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        context=OWNER,
+        model_id=model_id,
+        attachment_ids=None,
+        input_payload={"messages": []},
+        tag_input=False,
+    )
+
+    late = await _upload(db, tmp_path, conversation_id=run.conversation_id, body=b"staged file")
+    assert inputs is not None and inputs.load is not None
+    assert list(await inputs.load([str(late.id)])) == [str(late.id)]
+
+
 async def test_a_run_without_uploads_adds_nothing_while_instructions_are_text_only(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -655,6 +684,8 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
         thread_id=str(run.conversation_id),
         agent_id=str(run.agent_id),
         user_id=str(TEST_USER_ID),
+        # As the run's start sets it (conversation_run_owned_start).
+        attachment_inputs=inputs,
     )
 
     saver = InMemorySaver()
@@ -709,6 +740,142 @@ async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
     assert await confirmed_steer_ids(
         run.conversation_id, run.id, [row.id], saver=saver, tenant_id=OWNER.tenant_id
     ) == ({row.id} if change is None else set())
+
+
+@pytest.mark.parametrize(
+    "worker",
+    ["switched_off_with_files", "switched_off", "no_middleware", "references_switched_off"],
+)
+async def test_a_worker_that_cannot_project_attachments_leaves_them_for_the_next_run(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, worker: str
+) -> None:
+    """An instruction accepted with files must not reach the model without them.
+
+    The switch is the emergency stop and the rollout gate: a worker that reads it as off,
+    or a run without the attachment middleware, leaves the instruction (and every later
+    one, so the order holds) unclaimed. The run's end carries it to the next run, whose
+    start handles the files as any run input."""
+    import asyncio
+    import dataclasses
+
+    from deepagents import create_deep_agent
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import BaseMessage
+    from langchain_core.runnables import RunnableConfig
+    from langchain_core.tools import tool
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.agent_runtime import chat_steer_middleware as steer
+    from app.services.chat.attachment_inputs import prepare_attachment_inputs
+    from app.services.conversation_run_steers import CONVERSATION_STEERS
+    from app.tenancy.checkpoint_audit import run_configurable
+    from tests.sqlite_test_engine import TestSession
+    from tests.test_executor import _cfg
+
+    monkeypatch.setattr(steer, "tenant_session", lambda _: TestSession())
+    run = await _running(db)
+    model_id = await _vision(db, run, True)
+    if worker in {"switched_off_with_files", "references_switched_off"}:
+        await _upload(db, tmp_path, conversation_id=run.conversation_id, body=b"earlier file")
+    monkeypatch.setattr(settings, "chat_steer_attachments_enabled", worker == "no_middleware")
+    _payload, inputs = await prepare_attachment_inputs(
+        db,
+        run_id=run.id,
+        conversation_id=run.conversation_id,
+        context=OWNER,
+        model_id=model_id,
+        attachment_ids=None,
+        input_payload={"messages": []},
+        tag_input=False,
+    )
+    if worker == "no_middleware":
+        inputs = None
+    assert (inputs is not None) == (worker != "switched_off" and worker != "no_middleware")
+    upload = await _upload(
+        db,
+        tmp_path,
+        body=b"the supplier list from the file",
+        # A reference names a file the conversation already holds.
+        conversation_id=run.conversation_id if worker == "references_switched_off" else None,
+    )
+    started, finish = asyncio.Event(), asyncio.Event()
+    seen: list[list[BaseMessage]] = []
+
+    class Inspect(FakeMessagesListChatModel):
+        def bind_tools(self, tools: Any, **kwargs: Any) -> Inspect:
+            return self
+
+        def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+            seen.append([m for m in messages if m.type != "system"])
+            return super()._generate(messages, *args, **kwargs)
+
+    @tool
+    async def search() -> str:
+        """Wait until the test has sent its instructions."""
+        started.set()
+        await asyncio.wait_for(finish.wait(), 20)
+        return "searched"
+
+    config_for_run = dataclasses.replace(
+        _cfg(
+            model_id=model_id,
+            thread_id=str(run.conversation_id),
+            agent_id=str(run.agent_id),
+            user_id=str(TEST_USER_ID),
+        ),
+        attachment_inputs=inputs,
+    )
+    middleware: list[Any] = [steer.RunSteerMiddleware(CONVERSATION_STEERS, config=config_for_run)]
+    if inputs is not None:
+        middleware.append(AttachmentInputMiddleware(inputs))
+    graph = create_deep_agent(
+        model=Inspect(
+            responses=[
+                AIMessage(content="", tool_calls=[{"id": "c1", "name": "search", "args": {}}]),
+                AIMessage(content="done"),
+            ]
+        ),
+        tools=[search],
+        middleware=middleware,
+        checkpointer=InMemorySaver(),
+    )
+    config: RunnableConfig = {
+        "configurable": run_configurable(str(run.conversation_id), run.id, OWNER.tenant_id)
+    }
+    task = asyncio.create_task(graph.ainvoke({"messages": [HumanMessage(content="go")]}, config))
+    try:
+        await asyncio.wait_for(started.wait(), 20)
+        monkeypatch.setattr(settings, "chat_steer_attachments_enabled", True)  # the API's view
+        with_files = await _send(
+            db,
+            run,
+            "이 파일 기준으로",
+            **(
+                {
+                    "resources": ChatResourceContextRequest(
+                        resources=[ChatResourceReference(kind="file", id=upload.id)]
+                    )
+                }
+                if worker == "references_switched_off"
+                else {"attachment_ids": [upload.id]}
+            ),
+        )
+        after = await _send(db, run, "그리고 짧게")
+        monkeypatch.setattr(settings, "chat_steer_attachments_enabled", worker == "no_middleware")
+        finish.set()
+        await asyncio.wait_for(task, 20)
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    assert len(seen) == 2
+    texts = [str(message.content) for call in seen for message in call]
+    assert not any("이 파일 기준으로" in text or "그리고 짧게" in text for text in texts)
+    for row in (with_files, after):
+        stored = await db.get(ConversationRunSteer, row.id, populate_existing=True)
+        assert stored is not None
+        assert stored.status == "pending" and stored.delivery_started_at is None
 
 
 def test_a_retried_quote_is_the_same_instruction_despite_server_labels() -> None:

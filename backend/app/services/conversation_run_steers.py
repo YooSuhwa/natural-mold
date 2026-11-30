@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
+from itertools import takewhile
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -31,6 +32,7 @@ from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, fence_for_run
+from app.config import settings
 from app.conversation_runs.sources import INBOX_DELIVERY, PARENT_INSTRUCTION, USER_STEER
 from app.feature_settings import CHAT_STEER, effective_setting
 from app.models.agent import Agent
@@ -575,14 +577,29 @@ def _require_worker_ownership(run: ConversationRun) -> None:
         raise RunOwnershipLost("Chat run ownership has changed")
 
 
+def _takes_now(row: ConversationRunSteer, attachments_ready: bool) -> bool:
+    if not (row.attachment_ids or row.resource_context):
+        return True
+    if not settings.chat_steer_attachments_enabled:
+        return False
+    return attachments_ready or not row.attachment_ids
+
+
 async def claim_steers_for_model(
     db: AsyncSession,
     *,
     conversation_id: UUID,
     run_id: UUID,
     checkpointed_ids: Collection[UUID] = (),
+    attachments_ready: bool = True,
 ) -> list[ConversationRunSteer]:
-    """Claim fresh rows. A previous attempt with no checkpoint proof blocks later rows."""
+    """Claim fresh rows. A previous attempt with no checkpoint proof blocks later rows.
+
+    A row with files or references is claimed only while this process allows them
+    (``CHAT_STEER_ATTACHMENTS_ENABLED``) and, for files, only when the run expands them
+    (``attachments_ready``). Otherwise it and every later row stay unclaimed, in order,
+    and the run's end carries them to the next run, whose start handles them.
+    """
     target = (
         ConversationRunSteer.conversation_id == conversation_id,
         ConversationRunSteer.run_id == run_id,
@@ -644,6 +661,7 @@ async def claim_steers_for_model(
     ):
         return []
     fresh = [row for row in rows if row.delivery_started_at is None and row.id not in proven]
+    fresh = list(takewhile(lambda row: _takes_now(row, attachments_ready), fresh))
     now = utc_now_naive()
     for row in fresh:
         row.delivery_started_at = now

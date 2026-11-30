@@ -141,6 +141,9 @@ class RunSteerMiddleware(AgentMiddleware[RunSteerState]):
                     conversation_id=run.conversation_id,
                     run_id=run.run_id,
                     checkpointed_ids=seen,
+                    # Files reach the model only through the attachment middleware.
+                    attachments_ready=self._config is None
+                    or self._config.attachment_inputs is not None,
                 )
                 position: dict[str, str | int | None] = {"message_id": None, "offset": 0}
                 if rows:

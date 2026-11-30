@@ -42,6 +42,7 @@ class ChatSteerStore(Protocol):
         conversation_id: UUID,
         run_id: UUID,
         checkpointed_ids: Collection[UUID],
+        attachments_ready: bool,
     ) -> Sequence[ConversationRunSteer]: ...
 
     async def stage(
