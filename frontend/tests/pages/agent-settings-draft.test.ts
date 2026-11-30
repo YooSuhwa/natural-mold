@@ -1,4 +1,4 @@
-import type { Agent } from '@/lib/types'
+import type { Agent, MiddlewareConfigEntry, ModelParams } from '@/lib/types'
 import { buildAgentCreateRequest } from '@/lib/agents/build-agent-create-request'
 import { isRuntimePolicyCompatibleWithContextWindow } from '@/lib/agents/runtime-policy-validation'
 import {
@@ -48,6 +48,15 @@ function makeAgent(overrides: Partial<Agent> = {}): Agent {
     runtime_policy_source: 'legacy_compat',
     ...overrides,
   }
+}
+
+/** Params the assistant or the API wrote; the settings editors cannot show them. */
+function storedMiddlewareConfigs(): MiddlewareConfigEntry[] {
+  return [
+    { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
+    { type: 'model_call_limit', params: { run_limit: 5 } },
+    { type: 'tool_call_limit', params: { run_limit: 20 } },
+  ]
 }
 
 describe('agent settings draft helpers', () => {
@@ -132,7 +141,9 @@ describe('agent settings draft helpers', () => {
         skills: [{ id: 'skill-1', name: 'Research Skill' }],
         sub_agents: [{ id: 'sub-agent-1', name: 'Helper Agent', description: null }],
         required_link_ids: ['mcp-tool-1'],
-        middleware_configs: [{ type: 'human_in_the_loop', params: { ignored: true } }],
+        middleware_configs: [
+          { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
+        ],
         model_params: { temperature: 0.4, top_p: 0.9, max_tokens: 2048 },
         opener_questions: ['Start here'],
         model_fallback_ids: ['model-fallback-a'],
@@ -156,7 +167,9 @@ describe('agent settings draft helpers', () => {
       skill_ids: ['skill-1'],
       sub_agent_ids: ['sub-agent-1'],
       required_link_ids: ['mcp-tool-1'],
-      middleware_configs: [{ type: 'human_in_the_loop', params: {} }],
+      middleware_configs: [
+        { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
+      ],
       model_params: { temperature: 0.4, top_p: 0.9, max_tokens: 2048 },
       opener_questions: ['Start here'],
       model_fallback_ids: ['model-fallback-a'],
@@ -167,6 +180,106 @@ describe('agent settings draft helpers', () => {
         summarization: { mode: 'preset', preset: 'balanced_context_v1' },
       },
     })
+  })
+
+  it('sends back the stored middleware params when a save only renames the agent', () => {
+    const agent = makeAgent({ middleware_configs: storedMiddlewareConfigs() })
+    const draft = { ...buildAgentSettingsDraftFromAgent(agent), name: 'Renamed' }
+
+    const request = buildAgentUpdateRequest(draft)
+
+    expect(request.middleware_configs).toEqual(storedMiddlewareConfigs())
+    // The request is a copy: editing it cannot reach the cached agent.
+    expect(request.middleware_configs?.[0].params).not.toBe(agent.middleware_configs[0].params)
+  })
+
+  it('drops a middleware type the user removed', () => {
+    const draft = buildAgentSettingsDraftFromAgent(
+      makeAgent({ middleware_configs: storedMiddlewareConfigs() }),
+    )
+
+    const request = buildAgentUpdateRequest({
+      ...draft,
+      selectedMiddlewareTypes: new Set(['human_in_the_loop', 'tool_call_limit']),
+    })
+
+    expect(request.middleware_configs).toEqual([
+      { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
+      { type: 'tool_call_limit', params: { run_limit: 20 } },
+    ])
+  })
+
+  it('gives a newly added middleware type empty params', () => {
+    const draft = buildAgentSettingsDraftFromAgent(
+      makeAgent({ middleware_configs: storedMiddlewareConfigs() }),
+    )
+
+    const request = buildAgentUpdateRequest({
+      ...draft,
+      selectedMiddlewareTypes: new Set([...draft.selectedMiddlewareTypes, 'tool_retry']),
+    })
+
+    expect(request.middleware_configs).toEqual([
+      ...storedMiddlewareConfigs(),
+      { type: 'tool_retry', params: {} },
+    ])
+  })
+
+  it('keeps stored model_params keys and replaces only the three the editors set', () => {
+    const stored: ModelParams & { recursion_limit: number } = {
+      temperature: 0.4,
+      top_p: 0.9,
+      max_tokens: 2048,
+      recursion_limit: 50,
+    }
+    const draft = buildAgentSettingsDraftFromAgent(makeAgent({ model_params: stored }))
+
+    const request = buildAgentUpdateRequest({ ...draft, temperature: 0.1, maxTokens: 512 })
+
+    expect(request.model_params).toEqual({
+      temperature: 0.1,
+      top_p: 0.9,
+      max_tokens: 512,
+      recursion_limit: 50,
+    })
+  })
+
+  it('treats a pure reload as clean and round-trips stored params, taking a refetch into untouched drafts', () => {
+    const stored: ModelParams & { recursion_limit: number } = {
+      temperature: 0.4,
+      top_p: 0.9,
+      max_tokens: 2048,
+      recursion_limit: 50,
+    }
+    const agent = makeAgent({ middleware_configs: storedMiddlewareConfigs(), model_params: stored })
+    const baseline = buildAgentSettingsDraftFromAgent(agent)
+    const reloaded = buildAgentSettingsDraftFromAgent(agent)
+
+    expect(isAgentSettingsDraftDirty(reloaded, baseline)).toBe(false)
+    const request = buildAgentUpdateRequest(reloaded)
+    expect(request.middleware_configs).toEqual(agent.middleware_configs)
+    expect(request.model_params).toEqual(stored)
+
+    // The assistant changes a limit while the page is open; the user only renamed.
+    const changedConfigs = storedMiddlewareConfigs()
+    changedConfigs[1] = { type: 'model_call_limit', params: { run_limit: 9 } }
+    const refetched = buildAgentSettingsDraftFromAgent(
+      makeAgent({
+        middleware_configs: changedConfigs,
+        model_params: { ...stored, recursion_limit: 80 },
+      }),
+    )
+    const merged = mergeUntouchedAgentSettingsDraft(
+      { ...baseline, name: 'Renamed' },
+      baseline,
+      refetched,
+    )
+
+    // Saving the old params would undo the assistant's change.
+    expect(isAgentSettingsDraftDirty(baseline, refetched)).toBe(true)
+    expect(isAgentSettingsDraftDirty({ ...merged, name: refetched.name }, refetched)).toBe(false)
+    expect(buildAgentUpdateRequest(merged).middleware_configs).toEqual(changedConfigs)
+    expect(buildAgentUpdateRequest(merged).model_params).toEqual({ ...stored, recursion_limit: 80 })
   })
 
   it('treats a changed required mark as dirty and keeps it across a refetch merge (S29)', () => {
@@ -413,6 +526,57 @@ describe('agent settings draft helpers', () => {
     })
 
     expect(request).not.toHaveProperty('runtime_policy')
+  })
+
+  it('creates new agents with empty middleware params and only the three model params', () => {
+    const request = buildAgentCreateRequest({
+      name: 'New Agent',
+      systemPrompt: '',
+      modelId: 'model-1',
+      identityMode: 'per_user',
+      toolIds: [],
+      mcpToolIds: [],
+      skillIds: [],
+      subAgentIds: [],
+      middlewareTypes: ['human_in_the_loop'],
+      temperature: 0.7,
+      topP: 1,
+      maxTokens: 4096,
+    })
+
+    expect(request.middleware_configs).toEqual([{ type: 'human_in_the_loop', params: {} }])
+    expect(request.model_params).toEqual({ temperature: 0.7, top_p: 1, max_tokens: 4096 })
+  })
+
+  it('keeps the saved agent params when an edit is built from the create request', () => {
+    const savedModelParams: ModelParams & { recursion_limit: number } = {
+      temperature: 0.4,
+      top_p: 0.9,
+      max_tokens: 2048,
+      recursion_limit: 50,
+    }
+    const request = buildAgentCreateRequest({
+      name: 'Visual Agent',
+      systemPrompt: '',
+      modelId: 'model-1',
+      identityMode: 'per_user',
+      toolIds: [],
+      mcpToolIds: [],
+      skillIds: [],
+      subAgentIds: [],
+      middlewareTypes: ['human_in_the_loop', 'tool_call_limit', 'tool_retry'],
+      temperature: 0.2,
+      topP: 0.9,
+      maxTokens: 2048,
+      saved: { middleware_configs: storedMiddlewareConfigs(), model_params: savedModelParams },
+    })
+
+    expect(request.middleware_configs).toEqual([
+      { type: 'human_in_the_loop', params: { interrupt_on: { web_search: true } } },
+      { type: 'tool_call_limit', params: { run_limit: 20 } },
+      { type: 'tool_retry', params: {} },
+    ])
+    expect(request.model_params).toEqual({ ...savedModelParams, temperature: 0.2 })
   })
 
   it('rejects a balanced runtime policy without a usable selected-model context window', () => {

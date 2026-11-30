@@ -1,4 +1,12 @@
-import type { Agent, AgentIdentityMode, AgentUpdateRequest, RuntimePolicyV1 } from '@/lib/types'
+import { buildMiddlewareConfigs, buildModelParams } from '@/lib/agents/build-agent-create-request'
+import type {
+  Agent,
+  AgentIdentityMode,
+  AgentUpdateRequest,
+  MiddlewareConfigEntry,
+  ModelParams,
+  RuntimePolicyV1,
+} from '@/lib/types'
 import { arraysEqual, setsEqual } from '@/lib/utils'
 
 export const DEFAULT_TEMPERATURE = 0.7
@@ -24,6 +32,17 @@ export type AgentSettingsDraft = {
   selectedMiddlewareTypes: Set<string>
   openerQuestions: string[]
   runtimePolicy: RuntimePolicyV1 | null
+  /**
+   * What the agent has stored. The editors only choose middleware types and
+   * set three model params, so a save sends the other params back from here
+   * (for example human_in_the_loop interrupt_on, or recursion_limit).
+   */
+  storedMiddlewareConfigs: MiddlewareConfigEntry[]
+  storedModelParams: ModelParams | null
+}
+
+function jsonEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
 }
 
 function cloneRuntimePolicy(policy: RuntimePolicyV1 | null | undefined): RuntimePolicyV1 | null {
@@ -113,6 +132,8 @@ export function createEmptyAgentSettingsDraft(): AgentSettingsDraft {
     selectedMiddlewareTypes: new Set(),
     openerQuestions: [],
     runtimePolicy: null,
+    storedMiddlewareConfigs: [],
+    storedModelParams: null,
   }
 }
 
@@ -137,6 +158,8 @@ export function buildAgentSettingsDraftFromAgent(agent: Agent): AgentSettingsDra
     ),
     openerQuestions: [...(agent.opener_questions ?? [])],
     runtimePolicy: cloneRuntimePolicy(agent.runtime_policy),
+    storedMiddlewareConfigs: structuredClone(agent.middleware_configs ?? []),
+    storedModelParams: structuredClone(agent.model_params ?? null),
   }
 }
 
@@ -162,7 +185,9 @@ export function isAgentSettingsDraftDirty(
     !setsEqual(draft.selectedMiddlewareTypes, baseline.selectedMiddlewareTypes) ||
     !arraysEqual(draft.openerQuestions, baseline.openerQuestions) ||
     !arraysEqual(draft.fallbackIds, baseline.fallbackIds) ||
-    !runtimePoliciesEqual(draft.runtimePolicy, baseline.runtimePolicy)
+    !runtimePoliciesEqual(draft.runtimePolicy, baseline.runtimePolicy) ||
+    !jsonEqual(draft.storedMiddlewareConfigs, baseline.storedMiddlewareConfigs) ||
+    !jsonEqual(draft.storedModelParams, baseline.storedModelParams)
   )
 }
 
@@ -223,6 +248,15 @@ export function mergeUntouchedAgentSettingsDraft(
     runtimePolicy: runtimePoliciesEqual(draft.runtimePolicy, previousBaseline.runtimePolicy)
       ? nextBaseline.runtimePolicy
       : draft.runtimePolicy,
+    storedMiddlewareConfigs: jsonEqual(
+      draft.storedMiddlewareConfigs,
+      previousBaseline.storedMiddlewareConfigs,
+    )
+      ? nextBaseline.storedMiddlewareConfigs
+      : draft.storedMiddlewareConfigs,
+    storedModelParams: jsonEqual(draft.storedModelParams, previousBaseline.storedModelParams)
+      ? nextBaseline.storedModelParams
+      : draft.storedModelParams,
   }
 }
 
@@ -238,15 +272,11 @@ export function buildAgentUpdateRequest(draft: AgentSettingsDraft): AgentUpdateR
     skill_ids: Array.from(draft.selectedSkillIds),
     sub_agent_ids: Array.from(draft.selectedSubAgentIds),
     required_link_ids: Array.from(draft.requiredLinkIds),
-    middleware_configs: Array.from(draft.selectedMiddlewareTypes).map((type) => ({
-      type,
-      params: {},
-    })),
-    model_params: {
-      temperature: draft.temperature,
-      top_p: draft.topP,
-      max_tokens: draft.maxTokens,
-    },
+    middleware_configs: buildMiddlewareConfigs(
+      draft.selectedMiddlewareTypes,
+      draft.storedMiddlewareConfigs,
+    ),
+    model_params: buildModelParams(draft, draft.storedModelParams),
     opener_questions: draft.openerQuestions,
     model_fallback_ids: draft.fallbackIds.length > 0 ? draft.fallbackIds : null,
     runtime_policy: cloneRuntimePolicy(draft.runtimePolicy),

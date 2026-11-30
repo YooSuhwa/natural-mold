@@ -1,7 +1,9 @@
 import type {
+  Agent,
   AgentCreateRequest,
   AgentIdentityMode,
   MiddlewareConfigEntry,
+  ModelParams,
   RuntimePolicyV1,
 } from '@/lib/types'
 
@@ -25,6 +27,43 @@ type AgentCreateRequestInput = {
    * `null` explicitly asks the server for its recommended policy.
    */
   runtimePolicy?: RuntimePolicyV1 | null
+  /**
+   * The saved agent an edit writes back to. Its middleware params and the
+   * model params the editors do not show are sent back unchanged. Create
+   * callers leave it out.
+   */
+  saved?: Pick<Agent, 'middleware_configs' | 'model_params'>
+}
+
+/**
+ * One entry per selected middleware type. A type the agent already has keeps
+ * its saved params (the editors only choose types, so they cannot show them),
+ * a newly selected type starts with none, and an unselected type is dropped.
+ */
+export function buildMiddlewareConfigs(
+  types: Iterable<string>,
+  savedConfigs: readonly MiddlewareConfigEntry[] | null | undefined,
+): MiddlewareConfigEntry[] {
+  const savedParams = new Map<string, Record<string, unknown>>(
+    savedConfigs?.map((config) => [config.type, config.params]),
+  )
+  return Array.from(types, (type) => ({
+    type,
+    params: structuredClone(savedParams.get(type) ?? {}),
+  }))
+}
+
+/** The saved model params with the three the editors set replaced; other keys are kept. */
+export function buildModelParams(
+  values: { temperature: number; topP: number; maxTokens: number },
+  saved: ModelParams | null | undefined,
+): ModelParams {
+  return {
+    ...structuredClone(saved ?? {}),
+    temperature: values.temperature,
+    top_p: values.topP,
+    max_tokens: values.maxTokens,
+  }
 }
 
 /**
@@ -34,10 +73,6 @@ type AgentCreateRequestInput = {
  * control passes either an explicit recommended `null` or a complete policy.
  */
 export function buildAgentCreateRequest(input: AgentCreateRequestInput): AgentCreateRequest {
-  const middleware_configs: MiddlewareConfigEntry[] = Array.from(input.middlewareTypes, (type) => ({
-    type,
-    params: {},
-  }))
   const request: AgentCreateRequest = {
     name: input.name,
     description: input.description,
@@ -48,12 +83,11 @@ export function buildAgentCreateRequest(input: AgentCreateRequestInput): AgentCr
     mcp_tool_ids: Array.from(input.mcpToolIds),
     skill_ids: Array.from(input.skillIds),
     sub_agent_ids: Array.from(input.subAgentIds),
-    middleware_configs,
-    model_params: {
-      temperature: input.temperature,
-      top_p: input.topP,
-      max_tokens: input.maxTokens,
-    },
+    middleware_configs: buildMiddlewareConfigs(
+      input.middlewareTypes,
+      input.saved?.middleware_configs,
+    ),
+    model_params: buildModelParams(input, input.saved?.model_params),
   }
   if (input.openerQuestions !== undefined) {
     request.opener_questions = input.openerQuestions

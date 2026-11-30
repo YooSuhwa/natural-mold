@@ -363,6 +363,8 @@ export function VisualSettingsFlow({
       temperature,
       topP,
       maxTokens,
+      // An edit keeps the params the canvas cannot show.
+      saved: mode === 'edit' ? agent : undefined,
     })
 
     try {
