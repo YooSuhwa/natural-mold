@@ -241,6 +241,18 @@ def test_the_tool_selector_fallback_keeps_every_tool() -> None:
     assert [t.name for t in selected.tools] == ["a", "b"]
 
 
+def test_the_tool_selector_reads_plain_names_and_caps_them() -> None:
+    selector_cls = _patched_llm_tool_selector_class()
+    assert selector_cls is not None
+    selector = selector_cls(max_tools=1)
+    request = _selection_request(["a", "b"])
+
+    selected = selector._process_selection_response(
+        {"tools": ["b", "a"]}, request.tools, ["a", "b"], request
+    )
+    assert [t.name for t in selected.tools] == ["b"]
+
+
 def test_the_tool_selector_still_reads_const_objects() -> None:
     selector_cls = _patched_llm_tool_selector_class()
     assert selector_cls is not None

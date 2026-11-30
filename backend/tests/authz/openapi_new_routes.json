@@ -54998,7 +54998,8 @@
             "tool",
             "mcp_server",
             "skill",
-            "sub_agent"
+            "sub_agent",
+            "middleware"
           ],
           "title": "Kind",
           "type": "string"

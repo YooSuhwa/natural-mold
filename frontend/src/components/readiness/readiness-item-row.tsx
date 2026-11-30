@@ -28,6 +28,10 @@ function resultKey(item: ReadinessItem): string {
     return 'connect_by_me_expired'
   }
   if (item.result === 'no_permission' && item.required) return 'no_permission_required'
+  // A middleware is fixed in the agent's settings, not by an administrator.
+  if (item.kind === 'middleware' && item.result === 'unavailable') {
+    return item.required ? 'middleware_fails' : 'middleware_skipped'
+  }
   return item.result
 }
 

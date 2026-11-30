@@ -40,7 +40,7 @@ _DOWN_SERVER = frozenset({"unreachable", "disabled"})
 
 @dataclass(slots=True)
 class ReadinessItem:
-    kind: str  # llm_model | tool | mcp_server | skill | sub_agent
+    kind: str  # llm_model | tool | mcp_server | skill | sub_agent | middleware
     agent_id: UUID
     required: bool
     result: Result
@@ -173,6 +173,33 @@ class LinkAssessor:
         elif link.skill is None:
             item.result = "unavailable"
         return self.finish(item, None)
+
+    def middlewares(self) -> list[ReadinessItem]:
+        """Configured middleware that does not run as stored (not links: no id).
+
+        A skipped one (disabled or unknown type) is optional, so the agent is ``limited``; one
+        that fails the run is required, so it is ``blocked`` before the run starts.
+        """
+        from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY, run_blocker
+
+        provider = getattr(self.agent.model, "provider", None)
+        items: list[ReadinessItem] = []
+        for config in self.agent.middleware_configs or []:
+            middleware_type = str(config.get("type") or "")
+            blocker = run_blocker(middleware_type, provider)
+            if blocker is None:
+                continue
+            name = MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("display_name")
+            item = ReadinessItem(
+                "middleware",
+                self.agent.id,
+                blocker == "fails",
+                "unavailable",
+                None,
+                name or middleware_type,
+            )
+            items.append(self.finish(item, None))
+        return items
 
     def sub_agent(self, link: Any) -> ReadinessItem:
         child = link.sub_agent

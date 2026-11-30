@@ -611,6 +611,26 @@ async def test_update_middleware_config(db: AsyncSession, patch_write_session):
 
 
 @pytest.mark.asyncio
+async def test_update_middleware_config_refuses_undeclared_or_bad_params(
+    db: AsyncSession, patch_write_session
+):
+    agent_id, _ = await _seed_full(db)
+    tools = _build_write_tools(db, agent_id)
+    add_tool = _find_tool(tools, "add_middleware_to_agent")
+    await add_tool.ainvoke({"middleware_names": ["model_retry"]})
+    tool = _find_tool(tools, "update_middleware_config")
+
+    result = await tool.ainvoke(
+        {"middleware_name": "model_retry", "params": {"retry_on": "x", "max_retries": 2}}
+    )
+    assert "바꿀 수 없습니다" in result and "retry_on" in result
+    async with TestSession() as check:
+        agent = await check.get(Agent, agent_id)
+        assert agent is not None
+        assert agent.middleware_configs == [{"type": "model_retry", "params": {}}]
+
+
+@pytest.mark.asyncio
 async def test_update_middleware_config_not_found(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)

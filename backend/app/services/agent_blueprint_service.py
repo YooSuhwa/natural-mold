@@ -9,7 +9,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY, is_disabled
+from app.agent_runtime.middleware_registry import (
+    MIDDLEWARE_REGISTRY,
+    is_disabled,
+    valid_middleware_params,
+)
 from app.agent_runtime.runtime_policy import (
     RuntimePolicyV1,
     resolve_runtime_policy,
@@ -167,7 +171,9 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
         if key not in MIDDLEWARE_REGISTRY:
             unknown.append(key or "<missing type>")
             continue
-        validated.append(MiddlewareConfigEntry.model_validate(row))
+        # The publisher's params: only declared, valid keys reach the new agent.
+        params = valid_middleware_params(key, row.get("params", {}))
+        validated.append(MiddlewareConfigEntry.model_validate({**row, "params": params}))
     if unknown:
         raise marketplace_invalid_package(
             f"unknown middleware keys: {', '.join(sorted(set(unknown)))}"

@@ -103,6 +103,7 @@ async def agent_items(
     items += [await assess.tool(link) for link in agent.tool_links]
     items += await assess.mcp_servers()
     items += [assess.skill(link) for link in agent.skill_links]
+    items += assess.middlewares()
     if not root:
         return items  # runs are one hop deep
     for link in agent.sub_agent_links:

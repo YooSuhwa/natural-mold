@@ -101,10 +101,11 @@ def _with_moderation_clients(
         return configs
     from openai import AsyncOpenAI, OpenAI
 
+    from app.agent_runtime.middleware_registry import run_blocker
     from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
     from app.outbound.client import outbound_http_client, outbound_sync_http_client
 
-    if cfg.provider != "openai":
+    if run_blocker("openai_moderation", cfg.provider) == "fails":
         raise OpenAIModerationModelRequiredError
     api_key = (cfg.provider_api_keys or {}).get("openai")
     if not api_key:

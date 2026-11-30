@@ -9,7 +9,13 @@ export type ReadinessResult =
   | 'owner_must_connect'
   | 'unavailable'
 export type ReadinessOverall = 'ready' | 'needs_connection' | 'limited' | 'blocked'
-export type ReadinessKind = 'llm_model' | 'tool' | 'mcp_server' | 'skill' | 'sub_agent'
+export type ReadinessKind =
+  | 'llm_model'
+  | 'tool'
+  | 'mcp_server'
+  | 'skill'
+  | 'sub_agent'
+  | 'middleware'
 
 export interface ReadinessCredential {
   mode: string

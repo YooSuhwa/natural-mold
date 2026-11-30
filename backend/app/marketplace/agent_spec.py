@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.agent_runtime.middleware_registry import without_disabled
+from app.agent_runtime.middleware_registry import portable_middleware_configs
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.agent_publication_scope import require_agent_publication_scope
 from app.authz.org_context import OrgContext
@@ -307,7 +307,7 @@ def build_agent_spec_payload(
                 "model": _model_payload(agent.model),
                 "model_fallbacks": fallback_payloads,
                 "model_params": agent.model_params or {},
-                "middleware_configs": without_disabled(agent.middleware_configs or []),
+                "middleware_configs": portable_middleware_configs(agent.middleware_configs or []),
                 "opener_questions": agent.opener_questions or [],
                 "runtime_policy": _portable_runtime_policy(agent),
             }

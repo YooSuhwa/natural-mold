@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
-from typing import Any
+from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "category": "safety",
         "config_schema": {
             "interrupt_on": {
-                "type": "object",
+                "type": "interrupt_on",
                 "default": {},
                 "description": "승인이 필요한 도구 목록 (도구명: true)",
             },
@@ -105,11 +105,13 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
             "pii_type": {
                 "type": "string",
                 "default": "email",
+                "enum": ["email", "credit_card", "ip", "mac_address", "url"],
                 "description": "감지할 PII 종류 (email | credit_card | ip | mac_address | url)",
             },
             "strategy": {
                 "type": "string",
                 "default": "redact",
+                "enum": ["block", "redact", "mask", "hash"],
                 "description": "감지 시 처리 방식 (block | redact | mask | hash)",
             },
         },
@@ -131,7 +133,27 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "도구 자동 선택",
         "description": "LLM이 관련 도구만 선택하여 정확도를 향상시킵니다",
         "category": "reliability",
-        "config_schema": {},
+        "config_schema": {
+            "max_tools": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "선택할 최대 도구 수",
+            },
+            "always_include": {
+                "type": "string_list",
+                "description": "항상 포함할 도구 이름",
+            },
+            "on_parsing_failure": {
+                "type": "string",
+                "enum": ["error", "none", "all"],
+                "description": "선택 응답을 읽지 못했을 때 동작 (error | none | all)",
+            },
+            "model": {
+                "type": "model",
+                "description": "도구 선택에 쓸 모델 (provider:model, 비우면 에이전트 모델)",
+            },
+        },
         "provider_specific": None,
     },
     "model_call_limit": {
@@ -143,16 +165,19 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
             "thread_limit": {
                 "type": "integer",
                 "default": 100,
+                "minimum": 1,
                 "description": "스레드당 최대 모델 호출 횟수",
             },
             "run_limit": {
                 "type": "integer",
                 "default": 5,
+                "minimum": 1,
                 "description": "실행당 최대 모델 호출 횟수",
             },
             "exit_behavior": {
                 "type": "string",
                 "default": "end",
+                "enum": ["end", "error"],
                 "description": "제한 초과 시 동작 (end/error)",
             },
         },
@@ -167,6 +192,8 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
             "max_retries": {
                 "type": "integer",
                 "default": 3,
+                "minimum": 0,
+                "maximum": 10,
                 "description": "최대 재시도 횟수",
             },
         },
@@ -183,11 +210,23 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
             "run_limit": {
                 "type": "integer",
                 "default": 20,
+                "minimum": 1,
                 "description": "실행당 최대 도구 호출 횟수",
+            },
+            "thread_limit": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "대화 전체의 최대 도구 호출 횟수",
+            },
+            "tool_name": {
+                "type": "string",
+                "max_length": 128,
+                "description": "이 도구에만 제한을 적용 (비우면 모든 도구)",
             },
             "exit_behavior": {
                 "type": "string",
                 "default": "continue",
+                "enum": ["continue", "end", "error"],
                 "description": "제한 초과 시 동작 (continue: 막힌 호출을 알리고 계속, end, error)",
             },
         },
@@ -218,6 +257,8 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
             "max_retries": {
                 "type": "integer",
                 "default": 2,
+                "minimum": 0,
+                "maximum": 10,
                 "description": "최대 재시도 횟수",
             },
         },
@@ -291,7 +332,26 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "OpenAI 콘텐츠 모더레이션",
         "description": "GPT 모델에서 콘텐츠 안전성을 검사합니다",
         "category": "provider",
-        "config_schema": {},
+        "config_schema": {
+            "model": {
+                "type": "string",
+                "pattern": r"^[a-z0-9][a-z0-9.-]{0,63}$",
+                "description": "모더레이션 모델 (예: omni-moderation-latest)",
+            },
+            "check_input": {"type": "boolean", "description": "사용자 입력 검사"},
+            "check_output": {"type": "boolean", "description": "모델 응답 검사"},
+            "check_tool_results": {"type": "boolean", "description": "도구 결과 검사"},
+            "exit_behavior": {
+                "type": "string",
+                "enum": ["error", "end", "replace"],
+                "description": "문제가 발견됐을 때 동작 (error | end | replace)",
+            },
+            "violation_message": {
+                "type": "string",
+                "max_length": 500,
+                "description": "문제가 발견됐을 때 보여 줄 문구",
+            },
+        },
         "provider_specific": "openai",
     },
 }
@@ -429,6 +489,13 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             )
             continue
 
+        invalid = middleware_param_errors(middleware_type, params, resolved=True)
+        if invalid:
+            # Names only: a stored value may carry a secret.
+            logger.warning(
+                "Middleware '%s' ignores invalid params: %s", middleware_type, sorted(invalid)
+            )
+        params = valid_middleware_params(middleware_type, params, resolved=True)
         coerced = _coerce_tuple_params(params, registry_entry.get("config_schema", {}))
         if middleware_type == "tool_call_limit":
             if "limit" in coerced:
@@ -569,6 +636,19 @@ def is_offered(middleware_type: str) -> bool:
     )
 
 
+def run_blocker(middleware_type: str, provider: str | None) -> Literal["skipped", "fails"] | None:
+    """Why a configured middleware does not run as stored, for the run and its readiness.
+
+    ``skipped``: the run goes on without it (unknown or disabled type). ``fails``: preparing
+    the run raises (OpenAI moderation needs the agent's own OpenAI model route).
+    """
+    if middleware_type not in MIDDLEWARE_REGISTRY or is_disabled(middleware_type):
+        return "skipped"
+    if middleware_type == "openai_moderation" and provider != "openai":
+        return "fails"
+    return None
+
+
 def newly_disabled_types(requested: Iterable[str], existing: Iterable[str] = ()) -> list[str]:
     """Disabled types in ``requested`` that ``existing`` did not already carry."""
     kept = set(existing)
@@ -590,6 +670,172 @@ def reject_newly_disabled(requested: Iterable[str], existing: Iterable[str] = ()
 def without_disabled(configs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """``configs`` minus disabled types, for copies (publish, install) that never run them."""
     return [config for config in configs if not is_disabled(str(config.get("type") or ""))]
+
+
+# ---------------------------------------------------------------------------
+# Stored params: ``config_schema`` is the whole contract
+# ---------------------------------------------------------------------------
+
+# Accepted when stored before the schema changed; build maps them (tool_call_limit).
+_LEGACY_PARAMS: dict[str, dict[str, dict[str, Any]]] = {
+    "tool_call_limit": {"limit": {"type": "integer", "minimum": 1}},
+}
+# Set by the runtime right before the build, never stored (``runtime.models``).
+_RUNTIME_INJECTED: dict[str, frozenset[str]] = {
+    "openai_moderation": frozenset({"client", "async_client"}),
+}
+_DECISIONS = frozenset({"approve", "edit", "reject", "respond"})
+_TUPLE_UNITS = frozenset({"tokens", "messages", "fraction"})
+_MAX_LIST_ITEMS = 100
+_MAX_NAME_LENGTH = 200
+
+
+def _interrupt_on_error(value: Any) -> str | None:
+    if not isinstance(value, dict):
+        return "도구 이름별 설정이어야 합니다"
+    for tool_name, entry in value.items():
+        if not isinstance(tool_name, str) or not tool_name or len(tool_name) > _MAX_NAME_LENGTH:
+            return "도구 이름이 올바르지 않습니다"
+        if isinstance(entry, bool):
+            continue
+        if not isinstance(entry, dict) or set(entry) - {"allowed_decisions", "description"}:
+            return f"'{tool_name}'에는 true/false 또는 allowed_decisions·description만 씁니다"
+        decisions = entry.get("allowed_decisions", [])
+        if not isinstance(decisions, list) or not set(decisions) <= _DECISIONS:
+            return (
+                f"'{tool_name}'의 allowed_decisions는 approve·edit·reject·respond 중에서 고릅니다"
+            )
+        if not isinstance(entry.get("description", ""), str):
+            return f"'{tool_name}'의 description은 문자열이어야 합니다"
+    return None
+
+
+def _param_value_error(spec: dict[str, Any], value: Any, *, resolved: bool) -> str | None:
+    import re
+
+    kind = spec.get("type")
+    if kind == "integer":
+        if not isinstance(value, int) or isinstance(value, bool):
+            return "정수여야 합니다"
+        if "minimum" in spec and value < spec["minimum"]:
+            return f"{spec['minimum']} 이상이어야 합니다"
+        if "maximum" in spec and value > spec["maximum"]:
+            return f"{spec['maximum']} 이하여야 합니다"
+        return None
+    if kind == "boolean":
+        return None if isinstance(value, bool) else "true 또는 false여야 합니다"
+    if kind == "string":
+        if not isinstance(value, str):
+            return "문자열이어야 합니다"
+        if "enum" in spec and value not in spec["enum"]:
+            return f"{', '.join(spec['enum'])} 중 하나여야 합니다"
+        if len(value) > spec.get("max_length", _MAX_NAME_LENGTH):
+            return "너무 깁니다"
+        if "pattern" in spec and not re.fullmatch(spec["pattern"], value):
+            return "형식이 올바르지 않습니다"
+        return None
+    if kind == "string_list":
+        if not isinstance(value, list) or len(value) > _MAX_LIST_ITEMS:
+            return f"문자열 목록이어야 합니다 (최대 {_MAX_LIST_ITEMS}개)"
+        if not all(isinstance(item, str) and 0 < len(item) <= _MAX_NAME_LENGTH for item in value):
+            return "문자열 목록이어야 합니다"
+        return None
+    if kind == "model":
+        if resolved:
+            # The runtime resolves ``provider:model`` with the user's own key first; any
+            # other value would reach LangChain's environment-key default.
+            from langchain_core.language_models import BaseChatModel
+
+            return None if isinstance(value, BaseChatModel) else "provider:model 형식이어야 합니다"
+        provider, _, name = value.partition(":") if isinstance(value, str) else ("", "", "")
+        return None if provider and name else "provider:model 형식이어야 합니다"
+    if kind == "tuple":
+        if (
+            not isinstance(value, (list, tuple))
+            or len(value) != 2
+            or value[0] not in _TUPLE_UNITS
+            or not isinstance(value[1], (int, float))
+            or isinstance(value[1], bool)
+        ):
+            return "[tokens|messages|fraction, 숫자] 형식이어야 합니다"
+        return None
+    if kind == "interrupt_on":
+        return _interrupt_on_error(value)
+    return "저장할 수 없는 설정입니다"
+
+
+def middleware_param_errors(
+    middleware_type: str, params: Any, *, resolved: bool = False
+) -> dict[str, str]:
+    """Problems with ``params`` per key; empty when every key is declared and valid.
+
+    ``resolved`` is the runtime view, after ``provider:model`` strings became models.
+    """
+    if not isinstance(params, dict):
+        return {"params": "설정 객체여야 합니다"}
+    specs = {
+        **MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("config_schema", {}),
+        **_LEGACY_PARAMS.get(middleware_type, {}),
+    }
+    injected = _RUNTIME_INJECTED.get(middleware_type, frozenset()) if resolved else frozenset()
+    errors: dict[str, str] = {}
+    for key, value in params.items():
+        if key in injected:
+            continue
+        spec = specs.get(key)
+        if spec is None:
+            errors[str(key)] = "이 미들웨어에 없는 설정입니다"
+        elif (problem := _param_value_error(spec, value, resolved=resolved)) is not None:
+            errors[key] = problem
+    return errors
+
+
+def valid_middleware_params(
+    middleware_type: str, params: Any, *, resolved: bool = False
+) -> dict[str, Any]:
+    """``params`` without the keys ``middleware_param_errors`` names."""
+    if not isinstance(params, dict):
+        return {}
+    errors = middleware_param_errors(middleware_type, params, resolved=resolved)
+    return {key: value for key, value in params.items() if key not in errors}
+
+
+def portable_middleware_configs(configs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Configs a package carries and an install keeps: no disabled type, only valid params."""
+    return [
+        {**config, "params": valid_middleware_params(str(config["type"]), config.get("params"))}
+        for config in without_disabled(configs)
+    ]
+
+
+def reject_invalid_params(
+    requested: Iterable[tuple[str, Any]], existing: Iterable[tuple[str, Any]] = ()
+) -> None:
+    """Refuse invalid params on entries that are new or changed (``existing`` may stay).
+
+    An agent saved before the schema existed keeps saving unchanged entries; the run drops
+    their invalid keys (``build_middleware_instances``).
+    """
+    import json
+
+    def key(middleware_type: str, params: Any) -> str:
+        return json.dumps([middleware_type, params], sort_keys=True, default=str)
+
+    kept = {key(t, p) for t, p in existing}
+    problems = [
+        f"{middleware_type}.{name}: {problem}"
+        for middleware_type, params in requested
+        if key(middleware_type, params) not in kept
+        for name, problem in middleware_param_errors(middleware_type, params).items()
+    ]
+    if problems:
+        from app.exceptions import AppError
+
+        raise AppError(
+            code="middleware_params_invalid",
+            message="미들웨어 설정을 저장할 수 없습니다: " + "; ".join(problems),
+            status=422,
+        )
 
 
 def get_middleware_registry(*, exclude_builtin: bool = False) -> list[dict[str, Any]]:

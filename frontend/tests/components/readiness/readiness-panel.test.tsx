@@ -105,6 +105,28 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     expect(screen.getByRole('button', { name: '소유자에게 알림' })).toBeEnabled()
   })
 
+  it('tells which middleware blocks the run and which one is only left out', async () => {
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [
+        {
+          kind: 'middleware',
+          name: 'OpenAI 콘텐츠 모더레이션',
+          required: true,
+          result: 'unavailable',
+        },
+        { kind: 'middleware', name: '쉘 명령어 실행', required: false, result: 'unavailable' },
+      ],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    expect(await screen.findByText('OpenAI 콘텐츠 모더레이션')).toBeInTheDocument()
+    expect(screen.getByText(/이 설정으로는 실행되지 않아요/)).toBeInTheDocument()
+    expect(screen.getByText(/실행할 때 빠져요/)).toBeInTheDocument()
+    expect(screen.queryByText(/관리자 점검을 기다리고 있어요/)).not.toBeInTheDocument()
+  })
+
   it('offers a retry when the check cannot be loaded', async () => {
     readiness.get.mockRejectedValue(new Error('down'))
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)

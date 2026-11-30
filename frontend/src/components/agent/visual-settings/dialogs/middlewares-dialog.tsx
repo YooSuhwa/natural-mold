@@ -208,7 +208,11 @@ function SelectedCard({ item, onRemove }: { item: MiddlewareRegistryItem; onRemo
         <>
           <p className="truncate font-mono moldy-ui-caption text-muted-foreground">{item.type}</p>
           {item.disabled_reason ? (
-            <p className="moldy-ui-caption text-muted-foreground">{t('disabled')}</p>
+            <p className="moldy-ui-caption text-muted-foreground">
+              {t.has(`disabledReason.${item.disabled_reason}`)
+                ? t(`disabledReason.${item.disabled_reason}`)
+                : t('disabled')}
+            </p>
           ) : item.superseded_by ? (
             <p className="moldy-ui-caption text-muted-foreground">{t('superseded')}</p>
           ) : null}

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.models.agent import Agent
 from app.models.tool import Tool
 from app.models.user import User
 from app.services import readiness_cache, readiness_service
@@ -160,3 +161,23 @@ async def test_summary_is_cached_until_a_watched_change_commits(
         row.enabled = True
         await other.commit()
     assert await overall() == "ready" and len(calls) == 3
+
+
+async def test_summary_follows_a_middleware_change(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A middleware that stops the run is a readiness input: the cache does not hide it."""
+    agent = await add_agent(db, owner=CALLER)
+
+    async def overall() -> str:
+        body = {"agent_ids": [str(agent.id)]}
+        response = await client.post("/api/agents/readiness-summary", json=body)
+        return response.json()[str(agent.id)]["overall"]
+
+    assert await overall() == "ready"
+    async with TestSession() as other:
+        row = await other.get(Agent, agent.id)
+        assert row is not None
+        row.middleware_configs = [{"type": "shell_tool", "params": {}}]
+        await other.commit()
+    assert await overall() == "limited"

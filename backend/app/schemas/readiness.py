@@ -15,7 +15,7 @@ ReadinessResult = Literal[
     "ready", "no_permission", "connect_by_me", "owner_must_connect", "unavailable"
 ]
 ReadinessOverall = Literal["ready", "needs_connection", "limited", "blocked"]
-ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent"]
+ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent", "middleware"]
 
 
 class ReadinessCredential(BaseModel):

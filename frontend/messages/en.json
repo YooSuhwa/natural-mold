@@ -2178,6 +2178,12 @@
         "removeNamed": "Remove {name}",
         "superseded": "Replaced by guardrails. When a guardrail checks the same value, this middleware does not run.",
         "disabled": "This middleware no longer runs. Remove it.",
+        "disabledReason": {
+          "host_execution": "It ran commands on the server, so it is blocked. Remove it.",
+          "workspace_files": "The workspace file search (glob, grep) does the same job. Remove it.",
+          "agent_fallback_models": "Fallback models are set in the model settings' fallback list. Remove it.",
+          "test_only": "It is a test-only feature and does not run. Remove it."
+        },
         "disabledShort": "Not running",
         "selectToPreview": "Select To Preview",
         "configSchema": "Config Schema",
@@ -7739,7 +7745,8 @@
         "tool": "Tool",
         "mcp_server": "MCP server",
         "skill": "Skill",
-        "sub_agent": "Sub-agent"
+        "sub_agent": "Sub-agent",
+        "middleware": "Middleware"
       },
       "counted": "{count} {kind}",
       "result": {
@@ -7749,7 +7756,9 @@
         "owner_must_connect": "The owner's account needs to be connected",
         "no_permission": "Left out of this run: no permission",
         "no_permission_required": "Can't run: no permission",
-        "unavailable": "Waiting for an administrator check"
+        "unavailable": "Waiting for an administrator check",
+        "middleware_fails": "Can't run with this setup: remove the middleware or switch the model",
+        "middleware_skipped": "Left out of the run: you can remove it in the agent settings"
       },
       "chip": {
         "ready": "Ready",

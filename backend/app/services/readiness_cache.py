@@ -48,7 +48,15 @@ _CREDENTIALED = frozenset(
 # ``last_seen_at``, ``last_used_at`` or ``updated_at`` alone never flush the cache.
 WATCHED: dict[type, frozenset[str] | None] = {
     Agent: frozenset(
-        {"identity_mode", "model_id", "llm_credential_id", "archived_at", "user_id", "org_id"}
+        {
+            "identity_mode",
+            "model_id",
+            "llm_credential_id",
+            "archived_at",
+            "user_id",
+            "org_id",
+            "middleware_configs",  # a middleware that cannot run (readiness_items)
+        }
     ),
     AgentToolLink: _LINK,
     AgentMcpToolLink: _LINK,
@@ -59,7 +67,7 @@ WATCHED: dict[type, frozenset[str] | None] = {
     GroupMember: None,
     McpServer: _CREDENTIALED | {"status", "url"},
     McpTool: frozenset({"enabled", "server_id"}),
-    Model: frozenset({"is_visible", "default_credential_id"}),
+    Model: frozenset({"is_visible", "default_credential_id", "provider"}),
     Organization: frozenset({"status", "settings"}),  # settings: catalog policy
     OrganizationMember: None,
     ResourceCredentialBinding: None,
