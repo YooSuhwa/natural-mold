@@ -16,7 +16,11 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import closing
+from pathlib import Path
 
+import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
@@ -43,3 +47,19 @@ def _log_replaced_connection(_dbapi_connection: object, _record: object) -> None
             "unit-test SQLite connection replaced (a task was cancelled mid-statement?) test=%s",
             os.environ.get("PYTEST_CURRENT_TEST", "?"),
         )
+
+
+@pytest.fixture
+async def concurrent_sqlite_sessions(tmp_path: Path, setup_db: None) -> AsyncIterator[None]:
+    """Give concurrent HTTP, worker and observer sessions independent transactions."""
+    path = tmp_path / "concurrent.sqlite"
+    with closing(sqlite3.connect(path)) as copy:
+        _anchor.backup(copy)
+        copy.execute("PRAGMA journal_mode=WAL")
+    pooled = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    TestSession.configure(bind=pooled)
+    try:
+        yield
+    finally:
+        TestSession.configure(bind=engine)
+        await pooled.dispose()
