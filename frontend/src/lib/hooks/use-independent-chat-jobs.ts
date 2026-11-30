@@ -17,8 +17,9 @@ import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
 import { conversationRuntimeStatusAtom } from '@/lib/stores/chat-navigator-store'
 
 const listKey = (id: string | null) => ['conversations', id, 'independent-jobs'] as const
-const progressKey = (conversationId: string, jobId: string) =>
-  [...listKey(conversationId), 'progress', jobId] as const
+// The status is in the key: a finished task reads its answer once, without a stale poll.
+const progressKey = (conversationId: string, jobId: string, status: string) =>
+  [...listKey(conversationId), 'progress', jobId, status] as const
 
 export function useIndependentChatJobs(
   conversationId: string | null,
@@ -135,8 +136,7 @@ export function useCancelIndependentJob(
 export function useIndependentJobProgress(job: IndependentChatJob, expanded: boolean) {
   const open = isOpenIndependentJob(job)
   return useQuery({
-    // The status is in the key: a finished task reads its answer once, without a stale poll.
-    queryKey: [...progressKey(job.parent_conversation_id, job.id), job.status],
+    queryKey: progressKey(job.parent_conversation_id, job.id, job.status),
     queryFn: ({ signal }) =>
       independentJobsApi.progress(job.parent_conversation_id, job.id, signal),
     enabled: expanded,
