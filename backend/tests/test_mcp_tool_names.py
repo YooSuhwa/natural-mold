@@ -1,0 +1,312 @@
+"""Names a run gives MCP tools that two servers share, and how its logs name a server.
+
+A colliding name becomes ``<server>_<digest>_<tool>``: provider-safe, free of any URL
+part (a URL can carry ``user:password@`` or a query token), the same in every process
+(a HiTL resume rebuilds the agent) and unique even when two servers give the same prefix.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+
+import pytest
+from langchain_core.tools import BaseTool, StructuredTool
+
+from app.agent_runtime import mcp_cache
+from app.agent_runtime.mcp_auth_errors import McpAuthError
+from app.agent_runtime.mcp_cache import MCPToolWithRetry
+from app.agent_runtime.mcp_tool_loader import _build_mcp_tools, _url_to_server_key
+from app.tools.keys import ref_of
+
+# OpenAI's documented pattern (Anthropic's is no stricter); Gemini also wants a leading
+# letter or underscore.
+OPENAI = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+GEMINI = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.:-]{0,63}$")
+
+SECRET_URL = "https://alice:SuperSecretPassw0rd@a.example.test/mcp?token=sk-query-secret"
+PLAIN_URL = "https://b.example.test/mcp"
+# No renamed name may carry any part of a URL; no log line the credentials.
+URL_PARTS = ("alice", "SuperSecretPassw0rd", "sk-query-secret", "example")
+CREDENTIALS = ("alice", "SuperSecretPassw0rd", "sk-query-secret")
+LONG = "repos.list_collaborators_for_the_organization_with_their_permissions"
+
+
+def _tool(name: str) -> StructuredTool:
+    async def _call(**_: Any) -> str:
+        return "ok"
+
+    return StructuredTool.from_function(coroutine=_call, name=name, description=name)
+
+
+def _config(
+    url: str, tool: str, server_id: str | None, server_name: str | None, **extra: Any
+) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "definition_key": "mcp",
+        "name": tool,
+        "mcp_tool_name": tool,
+        "mcp_tool_id": str(uuid.uuid4()),
+        "mcp_server_url": url,
+        **extra,
+    }
+    if server_id is not None:
+        config["mcp_server_id"] = server_id
+    if server_name is not None:
+        config["mcp_server_name"] = server_name
+    return config
+
+
+async def _build(
+    monkeypatch: pytest.MonkeyPatch,
+    configs: list[dict[str, Any]],
+    listed: dict[str, list[str] | BaseException],
+) -> list[BaseTool]:
+    """``listed``: what each server URL lists (or raises) when the run discovers it."""
+    await mcp_cache.clear_mcp_tool_cache()
+
+    async def load(config: dict[str, Any], *_args: Any) -> list[BaseTool]:
+        outcome = listed[config["url"]]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return [_tool(name) for name in outcome]
+
+    monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
+    return await _build_mcp_tools([dict(config) for config in configs])
+
+
+def _pair(*tools: str, a_id: str | None = None, b_id: str | None = None) -> list[dict[str, Any]]:
+    """Server A (credentials in its URL) and server B, both selecting ``tools``."""
+    a_id = a_id or str(uuid.uuid4())
+    b_id = b_id or str(uuid.uuid4())
+    return [_config(SECRET_URL, tool, a_id, "Hub Work") for tool in tools] + [
+        _config(PLAIN_URL, tool, b_id, "Hub Personal") for tool in tools
+    ]
+
+
+async def test_colliding_names_are_provider_safe_and_carry_no_url_part(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tools = await _build(
+        monkeypatch,
+        _pair("search", LONG),
+        {SECRET_URL: ["search", LONG], PLAIN_URL: ["search", LONG]},
+    )
+
+    names = [tool.name for tool in tools]
+    assert len(set(names)) == 4
+    for name in names:
+        assert OPENAI.fullmatch(name) and GEMINI.fullmatch(name), name
+        assert not any(part in name for part in URL_PARTS), name
+    for tool in tools:
+        assert not any(part in tool.description for part in CREDENTIALS)
+    # Readable for the model: the server's name leads, the tool's name follows.
+    assert names[0].startswith("hub_work_") and names[0].endswith("_search")
+    assert names[2].startswith("hub_personal_") and names[2].endswith("_search")
+    assert len(names[1]) == 64 and names[1].startswith("hub_work_")
+
+
+async def test_renamed_names_are_the_same_in_every_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configs = _pair(
+        "search",
+        a_id="11111111-1111-1111-1111-111111111111",
+        b_id="22222222-2222-2222-2222-222222222222",
+    )
+    listed: dict[str, list[str] | BaseException] = {SECRET_URL: ["search"], PLAIN_URL: ["search"]}
+
+    first = [tool.name for tool in await _build(monkeypatch, configs, listed)]
+    again = [tool.name for tool in await _build(monkeypatch, configs, listed)]
+
+    # Fixed values: ``hash()`` (PYTHONHASHSEED-randomized) could never produce them.
+    assert first == again == ["hub_work_ec6af44c_search", "hub_personal_2a46ed7b_search"]
+
+
+async def test_names_survive_a_credential_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    a_id, b_id = str(uuid.uuid4()), str(uuid.uuid4())
+    rotated_url = SECRET_URL.replace("SuperSecretPassw0rd", "NewPassw0rd")
+
+    def configs(url: str, token: str) -> list[dict[str, Any]]:
+        headers = {"mcp_transport_headers": {"Authorization": f"Bearer {token}"}}
+        return [
+            _config(url, "search", a_id, "Hub Work", **headers),
+            _config(PLAIN_URL, "search", b_id, "Hub Personal", **headers),
+        ]
+
+    before = await _build(
+        monkeypatch, configs(SECRET_URL, "old"), {SECRET_URL: ["search"], PLAIN_URL: ["search"]}
+    )
+    after = await _build(
+        monkeypatch, configs(rotated_url, "new"), {rotated_url: ["search"], PLAIN_URL: ["search"]}
+    )
+
+    assert [tool.name for tool in before] == [tool.name for tool in after]
+
+
+@pytest.mark.parametrize(
+    ("a_name", "b_name", "prefix"),
+    [
+        ("Jira", "Jira", "jira_"),
+        ("1Password", "1Password", "mcp_1password_"),  # Gemini: a name starts with a letter
+        ("사내 위키", "개인 위키", "mcp_"),
+        (None, None, "mcp_"),
+    ],
+)
+@pytest.mark.parametrize("with_ids", [True, False])
+async def test_names_stay_unique_when_two_servers_give_the_same_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+    a_name: str | None,
+    b_name: str | None,
+    prefix: str,
+    with_ids: bool,
+) -> None:
+    # Two long names alike until past the cut, as well as one short name.
+    cut_a, cut_b = f"{LONG}_alpha", f"{LONG}_beta"
+    configs = []
+    for url, name in ((SECRET_URL, a_name), (PLAIN_URL, b_name)):
+        server_id = str(uuid.uuid4()) if with_ids else None
+        configs += [_config(url, tool, server_id, name) for tool in ("search", cut_a, cut_b)]
+
+    tools = await _build(
+        monkeypatch,
+        configs,
+        {SECRET_URL: ["search", cut_a, cut_b], PLAIN_URL: ["search", cut_a, cut_b]},
+    )
+
+    names = [tool.name for tool in tools]
+    assert len(set(names)) == 6
+    for name in names:
+        assert name.startswith(prefix) and OPENAI.fullmatch(name) and GEMINI.fullmatch(name), name
+
+
+async def test_only_colliding_names_change_and_refs_keep_the_original_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a_id = str(uuid.uuid4())
+    configs = [
+        _config(SECRET_URL, "search", a_id, "Hub Work"),
+        _config(SECRET_URL, "fetch", a_id, "Hub Work"),
+        _config(PLAIN_URL, "search", str(uuid.uuid4()), "Hub Personal"),
+    ]
+
+    tools = await _build(
+        monkeypatch, configs, {SECRET_URL: ["search", "fetch"], PLAIN_URL: ["search"]}
+    )
+
+    by_ref = {ref_of(tool).key: tool for tool in tools}
+    assert by_ref[f"mcp:{configs[1]['mcp_tool_id']}"].name == "fetch"  # as it was
+    for config in (configs[0], configs[2]):
+        tool = by_ref[f"mcp:{config['mcp_tool_id']}"]
+        assert tool.name != "search" and tool.name.endswith("_search")
+        # Settings are read through the ref, saved under the name before the rename.
+        assert ref_of(tool).name == "search"
+
+
+def _blocked(config: dict[str, Any]) -> dict[str, Any]:
+    """The same tool, but its credential may not go to that host (plan 11.9)."""
+    return {
+        **config,
+        "credentials": {"token": "t"},
+        "credential_destination": {"allowed_hosts": ["elsewhere.example.com"]},
+    }
+
+
+@pytest.mark.parametrize("stub", ["error", "auth", "missing", "blocked"])
+@pytest.mark.parametrize("with_ids", [True, False])
+async def test_a_stub_gets_the_name_its_live_tool_would_get(
+    monkeypatch: pytest.MonkeyPatch, stub: str, with_ids: bool
+) -> None:
+    a_id, b_id = (str(uuid.uuid4()), str(uuid.uuid4())) if with_ids else (None, None)
+    live_a = _config(SECRET_URL, "search", a_id, "Hub Work")
+    live_b = _config(PLAIN_URL, "search", b_id, "Hub Personal")
+    live = await _build(
+        monkeypatch, [live_a, live_b], {SECRET_URL: ["search"], PLAIN_URL: ["search"]}
+    )
+
+    outcomes: dict[str, list[str] | BaseException] = {
+        "error": RuntimeError("Client failed to connect: All connection attempts failed"),
+        "auth": McpAuthError("auth_required", 401),
+        "missing": [],
+        "blocked": ["search"],
+    }
+    first = _blocked(live_a) if stub == "blocked" else live_a
+    stubbed = await _build(
+        monkeypatch, [first, live_b], {SECRET_URL: outcomes[stub], PLAIN_URL: ["search"]}
+    )
+
+    assert sorted(tool.name for tool in stubbed) == sorted(tool.name for tool in live)
+    [a_stub] = [tool for tool in stubbed if ref_of(tool).key == f"mcp:{live_a['mcp_tool_id']}"]
+    assert a_stub.name == live[0].name and ref_of(a_stub).name == "search"
+    expected = {
+        "error": "currently unavailable",
+        "auth": "authorization required",
+        "missing": "no longer offered",
+        "blocked": "(blocked)",
+    }
+    assert expected[stub] in a_stub.description
+    assert isinstance(a_stub, MCPToolWithRetry) == (stub == "auth")
+
+
+async def test_logs_name_the_server_never_its_credentials(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    gone_url = SECRET_URL.replace("a.example.test", "gone.example.test")
+    down_url = SECRET_URL.replace("a.example.test", "down.example.test")
+    auth_url = SECRET_URL.replace("a.example.test", "auth.example.test")
+    configs = [
+        _blocked(_config(SECRET_URL, "post", str(uuid.uuid4()), "Blocked Hub")),
+        _config(gone_url, "gone", str(uuid.uuid4()), "Weather Hub"),
+        _config(down_url, "down", str(uuid.uuid4()), None),  # no name: its URL, cleaned
+        _config(auth_url, "secured", str(uuid.uuid4()), "Slack"),
+    ]
+
+    with caplog.at_level("WARNING", logger="app.agent_runtime"):
+        await _build(
+            monkeypatch,
+            configs,
+            {
+                gone_url: [],
+                down_url: RuntimeError("Client failed to connect: All connection attempts failed"),
+                auth_url: McpAuthError("auth_required", 401),
+            },
+        )
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "MCP tool post blocked by credential destination: "
+        "host 'a.example.test' is not in the credential's allowed hosts",
+        "MCP server Weather Hub no longer offers tool gone",
+        "MCP tool loading failed for https://down.example.test/mcp",
+        "MCP tool loading for Slack refused: auth_required",
+    ]
+    assert not any(part in caplog.text for part in CREDENTIALS)
+
+
+async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other_url = SECRET_URL.replace("alice:SuperSecretPassw0rd", "bob:AnotherPassw0rd")
+    keys = {_url_to_server_key(SECRET_URL), _url_to_server_key(other_url)}
+    assert len(keys) == 2
+    assert not any(part in key for key in keys for part in ("alice", "bob", "Passw0rd"))
+
+    discovered: list[str] = []
+    await mcp_cache.clear_mcp_tool_cache()
+
+    async def load(config: dict[str, Any], *_args: Any) -> list[BaseTool]:
+        discovered.append(config["url"])
+        return [_tool("search")]
+
+    monkeypatch.setattr("app.agent_runtime.mcp_tool_loader.load_server_tools", load)
+    # One run each, same headers and no identity fields: only the URL keeps them apart.
+    await _build_mcp_tools([_config(SECRET_URL, "search", None, None)])
+    await _build_mcp_tools([_config(other_url, "search", None, None)])
+    both = await _build_mcp_tools(
+        [_config(SECRET_URL, "search", None, None), _config(other_url, "search", None, None)]
+    )
+
+    # The second run is not served the first one's cached tools, and a run with both keeps
+    # two servers (each from its own cache entry: nothing is discovered again).
+    assert discovered == [SECRET_URL, other_url]
+    assert len({tool.name for tool in both}) == 2

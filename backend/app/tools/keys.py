@@ -1,7 +1,8 @@
 """Resource keys: what a tool setting is attached to (tool-governance-plan 3.2).
 
 A setting names a tool by its row, never by the name the model calls it by: two MCP servers
-may expose the same tool name, and a run then renames both (``srv_…``).
+may expose the same tool name, and a run then renames both (``<server>_<digest>_…``; a
+prepared lease uses ``srv_…``).
 
 * ``mcp:<mcp_tools.id>`` — an MCP tool; ``mcp_server:<mcp_servers.id>`` — its server;
 * ``tool:<tools.id>`` — a registered tool;
