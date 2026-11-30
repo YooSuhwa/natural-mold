@@ -18,7 +18,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-11-28 -->
 
 </div>
 
@@ -40,7 +40,7 @@ original owner checks to an OpenFGA model.
 |---|---|
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.42 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
 | Data | PostgreSQL 16, Alembic head `i62_conversation_sandboxes` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |

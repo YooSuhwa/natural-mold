@@ -18,7 +18,7 @@
 
 [기능](#기능) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서)
 
-<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-11-28 -->
 
 </div>
 
@@ -38,7 +38,7 @@ OpenFGA 모델로 단계적으로 옮길 수 있습니다.
 |---|---|
 | 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
-| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.42 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
+| 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
 | 데이터 | PostgreSQL 16, Alembic head `i62_conversation_sandboxes` |
 | 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
 | 라이선스 | MIT |

@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-11-28 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -19,7 +19,7 @@ schedule productization.
 |------|----------------------|
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
-| Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents>=0.7.42,<0.8` (lock: 0.7.42) |
+| Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents>=0.7.43,<0.8` (lock: 0.7.43) |
 | Database | PostgreSQL 16, Alembic head `i62_conversation_sandboxes` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |

@@ -908,6 +908,84 @@ def test_dot_path_under_an_interrupt_rule_asks_instead_of_being_denied() -> None
     )
 
 
+def test_the_guard_reads_each_rule_the_way_the_installed_deep_agents_does() -> None:
+    """The guard lets an interrupt-mode path through because Deep Agents' approval step asked.
+
+    That holds only while both read a pattern alike. Deep Agents 0.7.42 skipped leading-dot
+    names, so it would not have asked for ``/locked/.env``; a release that reads its rules
+    differently must be read before it is locked.
+    """
+    from deepagents.middleware.filesystem import _check_fs_permission
+
+    from app.agent_runtime.filesystem_permissions import calculate_filesystem_access
+
+    locked = [
+        FilesystemPermission(operations=["read", "write"], paths=["/locked/**"], mode="interrupt"),
+        FilesystemPermission(operations=["read", "write"], paths=["/**"], mode="deny"),
+    ]
+    paths = [
+        *_PROTECTED_DOT_PATHS,
+        "/conversations/thread-a/.gitignore",
+        "/conversations/thread-a/report.md",
+        "/runtime/thread-a/skills/selected/.config/defaults.json",
+        "/skill-drafts/session-a/.env.example",
+        "/locked/.env",
+        "/locked/report.md",
+    ]
+    mismatches = []
+    for name, rules in {**_moldy_rule_sets(), "interrupt": locked}.items():
+        for operation in ("read", "write"):
+            for path in paths:
+                # Deep Agents allows what no rule matches; an exact rule stands in for the
+                # deny Moldy closes with.
+                exact = FilesystemPermission(operations=[operation], paths=[path], mode="deny")
+                closed = [*rules, exact]
+                moldy = calculate_filesystem_access(rules, operation, path)[0]
+                deep_agents = _check_fs_permission(closed, operation, path)
+                if moldy != deep_agents:
+                    mismatches.append((name, operation, path, moldy, deep_agents))
+
+    assert mismatches == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rule_set", ["chat", "stored", "stored-child", "skill-builder"])
+async def test_deep_agents_own_tools_deny_protected_dot_paths_under_moldys_rules(
+    tmp_path: Path, rule_set: str
+) -> None:
+    """Deep Agents' stock tools with Moldy's rules and no Moldy guard in front.
+
+    Deep Agents 0.7.42 reads ``**`` without leading-dot names and allows what no rule matches,
+    so these calls read, edited and wrote other agents' dotfiles. From 0.7.43 it denies them.
+    """
+    from app.agent_runtime.offload_storage_backends import HiddenFilesystemBackend
+
+    for path in _PROTECTED_DOT_PATHS:
+        (tmp_path / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path.lstrip("/")).write_text(f"SECRET {path}\n")
+    before = _files(tmp_path)
+    stock = FilesystemMiddleware(
+        backend=HiddenFilesystemBackend(root_dir=tmp_path, virtual_mode=True),
+        permissions=_moldy_rule_sets()[rule_set],
+    )
+    runtime = SimpleNamespace(tool_call_id="call-stock")
+    read_file = tool_coroutine(_tool_by_name(stock, "read_file"))
+    edit_file = tool_coroutine(_tool_by_name(stock, "edit_file"))
+    write_file = tool_coroutine(_tool_by_name(stock, "write_file"))
+
+    reached = []
+    for path in _PROTECTED_DOT_PATHS:
+        results = [
+            await read_file(file_path=path, runtime=runtime),
+            await edit_file(file_path=path, old_string="SECRET", new_string="X", runtime=runtime),
+            await write_file(file_path=f"{path}.new", content="X", runtime=runtime),
+        ]
+        reached += [(path, r.content) for r in results if r.status != "error"]
+
+    assert reached == []
+    assert _files(tmp_path) == before
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
