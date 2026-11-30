@@ -2178,6 +2178,7 @@
         "removeNamed": "Remove {name}",
         "superseded": "Replaced by guardrails. When a guardrail checks the same value, this middleware does not run.",
         "disabled": "This middleware no longer runs. Remove it.",
+        "disabledShort": "Not running",
         "selectToPreview": "Select To Preview",
         "configSchema": "Config Schema",
         "providerOnly": "{provider} only",

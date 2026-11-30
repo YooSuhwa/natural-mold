@@ -45,6 +45,7 @@ def _runtime_preparation_bindings() -> _RuntimePreparationBindings:
         memory_write_policy_for_run=runtime_attr("_memory_write_policy_for_run"),
         build_memory_tools=runtime_attr("build_memory_tools"),
         resolve_middleware_model_params=runtime_attr("_resolve_middleware_model_params"),
+        with_moderation_clients=runtime_attr("_with_moderation_clients"),
         build_default_reliability_middleware=runtime_attr("_build_default_reliability_middleware"),
         build_middleware_instances=runtime_attr("build_middleware_instances"),
         get_provider_middleware=runtime_attr("get_provider_middleware"),

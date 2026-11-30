@@ -36,6 +36,20 @@ class MiddlewareModelCredentialRequiredError(AppError):
         )
 
 
+class OpenAIModerationModelRequiredError(AppError):
+    """Raised when OpenAI moderation is configured on an agent that does not use OpenAI."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            code="openai_moderation_requires_openai_model",
+            message=(
+                "OpenAI 콘텐츠 모더레이션은 OpenAI 모델을 쓰는 에이전트에서만 실행됩니다. "
+                "미들웨어를 제거하거나 에이전트 모델을 OpenAI 모델로 바꿔 주세요."
+            ),
+            status=422,
+        )
+
+
 _MIDDLEWARE_MODEL_FIELDS = frozenset({"model", "fallback_model"})
 
 
@@ -70,6 +84,50 @@ def _resolve_middleware_model_params(
                     allow_env_fallback=False,
                 )
         resolved.append({**config, "params": params})
+    return resolved
+
+
+def _with_moderation_clients(
+    configs: list[dict[str, Any]], cfg: AgentConfig
+) -> list[dict[str, Any]]:
+    """Give ``openai_moderation`` clients on the agent's own OpenAI route.
+
+    Left alone, the middleware builds ``OpenAI()`` from the process environment, which
+    skips the agent's credential, its base URL and the outbound client. Only an agent on an
+    OpenAI model has that route (a run carries its own model provider's key and nothing
+    else), so any other agent is told to remove the middleware or switch models.
+    """
+    if not any(config.get("type") == "openai_moderation" for config in configs):
+        return configs
+    from openai import AsyncOpenAI, OpenAI
+
+    from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
+    from app.outbound.client import outbound_http_client, outbound_sync_http_client
+
+    if cfg.provider != "openai":
+        raise OpenAIModerationModelRequiredError
+    api_key = (cfg.provider_api_keys or {}).get("openai")
+    if not api_key:
+        raise MiddlewareModelCredentialRequiredError("openai")
+    base_url = cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
+    resolved = []
+    for config in configs:
+        if config.get("type") == "openai_moderation":
+            params = {
+                **config.get("params", {}),
+                "client": OpenAI(
+                    api_key=api_key,
+                    base_url=base_url,
+                    http_client=outbound_sync_http_client(timeout=5.0),
+                ),
+                "async_client": AsyncOpenAI(
+                    api_key=api_key,
+                    base_url=base_url,
+                    http_client=outbound_http_client(timeout=5.0),
+                ),
+            }
+            config = {**config, "params": params}
+        resolved.append(config)
     return resolved
 
 

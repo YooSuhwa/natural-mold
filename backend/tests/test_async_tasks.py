@@ -723,7 +723,7 @@ async def test_only_an_ordinary_conversation_names_subagents_to_start(
     assert await async_subagent_targets(db, conversation, OWNER, policy, [spec]) == ()
 
 
-@pytest.mark.parametrize("unsupported", ["native_moderation", "memory_writes"])
+@pytest.mark.parametrize("unsupported", ["configured_moderation", "memory_writes"])
 async def test_an_unsupported_target_is_not_offered_and_a_stale_offer_cannot_launch(
     db: AsyncSession, parent: Parent, unsupported: str
 ) -> None:
@@ -734,8 +734,9 @@ async def test_an_unsupported_target_is_not_offered_and_a_stale_offer_cannot_lau
     assert child is not None
     model = await db.get(Model, child.model_id)
     assert model is not None
-    if unsupported == "native_moderation":
+    if unsupported == "configured_moderation":
         model.provider = "openai"
+        child.middleware_configs = [{"type": "openai_moderation", "params": {}}]
     else:
         memory = await db.get(AgentMemorySettings, child.id)
         assert memory is not None

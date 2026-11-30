@@ -177,11 +177,18 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "도구 호출 제한",
         "description": "도구 호출 횟수를 제한합니다",
         "category": "reliability",
+        # ToolCallLimitMiddleware takes run_limit / thread_limit; a stored ``limit``
+        # (the old key) is read as run_limit in build_middleware_instances.
         "config_schema": {
-            "limit": {
+            "run_limit": {
                 "type": "integer",
                 "default": 20,
-                "description": "최대 도구 호출 횟수",
+                "description": "실행당 최대 도구 호출 횟수",
+            },
+            "exit_behavior": {
+                "type": "string",
+                "default": "continue",
+                "description": "제한 초과 시 동작 (continue: 막힌 호출을 알리고 계속, end, error)",
             },
         },
         "provider_specific": None,
@@ -191,6 +198,8 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "모델 자동 전환",
         "description": "주 모델 실패 시 대체 모델로 자동 전환합니다",
         "category": "reliability",
+        # Fallback runs from the agent's fallback model list; this entry is never read.
+        "disabled_reason": "agent_fallback_models",
         "config_schema": {
             "fallback_model": {
                 "type": "string",
@@ -219,6 +228,9 @@ MIDDLEWARE_REGISTRY: dict[str, dict[str, Any]] = {
         "display_name": "파일 검색",
         "description": "대용량 문서에서 glob/grep 검색 기능을 제공합니다",
         "category": "reliability",
+        # It searches a directory on the server disk (root_path). The agent's workspace
+        # already has the filesystem glob/grep tools, so it never runs.
+        "disabled_reason": "workspace_files",
         "config_schema": {},
         "provider_specific": None,
     },
@@ -319,6 +331,7 @@ def _patched_llm_tool_selector_class() -> type | None:
             available_tools: list[Any],
             valid_tool_names: list[str],
             request: Any,
+            **kwargs: Any,
         ) -> list[Any]:
             # Normalize {"const": "name"} objects to plain "name" strings
             if "tools" in response:
@@ -332,7 +345,7 @@ def _patched_llm_tool_selector_class() -> type | None:
                         normalized.append(str(item))
                 response = {**response, "tools": normalized}
             return super()._process_selection_response(  # type: ignore[misc]
-                response, available_tools, valid_tool_names, request
+                response, available_tools, valid_tool_names, request, **kwargs
             )
 
     return PatchedLLMToolSelectorMiddleware
@@ -417,6 +430,14 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
             continue
 
         coerced = _coerce_tuple_params(params, registry_entry.get("config_schema", {}))
+        if middleware_type == "tool_call_limit":
+            if "limit" in coerced:
+                # Stored before run_limit: the old single limit counted calls per run.
+                legacy_limit = coerced.pop("limit")
+                coerced.setdefault("run_limit", legacy_limit)
+            if "thread_limit" in coerced:
+                # A thread-only limit stays one: the default run_limit could exceed it.
+                coerced.setdefault("run_limit", None)
         # langchain 1.3 미들웨어 시그니처 변경 대응:
         # config_schema에 default가 있는데 params에 누락된 키는 default로 채운다.
         # ``ModelCallLimitMiddleware`` 는 thread_limit/run_limit 중 하나가 반드시
@@ -465,17 +486,18 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
 
 
 def provider_middleware_types(provider: str) -> tuple[str, ...]:
-    """Middleware the provider requires in addition to the Deep Agents stack."""
-    # Deep Agents already injects Anthropic prompt caching.
-    return ("openai_moderation",) if provider == "openai" else ()
+    """Middleware a provider requires in addition to the Deep Agents stack.
+
+    None today: Deep Agents injects Anthropic prompt caching, and OpenAI moderation is an
+    opt-in catalog entry that runs on the agent's own OpenAI credential
+    (``runtime.models._with_moderation_clients``).
+    """
+    del provider
+    return ()
 
 
 def get_provider_middleware(provider: str) -> list:
-    """Return auto-applied middleware instances for a given model provider.
-
-    E.g. Anthropic models automatically get prompt caching middleware.
-    Returns an empty list if the middleware classes are not importable.
-    """
+    """Return auto-applied middleware instances for a given model provider."""
     types = provider_middleware_types(provider)
     if not types:
         return []
@@ -534,7 +556,7 @@ def is_superseded(middleware_type: str) -> bool:
 
 
 def is_disabled(middleware_type: str) -> bool:
-    """A catalog type that never runs (host shells, the test-only tool emulator)."""
+    """A catalog type that never runs (host shells, host-disk search, unread entries)."""
     return bool(MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("disabled_reason"))
 
 
@@ -551,6 +573,23 @@ def newly_disabled_types(requested: Iterable[str], existing: Iterable[str] = ())
     """Disabled types in ``requested`` that ``existing`` did not already carry."""
     kept = set(existing)
     return sorted({t for t in requested if is_disabled(t) and t not in kept})
+
+
+def reject_newly_disabled(requested: Iterable[str], existing: Iterable[str] = ()) -> None:
+    """Refuse to add a disabled type; one an agent already carries may stay (it never runs)."""
+    if disabled := newly_disabled_types(requested, existing):
+        from app.exceptions import AppError
+
+        raise AppError(
+            code="middleware_disabled",
+            message=f"이 미들웨어는 더 이상 추가할 수 없습니다: {', '.join(disabled)}",
+            status=422,
+        )
+
+
+def without_disabled(configs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``configs`` minus disabled types, for copies (publish, install) that never run them."""
+    return [config for config in configs if not is_disabled(str(config.get("type") or ""))]
 
 
 def get_middleware_registry(*, exclude_builtin: bool = False) -> list[dict[str, Any]]:

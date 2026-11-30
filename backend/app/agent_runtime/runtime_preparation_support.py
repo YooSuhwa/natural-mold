@@ -169,6 +169,7 @@ class RuntimePreparationBindings:
     resolve_middleware_model_params: Callable[
         [list[dict[str, Any]], dict[str, str | None]], list[dict[str, Any]]
     ]
+    with_moderation_clients: Callable[[list[dict[str, Any]], AgentConfig], list[dict[str, Any]]]
     build_default_reliability_middleware: BuildReliabilityMiddleware
     build_middleware_instances: Callable[[list[dict[str, Any]]], list[AgentMiddleware]]
     get_provider_middleware: Callable[[str], list[AgentMiddleware]]

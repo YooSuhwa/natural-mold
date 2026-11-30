@@ -105,17 +105,6 @@ class AgentCreate(BaseModel):
     def _validate_identity_mode(cls, v: str) -> str:
         return validate_identity_mode(v)
 
-    @field_validator("middleware_configs")
-    @classmethod
-    def _reject_disabled_middleware(
-        cls, v: list[MiddlewareConfigEntry]
-    ) -> list[MiddlewareConfigEntry]:
-        from app.agent_runtime.middleware_registry import newly_disabled_types
-
-        if disabled := newly_disabled_types(mc.type for mc in v):
-            raise ValueError(f"Middleware cannot be added: {', '.join(disabled)}")
-        return v
-
 
 class AgentUpdate(BaseModel):
     # M6: extra='forbid' — AgentCreate와 동일 이유.

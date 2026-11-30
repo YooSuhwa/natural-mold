@@ -231,7 +231,5 @@ def test_get_provider_middleware_anthropic():
 
 
 def test_get_provider_middleware_openai():
-    """OpenAI provider auto-adds moderation when the package is installed."""
-    result = get_provider_middleware("openai")
-    assert len(result) == 1
-    assert type(result[0]).__name__ == "OpenAIModerationMiddleware"
+    """OpenAI moderation is opt-in from the catalog, never added for the provider."""
+    assert get_provider_middleware("openai") == []

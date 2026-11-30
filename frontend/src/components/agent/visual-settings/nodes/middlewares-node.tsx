@@ -55,7 +55,14 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
                   key={mw.type}
                   className="group flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted/50"
                 >
-                  <span className="truncate text-xs">{mw.display_name}</span>
+                  <span className="truncate text-xs">
+                    {mw.display_name}
+                    {mw.disabled_reason ? (
+                      <span className="ml-1 text-muted-foreground">
+                        {t('addMiddlewaresDialog.disabledShort')}
+                      </span>
+                    ) : null}
+                  </span>
                   <button
                     onClick={() => onToggleMiddleware(mw.type)}
                     className="invisible shrink-0 p-0.5 text-muted-foreground hover:text-destructive group-hover:visible"

@@ -191,6 +191,7 @@ function MiddlewaresBox({
 }) {
   const t = useTranslations('agent.settings')
   const tc = useTranslations('common')
+  const tm = useTranslations('agent.visualSettings.addMiddlewaresDialog')
   const [open, setOpen] = useState(false)
   const { data: middlewares } = useMiddlewares()
 
@@ -220,6 +221,7 @@ function MiddlewaresBox({
               key={mw.type}
               icon={<LayersIcon className="size-3.5 text-muted-foreground" />}
               name={mw.display_name}
+              note={mw.disabled_reason ? tm('disabledShort') : undefined}
               onRemove={() => onToggleMiddleware(mw.type)}
             />
           ))}

@@ -2178,6 +2178,7 @@
         "removeNamed": "{name} 제거",
         "superseded": "가드레일로 대체됐습니다. 가드레일이 같은 값을 검사하면 이 미들웨어는 실행되지 않습니다.",
         "disabled": "더 이상 실행되지 않습니다. 제거해 주세요.",
+        "disabledShort": "실행 안 됨",
         "selectToPreview": "미리보기할 미들웨어를 선택하세요",
         "configSchema": "설정 스키마",
         "providerOnly": "{provider} 전용",

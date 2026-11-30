@@ -162,13 +162,15 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
         if not isinstance(row, dict):
             raise marketplace_invalid_package("middleware config is malformed")
         key = str(row.get("type") or "")
-        if key not in MIDDLEWARE_REGISTRY or is_disabled(key):
+        if is_disabled(key):
+            continue  # never runs; a package that still carries one installs without it
+        if key not in MIDDLEWARE_REGISTRY:
             unknown.append(key or "<missing type>")
             continue
         validated.append(MiddlewareConfigEntry.model_validate(row))
     if unknown:
         raise marketplace_invalid_package(
-            f"unknown or disabled middleware keys: {', '.join(sorted(set(unknown)))}"
+            f"unknown middleware keys: {', '.join(sorted(set(unknown)))}"
         )
     return validated
 

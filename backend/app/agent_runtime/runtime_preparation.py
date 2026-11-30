@@ -213,9 +213,12 @@ async def prepare_runtime_components_impl(
         # The old PII middleware steps aside where the guardrail checks the same value.
         and not covered_by_guardrails(config, rules)
     ]
-    resolved_middleware = bindings.resolve_middleware_model_params(
-        filtered_middleware,
-        cfg.provider_api_keys or {},
+    resolved_middleware = bindings.with_moderation_clients(
+        bindings.resolve_middleware_model_params(
+            filtered_middleware,
+            cfg.provider_api_keys or {},
+        ),
+        cfg,
     )
     middleware = (
         []

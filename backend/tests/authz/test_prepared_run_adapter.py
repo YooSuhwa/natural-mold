@@ -155,6 +155,12 @@ async def _middleware(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent.middleware_configs = [{"type": "model_retry", "params": {}}]
 
 
+async def _moderation(db: AsyncSession, seeded: akit.Seeded) -> None:
+    agent = await db.get(Agent, seeded.graph.agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
+
+
 async def _recursion(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
@@ -189,7 +195,8 @@ async def _attachment(db: AsyncSession, seeded: akit.Seeded) -> None:
 # case -> (overrides, expected reason suffix)
 CASES: dict[str, tuple[dict[str, Any], str]] = {
     "middleware": ({"mutate": _middleware}, "middleware:model_retry"),
-    "provider_middleware": ({"provider": "openai"}, "provider_middleware:openai"),
+    "moderation": ({"mutate": _moderation}, "middleware:openai_moderation"),
+    "provider_middleware": ({"provider_middleware": True}, "provider_middleware:anthropic"),
     "memory_tools": ({"memory": ["propose"]}, ":memory_tools"),
     "child_memory_tools": ({"memory": ["off", "propose"]}, ":child:{child}:memory_tools"),
     "recursion_limit": ({"mutate": _recursion}, "recursion_limit"),
@@ -234,6 +241,13 @@ async def test_unsupported_shapes_fail_typed_before_marker(
             return [{"provider": "anthropic", "model_name": "x", "base_url": None}]
 
         monkeypatch.setattr(conversation_stream_service, "resolve_fallback_chain", chain)
+    if options.get("provider_middleware"):
+        # No provider requires middleware today; the branch stays for one that does.
+        from app.agent_runtime import runtime_component_builder
+
+        monkeypatch.setattr(
+            runtime_component_builder, "get_provider_middleware", lambda _provider: ["provider"]
+        )
     seed_options = {k: options[k] for k in ("provider", "policy") if k in options}
     seeded = await akit.seed(db, **seed_options)
     if "mutate" in options:
