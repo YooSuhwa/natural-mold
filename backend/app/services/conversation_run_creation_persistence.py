@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.agent_runtime import event_names
+from app.authz.conversation_input_scope import input_bound_to_run
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
@@ -177,10 +178,8 @@ def accepted_worker_delivery() -> ColumnElement[bool]:
     claimed = (
         select(ConversationRunInput.id)
         .where(
-            ConversationRunInput.run_id == run.id,
+            input_bound_to_run(),
             ConversationRunInput.status == "claimed",
-            ConversationRunInput.user_id == run.user_id,
-            ConversationRunInput.conversation_id == run.conversation_id,
         )
         .correlate(run)
         .exists()

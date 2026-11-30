@@ -21,6 +21,7 @@ from app.agent_runtime.memory_paths import origin_run
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_scope import load_private_conversation
 from app.authz.conversation_steer_scope import (
+    steer_owned_by,
     steer_queue_input_scope,
     steer_queue_successor_scope,
     steer_run_actor_scope,
@@ -251,7 +252,7 @@ async def release_held_steers(
                     ConversationRunSteer.status.in_(("held", "pending")),
                     ConversationRunSteer.delivery_started_at.is_(None),
                     ConversationRunSteer.run_id == interrupted_parent.id,
-                    ConversationRunSteer.user_id == run.user_id,
+                    steer_owned_by(run.user_id),
                     ConversationRunSteer.source_branch_checkpoint_id == branch,
                 )
                 .execution_options(populate_existing=True)

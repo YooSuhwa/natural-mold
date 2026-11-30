@@ -8,6 +8,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.authz.org_context import OrgContext
 from app.authz.scoping import PrivateParent
 from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 
 
@@ -29,6 +30,15 @@ def conversation_input_parent() -> PrivateParent:
 def owned_input_predicate(context: OrgContext | Conversation) -> ColumnElement[bool]:
     """Owner match for queue inputs read under their already locked private Conversation."""
     return ConversationRunInput.user_id == context.user_id
+
+
+def input_bound_to_run() -> ColumnElement[bool]:
+    """Match a stored input to its run, conversation, and owner."""
+    return and_(
+        ConversationRunInput.run_id == ConversationRun.id,
+        ConversationRunInput.conversation_id == ConversationRun.conversation_id,
+        ConversationRunInput.user_id == ConversationRun.user_id,
+    )
 
 
 def lineage_input_predicate(

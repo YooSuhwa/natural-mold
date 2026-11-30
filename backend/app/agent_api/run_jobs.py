@@ -47,6 +47,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_dispatch_guard import guard_stream_dispatch
 from app.agent_runtime.streaming import format_sse
 from app.authz.agent_api_access import fresh_decision_scope
+from app.authz.agent_api_scope import api_run_of_key_owner
 from app.config import settings
 from app.conversation_runs import committed, site
 from app.conversation_runs.lifecycle import wait_handed_job
@@ -616,8 +617,7 @@ async def run_wait_job(context: JobContext) -> dict[str, Any]:
             select(AgentApiRun)
             .where(
                 AgentApiRun.id == run_id,
-                AgentApiRun.user_id == context.actor_id,
-                AgentApiRun.tenant_id == context.tenant_id,
+                api_run_of_key_owner(context.actor_id, context.tenant_id),
                 AgentApiRun.mode.in_(("wait", *STREAM_MODES)),
             )
             .options(raiseload(AgentApiRun.deployment), raiseload(AgentApiRun.thread))

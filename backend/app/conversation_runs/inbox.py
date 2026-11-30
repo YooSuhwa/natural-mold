@@ -29,6 +29,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.conversation_scope import load_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
@@ -289,7 +290,7 @@ async def _delivered(db: AsyncSession, post: AgentInput) -> InboxReceipt | None:
             ConversationRunInput.conversation_id == post.conversation_id,
             ConversationRunInput.source == post.source,
             ConversationRunInput.delivery_key == post.delivery_key,
-            ConversationRunInput.user_id == post.context.user_id,
+            owned_input_predicate(post.context),
         )
     )
     return InboxReceipt("next_run", False, input=queued) if queued is not None else None
@@ -408,7 +409,7 @@ async def list_inbox(
             select(ConversationRunInput)
             .where(
                 ConversationRunInput.conversation_id == conversation_id,
-                ConversationRunInput.user_id == context.user_id,
+                owned_input_predicate(context),
                 ConversationRunInput.status == "pending",
                 ConversationRunInput.source.notin_(COMMAND_SOURCES),
             )

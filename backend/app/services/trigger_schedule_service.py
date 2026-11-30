@@ -10,6 +10,7 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.trigger_scope import trigger_runs_of_owner
 from app.config import settings
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
@@ -277,8 +278,7 @@ async def get_trigger_run(
 ) -> AgentTriggerRun | None:
     return await db.scalar(
         select(AgentTriggerRun).where(
-            AgentTriggerRun.trigger_id == trigger_id,
-            AgentTriggerRun.user_id == user_id,
+            trigger_runs_of_owner(trigger_id, user_id),
             AgentTriggerRun.id == run_id,
         )
     )
@@ -290,8 +290,7 @@ async def list_trigger_runs(
     result = await db.execute(
         select(AgentTriggerRun)
         .where(
-            AgentTriggerRun.trigger_id == trigger_id,
-            AgentTriggerRun.user_id == user_id,
+            trigger_runs_of_owner(trigger_id, user_id),
         )
         .order_by(AgentTriggerRun.started_at.desc())
         .limit(100)

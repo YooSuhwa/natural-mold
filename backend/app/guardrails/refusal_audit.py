@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.database import tenant_session
 from app.guardrails.events import parse_uuid
 from app.models.conversation_run import ConversationRun
@@ -27,9 +28,7 @@ async def record_refusal_resend(
                 .where(
                     ConversationRun.id == ident,
                     ConversationRun.conversation_id == conversation_id,
-                    ConversationRun.tenant_id == context.tenant_id,
-                    ConversationRun.org_id == context.org_id,
-                    ConversationRun.user_id == context.user_id,
+                    private_scope_predicate(ConversationRun, context),
                 )
                 .with_for_update()
             )

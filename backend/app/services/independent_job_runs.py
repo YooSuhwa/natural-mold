@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import CTE, Subquery
 
-from app.authz.independent_job_history import readable_job_conversations
+from app.authz.conversation_input_scope import owned_input_predicate
+from app.authz.independent_job_history import job_follow_up_input_scope, readable_job_conversations
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import lock_run_capacity
 from app.authz.scoping import private_scope_predicate
@@ -75,11 +76,7 @@ def job_run_lineage(context: OrgContext, job_ids: Sequence[UUID] | None = None) 
             private_scope_predicate(IndependentChatJob, context),
             private_scope_predicate(Conversation, context),
             Conversation.source == INDEPENDENT_JOB_SOURCE,
-            ConversationRunInput.conversation_id == Conversation.id,
-            ConversationRunInput.source == "parent_instruction",
-            ConversationRunInput.sender_conversation_id
-            == IndependentChatJob.parent_conversation_id,
-            ConversationRunInput.user_id == IndependentChatJob.user_id,
+            job_follow_up_input_scope(),
             ConversationRun.conversation_id == Conversation.id,
             ConversationRun.agent_id == IndependentChatJob.child_agent_id,
             ConversationRun.source == "chat",
@@ -248,7 +245,7 @@ async def open_agent_task_count(
             ConversationRunInput.sender_task_id.in_(ended),
             ConversationRunInput.source == "parent_instruction",
             ConversationRunInput.status == "pending",
-            ConversationRunInput.user_id == context.user_id,
+            owned_input_predicate(context),
         )
     )
     return opened + int(reopened or 0)

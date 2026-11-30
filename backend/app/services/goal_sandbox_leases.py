@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.org_context import OrgContext
-from app.authz.scoping import private_scope_predicate
+from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.models.goal_sandbox import (
     LIVE_SCOPE_WHERE,
     RELEASED_STATES,
@@ -248,9 +248,7 @@ async def _retire_superseded(db: AsyncSession, current: GoalSandbox, now: dateti
         await db.scalars(
             select(GoalSandbox.id)
             .where(
-                GoalSandbox.tenant_id == current.tenant_id,
-                GoalSandbox.org_id == current.org_id,
-                GoalSandbox.user_id == current.user_id,
+                same_private_scope(GoalSandbox, current),
                 GoalSandbox.conversation_id == current.conversation_id,
                 GoalSandbox.agent_id == current.agent_id,
                 GoalSandbox.skill_id == current.skill_id,

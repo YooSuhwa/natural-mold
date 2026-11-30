@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_input_scope import owned_input_predicate
+from app.authz.conversation_steer_scope import steer_owned_by
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
@@ -106,7 +107,7 @@ async def apply_pending_input(
             select(ConversationRunSteer.id).where(
                 ConversationRunSteer.conversation_id == conversation_id,
                 ConversationRunSteer.client_request_id == request_id,
-                ConversationRunSteer.user_id == context.user_id,
+                steer_owned_by(context.user_id),
             )
         )
         if transferred is not None:

@@ -10,6 +10,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql import Select
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.agent_runtime.identity import AGENT_IDENTITY_FIXED, AGENT_IDENTITY_PER_USER
 from app.authz.conversation_agent_checks import current_authz
@@ -22,9 +23,20 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.organization import Organization, Tenant
 from app.models.user import User
+
+
+def job_follow_up_input_scope() -> ColumnElement[bool]:
+    """Bind a follow-up to the job's parent, owner, and joined child conversation."""
+    return and_(
+        ConversationRunInput.conversation_id == Conversation.id,
+        ConversationRunInput.source == "parent_instruction",
+        ConversationRunInput.sender_conversation_id == IndependentChatJob.parent_conversation_id,
+        ConversationRunInput.user_id == IndependentChatJob.user_id,
+    )
 
 
 def job_history_candidates(

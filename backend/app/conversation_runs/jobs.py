@@ -22,6 +22,7 @@ from typing import Any, Final
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_input_scope import input_bound_to_run, owned_input_predicate
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.conversation_runs import site
@@ -85,7 +86,7 @@ async def enqueue_stored_run(db: AsyncSession, context: OrgContext, run_id: uuid
     input_id = await db.scalar(
         select(ConversationRunInput.id).where(
             ConversationRunInput.run_id == run_id,
-            ConversationRunInput.user_id == context.user_id,
+            owned_input_predicate(context),
         )
     )
     if input_id is None:
@@ -124,9 +125,7 @@ async def _state(
             select(ConversationRunInput.id)
             .where(
                 ConversationRunInput.id == input_id,
-                ConversationRunInput.run_id == run.id,
-                ConversationRunInput.user_id == run.user_id,
-                ConversationRunInput.conversation_id == run.conversation_id,
+                input_bound_to_run(),
             )
             .exists()
         )
