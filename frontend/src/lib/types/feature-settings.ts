@@ -16,6 +16,8 @@ export interface SettingState {
 export interface MySetting extends SettingState {
   choices: SettingValue[]
   editable: boolean
+  /** What I saved; `null` follows the layers above. Older servers omit it. */
+  stored?: SettingValue | null
 }
 
 export interface MySettings {

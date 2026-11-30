@@ -339,7 +339,12 @@ function PastConversationsCard() {
           <Switch
             aria-label={t('label')}
             aria-describedby={block ? noteId : undefined}
-            checked={setting?.value === true}
+            // Locked by a layer above: show what I chose, which applies once it is allowed.
+            checked={
+              block && setting?.stored !== undefined
+                ? setting.stored !== false
+                : setting?.value === true
+            }
             disabled={!setting || block !== null || update.isPending}
             data-testid="past-conversations-switch"
             onCheckedChange={(checked) =>
@@ -381,7 +386,11 @@ function ConversationMessagesCard() {
           <Switch
             aria-label={t('label')}
             aria-describedby={block ? noteId : undefined}
-            checked={setting?.value === true}
+            checked={
+              block && setting?.stored !== undefined
+                ? setting.stored === true
+                : setting?.value === true
+            }
             disabled={!setting || block !== null || update.isPending}
             data-testid="conversation-messages-receive-switch"
             onCheckedChange={(checked) =>

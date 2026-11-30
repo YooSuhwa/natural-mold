@@ -52136,6 +52136,20 @@
           ],
           "title": "Source"
         },
+        "stored": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stored"
+        },
         "value": {
           "anyOf": [
             {

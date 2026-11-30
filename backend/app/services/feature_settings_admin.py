@@ -278,6 +278,8 @@ def _mine(stored: Stored) -> MySettings:
                 **asdict(decide(setting.key, stored)),
                 choices=setting.choices,
                 editable="user" in setting.layers,
+                # What I saved, shown while a layer above keeps the setting from applying.
+                stored=stored.at("user", setting) if "user" in setting.layers else None,
             )
             for setting in REGISTRY.values()
         ),

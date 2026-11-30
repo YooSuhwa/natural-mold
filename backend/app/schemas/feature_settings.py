@@ -23,6 +23,9 @@ class SettingState(BaseModel):
 class MySetting(SettingState):
     choices: tuple[SettingValue, ...]
     editable: bool  # the user may store a value of their own
+    # The user's own saved value; ``None`` follows the layers above. It stays as saved while
+    # a layer above keeps the setting from applying, so the screen can show the choice.
+    stored: SettingValue | None = None
 
 
 class MySettings(BaseModel):

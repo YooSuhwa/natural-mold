@@ -193,6 +193,23 @@ describe('과거 대화 참조 설정', () => {
     expect(toggle).toHaveAttribute('aria-disabled', 'true')
   })
 
+  it('shows what I chose while the organization keeps it off', async () => {
+    const locked = past(false, 'organization')
+    api.mine.mockResolvedValue({ settings: [{ ...locked.settings[0], stored: null }] })
+    const { unmount } = render(<AppearanceSettingsContent />)
+    // I follow the organization: it comes back on once the organization allows it.
+    const toggle = await screen.findByTestId('past-conversations-switch')
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    unmount()
+
+    api.mine.mockResolvedValue({ settings: [{ ...locked.settings[0], stored: false }] })
+    render(<AppearanceSettingsContent />)
+    const mine = await screen.findByTestId('past-conversations-switch')
+    await waitFor(() => expect(mine).toHaveAttribute('aria-disabled', 'true'))
+    expect(mine).not.toBeChecked()
+  })
+
   it('stays my own choice, with no reason, when I turned it off myself', async () => {
     api.mine.mockResolvedValue(past(false, 'user'))
     render(<AppearanceSettingsContent />)

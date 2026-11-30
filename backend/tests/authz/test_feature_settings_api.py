@@ -236,13 +236,14 @@ async def test_my_settings_show_what_applies_and_keep_my_choice(
         "reason": None,
         "choices": ["queue", "steer"],
         "editable": True,
+        "stored": None,
     }
 
     changed = await client.patch(MINE, json={"values": {CHAT_RUNNING_ENTER: "steer"}})
 
     assert changed.status_code == 200, changed.text
     chosen = {row["key"]: row for row in changed.json()["settings"]}[CHAT_RUNNING_ENTER]
-    assert (chosen["value"], chosen["source"]) == ("steer", "user")
+    assert (chosen["value"], chosen["source"], chosen["stored"]) == ("steer", "user", "steer")
     assert (await client.get(MINE)).json() == changed.json()
     user = await db.get(User, TEST_USER_ID)
     assert user is not None
@@ -357,3 +358,28 @@ async def test_the_workspace_row_says_why_the_measurement_does_not_let_reuse_run
     monkeypatch.setattr(settings, "skill_sandbox_image", "sha256:" + "a" * 64)
     monkeypatch.setattr(settings, "goal_sandbox_evidence_path", None)
     assert (await client.get(ORG)).json()["workspace"]["readiness"] == "no_evidence"
+
+
+async def test_my_settings_keep_showing_my_choice_while_the_organization_has_it_off(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """stage4e: a locked setting still says what I saved, so turning it back on restores it."""
+    from app.feature_settings import CHAT_PAST_CONVERSATIONS
+
+    user = await db.get(User, TEST_USER_ID)
+    organization = await db.get(Organization, TEST_ORG_ID)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert user is not None and organization is not None and tenant is not None
+    tenant.settings = {**(tenant.settings or {}), "features": {CHAT_PAST_CONVERSATIONS: True}}
+    user.preferences = {CHAT_PAST_CONVERSATIONS: True}
+    organization.settings = {
+        **(organization.settings or {}),
+        "features": {CHAT_PAST_CONVERSATIONS: False},
+    }
+    await db.commit()
+
+    mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
+    past = mine[CHAT_PAST_CONVERSATIONS]
+    assert (past["value"], past["blocked_by"], past["stored"]) == (False, "organization", True)
+    # A setting the user has no layer of stores nothing for the user.
+    assert mine[CHAT_STEER]["stored"] is None
