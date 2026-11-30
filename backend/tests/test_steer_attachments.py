@@ -569,14 +569,18 @@ async def test_a_run_without_uploads_adds_nothing_while_instructions_are_text_on
     assert list(rows) == []
 
 
-async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
-    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "change", [None, "drop_attachment", "rewrite_attachment", "drop_reference"]
+)
+async def test_a_working_run_confirms_only_the_input_seen_by_the_model(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str | None
 ) -> None:
     """The whole path: accepted mid-run, staged before the next model call, expanded by the
     attachment middleware for that call, and confirmed as delivered."""
     import asyncio
 
     from deepagents import create_deep_agent
+    from langchain.agents.middleware import AgentMiddleware, ModelRequest
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
     from langchain_core.messages import BaseMessage
     from langchain_core.runnables import RunnableConfig
@@ -605,6 +609,9 @@ async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
     )
     assert inputs is not None
     upload = await _upload(db, tmp_path, body=b"the supplier list from the file")
+    reference = await _upload(
+        db, tmp_path, conversation_id=run.conversation_id, body=b"pinned reference text"
+    )
     started, finish = asyncio.Event(), asyncio.Event()
     seen: list[list[BaseMessage]] = []
 
@@ -615,6 +622,24 @@ async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
         def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
             seen.append([m for m in messages if m.type != "system"])
             return super()._generate(messages, *args, **kwargs)
+
+    class ChangeProjectedInput(AgentMiddleware):
+        async def awrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
+            messages = []
+            for message in request.messages:
+                if change == "drop_reference" and "pinned reference text" in message.text:
+                    continue
+                if isinstance(message.content, list) and any(
+                    "the supplier list from the file" in str(block) for block in message.content
+                ):
+                    if change == "drop_attachment":
+                        message = message.model_copy(update={"content": message.content[:1]})
+                    elif change == "rewrite_attachment":
+                        message = message.model_copy(
+                            update={"content": [message.content[0], {"type": "text", "text": "x"}]}
+                        )
+                messages.append(message)
+            return await handler(request.override(messages=messages))
 
     @tool
     async def search() -> str:
@@ -646,6 +671,7 @@ async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
             [
                 steer.RunSteerMiddleware(CONVERSATION_STEERS, config=config_for_run),
                 AttachmentInputMiddleware(inputs),
+                ChangeProjectedInput(),
             ],
         ),
         checkpointer=saver,
@@ -656,7 +682,15 @@ async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
     task = asyncio.create_task(graph.ainvoke({"messages": [HumanMessage(content="go")]}, config))
     try:
         await asyncio.wait_for(started.wait(), 20)
-        row = await _send(db, run, "이 파일 기준으로", attachment_ids=[upload.id])
+        row = await _send(
+            db,
+            run,
+            "이 파일 기준으로",
+            attachment_ids=[upload.id],
+            resources=ChatResourceContextRequest(
+                resources=[ChatResourceReference(kind="file", id=reference.id)]
+            ),
+        )
         finish.set()
         await asyncio.wait_for(task, 20)
     finally:
@@ -669,10 +703,12 @@ async def test_a_working_run_reads_the_instructions_file_and_confirms_it(
     blocks = instruction.content
     assert isinstance(blocks, list)
     assert blocks[0] == {"type": "text", "text": "이 파일 기준으로"}
-    assert "the supplier list from the file" in str(blocks[1])
+    assert ("the supplier list from the file" in str(blocks[1:])) == (
+        change not in {"drop_attachment", "rewrite_attachment"}
+    )
     assert await confirmed_steer_ids(
         run.conversation_id, run.id, [row.id], saver=saver, tenant_id=OWNER.tenant_id
-    ) == {row.id}
+    ) == ({row.id} if change is None else set())
 
 
 def test_a_retried_quote_is_the_same_instruction_despite_server_labels() -> None:

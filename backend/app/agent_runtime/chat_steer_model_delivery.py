@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TypedDict
 from uuid import UUID, uuid5
 
 from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest, ModelResponse
+from langchain_core.messages import BaseMessage, HumanMessage
 from langgraph.types import Command
 
-from app.agent_runtime.model_input_receipt import observe_message_delivery
+from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY, STEER_ATTACHMENT_PROJECTION
+from app.agent_runtime.model_input_receipt import content_digest, observe_message_delivery
 from app.schemas.conversation_graph_input import STEER_RECEIPTS_CHANNEL
 
 
@@ -59,7 +61,48 @@ async def observe_model_delivery(
     expected = {
         steer_message_id(UUID(raw)): (raw, digest) for raw, digest in receipt["staged"].items()
     }
-    response, matches = await observe_message_delivery(request, handler, expected)
+    # Read the checkpointed messages. Other wrappers can rewrite request.messages
+    # before the final model, including dropping an entire separate context message.
+    staged_messages = {
+        message.id: message
+        for message in request.state["messages"]
+        if isinstance(message, HumanMessage)
+    }
+    resources = {
+        raw: (
+            staged_messages[message_id].additional_kwargs.get(ATTACHMENT_REFS_KEY),
+            steer_context_message_id(UUID(raw)),
+        )
+        for message_id, (raw, _) in expected.items()
+        if message_id in staged_messages
+    }
+    context_digests = {
+        context_id: content_digest(staged_messages[context_id].content)
+        for _, context_id in resources.values()
+        if context_id in staged_messages
+    }
+
+    def validate_input(raw: str, message: HumanMessage, sequence: Sequence[BaseMessage]) -> bool:
+        if raw not in resources:
+            return False
+        refs, context_id = resources[raw]
+        if refs and message.response_metadata.get(STEER_ATTACHMENT_PROJECTION) != (
+            refs,
+            content_digest(message.content),
+        ):
+            return False
+        if context_id not in context_digests:
+            return True
+        return any(
+            isinstance(item, HumanMessage)
+            and item.id == context_id
+            and content_digest(item.content) == context_digests[context_id]
+            for item in sequence
+        )
+
+    response, matches = await observe_message_delivery(
+        request, handler, expected, validate_input=validate_input
+    )
     observed = set().union(*matches.values())
     if not observed:
         return response

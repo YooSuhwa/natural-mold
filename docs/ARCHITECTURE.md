@@ -277,15 +277,18 @@ running run at its next model call when the `chat.steer` feature setting allows 
 stop, company, organization; `app/feature_settings.py`); otherwise it cancels and restarts
 the run. An instruction sent during an approval is held and applied by the resumed run.
 With `CHAT_STEER_ATTACHMENTS_ENABLED` (default off) an instruction may carry uploads and
-resource references (`app/services/steer_inputs.py`, migration `i62_conversation_sandboxes`),
+resource references (`app/services/steer_inputs.py`, migration `i61_steer_attachments`),
 handled as a run's own input is: on acceptance the uploads must be the sender's and are
 linked to the conversation, the image description destination is frozen and references are
 resolved and frozen; when the run takes it, references are authorized again and become the
 same untrusted context message a run's input gets (a reference that can no longer be read
 is left out with a note), attachments become the light references the attachment
 middleware expands for each model call (images described for a text-only model as at a
-run's start), and the uploads are linked to the instruction's message. Delivery is
-confirmed by the instruction's own text block of the expanded message. An instruction the
+run's start), and the uploads are linked to the instruction's message. A completed model
+call confirms delivery only when it sees the stable instruction ID, the instruction text,
+the entire attachment projection when present, and the staged reference context when
+present. An unavailable resource can be represented by a note, just as it is on run start.
+An instruction the
 run did not take becomes the next run's input with the same uploads, references and image
 admission.
 `ScopedOffloadBackend` already subclasses CompositeBackend for scoped offloads;

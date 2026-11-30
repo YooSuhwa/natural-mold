@@ -33,9 +33,13 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest
 from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 from langgraph.types import Overwrite
 
+from app.agent_runtime.model_input_receipt import content_digest
+from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+
 logger = logging.getLogger(__name__)
 
 ATTACHMENT_REFS_KEY = "moldy_attachments"
+STEER_ATTACHMENT_PROJECTION = "moldy_steer_attachment_projection"
 FORK_APPEND_COUNT = "_moldy_attachment_append_count"
 MAX_DESCRIPTION_INPUT_CHARS = 8000
 
@@ -408,8 +412,15 @@ class AttachmentInputMiddleware(AgentMiddleware):
                 else self._block(ref, image_allowed=str(ref["id"]) in allowed_images)
                 for position, ref in enumerate(refs)
             ]
-            # The provider gets the blocks, not Moldy's reference key.
-            expanded[index] = HumanMessage(content=blocks, id=message.id, name=message.name)
+            # This projection exists only on the model request, outside graph state.
+            metadata = (
+                {STEER_ATTACHMENT_PROJECTION: (refs, content_digest(blocks))}
+                if message.response_metadata.get(STEER_INPUT_MARKER)
+                else {}
+            )
+            expanded[index] = HumanMessage(
+                content=blocks, id=message.id, name=message.name, response_metadata=metadata
+            )
         return expanded
 
     def wrap_model_call(self, request: ModelRequest, handler: Any) -> Any:
