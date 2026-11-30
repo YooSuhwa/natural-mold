@@ -25,6 +25,7 @@ from app.config import settings
 from app.database import Base
 from app.error_codes import agent_not_found
 from app.exceptions import AppError
+from app.feature_settings import CHAT_WORKSPACE, decide, stored_values
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -251,7 +252,10 @@ async def resolve_goal_sandbox_scope(
     attempt_id = _uuid((run.metadata_json or {}).get("goal_attempt_id"))
     if in_flight is None:
         org = await db.get(Organization, actor.org_id, populate_existing=True)
-        if org is None or (org.settings or {}).get("goal_sandbox_enabled") is not True:
+        if (
+            org is None
+            or decide(CHAT_WORKSPACE, stored_values(None, org.settings)).value is not True
+        ):
             return None
     try:
         conversation = await _conversation(db, actor, run.agent_id, conversation_id)
@@ -273,7 +277,8 @@ async def resolve_goal_sandbox_scope(
             raise _denied()
         org = await db.get(Organization, actor.org_id, populate_existing=True)
         if in_flight is None and (
-            org is None or (org.settings or {}).get("goal_sandbox_enabled") is not True
+            org is None
+            or decide(CHAT_WORKSPACE, stored_values(None, org.settings)).value is not True
         ):
             return None
         approved = await _approved_skill_grants(

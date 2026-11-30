@@ -11,13 +11,16 @@ from uuid import UUID
 
 from opensandbox import Sandbox
 from opensandbox.exceptions import SandboxException
+from sqlalchemy import select
 
 from app.agent_runtime import goal_sandbox_provider as provider
 from app.agent_runtime import skill_sandbox
 from app.agent_runtime.skill_sandbox import SkillRunResult, SkillSandboxError
 from app.config import settings
 from app.database import SessionTenant, tenant_session
+from app.feature_settings import WORKSPACE_RETENTION_SECONDS, numeric_limit, stored_values
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
+from app.models.organization import Organization
 from app.services import goal_sandbox_leases as leases
 from app.services.cancel_deferred import finish_then_cancel
 from app.services.goal_sandbox_artifacts import check_goal_output_destinations, index_goal_outputs
@@ -54,6 +57,14 @@ async def run_if_eligible(
         scope = await resolve_goal_sandbox_scope(db, ctx, descriptor, skill_hash=digest)
         if scope is None:
             return None
+        org_settings = await db.scalar(
+            select(Organization.settings).where(
+                Organization.id == scope.org_id, Organization.tenant_id == scope.tenant_id
+            )
+        )
+        retention_seconds = numeric_limit(
+            WORKSPACE_RETENTION_SECONDS, stored_values(None, org_settings)
+        )
         claim = await leases.acquire(db, scope, ttl=timedelta(seconds=timeout_seconds + 240))
         if claim is None:
             raise SkillSandboxError("this conversation workspace is currently in use.")
@@ -68,6 +79,7 @@ async def run_if_eligible(
             action=claim.action,
             provider_id=claim.provider_id,
             timeout_seconds=timeout_seconds,
+            retention_seconds=retention_seconds,
         )
         # A create/attach can block. Verify the same goal, policy and permission
         # after provisioning and immediately before dispatching the command.

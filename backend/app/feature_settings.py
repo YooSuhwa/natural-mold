@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
+from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,7 +50,9 @@ class Setting:
     choices: tuple[Value, ...] = _SWITCH
     requires: tuple[str, ...] = ()  # switches that must be on for this one to be on
     stop_flag: str | None = None  # ``config.settings`` flag: false stops it everywhere
+    prerequisite_flag: str | None = None
     is_limit: bool = False  # numeric choices the organization may only narrow
+    operator_ceiling: str | None = None  # ``config.settings`` numeric cap for an org-only limit
     # The switches a limit belongs to: it is in use while one of them is on.
     applies_to: tuple[str, ...] = ()
 
@@ -62,6 +65,10 @@ CHAT_STEER: Final = "chat.steer"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
 CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
 CHAT_GOALS: Final = "chat.goals"
+CHAT_WORKSPACE: Final = "chat.workspace"
+WORKSPACE_IDLE_SECONDS: Final = "chat.workspace.idle_seconds"
+WORKSPACE_RETENTION_SECONDS: Final = "chat.workspace.retention_seconds"
+LEGACY_WORKSPACE_KEY: Final = "goal_sandbox_enabled"
 CHAT_WORK_NOTIFICATIONS: Final = "chat.work_notifications"
 AGENTS_ASYNC_SUBAGENTS: Final = "agents.async_subagents"
 ASYNC_USER_STARTED: Final = "agents.async_subagents.user_started"
@@ -95,6 +102,31 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             layers=("company", "organization"),
             defaults={"personal": False, "company": False},
             stop_flag="conversation_goals_enabled",
+        ),
+        Setting(
+            CHAT_WORKSPACE,
+            layers=("organization",),
+            defaults={"personal": False, "company": False},
+            stop_flag="goal_sandbox_enabled",
+            prerequisite_flag="skill_sandbox_enabled",
+        ),
+        Setting(
+            WORKSPACE_IDLE_SECONDS,
+            layers=("organization",),
+            defaults={"personal": "600", "company": "600"},
+            choices=("15", "30", "60", "120", "300", "600", "1800", "3600"),
+            is_limit=True,
+            operator_ceiling="goal_sandbox_idle_seconds",
+            applies_to=(CHAT_WORKSPACE,),
+        ),
+        Setting(
+            WORKSPACE_RETENTION_SECONDS,
+            layers=("organization",),
+            defaults={"personal": "1800", "company": "1800"},
+            choices=("60", "120", "300", "600", "900", "1800", "3600", "7200"),
+            is_limit=True,
+            operator_ceiling="goal_sandbox_retention_seconds",
+            applies_to=(CHAT_WORKSPACE,),
         ),
         # A notice in the user's inbox when work they are not watching ends. Nothing else
         # depends on it: with it off the work still runs and its result still reaches the
@@ -220,15 +252,38 @@ def _features(container: Mapping[str, object] | None) -> Mapping[str, object]:
     return stored if isinstance(stored, Mapping) else {}
 
 
+def with_feature(
+    container: Mapping[str, JsonValue] | None, key: str, value: Value | None
+) -> dict[str, JsonValue]:
+    current = (container or {}).get(FEATURES_KEY)
+    features = dict(current) if isinstance(current, dict) else {}
+    if value is None:
+        features.pop(key, None)
+    else:
+        features[key] = value
+    updated = {**(container or {}), FEATURES_KEY: features}
+    if key == CHAT_WORKSPACE:
+        # Mirror the saved value for older API/worker versions during a rollout.
+        if isinstance(value, bool):
+            updated[LEGACY_WORKSPACE_KEY] = value
+        else:
+            updated.pop(LEGACY_WORKSPACE_KEY, None)
+    return updated
+
+
 def stored_values(
     tenant_settings: Mapping[str, object] | None,
     org_settings: Mapping[str, object] | None = None,
     user_preferences: Mapping[str, object] | None = None,
 ) -> Stored:
+    organization = _features(org_settings)
+    legacy_workspace = (org_settings or {}).get(LEGACY_WORKSPACE_KEY)
+    if CHAT_WORKSPACE not in organization and isinstance(legacy_workspace, bool):
+        organization = {**organization, CHAT_WORKSPACE: legacy_workspace}
     return Stored(
         kind=tenant_kind(tenant_settings),
         company=_features(tenant_settings),
-        organization=_features(org_settings),
+        organization=organization,
         user=user_preferences or {},
     )
 
@@ -251,7 +306,7 @@ def allowed_above(
     setting: Setting, layer: Layer, stored: Stored, *, registry: Mapping[str, Setting] = REGISTRY
 ) -> bool:
     """Whether this layer may enable the switch under the current restrictions."""
-    if setting.stop_flag and not getattr(settings, setting.stop_flag):
+    if _operator_stopped(setting):
         return False
     if any(decide(key, stored, registry=registry).value is not True for key in setting.requires):
         return False
@@ -265,7 +320,16 @@ def allowed_above(
     return _first_off(setting, above)[0] is None
 
 
-def _company_limit(setting: Setting, stored: Stored) -> Effective:
+def _operator_stopped(setting: Setting) -> bool:
+    return any(
+        flag is not None and not getattr(settings, flag)
+        for flag in (setting.stop_flag, setting.prerequisite_flag)
+    )
+
+
+def _parent_limit(setting: Setting, stored: Stored) -> Effective:
+    if setting.operator_ceiling is not None:
+        return Effective(setting.key, str(getattr(settings, setting.operator_ceiling)), "operator")
     value = stored.at("company", setting)
     if value is None:
         return Effective(setting.key, setting.defaults[stored.kind], "default")
@@ -275,7 +339,7 @@ def _company_limit(setting: Setting, stored: Stored) -> Effective:
 def limit_choices(setting: Setting, layer: Layer, stored: Stored) -> tuple[str, ...]:
     choices = tuple(str(value) for value in setting.choices)
     if layer == "organization" and setting.is_limit:
-        ceiling = int(_company_limit(setting, stored).value)
+        ceiling = int(_parent_limit(setting, stored).value)
         return tuple(value for value in choices if int(value) <= ceiling)
     return choices
 
@@ -286,7 +350,7 @@ def decide(
     """The value that applies, the layer that decided it and, when off, what blocks it."""
     setting = registry[key]
     if setting.is_limit:
-        ceiling = _company_limit(setting, stored)
+        ceiling = _parent_limit(setting, stored)
         org = stored.at("organization", setting)
         if org is not None and int(org) <= int(ceiling.value):
             return Effective(key, org, "organization")
@@ -296,7 +360,7 @@ def decide(
             if (value := stored.at(layer, setting)) is not None:
                 return Effective(key, value, layer)
         return Effective(key, setting.defaults[stored.kind], "default")
-    if setting.stop_flag is not None and not getattr(settings, setting.stop_flag):
+    if _operator_stopped(setting):
         return Effective(key, False, "operator", "operator", "operator_stop")
     for needed in setting.requires:
         # A registry with a dependency loop is a programming error; stop instead of recursing.
@@ -331,8 +395,10 @@ def check_storable(
     if not isinstance(value, (bool, str)) or value not in setting.choices:
         raise ValidationError("SETTING_VALUE_INVALID", "설정에 넣을 수 없는 값입니다")
     if setting.is_limit and layer == "organization":
-        ceiling = int(_company_limit(setting, stored).value)
+        ceiling = int(_parent_limit(setting, stored).value)
         if int(value) > ceiling:
+            if setting.operator_ceiling is not None:
+                raise ValidationError("SETTING_EXCEEDS_PARENT", "설치 운영 한도를 넘길 수 없습니다")
             raise authorization_error(
                 "limit_exceeds_parent",
                 {"scope": "org", "parent_scope": "tenant", "parent_limit": ceiling},

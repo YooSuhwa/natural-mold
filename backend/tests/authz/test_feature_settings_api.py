@@ -8,7 +8,12 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.feature_settings import CHAT_RUNNING_ENTER, CHAT_STEER
+from app.feature_settings import (
+    CHAT_RUNNING_ENTER,
+    CHAT_STEER,
+    CHAT_WORKSPACE,
+    WORKSPACE_IDLE_SECONDS,
+)
 from app.models.organization import Organization, Tenant
 from app.models.user import User
 from tests.authz.d04_support import seed_scope
@@ -44,7 +49,7 @@ def _steer(body: dict) -> dict:
     return next(row for row in body["features"] if row["key"] == CHAT_STEER)
 
 
-async def _put(client: AsyncClient, path: str, value: bool | None, key: str = CHAT_STEER):
+async def _put(client: AsyncClient, path: str, value: bool | str | None, key: str = CHAT_STEER):
     etag = (await client.get(path)).headers["ETag"]
     return await client.put(f"{path}/{key}", json={"value": value}, headers={"If-Match": etag})
 
@@ -282,6 +287,39 @@ async def test_feature_updates_require_json_boolean(client: AsyncClient, db: Asy
         )
         assert response.status_code == 422
     assert (await client.get(COMPANY)).json()["history"] == []
+
+
+async def test_persistent_workspace_keeps_legacy_choice_and_is_bounded_by_operator(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    organization = await db.get(Organization, TEST_ORG_ID)
+    assert organization is not None
+    organization.settings = {"goal_sandbox_enabled": True}
+    await db.commit()
+    monkeypatch.setattr(settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    monkeypatch.setattr(settings, "goal_sandbox_idle_seconds", 150)
+
+    def workspace(body: dict) -> dict:
+        return next(row for row in body["features"] if row["key"] == CHAT_WORKSPACE)
+
+    blocked = workspace((await client.get(ORG)).json())
+    assert blocked["stored"] is True and blocked["reason"] == "operator_stop"
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", True)
+    active = (await client.get(ORG)).json()
+    assert workspace(active)["value"] is True
+    idle = next(row for row in active["limits"] if row["key"] == WORKSPACE_IDLE_SECONDS)
+    assert idle["value"] == "150" and idle["source"] == "operator"
+    assert idle["choices"] == ["15", "30", "60", "120"]
+    assert (await _put(client, ORG, "300", key=WORKSPACE_IDLE_SECONDS)).status_code == 422
+    assert (await _put(client, ORG, "120", key=WORKSPACE_IDLE_SECONDS)).status_code == 200
+
+    reset = await _put(client, ORG, None, key=CHAT_WORKSPACE)
+    assert reset.status_code == 200
+    assert workspace(reset.json())["stored"] is None and workspace(reset.json())["value"] is False
+    await db.refresh(organization)
+    assert "goal_sandbox_enabled" not in organization.settings
 
 
 async def test_update_merges_the_latest_locked_preferences(db: AsyncSession) -> None:

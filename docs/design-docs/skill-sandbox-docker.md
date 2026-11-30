@@ -157,6 +157,6 @@ Compose 서버를 그대로 쓰려면 위 서버 대신 `opensandbox`에 호스�
 
 1. `scripts/benchmark_goal_sandbox.py run --help`에 따라 측정할 두 패키지와 각 진입점을 지정한다. `--provider opensandbox`와 불변 이미지 다이제스트를 사용하고, 같은 입력에 `--retained-first`를 추가해 순서를 바꿔 한 번 더 측정한다.
 2. 실제 리소스 ID별 비용을 `assess`에 전달한다. 같은 결과를 만들고 총 시간과 비용 모두 기존 이하이며 하나 이상 개선될 때만 해당 프로필을 승인한다.
-3. 승인된 운영자는 결과 파일을 사용자 데이터 디렉터리 밖의 읽기 전용 경로에 둔다. `GOAL_SANDBOX_EVIDENCE_PATH`로 지정하고 `GOAL_SANDBOX_ENABLED`를 켠다. 조직 관리자는 조직 정책에서 대화별 작업환경 재사용을 허용한다. 호출 시에도 이미지·CPU·메모리·허용 네트워크·실제 패키지 해시와 권한을 다시 대조한다.
+3. 승인된 운영자는 결과 파일을 사용자 데이터 디렉터리 밖의 읽기 전용 경로에 둔다. `GOAL_SANDBOX_EVIDENCE_PATH`로 지정하고 `SKILL_SANDBOX_ENABLED`와 `GOAL_SANDBOX_ENABLED`를 켠다. 조직 관리자는 조직 설정의 기능에서 대화 작업공간 재사용을 켠다. 기존 조직의 `goal_sandbox_enabled` 값은 이어받는다. 조직은 설치 운영 한도(`GOAL_SANDBOX_IDLE_SECONDS`, `GOAL_SANDBOX_RETENTION_SECONDS`)를 그대로 쓰거나 각 시간을 줄일 수 있다. 호출 시에도 이미지·CPU·메모리·허용 네트워크·실제 패키지 해시와 권한을 다시 대조한다.
 
 측정 코드와 비용 형식은 [비교 도구](../../backend/scripts/benchmark_goal_sandbox.py)에 있다. 권한과 경합은 [사용권 시험](../../backend/tests/test_goal_sandbox_postgres.py), 실행과 복구는 [실행 시험](../../backend/tests/test_goal_sandbox_runner.py)과 [정리 시험](../../backend/tests/test_goal_sandbox_maintenance.py)에서 확인한다.

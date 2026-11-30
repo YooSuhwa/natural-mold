@@ -96,6 +96,7 @@ async def bound(
     goal_tables: tuple[Table, Table],
 ) -> BoundRun:
     monkeypatch.setattr(policy.settings, "goal_sandbox_enabled", True)
+    monkeypatch.setattr(policy.settings, "skill_sandbox_enabled", True)
     monkeypatch.setattr(
         policy,
         "measured_skill_hashes",

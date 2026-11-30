@@ -29,6 +29,10 @@ import { type AdminLayer, OTHER_BLOCK, settingBlock } from '../lib/setting-block
 import { KNOWN_FEATURES, SettingBlockNote, useFeatureLabel } from './setting-block-note'
 
 type Layer = AdminLayer
+const INSTALLATION_LIMITS = new Set([
+  'chat.workspace.idle_seconds',
+  'chat.workspace.retention_seconds',
+])
 
 interface FeatureQuery {
   data: FeatureSettingsView | undefined
@@ -193,7 +197,7 @@ function FeatureField({
               className="h-auto px-0 py-0 text-xs"
               onClick={() => onChange(row.key, null)}
             >
-              {t(`reset.${layer}`)}
+              {t(row.key === 'chat.workspace' ? 'reset.default' : `reset.${layer}`)}
             </Button>
           ) : null}
         </span>
@@ -267,7 +271,13 @@ function LimitField({
         onChange={(event) => onChange(row.key, event.target.value || null)}
         data-testid={`limit-${row.key}`}
       >
-        <option value="">{t(`limits.inherit.${layer}`)}</option>
+        <option value="">
+          {t(
+            INSTALLATION_LIMITS.has(row.key)
+              ? 'limits.inherit.operator'
+              : `limits.inherit.${layer}`,
+          )}
+        </option>
         {row.stored !== null && !row.choices.includes(row.stored) ? (
           <option value={row.stored} disabled>
             {row.stored}

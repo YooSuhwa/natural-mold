@@ -8619,6 +8619,18 @@
           "label": "목표와 완료 조건",
           "description": "대화에 목표와 완료 조건을 정해 두면 에이전트가 조건을 채울 때까지 후속 작업을 이어서 실행합니다."
         },
+        "workspace": {
+          "label": "대화 작업공간 재사용",
+          "description": "같은 대화의 후속 작업이 중간 파일을 재사용합니다. 설치 운영자가 스킬 샌드박스를 켜고 고정 이미지에서 시간과 비용을 검증한 스킬에 적용됩니다.",
+          "idle_seconds": {
+            "label": "작업공간 유휴 시간(초)",
+            "description": "작업이 없는 공간을 이 시간 뒤 일시 중지합니다. 보존 기한이 먼저 지나면 삭제합니다."
+          },
+          "retention_seconds": {
+            "label": "작업공간 보존 시간(초)",
+            "description": "마지막 사용 후 이 시간이 지나면 작업공간과 그 안의 중간 파일을 정리합니다."
+          }
+        },
         "work_notifications": {
           "label": "작업 종료 알림",
           "description": "보고 있지 않은 작업이 끝났을 때 사용자의 알림함에 남기는 알림만 켜고 끕니다. 꺼 두어도 작업 결과는 작업을 시작한 대화에 그대로 도착합니다."
@@ -8658,7 +8670,8 @@
     "limits": {
       "inherit": {
         "company": "기본값",
-        "organization": "회사 설정 따르기"
+        "organization": "회사 설정 따르기",
+        "operator": "설치 운영 한도 따르기"
       },
       "applied": "현재 적용: {value}",
       "notInUse": "지금은 쓰이지 않습니다. 기능을 켜면 {value}이(가) 적용됩니다.",
@@ -8684,7 +8697,8 @@
     },
     "reset": {
       "company": "기본값으로 되돌리기",
-      "organization": "회사 설정 따르기"
+      "organization": "회사 설정 따르기",
+      "default": "기본값으로 되돌리기"
     },
     "history": {
       "title": "변경 이력",

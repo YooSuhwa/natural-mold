@@ -10,7 +10,6 @@ from typing import Final
 from uuid import UUID
 
 from fastapi import Request
-from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +19,7 @@ from app.authz.org_control import OrgControlContext, OrgControlTarget, load_org_
 from app.config import settings
 from app.dependencies import CurrentUser
 from app.feature_settings import (
-    FEATURES_KEY,
+    CHAT_WORKSPACE,
     REGISTRY,
     Layer,
     Stored,
@@ -31,6 +30,7 @@ from app.feature_settings import (
     limit_in_use,
     load_stored,
     stored_values,
+    with_feature,
 )
 from app.models.audit_event import AuditEvent
 from app.models.organization import Organization, Tenant
@@ -72,7 +72,7 @@ def _rows(layer: Layer, stored: Stored) -> tuple[FeatureRow, ...]:
                 # follows the company.
                 own=saved
                 if isinstance(saved, bool)
-                else layer != "company" or bool(setting.defaults[stored.kind]),
+                else layer != setting.layers[0] or bool(setting.defaults[stored.kind]),
                 allowed_above=allowed_above(setting, layer, stored),
             )
         )
@@ -130,18 +130,6 @@ async def _history(
     return tuple(changes)
 
 
-def _with_feature(
-    container: Mapping[str, JsonValue] | None, key: str, value: bool | str | None
-) -> dict[str, JsonValue]:
-    current = (container or {}).get(FEATURES_KEY)
-    features = dict(current) if isinstance(current, dict) else {}
-    if value is None:
-        features.pop(key, None)
-    else:
-        features[key] = value
-    return {**(container or {}), FEATURES_KEY: features}
-
-
 async def company_features(db: AsyncSession, tenant: Tenant) -> FeatureSettingsView:
     return FeatureSettingsView(
         features=_rows("company", stored_values(tenant.settings)),
@@ -167,7 +155,7 @@ async def update_company_feature(
     after = check_storable(key, "company", value, stored)
     before = stored.at("company", REGISTRY[key])
     if before != after:
-        tenant.settings = _with_feature(tenant.settings, key, after)
+        tenant.settings = with_feature(tenant.settings, key, after)
         tenant.updated_at = bump_timestamp(tenant.updated_at)
         await _audit(
             db,
@@ -224,8 +212,9 @@ async def update_organization_feature(
     stored = await _org_stored(db, organization)
     after = check_storable(key, "organization", value, stored)
     before = stored.at("organization", REGISTRY[key])
-    if before != after:
-        organization.settings = _with_feature(organization.settings, key, after)
+    updated = with_feature(organization.settings, key, after)
+    if before != after or (key == CHAT_WORKSPACE and updated != organization.settings):
+        organization.settings = updated
         bump_version(organization)
         await _audit(
             db,

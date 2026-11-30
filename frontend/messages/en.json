@@ -8619,6 +8619,18 @@
           "label": "Goals with completion criteria",
           "description": "When a conversation has a goal and completion criteria, the agent keeps running follow-up work until the criteria are met."
         },
+        "workspace": {
+          "label": "Conversation workspace reuse",
+          "description": "Later work in the same conversation can reuse intermediate files. It applies to skills whose time and cost the installation operator has verified on a pinned image with skill sandboxing enabled.",
+          "idle_seconds": {
+            "label": "Workspace idle time (seconds)",
+            "description": "Pause an unused workspace after this time. It is deleted if the retention period ends first."
+          },
+          "retention_seconds": {
+            "label": "Workspace retention (seconds)",
+            "description": "Clean up the workspace and its intermediate files this long after its last use."
+          }
+        },
         "work_notifications": {
           "label": "Work finished notices",
           "description": "Controls only the notice left in the user's notification inbox when work they are not watching ends. Results still arrive in the conversation that started the work, even when this is off."
@@ -8658,7 +8670,8 @@
     "limits": {
       "inherit": {
         "company": "Default",
-        "organization": "Follow the company setting"
+        "organization": "Follow the company setting",
+        "operator": "Follow the installation limit"
       },
       "applied": "In effect: {value}",
       "notInUse": "Not in use now. {value} applies once the feature is on.",
@@ -8684,7 +8697,8 @@
     },
     "reset": {
       "company": "Reset to default",
-      "organization": "Follow the company setting"
+      "organization": "Follow the company setting",
+      "default": "Reset to default"
     },
     "history": {
       "title": "Change history",
