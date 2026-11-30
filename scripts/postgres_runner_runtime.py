@@ -46,6 +46,8 @@ QUEUE_CONCURRENCY_TARGETS: Final = (
 )
 ExternalScenarioKind = Literal[
     "all",
+    "shard-1",
+    "shard-2",
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -55,6 +57,8 @@ ExternalScenarioKind = Literal[
 ]
 ScenarioKind = Literal[
     "all",
+    "shard-1",
+    "shard-2",
     "migration-roundtrip",
     "stream-resume",
     "run-lifecycle+stream-resume",
@@ -378,7 +382,13 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
     }
     # The 241-test company lane needs more than ten minutes on native PostgreSQL.
     timeout = {"all": 1800, "company-administration": 1200}.get(kind, 600)
-    result = run_command(commands[kind], env=env, timeout=timeout)
+    if kind in {"shard-1", "shard-2"}:
+        command = commands["all"]
+        env = {**env, "MOLDY_PG_SHARD": kind}
+        timeout = 1800
+    else:
+        command = commands[kind]
+    result = run_command(command, env=env, timeout=timeout)
     target = parse_lane_dsns(
         LaneDsns(
             env["DATABASE_URL"],

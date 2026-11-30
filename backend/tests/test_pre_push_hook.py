@@ -1,75 +1,71 @@
-"""Executable contract tests for the repository pre-push hook."""
+"""Run the pre-push entry point against the ref records supplied by Git."""
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
-from typing import Final
 
-REPO_ROOT: Final = Path(__file__).resolve().parents[2]
-PRE_PUSH_HOOK: Final = REPO_ROOT / ".husky" / "pre-push"
+REPO = Path(__file__).resolve().parents[2]
 
 
-def test_pre_push_hook_isolates_nested_git_and_installs_locked_dev_tools(
-    tmp_path: Path,
-) -> None:
-    # Given Git-local variables from a linked-worktree push and harmless tool stubs.
-    capture_dir = tmp_path / "captures"
-    capture_dir.mkdir()
-    private_tmp = tmp_path / "private-tmp"
-    private_tmp.mkdir()
-    stub_bin = tmp_path / "bin"
-    stub_bin.mkdir()
-    for command in ("uv", "pnpm"):
-        stub = stub_bin / command
+def test_pre_push_checks_only_changed_branch_tests(tmp_path: Path) -> None:
+    git_bin = shutil.which("git")
+    assert git_bin is not None
+
+    def git(*args: str) -> str:
+        return subprocess.check_output([git_bin, *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.test")
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(REPO / "scripts/pre_push_checks.py", tmp_path / "scripts")
+    git("add", ".")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "base")
+    old = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", old)
+    for path in ["backend/tests/test_sample.py", "frontend/src/example.ts"]:
+        file = tmp_path / path
+        file.parent.mkdir(parents=True)
+        file.write_text("answer = 42\n")
+    git("add", ".")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "change")
+    tip = git("rev-parse", "HEAD")
+    zero = "0" * len(tip)
+    log = tmp_path / "calls"
+    for tool in ("uv", "pnpm"):
+        stub = tmp_path / tool
         stub.write_text(
-            "#!/bin/sh\n"
-            f'printf \'%s\\n\' "${{GIT_DIR-unset}}" "${{GIT_WORK_TREE-unset}}" '
-            f'> "$CAPTURE_DIR/{command}-env"\n'
-            f'printf \'%s\\n\' "$@" > "$CAPTURE_DIR/{command}-args"\n'
+            '#!/bin/sh\n[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}" ] || exit 9\n'
+            f'echo "{tool} $*" >> "$CAPTURE"\n'
         )
         stub.chmod(0o755)
-
     environment = {
         **os.environ,
-        "CAPTURE_DIR": str(capture_dir),
-        "GIT_DIR": str(REPO_ROOT / ".git"),
-        "GIT_WORK_TREE": str(REPO_ROOT),
-        "PATH": f"{stub_bin}{os.pathsep}{os.environ['PATH']}",
-        "TMPDIR": str(private_tmp),
+        "CAPTURE": str(log),
+        "GIT_DIR": str(tmp_path / ".git"),
+        "GIT_WORK_TREE": str(tmp_path),
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
     }
 
-    # When the real hook runs through its normal shell entry point.
-    result = subprocess.run(
-        ["/bin/sh", str(PRE_PUSH_HOOK)],
-        cwd=REPO_ROOT,
-        env=environment,
-        text=True,
-        capture_output=True,
-        timeout=30,
-        check=False,
-    )
+    def push(refs: str) -> None:
+        subprocess.run(
+            ["/bin/sh", str(REPO / ".husky/pre-push"), "origin"],
+            cwd=tmp_path,
+            env=environment,
+            input=refs,
+            text=True,
+            check=True,
+        )
 
-    # Then child tools receive no repository-local Git state and uv supplies locked dev tools.
-    assert result.returncode == 0, result.stderr
-    assert (capture_dir / "uv-env").read_text().splitlines() == ["unset", "unset"]
-    assert (capture_dir / "pnpm-env").read_text().splitlines() == ["unset", "unset"]
-    uv_arguments = (capture_dir / "uv-args").read_text().splitlines()
-    pytest_basetemp_argument = uv_arguments[-1]
-    assert pytest_basetemp_argument.startswith("--basetemp=")
-    assert uv_arguments[:-1] == [
-        "run",
-        "--locked",
-        "--extra",
-        "dev",
-        "pytest",
-        "tests/",
-        "-q",
-        "-n",
-        "4",
-        "--tb=line",
+    push(f"(delete) {zero} refs/heads/topic {tip}\nrefs/tags/v1 {tip} refs/tags/v1 {zero}\n")
+    assert not log.exists()
+    push(f"refs/heads/topic {tip} refs/heads/topic {zero}\n")
+    assert log.read_text().splitlines() == [
+        "uv run --locked --extra dev ruff check -- tests/test_sample.py",
+        "uv run --locked --extra dev pytest -q tests/test_sample.py",
+        "pnpm exec eslint -- src/example.ts",
+        "pnpm exec vitest related --run --passWithNoTests src/example.ts",
     ]
-    pytest_basetemp = pytest_basetemp_argument.removeprefix("--basetemp=")
-    assert pytest_basetemp.startswith(f"{private_tmp}/moldy-pre-push-pytest.")
-    assert not Path(pytest_basetemp).exists()

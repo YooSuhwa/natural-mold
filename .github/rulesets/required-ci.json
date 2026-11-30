@@ -1,0 +1,51 @@
+{
+  "name": "Require Moldy CI on main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "refs/heads/main"
+      ],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {
+            "context": "authz-model",
+            "integration_id": 15368
+          },
+          {
+            "context": "backend",
+            "integration_id": 15368
+          },
+          {
+            "context": "backend-postgres",
+            "integration_id": 15368
+          },
+          {
+            "context": "backend-typecheck",
+            "integration_id": 15368
+          },
+          {
+            "context": "external-services",
+            "integration_id": 15368
+          },
+          {
+            "context": "frontend",
+            "integration_id": 15368
+          },
+          {
+            "context": "pr-scripted-smoke",
+            "integration_id": 15368
+          }
+        ]
+      }
+    }
+  ]
+}

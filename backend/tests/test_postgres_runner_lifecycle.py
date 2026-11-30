@@ -163,7 +163,7 @@ def test_runner_selects_all_marked_integration_nodes_not_only_directory(monkeypa
     assert "tests/integration" not in commands[0]
 
 
-def test_child_timeout_budgets_cover_the_two_large_lanes(monkeypatch) -> None:
+def test_child_timeout_budgets_cover_full_sharded_and_focused_lanes(monkeypatch) -> None:
     dsns = build_lane_dsns(user="runner", password="dummy", port=49152, database="moldy_pg_lane_a1")
     environment = {
         "DATABASE_URL": dsns.async_url,
@@ -188,12 +188,12 @@ def test_child_timeout_budgets_cover_the_two_large_lanes(monkeypatch) -> None:
         run_test_child(environment, current)
 
     assert set(observed) == set(modes)
-    assert observed["all"] == 1800
+    assert observed["all"] == observed["shard-1"] == observed["shard-2"] == 1800
     assert observed["company-administration"] == 1200
     assert {
         timeout
         for mode, timeout in observed.items()
-        if mode not in {"all", "company-administration"}
+        if mode not in {"all", "shard-1", "shard-2", "company-administration"}
     } == {600}
 
 

@@ -47,6 +47,9 @@ from app.rate_limit import limiter  # noqa: E402
 from app.security import key_provider  # noqa: E402
 from app.services import share_cache  # noqa: E402
 from tests.sqlite_test_engine import TestSession, engine  # noqa: E402
+from tests.sqlite_test_engine import (  # noqa: E402
+    concurrent_sqlite_sessions as concurrent_sqlite_sessions,
+)
 
 # Rate limiting is meaningful in production but not in unit tests — keeping
 # it on would couple assertions to slowapi's internal counters.

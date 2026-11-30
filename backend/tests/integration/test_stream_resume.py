@@ -722,6 +722,7 @@ def _make_executor_simulator(
     *,
     pause_after: int | None = None,
     pause_event: asyncio.Event | None = None,
+    prefix_ready: asyncio.Event | None = None,
     close_broker_at_end: bool = True,
     captured: dict[str, Any] | None = None,
 ):
@@ -754,7 +755,8 @@ def _make_executor_simulator(
                 await persist_cb([evt])
                 yield format_sse(evt["event"], evt["data"], event_id=evt["id"])
                 if pause_after is not None and idx + 1 == pause_after:
-                    assert pause_event is not None
+                    assert pause_event is not None and prefix_ready is not None
+                    prefix_ready.set()
                     await pause_event.wait()
         finally:
             if close_broker_at_end:
@@ -817,10 +819,13 @@ async def test_e2e_post_inflight_get_attaches_live_and_receives_tail(
     conv_id = await _seed_conv()
     captured: dict[str, Any] = {}
     pause = asyncio.Event()
+    prefix_ready = asyncio.Event()
+    get_subscribed = asyncio.Event()
     mock_stream = _make_executor_simulator(
         _build_events,
         pause_after=2,
         pause_event=pause,
+        prefix_ready=prefix_ready,
         captured=captured,
     )
 
@@ -843,11 +848,7 @@ async def test_e2e_post_inflight_get_attaches_live_and_receives_tail(
         try:
             # mock 이 message_start + content_delta 두 개 를 publish 하고 pause 에
             # 걸렸는지 확인 — 이 시점에 broker buffer 는 2 events, broker live.
-            await _wait_for(
-                lambda: (
-                    "broker" in captured and len(captured["broker"]._buffer) >= 2  # noqa: SLF001
-                )
-            )
+            await asyncio.wait_for(prefix_ready.wait(), timeout=20)
             broker_live = captured["broker"]
             run_id = broker_live.run_id
             assert not broker_live.is_closed
@@ -865,11 +866,21 @@ async def test_e2e_post_inflight_get_attaches_live_and_receives_tail(
 
             # The POST already has a listener. Wait for the reconnecting GET to
             # subscribe before letting the producer publish its tail.
-            existing_listeners = len(broker_live._listeners)  # noqa: SLF001
-            get_task = asyncio.create_task(consume_get())
-            await _wait_for(
-                lambda: len(broker_live._listeners) > existing_listeners  # noqa: SLF001
-            )
+            await asyncio.wait_for(broker_live.wait_until_subscribed(), timeout=20)
+            subscribe = event_broker.EventBroker.subscribe
+
+            async def observe_subscription(
+                broker: event_broker.EventBroker, after_id: str | None = None
+            ) -> AsyncGenerator[event_broker.BrokeredEvent, None]:
+                async with contextlib.aclosing(subscribe(broker, after_id)) as events:
+                    async for event in events:
+                        if broker is broker_live:
+                            get_subscribed.set()
+                        yield event
+
+            with patch.object(event_broker.EventBroker, "subscribe", observe_subscription):
+                get_task = asyncio.create_task(consume_get())
+                await asyncio.wait_for(get_subscribed.wait(), timeout=20)
             pause.set()
             get_body = await get_task
         finally:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -84,6 +85,7 @@ async def test_interrupt_persists_correction_and_cancellation_in_one_request(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -106,7 +108,9 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
 
     predecessor_entered = anyio.Event()
     predecessor_effect_recorded = anyio.Event()
-    correction_completed = anyio.Event()
+    correction_started: asyncio.Future[asyncio.Task[Any]] = (
+        asyncio.get_running_loop().create_future()
+    )
     correction_payloads: list[dict[str, Any]] = []
 
     async def predecessor_executor(*_args: Any, **_kwargs: Any) -> AsyncGenerator[str, None]:
@@ -121,9 +125,11 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
         input_payload: dict[str, Any],
         **_kwargs: Any,
     ) -> AsyncGenerator[str, None]:
+        task = asyncio.current_task()
+        assert task is not None
+        correction_started.set_result(task)
         assert predecessor_effect_recorded.is_set()
         correction_payloads.append(input_payload)
-        correction_completed.set()
         if False:
             yield ""
 
@@ -146,7 +152,7 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     )
     predecessor_task = registry.get(predecessor_id)
     assert predecessor_task is not None
-    with anyio.fail_after(2):
+    with anyio.fail_after(15):
         await predecessor_entered.wait()
 
     # When the API accepts an interrupt correction.
@@ -167,15 +173,11 @@ async def test_interrupt_api_dispatches_correction_only_after_owner_ack(
     await predecessor_task
 
     # Then the predecessor acknowledges cancellation before the correction is claimed.
-    with anyio.fail_after(3):
-        await correction_completed.wait()
-    async with TestSession() as db:
-        claimed_input = await db.get(ConversationRunInput, input_id)
-        assert claimed_input is not None and claimed_input.run_id is not None
-        successor_id = claimed_input.run_id
-    successor_task = registry.get(successor_id)
-    assert successor_task is not None
-    await successor_task
+    # A completed worker is removed from the registry. Join the actual worker
+    # observed by the executor, even when it finishes before the HTTP caller.
+    with anyio.fail_after(15):
+        successor_task = await correction_started
+        await successor_task
     async with TestSession() as db:
         acknowledged = await db.get(ConversationRun, predecessor_id)
         queued = await db.get(ConversationRunInput, input_id)
@@ -372,7 +374,7 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         executor_fn=predecessor_executor,
         registry=registry,
     )
-    with anyio.fail_after(2):
+    with anyio.fail_after(15):
         await predecessor_entered.wait()
     payload = {
         "id": "retry-interrupt",

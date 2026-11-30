@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import stat
@@ -99,7 +100,18 @@ def _coverage_temp_parent() -> Path | None:
     return canonical
 
 
-def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
+def run_gate(
+    kind: str,
+    repo_root: Path,
+    *,
+    workers: int | None = None,
+    shard: int | None = None,
+    artifact: Path | None = None,
+) -> None:
+    if (shard is None) != (artifact is None) or (
+        shard is not None and (kind != "backend" or shard not in (1, 2))
+    ):
+        raise CoverageContractError("backend shards require an artifact directory and index 1 or 2")
     if workers is not None and (kind != "backend" or workers < 1):
         raise CoverageContractError("parallel coverage workers apply only to the backend")
     baseline = repo_root / kind / "quality/coverage-baseline.json"
@@ -120,6 +132,17 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
             environment["COVERAGE_FILE"] = str(report_root / ".coverage")
             uv = _backend_uv()
             parallel = [] if workers is None else ["-n", str(workers)]
+            coverage_args = [f"--cov-report=json:{report}"]
+            if shard is not None:
+                report = report_root / ".coverage"
+                coverage_args = [
+                    "-p",
+                    "tests.unit_shard_plugin",
+                    f"--unit-shard={shard}",
+                    f"--unit-receipt={report_root / 'receipt.json'}",
+                    "--cov-config=quality/shard.coveragerc",
+                    "--cov-report=",
+                ]
             _run_measurement(
                 [
                     uv,
@@ -128,7 +151,7 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
                     *parallel,
                     "--cov=app",
                     f"--basetemp={pytest_base_temp}",
-                    f"--cov-report=json:{report}",
+                    *coverage_args,
                 ],
                 cwd=repo_root / "backend",
                 env=environment,
@@ -156,7 +179,15 @@ def run_gate(kind: str, repo_root: Path, *, workers: int | None = None) -> None:
         verify_provenance(provenance, repo_root)
         _require_fresh_report(report)
         verify_provenance(provenance, repo_root)
-        if kind == "backend":
+        if artifact is not None:
+            receipt = report_root / "receipt.json"
+            _require_fresh_report(receipt)
+            data = json.loads(receipt.read_text())
+            data["commit"] = provenance.head_sha
+            artifact.mkdir()
+            shutil.copyfile(report, artifact / "coverage.db")
+            (artifact / "receipt.json").write_text(json.dumps(data))
+        elif kind == "backend":
             check_backend(baseline, report)
         else:
             check_frontend(baseline, report)
@@ -170,9 +201,11 @@ def main() -> int:
         type=int,
         help="backend only: measure with pytest-xdist so one run is both suite and gate",
     )
+    parser.add_argument("--shard", type=int, choices=(1, 2))
+    parser.add_argument("--artifact", type=Path)
     args = parser.parse_args()
     repo_root = Path(__file__).resolve().parent.parent
-    run_gate(args.kind, repo_root, workers=args.workers)
+    run_gate(args.kind, repo_root, workers=args.workers, shard=args.shard, artifact=args.artifact)
     return 0
 
 

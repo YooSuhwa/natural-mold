@@ -387,6 +387,8 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
         payload.get("mode"),
         frozenset(
             {
+                "shard-1",
+                "shard-2",
                 "all",
                 "migration-roundtrip",
                 "self-test",
@@ -403,6 +405,8 @@ def _postgres_failure_diagnostic(payload: dict[str, object]) -> str | None:
         scenario.get("scenario"),
         frozenset(
             {
+                "shard-1",
+                "shard-2",
                 "all",
                 "migration-roundtrip",
                 "stream-resume",

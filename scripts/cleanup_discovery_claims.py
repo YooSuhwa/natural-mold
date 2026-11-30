@@ -14,6 +14,8 @@ MAX_CLAIMS: Final = 2_048
 _HEX_64: Final = re.compile(r"[0-9a-f]{64}")
 _PG_MODES: Final = frozenset(
     {
+        "shard-1",
+        "shard-2",
         "all",
         "migration-roundtrip",
         "stream-resume",
