@@ -7760,7 +7760,8 @@
         "no_permission_required": "Can't run: no permission",
         "unavailable": "Waiting for an administrator check",
         "middleware_fails": "Can't run with this middleware setup: the agent settings need a change",
-        "middleware_skipped": "This middleware is left out of the run"
+        "middleware_skipped": "This middleware is left out of the run",
+        "mcp_tool_missing": "The server no longer offers {tools}: refresh its tools on the MCP servers screen, or remove them from the agent"
       },
       "chip": {
         "ready": "Ready",

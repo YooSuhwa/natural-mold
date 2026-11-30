@@ -7760,7 +7760,8 @@
         "no_permission_required": "권한이 없어 실행할 수 없어요",
         "unavailable": "관리자 점검을 기다리고 있어요",
         "middleware_fails": "이 미들웨어 설정으로는 실행되지 않아요. 에이전트 설정을 바꿔야 해요",
-        "middleware_skipped": "이 미들웨어는 실행할 때 빠져요"
+        "middleware_skipped": "이 미들웨어는 실행할 때 빠져요",
+        "mcp_tool_missing": "서버가 더 이상 제공하지 않는 도구예요: {tools}. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요"
       },
       "chip": {
         "ready": "사용 가능",

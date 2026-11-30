@@ -43,6 +43,8 @@ export interface ReadinessItem {
   count?: number
   credential?: ReadinessCredential
   action?: ReadinessAction | null
+  /** `unavailable` `mcp_server` items: the linked tools the server no longer lists. */
+  missing_tools?: string[]
 }
 
 export interface AgentReadiness {

@@ -168,6 +168,8 @@ def _shown(item: ReadinessItem, *, full: bool) -> dict[str, Any]:
     if item.credential is not None and (full or item.result == "connect_by_me"):
         body["credential"] = item.credential
     body["action"] = item.action
+    if item.missing_tools:  # ``unavailable``: itemized only for a caller who views settings
+        body["missing_tools"] = sorted(item.missing_tools)
     return body
 
 

@@ -40,6 +40,8 @@ class ReadinessItemResponse(BaseModel):
     count: int | None = None
     credential: ReadinessCredential | None = None
     action: ReadinessAction | None = None
+    # ``unavailable`` ``mcp_server`` items: the linked tools the server no longer lists.
+    missing_tools: list[str] | None = None
 
 
 class AgentReadinessResponse(BaseModel):

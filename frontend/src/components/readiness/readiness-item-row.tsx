@@ -32,6 +32,10 @@ function resultKey(item: ReadinessItem): string {
   if (item.kind === 'middleware' && item.result === 'unavailable') {
     return item.required ? 'middleware_fails' : 'middleware_skipped'
   }
+  // The server stopped listing linked tools: the agent's owner fixes it, not an administrator.
+  if (item.kind === 'mcp_server' && item.result === 'unavailable' && item.missing_tools?.length) {
+    return 'mcp_tool_missing'
+  }
   return item.result
 }
 
@@ -60,7 +64,8 @@ export function ReadinessItemRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{title}</p>
         <p className="text-xs text-muted-foreground">
-          {t(`result.${resultKey(item)}`)} · {item.required ? t('required') : t('optional')}
+          {t(`result.${resultKey(item)}`, { tools: item.missing_tools?.join(', ') ?? '' })} ·{' '}
+          {item.required ? t('required') : t('optional')}
         </p>
       </div>
       <StatusChip variant={chipVariant(item)} label={t(`chip.${item.result}`)} />

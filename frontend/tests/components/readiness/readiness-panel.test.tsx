@@ -135,6 +135,39 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     expect(screen.queryByText(/관리자 점검을 기다리고 있어요/)).not.toBeInTheDocument()
   })
 
+  it('names the MCP tools a server no longer lists and how to fix them', async () => {
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [
+        {
+          kind: 'mcp_server',
+          id: 'srv-1',
+          name: 'Notion',
+          required: true,
+          result: 'unavailable',
+          missing_tools: ['crawl', 'fetch'],
+        },
+        { kind: 'mcp_server', id: 'srv-2', name: 'Jira', required: false, result: 'unavailable' },
+      ],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    const row = async (name: string) => {
+      const item = (await screen.findByText(name)).closest('li')
+      expect(item).not.toBeNull()
+      return within(item as HTMLElement)
+    }
+    const notion = await row('Notion')
+    expect(
+      notion.getByText(
+        '서버가 더 이상 제공하지 않는 도구예요: crawl, fetch. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요 · 필수',
+      ),
+    ).toBeInTheDocument()
+    const jira = await row('Jira') // a server that is down keeps the administrator text
+    expect(jira.getByText(/관리자 점검을 기다리고 있어요/)).toBeInTheDocument()
+  })
+
   it('offers a retry when the check cannot be loaded', async () => {
     readiness.get.mockRejectedValue(new Error('down'))
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
