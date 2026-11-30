@@ -245,7 +245,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Moldy",
         description="AI Agent Builder API",
-        version="0.1.0",
+        version="0.1.1",
         lifespan=lifespan,
     )
 
