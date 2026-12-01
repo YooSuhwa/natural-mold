@@ -17,7 +17,10 @@ from langchain_core.tools import BaseTool, StructuredTool
 from app.agent_runtime import mcp_cache
 from app.agent_runtime.mcp_auth_errors import McpAuthError
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
+from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
 from app.agent_runtime.mcp_tool_loader import _build_mcp_tools, _url_to_server_key
+from app.security import key_provider
+from app.security.cipher import CipherKey
 from app.tools.keys import ref_of
 
 # OpenAI's documented pattern (Anthropic's is no stricter); Gemini also wants a leading
@@ -317,3 +320,35 @@ async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
     # two servers (each from its own cache entry: nothing is discovered again).
     assert discovered == [SECRET_URL, other_url]
     assert len({tool.name for tool in both}) == 2
+
+
+async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A lease id (``srv_<id>``) shows in tool names and failure reasons. Were it a plain hash
+    # of the URL, anyone who knows the host and path could test guesses of a short token.
+    url = "https://mcp.example.test/mcp?pin=482913"
+
+    async def unreachable(*_args: Any) -> list[BaseTool]:
+        raise ConnectionError("refused")
+
+    async def seen(master_key: str) -> tuple[str, str]:
+        monkeypatch.setattr(key_provider, "get_keys", lambda: [CipherKey.from_hex(master_key)])
+        with pytest.raises(McpPreparationError) as error:
+            await prepare_mcp_tools(
+                [_config(url, "search", None, None)],
+                per_server_timeout=1.0,
+                total_timeout=2.0,
+                discover=unreachable,
+            )
+        return _url_to_server_key(url), error.value.reason
+
+    key, reason = await seen("30" * 32)
+    other_key, other_reason = await seen("31" * 32)
+
+    # Same URL, another master key: neither follows from the URL alone.
+    assert other_key != key and other_reason != reason
+    # Fixed values: one master key gives the same ones in every process (a HiTL resume
+    # prepares the lease again, maybe in another worker).
+    assert key == "c444a5a8ba949f85@mcp_example_test_mcp"
+    assert reason == "discovery:srv_062994b0f4ae2045"

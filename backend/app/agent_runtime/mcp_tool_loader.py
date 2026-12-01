@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -20,6 +21,7 @@ from app.agent_runtime.mcp_tool_cache import identity_cache_key
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.mcp import decisions, gateway, sdk
 from app.mcp.apps import normalize_tool_ui_meta, tool_allows_visibility
+from app.security.key_provider import get_active_key
 from app.tools.keys import attach_tool_ref, ref_from_config
 from app.tools.risk import attach_tool_risk, mcp_tool_risk
 
@@ -40,13 +42,19 @@ def _url_to_server_key(url: str) -> str:
 
     The parts that can carry credentials, userinfo (``user:password@``) and the query, enter
     as a digest only: two URLs that differ only there stay two connections and two cache
-    entries, and no key carries the credentials themselves.
+    entries, and no key carries the credentials themselves. The digest is keyed with the
+    active master key: lease ids (``srv_<id>``, in tool names and failure reasons) and,
+    without a server id, renamed tool names come from this key, so a plain hash would let
+    anyone who sees one and knows the host and path test guesses of a short token offline.
+    Not a per-process key: a HiTL resume rebuilds those names, maybe in another process.
+    Rotating the master key changes them, as rotating the credential does.
     """
     parsed = urlparse(url)
     userinfo, _, host = parsed.netloc.rpartition("@")
     if userinfo or parsed.query:
-        secret = f"{userinfo}?{parsed.query}"  # the netloc never holds a "?"
-        host = f"{hashlib.sha256(secret.encode()).hexdigest()[:16]}@{host}"
+        secret = f"{userinfo}?{parsed.query}".encode()  # the netloc never holds a "?"
+        digest = hmac.digest(get_active_key().raw, b"moldy:mcp-server-key:v1\0" + secret, "sha256")
+        host = f"{digest.hex()[:16]}@{host}"
     key = host + parsed.path.rstrip("/")
     return key.replace(".", "_").replace(":", "_").replace("/", "_")
 
