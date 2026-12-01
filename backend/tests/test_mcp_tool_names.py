@@ -19,7 +19,7 @@ from app.agent_runtime import mcp_cache
 from app.agent_runtime.mcp_auth_errors import McpAuthError
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
-from app.agent_runtime.mcp_tool_loader import _build_mcp_tools, _url_to_server_key
+from app.agent_runtime.mcp_tool_loader import _build_mcp_tools, _server_key, _url_to_server_key
 from app.security import key_provider
 from app.security.cipher import CipherKey
 from app.tools.keys import ref_of
@@ -355,8 +355,9 @@ async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
 async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A lease id (``srv_<id>``) shows in tool names and failure reasons. Were it a plain hash
-    # of the URL, anyone who knows the host and path could test guesses of a short token.
+    # A lease id (``srv_<id>``) shows in tool names and failure reasons; without a server id it
+    # comes from the plan key. Were it a plain hash of the URL, anyone who knows the host and
+    # path could test guesses of a short token.
     url = "https://mcp.example.test/mcp?pin=482913"
 
     async def unreachable(*_args: Any) -> list[BaseTool]:
@@ -381,13 +382,13 @@ async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     # Fixed values: one master key gives the same ones in every process (a HiTL resume
     # prepares the lease again, maybe in another worker).
     assert key == "c444a5a8ba949f85@mcp_example_test_mcp"
-    assert reason == "discovery:srv_062994b0f4ae2045"
+    assert reason == "discovery:srv_441f155e2af3b844"
 
 
 @pytest.mark.asyncio
 async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Transport headers usually hold the token. A plain hash of them in a lease id would let
-    # anyone who sees the id test guesses of a short one, as with a URL query.
+    # Transport headers usually hold the token. A plain hash of them in the lease id of a server
+    # without an id would let anyone who sees it test guesses of a short one, as with a query.
     url = "https://mcp.example.test/mcp"
 
     async def unreachable(*_args: Any) -> list[BaseTool]:
@@ -412,3 +413,107 @@ async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.M
     assert await reason("31" * 32, pin) != first  # does not follow from the headers alone
     # No headers, nothing secret: the id is the same under any master key.
     assert await reason("30" * 32, None) == await reason("31" * 32, None)
+
+
+def _lease_id(material: str) -> str:
+    """``srv_<id>`` as a lease derives it (``mcp_strict_loader``), worked out apart."""
+    return "srv_" + hashlib.sha256(material.encode()).hexdigest()[:16]
+
+
+def _use_master_keys(monkeypatch: pytest.MonkeyPatch, master_keys: str) -> None:
+    """Sign as a process started with ``ENCRYPTION_KEYS=master_keys`` (the first is active)."""
+    keys = [CipherKey.from_hex(key) for key in master_keys.split(",")]
+    monkeypatch.setattr(key_provider, "get_keys", lambda: keys)
+
+
+async def _lease(configs: list[dict[str, Any]], *listed: str) -> list[tuple[str, str]]:
+    """``(tool name, descriptor id)`` of a lease whose servers each list ``listed``."""
+
+    async def discover(*_args: Any) -> list[BaseTool]:
+        return [_tool(name) for name in listed]
+
+    prepared = await prepare_mcp_tools(
+        configs, per_server_timeout=1.0, total_timeout=2.0, discover=discover
+    )
+    return sorted((item.tool_name, item.descriptor_id) for item in prepared.tools)
+
+
+async def _lease_failure(configs: list[dict[str, Any]]) -> str:
+    async def unreachable(*_args: Any) -> list[BaseTool]:
+        raise ConnectionError("refused")
+
+    with pytest.raises(McpPreparationError) as error:
+        await prepare_mcp_tools(
+            configs, per_server_timeout=1.0, total_timeout=2.0, discover=unreachable
+        )
+    return error.value.reason
+
+
+async def test_a_server_with_an_id_keeps_its_lease_names_under_any_master_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A HiTL resume prepares the lease again and must give the tools the names the checkpoint
+    # holds: after a master-key rotation, in a process of a rolling restart that still has
+    # the other active key, and after the token changed. The plan key holds master-key HMACs
+    # of the URL credentials and the headers; the server's id holds none of them.
+    a_id, b_id = str(uuid.uuid4()), str(uuid.uuid4())
+
+    def configs(token: str) -> list[dict[str, Any]]:
+        headers = {"mcp_transport_headers": {"Authorization": f"Bearer {token}"}}
+        return [
+            _config(SECRET_URL, "search", a_id, "Hub Work", **headers),
+            _config(PLAIN_URL, "search", b_id, "Hub Personal", **headers),
+        ]
+
+    old, new = "30" * 32, "31" * 32
+    seen = []
+    for master_keys, token in ((old, "old"), (f"{new},{old}", "old"), (new, "new")):
+        _use_master_keys(monkeypatch, master_keys)
+        seen.append((await _lease(configs(token), "search"), await _lease_failure(configs(token))))
+
+    # Names, descriptors and failure reasons come from the server's id alone: all alike.
+    a_lease, b_lease = (_lease_id(f"server_id\0{server_id}") for server_id in (a_id, b_id))
+    named = sorted((f"{lease}_search", f"mcp:{lease}:search") for lease in (a_lease, b_lease))
+    assert seen == [(named, f"discovery:{a_lease}")] * 3
+
+
+async def test_one_server_over_two_connections_gets_two_lease_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A token that changed between two of a run's links gives one server two connections, and
+    # the lease keeps apart what the plan keeps apart: named by the server's id alone, a tool
+    # both connections list would get one name and one descriptor.
+    _use_master_keys(monkeypatch, "30" * 32)
+    server_id = str(uuid.uuid4())
+    configs = [
+        _config(PLAIN_URL, "search", server_id, "Hub", mcp_transport_headers={"X-Token": token})
+        for token in ("before", "after")
+    ]
+
+    names, descriptors = zip(*await _lease(configs, "search"), strict=True)
+
+    assert len(set(names)) == len(set(descriptors)) == 2
+
+
+async def test_a_connection_two_servers_share_is_named_by_its_plan_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two servers at one URL with the same headers share a connection (one discovery). It is
+    # neither server's, and one id taken from the two could differ from process to process.
+    _use_master_keys(monkeypatch, "30" * 32)
+    shared = [
+        _config(PLAIN_URL, "search", str(uuid.uuid4()), "Hub One"),
+        _config(PLAIN_URL, "fetch", str(uuid.uuid4()), "Hub Two"),
+    ]
+    other_id = str(uuid.uuid4())
+    others = [_config(SECRET_URL, tool, other_id, "Hub Work") for tool in ("search", "fetch")]
+
+    lease = await _lease([*shared, *others], "search", "fetch")
+
+    shared_lease = _lease_id(f"plan_key\0{_server_key(shared[0])}")
+    other_lease = _lease_id(f"server_id\0{other_id}")
+    assert lease == sorted(
+        (f"{lease_id}_{tool}", f"mcp:{lease_id}:{tool}")
+        for lease_id in (shared_lease, other_lease)
+        for tool in ("search", "fetch")
+    )

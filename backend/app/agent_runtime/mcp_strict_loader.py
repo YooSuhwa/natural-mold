@@ -24,6 +24,7 @@ from langchain_core.tools import BaseTool
 
 from app.agent_runtime import mcp_tool_loader
 from app.agent_runtime.mcp_tool_loader import (
+    _McpPlan,
     _plan_mcp_servers,
     _wrap_selected_tool,
     server_inject,
@@ -52,8 +53,38 @@ class StrictMcpTool:
     auth: dict[str, Any]
 
 
-def opaque_server_id(server_key: str) -> str:
-    return "srv_" + hashlib.sha256(server_key.encode()).hexdigest()[:16]
+def opaque_server_id(identity: str) -> str:
+    return "srv_" + hashlib.sha256(identity.encode()).hexdigest()[:16]
+
+
+def _lease_server_ids(plan: _McpPlan) -> dict[str, str]:
+    """Each planned server's lease id, by plan key.
+
+    The id names renamed tools (``srv_<id>_<tool>``), descriptors and failure reasons, and a
+    HiTL resume prepares a new lease that must give the tools the names the checkpoint holds.
+    So it comes from the server's id when every tool of the planned server names that one
+    server and no other planned server of the run does: the plan key holds master-key HMACs
+    of the URL credentials and the headers, so it changes with a credential, a master-key
+    rotation, and between processes that disagree on the active key in a rolling restart.
+    The others keep the plan key: configs without a server id, a connection two servers
+    share, and a server split over two connections (its credential changed between two of
+    the run's links). The tags keep the two kinds apart, so planned servers of one run never
+    share an id.
+    """
+    alone: dict[str, list[str]] = {}  # server id -> the planned servers made of it alone
+    for key in plan.servers:
+        ids = {
+            str(tc.get("mcp_server_id") or "")
+            for (k, _), tc in plan.tool_configs.items()
+            if k == key
+        }
+        if len(ids) == 1 and "" not in ids:
+            alone.setdefault(ids.pop(), []).append(key)
+    lease_ids = {key: opaque_server_id(f"plan_key\0{key}") for key in plan.servers}
+    for server_id, keys in alone.items():
+        if len(keys) == 1:
+            lease_ids[keys[0]] = opaque_server_id(f"server_id\0{server_id}")
+    return lease_ids
 
 
 async def default_discover(
@@ -83,9 +114,10 @@ async def load_selected_mcp_tools_strict(
 
     assert_pre_marker("load_selected_mcp_tools_strict")
     plan = _plan_mcp_servers(mcp_configs)
+    lease_ids = _lease_server_ids(plan)
     loaded: list[StrictMcpTool] = []
     for key, config in plan.servers.items():
-        server_id = opaque_server_id(key)
+        server_id = lease_ids[key]
         server_auth = plan.server_tool_auth.get(key, {})
         auth_keys = {name for auth in server_auth.values() for name in auth}
         try:

@@ -43,8 +43,8 @@ def _url_to_server_key(url: str) -> str:
     The parts that can carry credentials, userinfo (``user:password@``) and the query, enter
     as a digest only: two URLs that differ only there stay two connections and two cache
     entries, and no key carries the credentials themselves. The digest is keyed with the
-    active master key: lease ids (``srv_<id>``, in tool names and failure reasons) and,
-    without a server id, renamed tool names come from this key, so a plain hash would let
+    active master key: without a server id, lease ids (``srv_<id>``, in tool names and
+    failure reasons) and renamed tool names come from this key, so a plain hash would let
     anyone who sees one and knows the host and path test guesses of a short token offline.
     Not a per-process key: a HiTL resume rebuilds those names, maybe in another process.
     Rotating the master key changes them, as rotating the credential does.
