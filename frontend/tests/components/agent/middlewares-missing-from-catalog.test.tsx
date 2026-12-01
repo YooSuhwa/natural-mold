@@ -61,20 +61,32 @@ const AGENT: Agent = {
   ],
 }
 const SAVED_TYPES = ['tool_retry', 'summarization']
+// An agent whose only saved middleware is one the catalog does not list.
+const ONLY_UNLISTED: Agent = {
+  ...AGENT,
+  middleware_configs: [{ type: 'summarization', params: { trigger: ['tokens', 4000] } }],
+}
 const NOTE = /미들웨어 목록에 없는 항목이라/
+// What the canvas node and the settings form box say when no middleware is selected.
+const NONE_CONNECTED = '연결된 미들웨어 없음'
 
 afterEach(() => {
   catalog.data = undefined
 })
 
-function useSelectedTypes() {
-  const [types, setTypes] = useState(() => new Set(SAVED_TYPES))
+function useSelectedTypes(saved: readonly string[]) {
+  const [types, setTypes] = useState(() => new Set(saved))
   const toggle = (type: string) => setTypes((prev) => toggleSetItem(prev, type))
   return { types, toggle }
 }
 
-function Dialog({ provided }: { provided?: MiddlewareRegistryItem[] }) {
-  const { types, toggle } = useSelectedTypes()
+interface EditorProps {
+  provided?: MiddlewareRegistryItem[]
+  saved?: readonly string[]
+}
+
+function Dialog({ provided, saved = SAVED_TYPES }: EditorProps) {
+  const { types, toggle } = useSelectedTypes(saved)
   return (
     <MiddlewaresDialog
       open
@@ -86,8 +98,8 @@ function Dialog({ provided }: { provided?: MiddlewareRegistryItem[] }) {
   )
 }
 
-function Node({ provided }: { provided?: MiddlewareRegistryItem[] }) {
-  const { types, toggle } = useSelectedTypes()
+function Node({ provided, saved = SAVED_TYPES }: EditorProps) {
+  const { types, toggle } = useSelectedTypes(saved)
   return (
     <ReactFlowProvider>
       <MiddlewaresNode
@@ -114,8 +126,14 @@ function Canvas({ middlewares }: { middlewares?: MiddlewareRegistryItem[] }) {
 }
 
 /** The settings form's middleware box over the draft the settings page saves. */
-function SettingsForm({ onSave }: { onSave: (request: AgentUpdateRequest) => void }) {
-  const { draft, actions, updateRequest } = useAgentSettingsDraft(AGENT)
+function SettingsForm({
+  agent = AGENT,
+  onSave,
+}: {
+  agent?: Agent
+  onSave: (request: AgentUpdateRequest) => void
+}) {
+  const { draft, actions, updateRequest } = useAgentSettingsDraft(agent)
   return (
     <>
       <ToolsMiddlewaresGrid
@@ -240,5 +258,50 @@ describe('a saved middleware type the catalog does not list', () => {
 
     expect(screen.queryByText('summarization')).not.toBeInTheDocument()
     expect(screen.queryByText('목록에 없음')).not.toBeInTheDocument()
+  })
+})
+
+describe('an agent whose only saved middleware type the catalog does not list', () => {
+  it('is not an empty dialog until that type is removed', async () => {
+    const user = userEvent.setup()
+    render(<Dialog provided={CATALOG} saved={['summarization']} />)
+
+    expect(screen.getByText('현재 선택 (1)')).toBeInTheDocument()
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    expect(screen.queryByText('선택된 미들웨어가 없습니다.')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'summarization 제거' }))
+
+    expect(screen.getByText('현재 선택 (0)')).toBeInTheDocument()
+    expect(screen.getByText('선택된 미들웨어가 없습니다.')).toBeInTheDocument()
+  })
+
+  it('is not an empty node until that type is removed', async () => {
+    const user = userEvent.setup()
+    render(<Node provided={CATALOG} saved={['summarization']} />)
+
+    expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
+    expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '미들웨어 제거' }))
+
+    expect(screen.queryByText('summarization')).not.toBeInTheDocument()
+    expect(screen.getByText(NONE_CONNECTED)).toBeInTheDocument()
+  })
+
+  it('is not an empty settings form box until that type is removed, which saves none', async () => {
+    catalog.data = CATALOG
+    const user = userEvent.setup()
+    const onSave = vi.fn<(request: AgentUpdateRequest) => void>()
+    render(<SettingsForm agent={ONLY_UNLISTED} onSave={onSave} />)
+
+    expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
+    expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '제거 summarization' }))
+    await user.click(screen.getByRole('button', { name: 'save' }))
+
+    expect(screen.getByText(NONE_CONNECTED)).toBeInTheDocument()
+    expect(onSave.mock.lastCall?.[0].middleware_configs).toEqual([])
   })
 })
