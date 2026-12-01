@@ -98,6 +98,19 @@ def _path_and_descendants(path: str) -> list[str]:
     return [normalized, f"{normalized}/", f"{normalized}/**"]
 
 
+def _skill_copy_paths(path: str) -> list[str]:
+    """A selected skill copy without its top-level dot entries.
+
+    ``execute_in_skill`` runs scripts with ``HOME`` set to the copy, so what a script or its
+    client library caches under ``~`` (``.netrc``, ``.config/<tool>/``) lands there, with tokens
+    derived from the skill's credential that run-secret masking does not know. Those entries
+    fall through to the ``/runtime`` deny; dot entries deeper in the package stay readable.
+    """
+
+    normalized = "/" + path.strip("/")
+    return [normalized, f"{normalized}/", f"{normalized}/[!.]*", f"{normalized}/[!.]*/**"]
+
+
 def _protected_tree(path: str) -> FilesystemPermission:
     return FilesystemPermission(
         operations=["read", "write"],
@@ -179,7 +192,7 @@ def build_filesystem_permissions(
         permissions.append(
             FilesystemPermission(
                 operations=["read"],
-                paths=_path_and_descendants(f"{skill_base}/{slug}"),
+                paths=_skill_copy_paths(f"{skill_base}/{slug}"),
                 mode="allow",
             )
         )

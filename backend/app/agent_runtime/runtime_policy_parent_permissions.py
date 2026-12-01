@@ -10,6 +10,7 @@ from app.agent_runtime.filesystem_permissions import (
     FilesystemOperation,
     _path_and_descendants,
     _protected_tree,
+    _skill_copy_paths,
     _validate_rule_segment,
 )
 
@@ -133,7 +134,7 @@ def canonicalize_stored_parent_permissions(
                 return deny_all_filesystem_permissions()
             memory_rule_count += 1
             identifiers = [parts[1]]
-        elif len(rule.paths) == 3 and rule.paths == _path_and_descendants(rule.paths[0]):
+        elif rule.paths and rule.paths == _skill_copy_paths(rule.paths[0]):
             valid_skill = (
                 len(parts) == 4
                 and parts[:3] == ["runtime", thread_id, "skills"]

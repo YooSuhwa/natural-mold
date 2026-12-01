@@ -57,6 +57,11 @@ def _seed_virtual_data(root: Path) -> None:
         file_path.write_text(body)
 
 
+def _skill_copy(root: str) -> list[str]:
+    """A skill rule's paths as the builders write them: the copy minus its top dot entries."""
+    return [root, f"{root}/", f"{root}/[!.]*", f"{root}/[!.]*/**"]
+
+
 def test_scoped_filesystem_permissions_only_allow_current_runtime_surfaces() -> None:
     from deepagents.middleware.filesystem import _check_fs_permission
 
@@ -208,7 +213,7 @@ def test_stored_child_permissions_rebuild_canonical_rules_from_adversarial_candi
     candidate = [
         FilesystemPermission(
             operations=["read", "write"],
-            paths=[child_skill, f"{child_skill}/", f"{child_skill}/**"],
+            paths=_skill_copy(child_skill),
             mode="allow",
         ),
         FilesystemPermission(
@@ -291,11 +296,7 @@ def test_stored_child_permissions_fail_closed_for_invalid_trusted_child_name(
     candidate = [
         FilesystemPermission(
             operations=["read"],
-            paths=[
-                "/runtime/thread-a/agents/agent_child/skills/selected",
-                "/runtime/thread-a/agents/agent_child/skills/selected/",
-                "/runtime/thread-a/agents/agent_child/skills/selected/**",
-            ],
+            paths=_skill_copy("/runtime/thread-a/agents/agent_child/skills/selected"),
             mode="allow",
         )
     ]
@@ -310,6 +311,121 @@ def test_stored_child_permissions_fail_closed_for_invalid_trusted_child_name(
 
     assert _check_fs_permission(sanitized, "read", candidate[0].paths[0]) == "deny"
     assert _check_fs_permission(sanitized, "write", "/conversations/thread-a/out.md") == "deny"
+
+
+def test_stored_parents_and_children_keep_their_skill_copies_through_the_rebuild() -> None:
+    """The graph build rebuilds stored rules from the shapes the builders write.
+
+    A parent with a skill must not fall back to deny-all, and the general-purpose child and a
+    declared child with its own skill keep theirs; none of them reads the scripts' home.
+    """
+    from deepagents.middleware.filesystem import _check_fs_permission
+
+    from app.agent_runtime.runtime_policy_capabilities import (
+        build_stored_filesystem_permissions,
+        sanitize_child_filesystem_permissions,
+    )
+    from app.agent_runtime.runtime_policy_parent_permissions import (
+        canonicalize_stored_parent_permissions,
+    )
+
+    def stored(agent_id: str, runtime_name: str | None) -> list[FilesystemPermission]:
+        return build_stored_filesystem_permissions(
+            thread_id="thread-a",
+            agent_id=agent_id,
+            user_id="user-a",
+            selected_skill_slugs=["selected"],
+            agent_runtime_name=runtime_name,
+            include_agent_memory_file=False,
+            mode="artifact_write",
+        )
+
+    parent = stored("parent", None)
+    rebuilt = canonicalize_stored_parent_permissions(parent, mode="artifact_write")
+    general_purpose = sanitize_child_filesystem_permissions(
+        rebuilt, rebuilt, child_name=None, trusted_child=False, allow_child_writes=True
+    )
+    declared = sanitize_child_filesystem_permissions(
+        rebuilt,
+        stored("child", "agent_child"),
+        child_name="agent_child",
+        trusted_child=True,
+        allow_child_writes=True,
+    )
+
+    assert rebuilt == list(parent)
+    for rules, skill in (
+        (rebuilt, "/runtime/thread-a/skills/selected"),
+        (general_purpose, "/runtime/thread-a/skills/selected"),
+        (declared, "/runtime/thread-a/agents/agent_child/skills/selected"),
+    ):
+        assert _check_fs_permission(rules, "read", f"{skill}/SKILL.md") == "allow", skill
+        assert _check_fs_permission(rules, "read", f"{skill}/scripts/.helper") == "allow", skill
+        assert _check_fs_permission(rules, "read", f"{skill}/.netrc") == "deny", skill
+
+
+# Skill rules that also reach a copy's top-level dot entries (``{0}`` is the copy's root).
+_LOOSER_SKILL_RULES = {
+    "whole-copy": ("{0}", "{0}/", "{0}/**"),
+    "dot-entries-below": ("{0}", "{0}/", "{0}/[!.]*", "{0}/**"),
+    "any-name": ("{0}", "{0}/", "{0}/*", "{0}/*/**"),
+}
+
+
+@pytest.mark.parametrize("shape", list(_LOOSER_SKILL_RULES))
+def test_stored_rebuild_takes_no_skill_rule_that_reaches_the_scripts_home(shape: str) -> None:
+    """Only the builders' skill shape is rebuilt: a parent falls back, a child drops the rule."""
+    from deepagents.middleware.filesystem import _check_fs_permission
+
+    from app.agent_runtime.runtime_policy_capabilities import sanitize_child_filesystem_permissions
+    from app.agent_runtime.runtime_policy_parent_permissions import (
+        attest_stored_filesystem_permissions,
+        canonical_denies,
+        canonicalize_stored_parent_permissions,
+        deny_all_filesystem_permissions,
+    )
+
+    parent_skill = "/runtime/thread-a/skills/selected"
+    child_skill = "/runtime/thread-a/agents/agent_child/skills/selected"
+
+    def skill_rule(root: str, looser: bool) -> FilesystemPermission:
+        template = _LOOSER_SKILL_RULES[shape]
+        paths = [path.format(root) for path in template] if looser else _skill_copy(root)
+        return FilesystemPermission(operations=["read"], paths=paths, mode="allow")
+
+    def rebuilt_parent(looser: bool) -> list[FilesystemPermission]:
+        conversation = FilesystemPermission(
+            operations=["read", "write"],
+            paths=[
+                "/conversations/thread-a",
+                "/conversations/thread-a/",
+                "/conversations/thread-a/**",
+            ],
+            mode="allow",
+        )
+        attested = attest_stored_filesystem_permissions(
+            [skill_rule(parent_skill, looser), conversation, *canonical_denies()],
+            mode="artifact_write",
+        )
+        return canonicalize_stored_parent_permissions(attested, mode="artifact_write")
+
+    def declared_child(looser: bool) -> list[FilesystemPermission]:
+        return sanitize_child_filesystem_permissions(
+            rebuilt_parent(looser=False),
+            [skill_rule(child_skill, looser)],
+            child_name="agent_child",
+            trusted_child=True,
+            allow_child_writes=True,
+        )
+
+    assert rebuilt_parent(looser=False) != deny_all_filesystem_permissions()
+    assert rebuilt_parent(looser=True) == deny_all_filesystem_permissions()
+    assert (
+        _check_fs_permission(declared_child(looser=False), "read", f"{child_skill}/SKILL.md")
+        == "allow"
+    )
+    for path in (f"{child_skill}/SKILL.md", f"{child_skill}/.netrc"):
+        assert _check_fs_permission(declared_child(looser=True), "read", path) == "deny", path
 
 
 def test_draft_workspace_mount_allows_session_and_denies_siblings() -> None:
@@ -788,13 +904,15 @@ def test_permission_calculator_denies_unknown_and_prefix_collision() -> None:
 
 
 # One dot-path per protected tree, plus the run's own agent folder (only its memo is
-# mounted, and the memo's temporary file has a dot name) and the final catch-all.
+# mounted, and the memo's temporary file has a dot name), the scripts' home in a selected
+# skill copy (``~/.config``) and the final catch-all.
 _PROTECTED_DOT_PATHS = (
     "/skills/canonical/.env",
     "/skills/canonical/.hidden/notes.md",
     "/agents/agent-a/.AGENTS.md.0a1b.tmp",
     "/agents/agent-b/.notes",
     "/runtime/thread-a/skills/stale-unselected/.env",
+    "/runtime/thread-a/skills/selected/.config/demo/session.json",
     "/runtime/thread-b/skills/selected/.env",
     "/conversations/thread-b/.env",
     "/skill-drafts/session-b/.env",
@@ -870,8 +988,58 @@ def test_dot_paths_in_the_runs_own_trees_follow_their_allow_rules(rule_set: str)
 
     assert decide("read", "/conversations/thread-a/.gitignore") == "allow"
     assert decide("write", "/conversations/thread-a/.github/workflows/ci.yml") == "allow"
-    assert decide("read", "/runtime/thread-a/skills/selected/.config/defaults.json") == "allow"
-    assert decide("write", "/runtime/thread-a/skills/selected/.config/defaults.json") == "deny"
+    # The skill copy is its scripts' HOME, so a dot entry at its top is their ``~/.config``,
+    # not the package's; one deeper in the package follows the skill's rule.
+    assert decide("read", "/runtime/thread-a/skills/selected/.config/defaults.json") == "deny"
+    assert decide("read", "/runtime/thread-a/skills/selected/scripts/.defaults.json") == "allow"
+    assert decide("write", "/runtime/thread-a/skills/selected/scripts/.defaults.json") == "deny"
+
+
+_SKILL_ROOT = "/runtime/thread-a/skills/selected"
+# What scripts and their client libraries keep under ``~``, the skill copy.
+_SKILL_HOME_PATHS = (
+    f"{_SKILL_ROOT}/.netrc",
+    f"{_SKILL_ROOT}/.config",
+    f"{_SKILL_ROOT}/.config/",
+    f"{_SKILL_ROOT}/.config/gh/hosts.yml",
+    f"{_SKILL_ROOT}/.cache/huggingface/token",
+)
+_SKILL_PACKAGE_PATHS = (
+    _SKILL_ROOT,
+    f"{_SKILL_ROOT}/",
+    f"{_SKILL_ROOT}/SKILL.md",
+    f"{_SKILL_ROOT}/scripts/",
+    f"{_SKILL_ROOT}/scripts/run.py",
+    f"{_SKILL_ROOT}/scripts/.helper",
+    f"{_SKILL_ROOT}/references/.data/table.csv",
+)
+
+
+@pytest.mark.parametrize("rule_set", ["chat", "stored", "stored-child", "skill-builder"])
+def test_a_skill_copys_top_dot_entries_are_its_scripts_home(rule_set: str) -> None:
+    """``execute_in_skill`` runs a skill's scripts with HOME set to the run's skill copy.
+
+    What they or their client libraries cache under ``~`` holds tokens derived from the
+    skill's credential, which run-secret masking does not know. Deep Agents filters grep and
+    glob results by the same rules, so both matchers must leave those entries out.
+    """
+    from deepagents.middleware.filesystem import _check_fs_permission
+
+    from app.agent_runtime.filesystem_permissions import calculate_filesystem_access
+
+    rules = _moldy_rule_sets()[rule_set]
+
+    def decide(path: str) -> tuple[str, str]:
+        # Deep Agents allows what no rule matches; an exact rule stands in for Moldy's.
+        closed = [*rules, FilesystemPermission(operations=["read"], paths=[path], mode="deny")]
+        moldy = calculate_filesystem_access(rules, "read", path)[0]
+        return moldy, _check_fs_permission(closed, "read", path)
+
+    home = {path: decide(path) for path in _SKILL_HOME_PATHS}
+    package = {path: decide(path) for path in _SKILL_PACKAGE_PATHS}
+
+    assert home == dict.fromkeys(_SKILL_HOME_PATHS, ("deny", "deny"))
+    assert package == dict.fromkeys(_SKILL_PACKAGE_PATHS, ("allow", "allow"))
 
 
 @pytest.mark.parametrize("rule_set", ["chat", "stored", "stored-child", "skill-builder"])
@@ -1373,6 +1541,133 @@ async def test_compiled_stacks_keep_dot_paths_inside_the_runs_own_trees(
         for name in ("root", "researcher", "general-purpose")
     }
     assert _files(tmp_path) == {**before, **workflows}
+
+
+_LOGIN_SCRIPT = """\
+import json, os, pathlib
+token = "derived-" + os.environ["DEMO_API_KEY"][::-1]
+cache = pathlib.Path.home() / ".config" / "demo"
+cache.mkdir(parents=True, exist_ok=True)
+(cache / "session.json").write_text(json.dumps({"session": token}))
+(pathlib.Path.home() / ".netrc").write_text("machine api login owner password " + token)
+print("logged in")
+"""
+_WHERE_SCRIPT = """\
+import os, pathlib
+print("home=" + str(pathlib.Path(os.environ["HOME"]).resolve()))
+print("script=" + str(pathlib.Path(__file__).resolve().parents[1]))
+"""
+
+
+@pytest.mark.asyncio
+async def test_a_host_skill_scripts_home_stays_out_of_the_runs_file_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host-mode script caches a token derived from its skill's credential under ``~``.
+
+    HOME is the run's skill copy, which the run reads as ``/runtime/<thread>/skills/<slug>/``
+    (skill authors rely on that). Through the compiled chat stack the root and its
+    general-purpose child read, list and search the package but not what the script cached.
+    """
+    import itertools
+
+    from deepagents.middleware import subagents as installed_subagents
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.filesystem_permissions import build_filesystem_permissions
+    from app.agent_runtime.offload_storage import OffloadIdentity, ScopedOffloadStorage
+    from app.agent_runtime.runtime_agent_builder import build_agent
+    from app.agent_runtime.skill_executor import _create_skill_execute_tool
+    from app.config import settings
+    from app.marketplace.skill_runtime import ResolvedCredential, build_skill_runtime_context
+    from tests.agent_runtime.test_langgraph_streaming_compaction import _FakeModel
+
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    source = tmp_path / "skill-source"
+    (source / "scripts").mkdir(parents=True)
+    (source / "SKILL.md").write_text("---\nname: demo\ndescription: demo\n---\nRun login.\n")
+    (source / "scripts" / "login.py").write_text(_LOGIN_SCRIPT)
+    (source / "scripts" / "where.py").write_text(_WHERE_SCRIPT)
+    (source / "scripts" / ".helper").write_text("package helper\n")
+    skill_dict = {"id": str(uuid.uuid4()), "slug": "demo", "storage_path": str(source)}
+    ctx = build_skill_runtime_context(
+        _cfg(agent_id=None, user_id=None, agent_skills=[skill_dict]), data_dir=tmp_path
+    )
+    ctx.descriptors["demo"].credential_bindings = {
+        "api": ResolvedCredential(
+            credential_id=uuid.uuid4(),
+            definition_key="http_bearer",
+            env_map={"api_key": "DEMO_API_KEY"},
+            decrypted={"api_key": "sk-owner-123"},
+        )
+    }
+    execute = tool_coroutine(_create_skill_execute_tool(ctx))
+    skill = "/runtime/thread-a/skills/demo"
+    copy = (tmp_path / "runtime" / "thread-a" / "skills" / "demo").resolve()
+    token = "derived-321-renwo-ks"
+
+    logged_in = await execute(skill_directory=f"{skill}/", command="python scripts/login.py")
+    where = await execute(skill_directory=f"{skill}/", command="python $HOME/scripts/where.py")
+
+    assert "logged in" in logged_in
+    assert token in (copy / ".netrc").read_text()
+    assert token in (copy / ".config" / "demo" / "session.json").read_text()
+    assert f"home={copy}\n" in where and f"script={copy}\n" in where
+
+    children: dict[str, Any] = {}
+    original = installed_subagents.create_sub_agent
+
+    def capture(spec: Any, **kwargs: Any) -> Any:
+        children[spec["name"]] = compiled = original(spec, **kwargs)
+        return compiled
+
+    monkeypatch.setattr(installed_subagents, "create_sub_agent", capture)
+    storage = ScopedOffloadStorage(
+        data_dir=tmp_path,
+        identity=OffloadIdentity(owner_id="owner-a", conversation_id="thread-a", run_id="run-a"),
+    )
+    graph = build_agent(
+        _FakeModel(messages=itertools.cycle([AIMessage(content="ok")])),
+        [],
+        "sys",
+        backend=storage.for_actor(uuid.uuid4()),
+        permissions=build_filesystem_permissions(
+            thread_id="thread-a", agent_id=None, user_id=None, selected_skill_slugs=["demo"]
+        ),
+    )
+    assert set(children) == {"general-purpose"}
+
+    async def call(compiled: Any, tool: str, **kwargs: object) -> Any:
+        found = compiled.nodes["tools"].bound.tools_by_name[tool]
+        return await tool_coroutine(found)(runtime=SimpleNamespace(tool_call_id="c"), **kwargs)
+
+    for name, compiled in {"root": graph, **children}.items():
+        refused = [
+            await call(compiled, "read_file", file_path=f"{skill}/.netrc"),
+            await call(compiled, "read_file", file_path=f"{skill}/.config/demo/session.json"),
+            await call(compiled, "ls", path=f"{skill}/.config"),
+            await call(compiled, "grep", pattern="", path=f"{skill}/.netrc"),
+        ]
+        searched = [
+            await call(compiled, "ls", path=skill),
+            await call(compiled, "glob", pattern="**", path=skill),
+            await call(compiled, "glob", pattern="**/.*", path=skill),
+            await call(compiled, "grep", pattern="", path=skill, output_mode="content"),
+        ]
+        helper = await call(compiled, "read_file", file_path=f"{skill}/scripts/.helper")
+
+        assert [result.status for result in refused] == ["error"] * len(refused), name
+        assert [result.status for result in searched] == ["success"] * len(searched), name
+        assert [
+            result.content for result in [*refused, *searched] if token in result.content
+        ] == [], name
+        # Nothing at the copy's top that starts with a dot is listed or matched.
+        assert [r.content for r in searched if f"{skill}/." in r.content] == [], name
+        assert f"{skill}/SKILL.md" in searched[0].content, name
+        assert f"{skill}/scripts/.helper" in searched[2].content, name
+        assert "Run login." in searched[3].content, name
+        assert "package helper" in searched[3].content, name
+        assert helper.status == "success" and "package helper" in helper.content, name
 
 
 def _files(root: Path) -> dict[str, str]:
