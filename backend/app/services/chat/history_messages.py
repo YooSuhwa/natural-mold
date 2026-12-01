@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.message_utils import parse_msg_id
+from app.authz.message_feedback_scope import owned_feedback_predicate
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.guardrails.history import has_refusal_record, is_block_notice, viewer_copy
@@ -85,8 +86,7 @@ async def load_retained_messages(request: RetainedMessageReadRequest) -> list[Me
             row.message_id: row.rating
             for row in await db.scalars(
                 select(MessageFeedback).where(
-                    MessageFeedback.user_id == request.user_id,
-                    MessageFeedback.conversation_id == conversation.id,
+                    owned_feedback_predicate(conversation.id, request.user_id),
                 )
             )
         }

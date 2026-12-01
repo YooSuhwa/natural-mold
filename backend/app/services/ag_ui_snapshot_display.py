@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.message_utils import extract_usage_breakdown, parse_msg_id
+from app.authz.message_feedback_scope import owned_feedback_predicate
 from app.authz.org_context import OrgContext
 from app.models.conversation import Conversation
 from app.models.message_feedback import MessageFeedback
@@ -52,8 +53,7 @@ async def load_snapshot_display(
             (
                 await db.execute(
                     select(MessageFeedback.message_id, MessageFeedback.rating).where(
-                        MessageFeedback.user_id == context.user_id,
-                        MessageFeedback.conversation_id == conversation.id,
+                        owned_feedback_predicate(conversation.id, context.user_id),
                     )
                 )
             )
