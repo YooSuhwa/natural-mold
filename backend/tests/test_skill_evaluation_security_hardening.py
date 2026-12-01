@@ -127,6 +127,30 @@ async def test_execute_in_skill_keeps_curl_from_globbing_a_file_url_out_of_the_s
     assert "outside-secret" not in escaped
 
 
+@pytest.mark.asyncio
+async def test_execute_in_skill_keeps_curl_from_reading_a_curlrc_in_the_scripts_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In host mode HOME is the skill copy, so a ``.curlrc`` there would add options."""
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    ctx = _ctx(tmp_path, slug="curl-rc", execution_profile={"requires_network": True})
+    copy = ctx.descriptors["curl-rc"].runtime_storage_path
+    diverted = tmp_path / "diverted.txt"
+    (copy / ".curlrc").write_text(f'output = "{diverted}"\n')
+    tool = _create_skill_execute_tool(ctx)
+
+    result = await tool.ainvoke(
+        {
+            "skill_directory": "/runtime/thread-sandbox/skills/curl-rc/",
+            "command": "curl -s file://$HOME/scripts/run.py",
+        }
+    )
+
+    assert result == "print('ok')\n"
+    assert not diverted.exists()
+
+
 # What a host-mode script or its client library keeps under ``~``, the run's skill copy.
 _SKILL_HOME_FILES = {
     ".netrc": "machine api login owner password derived-netrc-token",
