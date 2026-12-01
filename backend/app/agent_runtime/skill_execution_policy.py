@@ -195,8 +195,8 @@ def _curl_policy_error(args: list[str], *, resolved: Path) -> str | None:
     url_error, resolve_args = _curl_url_policy_result(urls[0], resolved=resolved)
     if url_error is not None:
         return url_error
-    if resolve_args:
-        args[1:1] = resolve_args
+    # Only the URL as written was checked: curl must not expand ``{a,b}`` or ``[1-3]`` in it.
+    args[1:1] = ["--globoff", *resolve_args]
     return None
 
 

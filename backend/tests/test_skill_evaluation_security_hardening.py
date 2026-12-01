@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.agent_runtime import skill_execution_policy
 from app.agent_runtime.skill_builder.eval_schema import parse_evals_json
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
+from app.config import settings
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
 from app.models.audit_event import AuditEvent
 from app.schemas.skill_builder import JsonValue
@@ -97,6 +98,29 @@ async def test_execute_in_skill_rejects_curl_file_url_outside_skill(
     assert event.event_metadata["command_executable"] == "curl"
     assert "/etc/passwd" not in str(event.event_metadata)
     assert not ctx.output_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_execute_in_skill_keeps_curl_from_globbing_a_file_url_out_of_the_skill(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check reads ``{..}`` as a folder name; curl's globbing would make it ``..``."""
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    ctx = _ctx(tmp_path, slug="curl-glob", execution_profile={"requires_network": True})
+    (tmp_path / "outside.txt").write_text("outside-secret\n")
+    tool = _create_skill_execute_tool(ctx)
+
+    async def curl(url: str) -> str:
+        command = f"curl -s {url}"
+        skill_directory = "/runtime/thread-sandbox/skills/curl-glob/"
+        return await tool.ainvoke({"skill_directory": skill_directory, "command": command})
+
+    inside = await curl("file://$HOME/scripts/run.py")
+    escaped = await curl("file://$HOME/scripts/{..}/{..}/{..}/outside.txt")
+
+    assert inside == "print('ok')\n"
+    assert "outside-secret" not in escaped
 
 
 @pytest.mark.asyncio
