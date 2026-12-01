@@ -168,6 +168,39 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     expect(jira.getByText(/관리자 점검을 기다리고 있어요/)).toBeInTheDocument()
   })
 
+  it('shows the missing tools of a server apart from its switched-off ones', async () => {
+    const error = vi.spyOn(console, 'error')
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [
+        {
+          kind: 'mcp_server',
+          id: 'srv-1',
+          name: 'Notion',
+          required: false,
+          result: 'unavailable',
+          missing_tools: ['fetch'],
+        },
+        { kind: 'mcp_server', id: 'srv-1', name: 'Notion', required: true, result: 'unavailable' },
+      ],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    const [missing, switchedOff] = (await screen.findAllByText('Notion')).map((name) =>
+      within(name.closest('li') as HTMLElement),
+    )
+    expect(
+      missing.getByText(
+        '서버가 더 이상 제공하지 않는 도구예요: fetch. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요 · 선택',
+      ),
+    ).toBeInTheDocument()
+    expect(switchedOff.getByText('관리자 점검을 기다리고 있어요 · 필수')).toBeInTheDocument()
+    const sameKey = error.mock.calls.filter(([message]) => String(message).includes('same key'))
+    error.mockRestore()
+    expect(sameKey).toEqual([])
+  })
+
   it('offers a retry when the check cannot be loaded', async () => {
     readiness.get.mockRejectedValue(new Error('down'))
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)

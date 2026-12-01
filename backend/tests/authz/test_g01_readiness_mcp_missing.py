@@ -21,6 +21,7 @@ from app.authz.runtime import legacy_service
 from app.exceptions import AppError
 from app.mcp import discovery
 from app.models.agent import Agent
+from app.models.agent_subagent import AgentSubAgentLink
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.services import health_check, readiness_cache, readiness_gate, readiness_service
@@ -103,6 +104,16 @@ def servers(readiness: Readiness) -> list[tuple[str, bool, list[str]]]:
     )
 
 
+async def switch_off(db: AsyncSession, server: McpServer, name: str) -> None:
+    """An administrator switched the tool off (``review.is_usable``); the server lists it."""
+    await db.execute(
+        update(McpTool)
+        .where(McpTool.server_id == server.id, McpTool.name == name)
+        .values(enabled=False)
+    )
+    await db.commit()
+
+
 async def test_a_required_tool_the_server_stopped_listing_blocks(
     db: AsyncSession, remote: Remote
 ) -> None:
@@ -155,6 +166,61 @@ async def test_missing_tools_of_one_server_share_its_item(db: AsyncSession, remo
         "action": None,
         "missing_tools": ["crawl", "fetch"],
     }
+
+
+async def test_a_missing_tool_is_an_item_apart_from_a_switched_off_one(
+    db: AsyncSession, remote: Remote
+) -> None:
+    """The owner refreshes or removes a missing tool; a switched-off one waits for an
+    administrator. One item for both showed only the missing-tool text, marked required by
+    the switched-off tool."""
+    agent, server = await linked(db, lookup=True, fetch=False)
+    await switch_off(db, server, "lookup")
+    remote.tools = ["lookup"]  # a healthy server that no longer lists "fetch"
+    await poll()
+    readiness = await assess(db, agent, legacy_service())
+
+    assert servers(readiness) == [("unavailable", False, ["fetch"]), ("unavailable", True, [])]
+    assert readiness.overall == "blocked"
+    body = readiness_service.present(readiness)  # also the 409 ``agent_not_ready`` details
+    rows = sorted(
+        (i["required"], i.get("missing_tools")) for i in body["items"] if i["kind"] == "mcp_server"
+    )
+    assert rows == [(False, ["fetch"]), (True, None)]
+
+
+async def test_a_caller_who_cannot_view_settings_counts_that_server_once(
+    db: AsyncSession, remote: Remote
+) -> None:
+    agent, server = await linked(db, lookup=True, fetch=True)
+    await switch_off(db, server, "lookup")
+    remote.tools = ["lookup"]
+    await poll()
+    readiness = await assess(db, agent, legacy_service())
+    assert servers(readiness) == [("unavailable", True, []), ("unavailable", True, ["fetch"])]
+
+    body = readiness_service.present(Readiness(readiness.agent, readiness.items, frozenset()))
+    assert [i for i in body["items"] if i["kind"] == "mcp_server"] == [
+        {"kind": "mcp_server", "count": 1, "required": True, "result": "unavailable"}
+    ]
+    assert "fetch" not in str(body)
+
+
+async def test_a_subagent_linking_the_same_server_still_counts_for_itself(
+    db: AsyncSession, remote: Remote
+) -> None:
+    agent, server = await linked(db, fetch=True)
+    child = await add_agent(db, owner=CALLER)
+    await link(db, child, server, "crawl", required=True)
+    db.add(AgentSubAgentLink(parent_agent_id=agent.id, sub_agent_id=child.id, required=True))
+    await db.commit()
+    await poll()  # the server lists nothing
+    readiness = await assess(db, agent, legacy_service())
+
+    body = readiness_service.present(Readiness(readiness.agent, readiness.items, frozenset()))
+    assert [i for i in body["items"] if i["kind"] == "mcp_server"] == [
+        {"kind": "mcp_server", "count": 2, "required": True, "result": "unavailable"}
+    ]
 
 
 async def test_only_a_successful_poll_says_a_tool_is_gone(

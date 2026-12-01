@@ -15,7 +15,7 @@ are wrong; else ``ready``. The LLM model is always required.
 ``agent#can_view_config`` sees the items
 it must act on (``connect_by_me`` with the resource id, ``owner_must_connect`` with the
 service name only); every other item is a count per (kind, required, result) without ids
-or names.
+or names, each agent's resource counted once.
 """
 
 from __future__ import annotations
@@ -178,12 +178,18 @@ def present(readiness: Readiness) -> dict[str, Any]:
     by its own agent's ``can_view_config`` (a child's settings may be hidden)."""
     items: list[dict[str, Any]] = []
     counted: Counter[tuple[str, bool, str]] = Counter()
+    seen: set[tuple[str, bool, str, UUID, UUID | None]] = set()
     for item in readiness.items:
         full = item.agent_id in readiness.visible
         if full or item.result in ("connect_by_me", "owner_must_connect"):
             items.append(_shown(item, full=full))
         else:
-            counted[(item.kind, item.required, item.result)] += 1
+            key = (item.kind, item.required, item.result)
+            # An agent's server counts once: its missing tools are an item apart (mcp_servers).
+            counted_as = (*key, item.agent_id, item.id)
+            if item.id is None or counted_as not in seen:
+                counted[key] += 1
+                seen.add(counted_as)
     for (kind, required, result), count in counted.items():
         action = action_for(result, None)
         items.append(

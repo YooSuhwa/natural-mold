@@ -12,6 +12,8 @@ from app.authz.runtime import legacy_service
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.model import Model
+from app.services import readiness_service
+from app.services.readiness_service import Readiness
 from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, seed
 from tests.authz.f05_support import CALLER
 from tests.authz.g01_support import assess
@@ -45,6 +47,21 @@ async def test_a_disabled_middleware_is_an_optional_item(db: AsyncSession) -> No
 
     assert _middleware(readiness) == [("쉘 명령어 실행", "unavailable", False)]
     assert readiness.overall == "limited"
+
+
+async def test_a_caller_who_cannot_view_settings_counts_each_skipped_middleware(
+    db: AsyncSession,
+) -> None:
+    """Middleware items have no id: none of them is taken for another's duplicate."""
+    agent = await _agent(
+        db, [{"type": "shell_tool", "params": {}}, {"type": "legacy_x", "params": {}}]
+    )
+    readiness = await assess(db, agent, legacy_service())
+    body = readiness_service.present(Readiness(readiness.agent, readiness.items, frozenset()))
+
+    assert [i for i in body["items"] if i["kind"] == "middleware"] == [
+        {"kind": "middleware", "count": 2, "required": False, "result": "unavailable"}
+    ]
 
 
 async def test_moderation_without_an_openai_model_blocks_the_run(db: AsyncSession) -> None:

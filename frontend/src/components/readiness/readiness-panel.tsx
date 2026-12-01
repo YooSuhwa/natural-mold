@@ -63,7 +63,8 @@ export function ReadinessPanel({
       <ul className="space-y-2">
         {readiness.items.map((item, index) => (
           <ReadinessItemRow
-            key={`${item.kind}:${item.id ?? `count-${index}`}:${item.result}`}
+            // A server's missing tools are a row apart from its other unavailable tools.
+            key={`${item.kind}:${item.id ?? `count-${index}`}:${item.result}${item.missing_tools?.length ? ':missing' : ''}`}
             item={item}
             action={readinessItemAction(item, agentId)}
             notified={(notify.data?.notified ?? 0) > 0}

@@ -14,7 +14,8 @@ Each link of one agent becomes ``ReadinessItem``s, checked in this order:
   the caller to connect again.
 * otherwise ``ready``.
 
-MCP tool links are reported per server (one item per server and result).
+MCP tool links are reported per server (one item per server and result; the tools a
+server no longer lists are an item apart).
 """
 
 from __future__ import annotations
@@ -232,8 +233,13 @@ class LinkAssessor:
         return self.finish(item, None)
 
     async def mcp_servers(self) -> list[ReadinessItem]:
-        """One item per (server, result); ``required`` when any of its links is."""
-        grouped: dict[tuple[UUID, str], ReadinessItem] = {}
+        """One item per (server, result); ``required`` when any of its links is.
+
+        The tools the server no longer lists are an item of their own: the agent's owner
+        fixes them (``missing_tools``), while a tool unavailable for another reason waits
+        for an administrator, so each keeps its own text and ``required``.
+        """
+        grouped: dict[tuple[UUID, str, bool], ReadinessItem] = {}
         states: dict[UUID, tuple[Result, dict[str, Any] | None]] = {}
         for link in self.agent.mcp_tool_links:
             mcp_tool = link.mcp_tool
@@ -256,7 +262,7 @@ class LinkAssessor:
                     states[server.id] = await self.credential(server, "mcp_server")
                 result, info = states[server.id]
             required = self.verdicts.required_of("mcp_tool", link.mcp_tool_id, link.required)
-            key = (server.id if server is not None else link.mcp_tool_id, result)
+            key = (server.id if server is not None else link.mcp_tool_id, result, missing)
             if key in grouped:
                 grouped[key].required = grouped[key].required or required
             else:
