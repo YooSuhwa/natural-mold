@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
@@ -40,6 +40,9 @@ from app.workflows.definition import (
     WorkflowInput,
     agent_uses,
 )
+
+if TYPE_CHECKING:
+    from app.services.system_credential_resolver import ResolvedSystemModel
 
 TOOL_NAME: Final = "WorkflowEdit"
 MAX_COMMANDS: Final = 60
@@ -520,14 +523,19 @@ def tool_spec() -> dict[str, Any]:
     }
 
 
-async def system_edit_model(context: OrgContext) -> tuple[EditModel, str]:
+async def system_edit_model(
+    context: OrgContext, *, resolved: ResolvedSystemModel | None = None
+) -> tuple[EditModel, str]:
     """The system ``text_primary`` model forced to call ``WorkflowEdit``."""
+    from langgraph.constants import TAG_NOSTREAM
+
     from app.agent_runtime.model_factory import create_chat_model
     from app.database import async_session, platform_session
     from app.services.system_credential_resolver import resolve_system_model
 
-    async with platform_session("system_llm.resolve", maker=async_session) as db:
-        resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
+    if resolved is None:
+        async with platform_session("system_llm.resolve", maker=async_session) as db:
+            resolved = await resolve_system_model(db, "text_primary", tenant_id=context.tenant_id)
     chat = create_chat_model(
         resolved.provider,
         resolved.model_name,
@@ -538,7 +546,7 @@ async def system_edit_model(context: OrgContext) -> tuple[EditModel, str]:
     bound = chat.bind_tools([tool_spec()], tool_choice=TOOL_NAME)
 
     async def call(messages: list[Any]) -> ModelTurn:
-        reply = await bound.ainvoke(messages)
+        reply = await bound.ainvoke(messages, config={"tags": [TAG_NOSTREAM]}, stream=False)
         usage = getattr(reply, "usage_metadata", None) or {}
         calls = [item for item in (reply.tool_calls or []) if item.get("name") == TOOL_NAME]
         first = calls[0] if calls else None
@@ -581,6 +589,7 @@ async def assist(
     request: str,
     history: list[tuple[str, str]],
     model: EditModel | None = None,
+    book_usage: bool = True,
 ) -> Proposal:
     """The API's entry: the owner's current draft (``revision`` must still be it, so the
     proposal is a change of what the person sees), then ``propose``. Nothing is written but
@@ -613,13 +622,14 @@ async def assist(
         model=model,
         agent_check=lambda proposed: service.agent_issues(db, context, proposed),
     )
-    await memory_consolidation.book_job_usage(
-        db,
-        context,
-        model_name,
-        memory_consolidation.Outcome(
-            "ok", tokens_in=proposal.tokens_in, tokens_out=proposal.tokens_out
-        ),
-        invoker_type="user",
-    )
+    if book_usage:
+        await memory_consolidation.book_job_usage(
+            db,
+            context,
+            model_name,
+            memory_consolidation.Outcome(
+                "ok", tokens_in=proposal.tokens_in, tokens_out=proposal.tokens_out
+            ),
+            invoker_type="user",
+        )
     return proposal

@@ -170,6 +170,7 @@
     }
   },
   "common": {
+    "retry": "다시 시도",
     "apiError": {
       "codes": {
         "registrationNotApproved": "관리자 승인을 기다리는 도구나 MCP 서버는 아직 연결할 수 없어요.",
@@ -1755,7 +1756,9 @@
       "example": "예: \"인터넷 검색하는 에이전트를 만들어줘\", \"매일 아침 9시 주식 시세 알려주는 에이전트 만들어줘\"",
       "back": "뒤로 가기",
       "sessionLabel": "세션 #{id}",
-      "builderModelLabel": "대화형 에이전트 빌더 · GPT-4 Turbo",
+      "loadingSession": "빌더 대화를 열고 있습니다.",
+      "sessionUnavailable": "빌더 대화를 열지 못했습니다.",
+      "builderModelLabel": "대화형 에이전트 빌더",
       "builderAgentSubtitle": "에이전트 빌더",
       "builderAgentName": "에이전트 빌더",
       "breadcrumb": {
@@ -2017,7 +2020,9 @@
         "addButton": "트리거 추가",
         "addNew": "자동 실행 추가"
       },
-      "testWarning": "⚠ MVP: 현재 Fix 에이전트와 동일한 endpoint를 사용합니다. 일반 채팅 분리는 후속 PR에서 진행됩니다.",
+      "testWarning": "저장된 설정으로 실행합니다. 변경 사항을 저장하면 새 테스트 대화가 시작됩니다.",
+      "testStarting": "테스트 대화를 여는 중이에요.",
+      "testUnavailable": "테스트 대화를 열 수 없어요.",
       "manageModels": "모델 관리",
       "image": {
         "generate": "캐릭터 생성",

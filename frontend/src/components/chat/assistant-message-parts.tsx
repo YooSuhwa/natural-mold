@@ -1,8 +1,10 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { MessagePrimitive, useAuiState, type EnrichedPartState } from '@assistant-ui/react'
 import { StreamdownTextPrimitive } from '@assistant-ui/react-streamdown'
+import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import { storedChatMessageId } from '@/lib/ag-ui/chat-message-identity'
 import { AgUiApprovalBadge } from '@/components/chat/tool-ui/approval-card'
 import { restoredToolDecision } from '@/lib/ag-ui/approval-decisions'
 import { AgUiToolDataCards } from '@/lib/ag-ui/activity-tool-cards'
@@ -28,11 +30,18 @@ function AssistantTextPart() {
   const isRunning = useAuiState(
     (s) => (s.message?.status as { type?: string } | undefined)?.type === 'running',
   )
+  const agUi = useContext(AgUiChatActionContext)
+  const hasSavedIdentity = useAuiState((s) =>
+    Boolean(
+      s.message &&
+      (storedChatMessageId(s.message) || s.message.metadata?.custom?.moldySelectedCheckpointId),
+    ),
+  )
   const components = isRunning ? MARKDOWN_COMPONENTS_STREAMING : MARKDOWN_COMPONENTS_FINAL
   return (
     <div
       className="prose-chat py-1 text-sm leading-relaxed text-foreground"
-      data-chat-quote-text
+      data-chat-quote-text={!isRunning && (!agUi || hasSavedIdentity) ? true : undefined}
       data-chat-streaming={isRunning ? 'true' : undefined}
     >
       <StreamdownTextPrimitive

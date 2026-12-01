@@ -125,6 +125,28 @@ describe('extractChips canonical protocol events', () => {
     ])
   })
 
+  it('correlates a native task namespace with its issuing tool call', () => {
+    const events = [
+      protocolEvent('messages', {
+        tool_call_chunks: [{ id: 'call-1', name: 'task', args: { subagent_type: 'researcher' } }],
+      }),
+      protocolEvent('lifecycle', {
+        name: 'researcher',
+        path: ['tools:native-task-1'],
+        cause: { type: 'toolCall', tool_call_id: 'call-1' },
+      }),
+      protocolEvent('lifecycle', {
+        name: 'researcher',
+        namespace: ['tools:native-task-1'],
+        status: 'completed',
+      }),
+    ]
+
+    expect(extractChips(turn(events))).toEqual([
+      { kind: 'subagent', status: 'success', title: 'researcher' },
+    ])
+  })
+
   it('renders an artifact chip from custom file events', () => {
     const events = [
       protocolEvent('custom:file_event', {

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { render, screen } from '../../../../tests/test-utils'
 import { StreamingMessageLoadingIndicator } from '../assistant-message-loading'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { RunActivity } from '@/lib/chat/activity-types'
 
 const mocks = vi.hoisted(() => ({
   state: {

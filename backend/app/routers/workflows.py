@@ -22,11 +22,11 @@ from app.authz.workflow_access import WORKFLOW_MIN_VISIBLE
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
 from app.schemas.workflow import (
     WorkflowAgentUsage,
-    WorkflowAssistRequest,
-    WorkflowAssistResponse,
     WorkflowCreate,
     WorkflowDetail,
     WorkflowDraftUpdate,
+    WorkflowEditConversation,
+    WorkflowEditProposal,
     WorkflowIssue,
     WorkflowIssues,
     WorkflowPublish,
@@ -39,7 +39,7 @@ from app.schemas.workflow import (
     WorkflowVersionSummary,
 )
 from app.services import audit_service
-from app.workflows import ai_edit, runner, service
+from app.workflows import runner, service
 
 router = APIRouter(prefix="/api/workflows", tags=["workflows"])
 runs_router = APIRouter(prefix="/api/workflow-runs", tags=["workflows"])
@@ -193,34 +193,33 @@ async def check_workflow(
     )
 
 
-@router.post("/{workflow_id}/assist", response_model=WorkflowAssistResponse)
+@router.put("/{workflow_id}/assist/conversation", response_model=WorkflowEditConversation)
 @authz_policy(_res("can_edit"))
-async def assist_workflow(
+async def bind_workflow_editor_chat(
     workflow_id: uuid.UUID,
-    body: WorkflowAssistRequest,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-):
-    """AI editing (W5): a question or a proposed draft; nothing is saved."""
-    proposal = await ai_edit.assist(
-        db,
-        context,
-        workflow_id,
-        revision=body.revision,
-        request=body.message,
-        history=[(turn.role, turn.text) for turn in body.history],
-    )
-    await db.commit()
-    return WorkflowAssistResponse(
-        kind=proposal.kind,
-        message=proposal.message,
-        plan=proposal.plan,
-        definition=proposal.definition,
-        issues=[WorkflowIssue.model_validate(issue.as_dict()) for issue in proposal.issues],
-        base_revision=body.revision,
-    )
+    authz: AuthzService = Depends(get_authz),
+) -> WorkflowEditConversation:
+    from app.services.workflow_editor_conversation import bind_workflow_editor
+
+    return await bind_workflow_editor(db, context, authz, workflow_id)
+
+
+@router.get("/{workflow_id}/assist/proposals/{proposal_id}", response_model=WorkflowEditProposal)
+@authz_policy(_res("can_edit"))
+async def read_saved_workflow_proposal(
+    workflow_id: uuid.UUID,
+    proposal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+) -> WorkflowEditProposal:
+    from app.services.workflow_editor_conversation import read_workflow_edit_proposal
+
+    return await read_workflow_edit_proposal(db, context, workflow_id, proposal_id)
 
 
 @router.post("/{workflow_id}/publish", response_model=WorkflowVersionDetail, status_code=201)

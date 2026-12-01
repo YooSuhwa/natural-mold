@@ -1,14 +1,8 @@
 import type { ExportedMessageRepository, ThreadHistoryAdapter } from '@assistant-ui/react'
 import { ApiError } from '@/lib/api/errors'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-types'
-import {
-  selectDeepAgentsState,
-  type DeepAgentsStateSnapshot,
-} from '@/lib/chat/langgraph-runtime/deepagents-state'
-import {
-  parsePartialModelOutput,
-  type PartialModelOutput,
-} from '@/lib/chat/langgraph-runtime/partial-model-output'
+import type { RunActivity } from '@/lib/chat/activity-types'
+import { selectDeepAgentsState, type DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
+import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode, type RecoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import type { Message as MoldyMessage } from '@/lib/types'
 import { anySignal, withOrgScopeSignal } from '@/lib/org-scope/org-scope-signal'
@@ -237,11 +231,13 @@ export function createAgUiChatSession({
     turnRunId,
     initial,
     olderCursor,
+    keepWindow = false,
   }: {
     signal?: AbortSignal
     turnRunId?: string
     initial?: boolean
     olderCursor?: string
+    keepWindow?: boolean
   } = {}): Promise<ExportedMessageRepository> {
     if (disposed) throw new SupersededHistoryRead()
     invalidateHistoryRead()
@@ -256,7 +252,8 @@ export function createAgUiChatSession({
       const previous = state.snapshot
       let snapshot: WireChatSnapshot | undefined
       let paging: Pick<ChatHistoryPage, 'olderCursor' | 'olderTipMessageId'> | undefined
-      if (readHistoryPage && (initial || (previous && olderCursor))) {
+      const refreshWindow = keepWindow && !turnRunId && previous && state.olderCursor
+      if (readHistoryPage && (initial || (previous && olderCursor) || refreshWindow)) {
         try {
           if (olderCursor && olderCursor !== state.olderCursor) throw new SupersededHistoryRead()
           const page = await readHistoryPage(olderCursor ?? null, readSignal, isCurrent)
@@ -266,8 +263,23 @@ export function createAgUiChatSession({
               ? prependHistoryPage(previous, page, olderCursor, state.olderTipMessageId)
               : page.snapshot
           paging = page
+          // Revalidate the visible pages on focus without expanding a long conversation or
+          // discarding pages the user has already opened. Every page comes from the current read.
+          while (
+            refreshWindow &&
+            snapshot.messages.length < previous.messages.length &&
+            paging.olderCursor
+          ) {
+            const cursor: string = paging.olderCursor
+            const older = await readHistoryPage(cursor, readSignal, isCurrent)
+            if (!isCurrent()) throw new SupersededHistoryRead()
+            snapshot = prependHistoryPage(snapshot, older, cursor, paging.olderTipMessageId)
+            paging = older
+          }
         } catch (error) {
           if (!isCurrent() || error instanceof SupersededHistoryRead) throw error
+          snapshot = undefined
+          paging = undefined
           // A changed branch or upgraded server can require the full authorized transcript.
         }
       }
@@ -296,6 +308,16 @@ export function createAgUiChatSession({
       const retainFresh = new Set(
         [...state.liveActivityIds].filter((entry) => visibleIds.has(entry)),
       )
+      if (locallyAcceptedId && snapshot.runId === locallyAcceptedId) {
+        for (const entry of activities) {
+          if (
+            entry.activityType === 'moldy.file_event' &&
+            entry.physicalRunId &&
+            entry.physicalRunId === snapshot.selectedPhysicalRunId
+          )
+            retainFresh.add(entry.messageId)
+        }
+      }
       resetEventOwners()
       publish({
         snapshot,
@@ -431,7 +453,7 @@ export function createAgUiChatSession({
     })
   }
 
-  function applyActivity(event: Record<string, unknown>, source: 'run' | 'attach') {
+  function applyActivity(event: Record<string, unknown>, live: boolean) {
     const [activity] = parsePublicActivities([event])
     if (!activity) return
     const lane = activity.subagentRunId
@@ -470,10 +492,9 @@ export function createAgUiChatSession({
       activities[index] = scoped
     }
     if (!state.physicalRunId) unclaimedActivities.add(scoped)
-    const liveActivityIds =
-      source === 'run'
-        ? new Set([...state.liveActivityIds, scoped.messageId])
-        : state.liveActivityIds
+    const liveActivityIds = live
+      ? new Set([...state.liveActivityIds, scoped.messageId])
+      : state.liveActivityIds
     publish({ activities, liveActivityIds })
   }
 
@@ -609,7 +630,10 @@ export function createAgUiChatSession({
             !failed &&
             source === 'run' &&
             locallyAcceptedId === runId &&
-            outcome?.type === 'success'
+            outcome?.type === 'success' &&
+            !state.nativeActivities.some(
+              (activity) => activity.kind === 'tool' || activity.kind === 'subagent',
+            )
               ? runId
               : null,
           lastTerminalPhysicalRunId: state.physicalRunId,
@@ -660,7 +684,11 @@ export function createAgUiChatSession({
         return
       }
       case 'ACTIVITY_SNAPSHOT':
-        return applyActivity(event, source)
+        return applyActivity(
+          event,
+          source === 'run' ||
+            (readerRunId === locallyAcceptedId && readerRunId === state.activeRunId),
+        )
       case 'STATE_SNAPSHOT':
         if (!lane) publish({ deepAgentsState: publicTodos(event.snapshot) })
         return

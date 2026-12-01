@@ -2,7 +2,6 @@ import { apiFetch } from './client'
 import type {
   AgentWorkflowTool,
   WorkflowAssistResponse,
-  WorkflowAssistTurn,
   WorkflowDefinition,
   WorkflowDetail,
   WorkflowAgentUsage,
@@ -25,20 +24,24 @@ export const workflowsApi = {
   list: () => apiFetch<WorkflowSummary[]>('/api/workflows'),
   create: (name: string) =>
     apiFetch<WorkflowDetail>('/api/workflows', { method: 'POST', body: JSON.stringify({ name }) }),
-  get: (id: string) => apiFetch<WorkflowDetail>(path(id)),
+  get: (id: string) => apiFetch<WorkflowDetail>(path(id), { cache: 'no-store' }),
   saveDraft: (
     id: string,
     body: { revision: number; definition?: WorkflowDefinition; name?: string },
   ) => apiFetch<WorkflowDetail>(`${path(id)}/draft`, { method: 'PUT', body: JSON.stringify(body) }),
   issues: (id: string) => apiFetch<WorkflowIssues>(`${path(id)}/issues`),
-  assist: (
-    id: string,
-    body: { revision: number; message: string; history: WorkflowAssistTurn[] },
-  ) =>
-    apiFetch<WorkflowAssistResponse>(`${path(id)}/assist`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  bindEditorConversation: (id: string, signal?: AbortSignal) =>
+    apiFetch<{ conversation_id: string; runtime_agent_id: string }>(
+      `${path(id)}/assist/conversation`,
+      {
+        method: 'PUT',
+        signal,
+      },
+    ),
+  getEditProposal: (id: string, proposal: string) =>
+    apiFetch<WorkflowAssistResponse & { proposal_id: string }>(
+      `${path(id)}/assist/proposals/${encodeURIComponent(proposal)}`,
+    ),
   publish: (id: string, revision: number) =>
     apiFetch<WorkflowVersionSummary>(`${path(id)}/publish`, {
       method: 'POST',

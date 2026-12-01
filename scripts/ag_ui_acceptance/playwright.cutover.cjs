@@ -1,4 +1,4 @@
-// The Python runner owns both frontends, both workers, PostgreSQL, and authentication.
+// The Python runner owns the frontend, workers, PostgreSQL, and authentication.
 const path = require('node:path')
 const { createRequire } = require('node:module')
 

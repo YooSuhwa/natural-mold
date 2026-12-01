@@ -10,6 +10,7 @@ from app.agent_runtime.builder.sub_agents.middleware_recommender import (
     recommend_middlewares,
 )
 from app.agent_runtime.builder_v3.constants import ToolNames
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW
 from app.agent_runtime.builder_v3.nodes._helpers import (
     build_approval_result,
     make_pending_tool_card,
@@ -85,6 +86,7 @@ async def phase4_approval(state: BuilderState) -> dict:
     response = interrupt(
         {
             "type": "approval",
+            BUILDER_REVIEW: True,
             "phase": 4,
             "title": "미들웨어 추천 승인",
         }

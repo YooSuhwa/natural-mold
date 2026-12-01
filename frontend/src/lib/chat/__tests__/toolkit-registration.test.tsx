@@ -13,7 +13,8 @@ import {
 import { render, screen, waitFor } from '../../../../tests/test-utils'
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { chatRightRailAtom } from '@/lib/stores/chat-right-rail'
-import { ALL_TOOLKIT, BUILDER_TOOLKIT, SETTINGS_TEST_TOOLKIT } from '@/lib/chat/tool-ui-registry'
+import { ALL_TOOLKIT, BUILDER_TOOLKIT } from '@/lib/chat/tool-ui-registry'
+import { getChatPreset } from '@/components/chat/chat-presets'
 
 interface SourceMessage {
   readonly id: string
@@ -142,11 +143,9 @@ describe('assistant-ui toolkit registration', () => {
     expect(ALL_TOOLKIT.request_approval?.render).toBeTypeOf('function')
   })
 
-  it('excludes only HITL renderers from the settings test-chat policy', () => {
-    expect(SETTINGS_TEST_TOOLKIT.ask_user).toBeUndefined()
-    expect(SETTINGS_TEST_TOOLKIT.request_approval).toBeUndefined()
-    expect(SETTINGS_TEST_TOOLKIT.ask_clarifying_question?.render).toBeTypeOf('function')
-    expect(SETTINGS_TEST_TOOLKIT.write_todos?.render).toBeTypeOf('function')
+  it('uses the conversation approval and authentication cards in settings test chat', () => {
+    expect(getChatPreset('settingsTest').toolkit).toBe(ALL_TOOLKIT)
+    expect(ALL_TOOLKIT.moldy_auth_required?.render).toBeTypeOf('function')
   })
 
   it('keeps builder controls and approvals in the builder policy', () => {

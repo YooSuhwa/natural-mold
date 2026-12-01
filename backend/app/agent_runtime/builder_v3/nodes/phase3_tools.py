@@ -12,6 +12,7 @@ from langgraph.types import interrupt
 
 from app.agent_runtime.builder.sub_agents.tool_recommender import recommend_tools
 from app.agent_runtime.builder_v3.constants import ToolNames
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW
 from app.agent_runtime.builder_v3.nodes._helpers import (
     build_approval_result,
     make_pending_tool_card,
@@ -87,6 +88,7 @@ async def phase3_approval(state: BuilderState) -> dict:
     response = interrupt(
         {
             "type": "approval",
+            BUILDER_REVIEW: True,
             "phase": 3,
             "title": "도구 추천 승인",
         }
@@ -102,8 +104,7 @@ async def phase3_approval(state: BuilderState) -> dict:
         phase_id=3,
         next_phase=4,
         completion_message=(
-            "[Phase 3 완료] 도구 추천 승인됨. "
-            "이제 Phase 4: 미들웨어 추천을 시작하겠습니다."
+            "[Phase 3 완료] 도구 추천 승인됨. 이제 Phase 4: 미들웨어 추천을 시작하겠습니다."
         ),
         revision_default="다른 도구를 추천해주세요",
         clear_field="tools",

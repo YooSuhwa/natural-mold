@@ -15,17 +15,19 @@ const EMPTY_SKILLS: readonly SkillBrief[] = []
 export function useResourceContextCandidates({
   conversationId,
   linkedSkills = EMPTY_SKILLS,
+  enabled = true,
 }: {
   readonly conversationId: string | null | undefined
   readonly linkedSkills?: readonly SkillBrief[]
+  readonly enabled?: boolean
 }): {
   readonly candidates: readonly ResourceContextCandidate[]
   readonly isLoading: boolean
   readonly hasError: boolean
 } {
-  const files = useConversationFiles(conversationId)
-  const artifacts = useArtifactLibrary({ limit: 100 })
-  const conversations = useGlobalConversationPages({ limit: 100 })
+  const files = useConversationFiles(enabled ? conversationId : null)
+  const artifacts = useArtifactLibrary({ limit: 100 }, { enabled })
+  const conversations = useGlobalConversationPages({ limit: 100 }, { enabled })
   const artifactRows = useMemo(
     () => artifacts.data?.pages.flatMap((page) => page.items) ?? [],
     [artifacts.data?.pages],
@@ -46,7 +48,7 @@ export function useResourceContextCandidates({
   )
 
   return {
-    candidates,
+    candidates: enabled ? candidates : [],
     isLoading: files.isLoading || artifacts.isLoading || conversations.isLoading,
     hasError: files.isError || artifacts.isError || conversations.isError,
   }

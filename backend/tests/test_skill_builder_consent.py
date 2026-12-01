@@ -26,9 +26,9 @@ from app.models.skill_builder_session import SkillBuilderSession
 from app.routers.conversation_agent_protocol_consent import (
     apply_session_consent_decisions,
 )
-from app.routers.conversation_agent_protocol_interrupts import ThreadInterrupt
 from app.routers.session_consent_scope import SessionConsentPayload, SessionConsentTarget
 from app.services import skill_draft_workspace as workspace
+from app.services.conversation_pending_interrupts import ThreadInterrupt
 from app.services.skill_builder_mutation_scope import SkillBuilderMutationTarget
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
@@ -100,7 +100,7 @@ async def _make_session(
 
 
 def _resume(decisions: list[dict[str, object]]):
-    from app.routers.conversation_agent_protocol_resume import (
+    from app.services.conversation_resume_validation import (
         ResumePayload,
         SubmittedInterruptResponse,
     )

@@ -426,7 +426,7 @@ async def test_the_deployment_policy_is_set_and_audited(client, db) -> None:
 
 async def test_the_owner_decides_an_api_request_in_the_inbox(client, db, monkeypatch) -> None:
     """The API conversation is the owner's: the inbox resumes it like a schedule's."""
-    from app.routers import conversation_agent_protocol_interrupts as interrupts
+    from app.services import conversation_pending_interrupts as interrupts
 
     body, _headers, _seen = await _wait(client, db, monkeypatch)
     row = await _request()
@@ -440,7 +440,7 @@ async def test_the_owner_decides_an_api_request_in_the_inbox(client, db, monkeyp
         started.append(kwargs)
 
     monkeypatch.setattr(interrupts, "_checkpoint_interrupts", pending)
-    monkeypatch.setattr("app.routers.conversation_agent_protocol.start_conversation_run", start)
+    monkeypatch.setattr("app.services.conversation_run_worker.start_conversation_run", start)
 
     decided = await client.post(
         f"/api/approvals/{row.id}/decision",

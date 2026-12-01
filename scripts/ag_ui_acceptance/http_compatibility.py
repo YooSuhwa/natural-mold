@@ -1,8 +1,7 @@
-"""Read a legacy file-producing chat through both transports and adjacent public APIs."""
+"""Verify AG-UI chat alongside files, branches, Assistant, shares, and external APIs."""
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from typing import Any
@@ -17,39 +16,41 @@ SCRIPTED_QUESTION = "E2E_TOKEN_USAGE_STREAM"
 SCRIPTED_ANSWER = "E2E token usage isolated conversation response."
 
 
-async def _legacy_turn(owner: Participant, cid: str, question: str) -> str:
-    command = {
-        "id": 1,
-        "method": "run.start",
-        "params": {
-            "input": {
-                "messages": [
-                    {"role": "user", "content": question},
-                ]
-            }
-        },
-    }
+async def _ag_ui_turn(
+    gate: Gate,
+    owner: Participant,
+    thread: str,
+    question: str,
+    *,
+    forwarded: dict[str, Any] | None = None,
+) -> str:
+    run_id = str(uuid4())
     response = await owner.send(
-        "POST", f"/api/conversations/{cid}/langgraph/threads/{cid}/commands", command
+        "POST",
+        f"/api/conversations/{thread}/ag-ui/runs",
+        {
+            "threadId": thread,
+            "runId": run_id,
+            "protocolVersion": "1.0",
+            "messages": [{"role": "user", "id": str(uuid4()), "content": question}],
+            "state": {},
+            "context": [],
+            "tools": [],
+            "forwardedProps": forwarded or {},
+        },
     )
-    expect_status(response, 200)
+    frames = gate.check_sse(response)
+    end = frames[-1]
+    terminal_type = end["type"]
+    terminal_code = end.get("code")
+    if not isinstance(terminal_code, str) or not terminal_code.replace("_", "").isalnum():
+        terminal_code = "unavailable"
     require(
-        response.headers.get("x-stream-protocol") == "langgraph_v3",
-        "legacy protocol changed",
+        terminal_type == "RUN_FINISHED"
+        and end.get("outcome", {"type": "success"})["type"] == "success",
+        f"AG-UI turn ended with {terminal_type} ({terminal_code})",
     )
-    payload = response.json()
-    require(payload["type"] == "success", "existing command rejected")
-    run_id = str(UUID(payload["result"]["run_id"]))
-    async with asyncio.timeout(90):
-        while True:
-            run = await owner.json("GET", f"/api/conversations/{cid}/runs/{run_id}")
-            if run["status"] == "completed":
-                return run_id
-            require(
-                run["status"] in {"accepted", "queued", "running"},
-                "legacy run failed or stalled",
-            )
-            await asyncio.sleep(0.25)
+    return run_id
 
 
 def _message_id(messages: list[dict[str, Any]], role: str, content: str) -> str:
@@ -75,7 +76,9 @@ async def _share_roundtrip(
     route = f"/api/conversations/{cid}/share"
     link = await gate.owner_a.json("POST", route)
     token = link["share_token"]
-    async with httpx.AsyncClient(base_url=gate.owner_b.client.base_url, trust_env=False) as visitor:
+    async with httpx.AsyncClient(
+        base_url=gate.owner_b.client.base_url, trust_env=False
+    ) as visitor:
         public = f"/api/shares/{token}"
         try:
             current = await gate.owner_b.json("GET", route)
@@ -84,9 +87,13 @@ async def _share_roundtrip(
                 "share token not durable on other worker",
             )
             denied = await gate.other_b.send("POST", route)
-            require(denied.status_code == 404, "foreign owner can publish the conversation")
+            require(
+                denied.status_code == 404, "foreign owner can publish the conversation"
+            )
             view = await visitor.get(public)
-            require(view.status_code == 200, "anonymous visitor could not open the share")
+            require(
+                view.status_code == 200, "anonymous visitor could not open the share"
+            )
             public_messages = view.json()["messages"]
             _message_id(public_messages, "assistant", message)
             require(
@@ -94,7 +101,8 @@ async def _share_roundtrip(
                 "private feedback leaked into the public view",
             )
             require(
-                (await visitor.get(f"/api/conversations/{cid}/artifacts")).status_code == 401,
+                (await visitor.get(f"/api/conversations/{cid}/artifacts")).status_code
+                == 401,
                 "anonymous visitor could open the owner's artifact route",
             )
             public_files = await visitor.get(f"{public}/artifacts")
@@ -104,7 +112,8 @@ async def _share_roundtrip(
             )
             visible = [a for a in public_files.json() if a["id"] == artifact_id]
             require(
-                len(visible) == 1 and visible[0]["preview_url"].startswith(f"{public}/artifacts/"),
+                len(visible) == 1
+                and visible[0]["preview_url"].startswith(f"{public}/artifacts/"),
                 "public artifact does not have its token-scoped preview URL",
             )
             preview = await visitor.get(visible[0]["preview_url"])
@@ -122,7 +131,9 @@ async def _share_roundtrip(
                     (await visitor.get(other_public)).status_code == 200,
                     "second share failed",
                 )
-                denied = await visitor.get(f"{other_public}/artifacts/{artifact_id}/content")
+                denied = await visitor.get(
+                    f"{other_public}/artifacts/{artifact_id}/content"
+                )
                 require(
                     denied.status_code == 404,
                     "a valid token served a different chat's file",
@@ -139,7 +150,8 @@ async def _share_roundtrip(
             "revoked share still served by worker B",
         )
         require(
-            (await visitor.get(f"{public}/artifacts/{artifact_id}/content")).status_code == 404,
+            (await visitor.get(f"{public}/artifacts/{artifact_id}/content")).status_code
+            == 404,
             "revoked share still serves a public file",
         )
 
@@ -151,7 +163,7 @@ async def _agent_api(gate: Gate, aid: str) -> None:
         "/api/agent-api/deployments",
         {
             "agent_id": aid,
-            "allow_streaming": False,
+            "allow_streaming": True,
             "allow_background": False,
             "approval_policy": "blocked",
         },
@@ -168,7 +180,7 @@ async def _agent_api(gate: Gate, aid: str) -> None:
         "/api/agent-api/keys",
         {
             "name": f"cutover-{uuid4().hex[:8]}",
-            "scopes": ["invoke", "read"],
+            "scopes": ["invoke", "read", "stream"],
             "deployment_ids": [did],
         },
         expected=201,
@@ -178,7 +190,9 @@ async def _agent_api(gate: Gate, aid: str) -> None:
         base_url=gate.owner_b.client.base_url, trust_env=False, timeout=90
     ) as ext:
         try:
-            start = await ext.post("/v1/threads", headers=auth, json={"agent_id": public_id})
+            start = await ext.post(
+                "/v1/threads", headers=auth, json={"agent_id": public_id}
+            )
             expect_status(start, 201)
             tid = start.json()["id"]
             reply = await ext.post(
@@ -186,13 +200,16 @@ async def _agent_api(gate: Gate, aid: str) -> None:
                 headers=auth,
                 json={
                     "agent_id": public_id,
-                    "input": {"messages": [{"role": "user", "content": SCRIPTED_QUESTION}]},
+                    "input": {
+                        "messages": [{"role": "user", "content": SCRIPTED_QUESTION}]
+                    },
                 },
             )
             expect_status(reply, 200)
             result = reply.json()
             require(
-                result["status"] == "succeeded" and result["output"]["answer"] == SCRIPTED_ANSWER,
+                result["status"] == "succeeded"
+                and result["output"]["answer"] == SCRIPTED_ANSWER,
                 "external API did not produce its existing native run result",
             )
             require(
@@ -206,6 +223,53 @@ async def _agent_api(gate: Gate, aid: str) -> None:
             require(
                 fetched.json()["output"] == result["output"],
                 "persisted external output changed",
+            )
+            streamed = await ext.post(
+                f"/v1/threads/{tid}/runs/stream",
+                headers=auth,
+                json={
+                    "agent_id": public_id,
+                    "input": {
+                        "messages": [{"role": "user", "content": SCRIPTED_QUESTION}]
+                    },
+                },
+            )
+            expect_status(streamed, 200)
+            require(
+                streamed.headers.get("content-type", "").startswith(
+                    "text/event-stream"
+                ),
+                "external Agent API changed its stream content type",
+            )
+            frames = []
+            for block in streamed.text.strip().split("\n\n"):
+                lines = block.splitlines()
+                if (
+                    len(lines) == 2
+                    and lines[0].startswith("event: ")
+                    and lines[1].startswith("data: ")
+                ):
+                    frames.append((lines[0][7:], json.loads(lines[1][6:])))
+            require(
+                bool(frames)
+                and frames[0][0] == "run_start"
+                and frames[-1][0] == "run_end"
+                and frames[0][1]["run_id"] == frames[-1][1]["run_id"]
+                and frames[0][1]["thread_id"] == frames[-1][1]["thread_id"] == tid
+                and not any(event == "error" for event, _ in frames)
+                and "".join(
+                    data["delta"] for event, data in frames if event == "message"
+                )
+                == SCRIPTED_ANSWER,
+                "external Agent API lost its native SSE run and text events",
+            )
+            streamed_run = await ext.get(
+                f"/v1/runs/{frames[-1][1]['run_id']}", headers=auth
+            )
+            expect_status(streamed_run, 200)
+            require(
+                streamed_run.json()["status"] == "succeeded",
+                "external stream did not settle",
             )
             foreign = await gate.other_b.json(
                 "POST",
@@ -223,9 +287,13 @@ async def _agent_api(gate: Gate, aid: str) -> None:
                 )
                 expect_status(foreign_read, 404)
             finally:
-                await gate.other_b.json("POST", f"/api/agent-api/keys/{foreign['id']}/revoke")
+                await gate.other_b.json(
+                    "POST", f"/api/agent-api/keys/{foreign['id']}/revoke"
+                )
         finally:
-            await gate.owner_a.json("POST", f"/api/agent-api/keys/{created['id']}/revoke")
+            await gate.owner_a.json(
+                "POST", f"/api/agent-api/keys/{created['id']}/revoke"
+            )
         expect_status(await ext.get(read, headers=auth), 401)
 
 
@@ -240,48 +308,46 @@ async def _assistant_panel(gate: Gate, aid: str) -> None:
     require(
         bool(rows)
         and all(
-            r["provider"] == "e2e_scripted" and r["model_name"] == "document-artifact-scripted"
+            r["provider"] == "e2e_scripted"
+            and r["model_name"] == "document-artifact-scripted"
             for r in rows
         ),
         "Assistant requires a local scripted text_primary role",
     )
-    route = f"/api/agents/{aid}/assistant/message"
-    request = {"content": SCRIPTED_QUESTION, "session_id": str(uuid4())}
-    expect_status(await gate.other_b.send("POST", route, request), 404)
-    response = await gate.owner_a.send("POST", route, request)
-    expect_status(response, 200)
-    require(
-        "text/event-stream" in response.headers["content-type"],
-        "Assistant expected native SSE",
-    )
-    records = [
-        json.loads(line.removeprefix("data:").strip())
-        for line in response.text.splitlines()
-        if line.startswith("data:")
-    ]
-    endings = [
-        r for r in records if r.get("status") == "completed" and r.get("content") == SCRIPTED_ANSWER
-    ]
-    require(
-        len(endings) == 1 and "event: message_end" in response.text,
-        "Assistant lost the native completion event",
-    )
-    require("event: error" not in response.text, "Assistant emitted an error")
+    route = f"/api/agents/{aid}/assistant/conversation/settings"
+    expect_status(await gate.other_b.send("PUT", route, {}), 404)
+    bind = await gate.owner_a.json("PUT", route, {})
+    thread = bind["conversation_id"]
+    await _ag_ui_turn(gate, gate.owner_a, thread, SCRIPTED_QUESTION)
+    snap = await gate.owner_b.json("GET", f"/api/conversations/{thread}/ag-ui/snapshot")
+    _message_id(snap["messages"], "assistant", SCRIPTED_ANSWER)
 
 
-async def _legacy_branch_roundtrip(gate: Gate, cid: str, original: dict[str, Any]) -> None:
-    # An edit creates a sibling leaf. Selecting an ancestor alone follows its newest leaf.
+async def _branch_roundtrip(gate: Gate, cid: str, original: dict[str, Any]) -> None:
     base = f"/api/conversations/{cid}/messages"
     selected = original["active_checkpoint_id"]
     original_id = _message_id(original["messages"], "user", SCRIPTED_QUESTION)
-    revised = SCRIPTED_QUESTION + " after transport rollback"
-    edit = await gate.owner_a.send(
-        "POST", base + "/edit", {"message_id": original_id, "new_content": revised}
-    )
-    expect_status(edit, 200)
+    snap = await gate.owner_b.json("GET", f"/api/conversations/{cid}/ag-ui/snapshot")
+    candidates = [
+        link for link in snap["messageLinks"] if link["uiMessageId"] == original_id
+    ]
     require(
-        "event: message_end" in edit.text,
-        "legacy client could not edit an existing turn",
+        len(candidates) == 1 and bool(candidates[0]["parentCheckpointId"]),
+        "edit target has no unique parent checkpoint",
+    )
+    revised = SCRIPTED_QUESTION + " after switching branches"
+    await _ag_ui_turn(
+        gate,
+        gate.owner_a,
+        cid,
+        revised,
+        forwarded={
+            "moldy": {
+                "operation": "edit",
+                "checkpointId": candidates[0]["parentCheckpointId"],
+                "expectedHead": selected,
+            }
+        },
     )
     fork = await gate.owner_b.json("GET", base)
     fork_id = _message_id(fork["messages"], "user", revised)
@@ -298,13 +364,16 @@ async def _legacy_branch_roundtrip(gate: Gate, cid: str, original: dict[str, Any
     for expected in (original, fork, original):
         checkpoint = expected["active_checkpoint_id"]
         expect_status(
-            await gate.owner_b.send("POST", base + "/switch-branch", {"checkpoint_id": checkpoint}),
+            await gate.owner_b.send(
+                "POST", base + "/switch-branch", {"checkpoint_id": checkpoint}
+            ),
             204,
         )
         actual = await gate.owner_a.json("GET", base)
         require(
             actual["active_checkpoint_id"] == checkpoint
-            and [m["id"] for m in actual["messages"]] == [m["id"] for m in expected["messages"]],
+            and [m["id"] for m in actual["messages"]]
+            == [m["id"] for m in expected["messages"]],
             "switching branch selected the wrong message IDs or duplicated a turn",
         )
     after = await gate.sql(statement, (UUID(cid),))
@@ -329,7 +398,7 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
     )
     base = f"/api/conversations/{cid}"
     question = f"E2E_RUNTIME_FILESYSTEM_ARTIFACT_WRITE in /conversations/{cid}/"
-    await _legacy_turn(gate.owner_a, cid, question)
+    await _ag_ui_turn(gate, gate.owner_a, cid, question)
     old = await gate.owner_a.json("GET", base + "/messages")
     prior_checkpoint = old["active_checkpoint_id"]
     require(bool(prior_checkpoint), "file-producing turn has no branch checkpoint")
@@ -344,9 +413,13 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
             "comment": private_comment,
         },
     )
-    require(rating["message_id"] == message_id, "feedback attached to a different message")
+    require(
+        rating["message_id"] == message_id, "feedback attached to a different message"
+    )
     files = await gate.owner_a.json("GET", base + "/artifacts")
-    (artifact,) = [f for f in files if f["display_name"] == FILE_NAME and f["status"] == "ready"]
+    (artifact,) = [
+        f for f in files if f["display_name"] == FILE_NAME and f["status"] == "ready"
+    ]
     require(
         artifact["version_number"] >= 2,
         "scripted write and edit must both have persisted",
@@ -361,7 +434,9 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
             "threadId": cid,
             "runId": modern_run,
             "protocolVersion": "1.0",
-            "messages": [{"role": "user", "id": str(uuid4()), "content": SCRIPTED_QUESTION}],
+            "messages": [
+                {"role": "user", "id": str(uuid4()), "content": SCRIPTED_QUESTION}
+            ],
             "state": {},
             "context": [],
             "tools": [],
@@ -392,7 +467,11 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
     )
     for content, ui_id in ((FILE_TEXT, message_id), (SCRIPTED_ANSWER, current_id)):
         public_message_id = _message_id(snap["messages"], "assistant", content)
-        match = [link for link in snap["messageLinks"] if link["messageId"] == public_message_id]
+        match = [
+            link
+            for link in snap["messageLinks"]
+            if link["messageId"] == public_message_id
+        ]
         require(
             len(match) == 1 and match[0]["uiMessageId"] == ui_id,
             "public AG-UI message no longer maps to its protected message and feedback ID",
@@ -402,7 +481,9 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
         old_rating["id"] == rating["id"] and old_rating["comment"] == private_comment,
         "historical message feedback changed",
     )
-    artifact_after = await gate.owner_b.json("GET", base + f"/artifacts/{artifact['id']}")
+    artifact_after = await gate.owner_b.json(
+        "GET", base + f"/artifacts/{artifact['id']}"
+    )
     require(
         (artifact_after["version_id"], artifact_after["sha256"])
         == (artifact["version_id"], hash_value),
@@ -416,7 +497,7 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
     )
     for suffix in ("/messages", "/feedback", f"/artifacts/{artifact['id']}/content"):
         expect_status(await gate.other_b.send("GET", base + suffix), 404)
-    await _legacy_branch_roundtrip(gate, cid, current)
+    await _branch_roundtrip(gate, cid, current)
     await _share_roundtrip(gate, cid, SCRIPTED_ANSWER, private_comment, artifact["id"])
     await _agent_api(gate, aid)
     await _assistant_panel(gate, aid)
@@ -424,11 +505,12 @@ async def check_compatibility(gate: Gate) -> dict[str, object]:
         "historical_message_id": message_id,
         "artifact_version": artifact["version_id"],
         "artifact_hash": hash_value,
-        "native_and_standard_turns": 2,
-        "legacy_branch_edit": 1,
+        "standard_turns": 2,
+        "ag_ui_branch_edit": 1,
         "branch_switch_extra_runs": 0,
         "foreign_private_reads_denied": True,
         "public_share_revoked": True,
         "scripted_external_api_read_and_revoke": True,
-        "native_assistant_response": True,
+        "scripted_external_api_sse": True,
+        "ag_ui_assistant_response": True,
     }

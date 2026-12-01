@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { render, screen } from '../../../../tests/test-utils'
 import { RunActivityStrip } from '../run-activity-strip'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { RunActivity } from '@/lib/chat/activity-types'
 
 function activity(overrides: Partial<RunActivity>): RunActivity {
   return {

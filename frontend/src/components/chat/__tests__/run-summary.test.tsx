@@ -73,25 +73,37 @@ describe('RunSummaryPanel', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('reads only the root response of the selected failed run when opening its history', async () => {
-    const events = [
-      { type: 'TEXT_MESSAGE_CONTENT', delta: '안녕', rawEvent: { namespace: [] } },
-      { type: 'CUSTOM', value: { text: 'private reasoning' } },
-      { type: 'TEXT_MESSAGE_CONTENT', delta: 'child', rawEvent: { namespace: ['child'] } },
-      { type: 'TOOL_CALL_RESULT', content: 'tool payload' },
-      { type: 'TEXT_MESSAGE_CONTENT', delta: '하세요' },
-    ]
-    const body = events
-      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
-      .join('')
-    const fetch = vi.fn().mockResolvedValue(
-      new Response(body, {
-        headers: {
-          'X-Run-Id': 'run-1',
-          'X-Resume-Mode': 'replay',
-          'Content-Type': 'text/event-stream',
-        },
-      }),
-    )
+    const page = (events: object[], cursor: string, hasMore: boolean) =>
+      Response.json({ frames: events.map((event) => ({ event })), cursor, hasMore })
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        page(
+          [
+            { type: 'TEXT_MESSAGE_START', messageId: 'root', role: 'assistant' },
+            { type: 'TEXT_MESSAGE_CONTENT', messageId: 'root', delta: '안녕' },
+            { type: 'CUSTOM', value: { text: 'private reasoning' } },
+          ],
+          'first',
+          true,
+        ),
+      )
+      .mockResolvedValueOnce(
+        page(
+          [
+            {
+              type: 'TEXT_MESSAGE_CONTENT',
+              messageId: 'root',
+              delta: 'child',
+              subagentRunId: 'child-1',
+            },
+            { type: 'TOOL_CALL_RESULT', content: 'tool payload' },
+            { type: 'TEXT_MESSAGE_CONTENT', messageId: 'root', delta: '하세요' },
+          ],
+          'last',
+          false,
+        ),
+      )
     vi.stubGlobal('fetch', fetch)
     render(
       <ChatConversationContext.Provider value="conversation-1">
@@ -104,8 +116,16 @@ describe('RunSummaryPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: '활동 보기' }))
     expect(await screen.findByText('안녕하세요')).toBeInTheDocument()
     expect(screen.queryByText(/private reasoning|child|tool payload/)).not.toBeInTheDocument()
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('/conversations/conversation-1/runs/run-1/ag-ui-stream'),
+    const url = '/conversations/conversation-1/ag-ui/events?physicalRunId=run-1'
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(url),
+      expect.objectContaining({ method: 'GET', credentials: 'include' }),
+    )
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(url + '&after=first'),
       expect.objectContaining({ method: 'GET', credentials: 'include' }),
     )
   })

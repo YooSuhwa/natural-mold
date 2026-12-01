@@ -9,7 +9,7 @@ import {
 import { completedTodoCount, TodosBody } from '@/components/chat/deepagents-todos'
 import { CollapsiblePill } from '@/components/chat/tool-ui/collapsible-pill'
 import { cn } from '@/lib/utils'
-import type { DeepAgentsStateSnapshot } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
 
 interface DeepAgentsStatePanelProps extends DeepAgentsStateFileActions {
   readonly state: DeepAgentsStateSnapshot

@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { conversationsApi } from '@/lib/api/conversations'
-import type { ChatRuntimeMode } from '@/lib/chat/runtime-mode'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 
 interface DraftConversationState {
@@ -14,7 +13,6 @@ interface DraftConversationState {
 interface UseLangGraphDraftConversationOptions {
   readonly agentId: string
   readonly isDraftConversation: boolean
-  readonly runtimeMode: ChatRuntimeMode
   readonly onConversationId: (conversationId: string) => void
 }
 
@@ -33,21 +31,12 @@ const EMPTY_STATE: DraftConversationState = {
   error: null,
 }
 
-function draftKey(
-  agentId: string,
-  isDraftConversation: boolean,
-  runtimeMode: ChatRuntimeMode,
-): string | null {
-  return isDraftConversation && runtimeMode !== 'legacy' ? agentId : null
-}
-
 export function useLangGraphDraftConversation({
   agentId,
   isDraftConversation,
-  runtimeMode,
   onConversationId,
 }: UseLangGraphDraftConversationOptions): UseLangGraphDraftConversationResult {
-  const key = draftKey(agentId, isDraftConversation, runtimeMode)
+  const key = isDraftConversation ? agentId : null
   const [state, setState] = useState<DraftConversationState>(EMPTY_STATE)
   const requestKeyRef = useRef<string | null>(null)
   const requestTokenRef = useRef<symbol | null>(null)

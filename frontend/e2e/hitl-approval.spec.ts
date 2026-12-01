@@ -104,22 +104,26 @@ async function confirmNativeRejection(
   expect(accepted.publicRunId).not.toBe(initial?.runId)
   expect(accepted.physicalRunId).toBeTruthy()
   expect(accepted.physicalRunId).not.toBe(parentId)
+  const runId = accepted.physicalRunId
+  if (!runId) throw new Error('Approval response did not identify its physical run')
   await expect
     .poll(
       async () => {
-        const { runs } = await getJson<{
-          runs: { id: string; parent_run_id: string | null; status: string; source: string }[]
-        }>(request, api + '/history')
+        const [run, traces] = await Promise.all([
+          getJson<{ id: string; parent_run_id: string | null; status: string; source: string }>(
+            request,
+            api + '/runs/' + runId,
+          ),
+          getJson<{ assistant_msg_id: string }[]>(request, api + '/traces'),
+        ])
         return {
-          total: runs.length,
-          children: runs
-            .filter((run) => run.parent_run_id === parentId)
-            .map((run) => [run.id, run.source, run.status]),
+          traceIds: [...new Set(traces.map((trace) => trace.assistant_msg_id))].sort(),
+          child: [run.id, run.parent_run_id, run.source, run.status],
         }
       },
       { timeout: 30_000 },
     )
-    .toEqual({ total: 2, children: [[accepted.physicalRunId, 'resume', 'completed']] })
+    .toEqual({ traceIds: [parentId, runId].sort(), child: [runId, parentId, 'resume', 'completed'] })
   return { ...issuers[0], physicalRunId: parentId, interruptId, actionIndex: 0, decision: 'reject' }
 }
 
@@ -179,27 +183,30 @@ test.describe('HITL tool approval — reject', () => {
   })
 
   test.afterAll(async ({ request }) => {
-    if (agentId) await request.delete(`${API}/api/agents/${agentId}`, { headers: csrf })
+    if (agentId) {
+      const deleted = await request.delete(`${API}/api/agents/${agentId}`, {
+        headers: await login(request),
+      })
+      expect(deleted.status()).toBe(204)
+    }
   })
 
   test('rejecting an execute_in_skill approval skips the tool', async ({ page, request }) => {
     test.setTimeout(120_000)
     const observer = observeApprovalCard(page, { apiBase: API, conversationId, agentId })
-    const native = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
     const commands: Request[] = []
     let legacyWrites = 0
     const api = `${API}/api/conversations/${conversationId}`
-    if (native)
-      page.on('request', (req) => {
-        if (req.method() !== 'POST') return
-        if (req.url() === api + '/ag-ui/runs') commands.push(req)
-        if (
-          req.url() === api + '/messages' ||
-          req.url().startsWith(api + '/messages/') ||
-          req.url() === api + '/langgraph/threads/' + conversationId + '/commands'
-        )
-          legacyWrites++
-      })
+    page.on('request', (req) => {
+      if (req.method() !== 'POST') return
+      if (req.url() === api + '/ag-ui/runs') commands.push(req)
+      if (
+        req.url() === api + '/messages' ||
+        req.url().startsWith(api + '/messages/') ||
+        req.url() === api + '/langgraph/threads/' + conversationId + '/commands'
+      )
+        legacyWrites++
+    })
     try {
       await page.goto(`/agents/${agentId}/conversations/${conversationId}`)
       const form = page.locator('form[data-moldy-thread-composer]').last()
@@ -213,19 +220,14 @@ test.describe('HITL tool approval — reject', () => {
       await page.getByRole('button', { name: '거부', exact: true }).last().click()
       const confirm = page.getByRole('button', { name: '거부 확인' }).last()
       await expect(confirm).toBeEnabled()
-      let expectedDecision
-      if (native) {
-        expect(commands.length).toBe(1)
-        expectedDecision = await confirmNativeRejection(
-          page,
-          request,
-          conversationId,
-          commands[0],
-          confirm,
-        )
-      } else {
-        await confirm.click()
-      }
+      expect(commands.length).toBe(1)
+      const expectedDecision = await confirmNativeRejection(
+        page,
+        request,
+        conversationId,
+        commands[0],
+        confirm,
+      )
       const rejectedBadge = page.getByText('거부됨').last()
       await expect(rejectedBadge).toBeVisible({ timeout: 30_000 })
       await expect(page.getByText('승인 응답을 전송하지 못했습니다. 다시 시도하세요.')).toHaveCount(
@@ -242,40 +244,36 @@ test.describe('HITL tool approval — reject', () => {
       const artifacts = await getJson<{ display_name: string }[]>(request, api + '/artifacts')
       expect(artifacts.map((a) => a.display_name)).not.toContain('moldy-docx-demo.docx')
 
-      if (expectedDecision) {
-        expect(commands.length).toBe(2)
-        const [snapshot] = await Promise.all([
-          page.waitForResponse(
-            (r) => r.request().method() === 'GET' && r.url() === api + '/ag-ui/snapshot',
-          ),
-          page.reload(),
-        ])
-        expect(snapshot.ok()).toBe(true)
-        const data = z
-          .object({
-            threadId: z.string(),
-            interrupts: z.array(z.unknown()),
-            approvalDecisions: z.tuple([
-              z.object({
-                messageId: z.string(),
-                toolCallId: z.string(),
-                physicalRunId: z.string(),
-                interruptId: z.string(),
-                actionIndex: z.number().int(),
-                decision: z.literal('reject'),
-                subagentRunId: z.null().optional(),
-              }),
-            ]),
-          })
-          .parse(await snapshot.json())
-        expect(data.threadId).toBe(conversationId)
-        expect(data.interrupts).toEqual([])
-        expect(data.approvalDecisions[0]).toMatchObject(expectedDecision)
-        await expect(rejectedBadge).toBeVisible({ timeout: 30_000 })
-        await expect(page.getByRole('button', { name: '거부 확인' })).toHaveCount(0)
-        expect(commands.length).toBe(2)
-        expect(legacyWrites).toBe(0)
-      }
+      expect(commands.length).toBe(2)
+      const [snapshot] = await Promise.all([
+        request.get(api + '/ag-ui/snapshot'),
+        page.reload(),
+      ])
+      expect(snapshot.ok()).toBe(true)
+      const data = z
+        .object({
+          threadId: z.string(),
+          interrupts: z.array(z.unknown()),
+          approvalDecisions: z.tuple([
+            z.object({
+              messageId: z.string(),
+              toolCallId: z.string(),
+              physicalRunId: z.string(),
+              interruptId: z.string(),
+              actionIndex: z.number().int(),
+              decision: z.literal('reject'),
+              subagentRunId: z.null().optional(),
+            }),
+          ]),
+        })
+        .parse(await snapshot.json())
+      expect(data.threadId).toBe(conversationId)
+      expect(data.interrupts).toEqual([])
+      expect(data.approvalDecisions[0]).toMatchObject(expectedDecision)
+      await expect(rejectedBadge).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByRole('button', { name: '거부 확인' })).toHaveCount(0)
+      expect(commands.length).toBe(2)
+      expect(legacyWrites).toBe(0)
     } catch (error) {
       await observer.attachOnFailure(test.info()).catch(() => undefined)
       throw error

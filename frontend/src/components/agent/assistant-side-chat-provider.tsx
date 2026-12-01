@@ -7,29 +7,21 @@ import {
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from 'react'
 import { Provider as JotaiProvider } from 'jotai'
 import { useTranslations } from 'next-intl'
 import { usePathname } from 'next/navigation'
 
-import { AssistantPanel, type AssistantPanelSession } from './assistant-panel'
+import { AssistantPanel } from './assistant-panel'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSession } from '@/lib/auth/session'
-import type { Message } from '@/lib/types'
 
 export interface AssistantSideChatTarget {
   readonly agentId: string
   readonly agentName: string
-}
-
-interface RetainedAssistantSession {
-  readonly sessionId: string
-  readonly messages: Message[]
 }
 
 interface AssistantSideChatContextValue {
@@ -68,7 +60,6 @@ function AssistantSideChatProviderForUser({ children }: { readonly children: Rea
   const pathname = usePathname()
   const [target, setTarget] = useState<AssistantSideChatTarget | null>(null)
   const [visibility, setVisibility] = useState({ isOpen: false, pathname })
-  const [sessions, setSessions] = useState<Record<string, RetainedAssistantSession>>({})
   const returnFocusRef = useRef<HTMLElement | null>(null)
   const routeAgentId = pathname.match(AGENT_ROUTE_PATTERN)?.[1]
 
@@ -82,13 +73,6 @@ function AssistantSideChatProviderForUser({ children }: { readonly children: Rea
   const openForAgent = useCallback(
     (nextTarget: AssistantSideChatTarget, returnFocusTo?: HTMLElement | null) => {
       returnFocusRef.current = returnFocusTo ?? null
-      setSessions((current) => {
-        if (current[nextTarget.agentId]) return current
-        return {
-          ...current,
-          [nextTarget.agentId]: { sessionId: crypto.randomUUID(), messages: [] },
-        }
-      })
       setTarget(nextTarget)
       setVisibility({ isOpen: true, pathname })
     },
@@ -111,46 +95,16 @@ function AssistantSideChatProviderForUser({ children }: { readonly children: Rea
   return (
     <AssistantSideChatContext.Provider value={value}>
       {children}
-      <AssistantSideChat sessions={sessions} setSessions={setSessions} />
+      <AssistantSideChat />
     </AssistantSideChatContext.Provider>
   )
 }
 
-interface AssistantSideChatProps {
-  readonly sessions: Readonly<Record<string, RetainedAssistantSession>>
-  readonly setSessions: Dispatch<SetStateAction<Record<string, RetainedAssistantSession>>>
-}
-
-function AssistantSideChat({ sessions, setSessions }: AssistantSideChatProps) {
+function AssistantSideChat() {
   const { close, isOpen, target } = useAssistantSideChat()
   const isMobile = useIsMobile()
   const t = useTranslations('agent.assistant')
-  const retainedSession = target ? sessions[target.agentId] : undefined
-
-  const commitMessages = useCallback(
-    (messages: Message[]) => {
-      if (!target) return
-      setSessions((current) => {
-        const currentSession = current[target.agentId]
-        if (!currentSession) return current
-        return {
-          ...current,
-          [target.agentId]: {
-            ...currentSession,
-            messages: [...currentSession.messages, ...messages],
-          },
-        }
-      })
-    },
-    [setSessions, target],
-  )
-
-  const session = useMemo<AssistantPanelSession | null>(() => {
-    if (!retainedSession) return null
-    return { ...retainedSession, onMessagesCommit: commitMessages }
-  }, [commitMessages, retainedSession])
-
-  if (!target || !session) return null
+  if (!target) return null
 
   const panel = (
     <JotaiProvider>
@@ -158,7 +112,8 @@ function AssistantSideChat({ sessions, setSessions }: AssistantSideChatProps) {
         key={target.agentId}
         agentId={target.agentId}
         agentName={target.agentName}
-        session={session}
+        active={isOpen}
+        panel="global"
         showHeader={!isMobile}
         onClose={close}
       />

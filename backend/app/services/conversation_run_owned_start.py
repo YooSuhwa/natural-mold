@@ -13,7 +13,12 @@ from app.agent_runtime.runtime.direct_stream_retry import (
     configured_attempts,
     direct_stream_retry_for,
 )
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AssistantGraphConfig,
+    BuilderGraphConfig,
+    WorkflowEditGraphConfig,
+)
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.chat_recovery.identity import (
     RecoveryPolicyChanged,
@@ -126,7 +131,9 @@ async def prepare_owned_start(
         cfg, guardrail_rules=pinned.rules, guardrail_resolved=True, tool_risk=pinned.tool_risk
     )
     transition = _transition_to_running
-    if (
+    if isinstance(cfg, AssistantGraphConfig | BuilderGraphConfig | WorkflowEditGraphConfig):
+        transition = partial(_transition_to_running, require_owner_fence=True)
+    elif (
         settings.chat_run_recovery_enabled
         and moldy_source in {"chat", "start"}
         and cfg.run_path == "chat"

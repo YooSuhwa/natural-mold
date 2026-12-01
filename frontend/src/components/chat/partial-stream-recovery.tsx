@@ -3,7 +3,7 @@
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
-import type { PartialModelOutput } from '@/lib/chat/langgraph-runtime/partial-model-output'
+import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 
 /** Draft a fresh message. The original request and tool arguments never enter the composer. */
 export function PartialStreamRecovery({ output }: { readonly output: PartialModelOutput }) {

@@ -120,7 +120,8 @@ async def _lock_approval_rows(
     tool_slots = [
         approvals.PendingInterrupt(ident, item["value"], tuple(item["ns"]))
         for ident, item in slots.items()
-        if approvals.approval_actions(item["value"]) is not None
+        if checkpoint.native_kinds.get(ident) != "builder"
+        and approvals.approval_actions(item["value"]) is not None
     ]
     reconstructed: frozenset[UUID] = frozenset()
     if tool_slots:

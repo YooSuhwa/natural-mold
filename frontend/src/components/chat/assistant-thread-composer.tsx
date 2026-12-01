@@ -32,6 +32,7 @@ import { AttachmentChip } from '@/components/chat/assistant-composer-attachment'
 import { ComposerDictationControl } from '@/components/chat/composer-dictation-control'
 import type { DictationAvailability } from '@/components/chat/use-browser-dictation'
 import { ApplyNowControl, RunSteerHistory } from '@/components/chat/run-steer-controls'
+import { useOptionalServerMessageQueueController } from '@/lib/chat/message-queue/server-message-queue-context'
 import { ServerMessageQueuePanel } from '@/components/chat/message-queue/server-message-queue-panel'
 import { followupEnabledAtom } from '@/lib/stores/chat-followup'
 import {
@@ -62,6 +63,7 @@ export interface ThreadComposerProps {
   readonly contextWindow?: number | null
   readonly compact?: boolean
   readonly enableAttachments?: boolean
+  readonly enableComposerResources?: boolean
   readonly enableMessageQueue?: boolean
   readonly enableRunSteer?: boolean
   readonly focusKey?: string | null
@@ -80,6 +82,7 @@ export function ThreadComposer({
   contextWindow,
   compact,
   enableAttachments = false,
+  enableComposerResources = true,
   enableMessageQueue = false,
   enableRunSteer = false,
   focusKey,
@@ -100,7 +103,8 @@ export function ThreadComposer({
   const tContext = useTranslations('chat.resourceContext')
   const conversationId = useChatConversationId()
   const setRightRail = useSetAtom(chatRightRailAtom)
-  useInvalidateFilesOnRunComplete(conversationId)
+  const resourceConversationId = enableComposerResources ? conversationId : null
+  useInvalidateFilesOnRunComplete(resourceConversationId)
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [attachmentButton, setAttachmentButton] = useState<HTMLButtonElement | null>(null)
   const aui = useAui()
@@ -110,6 +114,7 @@ export function ThreadComposer({
     resourceContextResetKey,
     conversationId === sideChat?.sideId ? sideChat?.draft.current?.references : undefined,
   )
+  const queueController = useOptionalServerMessageQueueController()
   const agUi = useContext(AgUiChatActionContext)
   const { sendQueued, isSubmitting } = useAgUiQueueComposer(
     agUi,
@@ -119,7 +124,9 @@ export function ThreadComposer({
   const steerTarget = useContext(ChatSteerTargetContext)
   const approvalRunId = enableRunSteer && steerAllowed ? steerTarget?.approvalRunId : undefined
   const serverQueueSend =
-    agUi && (agUi.shouldQueue || isRunning || isSubmitting) ? sendQueued : undefined
+    enableMessageQueue && agUi && (agUi.shouldQueue || isRunning || isSubmitting)
+      ? sendQueued
+      : undefined
   const canStop = agUi?.canStopActiveRun ?? isRunning
   const stop = useCallback(async () => {
     try {
@@ -148,22 +155,31 @@ export function ThreadComposer({
     // A second press while the first is still on its way must not offer to stop the run.
     if (aui.composer.getState().isEmpty || runSteer.submitting) return
     if (runSteer.ready) runSteer.send()
-    else setApplyNowOpen(true)
+    else if (enableMessageQueue && !approvalRunId) setApplyNowOpen(true)
   }
-  const runtimeQueue = useAuiState((s) => s.thread.isRunning && s.thread.capabilities.queue)
+  const runtimeQueue = useAuiState(
+    (s) => enableMessageQueue && s.thread.isRunning && s.thread.capabilities.queue,
+  )
+  const steerOnly = !enableMessageQueue && enableRunSteer && steerAllowed && isRunning
   // The choice belongs to the work that was running when it was opened.
-  if (applyNowOpen && !approvalRunId && !serverQueueSend && !runtimeQueue) setApplyNowOpen(false)
+  if (applyNowOpen && !steerOnly && !approvalRunId && !serverQueueSend && !runtimeQueue)
+    setApplyNowOpen(false)
   const runningEnter = useMySettingValue(CHAT_RUNNING_ENTER) === 'steer' ? 'steer' : 'queue'
-  const keySend = approvalRunId
-    ? applyNow
-    : serverQueueSend || runtimeQueue
-      ? (now: boolean) => (now ? applyNow() : sendToQueue(false))
-      : undefined
-  const resourceCandidates = useResourceContextCandidates({ conversationId, linkedSkills })
-  useFollowupSuggestion(conversationId)
+  const keySend =
+    approvalRunId || steerOnly
+      ? applyNow
+      : serverQueueSend || runtimeQueue
+        ? (now: boolean) => (now && enableRunSteer ? applyNow() : sendToQueue(false))
+        : undefined
+  const resourceCandidates = useResourceContextCandidates({
+    conversationId: resourceConversationId,
+    linkedSkills,
+    enabled: enableComposerResources,
+  })
+  useFollowupSuggestion(resourceConversationId)
   const [followupEnabled, setFollowupEnabled] = useAtom(followupEnabledAtom)
   const { ghostText, handleGhostKeyDown, acceptGhost } = useFollowupGhost(
-    conversationId,
+    resourceConversationId,
     composerTextareaRef,
   )
   const { handleHistoryKeyDown } = useComposerHistory(conversationId)
@@ -207,7 +223,7 @@ export function ThreadComposer({
     return createChatCommands(
       {
         ...commandActions,
-        openFilesRail: conversationId ? openFilesPanel : undefined,
+        openFilesRail: resourceConversationId ? openFilesPanel : undefined,
         openFilePicker: enableAttachments ? openFilePicker : undefined,
         retryLastFailedInput,
         stopRunAndPauseQueue: canStop ? stop : undefined,
@@ -220,7 +236,7 @@ export function ThreadComposer({
     aui,
     commandActions,
     commandCopy,
-    conversationId,
+    resourceConversationId,
     enableAttachments,
     canStop,
     stop,
@@ -235,16 +251,16 @@ export function ThreadComposer({
       className="moldy-chat-card relative z-20 overflow-visible @container"
       data-moldy-thread-composer
       onSubmit={
-        approvalRunId || serverQueueSend
+        approvalRunId || serverQueueSend || isRunning
           ? (event) => {
               event.preventDefault()
-              if (approvalRunId) applyNow()
+              if (approvalRunId || steerOnly) applyNow()
               else void serverQueueSend?.(false)
             }
           : undefined
       }
     >
-      {enableMessageQueue ? (
+      {enableMessageQueue && queueController ? (
         <ServerMessageQueuePanel
           steerRunId={
             enableRunSteer && steerAllowed ? (approvalRunId ?? steerTarget?.activeRunId) : null
@@ -325,6 +341,7 @@ export function ThreadComposer({
               autoFocusKey={focusKey}
               placeholder={ghostVisible ? '' : t('placeholder')}
               submitMode="enter"
+              enableRuntimeQueue={enableMessageQueue}
               queueSend={keySend}
               runningEnter={runningEnter}
               onKeyDown={(event) => {
@@ -395,7 +412,7 @@ export function ThreadComposer({
             focusKey={focusKey}
             onStart={onDictationStart}
           />
-          {conversationId && (
+          {resourceConversationId && (
             <Button
               type="button"
               size="icon-sm"
@@ -408,7 +425,7 @@ export function ThreadComposer({
               <FolderOpenIcon className="size-4" />
             </Button>
           )}
-          {conversationId && (
+          {resourceConversationId && (
             <Button
               type="button"
               size="icon-sm"
@@ -449,30 +466,27 @@ export function ThreadComposer({
               </Button>
             </ComposerPrimitive.Send>
           </AuiIf>
-          <AuiIf
-            condition={(s) =>
-              Boolean(approvalRunId || serverQueueSend) ||
-              (s.thread.isRunning && s.thread.capabilities.queue)
-            }
-          >
+          {(approvalRunId || steerOnly || serverQueueSend || runtimeQueue) && (
             <>
-              {!approvalRunId && (
+              {enableMessageQueue && !approvalRunId && (
                 <QueueSendButton
                   label={tQueue('sendNext')}
                   onSend={sendToQueue}
                   pending={isSubmitting}
                 />
               )}
-              <ApplyNowControl
-                allowRestart={!approvalRunId}
-                open={applyNowOpen}
-                onOpenChange={setApplyNowOpen}
-                steer={runSteer}
-                onInterrupt={() => sendToQueue(true)}
-                pending={isSubmitting}
-              />
+              {enableRunSteer && (enableMessageQueue || runSteer.visible) && (
+                <ApplyNowControl
+                  allowRestart={enableMessageQueue && !approvalRunId}
+                  open={applyNowOpen}
+                  onOpenChange={setApplyNowOpen}
+                  steer={runSteer}
+                  onInterrupt={() => sendToQueue(true)}
+                  pending={isSubmitting}
+                />
+              )}
             </>
-          </AuiIf>
+          )}
           {canStop && <StopButton onStop={stop} />}
         </div>
       </div>

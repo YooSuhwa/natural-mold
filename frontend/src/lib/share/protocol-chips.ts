@@ -140,10 +140,20 @@ function _withDedupeKey(chipInfo: OrderedChip, dedupeKey: string | undefined): P
   return dedupeKey ? { ...chipInfo, dedupeKey } : chipInfo
 }
 
+function _subagentNamespace(evt: ProtocolTraceEvent): string[] {
+  const namespace = _protocolNamespace(evt)
+  if (namespace.length) return namespace
+  const data = asRecord(_protocolData(evt))
+  const declared = data.namespace ?? data.path
+  return Array.isArray(declared)
+    ? declared.filter((part): part is string => typeof part === 'string')
+    : []
+}
+
 function _subagentFromProtocol(evt: ProtocolTraceEvent, order: number): ProtocolOrderedChip | null {
   if (!['lifecycle', 'tasks', 'subagents', 'subgraphs'].includes(evt.method)) return null
   const data = asRecord(_protocolData(evt))
-  const namespace = _protocolNamespace(evt)
+  const namespace = _subagentNamespace(evt)
   const title =
     text(data.name) ??
     text(data.graph_name) ??
@@ -151,9 +161,14 @@ function _subagentFromProtocol(evt: ProtocolTraceEvent, order: number): Protocol
     text(data.subagent_type) ??
     namespace.at(-1)
   if (!title) return null
+  const cause = asRecord(data.cause)
+  const toolCallId = text(cause.type === 'toolCall' ? cause.tool_call_id : data.tool_call_id)
+  const issuer = toolCallId
+    ? [...namespace.slice(0, -1), _toolNamespaceFromCallId(toolCallId)]
+    : namespace
   return _withDedupeKey(
     chip('subagent', _protocolStatus(data), title, order),
-    _subagentDedupeKey(title, namespace),
+    _subagentDedupeKey(title, issuer),
   )
 }
 
@@ -208,7 +223,7 @@ export function protocolChips(events: TraceEvent[]): ChipInfo[] {
     if (evt.method === 'tools') _addToolsEvent(tools, evt, order)
     const subagent = _subagentFromProtocol(evt, order)
     if (subagent) {
-      const key = subagent.dedupeKey ?? `${subagent.title}:${_protocolNamespace(evt).join('/')}`
+      const key = `${subagent.title}:${_subagentNamespace(evt).join('/')}`
       if (!seenSubagents.has(key)) {
         seenSubagents.add(key)
         direct.push(subagent)

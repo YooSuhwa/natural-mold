@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
 import { DeepAgentsStatePanel } from '../deepagents-state-panel'
-import type { DeepAgentsStateSnapshot } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
 import { downloadApiFile } from '@/lib/hooks/use-api-object-url'
 
 vi.mock('@/lib/hooks/use-api-object-url', () => ({

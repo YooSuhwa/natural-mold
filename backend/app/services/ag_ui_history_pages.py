@@ -1,5 +1,7 @@
 """Page across whole turns on the authorized, selected checkpoint transcript."""
 
+from bisect import bisect_left
+
 from app.schemas.ag_ui_snapshot import AgUiHistoryPage, AgUiSnapshot
 from app.schemas.conversation_graph_input import INBOX_STEER_AUTHOR, STEER_AUTHOR
 from app.services.ag_ui_read_target import snapshot_required
@@ -60,7 +62,7 @@ def history_page(snapshot: AgUiSnapshot, *, before: str | None, turns: int) -> A
         end = positions.get(before, -1)
         if end <= 0 or end not in starts:
             raise snapshot_required()
-    first = [index for index in starts if index < end][-turns]
+    first = starts[max(0, bisect_left(starts, end) - turns)]
     included: set[str] = set()
     messages = []
     for message in snapshot.messages:

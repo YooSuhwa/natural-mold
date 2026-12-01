@@ -6,18 +6,20 @@ from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.exceptions import AppError
 from app.models.agent import Agent
+from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.daily_spend_agent import DailySpendAgent
 from app.tenancy import limits
 from app.tenancy.limits import admit_run
 from tests.authz.e01_support import add_agent
 from tests.authz.e08_support import add_conversation
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.h03_support import (
     OTHER,
     TEST_ORG_ID,
@@ -176,11 +178,18 @@ async def test_chat_start_answers_429_with_the_scope(
 ) -> None:
     await spend(db, "3", agent_id=agent.id)
     await set_agent_limit(db, agent.id, "3")
+    draft = await client.post(f"/api/agents/{agent.id}/conversations/draft")
+    assert draft.status_code == 201, draft.text
+    conversation_id = draft.json()["id"]
     response = await client.post(
-        f"/api/agents/{agent.id}/conversations/start", json={"content": "hi"}
+        f"/api/conversations/{conversation_id}/ag-ui/runs", json=ag_ui_run_input(conversation_id)
     )
     assert response.status_code == 429, response.text
     error = response.json()["error"]
     assert error["code"] == "quota_exceeded"
     assert (error["details"]["kind"], error["details"]["scope"]) == ("monthly_spend", "agent")
     assert set(error["details"]) == {"kind", "scope", "resets_at"}  # owner, no oversight
+    assert (
+        await db.scalar(select(Conversation.source).where(Conversation.id == UUID(conversation_id)))
+        == "draft"
+    )

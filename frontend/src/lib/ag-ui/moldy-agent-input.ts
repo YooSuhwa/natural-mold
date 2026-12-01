@@ -12,6 +12,7 @@ const commandOptions = z
     operation: z.enum(['edit', 'regenerate', 'retry']).optional(),
     retryInputId: z.string().uuid().optional(),
     strategy: z.enum(['enqueue', 'interrupt']).optional(),
+    workflowRevision: z.number().int().positive().optional(),
   })
   .strict()
 
@@ -21,6 +22,14 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
+}
+
+export function initialChatRunId(conversationId: string, forwardedProps: unknown) {
+  const config = record(record(forwardedProps).runConfig)
+  if (config.initialSkillBuilderRequest === true) return `skill-builder-initial:${conversationId}`
+  if (config.initialAgentBuilderRequest === true) return `agent-builder-initial:${conversationId}`
+  if (config.initialAssistantRequest === true) return `assistant-initial:${conversationId}`
+  return undefined
 }
 
 function normalizeDelta(message: Message, options: MoldyRunOptions): Message {
@@ -61,7 +70,11 @@ function normalizeDelta(message: Message, options: MoldyRunOptions): Message {
 }
 
 /** Persisted chat state, credentials and tool definitions are resolved by the worker. */
-export function moldyCommandInput(input: RunAgentInput, conversationId: string): RunAgentInput {
+export function moldyCommandInput(
+  input: RunAgentInput,
+  conversationId: string,
+  workflowRevision?: number,
+): RunAgentInput {
   if (input.threadId !== conversationId) throw new Error('Chat thread changed during submission.')
   const command: RunAgentInput = {
     threadId: conversationId,
@@ -80,6 +93,8 @@ export function moldyCommandInput(input: RunAgentInput, conversationId: string):
   const props = record(input.forwardedProps)
   const config = record(props.runConfig)
   const options = commandOptions.parse(config.moldy ?? props.moldy ?? {})
+  if (options.operation === undefined && workflowRevision !== undefined)
+    options.workflowRevision = workflowRevision
   if (config.resource_context !== undefined) {
     const resources = resourceContextReferencesSchema.parse(config.resource_context)
     options.resourceContext = { resources }
@@ -88,7 +103,11 @@ export function moldyCommandInput(input: RunAgentInput, conversationId: string):
   if (options.operation !== 'regenerate' && options.operation !== 'retry') {
     const delta = input.messages.at(-1)
     if (!delta) throw new Error('A new chat command requires a message.')
-    command.messages = [normalizeDelta(delta, options)]
+    const message = normalizeDelta(delta, options)
+    if (initialChatRunId(conversationId, input.forwardedProps) === input.runId) {
+      message.id = input.runId
+    }
+    command.messages = [message]
   }
   if (Object.keys(options).length) command.forwardedProps = { moldy: options }
   return command

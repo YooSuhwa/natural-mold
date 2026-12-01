@@ -319,6 +319,7 @@ _UNGOVERNED = (
     "models/",
     "e2e_mcp_apps_fixture_service.py",
     "skill_builder_hidden_agent.py",
+    "private_chat_carrier.py",
 )
 _MAKES_A_ROW = re.compile(r"^\s*(?:\w+ = )?(?:Tool|McpServer|Skill|Agent)\($", re.MULTILINE)
 

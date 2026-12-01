@@ -1,10 +1,10 @@
+import { act } from '@testing-library/react'
 import { render, screen, waitFor } from '../test-utils'
 import { useEffect } from 'react'
 import ChatPage from '@/app/agents/[agentId]/conversations/[conversationId]/page'
 import * as chatRuntime from '@/components/chat/chat-runtime-section'
 import * as pinnedSummary from '@/components/chat/pinned-conversation-summary'
 import * as readiness from '@/components/readiness/agent-readiness-gate'
-import * as runtimeMode from '@/lib/chat/runtime-mode'
 import * as jotai from 'jotai'
 import { useMoldyAgUiActivityEffects } from '@/lib/ag-ui/activity-effects'
 import { sessionTokenUsageAtom, latestTurnUsageAtom } from '@/lib/stores/chat-store'
@@ -172,20 +172,8 @@ vi.mock('@/lib/hooks/use-conversation-title', () => ({
   useConversationTitle: (...args: unknown[]) => mockUseConversationTitle(...args),
 }))
 
-vi.mock('@/lib/chat/runtime-mode', () => ({
-  getChatRuntimeMode: () => 'legacy',
-}))
-
 vi.mock('@/components/shared/delete-confirm-dialog', () => ({
   DeleteConfirmDialog: () => null,
-}))
-
-const mockStreamChat = vi.fn()
-const mockStreamStartConversation = vi.fn()
-
-vi.mock('@/lib/sse/stream-chat', () => ({
-  streamChat: (...args: unknown[]) => mockStreamChat(...args),
-  streamStartConversation: (...args: unknown[]) => mockStreamStartConversation(...args),
 }))
 
 const mockToastError = vi.fn()
@@ -214,56 +202,17 @@ describe('ChatPage', () => {
       data: [],
       isLoading: false,
     })
-    mockStreamChat.mockClear()
-    mockStreamStartConversation.mockClear()
+
+
     mockPush.mockClear()
     mockReplace.mockClear()
     mockToastError.mockClear()
-  })
-
-  it('renders chat input area', () => {
-    render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'conv-1',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-    expect(screen.getByPlaceholderText('메시지 입력...')).toBeInTheDocument()
-  })
-
-  it.each([
-    ['cold', { data: undefined, isLoading: false }],
-    ['loading', { data: undefined, isLoading: true }],
-    ['unidentified', { data: [], source: null, isLoading: false }],
-    ['failed', { data: [], source: 'ui', isLoading: false, isError: true }],
-    ['independent', { data: [], source: 'independent_job', isLoading: false }],
-  ])('withholds the composer for a %s existing conversation', (_stage, history) => {
-    mockUseMessages.mockReturnValue(history)
-    render(
-      <ChatPage
-        params={
-          { agentId: 'agent-1', conversationId: 'conv-1' } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-    expect(screen.queryByPlaceholderText('메시지 입력...')).toBeNull()
   })
 
   it('restores cached AG-UI usage and clears stale totals when entering loading or draft routes', async () => {
     const store = jotai.createStore()
     const { useSetAtom } = await vi.importActual<typeof import('jotai')>('jotai')
     vi.spyOn(jotai, 'useSetAtom').mockImplementation(useSetAtom)
-    vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue('ag_ui')
     vi.spyOn(conversationsApi, 'createDraft').mockReturnValue(new Promise(() => {}))
     const activities = [] as const
     const displayFor = (messages: typeof mockMessageList) => ({
@@ -332,49 +281,6 @@ describe('ChatPage', () => {
     }
   })
 
-  it('renders loading skeletons when messages loading', () => {
-    mockUseMessages.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    })
-    const { container } = render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'conv-1',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-    const skeletons = container.querySelectorAll("[data-slot='skeleton']")
-    expect(skeletons.length).toBeGreaterThan(0)
-  })
-
-  it('renders message list when data loaded', () => {
-    mockUseMessages.mockReturnValue({
-      data: mockMessageList,
-      isLoading: false,
-    })
-    render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'conv-1',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-    expect(screen.getByText('Hello, how are you?')).toBeInTheDocument()
-  })
-
   it('shows resolved conversation title in header when loaded', () => {
     mockUseAgent.mockReturnValue({ data: mockAgent })
     render(
@@ -393,135 +299,7 @@ describe('ChatPage', () => {
     expect(screen.getByText('Test Conversation')).toBeInTheDocument()
   })
 
-  it('shows empty conversation prompt when no messages', () => {
-    mockUseMessages.mockReturnValue({
-      data: [],
-      isLoading: false,
-    })
-    render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'conv-1',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-    expect(screen.getAllByText('대화를 시작해보세요.').length).toBeGreaterThanOrEqual(1)
-  })
-
-  it('calls streamChat when message is sent', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event')
-    const user = userEvent.setup()
-
-    // Mock streamChat to return an async iterable that ends immediately
-    mockStreamChat.mockReturnValue(
-      (async function* () {
-        yield {
-          event: 'content_delta',
-          data: { content: 'Hello!' },
-        }
-        yield {
-          event: 'message_end',
-          data: {},
-        }
-      })(),
-    )
-
-    mockUseMessages.mockReturnValue({ data: [], isLoading: false })
-
-    render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'conv-1',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-
-    const textarea = screen.getByPlaceholderText('메시지 입력...')
-    await user.type(textarea, 'Test message')
-    const sendButton = screen.getByRole('button', { name: /전송/ })
-    await user.click(sendButton)
-
-    // streamChat: (conversationId, content, signal, options).
-    // P1-7 첨부 도입 후 chat-input이 빈 attachmentIds 배열을 항상 전달.
-    expect(mockStreamChat).toHaveBeenCalledWith(
-      'conv-1',
-      'Test message',
-      expect.any(AbortSignal),
-      expect.objectContaining({ attachmentIds: expect.any(Array) }),
-    )
-  })
-
-  it('renders draft conversation without loading server messages', () => {
-    mockUseAgent.mockReturnValue({ data: mockAgent })
-    mockUseMessages.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    })
-
-    const { container } = render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'new',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-
-    expect(mockUseMessages).toHaveBeenCalledWith('new', false)
-    expect(screen.getByPlaceholderText('메시지 입력...')).toBeInTheDocument()
-    expect(container.querySelectorAll("[data-slot='skeleton']")).toHaveLength(0)
-  })
-
-  it('keeps a fresh draft editable if its bootstrap response has no conversation ID', async () => {
-    const mode = vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue('langgraph_v3')
-    const listJobs = vi.spyOn(independentJobsApi, 'list')
-    let release!: () => void
-    const pending = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    server.use(
-      http.post('*/api/agents/agent-1/conversations/draft', async () => {
-        await pending
-        return HttpResponse.json({})
-      }),
-    )
-    const params = { agentId: 'agent-1', conversationId: 'new' }
-    const { container, unmount } = render(
-      <ChatPage params={params as unknown as Promise<typeof params>} />,
-    )
-    try {
-      expect(container.querySelector('[data-slot="skeleton"]')).toBeInTheDocument()
-      expect(listJobs).not.toHaveBeenCalled()
-      release()
-      expect(await screen.findByPlaceholderText('메시지 입력...')).toBeEnabled()
-      expect(listJobs).not.toHaveBeenCalled()
-    } finally {
-      release()
-      unmount()
-      mode.mockRestore()
-      listJobs.mockRestore()
-    }
-  })
-
   it('lists jobs for a server-created draft before it has a run', async () => {
-    const mode = vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue('langgraph_v3')
     const runtime = vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockReturnValue(<></>)
     const listJobs = vi.spyOn(independentJobsApi, 'list').mockResolvedValue({
       enabled: true,
@@ -545,131 +323,40 @@ describe('ChatPage', () => {
       expect(listJobs).toHaveBeenCalledWith('created-draft', null, expect.any(AbortSignal))
     } finally {
       unmount()
-      mode.mockRestore()
+
       runtime.mockRestore()
       listJobs.mockRestore()
     }
   })
 
-  it.each([null, 'latest-run'])('waits for history before listing jobs for %s', async (runId) => {
+  it('waits for durable AG-UI history before listing independent jobs', async () => {
     const listJobs = vi.spyOn(independentJobsApi, 'list').mockResolvedValue({
       enabled: true,
       parent_job: null,
       jobs: [],
       targets: [],
     })
+    const runtime = vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockReturnValue(<></>)
     const params = { agentId: 'agent-1', conversationId: 'conv-1' }
-    const page = () => <ChatPage params={params as unknown as Promise<typeof params>} />
-    mockUseMessages.mockReturnValue({ isLoading: true })
-    const { rerender, unmount } = render(page())
+    const view = render(<ChatPage params={params as unknown as Promise<typeof params>} />)
     try {
       expect(listJobs).not.toHaveBeenCalled()
-      mockUseMessages.mockReturnValue({
-        data: [],
-        latestRun: runId && { id: runId, conversation_id: params.conversationId },
-      })
-      rerender(page())
-      await waitFor(() => expect(listJobs).toHaveBeenCalledTimes(1))
-      expect(listJobs).toHaveBeenCalledWith(params.conversationId, runId, expect.any(AbortSignal))
-    } finally {
-      unmount()
-      listJobs.mockRestore()
-    }
-  })
-
-  it('restores the composer only after the new route has its own history', async () => {
-    const listJobs = vi.spyOn(independentJobsApi, 'list').mockResolvedValue({
-      enabled: true,
-      parent_job: null,
-      jobs: [],
-      targets: [],
-    })
-    const route = (conversationId: string) => {
-      const params = { agentId: 'agent-1', conversationId }
-      return <ChatPage params={params as unknown as Promise<typeof params>} />
-    }
-    const oldRun = { id: 'child-run', conversation_id: 'child-conversation' }
-    mockUseMessages.mockReturnValue({ data: [], source: 'independent_job', activeRun: oldRun })
-    const { rerender, unmount } = render(route('child-conversation'))
-    try {
-      expect(screen.queryByPlaceholderText('메시지 입력...')).not.toBeInTheDocument()
-      mockUseMessages.mockReturnValue({
-        data: [],
-        source: 'ui',
-        activeRun: oldRun,
-        isPlaceholderData: true,
-      })
-      rerender(route('ordinary-conversation'))
-      expect(screen.queryByPlaceholderText('메시지 입력...')).not.toBeInTheDocument()
-      expect(listJobs.mock.calls.some(([id]) => id === 'ordinary-conversation')).toBe(false)
-      mockUseMessages.mockReturnValue({
-        data: [],
-        source: 'ui',
-        activeRun: { id: 'ordinary-run', conversation_id: 'ordinary-conversation' },
-      })
-      rerender(route('ordinary-conversation'))
-      expect(await screen.findByPlaceholderText('메시지 입력...')).toBeEnabled()
+      const history = runtime.mock.lastCall?.[0].onHistoryDisplay
+      expect(history).toBeTypeOf('function')
+      act(() => history?.('conv-1', { conversation_source: 'ui', messages: [] }))
       await waitFor(() =>
-        expect(listJobs).toHaveBeenCalledWith(
-          'ordinary-conversation',
-          'ordinary-run',
-          expect.anything(),
-        ),
+        expect(listJobs).toHaveBeenCalledWith('conv-1', null, expect.any(AbortSignal)),
       )
     } finally {
-      unmount()
-      listJobs.mockRestore()
+      view.unmount()
+      vi.restoreAllMocks()
     }
-  })
-
-  it('starts a conversation from draft and replaces the URL after streaming', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event')
-    const user = userEvent.setup()
-
-    mockUseMessages.mockReturnValue({ data: [], isLoading: false })
-    mockStreamStartConversation.mockImplementation(
-      async function* (_agentId, _content, _signal, options) {
-        options.onConversationId('conv-started')
-        yield {
-          event: 'message_end',
-          data: {},
-        }
-      },
-    )
-
-    render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'new',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-
-    await user.type(screen.getByPlaceholderText('메시지 입력...'), 'Draft message')
-    await user.click(screen.getByRole('button', { name: /전송/ }))
-
-    expect(mockStreamStartConversation).toHaveBeenCalledWith(
-      'agent-1',
-      'Draft message',
-      expect.any(AbortSignal),
-      expect.objectContaining({ attachmentIds: expect.any(Array) }),
-    )
-    await waitFor(() => {
-      expect(mockReplace).toHaveBeenCalledWith('/agents/agent-1/conversations/conv-started')
-    })
   })
 
   it('waits for a persisted AG-UI draft after a failed bootstrap', async () => {
     const { default: userEvent } = await import('@testing-library/user-event')
     const user = userEvent.setup()
     const draft = { ...mockConversation, id: 'persisted-draft' }
-    vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue('ag_ui')
     const runtime = vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockReturnValue(<></>)
     vi.spyOn(conversationsApi, 'delete').mockResolvedValue(undefined)
     const createDraft = vi
@@ -695,12 +382,12 @@ describe('ChatPage', () => {
       for (const [props] of runtime.mock.calls) {
         expect(props).toMatchObject({
           activeConversationId: draft.id,
-          useAgUiRuntime: true,
-          useLangGraphRuntime: false,
+
+
         })
       }
-      expect(mockStreamStartConversation).not.toHaveBeenCalled()
-      expect(mockStreamChat).not.toHaveBeenCalled()
+
+
     } finally {
       page.unmount()
       await Promise.resolve()
@@ -708,14 +395,11 @@ describe('ChatPage', () => {
     }
   })
 
-  it.each(['ag_ui', 'langgraph_v3'] as const)(
-    'opens persisted side chat with its own ID using the %s transport',
-    async (mode) => {
+  it('opens an AG-UI side chat with its own conversation ID', async () => {
       const { default: userEvent } = await import('@testing-library/user-event')
       const user = userEvent.setup()
       const parentId = 'conv-main'
       const sideId = 'conv-side'
-      vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue(mode)
       const runtime = vi
         .spyOn(chatRuntime, 'ChatRuntimeSection')
         .mockImplementation(function SideChatRuntime({ activeConversationId, onHistoryDisplay }) {
@@ -746,22 +430,21 @@ describe('ChatPage', () => {
             expect(props).toContainEqual(
               expect.objectContaining({
                 activeConversationId: id,
-                useAgUiRuntime: mode === 'ag_ui',
-                useLangGraphRuntime: mode === 'langgraph_v3',
+
+
               }),
             )
           }
         })
         expect(createSide).toHaveBeenCalledTimes(1)
         expect(createSide.mock.calls[0][0]).toBe(parentId)
-        expect(mockStreamStartConversation).not.toHaveBeenCalled()
-        expect(mockStreamChat).not.toHaveBeenCalled()
+
+
       } finally {
         page.unmount()
         vi.restoreAllMocks()
       }
-    },
-  )
+  })
 
   it('promotes a draft goal into the conversation navigator before its first message', async () => {
     const { default: userEvent } = await import('@testing-library/user-event')
@@ -782,8 +465,15 @@ describe('ChatPage', () => {
     }
     const envelope = { enabled: true, goal }
     const deleted = vi.spyOn(conversationsApi, 'delete').mockResolvedValue(undefined)
-    vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue('langgraph_v3')
-    vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockReturnValue(<></>)
+    vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockImplementation(function GoalChat({
+      activeConversationId,
+      onHistoryDisplay,
+    }) {
+      useEffect(() => {
+        onHistoryDisplay?.(activeConversationId, { conversation_source: 'ui', messages: [] })
+      }, [activeConversationId, onHistoryDisplay])
+      return <></>
+    })
     vi.spyOn(pinnedSummary, 'PinnedConversationSummary').mockReturnValue(null)
     vi.spyOn(readiness, 'AgentReadinessGate').mockReturnValue(<></>)
     vi.spyOn(conversationsApi, 'createDraft').mockResolvedValue({
@@ -837,8 +527,8 @@ describe('ChatPage', () => {
         )
       })
       expect(await screen.findByText(goalTitle)).toBeVisible()
-      expect(mockStreamStartConversation).not.toHaveBeenCalled()
-      expect(mockStreamChat).not.toHaveBeenCalled()
+
+
       unmount()
       unmount = undefined
       await Promise.resolve()
@@ -851,59 +541,6 @@ describe('ChatPage', () => {
     }
   })
 
-  it('displays the remaining reply when a legacy tool event lacks its public name', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event')
-    const user = userEvent.setup()
-
-    mockStreamChat.mockReturnValue(
-      (async function* () {
-        yield {
-          event: 'tool_call_start',
-          data: { name: 'web_search', args: { query: 'test' } },
-        }
-        yield {
-          event: 'tool_call_result',
-          data: { result: 'search results' },
-        }
-        yield {
-          event: 'content_delta',
-          data: { delta: 'Based on search...' },
-        }
-        yield {
-          event: 'message_end',
-          data: {},
-        }
-      })(),
-    )
-
-    mockUseMessages.mockReturnValue({ data: [], isLoading: false })
-
-    render(
-      <ChatPage
-        params={
-          {
-            agentId: 'agent-1',
-            conversationId: 'conv-1',
-          } as unknown as Promise<{
-            agentId: string
-            conversationId: string
-          }>
-        }
-      />,
-    )
-
-    const textarea = screen.getByPlaceholderText('메시지 입력...')
-    await user.type(textarea, 'Search for something')
-    const sendButton = screen.getByRole('button', { name: /전송/ })
-    await user.click(sendButton)
-
-    expect(mockStreamChat).toHaveBeenCalled()
-    expect(await screen.findByText('Based on search...')).toBeInTheDocument()
-  })
-
-  // streamChat 에러 처리는 useChatRuntime 내부로 이동 (M? assistant-ui 통합).
-  // 페이지 외부에서 mock한 streamChat 결과가 toast.error로 직접 변환되지 않으므로
-  // 단위 테스트로 검증 불가. e2e/smoke 또는 manual QA로 대체.
   it('removes the chat-local conversation list and keeps compact agent context', () => {
     mockUseAgent.mockReturnValue({ data: mockAgent })
     render(

@@ -15,9 +15,10 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
-from i05_http import Session, expect
+from i05_http import CSRF_HEADER, Session, expect
 from i05_stats import Target
 
 PLAN = "plan 8.10/16.6"
@@ -135,18 +136,47 @@ async def run_start(ctx: LoadContext) -> dict[str, float]:
         201,
     )
     conversation = created.json()["id"]
+    public_run_id = str(uuid4())
     command = {
-        "id": 1,
-        "method": "run.start",
-        "params": {"input": {"messages": [{"role": "user", "content": "I-05 load probe"}]}},
+        "threadId": conversation,
+        "runId": public_run_id,
+        "protocolVersion": "1.0",
+        "messages": [{"id": str(uuid4()), "role": "user", "content": "I-05 load probe"}],
+        "state": {},
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
     }
-    path = f"/api/conversations/{conversation}/langgraph/threads/{conversation}/commands"
+    base = f"/api/conversations/{conversation}"
     started = time.perf_counter()
-    reply = expect(await session.call("POST", path, json=command), 200)
-    elapsed = (time.perf_counter() - started) * 1000
-    run_id = reply.json()["result"]["run_id"]
-    cancel = f"/api/conversations/{conversation}/runs/{run_id}/cancel"
-    await session.call("POST", cancel)
+    async with session.client.stream(
+        "POST",
+        f"{base}/ag-ui/runs",
+        json=command,
+        headers={CSRF_HEADER: session.csrf, "Accept": "text/event-stream"},
+    ) as reply:
+        expect(reply, 200)
+        elapsed = (time.perf_counter() - started) * 1000
+        if reply.headers.get("X-Run-Id") != public_run_id:
+            raise ValueError("AG-UI admission returned a different run ID")
+        if reply.headers.get("X-Stream-Protocol") != "ag-ui/1.0":
+            raise ValueError("AG-UI admission returned a different stream protocol")
+        physical = reply.headers.get("X-Moldy-Run-Id")
+    deadline = time.perf_counter() + 10
+    while physical is None:
+        snap = expect(
+            await session.call("GET", f"{base}/ag-ui/snapshot", params={"runId": public_run_id}),
+            200,
+        ).json()
+        physical = snap.get("physicalRunId")
+        if snap.get("runStatus") in {"completed", "canceled", "failed", "interrupted"}:
+            break
+        if physical is None and time.perf_counter() >= deadline:
+            raise TimeoutError("AG-UI admission did not assign a worker run")
+        if physical is None:
+            await asyncio.sleep(0.1)
+    if physical:
+        await session.call("POST", f"{base}/runs/{UUID(physical)}/cancel")
     return {"api.run_start": elapsed}
 
 

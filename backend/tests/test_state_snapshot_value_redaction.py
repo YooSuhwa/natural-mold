@@ -31,6 +31,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import event_names
+from app.auth.jwt import create_access_token
+from app.config import settings
 from app.credentials.creation import CredentialCreation
 from app.models.agent import Agent
 from app.models.conversation import Conversation
@@ -598,20 +600,9 @@ async def test_thread_state_read_path_masks_collected_secret_end_to_end(
 
 
 @pytest.mark.asyncio
-async def test_get_thread_state_route_masks_collected_secret(
+async def test_ag_ui_snapshot_route_masks_collected_secret(
     monkeypatch, db: AsyncSession, client
 ) -> None:
-    """HTTP-level wiring lock for GET /threads/{id}/state.
-
-    The seam-function test above (``..._end_to_end``) proves the facade →
-    collect → redact chain, but it calls the two helpers itself — so a
-    *handler* regression that drops the ``collect_state_secret_values`` call
-    or passes ``secret_values=None`` into ``load_thread_state_snapshot``
-    would still slip through. This drives the real route (``get_thread_state``
-    in ``conversation_agent_protocol.py``) end to end so the handler's own
-    wiring is covered.
-    """
-
     seeded = await _seed_conversation_with_secret_sources(db)
     conversation = seeded.conversation
     sentinel = seeded.tool_credential_secret
@@ -623,7 +614,7 @@ async def test_get_thread_state_route_masks_collected_secret(
             HumanMessage(id="user-1", content="call the tool"),
             AIMessage(
                 id="assistant-1",
-                content="calling the tool now",
+                content=f"calling the tool with {sentinel}",
                 tool_calls=[
                     {
                         "name": "naver_search_blog",
@@ -635,16 +626,17 @@ async def test_get_thread_state_route_masks_collected_secret(
         ],
     )
     monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol_state_snapshot.get_checkpointer",
+        "app.agent_runtime.checkpointer.get_checkpointer",
         lambda: _FakeCheckpointer([checkpoint]),
     )
 
-    # thread_id must equal str(conversation_id) (get_owned_thread contract).
-    thread_id = str(conversation.id)
-    resp = await client.get(
-        f"/api/conversations/{conversation.id}/langgraph/threads/{thread_id}/state"
-    )
+    client.cookies.set(settings.cookie_name_access, create_access_token(conversation.user_id))
+    resp = await client.get(f"/api/conversations/{conversation.id}/ag-ui/snapshot")
     assert resp.status_code == 200, resp.text
     body = resp.text
-    assert sentinel not in body, "collected tool secret leaked through GET /threads/{id}/state"
-    assert "<redacted>" in body
+    assert sentinel not in body
+    assistant = next(
+        message for message in resp.json()["messages"] if message["role"] == "assistant"
+    )
+    assert assistant["content"] == "calling the tool with <redacted>"
+    assert assistant["toolCalls"][0]["function"]["arguments"] == "{}"

@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
-import type { PartialModelOutput } from '@/lib/chat/langgraph-runtime/partial-model-output'
+import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 

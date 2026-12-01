@@ -23,7 +23,14 @@ from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
 from app.agent_runtime.runtime.goal_run import goal_setup_allowed
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
-from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig, RuntimeComponents
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AssistantGraphConfig,
+    BuilderGraphConfig,
+    OrganizationChatConfig,
+    RuntimeComponents,
+    WorkflowEditGraphConfig,
+)
 from app.agent_runtime.runtime_facade_bindings import runtime_attr
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.agent_runtime.runtime_preparation import (
@@ -49,6 +56,7 @@ from app.agent_runtime.runtime_preparation_support import (
 )
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
+from app.database import tenant_session
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
 from app.tenancy.checkpoint_audit import checkpoint_tenant
@@ -249,6 +257,47 @@ async def _prepare_agent(
     을 None 으로 강제 override 하여 위험 도구 승인 게이트도 자동 통과.
     """
     assert_pre_marker("_prepare_agent")
+    if isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig | WorkflowEditGraphConfig):
+        configurable = {"thread_id": cfg.thread_id, **checkpoint_tenant(cfg.org_context.tenant_id)}
+        if run_id is not None:
+            configurable["moldy_run_id"] = run_id
+        if cfg.checkpoint_id is not None:
+            configurable["checkpoint_id"] = cfg.checkpoint_id
+        if isinstance(cfg, BuilderGraphConfig):
+            from app.agent_runtime.builder_v3.graph import compile_graph
+
+            return compile_graph(_fenced_saver()), [], {"configurable": configurable}
+
+        if isinstance(cfg, WorkflowEditGraphConfig):
+            from app.workflows.editor_graph import compile_workflow_editor
+
+            return compile_workflow_editor(cfg, _fenced_saver()), [], {"configurable": configurable}
+
+        from app.agent_runtime.assistant.tools.helpers import get_agent_with_eager_load
+        from app.agent_runtime.model_factory import create_chat_model
+        from app.authz.assistant_scope import WRITE
+        from app.error_codes import conversation_not_found
+
+        async with tenant_session(cfg.org_context) as db:
+            if (
+                await get_agent_with_eager_load(
+                    db, cfg.target_agent_id, cfg.org_context, permission=WRITE
+                )
+                is None
+            ):
+                raise conversation_not_found()
+            model = create_chat_model(
+                cfg.provider, cfg.model_name, api_key=cfg.api_key, base_url=cfg.base_url
+            )
+            assistant = cfg.compile_graph(
+                db,
+                cfg.target_agent_id,
+                cfg.org_context,
+                model,
+                _fenced_saver(),
+                conversation_id=uuid.UUID(cfg.thread_id),
+            )
+        return assistant, [], {"configurable": configurable}
     prepare_started = time.perf_counter()
     last_mark = prepare_started
     timings: dict[str, int] = {}
@@ -303,9 +352,6 @@ async def _prepare_agent(
     last_mark = time.perf_counter()
 
     # 5. 에이전트 빌드 — create_deep_agent + checkpointer
-    from app.agent_runtime.checkpointer import get_checkpointer
-    from app.agent_runtime.recovery_checkpoint_saver import fenced_chat_checkpointer
-
     build_started = time.perf_counter()
     archive_scope = (
         chat_archive_build(
@@ -327,7 +373,7 @@ async def _prepare_agent(
             components.system_prompt,
             middleware=middleware or None,
             interrupt_on=components.interrupt_on,
-            checkpointer=fenced_chat_checkpointer(get_checkpointer()),
+            checkpointer=_fenced_saver(),
             backend=components.backend,
             skills=components.skills_sources,
             memory=components.memory_sources,
@@ -376,3 +422,10 @@ async def _prepare_agent(
         logger.info(log_message)
 
     return agent, lc_messages, config
+
+
+def _fenced_saver() -> Any:
+    from app.agent_runtime.checkpointer import get_checkpointer
+    from app.agent_runtime.recovery_checkpoint_saver import fenced_chat_checkpointer
+
+    return fenced_chat_checkpointer(get_checkpointer())

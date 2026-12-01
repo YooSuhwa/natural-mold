@@ -14,11 +14,22 @@ from app.authz.org_context import OrgContext
 from app.conversation_runs.inbox import UserMessage, post_to_inbox
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import (
+    ASSISTANT_EDIT_SOURCE,
+    DEDICATED_CHAT_SOURCES,
+    INDEPENDENT_JOB_SOURCE,
+    WORKFLOW_EDIT_SOURCE,
+    Conversation,
+)
 from app.models.conversation_run_input import JsonValue
 from app.schemas.conversation_graph_input import is_omitted_user_message
 from app.services import chat_service, conversation_run_service
-from app.services.ag_ui_commands import AgUiRunBinding, CommandAdmission, bind_command
+from app.services.ag_ui_commands import (
+    AgUiRunBinding,
+    CommandAdmission,
+    bind_command,
+    load_run_binding,
+)
 from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
 from app.services.ag_ui_start_input import OMITTED_MEDIA_SUFFIX, parse_start_input
 from app.services.chat_resource_context_integration import (
@@ -27,8 +38,9 @@ from app.services.chat_resource_context_integration import (
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_agent_context import resolve_agent_context
-from app.services.conversation_run_queue_payload import input_preview
+from app.services.conversation_run_queue_payload import input_preview, string_content
 from app.services.conversation_run_queue_promotion import interrupt_active_for_input
+from app.tenancy.limits import Subject, UsageLimits
 
 
 def _queued_message_identity(payload: dict[str, JsonValue]) -> tuple[UUID, bool]:
@@ -67,6 +79,43 @@ async def accept_start(
     parsed = parse_start_input(run_input, conversation.id)
     if conversation.source == INDEPENDENT_JOB_SOURCE:
         raise HTTPException(409, "Independent job conversations accept only approval resumes")
+    if conversation.source in DEDICATED_CHAT_SOURCES and (
+        parsed.operation not in {"send", "retry"}
+        or parsed.attachment_ids
+        or "resource_context" in parsed.input_payload
+        or parsed.strategy == "interrupt"
+    ):
+        raise HTTPException(422, "This conversation accepts text turns and retries")
+    if conversation.source == WORKFLOW_EDIT_SOURCE and parsed.operation == "send":
+        from app.services.workflow_editor_conversation import require_workflow_editor
+        from app.workflows.service import stale_draft
+
+        if parsed.workflow_revision is None:
+            raise HTTPException(422, "A workflow edit requires the saved draft revision")
+        text = input_preview(parsed.input_payload)
+        if text is None or not text.strip() or len(text) > 4000:
+            raise HTTPException(422, "A workflow edit requires 1 to 4000 characters")
+        workflow = await require_workflow_editor(db, conversation, context)
+        if workflow.draft_revision != parsed.workflow_revision:
+            raise stale_draft(workflow.draft_revision)
+        parsed.input_payload["workflow_revision"] = parsed.workflow_revision
+    elif parsed.workflow_revision is not None:
+        raise HTTPException(422, "The draft revision belongs to a new workflow editing turn")
+    if (
+        conversation.source == ASSISTANT_EDIT_SOURCE
+        and conversation.assistant_initial_text is not None
+    ):
+        initial = f"assistant-initial:{conversation.id}"
+        if run_input.run_id == initial:
+            messages = parsed.input_payload.get("messages")
+            first = messages[0] if isinstance(messages, list) and messages else None
+            if (
+                not isinstance(first, dict)
+                or string_content(first.get("content")) != conversation.assistant_initial_text
+            ):
+                raise HTTPException(409, "The first message must match the recorded handoff")
+        elif await load_run_binding(db, context, conversation.id, initial) is None:
+            raise HTTPException(409, "The recorded first message must start this conversation")
     if await conversation_run_service.get_latest_interrupted_run(
         db, conversation_id=conversation.id, context=context
     ):
@@ -74,6 +123,18 @@ async def accept_start(
     agent_id = await chat_service.prepare_executable_conversation(
         db, conversation.id, context, commit_policy_snapshot=False
     )
+    if parsed.operation in {"send", "retry"}:
+        # Report spending denials before accepting an input or promoting a draft.
+        # The worker still enforces capacity, rate and spending when it allocates the run.
+        await UsageLimits.check(
+            db,
+            Subject(
+                tenant_id=context.tenant_id,
+                org_id=context.org_id,
+                user_id=context.user_id,
+                agent_id=agent_id,
+            ),
+        )
     cfg = await resolve_agent_context(
         db, conversation.id, user, context=context, checkpoint_id=parsed.checkpoint_id
     )

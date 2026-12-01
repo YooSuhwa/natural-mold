@@ -18,7 +18,9 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.constants import TAG_NOSTREAM
 
+from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.model_factory import create_chat_model
 from app.database import async_session, platform_session
 from app.services.system_credential_resolver import (
@@ -134,11 +136,11 @@ async def _invoke_with_api_retry(
     chunk를 사용자 화면 stream에서 제외할 수 있도록 한다.
     """
     last_exc: Exception | None = None
-    invoke_config: RunnableConfig = {"tags": ["builder:internal"]}
+    invoke_config: RunnableConfig = {"tags": ["builder:internal", TAG_NOSTREAM]}
 
     for attempt in range(_API_MAX_RETRIES):
         try:
-            return await model.ainvoke(messages, config=invoke_config)
+            return await model.ainvoke(messages, config=invoke_config, stream=False)
         except Exception as exc:
             if not _is_retryable(exc):
                 raise
@@ -156,7 +158,7 @@ async def _invoke_with_api_retry(
     if fallback:
         logger.info("Falling back to system text_fallback model")
         try:
-            return await fallback.ainvoke(messages, config=invoke_config)
+            return await fallback.ainvoke(messages, config=invoke_config, stream=False)
         except Exception as fallback_exc:
             logger.error("Fallback model also failed: %s", fallback_exc)
             raise fallback_exc from last_exc
@@ -203,7 +205,7 @@ async def invoke_with_json_retry(
             ],
             fallback=fallback,
         )
-        content = response.content
+        content = content_to_text(response.content)
         try:
             text = strip_code_fences(content).lstrip()
             # 일부 모델(LiteLLM gateway 등)은 JSON 객체 뒤에 설명 텍스트를
@@ -257,7 +259,7 @@ async def invoke_for_text(
             ],
             fallback=fallback,
         )
-        prompt_text = response.content.strip()
+        prompt_text = content_to_text(response.content).strip()
 
         char_count = len(prompt_text)
         if char_count < min_length:

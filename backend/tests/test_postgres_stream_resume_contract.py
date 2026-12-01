@@ -23,9 +23,16 @@ from postgres_runner_runtime import (  # noqa: E402
     run_test_child,
 )
 
+_STREAM_TESTS = (
+    "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+    "tests/authz/test_ag_ui_read_access_integration.py",
+)
+
 
 def _scenario(name: str = "stream-resume") -> dict[str, object]:
-    selected = ["tests/integration/test_stream_resume.py::test_resume"]
+    selected = [
+        f"{_STREAM_TESTS[0]}::test_two_sse_readers_recover_commits_across_writer_termination"
+    ]
     receipt = {
         "selected_node_ids": selected,
         "executed_node_ids": selected,
@@ -251,7 +258,7 @@ def test_runner_selects_only_stream_resume_integration_nodes(
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
-            "tests/integration/test_stream_resume.py",
+            *_STREAM_TESTS,
             "-m",
             "integration",
         ]
@@ -265,7 +272,7 @@ def test_stream_resume_collection_contract_has_reviewed_node_set() -> None:
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
-            "tests/integration/test_stream_resume.py",
+            *_STREAM_TESTS,
             "-m",
             "integration",
             "--collect-only",
@@ -278,11 +285,11 @@ def test_stream_resume_collection_contract_has_reviewed_node_set() -> None:
     nodes = sorted(
         line
         for line in result.stdout.splitlines()
-        if line.startswith("tests/integration/test_stream_resume.py::")
+        if line.split("::", 1)[0] in _STREAM_TESTS and "::" in line
     )
 
     assert result.returncode == 0
-    assert len(nodes) == 22
-    assert hashlib.sha256("\n".join(nodes).encode()).hexdigest() == (
-        "7c566ece21ab2afc6fa488dc9df26b2c7e0c9bb5f6282c5e8566de22c6ef76a6"
-    )
+    assert nodes == [
+        f"{_STREAM_TESTS[1]}::test_polls_use_captured_scope_and_observe_committed_revocation",
+        f"{_STREAM_TESTS[0]}::test_two_sse_readers_recover_commits_across_writer_termination",
+    ]

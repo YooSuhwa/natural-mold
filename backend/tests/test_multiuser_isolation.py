@@ -24,6 +24,7 @@ from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.model import Model
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, AuthSession, TestSession, register_session
 
@@ -422,8 +423,8 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
     get_cases = [
         f"/api/conversations/{conv_id}/runs/active",
         f"/api/conversations/{conv_id}/runs/{run_id}",
-        f"/api/conversations/{conv_id}/runs/{run_id}/stream",
-        f"/api/conversations/{conv_id}/runs/{run_id}/ag-ui-stream",
+        f"/api/conversations/{conv_id}/ag-ui/snapshot",
+        f"/api/conversations/{conv_id}/ag-ui/history-page",
         f"/api/conversations/{conv_id}/runs/{run_id}/steers",
         f"/api/conversations/{conv_id}/steers",
         f"/api/conversations/{conv_id}/inbox",
@@ -438,8 +439,8 @@ async def test_user_b_cannot_touch_user_a_conversation_surfaces(raw_client: Asyn
 
     post_cases = [
         (
-            f"/api/conversations/{conv_id}/runs/{run_id}/steers",
-            {"client_request_id": str(uuid.uuid4()), "text": "inspect"},
+            f"/api/conversations/{conv_id}/ag-ui/runs",
+            ag_ui_run_input(conv_id),
         ),
         (f"/api/conversations/{conv_id}/followup-suggestion", None),
         (f"/api/conversations/{conv_id}/read", None),

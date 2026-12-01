@@ -1,11 +1,12 @@
 import type { MessagesEnvelope } from '../src/lib/types'
 import { recordFailureUiEvidence } from './helpers/failure-ui-evidence'
-import { API_BASE, apiDeleteOk, expect, test } from './fixtures'
+import { API_BASE, apiDeleteOk, apiGetJson, expect, test } from './fixtures'
 import {
   expectNoUserTextFlicker,
   installUserTextStabilityObserver,
 } from './helpers/stability-observers'
-import { approveExecuteInSkill, sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
+import { approveExecuteInSkill, sendMessage, setupLangGraphV3Agent, waitForRunStatus } from './langgraph-v3-helpers'
+import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 
 /**
  * Streaming render INTEGRITY (text-only path via E2E_SLOW_STREAM, ~6 chunks ×
@@ -19,10 +20,7 @@ import { approveExecuteInSkill, sendMessage, setupLangGraphV3Agent } from './lan
  */
 test.describe('Chat streaming render integrity', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('streams text with stable user prompt, no duplicate bubble, and witty loading that clears', async ({
     page,
@@ -316,22 +314,10 @@ test.describe('Chat streaming render integrity', () => {
     const approveButtons = page.locator('[data-testid="approval-approve-button"]')
     const userBubbles = page.locator('[data-moldy-message-role="user"]')
 
-    // Capture only this conversation's input.respond commands. LangChain batches
-    // both execute_in_skill calls into ONE interrupt with two action_requests, so
-    // the coordinator must send exactly ONE ordered two-decision resume.
-    const resumeCommands: Record<string, unknown>[] = []
-    const commandsPath = `/api/conversations/${setup.conversationId}/langgraph/threads/${setup.conversationId}/commands`
+    const resumeCommands: NonNullable<ReturnType<typeof readAgUiRunInput>>[] = []
     page.on('request', (req) => {
-      if (req.method() !== 'POST' || new URL(req.url()).pathname !== commandsPath) return
-      let body: unknown
-      try {
-        body = req.postDataJSON() as unknown
-      } catch {
-        return
-      }
-      if (typeof body !== 'object' || body === null || Array.isArray(body)) return
-      const command = body as Record<string, unknown>
-      if (command.method === 'input.respond') resumeCommands.push(command)
+      const input = readAgUiRunInput(req, setup.conversationId)
+      if (input?.resume?.length) resumeCommands.push(input)
     })
 
     const approveCard = async (index: number) => {
@@ -398,25 +384,17 @@ test.describe('Chat streaming render integrity', () => {
       await expect(page.getByText(FINAL_TEXT_PARTIAL)).toHaveCount(0)
       expect(resumeCommands, 'resume must not fire after only one of two approvals').toEqual([])
 
-      // Approve the SECOND card → coordinator flushes both decisions in ONE resume.
-      // Verify the cards after the browser receives the completed REST envelope,
-      // which may replace compact replay messages during durable settlement.
-      const completedEnvelope = page.waitForResponse(
-        async (response) => {
-          if (
-            response.request().method() !== 'GET' ||
-            new URL(response.url()).pathname !==
-              `/api/conversations/${setup.conversationId}/messages` ||
-            response.status() !== 200
-          )
-            return false
-          const envelope = (await response.json()) as MessagesEnvelope
-          return envelope.latest_run?.status === 'completed'
-        },
+      const continuation = page.waitForResponse(
+        (response) => Boolean(readAgUiRunInput(response.request(), setup.conversationId)?.resume?.length),
         { timeout: 60_000 },
       )
       await approveCard(1)
-      const persisted = (await (await completedEnvelope).json()) as MessagesEnvelope
+      const physical = await acceptedPhysicalRun(request, await continuation)
+      await waitForRunStatus(request, setup.conversationId, physical, 'completed')
+      const persisted = (await apiGetJson(
+        request,
+        `${API_BASE}/api/conversations/${setup.conversationId}/messages`,
+      )) as MessagesEnvelope
       // Checkpoint history can expose the same call in multiple message nodes.
       const persistedCallIds = new Set(
         persisted.messages
@@ -433,10 +411,10 @@ test.describe('Chat streaming render integrity', () => {
       await expect(userBubbles).toHaveCount(1)
       expect(resumeCommands, 'exactly one batched resume for both actions').toHaveLength(1)
       expect(resumeCommands[0]).toMatchObject({
-        method: 'input.respond',
-        params: {
-          response: { decisions: [{ type: 'approve' }, { type: 'approve' }] },
-        },
+        resume: [{
+          status: 'resolved',
+          payload: { decisions: [{ type: 'approve' }, { type: 'approve' }] },
+        }],
       })
 
       expect(errors.console, 'console errors during multi-action HITL').toEqual([])

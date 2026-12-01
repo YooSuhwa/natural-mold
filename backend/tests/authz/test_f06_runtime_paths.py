@@ -55,10 +55,12 @@ class Path11(NamedTuple):
 
 RAC = "resolve_agent_context"
 PATHS: dict[str, Path11] = {  # plan 11.0, in table order
-    "chat": Path11(("routers/chat_run_entries.py", "routers/conversation_protocol_start.py"), RAC),
-    "edit/regenerate": Path11(("routers/conversation_branch_entries.py",), RAC),
+    "chat": Path11(("services/ag_ui_start.py", "services/conversation_run_queue_launch.py"), RAC),
+    "edit/regenerate": Path11(
+        ("services/ag_ui_start.py", "services/ag_ui_deferred_delivery.py"), RAC
+    ),
     "resume": Path11(
-        ("routers/chat_resume_entries.py", "routers/conversation_protocol_fork.py"), RAC
+        ("services/ag_ui_deferred_delivery.py", "services/conversation_resume_execution.py"), RAC
     ),
     "conversation queue": Path11(("services/conversation_run_queue_launch.py",), RAC),
     "trigger": Path11(

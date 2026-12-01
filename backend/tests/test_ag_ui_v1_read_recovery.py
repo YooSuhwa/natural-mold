@@ -143,6 +143,43 @@ async def test_completed_chat_prefix_and_every_subframe_resume_exactly_once(
     assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == 0
 
 
+@pytest.mark.parametrize("has_public_binding", [False, True])
+async def test_physical_run_event_replay_uses_the_authorized_public_run(
+    raw_client: AsyncClient, db: AsyncSession, has_public_binding: bool
+) -> None:
+    chat = await _seed(db, raw_client)
+    public_id = "browser-receipt-id" if has_public_binding else str(chat.run_id)
+    if has_public_binding:
+        db.add(
+            AgUiCommandReceipt(
+                conversation_id=chat.id,
+                public_run_id=public_id,
+                run_id=chat.run_id,
+                user_id=TEST_USER_ID,
+                org_id=TEST_ORG_ID,
+                tenant_id=TEST_TENANT_ID,
+                request_digest="f" * 64,
+            )
+        )
+        await db.commit()
+    events = f"{chat.url}/events"
+    expected = await raw_client.get(events, params={"runId": public_id, "limit": 2})
+    actual = await raw_client.get(events, params={"physicalRunId": str(chat.run_id), "limit": 2})
+    assert actual.status_code == expected.status_code == 200
+    assert actual.json() == expected.json()
+    continued = await raw_client.get(
+        events, params={"physicalRunId": str(chat.run_id), "after": actual.json()["cursor"]}
+    )
+    assert continued.status_code == 200
+    assert continued.json()["terminal"] is True
+    missing = await raw_client.get(events, params={"physicalRunId": str(uuid4())})
+    assert missing.status_code == 404
+    ambiguous = await raw_client.get(
+        events, params={"physicalRunId": str(chat.run_id), "runId": public_id}
+    )
+    assert ambiguous.status_code == 422
+
+
 @pytest.mark.parametrize("invalidate", ["branch", "storage-gap", "replaced", "unknown"])
 async def test_invalid_cursor_requires_snapshot_without_silently_skipping_or_reexecuting(
     raw_client: AsyncClient, db: AsyncSession, invalidate: str

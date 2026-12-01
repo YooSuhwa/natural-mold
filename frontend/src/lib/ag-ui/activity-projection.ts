@@ -1,6 +1,6 @@
 import type { ThreadMessage } from '@assistant-ui/react'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-types'
-import type { CompactionMarker } from '@/lib/chat/langgraph-runtime/compaction-events'
+import type { RunActivity } from '@/lib/chat/activity-types'
+import type { CompactionMarker } from '@/lib/chat/activity-types'
 import { upsertArtifactList } from '@/lib/stores/chat-artifacts'
 import type { ArtifactSummary, FileEventPayload, Message, TokenUsageBreakdown } from '@/lib/types'
 import { fileActivityPointer, fileActivitySummary, usageActivityBreakdown } from './activity-values'

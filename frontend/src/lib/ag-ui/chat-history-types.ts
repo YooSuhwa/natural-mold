@@ -2,10 +2,7 @@ import { isInboxAuthor, isSteerAuthor } from '@/lib/chat/inbox-message'
 import type { Interrupt, Message } from '@ag-ui/core'
 import { ActivitySnapshotEventSchema, InterruptSchema, MessageSchema } from '@ag-ui/core/schemas'
 import { z } from 'zod'
-import {
-  parsePartialModelOutput,
-  type PartialModelOutput,
-} from '@/lib/chat/langgraph-runtime/partial-model-output'
+import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import type { AgUiHistoryChild } from './chat-history-children'
 import type { MessagesEnvelope } from '@/lib/types'

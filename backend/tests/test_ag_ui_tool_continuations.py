@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.types import Command, interrupt
+from langgraph.types import Command, Interrupt, interrupt
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -78,6 +78,7 @@ class ApprovedTurn:
     child_head: str
     trace: MessageEvent
     result: ToolMessage
+    saver: InMemorySaver
 
     async def read(
         self,
@@ -214,7 +215,7 @@ async def approved(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Approve
     new_head = await saver.aget_tuple(child_config)
     assert new_head is not None and new_head.checkpoint["id"] != pin
     return ApprovedTurn(
-        db, room, context, parent, child, pin, new_head.checkpoint["id"], trace, result
+        db, room, context, parent, child, pin, new_head.checkpoint["id"], trace, result, saver
     )
 
 
@@ -247,6 +248,43 @@ async def test_native_unreceipted_resume_reuses_only_its_parent_checkpoint_edge(
     [call] = await approved.read(checkpoint_id=None)
     assert call.public_id == public_tool_call_id(PARENT_PUBLIC, None, ISSUER, RAW_ID)
     assert not await approved.read(checkpoint_id=approved.child_head)
+
+
+async def test_admitted_resume_survives_a_second_interrupt_from_the_same_task(
+    approved: ApprovedTurn,
+) -> None:
+    original = await approved.read(checkpoint_id=approved.pin)
+    assert len(original) == 1
+    config: RunnableConfig = {
+        "configurable": {
+            "thread_id": str(approved.room.id),
+            "checkpoint_ns": "",
+            "checkpoint_id": approved.pin,
+        }
+    }
+    saved = await approved.saver.aget_tuple(config)
+    assert saved is not None
+    [task] = [task for task, channel, _ in saved.pending_writes or () if channel == "__interrupt__"]
+    await approved.saver.aput_writes(
+        config,
+        [("__interrupt__", (Interrupt(value=REVIEW, id="next-interrupt"),))],
+        task,
+    )
+    assert not await approved.read(checkpoint_id=approved.pin)
+
+    approved.child.metadata_json = {
+        "ag_ui_projection_version": "1",
+        "parent_run_id": str(approved.parent.id),
+        "resumed_interrupt_ids": [approved.child.interrupt_id],
+    }
+    approved.child.status = "interrupted"
+    approved.child.interrupt_id = "next-interrupt"
+    await approved.db.commit()
+    assert await approved.read(checkpoint_id=approved.pin) == original
+
+    approved.trace.events = [e for e in approved.trace.events if e["method"] != "input.requested"]
+    await approved.db.commit()
+    assert not await approved.read(checkpoint_id=approved.pin)
 
 
 async def test_continuation_requires_the_accepted_checkpoint_and_parent_status(

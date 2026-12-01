@@ -2,22 +2,31 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
 import { SCRIPTED_MODEL, SCRIPTED_PROVIDER } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-test.skip(process.env.NEXT_PUBLIC_CHAT_RUNTIME !== 'ag_ui', 'Requires the AG-UI client')
+
 
 const expectsPagination = true
-const fixtureTurns = [50, 100]
+const fixtureTurns = [11, 50, 100]
 const id = z.object({ id: z.string().uuid() })
 const prompt = (index: number) => `History pagination fixture turn ${index}`
 
-test('opens 50 and 100 turns and restores every message across history pages', async ({
+test('opens short and long histories and restores every message across history pages', async ({
   context,
   request,
 }) => {
   test.setTimeout(420_000)
+  await context.addInitScript(
+    ({ onboarding, welcome }) => {
+      if (window.top !== window) return
+      sessionStorage.setItem(onboarding, '1')
+      sessionStorage.setItem(welcome, '1')
+    },
+    { onboarding: ONBOARDING_DISMISSED_FLAG, welcome: SUPER_USER_WELCOMED_FLAG },
+  )
   const csrf = await loginApi(request)
   const models = z
     .array(id.extend({ provider: z.string(), model_name: z.string() }))
@@ -67,29 +76,43 @@ test('opens 50 and 100 turns and restores every message across history pages', a
             { timeout: 30_000 },
           )
           const started = performance.now()
-          await Promise.all([
+          const [initial] = await Promise.all([
             entry,
             page.goto(`/agents/${agent.id}/conversations/${conversation.id}`, {
               waitUntil: 'commit',
             }),
           ])
+          const initialPage = (await initial.json()) as { olderCursor?: string }
+          if (expectsPagination) expect(initialPage.olderCursor).toEqual(expect.any(String))
           await expect(users.last()).toContainText(prompt(index))
           await expect(assistants.last()).toBeVisible()
           samples.push(Math.round(performance.now() - started))
           await expect(users).toHaveCount(expectsPagination ? 10 : index)
           await expect(assistants).toHaveCount(expectsPagination ? 10 : index)
-          const older = page.getByRole('button', { name: '이전 메시지 불러오기' })
+          const older = page.getByTestId('chat-load-older-messages')
           if (expectsPagination && attempt === 2) {
-            for (let count = 20; count <= index; count += 10) {
+            for (let count = 10; count < index; count += 10) {
               await page.bringToFront()
-              await older.click({ timeout: 10_000 })
-              await expect(users).toHaveCount(count)
-              await expect(assistants).toHaveCount(count)
+              await expect(
+                older,
+                `before loading history from ${count}/${index} turns`,
+              ).toBeVisible()
+              const [olderResponse] = await Promise.all([
+                page.waitForResponse((response) => {
+                  const url = new URL(response.url())
+                  return url.pathname === entryPath && url.searchParams.has('before')
+                }),
+                older.click({ timeout: 10_000 }),
+              ])
+              expect(olderResponse.ok()).toBeTruthy()
+              await expect(users).toHaveCount(Math.min(count + 10, index))
+              await expect(assistants).toHaveCount(Math.min(count + 10, index))
             }
             await expect(older).toHaveCount(0)
             for (let position = 0; position < index; position++) {
-              await expect(users.nth(position).getByText(prompt(position + 1), { exact: true }))
-                .toHaveCount(1)
+              await expect(
+                users.nth(position).getByText(prompt(position + 1), { exact: true }),
+              ).toHaveCount(1)
             }
             for (const messages of [users, assistants]) {
               const ids = await messages.evaluateAll((rows) =>
@@ -105,7 +128,8 @@ test('opens 50 and 100 turns and restores every message across history pages', a
       }
       results.push({ turns: index, initialVisibleMs: samples, paged: expectsPagination })
       const output = process.env.MOLDY_AGUI_EVIDENCE_DIR
-      if (output) await writeFile(join(output, 'browser-history-latency.json'), JSON.stringify(results))
+      if (output)
+        await writeFile(join(output, 'browser-history-latency.json'), JSON.stringify(results))
     }
     if (expectsPagination) {
       const page = await context.newPage()

@@ -23,6 +23,7 @@ APP = Path(__file__).resolve().parents[2] / "app"
 POLICY_CALLERS = {
     "agent_api/run_acceptance.py",
     "agent_api/thread_runtime.py",
+    "services/builder_legacy_history.py",
     "services/chat/chat_execution_preparation.py",
     "services/conversation_run_queue_persistence.py",
     "services/conversation_side_chat_service.py",
@@ -81,7 +82,6 @@ def test_acceptance_and_creation_ingresses_take_proof_first() -> None:
     )
     for path, function, gate in (
         ("services/agent_creation_service.py", "create_agent", "require_execution_prefix"),
-        ("services/builder_agent_finalization.py", "confirm_build", "require_execution_prefix"),
         (
             "services/skill_builder_hidden_agent.py",
             "get_or_create_skill_builder_agent",
@@ -89,6 +89,12 @@ def test_acceptance_and_creation_ingresses_take_proof_first() -> None:
         ),
     ):
         assert _first_call_line(path, function, gate) < _first_call_line(path, function, "Agent")
+    builder = "services/builder_agent_finalization.py"
+    proof_line = _first_call_line(builder, "confirm_build", "require_execution_prefix")
+    assert proof_line < _first_call_line(builder, "confirm_build", "_create_agent_from_draft")
+    assert _first_call_line(builder, "_create_agent_from_draft", "admit") < _first_call_line(
+        builder, "_create_agent_from_draft", "Agent"
+    )
 
 
 @pytest.mark.asyncio

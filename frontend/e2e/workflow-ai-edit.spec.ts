@@ -74,12 +74,36 @@ test.describe('workflow AI editing', () => {
     const workflowId = await openBlankWorkflow(page)
     const nodes = page.locator('.react-flow__node')
     const before = await draftOf(request, workflowId)
+    const runRequests: string[] = []
+    const legacyRequests: string[] = []
+    page.on('request', (outgoing) => {
+      const path = new URL(outgoing.url()).pathname
+      if (outgoing.method() !== 'POST') return
+      if (path.endsWith('/ag-ui/runs')) runRequests.push(path)
+      if (path.endsWith('/assist')) legacyRequests.push(path)
+    })
 
     // A large change shows the plan first; nothing on the canvas changes yet.
-    await ask(page, '주제를 받아 조사하고 요약을 결과로 내보내 줘')
-    const plan = page.getByRole('region', { name: '이렇게 바꿀게요' })
+    const composer = page.getByLabel('AI에게 요청')
+    await composer.fill('주제를 받아 조사하고')
+    await composer.press('Enter')
+    await expect(composer).toHaveValue('주제를 받아 조사하고\n')
+    expect(runRequests).toHaveLength(0)
+    await composer.fill('주제를 받아 조사하고 요약을 결과로 내보내 줘')
+    await expect(page.getByRole('button', { name: '보내기' })).toBeEnabled(SLOW)
+    await composer.press('Control+Enter')
+    const plans = page.getByRole('region', { name: '이렇게 바꿀게요' })
+    const plan = plans.last()
     await expect(plan).toContainText('조사 단계 추가', SLOW)
     await expect(nodes).toHaveCount(1)
+    expect(runRequests).toHaveLength(1)
+    expect(legacyRequests).toHaveLength(0)
+
+    await page.reload()
+    await page.getByRole('tab', { name: 'AI' }).click()
+    await expect(plan).toContainText('조사 단계 추가', SLOW)
+    expect(runRequests).toHaveLength(1)
+    expect((await draftOf(request, workflowId)).draft_revision).toBe(before.draft_revision)
 
     await plan.getByRole('button', { name: '바뀌는 점 보기' }).click()
     const review = page.getByRole('region', { name: 'AI 제안 검토' })
@@ -94,7 +118,8 @@ test.describe('workflow AI editing', () => {
 
     // Ask again and apply: an ordinary draft save, checked like any other.
     await ask(page, '주제를 받아 조사하고 요약을 결과로 내보내 줘')
-    await page.getByRole('button', { name: '바뀌는 점 보기' }).click()
+    await expect(plans).toHaveCount(2, SLOW)
+    await plan.getByRole('button', { name: '바뀌는 점 보기' }).click()
     await page
       .getByRole('region', { name: 'AI 제안 검토' })
       .getByRole('button', { name: '모두 적용' })
@@ -105,6 +130,11 @@ test.describe('workflow AI editing', () => {
     await expect
       .poll(async () => (await draftOf(request, workflowId)).draft_definition.nodes.length, SLOW)
       .toBe(3)
+    expect(runRequests).toHaveLength(2)
+    expect(legacyRequests).toHaveLength(0)
+    await plans.first().getByRole('button', { name: '바뀌는 점 보기' }).click()
+    await expect(review).toHaveCount(0)
+    await expect(nodes).toHaveCount(3)
 
     // The applied proposal is one edit: undo takes it back.
     await page.getByRole('button', { name: '되돌리기' }).click()
@@ -130,9 +160,12 @@ test.describe('workflow AI editing', () => {
     await ask(page, 'E2E_WORKFLOW_ASK 흐름 하나 만들어 줘')
     await expect(
       page
-        .getByRole('list', { name: 'AI와 나눈 대화' })
+        .getByRole('region', { name: 'AI와 나눈 대화' })
         .getByText('어떤 자료를 다루는 흐름인가요?'),
     ).toBeVisible(SLOW)
+    const messages = page.locator('[data-moldy-message-role]')
+    await expect(messages.getByRole('button', { name: '재생성', exact: true, includeHidden: true })).toHaveCount(0)
+    await expect(messages.getByRole('button', { name: '편집', exact: true, includeHidden: true })).toHaveCount(0)
     await expect(page.getByRole('region', { name: '이렇게 바꿀게요' })).toHaveCount(0)
     await expect(page.locator('.react-flow__node')).toHaveCount(1)
   })

@@ -25,6 +25,7 @@ from app.agent_runtime.ag_ui_v1_memo_files import (
     public_grep_result,
     redacted_file_args,
 )
+from app.agent_runtime.filesystem_permissions import FILESYSTEM_PERMISSION_DENIED
 from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.message_utils import content_to_text
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
@@ -33,6 +34,7 @@ from app.tools.keys import DELEGATION_TOOL
 
 # Tool exceptions may include stringified binary MCP blocks or provider diagnostics.
 PUBLIC_TOOL_FAILURE = "도구 실행에 실패했습니다."
+_FILESYSTEM_TOOLS = frozenset({"ls", "read_file", "write_file", "edit_file", "glob", "grep"})
 _PRIVATE_RESULTS = MEMORY_TOOL_NAMES | MEMORY_RESULT_TOOL_NAMES
 _ABSENT = object()
 _TOOL_BLOCKS = ("tool_call", "tool_call_chunk", "server_tool_call", "server_tool_call_chunk")
@@ -553,7 +555,10 @@ class PublicToolCalls:
             value = "".join(call.output_deltas)
         if value is _ABSENT and not failed:
             return events
-        if call.private_result:
+        if failed and call.name in _FILESYSTEM_TOOLS and value == FILESYSTEM_PERMISSION_DENIED:
+            # The fixed denial has no path or file content even when the target is private.
+            result = FILESYSTEM_PERMISSION_DENIED
+        elif call.private_result:
             # Memory writers return the original content and rationale inside JSON
             # text. They remain private even when the engine only supplies a string.
             result = REDACTED_MEMORY_FIELD

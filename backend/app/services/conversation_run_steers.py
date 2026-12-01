@@ -13,6 +13,7 @@ from itertools import takewhile
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload
@@ -43,6 +44,10 @@ from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.schemas.chat_resource_context import ChatResourceContextRequest
+from app.schemas.conversation_run_steer import (
+    ConversationRunSteerCreate,
+    ConversationRunSteerResponse,
+)
 from app.services import conversation_run_service
 from app.services import steer_inputs as steer_inputs_module
 from app.services.chat_resource_context_sources import ResourceContextScope
@@ -338,6 +343,46 @@ async def review_held_steers(db: AsyncSession, run_id: UUID | None, interrupt_id
             )
 
 
+async def submit_user_steer(
+    db: AsyncSession,
+    conversation_id: UUID,
+    run_id: UUID,
+    context: OrgContext,
+    payload: ConversationRunSteerCreate,
+) -> ConversationRunSteerResponse:
+    from app.conversation_runs.inbox import UserSteer, post_to_inbox
+
+    resources = None
+    if payload.resource_context:
+        try:
+            resources = ChatResourceContextRequest.model_validate(
+                {"resources": payload.resource_context}
+            )
+        except ValidationError as exc:
+            raise HTTPException(422, "Invalid resource context") from exc
+    posted = await post_to_inbox(
+        db,
+        UserSteer(
+            conversation_id=conversation_id,
+            run_id=run_id,
+            context=context,
+            client_request_id=payload.client_request_id,
+            text=payload.text,
+            queue_if_completed=payload.queue_if_completed,
+            check_current_policy=True,
+            attachment_ids=tuple(item.id for item in payload.attachments),
+            resources=resources,
+        ),
+    )
+    receipt = ConversationRunSteerResponse.model_validate(posted.given)
+    await db.commit()
+    if receipt.status == "queued" and payload.queue_if_completed:
+        from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
+
+        await dispatch_next_for_conversation(conversation_id)
+    return receipt
+
+
 async def admit_steer(
     db: AsyncSession,
     *,
@@ -393,7 +438,10 @@ async def admit_steer(
             same_extras = list(existing.attachment_ids or []) == [
                 str(item) for item in dict.fromkeys(attachment_ids)
             ] and steer_inputs.same_references(existing.resource_context, resources)
-        if not same_run or not same_text or not same_extras:
+        same_completion_choice = (
+            existing.queue_if_completed is None or existing.queue_if_completed == queue_if_completed
+        )
+        if not same_run or not same_text or not same_extras or not same_completion_choice:
             raise _conflict("STEER_IDEMPOTENCY_CONFLICT")
         return existing
     if (
@@ -437,6 +485,7 @@ async def admit_steer(
         org_id=context.org_id,
         tenant_id=context.tenant_id,
         client_request_id=client_request_id,
+        queue_if_completed=queue_if_completed,
         text=text,
         sequence=(last_sequence or 0) + 1,
         status=status,

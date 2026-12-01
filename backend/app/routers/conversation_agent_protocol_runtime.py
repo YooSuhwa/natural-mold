@@ -16,7 +16,7 @@ from app.agent_runtime.protocol_events import (
 from app.authz.conversation_scope import load_private_conversation, require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.error_codes import conversation_not_found
-from app.models.conversation import Conversation
+from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.message_event import MessageEvent
 from app.routers.conversation_agent_protocol_contracts import AgentCommandRequest
 from app.routers.conversation_agent_protocol_event_normalization import (
@@ -42,7 +42,7 @@ async def get_owned_thread(
         raise conversation_not_found()
 
     conversation = await load_private_conversation(db, conversation_id, context)
-    if conversation is None:
+    if conversation is None or conversation.source in DEDICATED_CHAT_SOURCES:
         raise conversation_not_found()
     return conversation
 

@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import Nullable, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.approvals.emergency import refuse_run
 from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.conversation_scope import can_read_conversation_run_id, load_private_conversation
@@ -267,6 +268,7 @@ async def find_or_reserve(
         if stored_digest != request_digest:
             raise ConflictError("AG_UI_RUN_ID_CONFLICT", "The run ID belongs to another request")
     else:
+        await refuse_run(db, tenant_id=context.tenant_id, agent_id=agent_id)
         # Existing clients bookmarked physical UUIDs before public run IDs existed.
         try:
             native_id = UUID(public_run_id)

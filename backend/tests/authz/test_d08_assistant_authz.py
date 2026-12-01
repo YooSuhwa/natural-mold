@@ -54,23 +54,18 @@ def _tool(agent_id: str, name: str):
     return next(tool for tool in tools if tool.name == name)
 
 
-async def _stream(*args, **kwargs):
-    yield "event: message_end\ndata: {}\n\n"
-
-
 # --- routes: RES(agent, can_edit) -------------------------------------------------
 
 
-async def _post(client: AsyncClient, agent_id: str):
-    with patch("app.services.assistant_service.stream_assistant_message", side_effect=_stream):
-        return await client.post(f"/api/agents/{agent_id}/assistant/message", json={"content": "x"})
+async def _bind(client: AsyncClient, agent_id: str):
+    return await client.put(f"/api/agents/{agent_id}/assistant/conversation/settings")
 
 
 async def test_legacy_route_keeps_owner_only_answer(client: AsyncClient):
     mine = await seed_agent(owner=TEST_USER_ID)
     shared = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
-    assert (await _post(client, mine)).status_code == 200
-    denied = await _post(client, shared)
+    assert (await _bind(client, mine)).status_code == 200
+    denied = await _bind(client, shared)
     assert denied.status_code == 404 and denied.json()["error"]["code"] == "AGENT_NOT_FOUND"
 
 
@@ -80,13 +75,13 @@ async def test_enforce_route_allows_shared_editor_and_maps_8_4(
     shared = await seed_agent(owner=OTHER_USER_ID, grant_to_me=True)
     agent = uuid.UUID(shared)
     with authz_override(test_app, enforce((ME, "can_edit", agent), (ME, "can_run", agent))):
-        assert (await _post(client, shared)).status_code == 200
+        assert (await _bind(client, shared)).status_code == 200
     with authz_override(test_app, enforce((ME, "can_run", agent))):
-        forbidden = await _post(client, shared)
+        forbidden = await _bind(client, shared)
     with authz_override(test_app, enforce()):
-        hidden = await _post(client, shared)
+        hidden = await _bind(client, shared)
     with authz_override(test_app, AuthzService(DownAuthz(), mode="enforce")):
-        down = await _post(client, shared)
+        down = await _bind(client, shared)
     assert forbidden.status_code == 403
     assert hidden.status_code == 404 and hidden.json()["error"]["code"] == "AGENT_NOT_FOUND"
     assert down.status_code == 503
@@ -96,7 +91,7 @@ async def test_shadow_route_answers_legacy_and_samples(client: AsyncClient, test
     mine = await seed_agent(owner=TEST_USER_ID)
     samples: list[ShadowSample] = []
     with authz_override(test_app, shadow(samples)):
-        assert (await _post(client, mine)).status_code == 200
+        assert (await _bind(client, mine)).status_code == 200
     assert any(
         s.permission == "can_edit" and s.obj == f"agent:{mine}" and s.legacy is Verdict.ALLOW
         for s in samples

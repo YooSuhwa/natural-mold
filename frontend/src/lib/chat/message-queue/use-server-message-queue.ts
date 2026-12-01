@@ -20,6 +20,7 @@ type UseServerMessageQueueOptions = Pick<
 > & {
   readonly createRequestId?: () => string
   readonly pollIntervalMs?: number
+  readonly enabled?: boolean
 }
 
 function randomRequestId(): string {
@@ -38,6 +39,7 @@ export function useServerMessageQueue({
   resolveRequestInputId,
   createRequestId = randomRequestId,
   pollIntervalMs = CLAIM_POLL_INTERVAL_MS,
+  enabled = true,
 }: UseServerMessageQueueOptions) {
   const controller = useMemo(
     () =>
@@ -60,15 +62,15 @@ export function useServerMessageQueue({
   )
 
   useEffect(() => {
-    void controller.refresh()
-  }, [controller])
+    if (enabled) void controller.refresh()
+  }, [controller, enabled])
 
   const awaitingClaim = isAwaitingClaim(snapshot)
   useEffect(() => {
-    if (!awaitingClaim) return
+    if (!enabled || !awaitingClaim) return
     const timer = window.setInterval(() => void controller.refresh(), pollIntervalMs)
     return () => window.clearInterval(timer)
-  }, [awaitingClaim, controller, pollIntervalMs])
+  }, [awaitingClaim, controller, enabled, pollIntervalMs])
 
   return { controller, snapshot }
 }

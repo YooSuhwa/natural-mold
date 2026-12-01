@@ -102,49 +102,29 @@ test.describe('Pinned conversation summary', () => {
   }) => {
     test.setTimeout(180_000)
     const fixture = await createFixture(request)
-    const agUi = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
     const foreign = await playwright.request.newContext({ baseURL: API_BASE })
-    let releaseState: () => void = () => undefined
-    const stateGate = new Promise<void>((resolve) => {
-      releaseState = resolve
-    })
-    let heldStateReads = 0
     await fs.mkdir(CAPTURE_DIR, { recursive: true })
 
     try {
       await page.goto(`/agents/${fixture.agentId}/conversations/${fixture.conversationId}`)
       await sendMessage(page, '고정할 답변을 작성해줘')
       await waitForCompletedReply(request, fixture.conversationId)
-      if (agUi) {
-        const snapshotPath = `/api/conversations/${fixture.conversationId}/ag-ui/snapshot`
-        const [snapshot] = await Promise.all([
-          page.waitForResponse(
-            (response) =>
-              response.request().method() === 'GET' &&
-              new URL(response.url()).pathname === snapshotPath,
-          ),
-          page.reload(),
-        ])
-        expect(snapshot.status()).toBe(200)
-        const history: unknown = await snapshot.json()
-        expect(history).toMatchObject({
-          protocolVersion: '1.0',
-          threadId: fixture.conversationId,
-          messages: expect.arrayContaining([expect.objectContaining({ role: 'assistant' })]),
-        })
-      } else {
-        // The v3 REST fallback stays actionable while checkpoint hydration is pending.
-        await page.route(
-          `**/api/conversations/${fixture.conversationId}/langgraph/threads/${fixture.conversationId}/state`,
-          async (route) => {
-            heldStateReads += 1
-            await stateGate
-            await route.continue()
-          },
-        )
-        await page.reload()
-        await expect.poll(() => heldStateReads).toBeGreaterThan(0)
-      }
+      const snapshotPath = `/api/conversations/${fixture.conversationId}/ag-ui/history-page`
+      const [snapshot] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            new URL(response.url()).pathname === snapshotPath,
+        ),
+        page.reload(),
+      ])
+      expect(snapshot.status()).toBe(200)
+      const { history } = await snapshot.json()
+      expect(history).toMatchObject({
+        protocolVersion: '1.0',
+        threadId: fixture.conversationId,
+        messages: expect.arrayContaining([expect.objectContaining({ role: 'assistant' })]),
+      })
       const reply = page.getByText('E2E scripted document model is ready.').last()
       await expect(reply).toBeVisible({ timeout: 60_000 })
       const assistantMessage = page.locator('[data-moldy-message-role="assistant"]').last()
@@ -167,7 +147,7 @@ test.describe('Pinned conversation summary', () => {
       }
       await expect(assistantMessage).toHaveAttribute(
         'data-moldy-message-id',
-        agUi ? source.id : source.runtime_message_id,
+        source.id,
       )
       await assistantMessage.hover()
       const pinResponse = page.waitForResponse(
@@ -197,7 +177,6 @@ test.describe('Pinned conversation summary', () => {
       )
       await assistantMessage.getByRole('button', { name: '대화 요약으로 고정' }).click()
       await apiJson(await repinResponse, 'Repin restored assistant summary')
-      releaseState()
 
       await expect(page.getByText('고정된 대화 요약')).toBeVisible()
       await expect(page.getByText('E2E scripted document model is ready.')).toHaveCount(2)
@@ -212,7 +191,7 @@ test.describe('Pinned conversation summary', () => {
       if (typeof sourceMessageId !== 'string') {
         throw new Error('Pinned summary source identity was invalid')
       }
-      if (agUi) expect(persisted.summary.source_public_message_id).toBe(source.id)
+      expect(persisted.summary.source_public_message_id).toBe(source.id)
 
       await page.reload()
       await expect(page.getByText('고정된 대화 요약')).toBeVisible({ timeout: 30_000 })
@@ -254,7 +233,6 @@ test.describe('Pinned conversation summary', () => {
       await recordFailureUiEvidence(page, test.info())
       throw error
     } finally {
-      releaseState()
       await page.unrouteAll({ behavior: 'wait' })
       await page.close()
       await foreign.dispose()

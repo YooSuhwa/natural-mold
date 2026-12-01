@@ -11,6 +11,8 @@ import type { ServerMessageQueueOptions } from '@/lib/chat/message-queue/server-
 import { waitForChatQueueReceipt } from './chat-queue-receipt'
 import { useServerMessageQueue } from '@/lib/chat/message-queue/use-server-message-queue'
 import { useCancelConversationRun } from '@/lib/hooks/use-conversation-runs'
+import { conversationRunsApi } from '@/lib/api/conversation-runs'
+import { useIndependentJobCancelChoice } from '@/components/chat/independent-job-cancel-provider'
 import type { AgUiChatActions } from './chat-action-context'
 import { findChatMessageLink, type ChatMessageIdentity } from './chat-message-identity'
 import type { MoldyAgUiAgent } from './moldy-agent'
@@ -23,6 +25,8 @@ interface ChatActionOptions {
   activePhysicalRunId: string | null
   onClaimedRun: (physicalRunId: string) => void
   runtimeIsRunning?: boolean
+  queueEnabled?: boolean
+  conversationCommandsEnabled?: boolean
 }
 
 function queuedDraft(message: AppendMessage, requestId: string) {
@@ -48,8 +52,11 @@ export function useAgUiChatActions({
   activePhysicalRunId,
   onClaimedRun,
   runtimeIsRunning = false,
+  conversationCommandsEnabled = true,
+  queueEnabled = conversationCommandsEnabled,
 }: ChatActionOptions) {
   const { mutateAsync: cancelRun } = useCancelConversationRun(conversationId)
+  const chooseCancelScope = useIndependentJobCancelChoice(conversationId)
   const scope = useMemo(
     () => ({
       conversationId,
@@ -104,9 +111,11 @@ export function useAgUiChatActions({
     submit,
     onClaimedRun: followClaim,
     resolveRequestInputId,
+    enabled: queueEnabled,
   })
   const queueDraft = useCallback<AgUiChatActions['queueDraft']>(
     async (message, steer) => {
+      if (!queueEnabled) throw new Error('This chat does not support queued inputs.')
       const prior = messageQueue.getSnapshot()
       if (
         mounted.current?.scope !== scope ||
@@ -124,7 +133,7 @@ export function useAgUiChatActions({
       await waitForChatQueueReceipt(messageQueue, id, signal)
       scope.draftRequests.delete(message)
     },
-    [messageQueue, scope],
+    [messageQueue, queueEnabled, scope],
   )
 
   const retryFailedInput = useCallback(
@@ -173,6 +182,7 @@ export function useAgUiChatActions({
   )
   const getBranchRunConfig = useCallback<AgUiChatActions['getBranchRunConfig']>(
     async (operation, message, existing) => {
+      if (!conversationCommandsEnabled) throw new Error('This chat does not support branching.')
       const snapshot = await agent.readSnapshot()
       const link = findChatMessageLink(message, snapshot.messageLinks)
       if (
@@ -196,7 +206,7 @@ export function useAgUiChatActions({
         },
       }
     },
-    [agent, scope],
+    [agent, conversationCommandsEnabled, scope],
   )
   const stopActiveRun = useCallback(async () => {
     if (mounted.current?.scope !== scope || (!activeRunId && !activePhysicalRunId)) return
@@ -211,17 +221,38 @@ export function useAgUiChatActions({
         physicalId = selected.physicalRunId
       }
       if (mounted.current?.scope !== scope || !physicalId) return
-      await cancelRun(physicalId)
-      if (mounted.current?.scope === scope) await messageQueue.refresh()
+      const choice = chooseCancelScope?.(physicalId)
+      if (choice) {
+        const selected = await choice
+        if (selected === 'dismiss' || mounted.current?.scope !== scope) return
+        const current = await conversationRunsApi.active(conversationId)
+        if (mounted.current?.scope !== scope || current?.id !== physicalId) return
+        await cancelRun(selected === 'cascade' ? { runId: physicalId, cascade: true } : physicalId)
+      } else {
+        await cancelRun(physicalId)
+      }
+      if (queueEnabled && mounted.current?.scope === scope) await messageQueue.refresh()
     } finally {
       scope.stopping.delete(displayed)
     }
-  }, [scope, activeRunId, activePhysicalRunId, agent, cancelRun, messageQueue])
+  }, [
+    scope,
+    activeRunId,
+    activePhysicalRunId,
+    agent,
+    cancelRun,
+    chooseCancelScope,
+    conversationId,
+    messageQueue,
+    queueEnabled,
+  ])
 
-  const shouldQueue = shouldRouteComposerToServerQueue(
-    snapshot,
-    runtimeIsRunning || Boolean(activeRunId || activePhysicalRunId),
-  )
+  const shouldQueue =
+    queueEnabled &&
+    shouldRouteComposerToServerQueue(
+      snapshot,
+      runtimeIsRunning || Boolean(activeRunId || activePhysicalRunId),
+    )
   const actions = useMemo<AgUiChatActions>(
     () => ({
       attachmentAdapter,

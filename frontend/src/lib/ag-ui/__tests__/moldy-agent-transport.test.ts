@@ -128,6 +128,31 @@ afterEach(() => {
 })
 
 describe('MoldyAgUiAgent HTTP contract', () => {
+  it('reuses the first skill builder run and message across two browser sessions', async () => {
+    const initialRunId = `skill-builder-initial:${threadId}`
+    const calls = intercept(() => stream(answer(initialRunId), initialRunId))
+    const first = agentWithMessage()
+    const other = agentWithMessage()
+    other.messages = [{ ...message, id: 'another-browser-id' }]
+    const forwardedProps = { runConfig: { initialSkillBuilderRequest: true } }
+
+    await Promise.all([
+      first.runAgent({ runId: publicRunId, forwardedProps }),
+      other.runAgent({ runId: nextRunId, forwardedProps }),
+    ])
+
+    expect(calls.map(({ init }) => JSON.parse(String(init.body)))).toEqual([
+      expect.objectContaining({
+        runId: initialRunId,
+        messages: [{ ...message, id: initialRunId }],
+      }),
+      expect.objectContaining({
+        runId: initialRunId,
+        messages: [{ ...message, id: initialRunId }],
+      }),
+    ])
+  })
+
   it('streams a new user message through the official agent with cookie and CSRF auth', async () => {
     csrfStore.set('test-csrf')
     const calls = intercept(() => stream(answer()))

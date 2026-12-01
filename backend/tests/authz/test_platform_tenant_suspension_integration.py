@@ -109,7 +109,12 @@ async def test_native_suspension_denies_new_private_work_with_zero_starts(
                 json={"name": "x", "system_prompt": "x", "model_id": str(uuid4())},
             ),
             "chat": await member.post(
-                f"/api/conversations/{conversation}/messages", json={"content": "hi"}
+                f"/api/conversations/{conversation}/ag-ui/runs",
+                json={
+                    "threadId": str(conversation),
+                    "runId": "suspended-chat",
+                    "messages": [{"id": "suspended-input", "role": "user", "content": "hi"}],
+                },
             ),
             "trigger": await member.post(f"/api/triggers/{case.trigger_id}/run-now"),
             "governance": await member.get(f"/api/tenants/{ctx.tenant_id}"),

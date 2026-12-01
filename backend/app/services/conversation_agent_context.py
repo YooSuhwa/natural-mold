@@ -47,8 +47,20 @@ from app.feature_settings import (
     CONVERSATION_MESSAGES,
     effective_setting,
 )
-from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.agent import (
+    AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
+    AGENT_RUNTIME_PROFILE_BUILDER,
+    AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
+    AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
+)
+from app.models.conversation import (
+    AGENT_BUILDER_SOURCE,
+    ASSISTANT_EDIT_SOURCE,
+    INDEPENDENT_JOB_SOURCE,
+    PRIVATE_CHAT_SOURCES,
+    WORKFLOW_EDIT_SOURCE,
+    Conversation,
+)
 from app.models.organization import Organization
 from app.schemas.retention import org_retention
 from app.services import chat_service
@@ -95,6 +107,30 @@ async def resolve_agent_context(
             "RUNTIME_POLICY_SNAPSHOT_INVALID",
         )
 
+    if (
+        conv.source == AGENT_BUILDER_SOURCE
+        or agent.runtime_profile == AGENT_RUNTIME_PROFILE_BUILDER
+    ):
+        from app.services.builder_conversation import resolve_builder_graph_config
+
+        if user.id != context.user_id:
+            raise conversation_not_found()
+        return await resolve_builder_graph_config(
+            db, conv, agent, context, runtime_policy, checkpoint_id=checkpoint_id
+        )
+
+    if (
+        conv.source == ASSISTANT_EDIT_SOURCE
+        or agent.runtime_profile == AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT
+    ):
+        from app.services.assistant_conversation import resolve_assistant_graph_config
+
+        if user.id != context.user_id:
+            raise conversation_not_found()
+        return await resolve_assistant_graph_config(
+            db, conv, agent, context, runtime_policy, checkpoint_id=checkpoint_id
+        )
+
     if agent.runtime_profile == AGENT_RUNTIME_PROFILE_SKILL_BUILDER:
         if conv.source == INDEPENDENT_JOB_SOURCE:
             raise ConflictError(
@@ -108,6 +144,18 @@ async def resolve_agent_context(
             runtime_policy=SKILL_BUILDER_RUNTIME_POLICY,
             context=context,
             checkpoint_id=checkpoint_id,
+        )
+
+    if (
+        conv.source == WORKFLOW_EDIT_SOURCE
+        or agent.runtime_profile == AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT
+    ):
+        from app.services.workflow_editor_conversation import resolve_workflow_editor
+
+        if user.id != context.user_id:
+            raise conversation_not_found()
+        return await resolve_workflow_editor(
+            db, conv, agent, context, runtime_policy, checkpoint_id=checkpoint_id
         )
 
     if agent.model is None:
@@ -175,6 +223,7 @@ async def resolve_agent_context(
         org_context=context,
         provider=agent.model.provider,
         independent_job=conv.source == INDEPENDENT_JOB_SOURCE,
+        memory_writes_allowed=conv.source not in PRIVATE_CHAT_SOURCES,
         model_name=agent.model.model_name,
         api_key=api_key,
         base_url=base_url,

@@ -75,6 +75,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_conversation_message_replies.py",
     "tests/integration/test_conversation_message_sends.py",
     "tests/integration/test_conversation_inbox_migrations.py",
+    "tests/integration/test_chat_unification_migration.py",
     "tests/integration/test_independent_chat_job_idempotency.py",
     "tests/integration/test_memory_recall_postgres.py",
     "tests/test_goal_sandbox_postgres.py",

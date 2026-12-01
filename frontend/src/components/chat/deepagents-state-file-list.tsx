@@ -11,7 +11,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { API_BASE } from '@/lib/api/client'
 import { openExternalUrl } from '@/lib/browser/window-open'
-import type { DeepAgentFile } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentFile } from '@/lib/chat/deepagents-state'
 import { downloadApiFile } from '@/lib/hooks/use-api-object-url'
 
 type FilePreviewKind = 'markdown' | 'code' | 'plainText' | 'file'

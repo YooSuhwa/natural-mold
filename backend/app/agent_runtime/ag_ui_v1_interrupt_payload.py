@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.agent_runtime.ag_ui_v1_memo_files import private_memo_file_call, redacted_file_args
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW, builder_review_payload
 from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.tools.ask_user import AskUserInput
@@ -311,7 +312,12 @@ def interrupt_fields(value: object) -> JsonObject:
                 "reason": "moldy.workflow_wait",
                 "message": "워크플로가 끝나면 대화를 이어갑니다.",
             }
-        if kind == "ask_user":
+        if (
+            data.get(BUILDER_REVIEW) is True
+            and (review := builder_review_payload(data)) is not None
+        ):
+            fields = _approvals(review)
+        elif kind == "ask_user":
             fields = _ask(data)
         elif kind == "auth_required":
             fields = _auth(data)

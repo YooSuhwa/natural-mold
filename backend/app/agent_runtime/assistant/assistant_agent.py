@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.assistant.tools.clarify_tools import build_clarify_tools
@@ -88,21 +89,34 @@ async def build_assistant_agent(
         base_url=resolved.base_url,
     )
 
-    # 도구 35개 = 16 read + 18 write + 1 clarify
-    read_tools = build_read_tools(db, agent_id, context)
-    write_tools = build_write_tools(db, agent_id, context)
-    clarify_tools = build_clarify_tools()
-    tools = read_tools + write_tools + clarify_tools
-
-    system_prompt = _load_system_prompt()
     checkpointer = await assistant_checkpointer(
         db, thread_id, agent_id, context, saver=get_checkpointer
     )
+    return compile_assistant(db, agent_id, context, model, checkpointer)
+
+
+def compile_assistant(
+    db: AsyncSession,
+    agent_id: uuid.UUID,
+    context: OrgContext,
+    model: BaseChatModel,
+    checkpointer: BaseCheckpointSaver[Any],
+    *,
+    conversation_id: uuid.UUID | None = None,
+) -> Any:
+    read_tools = build_read_tools(db, agent_id, context)
+    write_tools = (
+        build_write_tools(db, agent_id, context)
+        if conversation_id is None
+        else build_write_tools(db, agent_id, context, conversation_id=conversation_id)
+    )
+    clarify_tools = build_clarify_tools()
+    tools = read_tools + write_tools + clarify_tools
 
     return build_agent(
         model=model,
         tools=tools,  # type: ignore[arg-type]  # StructuredTool은 BaseTool 호환 (langchain runtime 동작 OK)
-        system_prompt=system_prompt,
+        system_prompt=_load_system_prompt(),
         middleware=[],
         interrupt_on=_assistant_write_interrupt_on(write_tools),
         checkpointer=checkpointer,

@@ -1,7 +1,7 @@
 """Deciding outside the chat: the approval inbox and the expiry sweep (plan 17.2).
 
 An inbox decision goes through the very path the chat card's answer takes
-(``_handle_input_respond_command``): the same allow-list check, the restoration of masked
+(``resume_conversation``): the same allow-list check, the restoration of masked
 arguments, the execution proof (company and organization membership, agent lifecycle),
 the resumed run and the compare-and-set on the request, only with ``channel="inbox"``.
 Before that, the request must still be pending and unexpired, and the run's checkpoint
@@ -14,7 +14,6 @@ an hour from expiry notify their decider once.
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from collections.abc import Mapping, Sequence
@@ -55,22 +54,10 @@ class InboxError(Exception):
         return AppError(self.code, self.message, status=self.status)
 
 
-def _protocol(name: str) -> Any:
-    """Patchable collaborators of the chat protocol, read at call time (tests patch them)."""
-    from app.routers import conversation_agent_protocol, conversation_agent_protocol_commands
-
-    module = (
-        conversation_agent_protocol
-        if name == "start_conversation_run"
-        else (conversation_agent_protocol_commands)
-    )
-    return getattr(module, name)
-
-
 async def _pending_value(
     db: AsyncSession, conversation: Conversation, context: OrgContext, row: ApprovalRequest
 ) -> Any | None:
-    from app.routers.conversation_agent_protocol_interrupts import load_pending_interrupt_tasks
+    from app.services.conversation_pending_interrupts import load_pending_interrupt_tasks
 
     tasks = await load_pending_interrupt_tasks(
         db, conversation, user_id=context.user_id, context=context
@@ -120,12 +107,9 @@ async def _respond(
     request: Request | None,
     channel: str,
 ) -> None:
-    from app.routers.conversation_agent_protocol_contracts import (
-        AgentCommandParams,
-        AgentCommandRequest,
-    )
-    from app.routers.conversation_protocol_fork import _handle_input_respond_command
-    from app.services import chat_service
+    from app.schemas.conversation_resume import InputRespondParams
+    from app.services import chat_service, conversation_resume_execution
+    from app.services.conversation_resume_validation import ResumeRefused
 
     await chat_service.require_executable_conversation(db, conversation.id, context)
     value = await _pending_value(db, conversation, context, row)
@@ -133,34 +117,25 @@ async def _respond(
         if channel == "inbox":
             await close(db, row, "no_longer_pending" if value is None else "arguments_changed")
         raise InboxError("approval_stale", "the run no longer waits for the reviewed arguments")
-    command = AgentCommandRequest(
-        id=f"approval:{row.id}",
-        method="input.respond",
-        params=AgentCommandParams(
-            interrupt_id=row.interrupt_id,
-            namespace=list(row.namespace or []),
-            response={"decisions": [dict(d) for d in decisions]},
-        ),
-    )
-    response = await _handle_input_respond_command(
-        conversation=conversation,
-        command=command,
-        request=request,
-        db=db,
-        user=user,
-        context=context,
-        start_run=_protocol("start_conversation_run"),
-        executor_fn=_protocol("resume_agent_stream_langgraph"),
-        approval_channel=channel,
-        approval_run_id=row.run_id,
-    )
-    body = json.loads(bytes(response.body))
-    if body.get("type") == "error":
-        error = body.get("error") or {}
-        status = response.status_code if response.status_code >= 400 else 409
-        raise InboxError(
-            str(error.get("code") or "resume_refused"), str(error.get("message")), status
+    try:
+        await conversation_resume_execution.resume_conversation(
+            conversation=conversation,
+            params=InputRespondParams(
+                interrupt_id=row.interrupt_id,
+                namespace=list(row.namespace or []),
+                response={"decisions": [dict(d) for d in decisions]},
+            ),
+            request_id=f"approval:{row.id}",
+            request=request,
+            db=db,
+            user=user,
+            context=context,
+            approval_channel=channel,
+            approval_run_id=row.run_id,
         )
+    except ResumeRefused as exc:
+        status = exc.status_code if exc.status_code >= 400 else 409
+        raise InboxError(exc.code, exc.message, status) from exc
 
 
 async def decide(

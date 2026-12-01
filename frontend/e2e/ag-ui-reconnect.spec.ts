@@ -3,7 +3,7 @@ import { savedMessages } from './helpers/ag-ui-cutover'
 import { sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-test.skip(process.env.NEXT_PUBLIC_CHAT_RUNTIME !== 'ag_ui', 'Requires the AG-UI client')
+
 
 test('reattaches one active AG-UI stream after reload and restores each message once', async ({
   page,
@@ -16,7 +16,19 @@ test('reattaches one active AG-UI stream after reload and restores each message 
   const prefix = `/api/conversations/${conversationId}/ag-ui`
   try {
     await page.goto(`/agents/${parentAgentId}/conversations/${conversationId}`)
-    await sendMessage(page, prompt)
+    const [submitted] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === prefix + '/runs',
+      ),
+      sendMessage(page, prompt),
+    ])
+    expect(submitted.ok()).toBeTruthy()
+    expect(await submitted.headerValue('content-type')).toContain('text/event-stream')
+    const { runId, threadId } = submitted.request().postDataJSON()
+    expect(threadId).toBe(conversationId)
+    expect(runId).toEqual(expect.any(String))
     await expect(page.getByText('E2E slow', { exact: false })).toBeVisible()
     const [attached] = await Promise.all([
       page.waitForResponse((response) => {
@@ -25,7 +37,7 @@ test('reattaches one active AG-UI stream after reload and restores each message 
           response.ok() &&
           response.request().method() === 'GET' &&
           url.pathname === prefix + '/stream' &&
-          url.searchParams.has('runId')
+          url.searchParams.get('runId') === runId
         )
       }),
       page.reload(),

@@ -50,7 +50,7 @@ async def test_builder_confirm_materializes_agent_in_session_scope(
         "model_name": "openai:fixture",
     }
     await db.commit()
-    agent = await builder_service.confirm_build(db, session, private_scopes.first)
+    agent = await builder_service.confirm_build(db, session.id, private_scopes.first)
     assert agent is not None
     assert (agent.user_id, agent.org_id, agent.tenant_id) == (
         session.user_id,
@@ -71,7 +71,7 @@ async def test_builder_confirm_rejects_same_owner_foreign_company_before_materia
     session.draft_config = {"name": "Must not be materialized", "system_prompt": "Fixture"}
     await db.commit()
     with pytest.raises(AppError) as captured:
-        await builder_service.confirm_build(db, session, private_scopes.second)
+        await builder_service.confirm_build(db, session.id, private_scopes.second)
     assert captured.value.status == 404
     assert await db.scalar(select(Agent.id)) is None
     assert session.status == BuilderStatus.PREVIEW

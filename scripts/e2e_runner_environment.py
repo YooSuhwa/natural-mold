@@ -39,13 +39,6 @@ def assert_node22() -> None:
 
 def _optional_frontend_controls(project: Project) -> dict[str, str]:
     controls: dict[str, str] = {}
-    runtime = os.environ.get("NEXT_PUBLIC_CHAT_RUNTIME")
-    if runtime is not None:
-        match runtime:
-            case "legacy" | "langgraph_v3" | "ag_ui":
-                controls["NEXT_PUBLIC_CHAT_RUNTIME"] = runtime
-            case _:
-                raise E2eContractError("invalid_chat_runtime")
     capture_tour = os.environ.get("E2E_CAPTURE_TOUR")
     if capture_tour is not None:
         if project != "scripted-capture" or capture_tour != "1":

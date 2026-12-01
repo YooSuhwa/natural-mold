@@ -8,7 +8,9 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.jwt import create_access_token
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -48,22 +50,21 @@ async def test_direct_child_reads_recheck_delegation(
         )
     await db.commit()
     assert await db.scalar(select(Conversation.id).where(Conversation.id == child_id)) == child_id
+    client.cookies.set(settings.cookie_name_access, create_access_token(context.user_id))
     for route in (
         base,
         f"{base}/messages",
-        f"{base}/history",
         f"{base}/traces",
         f"{base}/runs/active",
         f"{base}/runs/{run_id}",
-        f"{base}/runs/{run_id}/stream",
-        f"{base}/runs/{run_id}/ag-ui-stream",
-        f"{base}/stream?run_id={run_id}",
+        f"{base}/ag-ui/snapshot",
+        f"{base}/ag-ui/history-page",
+        f"{base}/ag-ui/stream?runId={run_id}",
+        f"{base}/ag-ui/events?physicalRunId={run_id}",
     ):
         result = await client.get(route)
         assert result.status_code == 404, route
         assert "Independent" not in result.text
-    history = await client.post(f"/threads/{child_id}/history", json={})
-    assert history.status_code == 404
     with pytest.raises(ResourceContextNotFoundError):
         await owned_conversation(db, scope, child_id)
 
@@ -123,18 +124,24 @@ async def test_run_metadata_and_replays_are_bound_to_the_registered_child_run(
             MessageEvent(
                 conversation_id=job.child_conversation_id,
                 assistant_msg_id=str(run.id),
-                events=[{"id": f"{run.id}-1", "event": "message_end", "data": {"content": "done"}}],
+                events=[
+                    {
+                        "id": f"{run.id}-1",
+                        "event": "message_end",
+                        "data": {"content": "done", "status": "completed", "usage": {}},
+                    }
+                ],
                 status="completed",
             )
         )
     await db.commit()
     base = f"/api/conversations/{job.child_conversation_id}"
+    client.cookies.set(settings.cookie_name_access, create_access_token(context.user_id))
     for run_id, expected in ((child_run.id, 200), (unrelated_run.id, 404)):
         for path in (
             f"{base}/runs/{run_id}",
-            f"{base}/runs/{run_id}/stream",
-            f"{base}/runs/{run_id}/ag-ui-stream",
-            f"{base}/stream?run_id={run_id}",
+            f"{base}/ag-ui/stream?runId={run_id}",
+            f"{base}/ag-ui/events?physicalRunId={run_id}",
         ):
             response = await client.get(path)
             assert response.status_code == expected, path

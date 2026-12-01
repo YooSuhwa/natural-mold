@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
+from app.agent_runtime.builder_v3.interrupts import builder_review_payload
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer, deferred_saver
 from app.agent_runtime.protocol_events import ProtocolInterrupt as ThreadInterrupt
 from app.agent_runtime.streaming import _interrupt_to_standard_chunk
@@ -29,7 +30,7 @@ from app.authz.conversation_steer_scope import steer_run_actor_scope
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.models.approval_request import ApprovalRequest
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import AGENT_BUILDER_SOURCE, INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.message_event import MessageEvent
@@ -105,8 +106,10 @@ async def _selected_head(
     return None
 
 
-def _interrupt_value(ident: str, raw: Any) -> tuple[str, dict[str, Any]]:
+def _interrupt_value(ident: str, raw: Any, *, builder: bool = False) -> tuple[str, dict[str, Any]]:
     if isinstance(raw, dict):
+        if builder and (review := builder_review_payload(raw)) is not None:
+            return "builder", {"interrupt_id": ident, **review}
         native = raw.get("type")
         if native == "workflow_wait":
             return "workflow_wait", {"type": "workflow_wait"}
@@ -120,7 +123,9 @@ def _interrupt_value(ident: str, raw: Any) -> tuple[str, dict[str, Any]]:
     return "unknown", {"type": "unknown"}
 
 
-def _unanswered(saved: CheckpointTuple) -> PendingCheckpoint | None:
+def decode_pending_checkpoint(
+    saved: CheckpointTuple, *, builder: bool = False
+) -> PendingCheckpoint | None:
     items: list[ThreadInterrupt] = []
     kinds: dict[str, str] = {}
     tasks: dict[str, str] = {}
@@ -133,7 +138,7 @@ def _unanswered(saved: CheckpointTuple) -> PendingCheckpoint | None:
             if not isinstance(ident, str) or ident in ("", _DEFAULT_INTERRUPT_ID) or ident in kinds:
                 return None
             tasks[ident] = task_id
-            kind, value = _interrupt_value(ident, interrupt.value)
+            kind, value = _interrupt_value(ident, interrupt.value, builder=builder)
             kinds[ident] = kind
             if kind in ("ask_user", "auth_required"):
                 fields = interrupt_fields(interrupt.value)
@@ -409,7 +414,7 @@ async def read_pending_checkpoint(
         except Exception as exc:  # noqa: BLE001 - an unavailable graph cannot authorize a decision
             return _unavailable(exc, rid, raise_on_unavailable)
         try:
-            pending = _unanswered(saved)
+            pending = decode_pending_checkpoint(saved, builder=source == AGENT_BUILDER_SOURCE)
         except (TypeError, ValueError, AttributeError):
             # A malformed stored write has no actionable proof. Retrying that log
             # cannot establish the identity of an interrupt.
@@ -417,6 +422,12 @@ async def read_pending_checkpoint(
         if pending is None:
             return None
         producer = saved.metadata.get("moldy_run_id")
+        metadata = parent_run.metadata_json or {}
+        if (
+            metadata.get("legacy_builder_pause") is True
+            and metadata.get("checkpoint_id") != pending.checkpoint_id
+        ):
+            return None
         lineage = (
             await _run_lineage(db, rid, cid, agent_id, context) if run_source == "resume" else {rid}
         )

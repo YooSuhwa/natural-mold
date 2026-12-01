@@ -157,7 +157,7 @@ async def _launch_claimed_input(
                 from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
 
                 await validate_ag_ui_queue_delivery(
-                    db, context, queued, selected_checkpoint_id=selected
+                    db, context, queued, selected_checkpoint_id=selected, conversation_source=source
                 )
             restricted = queued.source == "goal_followup" or (
                 command is not None and command.restricted

@@ -21,6 +21,7 @@ export async function observeSelectedApprovalReads(
   )
   await page.addInitScript((expectedUrl: string) => {
     if (window.top !== window) return
+    const snapshot = new URL(expectedUrl)
     let watching = true
     window.moldyStopApprovalObserver = () => {
       watching = false
@@ -31,9 +32,15 @@ export async function observeSelectedApprovalReads(
       const url = new URL(request?.url ?? String(input), location.href)
       const method = (init?.method ?? request?.method ?? 'GET').toUpperCase()
       // Receipt lookups with ?runId, other conversations, and writes pass through.
-      if (!watching || method !== 'GET' || url.href !== expectedUrl) return fetch(input, init)
+      const selected =
+        url.origin === snapshot.origin &&
+        ((url.pathname === snapshot.pathname && !url.searchParams.has('runId')) ||
+          (url.pathname === new URL('history-page', snapshot).pathname &&
+            !url.searchParams.has('before')) ||
+          url.pathname === new URL('turn-delta', snapshot).pathname)
+      if (!watching || method !== 'GET' || !selected) return fetch(input, init)
       const response = await fetch(input, init)
-      if (!watching || response.url !== expectedUrl || response.redirected) return response
+      if (!watching || response.url !== url.href || response.redirected) return response
       const signal = init?.signal === undefined ? request?.signal : init.signal
       signal?.throwIfAborted()
       let selection: unknown
@@ -56,7 +63,12 @@ export async function observeSelectedApprovalReads(
             'physicalInterruptRunId',
             'interrupts',
           ]
-          selection = Object.fromEntries(Object.entries(body).filter(([key]) => keep.includes(key)))
+          const wire = 'history' in body ? body.history : 'turn' in body ? body.turn : body
+          if (wire && typeof wire === 'object') {
+            selection = Object.fromEntries(
+              Object.entries(wire).filter(([key]) => keep.includes(key)),
+            )
+          }
         }
       }
       if (watching) {

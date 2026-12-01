@@ -29,7 +29,7 @@ from functools import partial
 from typing import Final, Literal
 
 import numpy as np
-from sqlalchemy import event, or_, select, text, update
+from sqlalchemy import and_, event, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
@@ -42,6 +42,7 @@ from app.config import settings
 from app.database import bind_tenant
 from app.guardrails.detectors import mask_secret_spans
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.memory import (
     MemoryEmbedding,
     MemoryRecall,
@@ -49,6 +50,7 @@ from app.models.memory import (
     MemoryRecord,
 )
 from app.services import memory_embedder
+from app.services.conversation_run_queue_payload import input_preview
 from app.text import korean_terms
 
 logger = logging.getLogger(__name__)
@@ -756,21 +758,35 @@ async def _recall_root(
 
 async def run_inputs(db: AsyncSession, run: ConversationRun) -> list[str]:
     """This run's input, then the earlier user inputs of the conversation (latest first)."""
-    rows = await db.scalars(
-        select(ConversationRun.input_preview)
+    # Queued chat keeps request text in the owned input row and leaves the run preview empty.
+    queued = ConversationRunInput
+    rows = await db.execute(
+        select(ConversationRun.input_preview, queued.input_payload)
+        .outerjoin(
+            queued,
+            and_(
+                queued.run_id == ConversationRun.id,
+                queued.conversation_id == ConversationRun.conversation_id,
+                queued.agent_id == ConversationRun.agent_id,
+                queued.user_id == ConversationRun.user_id,
+                queued.source == "chat",
+                queued.status == "claimed",
+            ),
+        )
         .where(
             ConversationRun.conversation_id == run.conversation_id,
             same_private_scope(ConversationRun, run),
             ConversationRun.created_at <= run.created_at,
-            ConversationRun.input_preview.is_not(None),
-            ConversationRun.id != run.id,
+            or_(ConversationRun.input_preview.is_not(None), queued.id.is_not(None)),
         )
-        .order_by(ConversationRun.created_at.desc())
+        .order_by(
+            (ConversationRun.id == run.id).desc(),
+            ConversationRun.created_at.desc(),
+            ConversationRun.id.desc(),
+        )
         .limit(QUERY_MESSAGES)
     )
-    earlier = [value for value in rows if value]
-    own = [run.input_preview] if run.input_preview else []
-    return [*own, *earlier][:QUERY_MESSAGES]
+    return [value for saved, payload in rows if (value := saved or input_preview(payload))]
 
 
 async def _record_ids(db: AsyncSession, context: OrgContext, run_id: str) -> tuple[uuid.UUID, ...]:

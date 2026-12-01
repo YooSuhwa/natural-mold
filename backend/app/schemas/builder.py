@@ -33,12 +33,13 @@ class BuilderStatus(enum.StrEnum):
 
 
 class BuilderStartRequest(BaseModel):
-    """POST /api/builder/start — 빌드 세션 시작 요청."""
+    """POST /api/builder — 빌드 세션 시작 요청."""
 
     user_request: str = Field(..., min_length=1, max_length=2000)
+    client_request_id: uuid.UUID | None = None
 
 
-class BuilderSessionResponse(BaseModel):
+class _BuilderSessionDetails(BaseModel):
     """빌드 세션 상태 응답."""
 
     id: uuid.UUID
@@ -56,6 +57,15 @@ class BuilderSessionResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class BuilderSessionResponse(_BuilderSessionDetails):
+    conversation_id: uuid.UUID | None = None
+
+
+class BuilderConversationResponse(_BuilderSessionDetails):
+    conversation_id: uuid.UUID
+    conversation_agent_id: uuid.UUID
 
 
 # ---------------------------------------------------------------------------

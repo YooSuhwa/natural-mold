@@ -177,10 +177,7 @@ async function runStatus(
 
 test.describe('LangGraph v3 visual scenario matrix', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test.beforeEach(async ({ page }) => {
     await fs.mkdir(CAPTURE_DIR, { recursive: true })

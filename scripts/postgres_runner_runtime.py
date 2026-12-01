@@ -26,6 +26,7 @@ BACKEND_ROOT: Final = REPO_ROOT / "backend"
 OWNER_LABEL: Final = "dev.moldy.postgres-test-owner"
 IMAGE: Final = "postgres:16-alpine"
 QUEUE_CONCURRENCY_TARGETS: Final = (
+    "tests/integration/test_builder_finalization_concurrency.py",
     "tests/integration/test_conversation_queue_concurrency.py",
     "tests/integration/test_conversation_job_transaction.py",
     "tests/integration/test_conversation_worker_ownership.py",
@@ -320,7 +321,8 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "-q",
             "-p",
             "tests.postgres_execution_plugin",
-            "tests/integration/test_stream_resume.py",
+            "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+            "tests/authz/test_ag_ui_read_access_integration.py",
             "-m",
             "integration",
         ],
@@ -330,7 +332,8 @@ def run_test_child(env: dict[str, str], kind: ScenarioKind) -> tuple[int, str]:
             "-p",
             "tests.postgres_execution_plugin",
             "tests/integration/test_conversation_run_lifecycle.py",
-            "tests/integration/test_stream_resume.py",
+            "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+            "tests/authz/test_ag_ui_read_access_integration.py",
             "-m",
             "integration",
         ],

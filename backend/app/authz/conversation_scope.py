@@ -16,7 +16,7 @@ from app.authz.published_conversation import PublishedConversationContext
 from app.authz.scoping import private_scope_predicate, private_scoped
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import AppError
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import DEDICATED_CHAT_SOURCES, INDEPENDENT_JOB_SOURCE, Conversation
 
 
 async def readable_conversation(
@@ -33,6 +33,7 @@ async def readable_conversation(
                 and conversation.user_id == context.user_id
                 and conversation.org_id == context.org_id
                 and conversation.tenant_id == context.tenant_id
+                and conversation.source not in DEDICATED_CHAT_SOURCES
             )
             else None
         )
@@ -42,6 +43,15 @@ async def readable_conversation(
         if not await can_read_independent_child_conversation(
             db, conversation_id=conversation.id, context=context
         ):
+            return None
+    if conversation.source in DEDICATED_CHAT_SOURCES:
+        from app.services.private_chat_authority import require_dedicated_chat_authority
+
+        try:
+            await require_dedicated_chat_authority(db, conversation, context)
+        except AppError as error:
+            if error.status not in (403, 404):
+                raise
             return None
     return conversation
 
@@ -79,7 +89,7 @@ def conversation_read_predicate(
         .where(
             Conversation.id == conversation_id,
             private_scope_predicate(Conversation, context),
-            Conversation.source != INDEPENDENT_JOB_SOURCE,
+            Conversation.source.not_in(DEDICATED_CHAT_SOURCES | {INDEPENDENT_JOB_SOURCE}),
         )
         .exists(),
     )

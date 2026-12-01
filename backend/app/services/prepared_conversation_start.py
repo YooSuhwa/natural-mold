@@ -53,7 +53,14 @@ from app.agent_runtime.prepared_run_transaction import (
 )
 from app.agent_runtime.run_error_codes import PREPARED_START_FAILED
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
-from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding, PreparedRunLease
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AssistantGraphConfig,
+    BuilderGraphConfig,
+    PreparedRunBinding,
+    PreparedRunLease,
+    WorkflowEditGraphConfig,
+)
 from app.authz.conversation_run_scope import RunExecutionTarget
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
@@ -173,7 +180,13 @@ async def start_owned_run(
     """Start through the prepared lease when enabled, else the legacy transition."""
 
     required = inputs.cfg.independent_job
-    runner = prepared_runner_for(inputs.executor_fn, required=required)
+    runner = (
+        None
+        if isinstance(
+            inputs.cfg, BuilderGraphConfig | AssistantGraphConfig | WorkflowEditGraphConfig
+        )
+        else prepared_runner_for(inputs.executor_fn, required=required)
+    )
     if required and runner is None:
         raise PreparedStartError from AppError(
             "independent_job_unsupported", "독립 작업 실행 경로를 사용할 수 없습니다", status=409

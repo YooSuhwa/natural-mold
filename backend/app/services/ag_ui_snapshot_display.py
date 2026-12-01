@@ -5,20 +5,39 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from langchain_core.messages import BaseMessage
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.assistant.edit_transaction import ASSISTANT_EDIT_RESULT
 from app.agent_runtime.message_utils import extract_usage_breakdown, parse_msg_id
 from app.authz.message_feedback_scope import owned_feedback_predicate
 from app.authz.org_context import OrgContext
-from app.models.conversation import Conversation
+from app.models.conversation import ASSISTANT_EDIT_SOURCE, Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.message_feedback import MessageFeedback
+from app.schemas.assistant import AssistantEditResult
 from app.schemas.conversation import MessageFeedbackBrief, MessageResponse, MessagesEnvelope
 from app.schemas.conversation_run import ConversationRunHistoryResponse
 from app.services import conversation_run_service
 from app.services.ag_ui_snapshot_history import SnapshotHistory, SnapshotMessageRef
 from app.services.artifact_service import list_conversation_artifacts_by_message_id
 from app.services.chat.usage import _resolve_agent_model_pricing
+
+
+def _assistant_result(
+    conversation: Conversation, latest: ConversationRun | None
+) -> AssistantEditResult | None:
+    if conversation.source != ASSISTANT_EDIT_SOURCE or latest is None:
+        return None
+    raw = (latest.metadata_json or {}).get(ASSISTANT_EDIT_RESULT)
+    if raw is None:
+        return None
+    try:
+        result = AssistantEditResult.model_validate(raw)
+    except ValidationError:
+        return None
+    return result if result.agent_id == conversation.assistant_target_id else None
 
 
 async def load_snapshot_display(
@@ -96,6 +115,7 @@ async def load_snapshot_display(
         messages=rows,
         active_run=ConversationRunHistoryResponse.model_validate(active) if active else None,
         latest_run=ConversationRunHistoryResponse.model_validate(latest) if latest else None,
+        assistant_edit=_assistant_result(conversation, latest),
         total_estimated_cost=sum(
             row.usage.estimated_cost or 0.0 for row in rows if row.usage is not None
         ),

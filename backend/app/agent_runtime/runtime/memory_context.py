@@ -19,7 +19,7 @@ from app.agent_runtime.runtime.shared_memo import (
     memory_session,
     render_shared_memo_prompt,
 )
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_hydration_guard import assert_pre_marker
 from app.authz.org_context import OrgContext
 
@@ -262,7 +262,11 @@ async def memory_write_policy_in(
     """``_memory_write_policy_for_run`` reading through ``db`` (``None`` = own session)."""
     assert_pre_marker("_memory_write_policy_for_run")
     user_uuid = _parse_uuid(cfg.user_id)
-    if user_uuid is None or not memory_access(cfg.run_path).write_tools:
+    if (
+        (isinstance(cfg, OrganizationChatConfig) and not cfg.memory_writes_allowed)
+        or user_uuid is None
+        or not memory_access(cfg.run_path).write_tools
+    ):
         return "off"
     # A resumed schedule keeps the schedule's write policy (plan 15, 5.2).
     is_trigger_mode = is_trigger_mode or cfg.run_path == "trigger"

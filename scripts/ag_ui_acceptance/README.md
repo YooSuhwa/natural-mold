@@ -1,6 +1,6 @@
 # 일반 채팅의 AG-UI 전환 검수
 
-같은 Git 커밋에서 `langgraph_v3`와 `ag_ui` 프런트엔드를 각각 빌드해 기존 대화를 양쪽에서 열고 이어 쓴다. 실행기는 PostgreSQL 16, OpenFGA, FastAPI 두 프로세스와 작업 워커 두 프로세스를 로컬에 띄운다. 운영자와 다른 테넌트의 일반 사용자가 각각 제품 로그인으로 세션을 얻는다. 두 API에서 일반 사용자의 소속 조직 조회는 200, 다른 조직 및 존재하지 않는 조직 조회는 같은 404여야 한다. OpenFGA는 `organization,agent`에 적용하며 두 API는 행 수준 보안(RLS)이 켜진 일반 DB 역할로 접속한다.
+AG-UI 프런트엔드와 서버를 빌드해 기존 대화, 재구독, 승인, 인접 API를 검수한다. 실행기는 PostgreSQL 16, OpenFGA, FastAPI 두 프로세스와 작업 워커 두 프로세스를 로컬에 띄운다. 운영자와 다른 테넌트의 일반 사용자가 각각 제품 로그인으로 세션을 얻는다. 두 API에서 일반 사용자의 소속 조직 조회는 200, 다른 조직 및 존재하지 않는 조직 조회는 같은 404여야 한다. OpenFGA는 `organization,agent`에 적용하며 두 API는 행 수준 보안(RLS)이 켜진 일반 DB 역할로 접속한다.
 
 ### 준비
 
@@ -22,8 +22,10 @@ docker pull openfga/openfga:v1.22.0
 | --- | --- |
 | `smoke` | 마이그레이션, 프로세스 기동, 복제본별 요청 라우팅, 두 계정의 로그인·조직 격리, 종료 후 자원 회수 |
 | `api` | smoke와 HTTP 검수. 실행·중복 요청, 연결 해제와 다른 워커에서 복구, 종료, 승인·거절, 기존 대화 및 주변 API 호환성을 검사한다. |
-| `browser` | smoke와 Chromium 검수. 두 전송 방식에서 스트리밍 시간을 각각 측정한다. 전환 테스트는 같은 대화의 위임·승인·다른 워커에서 읽기·롤백과, 진행 중 전환에서 일시정지 목표·Steer·입력 큐 보존을 확인한다. |
+| `browser` | smoke와 Chromium 검수. AG-UI의 첫 텍스트 표시 시간과 새로고침 후 같은 런의 재구독을 확인한다. |
 | `full` | 같은 격리 스택에서 API 검수 후 브라우저 검수를 실행한다. 호환성 회귀 spec은 아래처럼 별도로 지정한다. |
+| `retirement` | 직전 버전이 구 명령으로 남긴 승인을 후보에서 재개한다. 후보는 구 라우트 미등록과 유지 API를 검사한다. 후보가 남긴 승인은 직전 서버에서 재개한다. |
+| `rollback` | 직전 코드를 먼저 띄워 구 명령으로 승인을 남긴다. 같은 격리 DB를 후보 마이그레이션으로 올려 AG-UI로 그 승인을 재개한다. 새 승인을 만들어 둔 뒤 DB를 다운그레이드하지 않고 직전 서버와 워커로 바꿔 구 명령으로 재개한다. |
 
 아래 네 명령에서 필요한 단계만 실행한다. 출력 경로는 실행마다 새 디렉터리여야 한다. 제품 코드를 수정한 뒤에는 검수 대상 커밋을 새로 지정한다.
 
@@ -39,9 +41,31 @@ OUT="$PWD/output/e2e-captures/$(date +%Y%m%d-%H%M%S)-ag-ui"
 "$PY" "$RUN" --revision "$SHA" --phase full    --output "$OUT/full"
 ```
 
+### 두 버전 사이의 승인 원복
+
+직전 호환 버전과 후보 버전의 커밋을 각각 지정한다. 이 검사는 로컬에서 해당 커밋의 서버·워커를 교체한다.
+
+```bash
+"$PY" "$RUN" --revision "$SHA" --rollback-revision "$PREVIOUS_SHA" \
+  --phase retirement --output "$OUT/retirement"
+```
+
+`stack.json`에서 두 SHA와 세 실행 단계를 확인한다. `revision-rollback.json`에는 양방향으로 보존된 대기 승인과 물리 런, 승인 실행 및 생성 파일 버전 수가 남는다. 각 방향에서 런 2건(대기 런과 재개 런), 승인 실행 1건, 파일 버전 1건을 요구한다. 배포 검수에서는 실제 이미지 식별자와 복제 DB 결과를 별도로 기록한다.
+
+### 구 통신 제거 확인
+
+아래 명령은 호환 후보의 실제 FastAPI 라우트와 OpenAPI를 조사한다. 제거 후보에서는 `--expect-compatibility`를 생략한다.
+
+```bash
+(cd backend && PYTHONPATH=. MOLDY_DISABLE_ENV_FILE=true .venv/bin/python \
+  ../scripts/ag_ui_acceptance/check_browser_routes.py --expect-compatibility)
+```
+
+메서드별로 검사하므로 구 `POST …/messages`를 제거해도 이력의 `GET …/messages`는 유지해야 한다. 등록 목록과 문서를 모두 확인하고 승인·큐·공유·워크플로·외부 Agent API를 양성 사례로 검증한다. 실제 스트림 데이터와 권한은 위 HTTP 검사에서 확인한다.
+
 ### 호환성 회귀를 포함한 검수
 
-`--extra-spec` 한 개당 Playwright 선택자 하나를 전달한다. 승인 화면에서 처음 보낸 답이 한 번만 처리되는지 보는 AG-UI 전용 검수에는 `--ag-ui-spec e2e/ag-ui-approval-readiness.spec.ts`를 사용한다. 실행기는 선택한 케이스를 **두 프런트엔드에서 각각** 실행한다. `--extra-case`는 대상 커밋의 Playwright 테스트 목록에서 정확한 제목을 찾아 선언 위치를 확인한다. 아래 예시는 문서 뷰어 4종과 대화 전환 시 사용량 초기화도 검수한다.
+`--extra-spec` 한 개당 Playwright 선택자 하나를 전달한다. 승인 화면에서 처음 보낸 답이 한 번만 처리되는지 보는 AG-UI 전용 검수에는 `--ag-ui-spec e2e/ag-ui-approval-readiness.spec.ts`를 사용한다. 실행기는 선택한 케이스를 AG-UI 프런트엔드에서 실행한다. `--extra-case`는 대상 커밋의 Playwright 테스트 목록에서 정확한 제목을 찾아 선언 위치를 확인한다. 아래 예시는 문서 뷰어 4종과 대화 전환 시 사용량 초기화도 검수한다.
 
 ```bash
 specs=(
@@ -63,7 +87,7 @@ extra+=(--extra-case 'e2e/chat-langgraph-v3-regressions.spec.ts::resets token us
 
 동일 역할의 두 하위 작업 중 지정한 작업만 보충 지시를 받는지도 검사하려면 `--delegation-probe scripts/ag_ui_acceptance/delegation_parity.py`를 추가한다. 이 검사와 F05 브라우저 검수에는 일반 워커를 정리한 뒤 같은 포트에 새 워커를 띄운다. 로컬 모델 접속은 `127.0.0.1`로 제한하고 설치된 제품이나 다른 검수 스택의 설정을 바꾸지 않는다.
 
-기본 전송 방식을 변경한 커밋에서는 `--verify-default`를 추가해 재검증한다. 새 화면은 `NEXT_PUBLIC_CHAT_RUNTIME`을 생략한 상태로 빌드하고 기동한다. 롤백 화면은 `langgraph_v3`를 명시한다. 두 브라우저가 실제로 사용한 통신은 전환 테스트의 요청 기록으로 확인하며, `stack.json`의 `frontend_transport_environment`에 각 빌드에 전달한 환경값이 남는다.
+제품 빌드와 브라우저 실행에는 채팅 전송 설정이 필요 없다. `stack.json`의 `frontend_transport_environment`와 재구독 테스트 결과를 함께 확인한다.
 
 ### 공식 어댑터와 승인 응답 비교
 
@@ -87,5 +111,5 @@ uv pip install --python "$REF_PY" 'ag-ui-langgraph[fastapi]==0.0.48' \
 
 - `--output` 아래의 `stack.json`에서 제품 SHA, lockfile 해시, 실행한 단계, 브라우저 케이스별 결과·관찰값, `passed`와 `cleaned`를 확인한다. `replicas.json`은 프록시를 경유한 요청이 도착한 API를 기록한다. API 단계의 `http-contract-results.json`에 실제 요청 결과를, `sdk-transcripts.json`에 공식 TypeScript 클라이언트로 검증한 시작·재접속·단일·혼합·거절 승인 기록과 누락 항목을 남긴다. 실패로 중단된 실행은 이미 끝난 단계만 담을 수 있다.
 - 실제 HTTP·SSE, 체크포인트 저장과 조회, 권한 확인, 브라우저 렌더링, 승인 후 DOCX 하위 프로세스 실행은 로컬 제품 경로를 지난다. 모델 응답과 입력은 재현용 스크립트이며 유료 모델, 외부 공급자 장애, 실제 청구 비용은 이 실행의 측정 대상 밖이다.
-- 측정용 `--perf-timing`을 지정하면 같은 6개 조각에 대해 테스트 모델 출력, PostgreSQL 커밋, Chromium 네트워크 도착, 화면 표시 시각을 기록한다. 각 프런트엔드에서 첫 텍스트 표시까지 **20초 미만**, 전체 텍스트 표시까지 **40초 미만**, 첫 표시와 마지막 표시 간격 **1.5초 초과**를 요구한다. `stack.json`의 `browser`에서 두 측정값을 직접 비교한다. 이 숫자는 로컬 스트리밍 기준이며 운영 환경의 p95를 추정하는 값으로 사용할 수 없다.
+- 측정용 `--perf-timing`을 지정하면 같은 6개 조각에 대해 테스트 모델 출력, PostgreSQL 커밋, Chromium 네트워크 도착, 화면 표시 시각을 기록한다. 첫 텍스트 표시까지 **20초 미만**, 전체 텍스트 표시까지 **40초 미만**, 첫 표시와 마지막 표시 간격 **1.5초 초과**를 요구한다. `stack.json`의 `browser`에서 측정값을 확인한다. 이 숫자는 로컬 스트리밍 기준이며 운영 환경의 p95를 추정하는 값으로 사용할 수 없다.
 - 기본 전송 방식 변경은 별도 결정이다. 동일 SHA의 전체 회귀 결과, 공식 어댑터 비교, 전환·롤백 후 대화와 승인 상태, 중복 부수효과 및 다른 테넌트에 노출된 데이터가 각각 0건인지 확인한 후 결정한다.

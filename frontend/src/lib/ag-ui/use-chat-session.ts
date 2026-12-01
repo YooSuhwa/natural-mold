@@ -6,6 +6,7 @@ import { createAgUiChatSession } from './chat-history'
 import { MoldyAgUiAgent } from './moldy-agent'
 
 interface ChatSessionOptions {
+  readonly workflowDraftRevision?: number
   readonly conversationId: string
   readonly serverMessages: readonly Message[]
   readonly onBeforeNewMessage?: () => void
@@ -18,6 +19,7 @@ function createChatConnection(initial: ChatSessionOptions) {
   const { conversationId } = initial
   const agent = new MoldyAgUiAgent({
     conversationId,
+    workflowDraftRevision: () => current.workflowDraftRevision,
     onBeforeSubmit: () => {
       session.invalidateHistoryRead()
       current.onBeforeNewMessage?.()

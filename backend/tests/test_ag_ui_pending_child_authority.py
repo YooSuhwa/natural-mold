@@ -22,13 +22,13 @@ from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
-from app.routers.conversation_agent_protocol_interrupts import ThreadInterrupt
 from app.services import ag_ui_resume, child_tasks_api
 from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, read_pending_checkpoint
 from app.services.ag_ui_pending_child_authority import (
     read_pending_child_authority,
     require_pending_child_authority,
 )
+from app.services.conversation_pending_interrupts import ThreadInterrupt
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.queue_resource_fixture import queue_resource_sql

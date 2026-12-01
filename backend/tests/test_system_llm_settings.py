@@ -260,29 +260,32 @@ async def test_image_base_url_raises_for_unknown_provider_without_base_url() -> 
 
 
 # --------------------------------------------------------------------------- #
-# S3 wiring — assistant surfaces SystemModelNotConfiguredError as SSE error
+# Assistant reports an unconfigured model through AG-UI admission.
 # --------------------------------------------------------------------------- #
 
 
-async def test_assistant_stream_surfaces_unconfigured(db: AsyncSession) -> None:
-    from app.services.assistant_service import stream_assistant_message
+async def test_assistant_ag_ui_surfaces_unconfigured(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functools import partial
+
+    from app.database import platform_session
+    from app.services import assistant_conversation
+    from tests.authz.g03_support import ag_ui_run_input
+    from tests.conftest import TestSession
+
+    monkeypatch.setattr(
+        assistant_conversation, "platform_session", partial(platform_session, maker=TestSession)
+    )
 
     _, _, authorized_agent = await seed_agent(db)
     await db.commit()
-    chunks = [
-        chunk
-        async for chunk in stream_assistant_message(
-            db=db,
-            agent_id=authorized_agent.id,
-            context=unit_context(authorized_agent.user_id),
-            thread_id="assistant_test",
-            user_message="hi",
-        )
-    ]
-    # text_primary unconfigured (no seed in test DB) → single SSE error event.
-    assert len(chunks) == 1
-    assert "event: error" in chunks[0]
-    assert "system_model_not_configured" in chunks[0]
+    bind = await client.put(f"/api/agents/{authorized_agent.id}/assistant/conversation/global")
+    assert bind.status_code == 200, bind.text
+    cid = bind.json()["conversation_id"]
+    response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "SYSTEM_LLM_NOT_CONFIGURED"
 
 
 # --------------------------------------------------------------------------- #

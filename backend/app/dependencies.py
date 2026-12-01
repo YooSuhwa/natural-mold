@@ -14,6 +14,7 @@ import secrets
 import uuid
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -266,6 +267,9 @@ async def owned_conversation(
     if conv is None:
         raise conversation_not_found()
     return conv
+
+
+OwnedConversation = Annotated[Conversation, Depends(owned_conversation)]
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures'
 import type { APIRequestContext } from '@playwright/test'
+import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 
 // 스킬 빌더 챗 (skill-studio phase 1, M6) — 스펙 §2 성공 기준 E2E.
 // scripted 시퀀스: write_file(드래프트 2파일) → validate_skill →
@@ -51,11 +52,23 @@ test.describe('skill builder chat', () => {
     request,
   }) => {
     test.setTimeout(240_000)
+    const automaticPrompt = 'E2E 회의록 스킬을 만들어줘'
     // 첫 진입은 dev 서버 cold-compile을 견디도록 완화된 대기 조건 사용.
-    await page.goto(`/skills/builder/${sessionId}`, {
-      waitUntil: 'domcontentloaded',
-      timeout: 120_000,
-    })
+    const [firstTurn] = await Promise.all([
+      page.waitForResponse(
+        (response) => {
+          const input = readAgUiRunInput(response.request(), conversationId)
+          return input?.messages.at(-1)?.content === automaticPrompt
+        },
+        { timeout: 90_000 },
+      ),
+      page.goto(`/skills/builder/${sessionId}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 120_000,
+      }),
+    ])
+    expect(firstTurn.ok()).toBe(true)
+    expect(await firstTurn.headerValue('content-type')).toContain('text/event-stream')
 
     await expect(page.getByTestId('skill-builder-rail')).toBeVisible({ timeout: 60_000 })
     const composer = page.locator('textarea[data-moldy-composer-input="true"]:visible').last()
@@ -67,7 +80,7 @@ test.describe('skill builder chat', () => {
     //    echo에도 매칭돼 토톨로지가 된다 — 메시지 버블로 스코프를 좁힌다.
     const autoSentBubble = page
       .locator('[data-moldy-message-id]')
-      .filter({ hasText: 'E2E 회의록 스킬을 만들어줘' })
+      .filter({ hasText: automaticPrompt })
     await expect(autoSentBubble.first()).toBeVisible({ timeout: 45_000 })
     await expect(page.getByText('E2E scripted document model is ready.').last()).toBeVisible({
       timeout: 45_000,
@@ -93,7 +106,15 @@ test.describe('skill builder chat', () => {
       await currentComposer.fill(text)
       await expect(currentComposer).toHaveValue(text)
       await expect(sendButton).toBeEnabled({ timeout: 45_000 })
-      await currentComposer.press('Enter')
+      const [submitted] = await Promise.all([
+        page.waitForResponse((response) => {
+          const input = readAgUiRunInput(response.request(), conversationId)
+          return input?.messages.at(-1)?.content === text
+        }),
+        currentComposer.press('Enter'),
+      ])
+      expect(submitted.ok()).toBe(true)
+      expect(await submitted.headerValue('content-type')).toContain('text/event-stream')
       await expect(currentComposer).toHaveValue('', { timeout: 10_000 })
     }
 
@@ -101,7 +122,14 @@ test.describe('skill builder chat', () => {
     // 핸들러가 전이를 짧게 기다리므로, 승인은 재시도 없이 한 번에 수락되어야
     // 한다 (재시도 문구가 뜨면 레이스 회귀).
     const approve = async () => {
-      await page.getByTestId('approval-approve-button').last().click()
+      const [resumed] = await Promise.all([
+        page.waitForResponse((response) =>
+          Boolean(readAgUiRunInput(response.request(), conversationId)?.resume?.length),
+        ),
+        page.getByTestId('approval-approve-button').last().click(),
+      ])
+      expect(resumed.ok()).toBe(true)
+      expect(await resumed.headerValue('content-type')).toContain('text/event-stream')
       await expect(page.getByText('승인 응답을 전송하지 못했습니다. 다시 시도하세요.')).toHaveCount(
         0,
       )

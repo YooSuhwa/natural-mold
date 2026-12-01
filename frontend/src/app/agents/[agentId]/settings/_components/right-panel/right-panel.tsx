@@ -28,6 +28,7 @@ interface RightPanelProps {
   agentId: string
   agentName: string
   agentImageUrl: string | null
+  savedAgentVersion?: string
   identityMode?: AgentIdentityMode
   onIdentityModeChange?: (mode: AgentIdentityMode) => void
   /** Existing agents keep this state in the settings-page draft. */
@@ -51,6 +52,7 @@ export function RightPanel({
   agentId,
   agentName,
   agentImageUrl,
+  savedAgentVersion,
   identityMode,
   onIdentityModeChange,
   runtimePolicy,
@@ -65,9 +67,7 @@ export function RightPanel({
   initialFixMessage,
 }: RightPanelProps) {
   const t = useTranslations('agent.settings')
-  // Plan 13.9 row 2: edit (fix) needs can_edit, the API panel can_deploy. The test chat
-  // streams through the assistant endpoint, which also needs can_edit (H-05).
-  const { canEdit, canDeploy } = useAgentAccess()
+  const { canEdit, canDeploy, canRun } = useAgentAccess()
 
   return (
     <Tabs
@@ -83,7 +83,7 @@ export function RightPanel({
               {t('tabs.fix')}
             </LineTabsTrigger>
           ) : null}
-          {canEdit ? (
+          {canEdit && canRun ? (
             <LineTabsTrigger value="test">
               <MessageSquareIcon className="size-3.5" />
               {t('tabs.test')}
@@ -120,6 +120,7 @@ export function RightPanel({
             agentId={agentId}
             agentName={agentName}
             showHeader={false}
+            active={tab === 'fix'}
             createMode={createMode}
             onCreateModeFirstMessage={onCreateModeFirstMessage}
             initialMessage={initialFixMessage}
@@ -134,8 +135,15 @@ export function RightPanel({
       >
         {!agentId ? (
           <CreateModePlaceholder label={t('createModeLocked')} />
-        ) : canEdit ? (
-          <TestChatPanel agentId={agentId} agentName={agentName} agentImageUrl={agentImageUrl} />
+        ) : canEdit && canRun ? (
+          <TestChatPanel
+            key={`${agentId}:${savedAgentVersion ?? ''}`}
+            active={tab === 'test'}
+            agentId={agentId}
+            agentName={agentName}
+            agentImageUrl={agentImageUrl}
+            savedVersion={savedAgentVersion}
+          />
         ) : null}
       </TabsContent>
 

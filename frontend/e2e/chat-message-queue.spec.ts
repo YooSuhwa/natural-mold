@@ -18,10 +18,7 @@ import { sendMessageForRun, setupLangGraphV3Agent, waitForRunStatus } from './la
 
 test.describe('Server-backed chat message queue', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('enqueues, edits, reorders, deletes, and restores pending messages after reload', async ({
     page,
@@ -115,15 +112,18 @@ test.describe('Server-backed chat message queue', () => {
       const base = `${API_BASE}/api/conversations/${cid}`
       const thread = page.locator(`[data-chat-selection-thread="${cid}"]`)
       const reloadThread = async () => {
-        const readUrl =
-          process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
-            ? `${base}/ag-ui/snapshot`
-            : `${base}/langgraph/threads/${cid}/state`
         const [read] = await Promise.all([
-          page.waitForResponse((res) => {
-            const { origin, pathname } = new URL(res.url())
-            return res.request().method() === 'GET' && origin + pathname === readUrl
-          }),
+          page.waitForResponse(
+            (res) => {
+              const { origin, pathname } = new URL(res.url())
+              const url = origin + pathname
+              return (
+                res.request().method() === 'GET' &&
+                (url === `${base}/ag-ui/history-page` || url === `${base}/ag-ui/snapshot`)
+              )
+            },
+            { timeout: 20_000 },
+          ),
           page.reload({ waitUntil: 'domcontentloaded' }),
         ])
         expect(read.status()).toBe(200)
@@ -267,7 +267,7 @@ test.describe('Server-backed chat message queue', () => {
       await expect.poll(() => runStarts.length, { timeout: 5_000, intervals: [250, 500] }).toBe(2)
       const secondRunStart = runStarts.at(1)
       if (!secondRunStart) throw new Error('explicit steer did not issue a second run.start')
-      if (process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui') {
+      {
         const original = readAgUiRunInput(runStarts[0], setup.conversationId)
         const successor = readAgUiRunInput(secondRunStart, setup.conversationId)
         expect(original?.runId).toBeTruthy()

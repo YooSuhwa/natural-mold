@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api/errors'
 import {
   isMoldyBranchSwitchedEvent,
   MOLDY_BRANCH_SWITCHED_EVENT,
-} from '@/lib/chat/langgraph-runtime/branch-switch-events'
+} from '@/lib/chat/branch-switch-events'
 import { reportClientWarning } from '@/lib/logging/client-logger'
 import { SupersededHistoryRead, type createAgUiChatSession } from './chat-history'
 import type { MoldyAgUiAgent } from './moldy-agent'
@@ -110,7 +110,7 @@ export function useDurableAgUiHistory({
       const turnRunId = completedTurn
       completedTurn = undefined
       try {
-        const repo = await session.refreshRepository({ signal, turnRunId })
+        const repo = await session.refreshRepository({ signal, turnRunId, keepWindow: true })
         if (
           read !== request ||
           signal.aborted ||

@@ -30,7 +30,11 @@ import {
   BuilderTitle,
 } from './builder-primitives'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
-import { useApprovalForm, type ApprovalFormState } from './use-approval-form'
+import {
+  useApprovalForm,
+  type ApprovalFormState,
+  type BuilderApprovalTarget,
+} from './use-approval-form'
 
 type ItemKind = 'tool' | 'middleware'
 type RowKind = 'tool' | 'mcp' | 'skill' | 'middleware'
@@ -44,7 +48,7 @@ interface ToolItem {
   kind?: 'tool' | 'mcp' | 'skill'
 }
 
-interface RecommendationArgs {
+interface RecommendationArgs extends BuilderApprovalTarget {
   phase: number
   title: string
   items: ToolItem[]
@@ -249,6 +253,7 @@ function RecommendationApproval({
   const t = useTranslations('chat.recommendation')
   const form = useApprovalForm({
     isComplete: status === 'complete',
+    target: args,
     approveDisplay: t('approve'),
     revisionFallback: t('requestRevision'),
   })

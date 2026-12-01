@@ -310,10 +310,14 @@ async def test_committed_fork_rebuilds_just_its_branch_after_reopening_database(
             "checkpoint_id": target,
             "payload": private,
         }
-        native, ids = await prepare_fork_delivery(db, **delivery)
+        native, ids, previous_answer = await prepare_fork_delivery(db, **delivery)
         expected = "edited turn" if operation == "edit" else "original branch"
         assert [m.content for m in native["messages"].value] == ["" if omitted else expected]
         assert native[FORK_APPEND_COUNT] == int(operation == "edit")
+        if operation == "regenerate":
+            assert previous_answer is not None and previous_answer.content == "answer"
+        else:
+            assert previous_answer is None
         if omitted:
             assert ids == []
             assert native["messages"].value[-1].additional_kwargs == {"moldy_omitted_media": True}

@@ -12,7 +12,7 @@ export async function waitForThreadStateText(
       async () => {
         const state = await apiGetJson(
           request,
-          `${API_BASE}/api/conversations/${encodedConversationId}/langgraph/threads/${encodedConversationId}/state`,
+          `${API_BASE}/api/conversations/${encodedConversationId}/ag-ui/snapshot`,
         )
         return JSON.stringify(state)?.includes(text) ?? false
       },

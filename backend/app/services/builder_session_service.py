@@ -1,18 +1,17 @@
-"""Builder session CRUD, claim, catalog and v3 streaming (split from ``builder_service``)."""
+"""Builder session CRUD, claims and catalogs (split from ``builder_service``)."""
 
 from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import AsyncGenerator
 from typing import Any
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.middleware_registry import get_middleware_registry, is_offered
-from app.agent_runtime.streaming import format_sse
-from app.authz.builder_scope import builder_checkpointer, resolve_builder_actor
+from app.authz.builder_scope import resolve_builder_actor
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
@@ -20,52 +19,12 @@ from app.authz.private_actor import (
     resolve_private_actor,
 )
 from app.authz.scoping import private_scope_predicate, private_scoped
-from app.database import SessionTenant, tenant_session
-from app.database import async_session as async_session_factory
-from app.exceptions import AppError
+from app.exceptions import AppError, ConflictError
 from app.models.agent import Agent
 from app.models.builder_session import BuilderSession
 from app.schemas.builder import BuilderStatus
-from app.schemas.conversation import Decision
-from app.services.tool_service import get_tools_catalog
-from app.tenancy.checkpoint_audit import checkpoint_tenant
 
 logger = logging.getLogger("app.services.builder_service")
-
-
-# ---------------------------------------------------------------------------
-# Resume wire 어댑터 (router-only) — ADR-012
-# ---------------------------------------------------------------------------
-
-
-def decisions_to_builder_response(decisions: list[Decision]) -> Any:
-    """표준 ``Decision[]`` → builder graph 가 기대하는 native shape.
-
-    builder v3 wait 노드들은 dict|str 응답을 처리한다
-    (``parse_approval_response``, phase6 ``image_choice``/``image_approval``).
-    frontend 는 표준 ``Decision[]`` wire 만 유지하고, builder native shape 으로
-    의 변환 책임은 router 경계의 본 helper 가 단일 책임으로 흡수한다.
-
-    Mapping:
-    - ``approve`` → ``{"approved": True}``
-    - ``reject`` → ``{"approved": False, "revision_message": message or ""}``
-    - ``respond`` → ``message or ""`` (string)
-    - ``edit`` → ``{"approved": True}`` (builder 는 edit args 를 사용하지 않음)
-    - empty list → ``None``
-    """
-    if not decisions:
-        return None
-    first = decisions[0]
-    if first.type == "approve":
-        return {"approved": True}
-    if first.type == "reject":
-        return {"approved": False, "revision_message": first.message or ""}
-    if first.type == "respond":
-        return first.message or ""
-    if first.type == "edit":
-        # builder edit 미사용 — approve fallback (graph 행동은 동일)
-        return {"approved": True}
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -74,20 +33,48 @@ def decisions_to_builder_response(decisions: list[Decision]) -> Any:
 
 
 async def create_session(
-    db: AsyncSession, context: OrgContext, user_request: str
+    db: AsyncSession,
+    context: OrgContext,
+    user_request: str,
+    *,
+    client_request_id: uuid.UUID | None = None,
 ) -> BuilderSession:
     """빌드 세션을 생성한다."""
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     )
+    session_id = (
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"moldy:builder:{context.tenant_id}:{context.org_id}:{context.user_id}:{client_request_id}",
+        )
+        if client_request_id is not None
+        else uuid.uuid4()
+    )
     session = BuilderSession(
+        id=session_id,
         user_id=context.user_id,
         org_id=context.org_id,
         tenant_id=context.tenant_id,
         user_request=user_request,
         status=BuilderStatus.BUILDING,
     )
-    db.add(session)
+    if client_request_id is None:
+        db.add(session)
+    else:
+        try:
+            async with db.begin_nested():
+                db.add(session)
+                await db.flush()
+        except IntegrityError as exc:
+            saved = await get_session(db, session_id, context)
+            if saved is None:
+                raise
+            if saved.user_request != user_request:
+                raise ConflictError(
+                    "BUILDER_REQUEST_CONFLICT", "같은 빌드 요청에 다른 메시지가 전달되었습니다."
+                ) from exc
+            return saved
     await db.commit()
     await db.refresh(session)
     return session
@@ -214,132 +201,3 @@ async def _get_default_model_name(db: AsyncSession) -> str:
         return f"{model.provider}:{model.model_name}"
 
     return ""
-
-
-# ---------------------------------------------------------------------------
-# Builder v3 — StateGraph 기반 메시지 스트리밍
-# ---------------------------------------------------------------------------
-
-
-def _scope(tenant_id: uuid.UUID, user_id: uuid.UUID) -> SessionTenant:
-    return SessionTenant(tenant_id, user_id)
-
-
-async def run_v3_message_stream(
-    session_id: uuid.UUID,
-    user_id: uuid.UUID,
-    content: str,
-    *,
-    tenant_id: uuid.UUID,
-) -> AsyncGenerator[str, None]:
-    """Builder v3 StateGraph로 메시지를 스트리밍한다.
-
-    - 첫 메시지: 카탈로그/모델/세션 정보를 inject한 full state로 시작
-    - 후속 메시지: messages만 추가 (state는 checkpoint에서 복원)
-    """
-    from langchain_core.messages import HumanMessage
-
-    from app.agent_runtime.builder_v3.graph import compile_graph
-    from app.agent_runtime.builder_v3.state import initial_todos
-    from app.agent_runtime.checkpointer import get_checkpointer
-    from app.agent_runtime.streaming import stream_agent_response
-
-    async with tenant_session(_scope(tenant_id, user_id), maker=async_session_factory) as db:
-        context = await resolve_builder_actor(db, session_id, user_id)
-        tools_catalog = await get_tools_catalog(db, context)
-        default_model_name = await _get_default_model_name(db)
-        middlewares_catalog = _get_middlewares_catalog()
-        checkpointer = await builder_checkpointer(db, session_id, user_id, saver=get_checkpointer)
-
-    graph_compiled = compile_graph(checkpointer)
-    config: dict[str, Any] = {
-        "configurable": {"thread_id": str(session_id), **checkpoint_tenant(tenant_id)}
-    }
-
-    state_snapshot = await graph_compiled.aget_state(config)
-    is_first = not state_snapshot.values
-
-    if is_first:
-        graph_input: Any = {
-            "messages": [HumanMessage(content=content)],
-            "user_id": str(user_id),
-            "session_id": str(session_id),
-            "org_id": str(context.org_id),
-            "tenant_id": str(context.tenant_id),
-            "user_request": content,
-            "tools_catalog": tools_catalog,
-            "middlewares_catalog": middlewares_catalog,
-            "default_model_name": default_model_name,
-            "current_phase": 1,
-            "todos": initial_todos(),
-        }
-    else:
-        graph_input = [HumanMessage(content=content)]
-
-    async for chunk in stream_agent_response(graph_compiled, graph_input, config):
-        yield chunk
-
-
-class StaleInterruptError(Exception):
-    """resume이 현재 paused interrupt와 매칭되지 않음 (stale 카드 클릭)."""
-
-
-async def run_v3_resume_stream(
-    session_id: uuid.UUID,
-    user_id: uuid.UUID,
-    response: Any,
-    interrupt_id: str | None = None,
-    *,
-    tenant_id: uuid.UUID,
-) -> AsyncGenerator[str, None]:
-    """interrupt 응답을 받아 Command(resume=...)로 그래프를 재개한다.
-
-    interrupt_id가 제공되면 현재 paused interrupt의 ns와 비교하여 stale 카드로 인한
-    오용을 차단한다. None이면 검증 skip (backward compatibility).
-    """
-    from langgraph.types import Command
-
-    from app.agent_runtime.builder_v3.graph import compile_graph
-    from app.agent_runtime.checkpointer import get_checkpointer
-    from app.agent_runtime.streaming import stream_agent_response
-
-    async with tenant_session(_scope(tenant_id, user_id), maker=async_session_factory) as db:
-        await resolve_builder_actor(db, session_id, user_id)
-        checkpointer = await builder_checkpointer(db, session_id, user_id, saver=get_checkpointer)
-    graph_compiled = compile_graph(checkpointer)
-    config: dict[str, Any] = {
-        "configurable": {"thread_id": str(session_id), **checkpoint_tenant(tenant_id)}
-    }
-
-    # interrupt_id stale 검증
-    if interrupt_id:
-        try:
-            state = await graph_compiled.aget_state(config)
-            current_ids: list[str] = []
-            for task in state.tasks or []:
-                for intr in task.interrupts or []:
-                    current_ids.append(str(getattr(intr, "ns", "")))
-            if current_ids and interrupt_id not in current_ids:
-                # stale interrupt — 사용자에게 알리고 graph는 재개하지 않음
-                logger.warning(
-                    "Stale interrupt resume rejected. expected=%s got=%s",
-                    current_ids,
-                    interrupt_id,
-                )
-                yield format_sse("message_start", {"id": "stale", "role": "assistant"})
-                yield format_sse(
-                    "error",
-                    {
-                        "message": (
-                            "이 카드는 이미 처리되었거나 만료되었습니다. "
-                            "최신 카드에서 응답해주세요."
-                        )
-                    },
-                )
-                yield format_sse("message_end", {"usage": {}, "content": ""})
-                return
-        except Exception:  # pragma: no cover
-            logger.warning("interrupt_id validation failed", exc_info=True)
-
-    async for chunk in stream_agent_response(graph_compiled, Command(resume=response), config):
-        yield chunk

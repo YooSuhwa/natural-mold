@@ -89,10 +89,10 @@ async def test_builder_confirm_records_delegations(db: AsyncSession) -> None:
     tool = await add_tool(db, name="Builder Tool")
     await add_agent(db)  # seeds a model for the builder
     session = await create_session(db, CTX, "봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {"name": "B", "system_prompt": "p", "tools": ["Builder Tool"]}
     await db.commit()
-    agent = await confirm_build(db, session, context=CTX)
+    agent = await confirm_build(db, session.id, context=CTX)
     assert agent is not None
     assert await _objects(agent.id) == {("tool", tool.id)}
 

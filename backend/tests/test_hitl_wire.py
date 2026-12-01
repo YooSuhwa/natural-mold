@@ -2,8 +2,7 @@
 
 A. ``Decision`` Pydantic 검증
 B. ``ResumeRequest`` (decisions 필수) Pydantic 검증
-C. ``POST /api/conversations/{id}/messages/resume`` router → 표준 dict 페이로드
-D. ``stream_agent_response`` ``GraphInterrupt`` catch 시 표준 chunk 단독 emit
+C. ``stream_agent_response`` ``GraphInterrupt`` catch 시 표준 chunk 단독 emit
    - 표준 미들웨어 HITLRequest shape: 그대로 emit
    - 자체 ``ask_user.py`` native interrupt: 표준 ``respond`` action으로 어댑트
    - ``aget_state`` 실패 fallback: 빈 표준 chunk
@@ -14,37 +13,24 @@ D. ``stream_agent_response`` ``GraphInterrupt`` catch 시 표준 chunk 단독 em
 from __future__ import annotations
 
 import json
-import uuid
-from datetime import UTC as _FIXTURE_UTC
-from datetime import datetime as _fixture_datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from httpx import AsyncClient
 from pydantic import ValidationError
 
-from app.agent_runtime import event_names
 from app.agent_runtime.streaming import _interrupt_to_standard_chunk, stream_agent_response
 from app.agent_runtime.tools.ask_user import ask_user
-from app.models.agent import Agent
-from app.models.conversation import Conversation
-from app.models.message_event import MessageEvent
-from app.models.model import Model
-from app.models.user import User
-from app.routers.conversation_agent_protocol_resume import (
-    ResumePayload,
-    SubmittedInterruptResponse,
-)
-from app.routers.conversation_agent_protocol_resume_redaction import (
+from app.schemas.conversation import Decision, ResumeRequest
+from app.services.conversation_resume_checkpoint_args import (
     RedactedResumeArgsUnavailable,
     _restore_redacted_response,
     restore_redacted_resume_payload,
 )
-from app.routers.conversation_messages import _is_pending_interrupt
-from app.schemas.conversation import Decision, ResumeRequest
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
-from tests.conftest import TEST_USER_ID, TestSession
+from app.services.conversation_resume_validation import (
+    ResumePayload,
+    SubmittedInterruptResponse,
+)
 
 # ---------------------------------------------------------------------------
 # A. Decision Pydantic 검증
@@ -109,181 +95,6 @@ class TestResumeRequestSchema:
     def test_decisions_valid(self):
         req = ResumeRequest(decisions=[Decision(type="approve")])
         assert len(req.decisions) == 1
-
-
-# ---------------------------------------------------------------------------
-# C. Router payload — POST /messages/resume
-# ---------------------------------------------------------------------------
-
-
-async def _seed_user_agent_conv() -> uuid.UUID:
-    async with TestSession() as db:
-        user = User(id=TEST_USER_ID, email="test@test.com", name="Test")
-        db.add(user)
-        model = Model(provider="openai", model_name="gpt-4o", display_name="GPT-4o")
-        db.add(model)
-        await db.flush()
-        agent = Agent(
-            user_id=user.id,
-            name="HiTL Agent",
-            system_prompt="Hi",
-            model_id=model.id,
-            org_id=TEST_ORG_ID,
-            tenant_id=TEST_TENANT_ID,
-        )
-        db.add(agent)
-        await db.flush()
-        conv = Conversation(
-            agent_id=agent.id,
-            title="Resume Test",
-            org_id=TEST_ORG_ID,
-            tenant_id=TEST_TENANT_ID,
-            user_id=agent.user_id,
-            agent_name_snapshot=agent.name,
-            last_activity_at=_fixture_datetime.now(_FIXTURE_UTC),
-        )
-        db.add(conv)
-        await db.commit()
-        return conv.id
-
-
-async def _seed_legacy_pending_interrupt(conv_id: uuid.UUID) -> None:
-    assistant_msg_id = str(uuid.uuid4())
-    async with TestSession() as db:
-        db.add(
-            MessageEvent(
-                conversation_id=conv_id,
-                assistant_msg_id=assistant_msg_id,
-                events=[
-                    {
-                        "id": f"{assistant_msg_id}-start",
-                        "event": event_names.MESSAGE_START,
-                        "data": {"id": assistant_msg_id, "role": "assistant"},
-                    },
-                    {
-                        "id": f"{assistant_msg_id}-interrupt",
-                        "event": event_names.INTERRUPT,
-                        "data": {"actions": [{"name": "send_email"}]},
-                    },
-                ],
-                last_event_id=f"{assistant_msg_id}-interrupt",
-                status="completed",
-            )
-        )
-        await db.commit()
-
-
-def test_pending_interrupt_detector_accepts_protocol_input_requested() -> None:
-    events = [
-        {
-            "id": "run-v3:protocol:00000001",
-            "method": "input.requested",
-            "data": {
-                "interrupt_id": "interrupt-v3",
-                "payload": {"action_requests": [{"name": "write_file", "args": {}}]},
-            },
-        },
-        {
-            "id": "run-v3:protocol:00000002",
-            "method": "lifecycle",
-            "data": {"event": "interrupted"},
-        },
-    ]
-
-    assert _is_pending_interrupt(events)
-
-
-def _capture_resume_payload() -> tuple[list[Any], Any]:
-    captured: list[Any] = []
-
-    async def fake_stream(*args, **kwargs):
-        captured.append(args)
-        captured.append(kwargs)
-        yield 'event: message_end\ndata: {"content": "ok", "usage": {}}\n\n'
-
-    return captured, fake_stream
-
-
-class TestResumeRouterPayload:
-    @pytest.mark.asyncio
-    async def test_decisions_passed_through_as_command_resume_payload(self, client: AsyncClient):
-        conv_id = await _seed_user_agent_conv()
-        await _seed_legacy_pending_interrupt(conv_id)
-        captured, fake = _capture_resume_payload()
-
-        with patch("app.routers.conversation_messages.resume_agent_stream", side_effect=fake):
-            resp = await client.post(
-                f"/api/conversations/{conv_id}/messages/resume",
-                json={
-                    "decisions": [
-                        {"type": "approve"},
-                        {
-                            "type": "edit",
-                            "edited_action": {
-                                "name": "send_email",
-                                "args": {"to": "x@y", "subject": "hi"},
-                            },
-                        },
-                    ]
-                },
-            )
-
-        assert resp.status_code == 200
-        payload = captured[0][1]
-        assert payload == {
-            "decisions": [
-                {"type": "approve"},
-                {
-                    "type": "edit",
-                    "edited_action": {
-                        "name": "send_email",
-                        "args": {"to": "x@y", "subject": "hi"},
-                    },
-                },
-            ]
-        }
-
-    @pytest.mark.asyncio
-    async def test_respond_decision_serialized(self, client: AsyncClient):
-        conv_id = await _seed_user_agent_conv()
-        await _seed_legacy_pending_interrupt(conv_id)
-        captured, fake = _capture_resume_payload()
-
-        with patch("app.routers.conversation_messages.resume_agent_stream", side_effect=fake):
-            resp = await client.post(
-                f"/api/conversations/{conv_id}/messages/resume",
-                json={"decisions": [{"type": "respond", "message": "yes"}]},
-            )
-
-        assert resp.status_code == 200
-        payload = captured[0][1]
-        assert payload == {"decisions": [{"type": "respond", "message": "yes"}]}
-
-    @pytest.mark.asyncio
-    async def test_empty_body_returns_422(self, client: AsyncClient):
-        conv_id = await _seed_user_agent_conv()
-        resp = await client.post(
-            f"/api/conversations/{conv_id}/messages/resume",
-            json={},
-        )
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_legacy_response_field_rejected_422(self, client: AsyncClient):
-        """legacy ``response`` 필드는 unknown — Pydantic 기본 ignore. ``decisions``가
-        없으면 422.
-        """
-        conv_id = await _seed_user_agent_conv()
-        resp = await client.post(
-            f"/api/conversations/{conv_id}/messages/resume",
-            json={"response": "legacy form"},
-        )
-        assert resp.status_code == 422
-
-
-# ---------------------------------------------------------------------------
-# D. Streaming — 표준 chunk 단독
-# ---------------------------------------------------------------------------
 
 
 def _make_intr(ns: str, value: Any) -> MagicMock:
@@ -694,8 +505,7 @@ class TestRestoreResumePayloadEditGate:
         )
 
         with patch(
-            "app.routers.conversation_agent_protocol_resume_redaction"
-            "._raw_pending_actions_by_interrupt",
+            "app.services.conversation_resume_checkpoint_args._raw_pending_actions_by_interrupt",
             new=AsyncMock(
                 return_value={"intr-1": [{"name": "execute_in_skill", "args": {"command": "old"}}]}
             ),
@@ -723,8 +533,7 @@ class TestRestoreResumePayloadEditGate:
         raw_mock = AsyncMock(return_value={})
 
         with patch(
-            "app.routers.conversation_agent_protocol_resume_redaction"
-            "._raw_pending_actions_by_interrupt",
+            "app.services.conversation_resume_checkpoint_args._raw_pending_actions_by_interrupt",
             new=raw_mock,
         ):
             restored = await restore_redacted_resume_payload(

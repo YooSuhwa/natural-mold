@@ -28,23 +28,19 @@ DOMAIN_MODULES = {
     f"app.routers.{name}"
     for name in [
         "artifacts",
-        "conversation_ag_ui",
         "conversation_ag_ui_commands",
         "conversation_ag_ui_v1_read",
-        "conversation_agent_protocol",
-        "conversation_agent_protocol_sdk",
-        "conversation_branches",
         "conversation_child_tasks",
         "conversation_crud",
         "conversation_files",
         "conversation_followup",
-        "conversation_messages",
         "conversation_pinned_summaries",
         "conversation_run_inputs",
+        "conversation_run_management",
         "conversation_run_steers",
-        "conversation_runs",
         "conversation_side_chats",
         "conversation_traces",
+        "conversation_transcript",
         "feedback",
         "mcp_apps",
         "memory",
@@ -60,7 +56,9 @@ SHARE_TOKEN_ROUTES = {
     "/api/shares/{share_token}/artifacts/{artifact_id}/content",
     "/api/shares/{share_token}/artifacts/{artifact_id}/download",
 }
-RES_ROUTES = {"/api/agents/{agent_id}/memory-settings"}
+MEMORY_ROUTE = "/api/agents/{agent_id}/memory-settings"
+SETTINGS_TEST_ROUTE = "/api/agents/{agent_id}/conversations/settings-test"
+RES_ROUTES = {MEMORY_ROUTE, SETTINGS_TEST_ROUTE}
 USER = f"user:{TEST_USER_ID}"
 
 
@@ -79,8 +77,7 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         if isinstance(route, APIRoute) and route.endpoint.__module__ in DOMAIN_MODULES
         for method in route.methods
     ]
-    # Existing family plus the six standard transport routes and the protected widget read.
-    assert len(routes) == 122
+    assert len(routes) == 107
     conversation = "/api/conversations/{conversation_id}"
     protocol = conversation + "/ag-ui"
     scoped_routes = {
@@ -88,6 +85,8 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         ("GET", protocol + "/snapshot"),
         ("GET", protocol + "/stream"),
         ("GET", protocol + "/events"),
+        ("GET", protocol + "/history-page"),
+        ("GET", protocol + "/turn-delta"),
         ("GET", protocol + "/runs/{public_run_id:path}/stream"),
         ("GET", protocol + "/runs/{public_run_id:path}/events"),
         ("GET", conversation + "/runs/{run_id}/mcp-apps/{tool_call_id:path}"),
@@ -103,7 +102,7 @@ def test_conversation_family_routes_declare_their_plan_policy(monkeypatch) -> No
         scoped_routes, PRIVATE("conversations", param="conversation_id")
     )
     assert [r for r in routes if r[2] != _expected(r[1])] == []
-    memory = next(r for r in app.routes if isinstance(r, APIRoute) and r.path in RES_ROUTES)
+    memory = next(r for r in app.routes if isinstance(r, APIRoute) and r.path == MEMORY_ROUTE)
     assert policy_of(memory.endpoint) == RES(
         "agent", "can_edit", param="agent_id", min_visible="can_run"
     )
@@ -233,25 +232,41 @@ async def test_agent_memory_settings_shadow_legacy_verdict_hides_foreign_agent(
     assert [(s.permission, s.legacy) for s in samples] == [("can_edit", Verdict.NOT_FOUND)]
 
 
+def _run_input(conversation_id: str, *, operation: str = "send") -> dict:
+    config = {"operation": operation}
+    if operation in {"edit", "regenerate"}:
+        config.update(checkpointId=str(uuid.uuid4()), expectedHead=str(uuid.uuid4()))
+    return {
+        "threadId": conversation_id,
+        "runId": str(uuid.uuid4()),
+        "protocolVersion": "1.0",
+        "messages": (
+            [{"id": "user1", "role": "user", "content": "hi"}] if operation != "regenerate" else []
+        ),
+        "forwardedProps": {"moldy": config},
+    }
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("method", "suffix", "body"),
+    ("suffix", "operation"),
     [
-        ("post", "messages", {"content": "hi"}),
-        ("post", "side-chats", None),
-        ("post", "run-inputs/resume", None),
-        ("post", "messages/regenerate", {}),
+        ("ag-ui/runs", "send"),
+        ("ag-ui/runs", "regenerate"),
+        ("side-chats", None),
+        ("run-inputs/resume", None),
     ],
 )
 async def test_run_continuations_recheck_agent_can_run(
-    client: AsyncClient, install, method: str, suffix: str, body
+    client: AsyncClient, install, suffix: str, operation: str | None
 ) -> None:
     agent_id, _ = await _seed_agent()
     created = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "c"})
     conversation_id = created.json()["id"]
     install(_service("enforce"))
     url = f"/api/conversations/{conversation_id}/{suffix}"
-    response = await getattr(client, method)(url, json=body)
+    body = _run_input(conversation_id, operation=operation) if operation else None
+    response = await client.post(url, json=body)
     assert response.status_code == 404 and _code(response) == "AGENT_NOT_FOUND"
 
 
@@ -271,10 +286,24 @@ async def test_steer_rechecks_revoked_agent_run_permission(
     created = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "c"})
     conversation_id = created.json()["id"]
     install(_service("enforce"))
-    denied = await client.post(
-        f"/api/conversations/{conversation_id}/runs/{uuid.uuid4()}/steers",
-        json={"client_request_id": str(uuid.uuid4()), "text": "keep going"},
+    body = _run_input(conversation_id, operation="steer")
+    request_id = body["runId"]
+    body.update(
+        runId=f"mctl1:steer:{request_id}",
+        messages=[],
+        state={},
+        tools=[],
+        context=[],
+        forwardedProps={
+            "moldy": {
+                "operation": "steer",
+                "requestId": request_id,
+                "targetRunId": str(uuid.uuid4()),
+                "text": "keep going",
+            }
+        },
     )
+    denied = await client.post(f"/api/conversations/{conversation_id}/ag-ui/runs", json=body)
     assert denied.status_code == 404
     receipts = await client.get(f"/api/conversations/{conversation_id}/steers")
     assert receipts.json() == []
@@ -286,7 +315,6 @@ async def test_steer_rechecks_revoked_agent_run_permission(
     [
         ("conversations", {"title": "x"}),
         ("conversations/draft", None),
-        ("conversations/start", {"content": "hi"}),
     ],
 )
 async def test_denied_create_never_writes_a_conversation(
@@ -318,8 +346,10 @@ async def test_route_override_reaches_service_level_run_check(
     created = await client.post(f"/api/agents/{agent_id}/conversations", json={"title": "o"})
     test_app.dependency_overrides[get_authz] = lambda: _service("enforce")
     try:
+        conversation_id = created.json()["id"]
         response = await client.post(
-            f"/api/conversations/{created.json()['id']}/messages", json={"content": "hi"}
+            f"/api/conversations/{conversation_id}/ag-ui/runs",
+            json=_run_input(conversation_id),
         )
     finally:
         test_app.dependency_overrides.pop(get_authz, None)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EventSchema } from '@ag-ui/core/schemas'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-types'
+import type { RunActivity } from '@/lib/chat/activity-types'
 import { buildLiveRunSummary } from '@/lib/chat/run-summary-model'
 import {
   createFixtureAgent,

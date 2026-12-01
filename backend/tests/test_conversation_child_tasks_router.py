@@ -1,12 +1,14 @@
 """Exercise child commands through ordinary chat acceptance and scoped HTTP routes."""
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +37,43 @@ from tests.test_independent_chat_jobs import launch as launch
 pytestmark = pytest.mark.asyncio
 
 
+async def _send_instruction(
+    client: AsyncClient,
+    conversation_id: UUID,
+    child_id: UUID,
+    text: str,
+    *,
+    key: UUID | None = None,
+) -> Response:
+    key = key or uuid4()
+    return await client.post(
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
+        json={
+            "threadId": str(conversation_id),
+            "runId": f"mctl1:child_instruction:{child_id}:{key}",
+            "protocolVersion": "1.0",
+            "messages": [],
+            "tools": [],
+            "context": [],
+            "state": {},
+            "forwardedProps": {
+                "moldy": {
+                    "operation": "child_instruction",
+                    "childTaskId": str(child_id),
+                    "requestId": str(key),
+                    "text": text,
+                }
+            },
+        },
+    )
+
+
+def _event_frames(response: Response) -> list[dict[str, Any]]:
+    return [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+
+
 @dataclass(frozen=True)
 class Delegation:
     conversation_id: UUID
@@ -47,6 +86,9 @@ class Delegation:
     @property
     def base(self) -> str:
         return f"/api/conversations/{self.conversation_id}/child-tasks"
+
+    async def send(self, client: AsyncClient, text: str, *, key: UUID | None = None) -> Response:
+        return await _send_instruction(client, self.conversation_id, self.child_id, text, key=key)
 
 
 @pytest.fixture
@@ -106,16 +148,18 @@ async def test_targeted_instruction_and_cancellation_are_idempotent(
 ) -> None:
     target = f"{delegation.base}/{delegation.child_id}"
     sibling = f"{delegation.base}/{delegation.sibling_id}"
-    payload = {"client_request_id": "receipt-1", "text": "공공기관 사례만 남겨 주세요."}
-    sent = await client.post(f"{target}/instructions", json=payload)
+    text, key = "공공기관 사례만 남겨 주세요.", uuid4()
+    sent = await delegation.send(client, text, key=key)
     assert sent.status_code == 200, sent.text
-    retry = await client.post(f"{target}/instructions", json=payload)
+    retry = await delegation.send(client, text, key=key)
     assert retry.status_code == 200
-    assert sent.json()["instructions"] == retry.json()["instructions"]
-    assert [(item["text"], item["status"]) for item in retry.json()["instructions"]] == [
-        (payload["text"], "pending")
+    receipt = _event_frames(sent)[1]["value"]
+    assert receipt == _event_frames(retry)[1]["value"]
+    current = (await client.get(f"{target}/wait", params={"timeout_seconds": 0})).json()
+    assert [(item["id"], item["text"], item["status"]) for item in current["instructions"]] == [
+        (receipt["receiptId"], text, "pending")
     ]
-    conflict = await client.post(f"{target}/instructions", json={**payload, "text": "다른 지시"})
+    conflict = await delegation.send(client, "다른 지시", key=key)
     assert conflict.status_code == 409
     timed_out = await client.get(f"{sibling}/wait", params={"timeout_seconds": 0.01})
     assert timed_out.status_code == 200
@@ -128,20 +172,40 @@ async def test_targeted_instruction_and_cancellation_are_idempotent(
         assert cancelled.status_code == 200
         assert cancelled.json()["status"] == "cancelled"
         assert [r["status"] for r in cancelled.json()["instructions"]] == ["cancelled"]
-    late = await client.post(
-        f"{target}/instructions", json={**payload, "client_request_id": "late"}
-    )
+    late = await delegation.send(client, text)
     assert late.status_code == 409
     # Idempotency is per target: another child may use the same request ID.
-    sent_sibling = await client.post(f"{sibling}/instructions", json=payload)
+    sent_sibling = await _send_instruction(
+        client, delegation.conversation_id, delegation.sibling_id, text, key=key
+    )
     assert sent_sibling.status_code == 200
-    assert sent_sibling.json()["instructions"][0]["id"] != sent.json()["instructions"][0]["id"]
+    assert _event_frames(sent_sibling)[1]["value"]["receiptId"] != receipt["receiptId"]
     listed = await client.get(delegation.base)
     assert listed.status_code == 200
     assert {row["id"]: row["status"] for row in listed.json()["items"]} == {
         str(delegation.child_id): "cancelled",
         str(delegation.sibling_id): "running",
     }
+
+
+async def test_ag_ui_instruction_replays_the_target_childs_receipt(
+    client: AsyncClient, delegation: Delegation
+) -> None:
+    key, text = uuid4(), "Review the policy document."
+    first = await delegation.send(client, text, key=key)
+    again = await delegation.send(client, text, key=key)
+    assert first.status_code == again.status_code == 200, first.text
+    assert first.text == again.text
+    frames = _event_frames(first)
+    assert [event["type"] for event in frames] == ["RUN_STARTED", "CUSTOM", "RUN_FINISHED"]
+    assert frames[1]["name"] == "moldy.command_receipt"
+    receipt = frames[1]["value"]
+    records = await client.get(delegation.base)
+    tasks = {task["id"]: task for task in records.json()["items"]}
+    assert [row["id"] for row in tasks[str(delegation.child_id)]["instructions"]] == [
+        receipt["receiptId"]
+    ]
+    assert tasks[str(delegation.sibling_id)]["instructions"] == []
 
 
 async def test_approval_pauses_delivery_and_does_not_resume_parent(
@@ -161,16 +225,17 @@ async def test_approval_pauses_delivery_and_does_not_resume_parent(
     )
     await db.commit()
     url = f"{delegation.base}/{delegation.child_id}"
-    response = await client.post(
-        f"{url}/instructions", json={"client_request_id": "waiting", "text": "승인 후 확인"}
-    )
+    response = await delegation.send(client, "승인 후 확인")
     assert response.status_code == 200, response.text
-    assert response.json()["status"] == "awaiting_approval"
-    assert response.json()["checkpointed"] is True
-    assert response.json()["instructions"][0]["status"] == "pending"
+    receipt = _event_frames(response)[1]["value"]
+    assert receipt["status"] == "pending"
     waited = await client.get(f"{url}/wait", params={"timeout_seconds": 10})
     assert waited.status_code == 200
-    assert waited.json() == response.json()
+    current = waited.json()
+    assert current["status"] == "awaiting_approval" and current["checkpointed"] is True
+    assert [(item["id"], item["status"]) for item in current["instructions"]] == [
+        (receipt["receiptId"], "pending")
+    ]
     parent = await db.get(ConversationRun, delegation.run_id, populate_existing=True)
     assert parent is not None and parent.status == "interrupted" and parent.interrupt_id == "review"
 
@@ -182,8 +247,8 @@ async def test_revoked_child_is_hidden_while_sibling_remains_authorized(
 ) -> None:
     base = delegation.base
     url = f"{base}/{delegation.child_id}"
-    payload = {"client_request_id": "before-revoke", "text": "허용된 지시"}
-    assert (await client.post(f"{url}/instructions", json=payload)).status_code == 200
+    text, key = "허용된 지시", uuid4()
+    assert (await delegation.send(client, text, key=key)).status_code == 200
     # Position the soon-to-be-revoked candidate before the other active child.
     await db.execute(
         update(ConversationChildTask)
@@ -196,7 +261,7 @@ async def test_revoked_child_is_hidden_while_sibling_remains_authorized(
     await db.commit()
     unknown = (await client.get(f"{base}/{uuid4()}/wait", params={"timeout_seconds": 0})).json()
     for denied in [
-        await client.post(f"{url}/instructions", json=payload),
+        await delegation.send(client, text, key=key),
         await client.post(f"{url}/cancel"),
         await client.get(f"{url}/wait", params={"timeout_seconds": 0}),
     ]:
@@ -216,8 +281,8 @@ async def test_disabled_feature_preserves_replay_wait_and_cancel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     target = f"{delegation.base}/{delegation.child_id}"
-    payload = {"client_request_id": "previous", "text": "이전 지시 확인"}
-    sent = await client.post(f"{target}/instructions", json=payload)
+    text, key = "이전 지시 확인", uuid4()
+    sent = await delegation.send(client, text, key=key)
     assert sent.status_code == 200
     enable_child_instructions(monkeypatch, False)
     listed = await client.get(delegation.base)
@@ -228,13 +293,9 @@ async def test_disabled_feature_preserves_replay_wait_and_cancel(
     }
     waited = await client.get(f"{target}/wait", params={"timeout_seconds": 0})
     assert waited.status_code == 200 and waited.json()["status"] == "running"
-    replay = await client.post(f"{target}/instructions", json=payload)
-    assert (
-        replay.status_code == 200 and replay.json()["instructions"] == sent.json()["instructions"]
-    )
-    denied = await client.post(
-        f"{target}/instructions", json={**payload, "client_request_id": "next"}
-    )
+    replay = await delegation.send(client, text, key=key)
+    assert replay.status_code == 200 and _event_frames(replay) == _event_frames(sent)
+    denied = await delegation.send(client, text)
     assert denied.status_code == 409
     stopped = await client.post(f"{target}/cancel")
     assert stopped.status_code == 200 and stopped.json()["status"] == "cancelled"
@@ -275,9 +336,7 @@ async def test_consumed_interrupt_cannot_accept_more_child_instructions(
     continuation.status, continuation.is_active = resume_status, resume_status == "running"
     await db.commit()
     target = f"{delegation.base}/{delegation.child_id}"
-    denied = await client.post(
-        f"{target}/instructions", json={"client_request_id": "late", "text": "오래된 실행"}
-    )
+    denied = await delegation.send(client, "오래된 실행")
     assert denied.status_code == 409
     historical = await client.get(f"{target}/wait", params={"timeout_seconds": 0})
     assert historical.status_code == 200 and historical.json()["instructions"] == []
@@ -445,12 +504,11 @@ async def test_private_child_history_requires_an_issued_independent_job(
     room.source = INDEPENDENT_JOB_SOURCE
     await db.commit()
     target = f"{delegation.base}/{delegation.child_id}"
-    request = {"client_request_id": "unchanged", "text": "이전 조사 수정"}
 
     for response in (
         await client.get(delegation.base),
         await client.get(f"{target}/wait", params={"timeout_seconds": 0}),
-        await client.post(f"{target}/instructions", json=request),
+        await delegation.send(client, "이전 조사 수정"),
         await client.post(f"{target}/cancel"),
     ):
         assert response.status_code == 404, response.text
@@ -569,18 +627,23 @@ async def test_independent_room_preserves_child_history_and_rejects_nested_comma
     assert [item["id"] for item in page.json()["items"]] == [str(owned_id)]
     assert page.json()["next_offset"] is None
     assert (await client.get(base, params={"offset": 1})).json()["items"] == []
-    request = {"client_request_id": "unchanged", "text": "이전 조사 수정"}
+
+    async def send(child_id: UUID) -> Response:
+        return await _send_instruction(
+            client, job.child_conversation_id, child_id, "이전 조사 수정"
+        )
+
     unknown = await client.get(f"{base}/{uuid4()}/wait", params={"timeout_seconds": 0})
     assert unknown.status_code == 404
     for child_id in hidden_ids:
         for response in (
             await client.get(f"{base}/{child_id}/wait", params={"timeout_seconds": 0}),
-            await client.post(f"{base}/{child_id}/instructions", json=request),
+            await send(child_id),
             await client.post(f"{base}/{child_id}/cancel"),
         ):
             assert response.status_code == 404, response.text
             assert response.json() == unknown.json()
-    assert (await client.post(f"{base}/{owned_id}/instructions", json=request)).status_code == 409
+    assert (await send(owned_id)).status_code == 409
     assert (await client.post(f"{base}/{owned_id}/cancel")).status_code == 409
     history = await client.get(f"{base}/{owned_id}/wait", params={"timeout_seconds": 0})
     assert history.status_code == 200, history.text

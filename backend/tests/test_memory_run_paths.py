@@ -9,7 +9,8 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from sqlalchemy import select
+from httpx import AsyncClient
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.memory_paths import allowed_scopes_for, memory_access, origin_run_path
@@ -21,8 +22,15 @@ from app.models.memory import UserMemorySettings
 from app.schemas.memory import MemoryRecordCreate
 from app.services import memory_service
 from app.services.memory_service import MemoryScope
+from tests.authz.g03_support import (
+    ag_ui_resume_input,
+    auth_payload,
+    seed_conversation,
+    seed_native_interrupt,
+)
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_memory_service import _seed_agent
 
 USER_FACT = "user-global fact 4411"
@@ -189,41 +197,40 @@ async def test_a_broken_chain_reads_as_no_personal_memory(db: AsyncSession) -> N
     assert await origin_run_path(db, orphan) == "channel"
 
 
-@pytest.mark.parametrize(("origin", "expected"), [("TRIGGER", "trigger"), (None, "chat")])
-@pytest.mark.asyncio
-async def test_an_input_respond_resume_runs_on_the_origin_path(
-    client, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, origin: str | None, expected: str
+@pytest.mark.parametrize(
+    ("origin", "expected"), [("TRIGGER", "trigger"), ("API", "api"), (None, "chat")]
+)
+async def test_an_ag_ui_resume_runs_on_its_origin_path(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    detached_reader: list[str],
+    origin: str | None,
+    expected: str,
 ) -> None:
-    """A schedule resumed from a chat card or the inbox must not regain chat memory."""
-    from sqlalchemy import update
-
-    from tests.authz.g03_support import (
-        auth_payload,
-        commands_url,
-        respond_command,
-        seed_conversation,
-        seed_interrupted,
-    )
-
     conversation = await seed_conversation(db)
-    run_id = await seed_interrupted(db, conversation, auth_payload(1))
+    slot = await seed_native_interrupt(db, conversation, monkeypatch, auth_payload(1))
     await db.execute(
-        update(ConversationRun).where(ConversationRun.id == run_id).values(run_source=origin)
+        update(ConversationRun)
+        .where(ConversationRun.conversation_id == conversation.id)
+        .values(run_source=origin)
     )
     await db.commit()
-    started: dict = {}
+    started: list[AgentConfig] = []
 
-    async def fake_start(**kwargs: object) -> None:
-        started.update(kwargs)
+    async def capture(*, cfg: AgentConfig, **_kwargs: object) -> None:
+        started.append(cfg)
 
     monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run", fake_start
+        "app.services.conversation_run_queue_worker.start_conversation_run", capture
     )
     answer = {"decisions": [{"type": "respond", "message": "retry", "attempt": 1}]}
-    result = await client.post(commands_url(conversation), json=respond_command(answer))
+    wire = ag_ui_resume_input(conversation.id, answer, iid=slot)
+    result = await client.post(f"/api/conversations/{conversation.id}/ag-ui/runs", json=wire)
 
-    assert result.status_code == 200, result.json()
-    assert started["cfg"].run_path == expected
+    assert result.status_code == 200, result.text
+    assert detached_reader == [wire["runId"]]
+    assert [cfg.run_path for cfg in started] == [expected]
 
 
 @pytest.mark.asyncio
@@ -279,36 +286,3 @@ async def test_an_agent_api_config_runs_on_the_api_path(
     api = await apikit.seed_api_run(db, tmp_path, monkeypatch, mode=mode)
     assert api.execution.config.run_path == "api"
     assert await memory_write_policy_in(api.execution.config, db, is_trigger_mode=False) == "off"
-
-
-@pytest.mark.parametrize(("origin", "expected"), [("TRIGGER", "trigger"), ("API", "api")])
-@pytest.mark.asyncio
-async def test_a_rest_resume_runs_on_the_origin_path(
-    client, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, origin: str, expected: str
-) -> None:
-    from sqlalchemy import update
-
-    from app.routers import chat_resume_entries
-    from tests.authz.g03_support import seed_conversation, seed_interrupted
-
-    conversation = await seed_conversation(db)
-    run_id = await seed_interrupted(
-        db, conversation, {"action_requests": [{"name": "send_email", "args": {}}]}
-    )
-    await db.execute(
-        update(ConversationRun).where(ConversationRun.id == run_id).values(run_source=origin)
-    )
-    await db.commit()
-    started: dict = {}
-
-    async def fake_start(**kwargs: object) -> object:
-        started.update(kwargs)
-        raise RuntimeError("stop after the config")
-
-    monkeypatch.setattr(chat_resume_entries, "start_conversation_run", fake_start)
-    with pytest.raises(RuntimeError, match="stop after the config"):
-        await client.post(
-            f"/api/conversations/{conversation.id}/messages/resume",
-            json={"decisions": [{"type": "approve"}]},
-        )
-    assert started["cfg"].run_path == expected

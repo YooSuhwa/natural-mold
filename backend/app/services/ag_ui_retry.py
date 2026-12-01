@@ -16,7 +16,7 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_parent_scoped
 from app.chat_recovery.model_attempts import AttemptStop
 from app.chat_recovery.receipts import blocking_receipt_code
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, WORKFLOW_EDIT_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.chat_resource_context import PUBLIC_RESOURCE_CONTEXT_KEY
@@ -185,5 +185,17 @@ async def load_retry_start(
     )
     if queued is None:
         raise _retry_conflict()
-    omitted = await validate_ag_ui_queue_delivery(db, context, queued)
-    return _retry_payload(queued, public_run_id, omitted=omitted)
+    omitted = await validate_ag_ui_queue_delivery(
+        db, context, queued, conversation_source=conversation.source
+    )
+    payload, uploads = _retry_payload(queued, public_run_id, omitted=omitted)
+    if conversation.source == WORKFLOW_EDIT_SOURCE:
+        from app.services.workflow_editor_conversation import require_workflow_editor
+        from app.workflows.service import stale_draft
+
+        workflow = await require_workflow_editor(db, conversation, context)
+        revision = queued.input_payload.get("workflow_revision")
+        if revision != workflow.draft_revision:
+            raise stale_draft(workflow.draft_revision)
+        payload["workflow_revision"] = revision
+    return payload, uploads

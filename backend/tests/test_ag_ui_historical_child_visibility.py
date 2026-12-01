@@ -34,15 +34,19 @@ async def test_original_requires_scoped_successor_on_the_same_root_lineage() -> 
         await saver.aput(config, checkpoint, {}, {})
         return checkpoint["id"]
 
-    original = await write(None, issuer)
+    older = await write(None, other)
+    earlier = await write(older, issuer)
+    original = await write(earlier, issuer)
     chosen = await write(original, successor)
-    other_tip = await write(original, other)
+    await write(original, other)
+    orphaned = await write(earlier, issuer)
     receipt = _Successor(successor, "completed", original)
     assert await _original_checkpoint(saver, chat, ctx, issuer, receipt) is None
     chat.active_branch_checkpoint_id = chosen
     confirmed = await _original_checkpoint(saver, chat, ctx, issuer, receipt)
     assert confirmed is not None
-    assert confirmed.saved.checkpoint["id"] == original and confirmed.latest_root_id == other_tip
+    assert confirmed.saved.checkpoint["id"] == original and confirmed.latest_root_id == orphaned
+    assert tuple(row.checkpoint["id"] for row in confirmed.earlier_issuer_checkpoints) == (earlier,)
     assert await _original_checkpoint(saver, chat, ctx, other, receipt) is None
     foreign_receipt = _Successor(other, "completed", original)
     assert await _original_checkpoint(saver, chat, ctx, issuer, foreign_receipt) is None

@@ -11,6 +11,12 @@ import {
   test,
   type CsrfHeaders,
 } from './fixtures'
+import {
+  readAgUiSnapshot,
+  readOwnedChatMessages,
+  resultsForStoredToolCall,
+  snapshotToolCalls,
+} from './helpers/chat-history-evidence'
 import { records, sendMessageForRun, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
 const SCRIPTED_PROVIDER = 'e2e_scripted'
@@ -85,25 +91,6 @@ async function expectTextVisible(page: Page, text: string): Promise<void> {
       { timeout: 30_000, intervals: [250, 500, 1000] },
     )
     .toBe(true)
-}
-
-function toolCallNames(value: unknown): readonly string[] {
-  if (Array.isArray(value)) return value.flatMap(toolCallNames)
-  if (!isRecord(value)) return []
-
-  const names: string[] = []
-  const rawToolCalls = value.tool_calls
-  if (Array.isArray(rawToolCalls)) {
-    for (const toolCall of rawToolCalls) {
-      if (isRecord(toolCall) && typeof toolCall.name === 'string') {
-        names.push(toolCall.name)
-      }
-    }
-  }
-  for (const child of Object.values(value)) {
-    names.push(...toolCallNames(child))
-  }
-  return names
 }
 
 function runtimePolicy(mode: 'inspect' | 'artifact_write') {
@@ -181,57 +168,19 @@ async function expectStoredRunPolicy(
   expect(run.runtime_policy_hash).toMatch(/^[a-f0-9]{64}$/)
 }
 
-async function runtimeToolEvidence(
-  request: APIRequestContext,
-  conversationId: string,
-): Promise<unknown> {
-  const encodedConversationId = encodeURIComponent(conversationId)
-  return apiGetJson(
-    request,
-    `${API_BASE}/api/conversations/${encodedConversationId}/langgraph/threads/${encodedConversationId}/state`,
-  )
-}
-
 async function expectSafeToolTrace(
   request: APIRequestContext,
   conversationId: string,
   expectedNames: readonly string[],
 ): Promise<void> {
-  const evidence = await runtimeToolEvidence(request, conversationId)
-  const names = toolCallNames(evidence)
+  const { raw, messages } = await readAgUiSnapshot(request, conversationId)
+  const names = snapshotToolCalls(messages).map((call) => call.function.name)
   for (const name of expectedNames) expect(names).toContain(name)
   for (const name of FORBIDDEN_TOOL_NAMES) expect(names).not.toContain(name)
 
-  const traceText = JSON.stringify(evidence)
+  const traceText = JSON.stringify(raw)
   expect(traceText).not.toContain('/Users/')
   expect(traceText).not.toContain('/private/')
-}
-
-function toolResultsForCall(value: unknown, toolCallId: string): readonly string[] {
-  if (Array.isArray(value)) return value.flatMap((item) => toolResultsForCall(item, toolCallId))
-  if (!isRecord(value)) return []
-
-  const data = value.data
-  const results: string[] = []
-  if (
-    value.event === 'tool_call_result' &&
-    isRecord(data) &&
-    data.tool_call_id === toolCallId &&
-    typeof data.result === 'string'
-  ) {
-    results.push(data.result)
-  }
-  if (
-    value.type === 'tool' &&
-    value.tool_call_id === toolCallId &&
-    typeof value.content === 'string'
-  ) {
-    results.push(value.content)
-  }
-  for (const child of Object.values(value)) {
-    results.push(...toolResultsForCall(child, toolCallId))
-  }
-  return results
 }
 
 async function expectPermissionDeniedToolResult(
@@ -239,8 +188,8 @@ async function expectPermissionDeniedToolResult(
   conversationId: string,
   toolCallId: string,
 ): Promise<void> {
-  const evidence = await runtimeToolEvidence(request, conversationId)
-  expect(toolResultsForCall(evidence, toolCallId)).toContain('Error: filesystem permission denied')
+  const messages = await readOwnedChatMessages(request, conversationId)
+  expect(resultsForStoredToolCall(messages, toolCallId)).toContain('Error: filesystem permission denied')
 }
 
 async function expectSafeUnavailableToolResult(
@@ -248,8 +197,8 @@ async function expectSafeUnavailableToolResult(
   conversationId: string,
   toolCallId: string,
 ): Promise<void> {
-  const evidence = await runtimeToolEvidence(request, conversationId)
-  const results = toolResultsForCall(evidence, toolCallId)
+  const messages = await readOwnedChatMessages(request, conversationId)
+  const results = resultsForStoredToolCall(messages, toolCallId)
   expect(results.length).toBeGreaterThan(0)
   for (const result of results) {
     expect(result).toMatch(/(?:not a valid tool|unknown tool|unavailable)/i)
@@ -261,10 +210,7 @@ async function expectSafeUnavailableToolResult(
 
 test.describe('stored runtime filesystem policy E2E', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('reads, lists, and searches the selected skill without creating an artifact in inspect mode', async ({
     page,
@@ -321,6 +267,19 @@ test.describe('stored runtime filesystem policy E2E', () => {
         conversationId,
         'call_e2e_runtime_inspect_sibling_escape',
       )
+      const { messages } = await readAgUiSnapshot(request, conversationId)
+      const readCalls = new Set(
+        snapshotToolCalls(messages)
+          .filter((call) => call.function.name === 'read_file')
+          .map((call) => call.id),
+      )
+      const denied = messages.filter(
+        (message) =>
+          message.role === 'tool' &&
+          readCalls.has(message.toolCallId) &&
+          message.content === 'Error: filesystem permission denied',
+      )
+      expect(denied).toHaveLength(1)
       await expect(page.getByTestId('filesystem-permission-denied')).toBeVisible()
       await capturePermissionDeniedState(page, testInfo)
 

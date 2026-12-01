@@ -38,6 +38,7 @@ class _Successor(NamedTuple):
 class _Original(NamedTuple):
     saved: CheckpointTuple
     latest_root_id: str
+    earlier_issuer_checkpoints: tuple[CheckpointTuple, ...]
 
 
 async def _successors(
@@ -94,7 +95,7 @@ async def _original_checkpoint(
     thread = str(conversation.id)
     parents: dict[str, str | None] = {}
     resumed: set[str] = set()
-    original = None
+    issued: dict[str, CheckpointTuple] = {}
     async for row in saver.alist({"configurable": {"thread_id": thread, "checkpoint_ns": ""}}):
         cid = _root_id(row.config, thread)
         parent = _root_id(row.parent_config, thread) if row.parent_config else None
@@ -112,14 +113,11 @@ async def _original_checkpoint(
         producer = row.metadata.get("moldy_run_id")
         if tenant == str(context.tenant_id) and producer == str(successor.run_id):
             resumed.add(cid)
-        if (
-            cid == successor.original_checkpoint
-            and tenant == str(context.tenant_id)
-            and producer == str(issuer)
-        ):
-            original = row
+        if tenant == str(context.tenant_id) and producer == str(issuer):
+            issued[cid] = row
     path = _select_lineage(parents, conversation.active_branch_checkpoint_id)
     target = successor.original_checkpoint
+    original = issued.get(target) if target else None
     if (
         not original
         or target is None
@@ -127,7 +125,8 @@ async def _original_checkpoint(
         or not resumed.intersection(path[path.index(target) + 1 :])
     ):
         return None
-    return _Original(original, next(iter(parents)))
+    earlier = tuple(issued[cid] for cid in path[: path.index(target)] if cid in issued)
+    return _Original(original, next(iter(parents)), earlier)
 
 
 async def historical_child_visibility(
@@ -159,10 +158,22 @@ async def historical_child_visibility(
             children = await read_historical_child_bindings(
                 saver, original.saved, tenant_id=context.tenant_id, lineage={run.id}
             )
-            if not children:
+            if children is None:
+                return _HIDDEN
+            proven = list(children)
+            # The approval may belong to a later root tool. Children completed
+            # before that pause still belong to earlier dispatches of this run.
+            for checkpoint in original.earlier_issuer_checkpoints:
+                previous = await read_historical_child_bindings(
+                    saver, checkpoint, tenant_id=context.tenant_id, lineage={run.id}
+                )
+                if previous is None:
+                    return _HIDDEN
+                proven.extend(previous)
+            if not proven:
                 return _HIDDEN
             pairs: set[tuple[str, tuple[str, ...]]] = set()
-            for child in children:
+            for child in proven:
                 await require_legacy_child_binding(
                     db, conversation=conversation, context=context, parent_run=run, binding=child
                 )

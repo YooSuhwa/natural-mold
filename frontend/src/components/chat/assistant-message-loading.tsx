@@ -8,8 +8,8 @@ import { SubagentProgress } from '@/components/chat/subagent-progress'
 import { WittyLoadingMessage } from '@/components/chat/witty-loading'
 import { cn } from '@/lib/utils'
 import { useAgUiStateFiles } from '@/lib/ag-ui/activity-context'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
-import type { DeepAgentsStateSnapshot } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { RunActivity } from '@/lib/chat/activity-types'
+import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
 import { useSubagentProgressSummary } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 
 interface StreamingMessageLoadingIndicatorProps {

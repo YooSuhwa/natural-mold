@@ -21,6 +21,7 @@ from app.dependencies import (
     owned_conversation,
     verify_csrf,
 )
+from app.services.ag_ui_control_commands import submit_control_command
 from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
 
@@ -52,6 +53,9 @@ async def post_ag_ui_run(
     _authz: AuthzService = Depends(bind_request_authz),
 ) -> StreamingResponse:
     conversation = await owned_conversation(conversation_id, db, context)
+    control = await submit_control_command(db, conversation_id, context, run_input)
+    if control is not None:
+        return control
     binding = await submit_ag_ui_run(
         db,
         request=request,

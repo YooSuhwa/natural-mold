@@ -1,8 +1,4 @@
-import type {
-  RunActivity,
-  RunActivityKind,
-  RunActivityStatus,
-} from '@/lib/chat/langgraph-runtime/activity-types'
+import type { RunActivity, RunActivityKind, RunActivityStatus } from '@/lib/chat/activity-types'
 
 type Entries = readonly RunActivity[]
 

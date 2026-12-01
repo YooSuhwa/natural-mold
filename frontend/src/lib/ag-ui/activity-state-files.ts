@@ -1,4 +1,4 @@
-import type { DeepAgentFile } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentFile } from '@/lib/chat/deepagents-state'
 import { fileActivityPointer, fileActivitySummary } from './activity-values'
 import type { AgUiActivitySnapshot } from './chat-history-types'
 

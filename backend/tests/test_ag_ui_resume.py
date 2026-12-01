@@ -22,11 +22,11 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.skill_builder_session import SkillBuilderSession
 from app.routers.conversation_agent_protocol_consent import apply_session_consent_decisions
-from app.routers.conversation_agent_protocol_interrupts import ThreadInterrupt
 from app.routers.session_consent_scope import SessionConsentPayload, SessionConsentTarget
 from app.services import ag_ui_pending_checkpoint, ag_ui_resume
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
 from app.services.ag_ui_pending_checkpoint import PendingCheckpoint
+from app.services.conversation_pending_interrupts import ThreadInterrupt
 from tests.authz.g03_support import auth_payload, seed_conversation
 from tests.authz.unit_scope_fixture import ensure_unit_scope
 from tests.conftest import TEST_USER_ID, override_get_current_user

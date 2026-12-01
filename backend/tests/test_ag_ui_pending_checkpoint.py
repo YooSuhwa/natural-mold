@@ -604,3 +604,21 @@ async def test_session_consent_offer_requires_the_current_journal_action_at_the_
         for review in slot.value["review_configs"]
     ]
     assert raw_reviews == payload["review_configs"]
+
+
+def test_native_builder_review_requires_a_builder_conversation() -> None:
+    from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW
+    from app.services.ag_ui_pending_checkpoint import _interrupt_value
+
+    review = {"type": "approval", "phase": 8, BUILDER_REVIEW: True}
+    assert _interrupt_value("review-id", review) == ("unknown", {"type": "unknown"})
+    assert _interrupt_value("review-id", review, builder=True) == (
+        "builder",
+        {
+            "interrupt_id": "review-id",
+            "action_requests": [{"name": "builder_review", "args": {"phase": 8}}],
+            "review_configs": [
+                {"action_name": "builder_review", "allowed_decisions": ["approve", "reject"]}
+            ],
+        },
+    )

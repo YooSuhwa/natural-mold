@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Page, Request } from '@playwright/test'
 
 import { queueState, sendForStrategy } from './chat-message-queue-actions'
 import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
@@ -6,15 +6,12 @@ import {
   API_BASE,
   apiDeleteOk,
   apiGetJson,
-  apiJson,
-  apiPostJson,
   expect,
   isRecord,
   test,
 } from './fixtures'
 import {
   approveExecuteInSkill,
-  commandMethod,
   records,
   sendMessageForRun,
   setupLangGraphV3Agent,
@@ -23,17 +20,23 @@ import {
 
 const delegatedToolCallId = 'call_e2e_langgraph_v3_subagent'
 
+function steerControls(request: Request) {
+  const props = readAgUiRunInput(request)?.forwardedProps
+  const moldy = isRecord(props) ? props.moldy : null
+  return isRecord(moldy) && moldy.operation === 'steer' ? moldy : null
+}
+
 async function rootMessages(request: APIRequestContext, conversationId: string) {
-  const state = await apiGetJson(
-    request,
-    `${API_BASE}/api/conversations/${conversationId}/langgraph/threads/${conversationId}/state`,
+  const envelope = await apiGetJson(
+    request, `${API_BASE}/api/conversations/${conversationId}/messages`,
   )
-  if (!isRecord(state) || !isRecord(state.values)) throw new Error('Missing thread state')
-  return records(state.values.messages ?? [], 'root checkpoint messages')
+  if (!isRecord(envelope)) throw new Error('Missing authorized transcript')
+  return records(envelope.messages, 'root checkpoint messages')
 }
 
 async function submitSteer(
   page: Page,
+  request: APIRequestContext,
   runUrl: string,
   text: string,
   status: 'pending' | 'held' = 'pending',
@@ -44,28 +47,31 @@ async function submitSteer(
   const apply = page.locator('[data-moldy-queue-steer-new]')
   await expect(apply).toBeEnabled({ timeout: 15_000 })
   await apply.click()
+  const controlUrl = runUrl.replace(/\/runs\/[^/]+\/steers$/, '/ag-ui/runs')
   const [response] = await Promise.all([
-    page.waitForResponse((res) => res.url() === runUrl && res.request().method() === 'POST', {
-      timeout: 15_000,
-    }),
+    page.waitForResponse(
+      (res) =>
+        res.request().method() === 'POST' && res.url() === controlUrl && !!steerControls(res.request()),
+      { timeout: 15_000 },
+    ),
     page.locator('[data-moldy-run-steer-send]').click({ timeout: 15_000 }),
   ])
-  const receipt = await apiJson(response, 'steer submission')
-  const submitted: unknown = response.request().postDataJSON()
-  if (
-    !isRecord(receipt) ||
-    !isRecord(submitted) ||
-    typeof submitted.client_request_id !== 'string'
-  ) {
-    throw new Error('Missing submitted steer identity')
-  }
-  expect(receipt).toMatchObject({
-    status,
-    text,
-    client_request_id: submitted.client_request_id,
-  })
+  const controls = steerControls(response.request())
+  if (!controls || typeof controls.requestId !== 'string') throw new Error('Missing steer command')
+  expect(response.ok()).toBeTruthy()
+  expect(await response.headerValue('content-type')).toContain('text/event-stream')
   await expect(composer).toHaveValue('')
-  return { receipt, submitted }
+  const receipt = records(await apiGetJson(request, runUrl), 'run steers').find(
+    (row) => row.client_request_id === controls.requestId,
+  )
+  if (!receipt) throw new Error('Missing accepted steer receipt')
+  expect(receipt).toMatchObject({
+    status:
+      status === 'pending' ? expect.stringMatching(/^(pending|applied)$/) : status,
+    text,
+    client_request_id: controls.requestId,
+  })
+  return { receipt, controlUrl, submitted: response.request().postDataJSON() }
 }
 
 test.describe('same-run chat instructions', () => {
@@ -80,7 +86,8 @@ test.describe('same-run chat instructions', () => {
     const secondText = 'E2E_DAILY_GREETING please use the daily greeting.'
     const runStarts: string[] = []
     page.on('request', (req) => {
-      if (commandMethod(req) === 'run.start' || readAgUiRunInput(req, setup.conversationId)) {
+      const run = readAgUiRunInput(req, setup.conversationId)
+      if (run && !run.resume?.length && !steerControls(req)) {
         runStarts.push(req.url())
       }
     })
@@ -99,15 +106,25 @@ test.describe('same-run chat instructions', () => {
           .getByText('E2E_SUBAGENT_SLOW summarize scoped LangGraph v3 work.', { exact: true })
           .first(),
       ).toBeVisible({ timeout: 30_000 })
-      const first = await submitSteer(page, runUrl, firstText)
-      const second = await submitSteer(page, runUrl, secondText)
+      const first = await submitSteer(page, request, runUrl, firstText)
+      const second = await submitSteer(page, request, runUrl, secondText)
       await expect(
         page.locator('[data-moldy-run-steer-status="pending"]').filter({ hasText: secondText }),
       ).toBeVisible()
       expect(first.receipt.run_id).toBe(runId)
       expect(second.receipt.run_id).toBe(runId)
-      const duplicate = await apiPostJson(request, runUrl, setup.csrfHeaders, first.submitted)
-      expect(duplicate).toMatchObject({ id: first.receipt.id, sequence: first.receipt.sequence })
+      const duplicate = await request.post(first.controlUrl, {
+        data: first.submitted,
+        headers: setup.csrfHeaders,
+      })
+      expect(duplicate.ok()).toBeTruthy()
+      const events = (await duplicate.text()).split('\n').flatMap((line) =>
+        line.startsWith('data: ') ? [JSON.parse(line.slice(6))] : [],
+      )
+      expect(events).toContainEqual(expect.objectContaining({
+        type: 'CUSTOM', name: 'moldy.command_receipt',
+        value: expect.objectContaining({ receiptId: first.receipt.id }),
+      }))
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
       // The scripted provider emits this specific response only when it sees the second instruction.
       await expect(page.getByText(/안녕하세요! 일상을 도와드리는 비서예요/)).toBeVisible()
@@ -158,7 +175,7 @@ test.describe('same-run chat instructions', () => {
       const queued = await sendForStrategy(page, 'A separate next request.', 'enqueue')
       expect(queued.runId).toBeNull()
       const nextInputId = queued.inputId
-      const late = await submitSteer(page, runUrl, lateText)
+      const late = await submitSteer(page, request, runUrl, lateText)
       await waitForRunStatus(request, setup.conversationId, runId, 'completed')
       await expect
         .poll(async () =>
@@ -203,7 +220,7 @@ test.describe('same-run chat instructions', () => {
       await expect(approval).toBeVisible()
       await expect(page.locator('[data-moldy-run-steer-send]:enabled')).toHaveCount(0)
       const runUrl = `${base}/runs/${runId}/steers`
-      await submitSteer(page, runUrl, 'This must wait for approval.', 'held')
+      await submitSteer(page, request, runUrl, 'This must wait for approval.', 'held')
       await page.reload()
       await expect(approval).toBeVisible()
       const resumedRunId = await approveExecuteInSkill(page)

@@ -32,6 +32,7 @@ from tests.feature_setting_helpers import (
     company_default_on,
 )
 from tests.test_agent_lifecycle_run_ownership import _seed_execution_tree
+from tests.test_chat_steer_routes import steer_envelope
 
 
 @dataclass(frozen=True)
@@ -429,7 +430,10 @@ async def test_independent_room_rejects_goals_and_root_steer(
     }
     assert (await client.get(f"{base}/goal")).json() == {"enabled": False, "goal": None}
     assert (await client.put(f"{base}/goal", json=goal)).status_code == 409
-    response = await client.post(steer, json={"client_request_id": str(uuid4()), "text": "새 조사"})
+    response = await client.post(
+        f"{base}/ag-ui/runs",
+        json=steer_envelope(job.child_conversation_id, job.child_run_id, text="새 조사"),
+    )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "STEER_RUN_INACTIVE"
     assert (await client.get(steer)).json() == []
@@ -517,7 +521,8 @@ async def test_independent_steer_history_filters_run_lineage_before_pagination(
         assert str(unrelated.id) not in denied.text
 
     rejected = await client.post(
-        f"{base}/runs/{initial.id}/steers", json={"client_request_id": str(uuid4()), "text": "추가"}
+        f"{base}/ag-ui/runs",
+        json=steer_envelope(job.child_conversation_id, initial.id, text="추가"),
     )
     assert rejected.status_code == 409
     assert (

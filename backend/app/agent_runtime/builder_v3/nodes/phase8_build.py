@@ -7,11 +7,11 @@ phase8_build_wait: interrupt → 승인 시 Agent 생성 후 END, 수정 시 rou
 from __future__ import annotations
 
 import logging
-import uuid
 
 from langchain_core.messages import AIMessage
 from langgraph.types import interrupt
 
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW
 from app.agent_runtime.builder_v3.nodes._helpers import (
     build_phase_complete,
     close_pending_tool_card,
@@ -20,8 +20,6 @@ from app.agent_runtime.builder_v3.nodes._helpers import (
 )
 from app.agent_runtime.builder_v3.session_scope import require_execution_session, state_tenant
 from app.agent_runtime.builder_v3.state import BuilderState
-from app.authz.agent_delegations import commit_and_apply
-from app.authz.organization_execution_prefix import mark_org_writer
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.database import async_session as async_session_factory
 from app.database import tenant_session
@@ -37,45 +35,19 @@ async def _confirm_and_create_agent(state: BuilderState) -> tuple[str | None, st
     Returns:
         (agent_id, error_message). 성공 시 agent_id만, 실패 시 error만 채워짐.
     """
-    session_id_str = state.get("session_id", "")
-    if not session_id_str:
-        return None, "session_id 없음"
-    try:
-        sid = uuid.UUID(session_id_str)
-    except ValueError:
-        return None, "잘못된 session_id"
-
-    from app.services.builder_service import claim_for_confirming, confirm_build, get_agent_by_id
+    from app.services.builder_service import confirm_build
 
     try:
         async with tenant_session(state_tenant(state), maker=async_session_factory) as db:
-            session = await require_execution_session(db, state)
-            mark_org_writer(db)  # F-02: confirm writes delegations (prefix FOR UPDATE)
+            session = await require_execution_session(db, state, lock=False)
             context = await resolve_private_actor(
                 db, PrivateResourceActor(session.user_id, session.org_id, session.tenant_id)
             )
-            if session.status == BuilderStatus.COMPLETED and session.agent_id:
-                existing = await get_agent_by_id(db, session.agent_id, context)
-                if existing is None:
-                    return None, "세션에 연결된 에이전트를 찾을 수 없습니다"
-                return str(existing.id), None
-
-            if session.status != BuilderStatus.PREVIEW:
-                return None, f"세션 상태가 PREVIEW가 아닙니다: {session.status}"
-
-            claimed = await claim_for_confirming(db, sid, context)
-            if not claimed:
-                return None, "다른 요청이 처리 중입니다."
-
-            session = await require_execution_session(db, state)
-            agent = await confirm_build(db, session, context)
-            if not agent:
-                return None, "에이전트 생성 실패"
-            await commit_and_apply(db)  # confirm_build committed: apply its F-02 delegations
+            agent = await confirm_build(db, session.id, context)
             return str(agent.id), None
     except Exception as exc:  # pragma: no cover
         logger.exception("Phase 8 confirm failed")
-        return None, str(exc)
+        return None, exc.message if isinstance(exc, AppError) else str(exc)
 
 
 async def _persist_error(state: BuilderState, error_message: str) -> None:
@@ -83,6 +55,8 @@ async def _persist_error(state: BuilderState, error_message: str) -> None:
     try:
         async with tenant_session(state_tenant(state), maker=async_session_factory) as db:
             row = await require_execution_session(db, state)
+            if row.agent_id is not None or row.status == BuilderStatus.COMPLETED:
+                return
             row.error_message = error_message
             row.status = BuilderStatus.FAILED
             await db.commit()
@@ -127,6 +101,7 @@ async def phase8_build_wait(state: BuilderState) -> dict:
     response = interrupt(
         {
             "type": "approval",
+            BUILDER_REVIEW: True,
             "phase": 8,
             "kind": "final",
             "draft": state.get("draft_config") or {},

@@ -23,7 +23,13 @@ from app.models.conversation_run import ConversationRun
 from app.models.mcp_server import McpServer
 from app.models.notification import Notification
 from tests.authz.e09_support import OUTSIDER, acting_as, make_admin, seed_outsider
-from tests.authz.g03_support import approval_payload, seed_conversation, seed_interrupted
+from tests.authz.g03_support import (
+    ag_ui_resume_input,
+    ag_ui_run_input,
+    approval_payload,
+    seed_conversation,
+    seed_interrupted,
+)
 from tests.authz.unit_scope_fixture import TEST_ORG_ID
 from tests.conftest import TEST_USER_ID, TestSession
 
@@ -141,12 +147,14 @@ async def test_a_stopped_agent_starts_nothing_new_not_even_a_resume(
     with pytest.raises(AppError) as refused:
         await emergency.refuse_run(db, tenant_id=conversation.tenant_id, agent_id=work["agent_id"])
     assert refused.value.code == emergency.STOPPED_CODE
-    resume = await client.post(
-        f"/api/conversations/{conversation.id}/messages/resume",
-        json={"decisions": [{"type": "approve"}, {"type": "approve"}]},
-    )
-    assert resume.status_code == 409
-    assert resume.json()["error"]["code"] == emergency.STOPPED_CODE
+    path = f"/api/conversations/{conversation.id}/ag-ui/runs"
+    for body in (
+        ag_ui_run_input(conversation.id),
+        ag_ui_resume_input(conversation.id, {"decisions": [{"type": "approve"}] * 2}),
+    ):
+        refused_http = await client.post(path, json=body)
+        assert refused_http.status_code == 409, refused_http.text
+        assert refused_http.json()["error"]["code"] == emergency.STOPPED_CODE
 
 
 @pytest.mark.asyncio

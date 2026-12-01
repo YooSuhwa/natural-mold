@@ -1,9 +1,14 @@
 import type { APIRequestContext } from '@playwright/test'
 import { z } from 'zod'
 
-import { textContentFromMessageContent } from '../src/lib/chat/langgraph-runtime/stream-message-content'
+import { readAgUiSnapshot, snapshotToolCalls } from './helpers/chat-history-evidence'
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
-import { observeMutations, observeStandardStreams, standardCommand } from './helpers/ag-ui-cutover'
+import {
+  databaseState,
+  observeMutations,
+  observeStandardStreams,
+  standardCommand,
+} from './helpers/ag-ui-cutover'
 import { observeSelectedApprovalReads } from './helpers/approval-readiness-fetch'
 import { SCRIPTED_MODEL, SCRIPTED_PROVIDER } from './langgraph-v3-helpers'
 
@@ -128,41 +133,6 @@ async function setupQuestion(request: APIRequestContext, profile: Profile) {
   }
 }
 
-const runHistory = z.object({
-  runs: z.array(
-    z.object({
-      id: z.string(),
-      parent_run_id: z.string().nullable(),
-      source: z.string(),
-      status: z.string(),
-    }),
-  ),
-})
-
-const textBlock = z.object({ type: z.literal('text'), text: z.string() })
-const checkpoint = z.object({
-  values: z.object({
-    messages: z.array(
-      z.object({
-        id: z.string().min(1),
-        type: z.string(),
-        content: z.union([
-          z.string(),
-          z.array(z.unknown()).transform((parts) =>
-            parts.flatMap((part) => {
-              if (typeof part === 'string') return [{ type: 'text' as const, text: part }]
-              const block = textBlock.safeParse(part)
-              return block.success ? [block.data] : []
-            }),
-          ),
-        ]),
-        tool_call_id: z.string().nullish(),
-        tool_calls: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
-      }),
-    ),
-  }),
-})
-
 for (const profile of ['native', 'middleware-backed'] as const) {
   test(
     'submits the first ' + profile + ' answer once after the durable approval snapshot arrives',
@@ -172,7 +142,6 @@ for (const profile of ['native', 'middleware-backed'] as const) {
       const { conversationId } = setup
       const api = `${API_BASE}/api/conversations/${conversationId}`
       const snapshotUrl = api + '/ag-ui/snapshot'
-      const stateUrl = api + '/langgraph/threads/' + conversationId + '/state'
       const held: z.infer<typeof interruptedSnapshot>[] = []
       const release = Promise.withResolvers<void>()
       const observations = {
@@ -202,15 +171,19 @@ for (const profile of ['native', 'middleware-backed'] as const) {
       }
       const selectedUrl = new URL(snapshotUrl)
       const sameSnapshotEndpoint = (url: URL) =>
-        url.origin === selectedUrl.origin && url.pathname === selectedUrl.pathname
+        url.origin === selectedUrl.origin &&
+        ['snapshot', 'history-page', 'turn-delta'].some(
+          (name) => url.pathname === new URL(name, selectedUrl).pathname,
+        )
       let terminalQuestionMatches = false
       const writes = observeMutations(page, conversationId)
       const legacyMessageUrl = api + '/messages'
       page.on('request', (req) => {
         const url = new URL(req.url())
         if (req.method() === 'GET' && sameSnapshotEndpoint(url)) {
-          if (url.searchParams.has('runId')) observations.targetedRequests++
-          else if (!url.search) observations.selectedRequests++
+          if (url.pathname === selectedUrl.pathname && url.searchParams.has('runId'))
+            observations.targetedRequests++
+          else if (!url.searchParams.has('before')) observations.selectedRequests++
         }
         if (req.method() === 'POST' && req.url() === api + '/ag-ui/runs') {
           const post = z
@@ -327,14 +300,13 @@ for (const profile of ['native', 'middleware-backed'] as const) {
         )
         const card = page.locator('[data-tool-ui-id]').filter({ hasText: '🍎 사과' })
         await expect(card.locator('button:enabled')).toHaveCount(0)
-        const before = runHistory.parse(await apiGetJson(request, api + '/history'))
+        const before = databaseState(conversationId)
         expect(before.runs).toEqual([
           expect.objectContaining({ id: pending.physicalInterruptRunId, status: 'interrupted' }),
         ])
-        const savedCalls = checkpoint
-          .parse(await apiGetJson(request, stateUrl))
-          .values.messages.flatMap((message) => message.tool_calls ?? [])
-          .filter((call) => call.name === 'ask_user')
+        const savedCalls = snapshotToolCalls(
+          (await readAgUiSnapshot(request, conversationId)).messages,
+        ).filter((call) => call.function.name === 'ask_user')
         expect(savedCalls).toHaveLength(1)
         expect(writes).toEqual(['ag-ui'])
 
@@ -369,8 +341,8 @@ for (const profile of ['native', 'middleware-backed'] as const) {
         await expect(page.getByText(finalAnswer, { exact: true })).toBeVisible()
         await expect
           .poll(
-            async () => {
-              const { runs } = runHistory.parse(await apiGetJson(request, api + '/history'))
+            () => {
+              const { runs } = databaseState(conversationId)
               observations.completedResumeRuns = runs.filter(
                 (run) =>
                   run.parent_run_id === pending.physicalInterruptRunId &&
@@ -387,17 +359,14 @@ for (const profile of ['native', 'middleware-backed'] as const) {
             { timeout: 30_000 },
           )
           .toEqual({ total: 2, children: [['resume', 'completed']] })
-        const { messages } = checkpoint.parse(await apiGetJson(request, stateUrl)).values
+        const { messages } = await readAgUiSnapshot(request, conversationId)
         expect(
           messages
-            .filter(
-              (message) => message.type === 'tool' && message.tool_call_id === savedCalls[0].id,
-            )
+            .filter((message) => message.role === 'tool' && message.toolCallId === savedCalls[0].id)
             .map((message) => message.content),
         ).toEqual([selection])
         const answers = messages.filter(
-          (message) =>
-            message.type === 'ai' && textContentFromMessageContent(message.content) === finalAnswer,
+          (message) => message.role === 'assistant' && message.content === finalAnswer,
         )
         observations.savedAnswers = answers.length
         expect(observations.savedAnswers).toBe(1)

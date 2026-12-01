@@ -42,6 +42,7 @@ from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.unit_scope_fixture import unit_context
 from tests.integration.steer_recovery_worker import persist, probe_graph
 from tests.integration.test_chat_steer_concurrency import BACKEND_ROOT, ActiveChat, active_chat
+from tests.test_chat_steer_routes import steer_receipt
 
 pytestmark = pytest.mark.integration
 
@@ -181,7 +182,7 @@ async def test_recover_current_graph_after_steer_boundary(
             for instruction in ("limit to Korea", "compare prices"):
                 response = await chat.send(uuid4(), instruction)
                 assert response.status_code == 200, response.text
-                ids.append(response.json()["id"])
+                ids.append(steer_receipt(response)["id"])
             # The production receipt feed polls while the first read is in flight.
             # The next graph update follows this barrier after its refresh interval.
             await asyncio.sleep(1.1)

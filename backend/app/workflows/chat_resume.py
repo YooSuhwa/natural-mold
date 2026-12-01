@@ -14,7 +14,6 @@ next sweep.
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -76,16 +75,14 @@ def _waiting_interrupt(tasks: list[Any], run_id: uuid.UUID) -> dict[str, Any] | 
 
 async def resume_one(run_id: uuid.UUID, context: OrgContext) -> str:
     """Resume the chat waiting for this run; returns what happened (for logs and tests)."""
-    from app.approvals.inbox import _protocol, _subject
+    from app.approvals.inbox import _subject
     from app.authz.conversation_scope import load_private_conversation
     from app.database import async_session, tenant_session
     from app.exceptions import AppError
-    from app.routers.conversation_agent_protocol_contracts import (
-        AgentCommandParams,
-        AgentCommandRequest,
-    )
-    from app.routers.conversation_agent_protocol_interrupts import load_pending_interrupt_tasks
-    from app.routers.conversation_protocol_fork import _handle_input_respond_command
+    from app.schemas.conversation_resume import InputRespondParams
+    from app.services.conversation_pending_interrupts import load_pending_interrupt_tasks
+    from app.services.conversation_resume_execution import resume_conversation
+    from app.services.conversation_resume_validation import ResumeRefused
 
     async with tenant_session(context, maker=async_session) as db:
         run = await db.scalar(select(WorkflowRun).where(WorkflowRun.id == run_id).with_for_update())
@@ -110,31 +107,27 @@ async def resume_one(run_id: uuid.UUID, context: OrgContext) -> str:
             run.chat_resumed_at = _now()
             await db.commit()
             return "not_waiting"
-        status = run.status
-        command = AgentCommandRequest(
-            id=f"workflow:{run.id}",
-            method="input.respond",
-            params=AgentCommandParams(
-                interrupt_id=pending["id"],
-                namespace=list(pending.get("ns") or []),
-                response={"type": WAIT_TYPE, "status": status},
-            ),
-        )
-        response = await _handle_input_respond_command(
-            conversation=conversation,
-            command=command,
-            request=None,
-            db=db,
-            user=user,
-            context=context,
-            start_run=_protocol("start_conversation_run"),
-            executor_fn=_protocol("resume_agent_stream_langgraph"),
-            approval_channel="workflow",
-        )
-        body = json.loads(bytes(response.body))
-        if body.get("type") == "error":
+        try:
+            await resume_conversation(
+                conversation=conversation,
+                params=InputRespondParams(
+                    interrupt_id=pending["id"],
+                    namespace=list(pending.get("ns") or []),
+                    response={"type": WAIT_TYPE, "status": run.status},
+                ),
+                request_id=f"workflow:{run.id}",
+                request=None,
+                db=db,
+                user=user,
+                context=context,
+                approval_channel="workflow",
+            )
+        except ResumeRefused as exc:
             logger.warning(
-                "workflow %s finished but its chat was not resumed: %s", run_id, body.get("error")
+                "workflow %s finished but its chat was not resumed: %s (%s)",
+                run_id,
+                exc.message,
+                exc.code,
             )
             await db.rollback()
             return "refused"

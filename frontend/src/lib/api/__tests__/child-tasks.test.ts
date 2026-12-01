@@ -8,8 +8,12 @@ import {
   waitForChildTask,
 } from '../child-tasks'
 
-const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }))
+const { apiFetch, submitAgUiControl } = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
+  submitAgUiControl: vi.fn(),
+}))
 vi.mock('../client', () => ({ apiFetch }))
+vi.mock('@/lib/ag-ui/control-commands', () => ({ submitAgUiControl }))
 
 const task = {
   id: '8610a09d-342d-4024-9003-eb42b8444c65',
@@ -25,7 +29,10 @@ const task = {
 }
 
 describe('delegated child task requests', () => {
-  beforeEach(() => apiFetch.mockReset())
+  beforeEach(() => {
+    apiFetch.mockReset()
+    submitAgUiControl.mockReset()
+  })
 
   it('lists tasks in their conversation and forwards the caller’s cancellation signal', async () => {
     const signal = new AbortController().signal
@@ -89,14 +96,16 @@ describe('delegated child task requests', () => {
     await sendChildInstruction('conversation/one', 'child/two', input)
     await cancelChildTask('conversation/one', 'child/two')
 
-    expect(apiFetch.mock.calls[0]).toEqual([
-      '/api/conversations/conversation%2Fone/child-tasks/child%2Ftwo/instructions',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
-    ])
-    expect(apiFetch.mock.calls[1]).toEqual([
+    expect(submitAgUiControl).toHaveBeenCalledExactlyOnceWith('conversation/one', {
+      operation: 'child_instruction',
+      childTaskId: 'child/two',
+      requestId: input.client_request_id,
+      text: input.text,
+    })
+    expect(apiFetch).toHaveBeenCalledExactlyOnceWith(
       '/api/conversations/conversation%2Fone/child-tasks/child%2Ftwo/cancel',
       expect.objectContaining({ method: 'POST' }),
-    ])
+    )
   })
 
   it('waits with a time limit and leaves the child running on timeout', async () => {

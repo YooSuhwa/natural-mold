@@ -14,10 +14,8 @@ from app.agent_runtime.protocol_events import (
     stored_protocol_event,
 )
 from app.models.message_event import MessageEvent
-from app.routers.conversation_agent_protocol_replay import (
-    _stored_events_from_raw,
-    protocol_stale_event,
-)
+from app.routers.conversation_agent_protocol_replay import protocol_stale_event
+from app.services.conversation_protocol_replay import project_recorded_protocol_frame
 from tests.agent_runtime.langgraph_streaming_fixtures import sse_payload
 
 _RUN_ID = "run-live-replay-matrix"
@@ -215,7 +213,7 @@ async def test_captured_scenarios_keep_stable_live_persisted_replay_contracts() 
     replayed = [
         replay
         for index, raw in enumerate(persisted, start=1)
-        for replay in _stored_events_from_raw(raw, record=record, fallback_seq=index)
+        for replay in project_recorded_protocol_frame(raw, record=record, fallback_seq=index)
     ]
 
     assert [name for name, _ in scenarios] == [

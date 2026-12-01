@@ -335,5 +335,32 @@ export function buildAgUiChatRepository(
     }
     return { message, parentId }
   })
+  const failed = snapshot.failedPhysicalRunId
+  if (
+    failed &&
+    failed === snapshot.latestPhysicalRunId &&
+    snapshot.runStatus === 'failed' &&
+    snapshot.errorCode !== 'model_refused' &&
+    !snapshot.activeRunId &&
+    !snapshot.interruptRunId
+  ) {
+    const id = `moldy-failed-${failed}`
+    if (!visibleIds.has(id)) {
+      messages.push({
+        parentId: headId,
+        message: fromThreadMessageLike(
+          {
+            id,
+            role: 'assistant',
+            content: [],
+            metadata: { custom: { terminalNotice: 'failed' } },
+          },
+          id,
+          { type: 'incomplete', reason: 'error' },
+        ),
+      })
+      headId = id
+    }
+  }
   return { headId, messages }
 }

@@ -211,6 +211,7 @@ async def _transition_to_running(
     *,
     worker_instance_id: str,
     start: bool = True,
+    require_owner_fence: bool = False,
     recovery_config: AgentConfig | None = None,
     recovery_model_attempt_limit: int | None = None,
 ) -> tuple[ConversationRun | None, bool]:
@@ -268,7 +269,9 @@ async def _transition_to_running(
             "running",
             worker_instance_id=worker_instance_id,
         )
-        if (
+        if require_owner_fence:
+            claim_run_owner(run, worker_instance_id)
+        elif (
             recovery_config is not None
             and run.source in {"chat", "start"}
             and run.runtime_materialized_at is None

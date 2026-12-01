@@ -37,6 +37,21 @@ describe('AG-UI chat actions', () => {
     mocks.list.mockResolvedValue(queueList([]))
   })
 
+  it('rejects queued inputs and branch commands for a dedicated chat before sending a request', async () => {
+    const { result } = renderHook(() =>
+      useAgUiChatActions({ ...options, conversationCommandsEnabled: false }),
+    )
+    await expect(result.current.actions.queueDraft(message('draft'), false)).rejects.toThrow()
+    await expect(
+      result.current.actions.getBranchRunConfig('regenerate', {
+        id: 'message',
+        metadata: { custom: {} },
+      }),
+    ).rejects.toThrow()
+    expect(agent.readSnapshot).not.toHaveBeenCalled()
+    expect(agent.submitQueuedInput).not.toHaveBeenCalled()
+  })
+
   it('enqueues the current user text, stored attachment and selected resources with one durable identity', async () => {
     const item = queuedInput()
     mocks.list.mockResolvedValue(queueList([item]))

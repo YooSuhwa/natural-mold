@@ -11,12 +11,16 @@ import {
 } from '@/lib/api/artifacts'
 import type { ArtifactLibraryParams } from '@/lib/types'
 
-export function useArtifactLibrary(params: ArtifactLibraryParams) {
+export function useArtifactLibrary(
+  params: ArtifactLibraryParams,
+  { enabled = true }: { readonly enabled?: boolean } = {},
+) {
   return useInfiniteQuery({
     queryKey: artifactKeys.library(params),
     queryFn: ({ pageParam }) => listArtifactLibrary({ ...params, cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
+    enabled,
     staleTime: 10_000,
   })
 }

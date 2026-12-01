@@ -150,7 +150,7 @@ async def _read_run_proof(
             value = checkpoint.native_prompt_values.get(ident, {"type": "unknown"})
             if value.get("type") != kind:
                 actionable = False
-        elif kind != "approval":
+        elif kind not in {"approval", "builder"}:
             actionable = False
         slots.append(ProtocolInterrupt(id=ident, value=value, ns=list(ns)))
     if denied:

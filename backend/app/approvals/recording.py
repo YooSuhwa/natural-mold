@@ -30,7 +30,7 @@ from app.database import async_session, tenant_session
 from app.exceptions import ConflictError
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import AGENT_BUILDER_SOURCE, INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 
@@ -173,6 +173,8 @@ async def record_interrupted_run(
             )
         ).one_or_none()
         if target is None:
+            return []
+        if target.source == AGENT_BUILDER_SOURCE:
             return []
         if target.source == INDEPENDENT_JOB_SOURCE:
             return await _record_independent_run(db, run_id, context, secret_values)

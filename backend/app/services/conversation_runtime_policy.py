@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_policy import (
+    ASSISTANT_RUNTIME_POLICY,
     LEGACY_RUNTIME_POLICY,
     SKILL_BUILDER_RUNTIME_POLICY,
     ResolvedRuntimePolicy,
@@ -30,7 +31,12 @@ from app.authz.run_agent_loader import require_shared_run_agent, run_agent_scope
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import AppError
-from app.models.agent import AGENT_RUNTIME_PROFILE_SKILL_BUILDER, Agent
+from app.models.agent import (
+    AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
+    AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
+    AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
+    Agent,
+)
 from app.models.agent_api import AgentApiRun
 from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
@@ -112,6 +118,11 @@ async def ensure_conversation_runtime_policy_from_locked_proof(
     prior_execution = await _has_prior_execution(db, conversation.id, target.current_trigger_run_id)
     if runtime_profile == AGENT_RUNTIME_PROFILE_SKILL_BUILDER:
         resolved = SKILL_BUILDER_RUNTIME_POLICY
+    elif runtime_profile in {
+        AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
+        AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
+    }:
+        resolved = ASSISTANT_RUNTIME_POLICY
     elif prior_execution:
         resolved = LEGACY_RUNTIME_POLICY
     else:

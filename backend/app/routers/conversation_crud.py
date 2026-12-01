@@ -6,9 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import require_agent_run
-from app.authz.conversation_scope import can_read_conversation_run_id, lock_private_conversation
+from app.authz.conversation_scope import (
+    can_read_conversation_run_id,
+    load_private_conversation,
+    lock_private_conversation,
+)
 from app.authz.org_context import OrgContext
-from app.authz.policies import PRIVATE, authz_policy
+from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.policies import PRIVATE, RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.dependencies import (
@@ -20,7 +25,7 @@ from app.dependencies import (
     verify_csrf,
 )
 from app.error_codes import agent_not_found, conversation_not_found
-from app.models.conversation import Conversation
+from app.models.conversation import SETTINGS_TEST_SOURCE, Conversation
 from app.schemas.conversation import (
     ConversationAgentBrief,
     ConversationCreate,
@@ -30,10 +35,11 @@ from app.schemas.conversation import (
     ConversationUpdate,
     ConversationWithAgentListEnvelope,
     ConversationWithAgentResponse,
+    SettingsTestConversationCreate,
 )
 from app.schemas.conversation_run import ConversationRunResponse
 from app.schemas.conversation_scope import ConversationMutation
-from app.services import chat_service, conversation_run_service
+from app.services import agent_access_views, chat_service, conversation_run_service
 from app.services.agent_image_paths import build_agent_image_url
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.retention.conversations import remove_conversation_files
@@ -238,6 +244,50 @@ async def create_conversation(
     )
     await db.commit()
     return conv
+
+
+@router.post(
+    "/api/agents/{agent_id}/conversations/settings-test",
+    response_model=ConversationResponse,
+    status_code=201,
+)
+@authz_policy(RES("agent", "can_edit", param="agent_id", min_visible="can_run"))
+async def create_settings_test_conversation(
+    agent_id: uuid.UUID,
+    data: SettingsTestConversationCreate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: CurrentUser = Depends(get_current_user),
+    context: OrgContext = Depends(get_org_context),
+    _csrf: None = Depends(verify_csrf),
+    authz: AuthzService = Depends(get_authz),
+) -> Conversation:
+    await agent_access_views.authorized_agent(db, authz, context, agent_id, "can_edit")
+    await require_agent_run(context, agent_id, authz=authz)
+    conversation_id = uuid.uuid5(
+        agent_id,
+        f"{SETTINGS_TEST_SOURCE}:{context.tenant_id}:{context.org_id}:"
+        f"{context.user_id}:{data.request_id}",
+    )
+    await acquire_execution_proof(db, context, root_agent_id=agent_id)
+    existing = await load_private_conversation(db, conversation_id, context)
+    if existing is not None:
+        if existing.source != SETTINGS_TEST_SOURCE or existing.agent_id != agent_id:
+            raise conversation_not_found()
+        return existing
+    conversation = await chat_service.create_conversation(
+        db, agent_id, context=context, source=SETTINGS_TEST_SOURCE, conversation_id=conversation_id
+    )
+    await record_conversation_audit(
+        db,
+        user=user,
+        request=request,
+        action="conversation.settings_test_create",
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+    )
+    await db.commit()
+    return conversation
 
 
 @router.post(

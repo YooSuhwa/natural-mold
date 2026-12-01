@@ -26,7 +26,7 @@ from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
-from app.services.ag_ui_commands import load_run_identities
+from app.services.ag_ui_commands import PROJECTION_VERSION, load_run_identities
 from app.services.ag_ui_journal import read_journal_page
 from app.services.ag_ui_read_access import load_child_visibility, require_read_run
 from app.services.ag_ui_tool_continuation_cache import ContinuationCache, committed_source_digest
@@ -58,6 +58,23 @@ def _wrote_interrupt(saved: CheckpointTuple, ident: str) -> bool:
         if channel == "__interrupt__" and isinstance(value, (tuple, list))
         for item in value
     )
+
+
+def _receipt_interrupt(
+    child: ConversationRun, parent: ConversationRun, binding: tuple[str, str | None] | None
+) -> str | None:
+    metadata = child.metadata_json
+    if binding is None or not isinstance(metadata, dict):
+        return None
+    verified = metadata.get("resumed_interrupt_ids")
+    if (
+        metadata.get("ag_ui_projection_version") == PROJECTION_VERSION
+        and metadata.get("parent_run_id") == str(parent.id)
+        and isinstance(verified, list)
+        and parent.interrupt_id in verified
+    ):
+        return parent.interrupt_id
+    return None
 
 
 async def _native_resume_edge(
@@ -162,9 +179,12 @@ async def _predecessors(
                 break
         elif not await _native_resume_edge(saver, thread, current, selected, context.tenant_id):
             break
-        # A historical task can also have completion writes after its resume;
-        # the original, task-owned interrupt record remains in this checkpoint.
-        if not _wrote_interrupt(saved, current.interrupt_id):
+        # A second interrupt can replace both the pending write and the child's
+        # interrupt_id. A receipted resume preserves the consumed ID in metadata.
+        # _issued still requires the corresponding event in the parent's journal.
+        admitted = _receipt_interrupt(current, parent, binding)
+        interrupt_id = admitted or current.interrupt_id
+        if admitted is None and not _wrote_interrupt(saved, interrupt_id):
             break
         seen.add(parent.id)
         chain.append(
@@ -172,7 +192,7 @@ async def _predecessors(
                 parent,
                 public_id,
                 selected,
-                current.interrupt_id,
+                interrupt_id,
                 await load_child_visibility(db, conversation, context, parent.id),
             )
         )

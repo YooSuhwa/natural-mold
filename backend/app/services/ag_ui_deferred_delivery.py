@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -24,7 +25,7 @@ from app.database import SessionTenant
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
-from app.models.conversation import Conversation
+from app.models.conversation import DEDICATED_CHAT_SOURCES, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.user import User
 from app.security.ag_ui_delivery_envelope import (
@@ -36,6 +37,7 @@ from app.security.ag_ui_delivery_envelope import (
 from app.services import chat_service
 from app.services import conversation_run_queue_worker as queue_worker
 from app.services.ag_ui_delivery_scope import DELIVERY_SOURCES, bound_deliveries
+from app.services.conversation_branch_service import with_regeneration_guidance
 from app.services.conversation_run_queue_worker import (
     _company_of as queue_company_of,
 )
@@ -163,7 +165,7 @@ async def _prepare(
         raise InvalidDelivery
     current_user = queue_current_user(user)
     answers = payload.get("response") if isinstance(payload, dict) else None
-    if (
+    if conversation.source not in DEDICATED_CHAT_SOURCES and (
         run.source != "resume"
         or not isinstance(answers, dict)
         or not abandons_run(answers.values())
@@ -199,7 +201,7 @@ async def _prepare(
 
     from app.services.ag_ui_fork import prepare_fork_delivery
 
-    fork_input, attachments = await prepare_fork_delivery(
+    fork_input, attachments, previous_answer = await prepare_fork_delivery(
         db,
         run=run,
         conversation=conversation,
@@ -209,7 +211,12 @@ async def _prepare(
         checkpoint_id=checkpoint_id,
         payload=payload,
     )
-    return _Dispatch(run, current_user, cfg, fork_input, attachments)
+    transform = (
+        partial(with_regeneration_guidance, target_msg=previous_answer)
+        if run.source == "regenerate"
+        else None
+    )
+    return _Dispatch(run, current_user, cfg, fork_input, attachments, transform)
 
 
 async def _fail_before_start(scope: SessionTenant, run_id: UUID) -> ConversationRun | None:
@@ -230,8 +237,15 @@ async def _fail_before_start(scope: SessionTenant, run_id: UUID) -> Conversation
             error_code="ag_ui_delivery_unavailable",
             error_message="The accepted command could not be resumed.",
         )
+        context = None
+        if run.source == "resume" and run.org_id is not None and run.tenant_id is not None:
+            context = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
         await db.commit()
-        return run
+    if context is not None:
+        from app.approvals.waiters import settle_best_effort
+
+        await settle_best_effort(run_id, "failed", context)
+    return run
 
 
 async def _company(run_id: UUID) -> SessionTenant | None:

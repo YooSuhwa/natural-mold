@@ -26,6 +26,8 @@ from app.workflows.ai_edit import (
     apply_commands,
 )
 from app.workflows.definition import WorkflowDefinition, empty_definition
+from tests.authz.g03_support import ag_ui_run_input
+from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, seed_agent
 from tests.workflow_fixtures import inquiry_workflow, ref, text
 
@@ -118,9 +120,21 @@ async def _create(client: AsyncClient) -> dict[str, Any]:
     return response.json()
 
 
-async def _assist(client: AsyncClient, workflow: dict[str, Any], message: str, **extra: Any) -> Any:
-    body = {"revision": workflow["draft_revision"], "message": message, **extra}
-    return await client.post(f"{BASE}/{workflow['id']}/assist", json=body)
+async def _assist(
+    db: AsyncSession,
+    workflow: dict[str, Any],
+    message: str,
+    *,
+    history: list[tuple[str, str]] | None = None,
+) -> ai_edit.Proposal:
+    return await ai_edit.assist(
+        db,
+        unit_context(TEST_USER_ID),
+        uuid.UUID(workflow["id"]),
+        revision=workflow["draft_revision"],
+        request=message,
+        history=history or [],
+    )
 
 
 @pytest.mark.asyncio
@@ -132,12 +146,11 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
     workflow = await _create(client)
     model.append(FakeModel(build(str(agent.id))))
 
-    response = await _assist(client, workflow, "문의를 분류해서 결과로 내보내 줘")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert (body["kind"], body["issues"], body["base_revision"]) == ("proposal", [], 1)
-    assert body["plan"] == ["입력 추가", "분류 단계", "출력"]
-    assert [n["id"] for n in body["definition"]["nodes"]] == ["start", "classify", "done"]
+    proposal = await _assist(db, workflow, "문의를 분류해서 결과로 내보내 줘")
+    assert proposal.kind == "proposal" and proposal.issues == []
+    assert proposal.plan == ["입력 추가", "분류 단계", "출력"]
+    assert proposal.definition is not None
+    assert [n["id"] for n in proposal.definition["nodes"]] == ["start", "classify", "done"]
 
     # Nothing written: the draft is still the empty one at revision 1.
     stored = await db.get(Workflow, uuid.UUID(workflow["id"]))
@@ -149,7 +162,7 @@ async def test_a_proposal_saves_nothing_until_it_is_accepted(
     # Accepting is an ordinary draft save from the revision the proposal was made on.
     saved = await client.put(
         f"{BASE}/{workflow['id']}/draft",
-        json={"revision": body["base_revision"], "definition": body["definition"]},
+        json={"revision": workflow["draft_revision"], "definition": proposal.definition},
     )
     assert saved.status_code == 200
     issues = (await client.get(f"{BASE}/{workflow['id']}/issues")).json()["issues"]
@@ -184,19 +197,10 @@ async def test_the_model_sees_the_draft_and_runnable_agents_only(
     workflow = await _create(client)
     model.append(FakeModel({"kind": "question", "message": "어떤 문서를 다루나요?"}))
 
-    history = [
-        {"role": "user", "text": "흐름 하나 만들어 줘"},
-        {"role": "assistant", "text": "어떤 일을 하나요?"},
-    ]
-    response = await _assist(client, workflow, "문서 처리", history=history)
-    assert response.json() == {
-        "kind": "question",
-        "message": "어떤 문서를 다루나요?",
-        "plan": [],
-        "definition": None,
-        "issues": [],
-        "base_revision": 1,
-    }
+    history = [("user", "흐름 하나 만들어 줘"), ("assistant", "어떤 일을 하나요?")]
+    answer = await _assist(db, workflow, "문서 처리", history=history)
+    assert (answer.kind, answer.message) == ("question", "어떤 문서를 다루나요?")
+    assert answer.plan == answer.issues == [] and answer.definition is None
     (messages,) = model[0].seen
     assert [type(m).__name__ for m in messages] == [
         "SystemMessage",
@@ -225,8 +229,8 @@ async def test_an_edit_that_does_not_apply_goes_back_twice_then_fails(
     workflow = await _create(client)
     model.append(FakeModel(*(build(str(theirs.id)) for _ in range(ai_edit.REPAIRS + 1))))
 
-    body = (await _assist(client, workflow, "분류 흐름")).json()
-    assert (body["kind"], body["definition"]) == ("failed", None)
+    proposal = await _assist(db, workflow, "분류 흐름")
+    assert (proposal.kind, proposal.definition) == ("failed", None)
     assert len(model[0].seen) == ai_edit.REPAIRS + 1
     first, second = model[0].seen[:2]
     note = second[-1]
@@ -246,8 +250,8 @@ async def test_a_reply_that_is_not_the_tool_shape_is_retried(
         FakeModel({"kind": "edit", "commands": [{"op": "teleport"}]}, build(str(agent.id)))
     )
 
-    body = (await _assist(client, workflow, "분류 흐름")).json()
-    assert body["kind"] == "proposal"
+    proposal = await _assist(db, workflow, "분류 흐름")
+    assert proposal.kind == "proposal"
     assert "message" in model[0].seen[1][-1].content
 
 
@@ -264,15 +268,15 @@ async def test_checks_still_apply_to_a_proposal_that_keeps_an_issue(
     dangling["commands"] = dangling["commands"][:-1]  # classify leads nowhere
     model.append(FakeModel(*(dangling for _ in range(ai_edit.REPAIRS + 1))))
 
-    body = (await _assist(client, workflow, "분류 흐름")).json()
-    assert body["kind"] == "proposal"
+    proposal = await _assist(db, workflow, "분류 흐름")
+    assert proposal.kind == "proposal"
     assert len(model[0].seen) == ai_edit.REPAIRS + 1
     assert "check " in model[0].seen[1][-1].content
-    assert body["issues"] and all(issue["code"] for issue in body["issues"])
+    assert proposal.issues and all(issue.code for issue in proposal.issues)
 
     saved = await client.put(
         f"{BASE}/{workflow['id']}/draft",
-        json={"revision": 1, "definition": body["definition"]},
+        json={"revision": 1, "definition": proposal.definition},
     )
     publish = await client.post(
         f"{BASE}/{workflow['id']}/publish", json={"revision": saved.json()["draft_revision"]}
@@ -287,16 +291,22 @@ async def test_a_stale_revision_or_a_missing_system_model_is_a_409(
     await seed_agent(db)
     await db.commit()
     workflow = await _create(client)
-    stale = await client.post(
-        f"{BASE}/{workflow['id']}/assist", json={"revision": 7, "message": "아무거나"}
-    )
+    binding = await client.put(f"{BASE}/{workflow['id']}/assist/conversation")
+    assert binding.status_code == 200, binding.text
+    cid = binding.json()["conversation_id"]
+    url = f"/api/conversations/{cid}/ag-ui/runs"
+
+    def command(revision: int) -> dict[str, Any]:
+        return ag_ui_run_input(cid, forwardedProps={"moldy": {"workflowRevision": revision}})
+
+    stale = await client.post(url, json=command(7))
     assert (stale.status_code, stale.json()["error"]["code"]) == (409, "WORKFLOW_DRAFT_STALE")
 
-    async def missing(_context: Any) -> Any:
+    async def missing(*_args: Any, **_kwargs: Any) -> Any:
         raise SystemModelNotConfiguredError("text_primary")
 
-    monkeypatch.setattr(ai_edit, "system_edit_model", missing)
-    response = await _assist(client, workflow, "아무거나")
+    monkeypatch.setattr("app.services.workflow_editor_conversation.resolve_system_model", missing)
+    response = await client.post(url, json=command(workflow["draft_revision"]))
     assert (response.status_code, response.json()["error"]["code"]) == (
         409,
         "SYSTEM_LLM_NOT_CONFIGURED",

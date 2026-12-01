@@ -224,37 +224,32 @@ test.describe('Chat MCP Apps', () => {
       expect(JSON.stringify(appSeed.artifact)).not.toContain('Authorization')
       expect(JSON.stringify(appSeed.artifact)).not.toContain(fixture.url)
 
-      const agUi = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
       const conversationPath = `/api/conversations/${appSeed.conversationId}`
       const widgetPath = `${conversationPath}/runs/${appSeed.runId}/mcp-apps/${encodeURIComponent(appSeed.toolCallId)}`
       const bindingId = requiredString(mcpApp, 'binding_id')
       const privateReads: string[] = []
-      if (agUi)
-        page.on('response', (response) => {
-          const url = new URL(response.url())
-          if (
-            response.ok() &&
-            response.request().method() === 'GET' &&
-            url.pathname === widgetPath
-          ) {
-            privateReads.push(url.searchParams.get('binding_id') ?? '')
-          }
-        })
+      page.on('response', (response) => {
+        const url = new URL(response.url())
+        if (
+          response.ok() &&
+          response.request().method() === 'GET' &&
+          url.pathname === widgetPath
+        ) {
+          privateReads.push(url.searchParams.get('binding_id') ?? '')
+        }
+      })
       const waitForSnapshot = () =>
         page.waitForResponse(
           (response) =>
             response.request().method() === 'GET' &&
-            new URL(response.url()).pathname === `${conversationPath}/ag-ui/snapshot`,
+            new URL(response.url()).pathname === `${conversationPath}/ag-ui/history-page`,
         )
       const [snapshot] = await Promise.all([
-        agUi ? waitForSnapshot() : Promise.resolve(null),
+        waitForSnapshot(),
         page.goto(`/agents/${appSeed.agentId}/conversations/${appSeed.conversationId}`),
       ])
-      let publicToolCallId: string | undefined
-      if (snapshot) {
-        expect(snapshot.ok()).toBe(true)
-        publicToolCallId = expectRestoredWidget(await snapshot.json(), appSeed, bindingId)
-      }
+      expect(snapshot.ok()).toBe(true)
+      const publicToolCallId = expectRestoredWidget((await snapshot.json()).history, appSeed, bindingId)
       const app = page.locator(`[data-mcp-app-resource="${RESOURCE_URI}"]`)
       await expect(app).toBeVisible({ timeout: 20_000 })
 
@@ -262,7 +257,7 @@ test.describe('Chat MCP Apps', () => {
       await expect(appFrame).toHaveCount(1, { timeout: 20_000 })
       const frame = appFrame.contentFrame()
       await expect(frame.getByText('Weather: 23 C')).toBeVisible({ timeout: 20_000 })
-      if (agUi) expect(privateReads).toContain(bindingId)
+      expect(privateReads).toContain(bindingId)
       expect(shimRequests()).toBeGreaterThan(0)
       const [toolResponse] = await Promise.all([
         page.waitForResponse((response) => isToolCallProxyResponse(response, appSeed)),
@@ -284,44 +279,42 @@ test.describe('Chat MCP Apps', () => {
         path: screenshotPath,
         contentType: 'image/png',
       })
-      if (publicToolCallId) {
-        await apiDeleteOk(
-          request,
-          `${API_BASE}/api/mcp-servers/${appSeed.mcpServerId}`,
-          csrfHeaders,
-        )
-        seeded = null
-        const [restored] = await Promise.all([waitForSnapshot(), page.reload()])
-        expect(restored.ok()).toBe(true)
-        const body: unknown = await restored.json()
-        if (!isRecord(body) || !Array.isArray(body.messages))
-          throw new Error('Missing restored messages')
-        expect(body.messages).not.toContainEqual(
-          expect.objectContaining({ activityType: 'moldy.mcp_app' }),
-        )
-        expect(body.messages).toContainEqual(
-          expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId }),
-        )
-        const genericTool = page
-          .getByRole('button')
-          .filter({ has: page.getByText('weather', { exact: true }) })
-        await expect(genericTool).toBeVisible()
-        await expect(app).toHaveCount(0)
-        const denied = await request.get(`${API_BASE}${widgetPath}`, {
-          params: { binding_id: bindingId },
-        })
-        expect(denied.status()).toBe(404)
-        testInfo.annotations.push({
-          type: 'moldy.mcp-apps-authorization.v1',
-          description: JSON.stringify({
-            refreshToolStatus: toolResponse.status(),
-            restoredSnapshotStatus: restored.status(),
-            genericToolVisible: await genericTool.isVisible(),
-            revokedFrameCount: await app.count(),
-            revokedResultStatus: denied.status(),
-          }),
-        })
-      }
+      await apiDeleteOk(
+        request,
+        `${API_BASE}/api/mcp-servers/${appSeed.mcpServerId}`,
+        csrfHeaders,
+      )
+      seeded = null
+      const [restored] = await Promise.all([waitForSnapshot(), page.reload()])
+      expect(restored.ok()).toBe(true)
+      const { history: body } = await restored.json()
+      if (!isRecord(body) || !Array.isArray(body.messages))
+        throw new Error('Missing restored messages')
+      expect(body.messages).not.toContainEqual(
+        expect.objectContaining({ activityType: 'moldy.mcp_app' }),
+      )
+      expect(body.messages).toContainEqual(
+        expect.objectContaining({ role: 'tool', toolCallId: publicToolCallId }),
+      )
+      const genericTool = page
+        .getByRole('button')
+        .filter({ has: page.getByText('weather', { exact: true }) })
+      await expect(genericTool).toBeVisible()
+      await expect(app).toHaveCount(0)
+      const denied = await request.get(`${API_BASE}${widgetPath}`, {
+        params: { binding_id: bindingId },
+      })
+      expect(denied.status()).toBe(404)
+      testInfo.annotations.push({
+        type: 'moldy.mcp-apps-authorization.v1',
+        description: JSON.stringify({
+          refreshToolStatus: toolResponse.status(),
+          restoredSnapshotStatus: restored.status(),
+          genericToolVisible: await genericTool.isVisible(),
+          revokedFrameCount: await app.count(),
+          revokedResultStatus: denied.status(),
+        }),
+      })
       const unexpectedErrors = unexpectedMcpAppsBrowserErrors(
         consoleErrors,
         requestFailures,

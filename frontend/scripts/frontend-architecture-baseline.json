@@ -30,7 +30,6 @@
     "client-page:src/app/shared/[shareId]/page.tsx",
     "common-page-header:src/app/agents/new/page.tsx",
     "direct-api-import:src/app/agents/[agentId]/page.tsx",
-    "direct-api-import:src/app/agents/new/conversational/page.tsx",
     "direct-api-import:src/app/settings/page.tsx",
     "direct-api-import:src/components/chat/artifacts/artifact-preview.tsx",
     "direct-api-import:src/components/chat/artifacts/providers/use-artifact-binary.ts",

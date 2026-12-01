@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import anyio
@@ -14,6 +15,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.dependencies import get_db
@@ -27,6 +29,13 @@ from app.services import (
     conversation_run_queue_worker,
     conversation_run_service,
     conversation_run_worker,
+)
+from tests.authz.g03_support import (
+    ag_ui_resume_input,
+    ag_ui_run_input,
+    auth_payload,
+    seed_conversation,
+    seed_native_interrupt,
 )
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, AuthSession, make_model, override_get_db, register_session
@@ -46,7 +55,6 @@ def _body(conversation_id: UUID) -> dict[str, Any]:
     }
 
 
-@pytest.mark.parametrize("transport", ["ag_ui", "langgraph_v3", "legacy"])
 @pytest.mark.parametrize(
     ("middleware_type", "params", "code"),
     [
@@ -58,7 +66,6 @@ async def test_chat_start_rejects_incompatible_middleware_before_accepting_work(
     client: AsyncClient,
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
-    transport: str,
     middleware_type: str,
     params: dict[str, str],
     code: str,
@@ -74,22 +81,7 @@ async def test_chat_start_rejects_incompatible_middleware_before_accepting_work(
     agent.middleware_configs = [{"type": middleware_type, "params": params}]
     await db.commit()
 
-    if transport == "ag_ui":
-        response = await client.post(_endpoint(conversation_id), json=_body(conversation_id))
-    elif transport == "langgraph_v3":
-        response = await client.post(
-            f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-            json={
-                "id": "middleware-start",
-                "method": "run.start",
-                "params": {"input": {"messages": [{"type": "human", "content": "hello"}]}},
-            },
-        )
-        assert response.json()["type"] == "error"
-    else:
-        response = await client.post(
-            f"/api/conversations/{conversation_id}/messages", json={"content": "hello"}
-        )
+    response = await client.post(_endpoint(conversation_id), json=_body(conversation_id))
 
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == code
@@ -419,3 +411,31 @@ async def test_stream_headers_follow_the_public_input_from_queue_to_physical_cla
     assert attached.headers["x-moldy-input-status"] == "claimed"
     assert int(attached.headers["x-moldy-input-revision"]) == claimed.input.revision
     assert attached.headers["x-moldy-run-id"] == str(claimed.run.id)
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["start", "resume"])
+async def test_invalid_stored_runtime_policy_refuses_ag_ui_before_worker_dispatch(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, resume: bool
+) -> None:
+    conversation = await seed_conversation(db)
+    command = ag_ui_run_input(conversation.id)
+    if resume:
+        slot = await seed_native_interrupt(db, conversation, monkeypatch, auth_payload())
+        command = ag_ui_resume_input(
+            conversation.id,
+            {"decisions": [{"type": "respond", "message": "retry", "attempt": 1}]},
+            iid=slot,
+        )
+    conversation.runtime_policy_snapshot = {"version": 1}
+    conversation.runtime_policy_version = 1
+    conversation.runtime_policy_hash = LEGACY_RUNTIME_POLICY.policy_hash
+    conversation.runtime_policy_source = "legacy_compat"
+    await db.commit()
+    launch = AsyncMock()
+    monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", launch)
+    response = await client.post(_endpoint(conversation.id), json=command)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "RUNTIME_POLICY_SNAPSHOT_INVALID"
+    assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 0
+    assert await db.scalar(select(func.count(ConversationRunInput.id))) == 0
+    launch.assert_not_awaited()

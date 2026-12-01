@@ -95,7 +95,7 @@ async def load_thread_state_snapshot(
     if conversation.agent_lifecycle_state == "purged":
         if db is None:
             return ThreadStateSnapshot({}, {}, {})
-        from app.services.conversation_history_service import read_purged_history_content
+        from app.services.conversation_history_content import read_purged_history_content
 
         retained = await read_purged_history_content(db, conversation)
         checkpoint_by_message_id: dict[str, str] = {}

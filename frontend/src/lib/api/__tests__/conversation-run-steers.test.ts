@@ -1,10 +1,75 @@
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { conversationRunSteersApi } from '../conversation-run-steers'
-import { apiFetch } from '../client'
+import { apiFetch, apiFetchResponse } from '../client'
 
-vi.mock('../client', () => ({ apiFetch: vi.fn() }))
+vi.mock('../client', () => ({ apiFetch: vi.fn(), apiFetchResponse: vi.fn() }))
 
-it('loads an older window by sequence and submits text to the exact encoded run', async () => {
+beforeEach(() => vi.resetAllMocks())
+
+it('accepts a steer acknowledgement independently of the target chat stream', async () => {
+  const conversationId = 'ada8c84c-07ff-4b89-bca3-09e8820e8760'
+  const requestId = '68b21e43-fded-4b0a-b2c4-3d62801246ec'
+  const targetRunId = '696c9929-9f05-4652-9c0a-b2c36396e0a1'
+  const controlId = `mctl1:steer:${requestId}`
+  const row = {
+    id: '9082ad5a-829f-4cd1-a0d7-174a3b374dc3',
+    conversation_id: conversationId,
+    client_request_id: requestId,
+    run_id: targetRunId,
+    sequence: 9,
+    text: 'Include citations',
+    status: 'pending',
+    applied_at: null,
+    created_at: '2026-12-01T10:01:01Z',
+    queued_input_id: null,
+  }
+  const events = [
+    { type: 'RUN_STARTED', threadId: conversationId, runId: controlId },
+    {
+      type: 'CUSTOM',
+      name: 'moldy.command_receipt',
+      value: {
+        operation: 'steer',
+        requestId,
+        receiptId: row.id,
+        status: row.status,
+        receipt: row,
+      },
+    },
+    {
+      type: 'RUN_FINISHED',
+      threadId: conversationId,
+      runId: controlId,
+      outcome: { type: 'success' },
+    },
+  ]
+  vi.mocked(apiFetchResponse).mockResolvedValueOnce(
+    new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    }),
+  )
+
+  await expect(
+    conversationRunSteersApi.submit(conversationId, {
+      runId: targetRunId,
+      requestId,
+      text: row.text,
+    }),
+  ).resolves.toMatchObject(row)
+  expect(apiFetchResponse).toHaveBeenCalledTimes(1)
+  const [url, options] = vi.mocked(apiFetchResponse).mock.calls[0]
+  expect(url).toBe(`/api/conversations/${conversationId}/ag-ui/runs`)
+  expect(JSON.parse(String(options?.body))).toMatchObject({
+    threadId: conversationId,
+    runId: controlId,
+    messages: [],
+    forwardedProps: {
+      moldy: { operation: 'steer', targetRunId, requestId, queueIfCompleted: true },
+    },
+  })
+})
+
+it('loads an older window by sequence for the exact encoded conversation', async () => {
   const row = {
     id: 'steer',
     conversation_id: 'conversation/one',
@@ -17,7 +82,7 @@ it('loads an older window by sequence and submits text to the exact encoded run'
     created_at: '2026-11-27T10:01:01Z',
     queued_input_id: null,
   }
-  vi.mocked(apiFetch).mockResolvedValueOnce([row]).mockResolvedValueOnce(row)
+  vi.mocked(apiFetch).mockResolvedValueOnce([row])
   const signal = new AbortController().signal
 
   const earlier = await conversationRunSteersApi.listBefore('conversation/one', 13, signal)
@@ -28,31 +93,14 @@ it('loads an older window by sequence and submits text to the exact encoded run'
     '/api/conversations/conversation%2Fone/steers?before_sequence=13&limit=50',
     { signal },
   )
-  await conversationRunSteersApi.submit('conversation/one', {
-    runId: 'run/one',
-    requestId: 'request',
-    text: row.text,
-  })
-  expect(apiFetch).toHaveBeenNthCalledWith(
-    2,
-    '/api/conversations/conversation%2Fone/runs/run%2Fone/steers',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        client_request_id: 'request',
-        text: row.text,
-        queue_if_completed: true,
-      }),
-    },
-  )
 })
 
 it('sends attachments and references only when the instruction has them', async () => {
   const reference = { kind: 'file', id: '11111111-1111-4111-8111-111111111111' } as const
   const row = {
-    id: 'steer',
+    id: '9082ad5a-829f-4cd1-a0d7-174a3b374dc3',
     conversation_id: 'conversation',
-    client_request_id: 'request',
+    client_request_id: '68b21e43-fded-4b0a-b2c4-3d62801246ec',
     run_id: 'run',
     sequence: 1,
     text: 'Use the brief',
@@ -63,34 +111,53 @@ it('sends attachments and references only when the instruction has them', async 
     attachment_ids: ['upload-A'],
     resources: [reference],
   }
-  vi.mocked(apiFetch).mockReset().mockResolvedValue(row)
+  vi.mocked(apiFetchResponse).mockImplementation(async (_path, options) => {
+    const input = JSON.parse(String(options?.body))
+    const requestId = input.forwardedProps.moldy.requestId
+    const data = { threadId: input.threadId, runId: input.runId }
+    const events = [
+      { type: 'RUN_STARTED', ...data },
+      {
+        type: 'CUSTOM',
+        name: 'moldy.command_receipt',
+        value: {
+          operation: 'steer',
+          requestId,
+          receiptId: row.id,
+          status: row.status,
+          receipt: { ...row, client_request_id: requestId },
+        },
+      },
+      { type: 'RUN_FINISHED', ...data, outcome: { type: 'success' } },
+    ]
+    return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  })
 
   const sent = await conversationRunSteersApi.submit('conversation', {
     runId: 'run',
-    requestId: 'request',
+    requestId: row.client_request_id,
     text: row.text,
     attachmentIds: ['upload-A'],
     resourceContext: [reference],
   })
   expect(sent).toEqual(row)
-  expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[0][1]?.body))).toEqual({
-    client_request_id: 'request',
-    text: row.text,
-    queue_if_completed: true,
-    attachments: [{ id: 'upload-A' }],
-    resource_context: [reference],
-  })
+  expect(
+    JSON.parse(String(vi.mocked(apiFetchResponse).mock.calls[0][1]?.body)).forwardedProps.moldy,
+  ).toMatchObject({ attachmentIds: ['upload-A'], resourceContext: { resources: [reference] } })
 
   await conversationRunSteersApi.submit('conversation', {
     runId: 'run',
-    requestId: 'request-2',
+    requestId: 'b3403eb1-57a7-4608-87c6-32a9c048c36c',
     text: row.text,
     attachmentIds: [],
     resourceContext: [],
   })
-  expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[1][1]?.body))).toEqual({
-    client_request_id: 'request-2',
-    text: row.text,
-    queue_if_completed: true,
-  })
+  expect(
+    JSON.parse(String(vi.mocked(apiFetchResponse).mock.calls[1][1]?.body)).forwardedProps.moldy,
+  ).not.toHaveProperty('attachmentIds')
+  expect(
+    JSON.parse(String(vi.mocked(apiFetchResponse).mock.calls[1][1]?.body)).forwardedProps.moldy,
+  ).not.toHaveProperty('resourceContext')
 })

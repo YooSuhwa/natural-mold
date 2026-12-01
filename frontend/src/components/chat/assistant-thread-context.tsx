@@ -2,8 +2,8 @@
 
 import { createContext, useContext } from 'react'
 import type { User } from '@/lib/types/user'
-import type { DeepAgentsStateSnapshot } from '@/lib/chat/langgraph-runtime/deepagents-state'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
+import type { RunActivity } from '@/lib/chat/activity-types'
 
 export interface AssistantThreadDynamicContextValue {
   readonly activities: readonly RunActivity[]
@@ -13,6 +13,7 @@ export interface AssistantThreadDynamicContextValue {
   readonly builderAgentSubtitle?: string
   readonly deepAgentsState?: DeepAgentsStateSnapshot
   readonly readOnlyConversation?: boolean
+  readonly enableBranchActions?: boolean
   readonly isBuilder: boolean
   readonly showMessageTimestamp: boolean
   readonly user?: User | null

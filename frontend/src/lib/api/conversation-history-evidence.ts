@@ -1,8 +1,5 @@
 import { apiFetch } from '@/lib/api/client'
-import {
-  checkpointContextFromThreadState,
-  loadServerThreadState,
-} from '@/lib/chat/langgraph-runtime/thread-state-checkpoints'
+import { resolveAgUiCompactionCheckpoint } from '@/lib/ag-ui/compaction-checkpoint'
 
 export type CompactionEvidenceTarget = {
   readonly conversationId: string
@@ -38,15 +35,7 @@ export async function resolveCompactionCheckpoint(
   signal: AbortSignal,
 ): Promise<string> {
   if (target.checkpointId) return target.checkpointId
-  if (!target.messageId) throw new Error('history_evidence_unavailable')
-
-  const state = await loadServerThreadState(target.conversationId, { readOnly: true, signal })
-  signal.throwIfAborted()
-  const checkpointId = checkpointContextFromThreadState(state).checkpointByMessageId.get(
-    target.messageId,
-  )
-  if (!checkpointId) throw new Error('history_evidence_unavailable')
-  return checkpointId
+  return resolveAgUiCompactionCheckpoint(target, signal)
 }
 
 export async function readCompactionEvidence(

@@ -170,6 +170,7 @@
     }
   },
   "common": {
+    "retry": "Try again",
     "apiError": {
       "codes": {
         "registrationNotApproved": "A tool or MCP server waiting for an administrator cannot be attached yet.",
@@ -1755,7 +1756,9 @@
       "example": "Example: \"Create an agent that searches the web\" or \"Create an agent that sends stock prices every morning at 9.\"",
       "back": "Go back",
       "sessionLabel": "Session #{id}",
-      "builderModelLabel": "Conversational Agent Builder · GPT-4 Turbo",
+      "loadingSession": "Opening your builder conversation.",
+      "sessionUnavailable": "Could not open your builder conversation.",
+      "builderModelLabel": "Conversational Agent Builder",
       "builderAgentSubtitle": "Agent Builder",
       "builderAgentName": "Agent Builder",
       "breadcrumb": {
@@ -2017,7 +2020,9 @@
         "addButton": "Add Button",
         "addNew": "Add New"
       },
-      "testWarning": "Test Warning",
+      "testWarning": "The test uses the saved settings. Saving changes starts a new test conversation.",
+      "testStarting": "Opening the test conversation.",
+      "testUnavailable": "Could not open the test conversation.",
       "manageModels": "Manage Models",
       "image": {
         "generate": "Generate",

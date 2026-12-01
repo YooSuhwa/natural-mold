@@ -36,6 +36,7 @@ from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import company_default_on
 from tests.sqlite_test_engine import TestSession
+from tests.test_chat_steer_routes import steer_envelope, steer_receipt
 from tests.test_conversation_goal_worker import _accept
 from tests.test_conversation_goals import _recorder
 from tests.test_guardrail_middleware import RecordingModel
@@ -147,18 +148,20 @@ async def pending_steer(
     old_table = b"company,country,price\nAcme,KR,20\nBeta,KR,10\nGamma,KR,30\n"
     await _record_table(conversation, run, tmp_path / "old", old_table)
 
-    steer_url = f"/api/conversations/{conversation_id}/runs/{run.id}/steers"
-    request = {"client_request_id": str(uuid4()), "text": _DIRECTIVE}
+    steer_url = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    request = steer_envelope(conversation_id, run.id, text=_DIRECTIVE)
     receipt = await client.post(steer_url, json=request)
     assert receipt.status_code == 200, receipt.text
-    assert receipt.json()["status"] == "pending"
+    received = steer_receipt(receipt)
+    assert received["status"] == "pending"
     duplicate = await client.post(steer_url, json=request)
-    assert duplicate.json() == receipt.json()
+    assert duplicate.status_code == 200, duplicate.text
+    assert steer_receipt(duplicate) == received
     pending = await get_conversation_steer_watermarks(db, conversation_id)
     assert (pending.latest_received, pending.latest_applied, pending.has_unresolved) == (1, 0, True)
     await db.commit()
     return PendingSteer(
-        conversation, run, UUID(receipt.json()["id"]), goal_url, created.json()["goal"]["revision"]
+        conversation, run, UUID(received["id"]), goal_url, created.json()["goal"]["revision"]
     )
 
 

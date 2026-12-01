@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import pytest
 from langchain_core.callbacks import BaseCallbackHandler, CallbackManager
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.graph import END, START, MessagesState, StateGraph
 
+from app.agent_runtime.builder.sub_agents.helpers import _invoke_with_api_retry
+from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from app.agent_runtime.protocol_events import stored_protocol_event
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_callback import configure_run_metrics_callback
@@ -12,6 +18,48 @@ from tests.agent_runtime.test_run_metrics import FakeMonotonicClock
 
 class ExistingCallback(BaseCallbackHandler):
     pass
+
+
+@pytest.mark.asyncio
+async def test_builder_model_calls_are_private_but_metered_in_the_ag_ui_journal_path() -> None:
+    model = GenericFakeChatModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="PRIVATE_BUILDER_MODEL_OUTPUT",
+                    usage_metadata={"input_tokens": 8, "output_tokens": 3, "total_tokens": 11},
+                )
+            ]
+        )
+    )
+
+    async def builder_node(state: MessagesState):
+        await _invoke_with_api_retry(model, state["messages"])
+        return {"messages": [AIMessage(content="Public builder review")]}
+
+    builder = (
+        StateGraph(MessagesState)
+        .add_node("review", builder_node)
+        .add_edge(START, "review")
+        .add_edge("review", END)
+        .compile()
+    )
+    metrics = RunMetricsAccumulator(started_at=0.0)
+    trace = []
+    wire = [
+        frame
+        async for frame in stream_agent_response_langgraph(
+            builder,
+            [HumanMessage(content="Builder request")],
+            configure_run_metrics_callback({}, metrics),
+            trace_sink=trace,
+            run_metrics=metrics,
+        )
+    ]
+    assert "Public builder review" in repr(trace)
+    assert "PRIVATE_BUILDER_MODEL_OUTPUT" not in repr(trace)
+    assert "PRIVATE_BUILDER_MODEL_OUTPUT" not in "".join(wire)
+    assert (metrics.snapshot().prompt_tokens, metrics.snapshot().completion_tokens) == (8, 3)
 
 
 def test_callback_measures_each_model_interval_without_retaining_messages() -> None:

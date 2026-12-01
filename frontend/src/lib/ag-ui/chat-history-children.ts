@@ -11,7 +11,7 @@ import { fromAgUiMessages } from '@assistant-ui/react-ag-ui'
 import type { SubagentDiscoverySnapshot } from '@langchain/react'
 import { resolveDataUI } from '@/lib/chat/data-ui-registry'
 import { isBoundAgUiDataCard, matchesAgUiDataCardCall } from './activity-card-owner'
-import type { DeepAgentTodo } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentTodo } from '@/lib/chat/deepagents-state'
 import type { AgUiApprovalDecision } from './chat-history-types'
 
 type Decision = AgUiApprovalDecision['decision']

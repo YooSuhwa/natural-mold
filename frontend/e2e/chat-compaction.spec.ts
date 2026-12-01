@@ -222,10 +222,7 @@ async function expectStoredRunPolicy(
 
 test.describe('Auto-compaction marker', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   async function runStoredCompactionScenario(
     page: Page,

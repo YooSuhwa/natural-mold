@@ -28,15 +28,9 @@ export function SelectionActions({
   )
 
   useEffect(() => {
-    let frame = 0
     const inspect = () => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => {
-        if (rootRef.current)
-          setSelection(
-            readQuoteSelection(rootRef.current, window.getSelection(), workspace?.sideId),
-          )
-      })
+      if (rootRef.current)
+        setSelection(readQuoteSelection(rootRef.current, window.getSelection(), workspace?.sideId))
     }
     const dismiss = () => setSelection(null)
     document.addEventListener('mouseup', inspect)
@@ -45,7 +39,6 @@ export function SelectionActions({
     document.addEventListener('scroll', dismiss, true)
     window.addEventListener('resize', dismiss)
     return () => {
-      cancelAnimationFrame(frame)
       document.removeEventListener('mouseup', inspect)
       document.removeEventListener('keyup', inspect)
       document.removeEventListener('touchend', inspect)

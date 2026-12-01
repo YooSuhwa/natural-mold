@@ -7,11 +7,8 @@ import {
   commandMethod,
   sendMessage,
   setupLangGraphV3Agent,
-  waitForAcceptedRunStart,
-  waitForRunStatus,
 } from './langgraph-v3-helpers'
 
-const agUi = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
 const fixtureAnswer = 'E2E scripted document model is ready.'
 const captures = path.resolve('../output/e2e-captures/20260910-side-chat')
 
@@ -45,20 +42,16 @@ test('quotes, comments, independent side run and return to main', async ({ page,
   await mkdir(captures, { recursive: true })
   const setup = await setupLangGraphV3Agent(request)
   const runPosts: Request[] = []
-  if (agUi) {
-    page.on('request', (req) => {
-      if (req.method() !== 'POST') return
-      const path = new URL(req.url()).pathname
-      if (
-        /\/api\/conversations\/[^/]+\/(?:ag-ui\/runs|messages|run-inputs)$/.test(path) ||
-        commandMethod(req) === 'run.start'
-      )
-        runPosts.push(req)
-    })
-  }
+  page.on('request', (req) => {
+    if (req.method() !== 'POST') return
+    const path = new URL(req.url()).pathname
+    if (
+      /\/api\/conversations\/[^/]+\/(?:ag-ui\/runs|messages|run-inputs)$/.test(path) ||
+      commandMethod(req) === 'run.start'
+    )
+      runPosts.push(req)
+  })
   let succeeded = false
-  let releaseStream = () => {}
-  let releaseState = () => {}
   try {
     await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
     await test.step('send initial message', () =>
@@ -93,21 +86,6 @@ test('quotes, comments, independent side run and return to main', async ({ page,
       .locator('[data-moldy-message-role="assistant"]')
       .last()
       .getAttribute('data-moldy-message-id')
-    // Attach the side stream only after its durable run completes so this
-    // scenario exercises compact replay rather than relying on live timing.
-    let heldStreams = 0
-    const streamGate = new Promise<void>((resolve) => {
-      releaseStream = resolve
-    })
-    if (!agUi) {
-      await page.route('**/langgraph/threads/*/stream/events', async (route) => {
-        if (!route.request().url().includes(setup.conversationId)) {
-          heldStreams += 1
-          await streamGate
-        }
-        await route.continue()
-      })
-    }
     const created = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' && response.url().endsWith('/side-chats'),
@@ -127,52 +105,25 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     await expect(side.getByTestId('quote-context-chips')).toBeVisible({ timeout: 30_000 })
     const sideComposer = side.locator('textarea[data-moldy-composer-input]')
     await sideComposer.fill('선택한 부분을 자세히 알려 주세요.')
-    if (agUi) {
-      // Drafts and quote chips are editable while the newly opened side thread loads its snapshot.
-      await expect(side.getByRole('button', { name: '전송', exact: true })).toBeEnabled()
-      const [submitted] = await Promise.all([
-        page.waitForRequest(
-          (req) =>
-            req.method() === 'POST' &&
-            new URL(req.url()).pathname === `/api/conversations/${sideId}/ag-ui/runs`,
-        ),
-        sideComposer.press('Enter'),
-      ])
-      const response = await test.step('receive the side run stream', () => submitted.response(), {
-        timeout: 30_000,
-      })
-      expect(response?.ok()).toBe(true)
-      expect(response?.headers()['content-type']).toContain('text/event-stream')
-    } else {
-      const runRequest = page.waitForRequest(
-        (req) => req.url().includes(sideId) && (req.postData() ?? '').includes('resource_context'),
-      )
-      const stateGate = new Promise<void>((resolve) => {
-        releaseState = resolve
-      })
-      await page.route(`**/langgraph/threads/${sideId}/state`, async (route) => {
-        await stateGate
-        await route.continue()
-      })
-      const acceptedRun = await waitForAcceptedRunStart(page, sideId, () =>
-        sideComposer.press('Enter'),
-      )
-      await waitForRunStatus(request, sideId, acceptedRun, 'completed')
-      await expect.poll(() => heldStreams).toBeGreaterThan(0)
-      releaseStream()
-      expect((await runRequest).postData()).toContain(fixtureAnswer)
-    }
+    // Drafts and quote chips are editable while the newly opened side thread loads its snapshot.
+    await expect(side.getByRole('button', { name: '전송', exact: true })).toBeEnabled()
+    const [submitted] = await Promise.all([
+      page.waitForRequest(
+        (req) =>
+          req.method() === 'POST' &&
+          new URL(req.url()).pathname === `/api/conversations/${sideId}/ag-ui/runs`,
+      ),
+      sideComposer.press('Enter'),
+    ])
+    const response = await test.step('receive the side run stream', () => submitted.response(), {
+      timeout: 30_000,
+    })
+    expect(response?.ok()).toBe(true)
+    expect(response?.headers()['content-type']).toContain('text/event-stream')
     await expect(side.locator('[data-moldy-message-role="assistant"]')).toContainText(
       fixtureAnswer,
       { timeout: 60_000 },
     )
-    if (!agUi) {
-      const hydratedState = page.waitForResponse(
-        (response) => response.url().includes(sideId) && response.url().endsWith('/state'),
-      )
-      releaseState()
-      expect((await hydratedState).status()).toBe(200)
-    }
     await expect(side.getByTestId('sent-quote-context')).toBeVisible()
     await expect(main.locator('textarea[data-moldy-composer-input]')).toHaveValue(
       '본 채팅의 초안은 보존해 주세요.',
@@ -257,48 +208,45 @@ test('quotes, comments, independent side run and return to main', async ({ page,
     await expect(sideToggle).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(side.getByTestId('sent-quote-context')).toBeVisible({ timeout: 20_000 })
-    if (agUi) {
-      expect(runPosts.map((req) => new URL(req.url()).pathname)).toEqual([
-        `/api/conversations/${setup.conversationId}/ag-ui/runs`,
-        `/api/conversations/${sideId}/ag-ui/runs`,
-      ])
-      const [parentInput, sideInput]: unknown[] = runPosts.map((req) => req.postDataJSON())
-      if (!isRecord(parentInput) || !isRecord(sideInput)) throw new Error('Invalid run inputs')
-      expect(quoteSource).toBeTruthy()
-      expect(parentInput).toMatchObject({
-        protocolVersion: '1.0',
-        threadId: setup.conversationId,
-        runId: expect.any(String),
-      })
-      expect(sideInput).toMatchObject({
-        protocolVersion: '1.0',
-        threadId: sideId,
-        runId: expect.any(String),
-        forwardedProps: {
-          moldy: {
-            resourceContext: {
-              resources: [
-                {
-                  kind: 'conversation',
-                  id: setup.conversationId,
-                  message_id: quoteSource,
-                  message_role: 'assistant',
-                  quote: fixtureAnswer,
-                },
-              ],
-            },
+    expect(runPosts.map((req) => new URL(req.url()).pathname)).toEqual([
+      `/api/conversations/${setup.conversationId}/ag-ui/runs`,
+      `/api/conversations/${sideId}/ag-ui/runs`,
+    ])
+    const [parentInput, sideInput]: unknown[] = runPosts.map((req) => req.postDataJSON())
+    if (!isRecord(parentInput) || !isRecord(sideInput)) throw new Error('Invalid run inputs')
+    expect(quoteSource).toBeTruthy()
+    expect(parentInput).toMatchObject({
+      protocolVersion: '1.0',
+      threadId: setup.conversationId,
+      runId: expect.any(String),
+    })
+    expect(sideInput).toMatchObject({
+      protocolVersion: '1.0',
+      threadId: sideId,
+      runId: expect.any(String),
+      forwardedProps: {
+        moldy: {
+          resourceContext: {
+            resources: [
+              {
+                kind: 'conversation',
+                id: setup.conversationId,
+                message_id: quoteSource,
+                message_role: 'assistant',
+                quote: fixtureAnswer,
+              },
+            ],
           },
         },
-      })
-      expect(sideInput.runId).not.toBe(parentInput.runId)
-    }
+      },
+    })
+    expect(sideInput.runId).not.toBe(parentInput.runId)
     succeeded = true
+
   } catch (error: unknown) {
     await recordFailureUiEvidence(page, test.info())
     throw error
   } finally {
-    releaseStream()
-    releaseState()
     await page.unrouteAll({ behavior: 'wait' })
     await page.close()
     // The runner removes the throwaway DB on failure; don't mask the original error with cleanup.

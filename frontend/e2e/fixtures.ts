@@ -161,9 +161,7 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
     const persistentNetworkCodes: NetworkFailureCode[] = []
     const deferredDocumentAborts: Array<DeferredDocumentAbort & { readonly url: string }> = []
     const completedResponses =
-      process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
-        ? await installCompletedAgUiResponseObserver(page, API_BASE)
-        : null
+      await installCompletedAgUiResponseObserver(page, API_BASE)
     const acceptedAgUiRuns = new WeakMap<Request, { physical: boolean }>()
     const navigations = new WeakMap<Request, DocumentReplacement>()
     const errors: ErrorCollector = {
@@ -281,15 +279,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
             }
           : undefined
       completedInCurrentDocument?.()
-      const expectedStreamDetach =
-        errorText.includes('net::ERR_ABORTED') &&
-        /\/api\/conversations\/[^/]+\/(messages|messages\/resume|runs\/[^/]+\/stream(?:\?.*)?|langgraph\/threads\/[^/]+\/stream\/events)$/.test(
-          url,
-        )
-      const expectedSdkCancelAbort =
-        errorText.includes('net::ERR_ABORTED') &&
-        req.method() === 'POST' &&
-        /\/threads\/[^/]+\/runs\/[^/]+\/cancel(?:\?.*)?$/.test(url)
       const expectedRouteTransitionAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'GET' &&
@@ -305,7 +294,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           /\/api\/conversations\/[^/]+\/pinned-summary(?:\?.*)?$/.test(url) ||
           /\/api\/conversations\/[^/]+\/run-message-links(?:\?.*)?$/.test(url) ||
           /\/api\/conversations\/[^/]+\/run-inputs(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/langgraph\/threads\/[^/]+\/state(?:\?.*)?$/.test(url) ||
           /\/api\/agents\/[^/]+(?:$|\/conversations(?:\/page)?(?:\?.*)?$)/.test(url))
       // Follow-up generation is an auxiliary request started after a completed
       // turn. An explicit page reload can cancel it before navigation finishes.
@@ -315,11 +303,6 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
         /\/api\/conversations\/[^/]+\/followup-suggestion(?:\?.*)?$/.test(url)
-      const expectedLangGraphSdkTransitionAbort =
-        errorText.includes('net::ERR_ABORTED') &&
-        req.method() === 'POST' &&
-        (/\/threads\/[^/]+\/history(?:\?.*)?$/.test(url) ||
-          /\/api\/conversations\/[^/]+\/langgraph\/threads\/[^/]+\/commands(?:\?.*)?$/.test(url))
       const expectedBranchSwitchAbort =
         errorText.includes('net::ERR_ABORTED') &&
         req.method() === 'POST' &&
@@ -375,11 +358,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
           },
           API_BASE,
           expectedApiReadNavigationAbort ||
-            expectedStreamDetach ||
-            expectedSdkCancelAbort ||
             expectedRouteTransitionAbort ||
             expectedFollowupTransitionAbort ||
-            expectedLangGraphSdkTransitionAbort ||
             expectedBranchSwitchAbort ||
             expectedConversationDeleteAbort ||
             expectedNextStaticChunkAbort ||
@@ -387,11 +367,8 @@ export const test = base.extend<{ authMock: void; failureUi: void; errors: Error
         )
       if (
         !url.includes('favicon') &&
-        !expectedStreamDetach &&
-        !expectedSdkCancelAbort &&
         !expectedRouteTransitionAbort &&
         !expectedFollowupTransitionAbort &&
-        !expectedLangGraphSdkTransitionAbort &&
         !expectedBranchSwitchAbort &&
         !expectedConversationDeleteAbort &&
         !expectedNextStaticChunkAbort &&

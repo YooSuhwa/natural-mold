@@ -68,10 +68,7 @@ function backendTiming(conversationId: string, sampleId: string) {
  */
 test.describe('Chat streaming performance', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy',
-    'Skipped for the legacy chat runtime',
-  )
+
 
   test('streams progressively within sane time bounds (no buffering bottleneck)', async ({
     page,
@@ -86,7 +83,7 @@ test.describe('Chat streaming performance', () => {
     // so it never matches the lowercase "E2E slow" chunk text.
     const firstChunk = page.getByText('E2E slow', { exact: false }).last()
     const final = page.getByText('E2E slow stream completed after detached navigation.').last()
-    const standardChat = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
+    const standardChat = true
     const messagesPath = `/api/conversations/${setup.conversationId}/messages`
     const snapshotPath = `/api/conversations/${setup.conversationId}/ag-ui/snapshot`
     const historyPath = `/api/conversations/${setup.conversationId}/ag-ui/history-page`
@@ -196,7 +193,7 @@ test.describe('Chat streaming performance', () => {
             body: JSON.stringify({
               ...browser,
               expectedMode:
-                process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui' ? 'ag_ui' : 'langgraph_v3',
+                'ag_ui',
               backendTiming: backendTiming(setup.conversationId, sampleId),
             }),
           })

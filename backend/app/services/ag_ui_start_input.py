@@ -12,6 +12,7 @@ from ag_ui.core import FileSource, RunAgentInput, TextPart, UserMessage
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.exceptions import ValidationError as AppValidationError
 from app.models.conversation_run_input import JsonValue
 from app.schemas.chat_resource_context import ChatResourceContextRequest
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY
@@ -37,6 +38,7 @@ class _StartControls(BaseModel):
     resource_context: ChatResourceContextRequest | None = Field(
         default=None, alias="resourceContext"
     )
+    workflow_revision: int | None = Field(default=None, alias="workflowRevision", strict=True, ge=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +50,7 @@ class AgUiStartInput:
     retry_input_id: UUID | None
     attachment_ids: list[UUID]
     input_payload: dict[str, JsonValue]
+    workflow_revision: int | None = None
 
 
 def start_message_id(conversation_id: UUID, public_run_id: str, public_message_id: str) -> str:
@@ -64,8 +67,15 @@ def validate_chat_text(text: str) -> None:
 def _controls(props: object) -> _StartControls:
     if not isinstance(props, dict) or "moldy" not in props:
         return _StartControls()
+    controls = props["moldy"]
+    if (
+        isinstance(controls, dict)
+        and "resourceContext" in controls
+        and controls["resourceContext"] is None
+    ):
+        raise AppValidationError("RESOURCE_CONTEXT_INVALID", "Resource context must be an object")
     try:
-        return _StartControls.model_validate(props["moldy"])
+        return _StartControls.model_validate(controls)
     except ValidationError as exc:
         raise HTTPException(422, "Invalid AG-UI chat controls") from exc
 
@@ -158,4 +168,5 @@ def parse_start_input(run_input: RunAgentInput, conversation_id: UUID) -> AgUiSt
         retry_input_id=controls.retry_input_id,
         attachment_ids=attachment_ids,
         input_payload=payload,
+        workflow_revision=controls.workflow_revision,
     )

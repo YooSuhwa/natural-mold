@@ -195,7 +195,7 @@ test.describe('Chat attachments display', () => {
     expect((await request.get(`${API}/api/uploads/${uploadId}`)).status()).toBe(200)
   })
 
-  test('public share excludes the attachment and the files endpoint requires auth', async ({
+  test('public share is a read-only transcript and excludes the private attachment', async ({
     request,
     browser,
   }: {
@@ -213,6 +213,21 @@ test.describe('Chat attachments display', () => {
     // Anonymous (no cookies) context for the public surfaces.
     const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     try {
+      const sharedPage = await anon.newPage()
+      const privateRequests: string[] = []
+      sharedPage.on('request', (req) => {
+        const { pathname } = new URL(req.url())
+        if (pathname.startsWith('/api/conversations/')) privateRequests.push(pathname)
+      })
+      await sharedPage.goto(`${FRONTEND}/shared/${shareToken}`)
+      const reply = sharedPage.getByText('E2E scripted document model is ready.').first()
+      await expect(reply).toBeVisible()
+      await expect(sharedPage.locator('[data-moldy-composer-input]')).toHaveCount(0)
+      await expect(sharedPage.getByRole('img', { name: imageName })).toHaveCount(0)
+      await sharedPage.reload()
+      await expect(reply).toBeVisible()
+      expect(privateRequests).toEqual([])
+
       // D11/M2 — the public share snapshot shows NO attachments on any message.
       const shared = (await (
         await anon.request.get(`${API}/api/shares/${shareToken}/messages`)

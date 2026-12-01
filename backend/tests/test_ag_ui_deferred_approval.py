@@ -19,6 +19,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.approvals import service as approvals
 from app.config import settings
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
+from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.job import Job
@@ -28,6 +29,7 @@ from app.services import (
     conversation_run_worker,
     conversation_stream_service,
 )
+from app.services.ag_ui_commands import AgUiRunBinding
 from app.services.ag_ui_submission import submit_ag_ui_run
 from app.services.conversation_run_task_registry import RunTaskRegistry
 from app.tenancy.checkpoint_audit import run_configurable
@@ -36,9 +38,11 @@ from tests.test_ag_ui_pending_checkpoint import PausedChat, ask
 from tests.test_ag_ui_pending_checkpoint import chat as chat
 
 
-@pytest.mark.parametrize("worker_available", [False, True])
+@pytest.mark.parametrize(
+    ("worker_available", "reject_job"), [(False, False), (True, False), (True, True)]
+)
 async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
-    chat: PausedChat, monkeypatch: pytest.MonkeyPatch, worker_available: bool
+    chat: PausedChat, monkeypatch: pytest.MonkeyPatch, worker_available: bool, reject_job: bool
 ) -> None:
     for module in (
         conversation_run_queue_worker,
@@ -73,20 +77,44 @@ async def test_recovery_delivers_one_confirmed_approval_to_its_native_graph(
             "resume": [{"interruptId": slot.id, "status": "resolved", "payload": answer}],
         }
     )
+    parent_id = chat.run.id
+    approval_id = approval.id
+    owner = await override_get_current_user()
+
+    async def submit() -> AgUiRunBinding:
+        return await submit_ag_ui_run(
+            chat.db,
+            request=Request({"type": "http", "headers": []}),
+            context=chat.context,
+            user=owner,
+            conversation=chat.conversation,
+            run_input=command,
+        )
+
     with monkeypatch.context() as before_crash:
         before_crash.setattr(
             "app.services.ag_ui_submission.runs_on_worker", AsyncMock(return_value=worker_available)
         )
         lost_launch = AsyncMock()
         before_crash.setattr(delivery, "dispatch_ag_ui_run", lost_launch)
-        accepted = await submit_ag_ui_run(
-            chat.db,
-            request=Request({"type": "http", "headers": []}),
-            context=chat.context,
-            user=await override_get_current_user(),
-            conversation=chat.conversation,
-            run_input=command,
-        )
+        if reject_job:
+            before_crash.setattr(
+                "app.services.ag_ui_submission.enqueue_run",
+                AsyncMock(side_effect=RuntimeError("job persistence blocked")),
+            )
+            with pytest.raises(RuntimeError, match="job persistence blocked"):
+                await submit()
+            lost_launch.assert_not_awaited()
+            async with TestSession() as fresh:
+                current = await fresh.get(ApprovalRequest, approval_id)
+                assert current and (current.status, current.resumed_run_id) == ("pending", None)
+                assert not await fresh.scalar(
+                    select(ConversationRun.id).where(ConversationRun.parent_run_id == parent_id)
+                )
+                assert not await fresh.scalar(select(AgUiCommandReceipt.run_id))
+                assert not await fresh.scalar(select(Job.id).where(Job.type == "conversation.run"))
+            return
+        accepted = await submit()
         assert accepted.run_id is not None
         lost_launch.assert_awaited_once_with(accepted.run_id)
 

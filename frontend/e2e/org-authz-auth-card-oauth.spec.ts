@@ -1,7 +1,5 @@
-import type { Request } from '@playwright/test'
-
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
-import { commandMethod } from './langgraph-v3-helpers'
+import { installAuthPause } from './helpers/ag-ui-auth-card'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 
 // G-05 (plan 13.6, 11.5): an `auth_required` card for one of my OAuth connections survives
@@ -59,14 +57,8 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
       csrf,
       { title: 'oauth card' },
     )) as IdRow
-    const answers: Request[] = []
     try {
-      await page.route(`**/langgraph/threads/${conversation.id}/state**`, async (route) => {
-        const real = await route.fetch()
-        const body = (await real.json()) as Record<string, unknown>
-        const tasks = [{ id: 'run-auth', name: 'interrupted', interrupts: [INTERRUPT] }]
-        await route.fulfill({ response: real, json: { ...body, tasks, interrupts: [INTERRUPT] } })
-      })
+      const submissions = await installAuthPause(page, conversation.id, INTERRUPT)
       await page.route(`**/api/oauth2-credential/auth/${CREDENTIAL_ID}`, (route) =>
         route.fulfill({
           json: { authorization_url: 'https://oauth.example.test/authorize', state: 's' },
@@ -75,10 +67,6 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
       await page.route('https://oauth.example.test/**', (route) =>
         route.fulfill({ contentType: 'text/html', body: '<p>provider</p>' }),
       )
-      await page.route('**/langgraph/threads/*/commands', async (route) => {
-        if (commandMethod(route.request()) === 'input.respond') answers.push(route.request())
-        await route.fallback()
-      })
 
       const url = `/agents/${agent.id}/conversations/${conversation.id}`
       await page.goto(url)
@@ -87,6 +75,8 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
       await page.reload()
       await expect(page.getByText('연결이 필요합니다')).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText('아직 연결되지 않았어요', { exact: false })).toBeVisible()
+
+      expect(submissions).toHaveLength(0)
 
       // 2. 연결하기 opens the OAuth popup at the provider.
       const popupPromise = page.waitForEvent('popup')
@@ -99,10 +89,9 @@ test.describe('Auth card → OAuth popup → retry (G-05)', () => {
         window.postMessage({ type: 'moldy.oauth.completed', credentialId }, window.location.origin)
       }, CREDENTIAL_ID)
       await popup.close()
-      await expect.poll(() => answers.length, { timeout: 15_000 }).toBeGreaterThan(0)
-      const command = JSON.stringify(answers[0]?.postDataJSON())
-      expect(command).toContain('"retry"')
-      expect(command).toContain('"attempt":2')
+      await expect.poll(() => submissions.length).toBe(1)
+      await expect(page.getByText('연결이 필요합니다')).toHaveCount(0)
+      expect(submissions).toHaveLength(1)
     } finally {
       await apiDeleteOk(request, `${API_BASE}/api/agents/${agent.id}`, csrf)
     }

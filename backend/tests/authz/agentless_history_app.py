@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.dependencies import get_db
 from app.main import create_app
-from app.services import audit_service
+from app.services import audit_service, conversation_stream_service
 from tests.authz.organization_migration_fixture import async_organization_lab
 from tests.authz.test_registration_policy_integration import SignupApp
 
@@ -31,6 +31,7 @@ async def agentless_history_app(
 
             app.dependency_overrides[get_db] = database_session
             monkeypatch.setattr(audit_service, "async_session", sessions)
+            monkeypatch.setattr(conversation_stream_service, "async_session", sessions)
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as client:

@@ -46,13 +46,16 @@ UNGATED_CHECKPOINTER_SITES = {
     # (branch-leaf activation, after load_worker_conversation in the run's context).
 }
 GATED_SITES = {
-    "routers/conversation_messages.py",
+    "services/ag_ui_fork.py",
+    "services/ag_ui_pending_checkpoint.py",
+    "services/ag_ui_queue_branch.py",
     "services/chat/messages.py",
-    "routers/conversation_branch_entries.py",
+    "services/chat/transcript.py",
+    "routers/conversation_transcript.py",
     "routers/conversation_pinned_summaries.py",
-    "routers/conversation_protocol_fork.py",
-    "routers/conversation_agent_protocol_interrupts.py",
-    "routers/conversation_agent_protocol_resume_redaction.py",
+    "services/conversation_fork_input.py",
+    "services/conversation_pending_interrupts.py",
+    "services/conversation_resume_checkpoint_args.py",
     "services/conversation_branch_service.py",
     "services/chat/message_membership.py",
     "services/chat_quote_context.py",
@@ -60,7 +63,13 @@ GATED_SITES = {
 }
 LOADED_GATED_SITES = {
     "routers/conversation_agent_protocol_state_snapshot.py",
+    "services/ag_ui_fork_branch.py",
+    "services/ag_ui_historical_child_visibility.py",
+    "services/ag_ui_read_branch.py",
+    "services/ag_ui_snapshot_history.py",
+    "services/ag_ui_tool_continuations.py",
     "services/conversation_protocol_history.py",
+    "services/workflow_editor_conversation.py",
 }
 
 
@@ -149,5 +158,7 @@ def test_direct_checkpointer_reads_are_pinned() -> None:
 def test_conversation_reads_pass_the_gate() -> None:
     assert set(_calls("conversation_checkpointer")) >= GATED_SITES
     assert set(_calls("loaded_conversation_checkpointer")) >= LOADED_GATED_SITES
-    assert set(_calls("builder_checkpointer")) == {"services/builder_session_service.py"}
+    assert set(_calls("builder_checkpointer")) == {
+        "services/builder_legacy_history.py",
+    }
     assert set(_calls("assistant_checkpointer")) == {"agent_runtime/assistant/assistant_agent.py"}
