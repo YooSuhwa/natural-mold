@@ -4,7 +4,7 @@ import { use, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useState
 import { useRouter } from 'next/navigation'
 import { useSetAtom } from 'jotai'
 import { useTranslations } from 'next-intl'
-import type { Conversation, Message } from '@/lib/types'
+import type { Conversation, Message, MessagesEnvelope } from '@/lib/types'
 import { useAgent } from '@/lib/hooks/use-agents'
 import { useSession } from '@/lib/auth/session'
 import {
@@ -100,8 +100,28 @@ export default function ChatPage({
   const [exportOpen, setExportOpen] = useState(false)
   const { data: agent } = useAgent(agentId)
   const { data: user } = useSession()
+  const runtimeMode = getChatRuntimeMode()
+  const [agUiDisplay, setAgUiDisplay] = useState<{
+    conversationId: string
+    data: MessagesEnvelope | null
+  }>()
+  const display =
+    runtimeMode === 'ag_ui' && agUiDisplay?.conversationId === routeConversationId
+      ? agUiDisplay.data
+      : undefined
+  const handleHistoryDisplay = useCallback(
+    (conversationId: string, data: MessagesEnvelope | null) => {
+      setAgUiDisplay((previous) =>
+        previous?.conversationId === conversationId && previous.data === data
+          ? previous
+          : { conversationId, data },
+      )
+    },
+    [],
+  )
   const messageEnvelopeConversationId = routeConversationId
-  const shouldLoadMessageEnvelope = !isDraftConversation
+  const shouldLoadMessageEnvelope =
+    !isDraftConversation && (runtimeMode !== 'ag_ui' || display === null)
   const isPromotedDraftRoute = conversationId === 'new' && !isDraftConversation
   // W7-4 — envelope에서 conversation 누적 비용을 가져와 토큰 바에 흘림. 같은
   // query observer 하나에서 messages와 cost를 함께 파생해 채팅 트리 리렌더를 줄인다.
@@ -113,12 +133,13 @@ export default function ChatPage({
     refetch: retryHistory,
   } = useMessagesEnvelope(messageEnvelopeConversationId, shouldLoadMessageEnvelope)
   const envelopeRun = fetchedEnvelope?.active_run ?? fetchedEnvelope?.latest_run
-  const envelope =
+  const legacyEnvelope =
     shouldLoadMessageEnvelope &&
     !isHistoryPlaceholder &&
     (!envelopeRun || envelopeRun.conversation_id === messageEnvelopeConversationId)
       ? fetchedEnvelope
       : undefined
+  const envelope = display ?? legacyEnvelope
   const messages = envelope?.messages ?? EMPTY_MESSAGES
   const markConversationRead = useMarkConversationRead(agentId)
   const { mutate: markRead, isPending: isMarkingRead } = markConversationRead
@@ -133,7 +154,6 @@ export default function ChatPage({
     .getQueryData<Conversation[]>(conversationKeys.list(agentId))
     ?.find((c) => c.id === routeConversationId)
   const markedReadKeyRef = useRef<string | null>(null)
-  const runtimeMode = getChatRuntimeMode()
 
   useEffect(() => {
     const handleRouteReplacement = (event: Event) => {
@@ -342,10 +362,11 @@ export default function ChatPage({
       void queryClient.invalidateQueries({
         queryKey: conversationGoalKeys.detail(settledConversationId),
       })
-      void queryClient.refetchQueries({
-        queryKey: conversationKeys.messages(settledConversationId),
-        type: 'active',
-      })
+      if (runtimeMode !== 'ag_ui' || display === null)
+        void queryClient.refetchQueries({
+          queryKey: conversationKeys.messages(settledConversationId),
+          type: 'active',
+        })
       queryClient.invalidateQueries({
         queryKey: conversationKeys.debugTraces(settledConversationId),
       })
@@ -360,7 +381,7 @@ export default function ChatPage({
         router.replace(`/agents/${agentId}/conversations/${createdConversationId}`)
       }
     }
-  }, [agentId, isDraftConversation, queryClient, routeConversationId, router, runtimeMode])
+  }, [agentId, display, isDraftConversation, queryClient, routeConversationId, router, runtimeMode])
 
   // P0-1c — current feedback per message id, derived from the messages query.
   // Looked up by ``feedback-adapter`` to decide between POST(upsert) vs DELETE.
@@ -396,7 +417,22 @@ export default function ChatPage({
     {
       resolveMessageId: getFeedbackMessageId,
       refreshMessageId: refreshFeedbackMessageId,
-      onMutate: () => {
+      onMutate: (messageId, rating) => {
+        setAgUiDisplay((previous) => {
+          if (previous?.conversationId !== resolvedSideEffectConversationId || !previous.data)
+            return previous
+          return {
+            ...previous,
+            data: {
+              ...previous.data,
+              messages: previous.data.messages.map((message) =>
+                message.id === messageId
+                  ? { ...message, feedback: rating ? { rating } : null }
+                  : message,
+              ),
+            },
+          }
+        })
         queryClient.invalidateQueries({
           queryKey: conversationKeys.messages(resolvedSideEffectConversationId),
         })
@@ -480,6 +516,7 @@ export default function ChatPage({
     hasPersistedRuntime &&
     ((activeConversationId !== null &&
       suppressEmptyStateForConversationId === activeConversationId) ||
+      (runtimeMode === 'ag_ui' && !isDraftConversation && display === undefined) ||
       messages.length > 0)
   const renderedEmptyContent = shouldSuppressEmptyContent ? (
     <div aria-hidden="true" />
@@ -542,7 +579,10 @@ export default function ChatPage({
             />
 
             {/* Thread */}
-            {(!isPromotedDraftRoute && !isDraftConversation && messagesLoading) ||
+            {(!isPromotedDraftRoute &&
+              !isDraftConversation &&
+              messagesLoading &&
+              runtimeMode !== 'ag_ui') ||
             isLangGraphDraftBootstrapping ? (
               <div className="flex-1 px-4 py-4">
                 <div className="mx-auto max-w-3xl space-y-4">
@@ -581,6 +621,7 @@ export default function ChatPage({
                   contextWindow={agent?.model?.context_window ?? null}
                   onBeforeNewMessage={handleBeforeNewMessage}
                   onNewMessageAccepted={handleNewMessageAccepted}
+                  onHistoryDisplay={runtimeMode === 'ag_ui' ? handleHistoryDisplay : undefined}
                   onRuntimeStatusChange={handleRuntimeStatusChange}
                   onStreamEnd={onStreamEnd}
                   streamFn={streamFn}

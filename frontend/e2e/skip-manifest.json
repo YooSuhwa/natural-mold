@@ -40,7 +40,27 @@
       "category": "infrastructure",
       "owner": "quality-runtime",
       "expires": "2027-03-31",
-      "expected_count": 51
+      "expected_count": 53
+    },
+    {
+      "id": "ag-ui-history-pagination-runtime",
+      "path_glob": "e2e/ag-ui-history-pagination.spec.ts",
+      "condition": "process.env.NEXT_PUBLIC_CHAT_RUNTIME !== 'ag_ui'",
+      "reason": "Requires the AG-UI client",
+      "category": "legacy-matrix",
+      "owner": "chat-runtime",
+      "expires": "2027-03-31",
+      "expected_count": 1
+    },
+    {
+      "id": "ag-ui-reconnect-runtime",
+      "path_glob": "e2e/ag-ui-reconnect.spec.ts",
+      "condition": "process.env.NEXT_PUBLIC_CHAT_RUNTIME !== 'ag_ui'",
+      "reason": "Requires the AG-UI client",
+      "category": "legacy-matrix",
+      "owner": "chat-runtime",
+      "expires": "2027-03-31",
+      "expected_count": 1
     },
     {
       "id": "scripted-backend-lane",

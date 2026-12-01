@@ -11,7 +11,7 @@ import { useChatRuntime } from '@/lib/chat/use-chat-runtime'
 import { RunSteerStreamSync } from '@/lib/chat/langgraph-runtime/run-steer-events'
 import { useMoldyLangGraphStream } from '@/lib/chat/langgraph-runtime/use-moldy-langgraph-stream'
 import { usePublishSubagentRuntime } from '@/lib/chat/langgraph-runtime/subagent-runtime'
-import type { ConversationRun, Message, SSEEvent } from '@/lib/types'
+import type { ConversationRun, Message, MessagesEnvelope, SSEEvent } from '@/lib/types'
 import type { User } from '@/lib/types/user'
 import type { StreamChatOptions } from '@/lib/sse/stream-chat'
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
@@ -55,6 +55,7 @@ export interface ChatRuntimeSectionProps {
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
+  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly streamFn: StreamFn
   readonly totalCost?: number
@@ -87,6 +88,7 @@ export function ChatRuntimeSection({
   onRuntimeStatusChange,
   onBeforeNewMessage,
   onNewMessageAccepted,
+  onHistoryDisplay,
   onStreamEnd,
   streamFn,
   totalCost,
@@ -165,6 +167,7 @@ export function ChatRuntimeSection({
         feedbackAdapter={feedbackAdapter}
         onBeforeNewMessage={onBeforeNewMessage}
         onNewMessageAccepted={handleNewMessageAccepted}
+        onHistoryDisplay={onHistoryDisplay}
         onRuntimeStatusChange={onRuntimeStatusChange}
         onStreamEnd={onStreamEnd}
         serverActiveRunId={activeRun?.id}

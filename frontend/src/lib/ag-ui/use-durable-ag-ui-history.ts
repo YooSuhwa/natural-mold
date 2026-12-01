@@ -54,6 +54,7 @@ export function useDurableAgUiHistory({
     let mounted = true
     let scheduled = false
     let needsRead = false
+    let completedTurn: string | undefined
     let wasRunning = false
     let attaching = false
     let displayedRunId: string | null = null
@@ -92,6 +93,7 @@ export function useDurableAgUiHistory({
       timer = undefined
       retryDelay = 200
       needsRead = true
+      completedTurn = undefined
       schedule()
     }
 
@@ -105,8 +107,10 @@ export function useDurableAgUiHistory({
       const signal = readScope.signal
       read = request
       needsRead = false
+      const turnRunId = completedTurn
+      completedTurn = undefined
       try {
-        const repo = await session.refreshRepository({ signal })
+        const repo = await session.refreshRepository({ signal, turnRunId })
         if (
           read !== request ||
           signal.aborted ||
@@ -240,10 +244,12 @@ export function useDurableAgUiHistory({
       if (!state.readDenied) denialCleared = false
       if (state.reconcileSequence !== lastReset) {
         lastReset = state.reconcileSequence
+        completedTurn = undefined
         needsRead = true
       }
       if (state.terminalSequence !== lastTerminal) {
         lastTerminal = state.terminalSequence
+        completedTurn = !needsRead ? (state.followupRunId ?? undefined) : undefined
         needsRead = true
       }
       if (native.isRunning || agent.isRunning) {
@@ -280,6 +286,7 @@ export function useDurableAgUiHistory({
           session.invalidateHistoryRead()
           read = null
         }
+        completedTurn = undefined
       }
       schedule()
     }

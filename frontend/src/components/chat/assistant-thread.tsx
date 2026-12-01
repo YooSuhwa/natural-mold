@@ -19,6 +19,7 @@ import {
 import { ArrowDownIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { ChatSearchOverlay } from '@/components/chat/chat-search-overlay'
+import { Button } from '@/components/ui/button'
 import { MissionControlBar } from '@/components/chat/mission-control-bar'
 import { DelegatedChildTasks } from '@/components/chat/delegated-child-tasks'
 import { SubagentTeamStrip } from '@/components/chat/subagent-team-strip'
@@ -59,6 +60,8 @@ export {
 export interface AssistantThreadProps {
   readOnlyConversation?: boolean
   threadHeader?: ReactNode
+  loadOlderHistory?: (all?: boolean) => Promise<boolean>
+  olderHistoryDisabled?: boolean
   agentImageUrl?: string | null
   agentImagePublicAsset?: boolean
   agentName?: string
@@ -92,6 +95,8 @@ export interface AssistantThreadProps {
 export function AssistantThread({
   readOnlyConversation = false,
   threadHeader,
+  loadOlderHistory,
+  olderHistoryDisabled,
   agentImageUrl,
   agentImagePublicAsset = false,
   agentName,
@@ -123,6 +128,7 @@ export function AssistantThread({
 }: AssistantThreadProps) {
   const sideChat = useSideChat()
   const tPage = useTranslations('chat.page')
+  const [olderHistoryStatus, setOlderHistoryStatus] = useState<'idle' | 'loading' | 'failed'>('idle')
   const isBuilder = variant === 'builder'
   const [isViewportAtBottom, setIsViewportAtBottom] = useState(true)
   const handleViewportScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
@@ -157,18 +163,28 @@ export function AssistantThread({
   )
   const [searchQuery, setSearchQuery] = useState<string | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const openTranscriptSearch = useCallback(
+    async (query: string) => {
+      if (loadOlderHistory && !olderHistoryDisabled) {
+        setOlderHistoryStatus('loading')
+        setOlderHistoryStatus((await loadOlderHistory(true)) ? 'idle' : 'failed')
+      }
+      setSearchQuery(query)
+    },
+    [loadOlderHistory, olderHistoryDisabled],
+  )
 
   useEffect(() => {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
         if (viewportRef.current?.offsetParent == null) return
         event.preventDefault()
-        setSearchQuery('')
+        void openTranscriptSearch('')
       }
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [])
+  }, [openTranscriptSearch])
 
   return (
     <AssistantThreadDynamicContext.Provider value={dynamicContextValue}>
@@ -218,6 +234,36 @@ export function AssistantThread({
                 isBuilder ? 'max-w-4xl space-y-6' : 'max-w-3xl space-y-4',
               )}
             >
+              {loadOlderHistory && (
+                <div className="flex flex-col items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={olderHistoryDisabled || olderHistoryStatus === 'loading'}
+                    onClick={async () => {
+                      const viewport = viewportRef.current
+                      const currentHeight = viewport?.scrollHeight ?? 0
+                      const currentTop = viewport?.scrollTop ?? 0
+                      setOlderHistoryStatus('loading')
+                      if (await loadOlderHistory()) {
+                        setOlderHistoryStatus('idle')
+                        requestAnimationFrame(() => {
+                          if (viewport && viewportRef.current === viewport)
+                            viewport.scrollTop = currentTop + viewport.scrollHeight - currentHeight
+                        })
+                      } else setOlderHistoryStatus('failed')
+                    }}
+                  >
+                    {tPage(olderHistoryStatus === 'loading' ? 'loadingOlderHistory' : 'loadOlderHistory')}
+                  </Button>
+                  {olderHistoryStatus === 'failed' && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {tPage('olderHistoryFailed')}
+                    </p>
+                  )}
+                </div>
+              )}
               <ThreadPrimitive.Messages>
                 {({ message }) => {
                   const Component =
@@ -260,7 +306,7 @@ export function AssistantThread({
                 onDictationStart={onDictationStart}
                 commandActions={{
                   ...commandActions,
-                  openTranscriptSearch: (argument) => setSearchQuery(argument),
+                  openTranscriptSearch: (argument) => void openTranscriptSearch(argument),
                 }}
                 linkedSkills={linkedSkills}
                 retryLastFailedInput={retryLastFailedInput}

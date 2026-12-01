@@ -100,6 +100,31 @@ async def test_empty_unbranched_conversation_can_use_legacy_source() -> None:
 
 
 @pytest.mark.asyncio
+async def test_turn_delta_requires_the_saved_prefix_and_a_single_leaf() -> None:
+    old = HumanMessage(id="old", content="earlier")
+    question = HumanMessage(id="new", content="next")
+    answer = AIMessage(id="answer", content="reply")
+    base = _checkpoint("base", None, [old])
+    latest = _checkpoint("next", "base", [old, question, answer])
+    result = await history._live_history(
+        _Saver(latest, base), "thread", None, after_checkpoint="base"
+    )
+    assert [(row.original_index, row.message) for row in result.messages] == [
+        (1, question),
+        (2, answer),
+    ]
+
+    replacement = _checkpoint(
+        "next", "base", [HumanMessage(id="old", content="edited"), question, answer]
+    )
+    fork = _checkpoint("fork", "base", [old, AIMessage(content="other branch")])
+    for saver in (_Saver(replacement, base), _Saver(fork, latest, base)):
+        with pytest.raises(ConflictError) as error:
+            await history._live_history(saver, "thread", None, after_checkpoint="base")
+        assert error.value.code == "AG_UI_SNAPSHOT_REQUIRED"
+
+
+@pytest.mark.asyncio
 async def test_native_delta_history_matches_langgraph_after_fork_removal_and_same_id_edit() -> None:
     def reply(state: DeepAgentState) -> dict[str, Any]:
         question = state["messages"][-1]

@@ -157,7 +157,7 @@ export async function standardCommand(
 }
 
 export function snapshotResponse(page: Page, conversationId: string, replica: 'a' | 'b') {
-  const path = `/api/conversations/${conversationId}/ag-ui/snapshot`
+  const path = `/api/conversations/${conversationId}/ag-ui/history-page`
   return page.waitForResponse(
     async (response) =>
       response.request().method() === 'GET' &&

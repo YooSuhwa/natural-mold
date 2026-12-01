@@ -27,7 +27,7 @@ export function useChatFeedbackAdapter(
   conversationId: string | undefined,
   getActiveRating: (messageId: string) => Rating | undefined,
   options?: {
-    readonly onMutate?: () => void
+    readonly onMutate?: (messageId: string, rating: Rating | undefined) => void
     readonly resolveMessageId?: (messageId: string) => string | undefined
     readonly refreshMessageId?: (messageId: string) => Promise<RefreshedFeedbackTarget | undefined>
   },
@@ -51,14 +51,18 @@ export function useChatFeedbackAdapter(
         const next: Rating = type === 'positive' ? 'up' : 'down'
         const persist = (messageId: string, currentRating: Rating | undefined) => {
           if (current.current !== conversationScope || !isOrgScopeCurrent(scope)) return
+          const rating = currentRating === next ? undefined : next
           const promise =
-            currentRating === next
+            rating === undefined
               ? feedbackApi.clear(messageId)
               : feedbackApi.set(messageId, next, targetConversationId)
           // Fire-and-forget — assistant-ui already updates local UI
           // optimistically via metadata.submittedFeedback. We just persist.
           promise
-            .then(() => onMutate?.())
+            .then(() => {
+              if (current.current === conversationScope && isOrgScopeCurrent(scope))
+                onMutate?.(messageId, rating)
+            })
             .catch((err) => {
               reportClientError('feedback', 'submit failed:', err)
             })

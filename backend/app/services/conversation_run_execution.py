@@ -405,6 +405,14 @@ async def _run_conversation(
 
                 if fence is None and final_status != "interrupted":
                     effective_status = await _finalize_run_status()
+                if (
+                    terminal_status_committed
+                    and effective_status == "completed"
+                    and moldy_source == "chat"
+                ):
+                    from app.services.ag_ui_prepared_display import prepare_run_display_best_effort
+
+                    await prepare_run_display_best_effort(conversation_id, run_id, cfg.org_context)
                 if moldy_source == "resume" and terminal_status_committed:
                     # Successful API/step outputs were masked in the terminal transaction.
                     await settle_best_effort(

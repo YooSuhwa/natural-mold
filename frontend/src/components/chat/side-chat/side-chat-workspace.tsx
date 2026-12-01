@@ -92,12 +92,11 @@ export function SideChatWorkspace({
     ],
   )
 
-  if (disabled) return children
   return (
-    <SideChatContext.Provider value={value}>
+    <SideChatContext.Provider value={disabled ? null : value}>
       <div ref={rootRef} className="contents">
         {children}
-        <SelectionActions rootRef={rootRef} />
+        {!disabled && <SelectionActions rootRef={rootRef} />}
       </div>
     </SideChatContext.Provider>
   )

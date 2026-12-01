@@ -13,8 +13,9 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.database import tenant_session
 from app.dependencies import get_current_user, get_db, get_org_context
-from app.schemas.ag_ui_snapshot import AgUiSnapshot
+from app.schemas.ag_ui_snapshot import AgUiHistoryPage, AgUiSnapshot, AgUiTurnDelta
 from app.services import conversation_stream_service
+from app.services.ag_ui_history_pages import history_page
 from app.services.ag_ui_read import ag_ui_run_response, read_frame_page
 from app.services.ag_ui_read_access import require_read_conversation
 from app.services.ag_ui_read_target import resolve_read_target
@@ -43,6 +44,7 @@ async def read_snapshot(
     response: Response,
     conversation_id: uuid.UUID,
     public_id: str | None = Query(None, alias="runId", min_length=1, max_length=200),
+    display: bool = False,
     context: OrgContext = Depends(get_org_context),
 ) -> AgUiSnapshot:
     response.headers["Cache-Control"] = "no-store"
@@ -59,12 +61,65 @@ async def read_snapshot(
             context,
             run_id=target.run.id if target and target.run else None,
             public_run_id=public_id,
+            include_display=display,
         )
         # A large history may outlive the incoming credential.
         await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
         )
         return snapshot
+
+
+@router.get("/history-page", response_model=AgUiHistoryPage)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def read_history_page(
+    request: Request,
+    response: Response,
+    conversation_id: uuid.UUID,
+    before: str | None = Query(None, min_length=1, max_length=512),
+    turns: int = Query(10, ge=1, le=30),
+    context: OrgContext = Depends(get_org_context),
+) -> AgUiHistoryPage:
+    response.headers["Cache-Control"] = "no-store"
+    async with tenant_session(context, maker=conversation_stream_service.async_session) as db:
+        conversation = await require_read_conversation(
+            db, request=request, context=context, conversation_id=conversation_id
+        )
+        snapshot = await load_ag_ui_snapshot(db, conversation, context, include_display=True)
+        page = history_page(snapshot, before=before, turns=turns)
+        await require_read_conversation(
+            db, request=request, context=context, conversation_id=conversation_id
+        )
+        return page
+
+
+@router.get("/turn-delta", response_model=AgUiTurnDelta)
+@authz_policy(PRIVATE("conversations", param="conversation_id"))
+async def read_turn_delta(
+    request: Request,
+    response: Response,
+    conversation_id: uuid.UUID,
+    public_id: str = Query(..., alias="runId", min_length=1, max_length=200),
+    after_checkpoint: str = Query(..., alias="afterCheckpointId", max_length=200),
+    context: OrgContext = Depends(get_org_context),
+) -> AgUiTurnDelta:
+    response.headers["Cache-Control"] = "no-store"
+    async with tenant_session(context, maker=conversation_stream_service.async_session) as db:
+        conversation = await require_read_conversation(
+            db, request=request, context=context, conversation_id=conversation_id
+        )
+        turn = await load_ag_ui_snapshot(
+            db,
+            conversation,
+            context,
+            public_run_id=public_id,
+            include_display=True,
+            after_checkpoint=after_checkpoint,
+        )
+        await require_read_conversation(
+            db, request=request, context=context, conversation_id=conversation_id
+        )
+        return AgUiTurnDelta(after_checkpoint_id=after_checkpoint, turn=turn)
 
 
 @router.get("/stream", response_class=StreamingResponse, responses=_SSE_RESPONSE)

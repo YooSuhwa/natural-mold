@@ -9,6 +9,7 @@ from ag_ui.core import ActivityMessage, AssistantMessage, Interrupt, ToolMessage
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from app.schemas.conversation import MessagesEnvelope
 from app.services.partial_model_output import PartialOutput
 
 
@@ -99,3 +100,16 @@ class AgUiSnapshot(_SnapshotModel):
     subagents: list[SnapshotSubagent] = Field(default_factory=list)
     todos: list[SnapshotTodo] = Field(default_factory=list)
     cursor: str | None = None
+    display: MessagesEnvelope | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class AgUiTurnDelta(_SnapshotModel):
+    after_checkpoint_id: str
+    turn: AgUiSnapshot
+
+
+class AgUiHistoryPage(_SnapshotModel):
+    history: AgUiSnapshot
+    before: str | None = None
+    older_cursor: str | None = None
+    older_tip_message_id: str | None = None

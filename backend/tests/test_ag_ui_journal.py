@@ -14,7 +14,12 @@ from app.models.conversation import Conversation
 from app.models.conversation_history import ConversationHistoryEvent, ConversationHistoryManifest
 from app.models.message_event import MessageEvent, MessageEventChunk
 from app.schemas.conversation_history import JsonValue
-from app.services.ag_ui_journal import JournalEntry, read_journal_page, read_legacy_trace_page
+from app.services.ag_ui_journal import (
+    JournalEntry,
+    read_completed_journal_pages,
+    read_journal_page,
+    read_legacy_trace_page,
+)
 from app.services.conversation_history_projection import canonical_payload_sha256
 from app.services.trace_storage import append_events, finalize_turn
 from tests.conftest import TestSession
@@ -37,6 +42,65 @@ async def _conversation(db: AsyncSession, id_: UUID) -> Conversation:
     conversation = await db.get(Conversation, id_)
     assert conversation
     return conversation
+
+
+@pytest.mark.parametrize("has_tools", [False, True])
+async def test_batch_reads_a_complete_journal_and_keeps_tool_provenance(has_tools: bool) -> None:
+    cid = await _seed_conversation()
+    rid = uuid4()
+    rows = [
+        {
+            **_raw(0, rid, cid),
+            "method": "values",
+            "data": {"messages": [{"id": "historical", "type": "ai"}], "todos": []},
+        },
+        {**_raw(1, rid, cid), "checkpoint_ns": "model:invocation"},
+    ]
+    if has_tools:
+        rows.append(
+            {
+                **_raw(2, rid, cid),
+                "method": "tools",
+                "data": {"event": "tool-started", "tool_call_id": "call", "name": "lookup"},
+            }
+        )
+    async with TestSession() as db:
+        conversation = await _conversation(db, cid)
+        await append_events(db, conversation_id=cid, assistant_msg_id=str(rid), events_chunk=rows)
+        await db.commit()
+        assert (
+            await read_completed_journal_pages(
+                db,
+                conversation=conversation,
+                physical_run_ids=[rid],
+                secret_values=(),
+            )
+            == {}
+        )
+        await finalize_turn(db, assistant_msg_id=str(rid))
+        await db.commit()
+
+        pages = await read_completed_journal_pages(
+            db,
+            conversation=conversation,
+            physical_run_ids=[rid, uuid4()],
+            secret_values=(),
+        )
+        stored = await read_journal_page(db, conversation=conversation, physical_run_id=rid)
+
+        assert list(pages) == [rid]
+        page = pages[rid]
+        assert page.generation == stored.generation
+        assert page.high_water == stored.high_water == len(rows)
+        assert page.entries[1:] == stored.entries[1:]
+        if has_tools:
+            assert page == stored
+        else:
+            assert page.entries[0].events[0]["data"] == {"todos": []}
+            assert stored.entries[0].events[0]["data"] == {
+                "todos": [],
+                "messages": [{"id": "historical", "type": "ai"}],
+            }
 
 
 async def test_public_reader_uses_only_committed_scope_and_raw_ordinal() -> None:

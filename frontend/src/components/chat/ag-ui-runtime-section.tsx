@@ -24,7 +24,7 @@ import { blocksInputRetry } from '@/lib/chat-runs/recovery-error'
 import { terminalRunNotice } from '@/lib/chat/langgraph-runtime/stream-thread-state-projection'
 import { AgUiSubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
-import type { ConversationRun, Message } from '@/lib/types'
+import type { ConversationRun, Message, MessagesEnvelope } from '@/lib/types'
 import { AgUiChildPendingForms } from './ag-ui-child-pending-forms'
 import { RuntimeFrame, type ThreadRenderProps } from './chat-runtime-frame'
 import { CanceledRunSummaryContext } from './run-summary'
@@ -39,6 +39,7 @@ interface AgUiRuntimeSectionProps {
   readonly feedbackAdapter?: FeedbackAdapter
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
+  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly serverActiveRunId?: string | null
@@ -87,8 +88,25 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     agent,
     readOnly: threadProps.readOnlyConversation,
     onSettled,
-    serverActiveRunId: props.serverActiveRunId ?? claimedRunId,
+    serverActiveRunId: state.snapshot?.display
+      ? claimedRunId
+      : (props.serverActiveRunId ?? claimedRunId),
   })
+  const loadOlderHistory = useCallback(
+    async (all = false) => {
+      const olderCursor = session.getSnapshot().olderCursor
+      if (!olderCursor || runtime.thread.getState().isRunning || agent.isRunning) return false
+      try {
+        const repo = await session.refreshRepository({ olderCursor: all ? undefined : olderCursor })
+        if (runtime.thread.getState().isRunning || agent.isRunning) return false
+        runtime.thread.import(repo)
+        return true
+      } catch {
+        return false
+      }
+    },
+    [agent, runtime, session],
+  )
   useEffect(() => {
     onRuntimeStatusChange(isRunning ? 'running' : 'idle')
   }, [isRunning, onRuntimeStatusChange])
@@ -160,6 +178,8 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       runtime={runtime}
       threadProps={{
         ...threadProps,
+        loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
+        olderHistoryDisabled: isRunning,
         emptyContent: isStale || isModelRefused ? false : threadProps.emptyContent,
         threadHeader: (
           <>

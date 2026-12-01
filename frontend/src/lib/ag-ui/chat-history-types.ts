@@ -8,6 +8,7 @@ import {
 } from '@/lib/chat/langgraph-runtime/partial-model-output'
 import { recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import type { AgUiHistoryChild } from './chat-history-children'
+import type { MessagesEnvelope } from '@/lib/types'
 
 const id = z.string().min(1)
 const nullableId = id.nullable().default(null)
@@ -78,6 +79,27 @@ const approvalDecision = z.object({
 })
 export type AgUiApprovalDecision = z.output<typeof approvalDecision>
 
+const displayEnvelope = z.custom<MessagesEnvelope>((value) => {
+  const parsed = object.safeParse(value)
+  if (!parsed.success) return false
+  const { conversation_source, messages, total_estimated_cost } = parsed.data
+  return (
+    typeof conversation_source === 'string' &&
+    typeof total_estimated_cost === 'number' &&
+    Array.isArray(messages) &&
+    messages.every((value: unknown) => {
+      const row = object.safeParse(value)
+      return (
+        row.success &&
+        typeof row.data.id === 'string' &&
+        typeof row.data.conversation_id === 'string' &&
+        typeof row.data.created_at === 'string' &&
+        (row.data.role === 'user' || row.data.role === 'assistant')
+      )
+    })
+  )
+})
+
 const envelope = z.object({
   threadId: id,
   protocolVersion: z.literal('1.0'),
@@ -103,6 +125,7 @@ const envelope = z.object({
   todos: state.shape.todos.default([]),
   partialOutput: z.unknown().optional(),
   approvalDecisions: z.array(approvalDecision).catch([]).optional(),
+  display: displayEnvelope.nullish(),
   messages: z.array(z.unknown()),
   messageLinks: z.array(messageLink),
   subagents: z.array(z.unknown()),

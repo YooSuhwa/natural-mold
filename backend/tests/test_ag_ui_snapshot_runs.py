@@ -11,13 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
 from app.models.organization import Organization
 from app.models.user import User
 from app.services import ag_ui_snapshot_runs as runs
+from app.services.ag_ui_read_target import resolve_read_target
 from app.services.ag_ui_snapshot_history import SnapshotHistory, SnapshotMessageRef
+from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from tests.authz.test_independent_job_authority import delegation as delegation
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.test_conversation_run_message_links import _seed_conversation
@@ -72,6 +75,40 @@ def _trace(db: AsyncSession, row: ConversationRun, *wire_ids: str) -> None:
 def _message(wire_id: str, role: str, index: int, checkpoint: str) -> SnapshotMessageRef:
     return SnapshotMessageRef(
         {"id": wire_id, "role": role, "content": "public text"}, index, checkpoint, None
+    )
+
+
+async def test_completed_root_batch_matches_the_live_resolver(db: AsyncSession) -> None:
+    _, conversation = await _seed_conversation(db)
+    finished = _run(db, conversation, 1)
+    active = _run(db, conversation, 2, status="running")
+    finished.run_source = active.run_source = "CHAT"
+    await db.flush()
+    ids = {finished.id: "finished", active.id: "active"}
+    for run_id, public_id in ids.items():
+        db.add(
+            AgUiCommandReceipt(
+                conversation_id=conversation.id,
+                user_id=conversation.user_id,
+                org_id=conversation.org_id,
+                tenant_id=conversation.tenant_id,
+                request_digest="0" * 64,
+                public_run_id=public_id,
+                run_id=run_id,
+                checkpoint_id="admitted-head",
+            )
+        )
+    await db.commit()
+    context = unit_context(conversation.user_id)
+
+    batch = await load_completed_root_targets(db, conversation, context, [finished, active], ids)
+
+    assert batch == {finished.id: await resolve_read_target(db, conversation, context, "finished")}
+
+    finished.status = "interrupted"
+    await db.commit()
+    assert (
+        await load_completed_root_targets(db, conversation, context, [finished, active], ids) == {}
     )
 
 
