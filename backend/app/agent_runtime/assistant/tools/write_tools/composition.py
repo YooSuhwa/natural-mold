@@ -49,6 +49,8 @@ def build_composition_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                 if not is_offered(name):
                     continue
                 configs.append({"type": name, "params": {}})
+                # A type the batch names twice is added once: a run refuses duplicate middleware.
+                existing.add(name.lower())
                 added.append(name)
 
             if not added:

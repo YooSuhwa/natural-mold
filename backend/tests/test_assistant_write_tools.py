@@ -344,6 +344,28 @@ async def test_add_middleware_already_exists(db: AsyncSession, patch_write_sessi
 
 
 @pytest.mark.asyncio
+async def test_add_middleware_adds_a_type_named_twice_in_one_batch_once(
+    db: AsyncSession, patch_write_session
+):
+    """Two entries of one type fail every run: LangChain refuses duplicate middleware."""
+    agent_id, _ = await _seed_full(db)
+    tool = _find_tool(_build_write_tools(db, agent_id), "add_middleware_to_agent")
+
+    result = await tool.ainvoke(
+        {"middleware_names": ["tool_retry", "model_call_limit", "tool_retry"]}
+    )
+
+    assert result == "미들웨어 추가 완료: tool_retry, model_call_limit"
+    async with TestSession() as check:
+        agent = await check.get(Agent, agent_id)
+        assert agent is not None
+        assert agent.middleware_configs == [
+            {"type": "tool_retry", "params": {}},
+            {"type": "model_call_limit", "params": {}},
+        ]
+
+
+@pytest.mark.asyncio
 async def test_add_middleware_unknown(db: AsyncSession, patch_write_session):
     agent_id, _ = await _seed_full(db)
     tools = _build_write_tools(db, agent_id)
