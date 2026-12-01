@@ -7,15 +7,35 @@ CLAUDE.md 의 HiTL 기본 인터럽트 규칙이 참조하는
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from langchain_core.tools import BaseTool
 
+from app.tools.keys import ref_of
 from app.tools.risk import (
     default_deepagents_interrupt_policy,
     interrupt_policy_for_tool,
     merge_interrupt_policies,
 )
+
+
+def under_run_names(entries: Mapping[str, Any], tools: Iterable[BaseTool]) -> dict[str, Any]:
+    """``entries`` with each tool's saved ask also under the name the run calls it by.
+
+    ``interrupt_on`` is keyed by that name, but a saved entry may name the tool by its key
+    or by the name it had before the run renamed it (two linked MCP servers listing the same
+    name, ``app.tools.keys``), as ``tool_modes`` reads a legacy ask. An ask under any of the
+    three applies: a ``False`` under one never cancels an ask under another.
+    """
+
+    found = dict(entries)
+    for tool in tools:
+        ref = ref_of(tool)
+        asks = [entries[name] for name in (tool.name, ref.key, ref.name) if entries.get(name)]
+        if asks:
+            found[tool.name] = asks[0]
+    return found
 
 
 def _default_interrupt_on_from_tools(tools: list[BaseTool]) -> dict[str, Any]:
@@ -50,7 +70,7 @@ def _build_interrupt_on_policy(
             continue
         explicit = mw_config.get("params", {}).get("interrupt_on")
         if isinstance(explicit, dict):
-            interrupt_on = merge_interrupt_policies(interrupt_on, explicit)
+            interrupt_on = merge_interrupt_policies(interrupt_on, under_run_names(explicit, tools))
         break
 
     policy = dict(interrupt_on or {})
