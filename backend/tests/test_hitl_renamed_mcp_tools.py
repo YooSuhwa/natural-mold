@@ -1,4 +1,4 @@
-"""A saved approval ask still stops an MCP tool the run renamed.
+"""A saved approval ask still stops an MCP tool the run renamed, or one Deep Agents adds.
 
 A ``human_in_the_loop`` entry names a tool the way it was saved: by its name (what the
 assistant's ``update_middleware_config`` writes and older agents store) or by its key. When
@@ -8,7 +8,8 @@ company leaves the level ``allow`` (or the tool is read-only on a trusted host),
 ask is then the only thing that stops the call, and the effective table
 (``GET /api/agents/{id}/tool-approval``, ``tool_modes.effective``) promises it. Nothing else
 asks there either: Deep Agents' and Moldy's own entries under the same name (``edit_file``,
-``ask_user``) are no ask for an MCP tool.
+``ask_user``) are no ask for an MCP tool. Deep Agents' own tools are not among the tools a
+run builds, so an ask saved under their key (``builtin:write_file``) has to reach them too.
 
 Runs go through ``execute_agent_stream`` and the real ``build_agent``. Stubbed: MCP discovery,
 the MCP wrapper's DB-backed call checks, the chat model (scripted), the checkpointer (in
@@ -51,8 +52,13 @@ from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, resolve_runt
 from app.agent_runtime.runtime_preparation_bindings import _runtime_preparation_bindings
 from app.approvals import tool_modes
 from app.approvals.tool_grants import runtime_name
-from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent, policy_from_actions
-from app.tools.keys import ToolRef, attach_tool_ref, ref_from_config, ref_of
+from app.guardrails.tool_risk import (
+    ToolRiskPolicy,
+    apply_to_agent,
+    level_of,
+    policy_from_actions,
+)
+from app.tools.keys import ToolRef, attach_tool_ref, builtin_key, ref_from_config, ref_of
 from app.tools.risk import attach_tool_risk, mcp_tool_risk, risk_from_tool_config
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
@@ -135,6 +141,25 @@ class _CallsEveryMcpTool(FakeMessagesListChatModel):
         return ChatResult(generations=[ChatGeneration(message=message)])
 
 
+class _CallsDeepAgentsFileTools(FakeMessagesListChatModel):
+    """Calls Deep Agents' own ``write_file``, ``edit_file`` and ``execute`` in one turn, then
+    answers once the results are in."""
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> _CallsDeepAgentsFileTools:
+        return self
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
+        if isinstance(messages[-1], ToolMessage):
+            message = AIMessage(content="done")
+        else:
+            calls = [
+                {"name": name, "args": {}, "id": f"call-{name}", "type": "tool_call"}
+                for name in tool_modes.BUILTIN_TOOLS
+            ]
+            message = AIMessage(content="", tool_calls=calls)
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
 def _cfg(
     configs: list[dict[str, Any]],
     *,
@@ -170,8 +195,13 @@ class _Run:
     ran: list[tuple[str, str]]  # the calls that reached a server
 
 
-async def _run(monkeypatch: pytest.MonkeyPatch, cfg: AgentConfig) -> _Run:
-    """One chat turn through ``execute_agent_stream`` in which the model calls every MCP tool."""
+async def _run(
+    monkeypatch: pytest.MonkeyPatch,
+    cfg: AgentConfig,
+    model: type[FakeMessagesListChatModel] = _CallsEveryMcpTool,
+) -> _Run:
+    """One chat turn through ``execute_agent_stream`` in which ``model`` calls its tools (by
+    default every MCP tool)."""
     await mcp_cache.clear_mcp_tool_cache()
     ran: list[tuple[str, str]] = []
     built: list[tuple[list[BaseTool], bool]] = []
@@ -201,9 +231,7 @@ async def _run(monkeypatch: pytest.MonkeyPatch, cfg: AgentConfig) -> _Run:
     monkeypatch.setattr(MCPToolWithRetry, "_refused", nothing)
     monkeypatch.setattr(mcp_cache.decisions, "record", nothing)
     monkeypatch.setattr(
-        runtime_component_builder,
-        "create_chat_model",
-        lambda *_, **__: _CallsEveryMcpTool(responses=[]),
+        runtime_component_builder, "create_chat_model", lambda *_, **__: model(responses=[])
     )
     monkeypatch.setattr(runtime_component_builder, "build_agent", build)
     monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
@@ -474,3 +502,84 @@ async def test_an_unattended_lease_starts_only_where_none_of_its_calls_asks(
     else:
         tools, policy = await _lease(tmp_path, cfg)
         assert len(tools) == 2 and not any(policy.get(t.name) for t in tools)
+
+
+def _saved_for_deep_agents_tool(kind: str, tool: str) -> dict[str, Any] | None:
+    key = builtin_key(tool)
+    return {
+        "nothing": None,
+        "name": {tool: True},
+        "key": {key: True},
+        "false": {tool: False, key: False},
+        "key-over-false": {tool: False, key: True},
+    }[kind]
+
+
+def _deep_agents_table(cfg: AgentConfig) -> dict[str, str]:
+    """The chat column of the effective table for Deep Agents' own tools."""
+    cells = tool_modes.effective(
+        [(ref_of(name), level_of(name)) for name in tool_modes.BUILTIN_TOOLS],
+        settings=cfg.runtime_policy.effective.tool_approval,
+        company=cfg.tool_risk,
+        legacy_always=tool_modes.legacy_always_from(cfg.middleware_configs),
+    )
+    return {cell.tool: cell.kind for cell in cells if cell.path == "chat"}
+
+
+@pytest.mark.parametrize("saved", ["nothing", "name", "key", "false", "key-over-false"])
+@pytest.mark.parametrize(
+    ("tool", "stored"),
+    [
+        ("write_file", False),
+        ("edit_file", False),
+        ("execute", False),
+        ("write_file", True),
+        ("edit_file", True),
+    ],
+    ids=["write_file", "edit_file", "execute", "write_file-stored", "edit_file-stored"],
+)
+async def test_an_ask_saved_for_a_deep_agents_tool_stops_it_as_the_table_says(
+    monkeypatch: pytest.MonkeyPatch, tool: str, stored: bool, saved: str
+) -> None:
+    """An ask saved for one of Deep Agents' own tools, by name or by key, stops it where the
+    effective table says ask, and only there. The company allows the tools' levels and the
+    agent has no tool approval settings, so the run applies no ``tool_modes``. ``stored``:
+    the agent's stored ``artifact_write`` policy drops Deep Agents' default asks and keeps
+    only the file asks saved for them (it keeps no ``execute`` ask at all)."""
+    cfg = _cfg(
+        [],
+        company=policy_from_actions({"write_internal": "allow", "code_execution": "allow"}),
+        interrupt_on=_saved_for_deep_agents_tool(saved, tool),
+    )
+    if stored:
+        cfg.runtime_policy = resolve_runtime_policy(
+            {"version": 1, "filesystem": {"mode": "artifact_write"}}
+        )
+    table = _deep_agents_table(cfg)
+
+    run = await _run(monkeypatch, cfg, _CallsDeepAgentsFileTools)
+
+    asks = saved in ("name", "key", "key-over-false")
+    assert table == {
+        builtin_key(name): "ask" if asks and name == tool else "auto"
+        for name in tool_modes.BUILTIN_TOOLS
+    }
+    assert not run.applied_settings
+    assert sorted(run.asked) == sorted(
+        name for name in tool_modes.BUILTIN_TOOLS if table[builtin_key(name)] == "ask"
+    )
+
+
+async def test_a_false_saved_for_deep_agents_tools_keeps_the_asks_the_company_requires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The company keeps every level's default, so Deep Agents' own tools ask; a ``False``
+    saved for them under their names and keys does not lift that."""
+    saved = {name: False for tool in tool_modes.BUILTIN_TOOLS for name in (tool, builtin_key(tool))}
+    cfg = _cfg([], company=None, interrupt_on=saved)
+    table = _deep_agents_table(cfg)
+
+    run = await _run(monkeypatch, cfg, _CallsDeepAgentsFileTools)
+
+    assert set(table.values()) == {"ask"}
+    assert sorted(run.asked) == sorted(tool_modes.BUILTIN_TOOLS)

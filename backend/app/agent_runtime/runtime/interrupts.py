@@ -31,21 +31,24 @@ def saved_interrupt_on(middleware_configs: Iterable[Mapping[str, Any]] | None) -
     return {}
 
 
-def under_run_names(entries: Mapping[str, Any], tools: Iterable[BaseTool]) -> dict[str, Any]:
+def under_run_names(entries: Mapping[str, Any], tools: Iterable[BaseTool | str]) -> dict[str, Any]:
     """``entries`` with each tool's saved ask also under the name the run calls it by.
 
     ``interrupt_on`` is keyed by that name, but a saved entry may name the tool by its key
     or by the name it had before the run renamed it (two linked MCP servers listing the same
     name, ``app.tools.keys``), as ``tool_modes`` reads a legacy ask. An ask under any of the
-    three applies: a ``False`` under one never cancels an ask under another.
+    three applies: a ``False`` under one never cancels an ask under another. A bare name is
+    one of Deep Agents' own tools, which Deep Agents adds to the run itself (its key is
+    ``builtin:<name>``).
     """
 
     found = dict(entries)
     for tool in tools:
         ref = ref_of(tool)
-        asks = [entries[name] for name in (tool.name, ref.key, ref.name) if entries.get(name)]
+        name = tool if isinstance(tool, str) else tool.name
+        asks = [entries[one] for one in (name, ref.key, ref.name) if entries.get(one)]
         if asks:
-            found[tool.name] = asks[0]
+            found[name] = asks[0]
     return found
 
 
@@ -78,7 +81,9 @@ def _build_interrupt_on_policy(
     interrupt_on: dict[str, Any] = _default_interrupt_on_from_tools(tools)
     explicit = saved_interrupt_on(middleware_configs)
     if explicit:
-        interrupt_on = merge_interrupt_policies(interrupt_on, under_run_names(explicit, tools))
+        # Deep Agents' own tools (``write_file``…) are not in ``tools``.
+        named = [*tools, *default_deepagents_interrupt_policy()]
+        interrupt_on = merge_interrupt_policies(interrupt_on, under_run_names(explicit, named))
 
     policy = dict(interrupt_on or {})
     if include_ask_user:
