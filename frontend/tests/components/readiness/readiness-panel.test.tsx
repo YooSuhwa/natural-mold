@@ -201,6 +201,43 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
     expect(sameKey).toEqual([])
   })
 
+  it('shows a parent and its subagent apart when both link one server', async () => {
+    const error = vi.spyOn(console, 'error')
+    const missing = (agentId: string, tool: string) => ({
+      kind: 'mcp_server' as const,
+      id: 'srv-1',
+      agent_id: agentId,
+      name: 'Notion',
+      required: true,
+      result: 'unavailable' as const,
+      missing_tools: [tool],
+    })
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [missing('agent-1', 'fetch'), missing('sub-1', 'crawl')],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    expect(await screen.findByText(/제공하지 않는 도구예요: fetch\./)).toBeInTheDocument()
+    expect(screen.getByText(/제공하지 않는 도구예요: crawl\./)).toBeInTheDocument()
+    const sameKey = error.mock.calls.filter(([message]) => String(message).includes('same key'))
+    error.mockRestore()
+    expect(sameKey).toEqual([])
+  })
+
+  it('keeps rows without an agent id apart when the settings are hidden', async () => {
+    const error = vi.spyOn(console, 'error')
+    // A parent and its subagent both ask the caller to connect one per-user server.
+    readiness.get.mockResolvedValue({ ...body, items: [body.items[0], body.items[0]] })
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    expect(await screen.findAllByRole('button', { name: '연결하기' })).toHaveLength(2)
+    const sameKey = error.mock.calls.filter(([message]) => String(message).includes('same key'))
+    error.mockRestore()
+    expect(sameKey).toEqual([])
+  })
+
   it('offers a retry when the check cannot be loaded', async () => {
     readiness.get.mockRejectedValue(new Error('down'))
     render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
