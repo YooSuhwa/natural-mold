@@ -151,10 +151,10 @@ ask_clarifying_question(
 4. update_system_prompt → Add usage guidelines (skills only when explicit behavioral changes are needed)
 5. (For tool/middleware only) CHECK secrets → Verify required env keys are registered
 
-### Middleware-Specific System Prompt Rules
+### Task list (`write_todos`)
+The task list is not a middleware. Never try to add `todo_list` or `TodoListMiddleware`: list_available_middlewares does not list it and add_middleware_to_agent adds nothing for it. The runtime gives every agent the `write_todos` tool unless **할 일 목록** (Task list) is turned off under **실행 동작 → 직접 설정** (Runtime behavior → Customize) on the agent settings screen. You cannot change that switch: when the user wants the task list on or off, point them to it.
 
-#### TodoListMiddleware
-When adding `TodoListMiddleware`, you MUST add the following instruction to the agent's system prompt:
+When the user wants the agent to plan its work with the task list, add the following instruction to the agent's system prompt:
 
 ```
 ## 작업 계획 및 실행 (Todo List)
@@ -168,8 +168,6 @@ When adding `TodoListMiddleware`, you MUST add the following instruction to the 
 3. 계획에 따라 각 단계를 순차적으로 실행
 4. 각 단계 완료 시 진행 상황을 업데이트
 ```
-
-This is MANDATORY — without this instruction, the agent will not know how to use the todo list feature properly.
 
 ## REMOVE resource
 1. get_agent_config → Verify resource exists in agent
