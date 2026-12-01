@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -206,6 +207,51 @@ async def test_a_caller_who_cannot_view_settings_counts_that_server_once(
     assert "fetch" not in str(body)
 
 
+@pytest.mark.parametrize("missing_required", [False, True])
+async def test_the_server_count_is_required_when_either_of_its_items_is(
+    db: AsyncSession, remote: Remote, missing_required: bool
+) -> None:
+    """For a caller who cannot view settings (also the 409 ``agent_not_ready`` details), the
+    required blocker keeps its row whichever of the server's two items comes first (links
+    load in tool id order)."""
+    agent, server = await linked(db)
+    await link(db, agent, server, "lookup", tool_id=UUID(int=1), required=not missing_required)
+    await link(db, agent, server, "fetch", tool_id=UUID(int=2), required=missing_required)
+    await switch_off(db, server, "lookup")
+    remote.tools = ["lookup"]
+    await poll()
+    readiness = await assess(db, agent, legacy_service())
+    assert [(i.required, i.missing_tools) for i in readiness.items if i.kind == "mcp_server"] == [
+        (not missing_required, []),
+        (missing_required, ["fetch"]),
+    ]
+
+    body = readiness_service.present(Readiness(readiness.agent, readiness.items, frozenset()))
+    assert body["overall"] == "blocked"
+    assert [i for i in body["items"] if i["kind"] == "mcp_server"] == [
+        {"kind": "mcp_server", "count": 1, "required": True, "result": "unavailable"}
+    ]
+
+
+async def test_the_summary_counts_a_server_once_for_both_of_its_items(
+    client: AsyncClient, db: AsyncSession, remote: Remote
+) -> None:
+    """The agent card badge reads these counts ("1개 제외")."""
+    agent, server = await linked(db, lookup=False, fetch=False)
+    await switch_off(db, server, "lookup")
+    remote.tools = ["lookup"]
+    await poll()
+    readiness = await assess(db, agent, legacy_service())
+    assert servers(readiness) == [("unavailable", False, []), ("unavailable", False, ["fetch"])]
+
+    ids = {"agent_ids": [str(agent.id)]}
+    response = await client.post("/api/agents/readiness-summary", json=ids)
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        str(agent.id): {"overall": "limited", "counts": {"ready": 1, "unavailable": 1}}
+    }
+
+
 async def test_a_subagent_linking_the_same_server_still_counts_for_itself(
     db: AsyncSession, remote: Remote
 ) -> None:
@@ -221,6 +267,11 @@ async def test_a_subagent_linking_the_same_server_still_counts_for_itself(
     assert [i for i in body["items"] if i["kind"] == "mcp_server"] == [
         {"kind": "mcp_server", "count": 2, "required": True, "result": "unavailable"}
     ]
+    # The summary too: each agent's model and server, and the subagent link.
+    assert readiness_service.summary(readiness) == {
+        "overall": "blocked",
+        "counts": {"ready": 3, "unavailable": 2},
+    }
 
 
 async def test_only_a_successful_poll_says_a_tool_is_gone(

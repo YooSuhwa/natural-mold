@@ -15,12 +15,13 @@ are wrong; else ``ready``. The LLM model is always required.
 ``agent#can_view_config`` sees the items
 it must act on (``connect_by_me`` with the resource id, ``owner_must_connect`` with the
 service name only); every other item is a count per (kind, required, result) without ids
-or names, each agent's resource counted once.
+or names, each agent's resource counted once (required when any of its items is).
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -63,7 +64,8 @@ class Readiness:
 
     @property
     def counts(self) -> dict[str, int]:
-        return dict(Counter(item.result for item in self.items))
+        """Per result, each agent's resource once (the summary badge's numbers)."""
+        return dict(Counter(result for _, _, result in _counted(self.items)))
 
 
 def overall_of(items: tuple[ReadinessItem, ...] | list[ReadinessItem]) -> str:
@@ -75,6 +77,18 @@ def overall_of(items: tuple[ReadinessItem, ...] | list[ReadinessItem]) -> str:
     if any(item.result != "ready" for item in items):
         return "limited"
     return "ready"
+
+
+def _counted(items: Iterable[ReadinessItem]) -> list[tuple[str, bool, str]]:
+    """(kind, required, result) once per agent's resource and result, ``required`` when any
+    of its items is (a server's missing tools are an item apart: ``mcp_servers``). Items
+    without an id (middleware) count one by one."""
+    rows: dict[object, tuple[str, bool, str]] = {}
+    for index, item in enumerate(items):
+        key = index if item.id is None else (item.agent_id, item.kind, item.id, item.result)
+        required = item.required or (key in rows and rows[key][1])
+        rows[key] = (item.kind, required, item.result)
+    return list(rows.values())
 
 
 def chat_identity(agent: Agent, context: OrgContext) -> AgentRunIdentity:
@@ -177,20 +191,14 @@ def present(readiness: Readiness) -> dict[str, Any]:
     """The 12.3 body (also the ``409 agent_not_ready`` details for G-02). Each item is shown
     by its own agent's ``can_view_config`` (a child's settings may be hidden)."""
     items: list[dict[str, Any]] = []
-    counted: Counter[tuple[str, bool, str]] = Counter()
-    seen: set[tuple[str, bool, str, UUID, UUID | None]] = set()
+    hidden: list[ReadinessItem] = []
     for item in readiness.items:
         full = item.agent_id in readiness.visible
         if full or item.result in ("connect_by_me", "owner_must_connect"):
             items.append(_shown(item, full=full))
         else:
-            key = (item.kind, item.required, item.result)
-            # An agent's server counts once: its missing tools are an item apart (mcp_servers).
-            counted_as = (*key, item.agent_id, item.id)
-            if item.id is None or counted_as not in seen:
-                counted[key] += 1
-                seen.add(counted_as)
-    for (kind, required, result), count in counted.items():
+            hidden.append(item)
+    for (kind, required, result), count in Counter(_counted(hidden)).items():
         action = action_for(result, None)
         items.append(
             {"kind": kind, "count": count, "required": required, "result": result}

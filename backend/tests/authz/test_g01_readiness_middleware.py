@@ -64,6 +64,18 @@ async def test_a_caller_who_cannot_view_settings_counts_each_skipped_middleware(
     ]
 
 
+async def test_the_summary_counts_each_skipped_middleware(db: AsyncSession) -> None:
+    agent = await _agent(
+        db, [{"type": "shell_tool", "params": {}}, {"type": "legacy_x", "params": {}}]
+    )
+    readiness = await assess(db, agent, legacy_service())
+
+    assert readiness_service.summary(readiness) == {
+        "overall": "limited",
+        "counts": {"ready": 1, "unavailable": 2},
+    }
+
+
 async def test_moderation_without_an_openai_model_blocks_the_run(db: AsyncSession) -> None:
     agent = await _agent(db, [{"type": "openai_moderation", "params": {}}], provider="anthropic")
     readiness = await assess(db, agent, legacy_service())
