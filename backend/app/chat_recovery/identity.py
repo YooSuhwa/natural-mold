@@ -23,6 +23,7 @@ from typing import Any
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
+from app.agent_runtime.middleware_registry import never_runs
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_snapshot_catalog import (
     SnapshotCatalogBuilder,
@@ -128,7 +129,8 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         or cfg.workflow_tools
         or cfg.past_conversations  # their reads are not recorded as replay-safe
         or cfg.conversation_messages  # a request it sent is not recorded as replay-safe
-        or cfg.middleware_configs
+        # A stored type that never runs (unknown or disabled) installs nothing to replay.
+        or any(not never_runs(str(config.get("type"))) for config in cfg.middleware_configs or ())
         or cfg.model_fallback_chain
         or any(
             t.get("definition_key") == "mcp" or t.get("mcp_server_url") for t in cfg.tools_config

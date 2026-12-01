@@ -3,8 +3,9 @@
 Each link of one agent becomes ``ReadinessItem``s, checked in this order:
 
 * ``no_permission``: the planner denied the link for the 11.1 subject, or it is broken.
-* ``unavailable``: tool or MCP tool disabled, MCP server ``unreachable``/``disabled``,
-  skill or subagent row gone/archived, model missing or not visible.
+* ``unavailable``: tool or MCP tool disabled, MCP server ``unreachable``/``disabled``, an
+  MCP tool its server no longer lists (``missing_tools``), skill or subagent row
+  gone/archived, model missing or not visible.
 * credentials (no decryption): ``shared`` resources use the owner's credential,
   ``per_user`` ones the run account's binding (F-05); a missing, ``auth_needed`` or
   ``expired`` one is ``connect_by_me`` when it is the caller's to connect, else
@@ -13,7 +14,8 @@ Each link of one agent becomes ``ReadinessItem``s, checked in this order:
   the caller to connect again.
 * otherwise ``ready``.
 
-MCP tool links are reported per server (one item per server and result).
+MCP tool links are reported per server (one item per server and result; the tools a
+server no longer lists are an item apart).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ _DOWN_SERVER = frozenset({"unreachable", "disabled"})
 
 @dataclass(slots=True)
 class ReadinessItem:
-    kind: str  # llm_model | tool | mcp_server | skill | sub_agent
+    kind: str  # llm_model | tool | mcp_server | skill | sub_agent | middleware
     agent_id: UUID
     required: bool
     result: Result
@@ -51,6 +53,24 @@ class ReadinessItem:
     # The owner's credential behind an ``owner_must_connect`` item (G-04 "소유자에게 알림");
     # never presented.
     owner_credential: tuple[UUID, UUID] | None = None  # (credential id, its company)
+    # ``mcp_server`` items: the linked tools the server no longer lists (runs get a stub).
+    missing_tools: list[str] = field(default_factory=list)
+
+
+def _not_listed(tool: Any, server: Any) -> bool:
+    """The server's last successful health poll did not list this tool.
+
+    ``mcp_health_poll`` records the sweep's start as ``health_polled_at`` after
+    ``review.observe`` stamped ``last_seen_at`` on every tool the server listed, so a listed
+    tool is never older than that start. ``last_pinged_at`` cannot anchor this: the daily
+    health sweep sets it without stamping tools. A tool added since the poll waits for the
+    next one; before any successful poll nothing is known. (The MCP screen's "stale" badge
+    is a separate 7-day hint.)
+    """
+    polled = server.health_polled_at
+    if server.health_status != "ok" or polled is None:
+        return False
+    return (tool.last_seen_at or tool.created_at) < polled
 
 
 def action_for(result: str, definition_key: str | None) -> dict[str, str] | None:
@@ -174,6 +194,33 @@ class LinkAssessor:
             item.result = "unavailable"
         return self.finish(item, None)
 
+    def middlewares(self) -> list[ReadinessItem]:
+        """Configured middleware that does not run as stored (not links: no id).
+
+        A skipped one (disabled or unknown type) is optional, so the agent is ``limited``; one
+        that fails the run is required, so it is ``blocked`` before the run starts.
+        """
+        from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY, run_blocker
+
+        provider = getattr(self.agent.model, "provider", None)
+        items: list[ReadinessItem] = []
+        for config in self.agent.middleware_configs or []:
+            middleware_type = str(config.get("type") or "")
+            blocker = run_blocker(middleware_type, provider, config.get("params"))
+            if blocker is None:
+                continue
+            name = MIDDLEWARE_REGISTRY.get(middleware_type, {}).get("display_name")
+            item = ReadinessItem(
+                "middleware",
+                self.agent.id,
+                blocker == "fails",
+                "unavailable",
+                None,
+                name or middleware_type,
+            )
+            items.append(self.finish(item, None))
+        return items
+
     def sub_agent(self, link: Any) -> ReadinessItem:
         child = link.sub_agent
         required = self.verdicts.required_of("agent", link.sub_agent_id, link.required)
@@ -186,13 +233,19 @@ class LinkAssessor:
         return self.finish(item, None)
 
     async def mcp_servers(self) -> list[ReadinessItem]:
-        """One item per (server, result); ``required`` when any of its links is."""
-        grouped: dict[tuple[UUID, str], ReadinessItem] = {}
+        """One item per (server, result); ``required`` when any of its links is.
+
+        The tools the server no longer lists are an item of their own: the agent's owner
+        fixes them (``missing_tools``), while a tool unavailable for another reason waits
+        for an administrator, so each keeps its own text and ``required``.
+        """
+        grouped: dict[tuple[UUID, str, bool], ReadinessItem] = {}
         states: dict[UUID, tuple[Result, dict[str, Any] | None]] = {}
         for link in self.agent.mcp_tool_links:
             mcp_tool = link.mcp_tool
             server = getattr(mcp_tool, "server", None)
             info = None
+            missing = False
             if self.verdicts.reason("mcp_tool", link.mcp_tool_id):
                 result: Result = "no_permission"
             elif (
@@ -202,18 +255,22 @@ class LinkAssessor:
                 or server.status in _DOWN_SERVER
             ):
                 result = "unavailable"
+            elif _not_listed(mcp_tool, server):
+                result, missing = "unavailable", True
             else:
                 if server.id not in states:
                     states[server.id] = await self.credential(server, "mcp_server")
                 result, info = states[server.id]
             required = self.verdicts.required_of("mcp_tool", link.mcp_tool_id, link.required)
-            key = (server.id if server is not None else link.mcp_tool_id, result)
+            key = (server.id if server is not None else link.mcp_tool_id, result, missing)
             if key in grouped:
                 grouped[key].required = grouped[key].required or required
-                continue
-            item = self.item("mcp_server", required, result, server)
-            item.id = key[0]
-            grouped[key] = self.finish(item, info)
+            else:
+                item = self.item("mcp_server", required, result, server)
+                item.id = key[0]
+                grouped[key] = self.finish(item, info)
+            if missing:
+                grouped[key].missing_tools.append(mcp_tool.name)
         return list(grouped.values())
 
 

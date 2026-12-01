@@ -38,6 +38,7 @@ from app.agent_runtime.runtime.goal_run import (
     goal_setup_allowed,
     readable_goal_tool_configs,
 )
+from app.agent_runtime.runtime.interrupts import saved_interrupt_on
 from app.agent_runtime.runtime.memory_recall_middleware import MemoryRecallMiddleware
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
 from app.agent_runtime.runtime.model_refusal import (
@@ -366,6 +367,7 @@ def build_preparation_inputs(
         ),
         root_middleware=tuple(root_middleware),
         mcp_interrupts=not trigger,
+        saved_interrupt_on=saved_interrupt_on(cfg.middleware_configs),
         child_tools=child_tools,
         child_task_agents={
             f"root/{child.runtime_name}": child.agent_id

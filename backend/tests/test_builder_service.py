@@ -214,6 +214,29 @@ async def test_confirm_build_success(db: AsyncSession):
 
 
 @pytest.mark.asyncio
+async def test_confirm_build_leaves_out_disabled_middleware(db: AsyncSession):
+    """A recommendation from an older catalog never stores a host shell."""
+    await _seed_user(db)
+    await _seed_model(db)
+    await db.commit()
+
+    session = await create_session(db, unit_context(TEST_USER_ID), "봇")
+    session.status = BuilderStatus.CONFIRMING
+    session.draft_config = {
+        "name": "Bot",
+        "system_prompt": "p",
+        "tools": [],
+        "middlewares": ["tool_retry", "shell_tool", "anthropic_bash_tool"],
+        "model_name": "GPT-4o",
+    }
+    await db.commit()
+
+    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    assert agent is not None
+    assert agent.middleware_configs == [{"type": "tool_retry", "params": {}}]
+
+
+@pytest.mark.asyncio
 async def test_confirm_build_uses_fixed_identity_from_draft(db: AsyncSession):
     await _seed_user(db)
     await _seed_model(db)

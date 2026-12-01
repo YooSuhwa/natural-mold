@@ -5,7 +5,7 @@ The prepared adapter converts the legacy ``AgentConfig`` preparation into
 the materialization marker with a typed ``prepared_run_unsupported:<reason>``
 instead of being dropped: non-standard runtime profiles, model fallback chains,
 providers without a lease-owned single-send adapter, a missing LLM key,
-configured (non-deepagents-builtin) middleware, provider auto-middleware (e.g.
+configured (non-deepagents-builtin) middleware that runs, provider auto-middleware (e.g.
 OpenAI moderation performs its own unleased send), legacy-policy skills (they
 need ``execute_in_skill``), memory write tools (live control-plane writes,
 checked for the root and every child), ``recursion_limit`` (the frozen lease
@@ -35,6 +35,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from app.agent_runtime.lease_model_factory import SUPPORTED_PROVIDERS, LeaseModelSpec
+from app.agent_runtime.middleware_registry import never_runs
 from app.agent_runtime.runtime_config import AgentConfig
 
 UNSUPPORTED = "prepared_run_unsupported"
@@ -124,12 +125,15 @@ def configured_middleware_types(
     middleware_configs: Iterable[Mapping[str, Any]] | None,
     builtin_types: frozenset[str],
 ) -> list[str]:
-    """Configured middleware types the lease would have to install (none allowed)."""
+    """Configured middleware types the lease would have to install (none allowed).
+
+    A stored type that never runs (unknown or disabled) installs nothing on either path.
+    """
 
     return [
         str(config.get("type"))
         for config in middleware_configs or ()
-        if config.get("type") not in builtin_types
+        if config.get("type") not in builtin_types and not never_runs(str(config.get("type")))
     ]
 
 

@@ -3,7 +3,9 @@
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { WrenchIcon, LayersIcon, ServerIcon, SparklesIcon } from 'lucide-react'
+import { ErrorState } from '@/components/shared/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
+import { middlewareTypesMissingFromCatalog } from '@/lib/agents/middleware-catalog'
 import { useAttachableTools } from '@/lib/hooks/use-attachable-tools'
 import { useSkills } from '@/lib/hooks/use-skills'
 import { useAllMcpTools } from '@/lib/hooks/use-mcp-servers'
@@ -191,10 +193,12 @@ function MiddlewaresBox({
 }) {
   const t = useTranslations('agent.settings')
   const tc = useTranslations('common')
+  const tm = useTranslations('agent.visualSettings.addMiddlewaresDialog')
   const [open, setOpen] = useState(false)
-  const { data: middlewares } = useMiddlewares()
+  const { data: middlewares, isError, refetch } = useMiddlewares()
 
   const selected = middlewares?.filter((mw) => selectedMiddlewareTypes.has(mw.type)) ?? []
+  const missing = middlewareTypesMissingFromCatalog(selectedMiddlewareTypes, middlewares)
 
   return (
     <div className="rounded-lg border">
@@ -207,9 +211,13 @@ function MiddlewaresBox({
       </div>
       {!middlewares ? (
         <div className="p-3">
-          <Skeleton className="h-12 w-full" />
+          {isError ? (
+            <ErrorState title={tm('loadFailed')} onRetry={() => void refetch()} />
+          ) : (
+            <Skeleton className="h-12 w-full" />
+          )}
         </div>
-      ) : selected.length === 0 ? (
+      ) : selected.length + missing.length === 0 ? (
         <div className="px-4 py-6 text-center text-sm text-muted-foreground">
           {t('middlewaresEmpty')}
         </div>
@@ -220,7 +228,17 @@ function MiddlewaresBox({
               key={mw.type}
               icon={<LayersIcon className="size-3.5 text-muted-foreground" />}
               name={mw.display_name}
+              note={mw.disabled_reason ? tm('disabledShort') : undefined}
               onRemove={() => onToggleMiddleware(mw.type)}
+            />
+          ))}
+          {missing.map((type) => (
+            <Row
+              key={type}
+              icon={<LayersIcon className="size-3.5 text-muted-foreground" />}
+              name={type}
+              note={tm('missingShort')}
+              onRemove={() => onToggleMiddleware(type)}
             />
           ))}
         </div>

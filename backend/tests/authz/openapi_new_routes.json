@@ -54998,10 +54998,25 @@
             "tool",
             "mcp_server",
             "skill",
-            "sub_agent"
+            "sub_agent",
+            "middleware"
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "missing_tools": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Missing Tools"
         },
         "name": {
           "anyOf": [

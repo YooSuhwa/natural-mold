@@ -4,10 +4,12 @@ import { useMemo, useState } from 'react'
 import { LayersIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { ErrorState } from '@/components/shared/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { middlewareTypesMissingFromCatalog } from '@/lib/agents/middleware-catalog'
 import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import type { MiddlewareRegistryItem } from '@/lib/types'
 
@@ -51,9 +53,11 @@ export function MiddlewaresDialog({
   allMiddlewares: providedAll,
 }: MiddlewaresDialogProps) {
   const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
-  const { data: fetched } = useMiddlewares()
+  const { data: fetched, isError, refetch } = useMiddlewares()
   const allMiddlewares = useMemo(() => providedAll ?? fetched ?? [], [providedAll, fetched])
   const isLoading = !providedAll && !fetched
+  // No catalog because its request failed: the skeletons would wait for nothing.
+  const loadFailed = isLoading && isError
 
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<CategoryFilter>('all')
@@ -62,10 +66,15 @@ export function MiddlewaresDialog({
     () => allMiddlewares.filter((m) => selectedTypes.has(m.type)),
     [allMiddlewares, selectedTypes],
   )
+  // Not allMiddlewares: it is [] while the catalog loads, which would list every saved type.
+  const missing = useMemo(
+    () => middlewareTypesMissingFromCatalog(selectedTypes, providedAll ?? fetched),
+    [selectedTypes, providedAll, fetched],
+  )
   const available = useMemo(() => {
     const q = query.trim().toLowerCase()
     return allMiddlewares
-      .filter((m) => !selectedTypes.has(m.type) && !m.superseded_by)
+      .filter((m) => !selectedTypes.has(m.type) && !m.superseded_by && !m.disabled_reason)
       .filter((m) => (category === 'all' ? true : m.category === category))
       .filter((m) =>
         !q
@@ -84,24 +93,29 @@ export function MiddlewaresDialog({
         description={t('description')}
       />
       <DialogShell.Body>
-        <div className="grid gap-6 md:grid-cols-2">
-          <CurrentColumn
-            isLoading={isLoading}
-            selected={selected}
-            onRemove={onToggleMiddleware}
-            t={t}
-          />
-          <AvailableColumn
-            isLoading={isLoading}
-            available={available}
-            query={query}
-            onQueryChange={setQuery}
-            category={category}
-            onCategoryChange={setCategory}
-            onAdd={onToggleMiddleware}
-            tc={t}
-          />
-        </div>
+        {loadFailed ? (
+          <ErrorState title={t('loadFailed')} onRetry={() => void refetch()} />
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2">
+            <CurrentColumn
+              isLoading={isLoading}
+              selected={selected}
+              missing={missing}
+              onRemove={onToggleMiddleware}
+              t={t}
+            />
+            <AvailableColumn
+              isLoading={isLoading}
+              available={available}
+              query={query}
+              onQueryChange={setQuery}
+              category={category}
+              onCategoryChange={setCategory}
+              onAdd={onToggleMiddleware}
+              tc={t}
+            />
+          </div>
+        )}
       </DialogShell.Body>
     </DialogShell>
   )
@@ -110,26 +124,34 @@ export function MiddlewaresDialog({
 function CurrentColumn({
   isLoading,
   selected,
+  missing,
   onRemove,
   t,
 }: {
   isLoading: boolean
   selected: MiddlewareRegistryItem[]
+  missing: string[]
   onRemove: (type: string) => void
   t: ReturnType<typeof useTranslations>
 }) {
+  const count = selected.length + missing.length
   return (
     <section className="flex min-h-0 flex-col">
-      <h3 className="mb-3 text-sm font-medium">{t('current', { count: selected.length })}</h3>
+      <h3 className="mb-3 text-sm font-medium">{t('current', { count })}</h3>
       <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1 sm:h-[60vh]">
         {isLoading ? (
           <Skeleton className="h-20 w-full" />
-        ) : selected.length === 0 ? (
+        ) : count === 0 ? (
           <EmptyBox>{t('selectedEmpty')}</EmptyBox>
         ) : (
-          selected.map((m) => (
-            <SelectedCard key={m.type} item={m} onRemove={() => onRemove(m.type)} />
-          ))
+          <>
+            {selected.map((m) => (
+              <SelectedCard key={m.type} item={m} onRemove={() => onRemove(m.type)} />
+            ))}
+            {missing.map((type) => (
+              <MissingCard key={type} type={type} onRemove={() => onRemove(type)} />
+            ))}
+          </>
         )}
       </div>
     </section>
@@ -207,25 +229,53 @@ function SelectedCard({ item, onRemove }: { item: MiddlewareRegistryItem; onRemo
       subtitle={
         <>
           <p className="truncate font-mono moldy-ui-caption text-muted-foreground">{item.type}</p>
-          {item.superseded_by ? (
+          {item.disabled_reason ? (
+            <p className="moldy-ui-caption text-muted-foreground">
+              {t.has(`disabledReason.${item.disabled_reason}`)
+                ? t(`disabledReason.${item.disabled_reason}`)
+                : t('disabled')}
+            </p>
+          ) : item.superseded_by ? (
             <p className="moldy-ui-caption text-muted-foreground">{t('superseded')}</p>
           ) : null}
         </>
       }
       categoryBadgeVariant="secondary"
-      action={
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onRemove}
-          className="shrink-0"
-          aria-label={t('removeNamed', { name: item.display_name })}
-        >
-          <Trash2Icon className="size-3.5" />
-          {t('remove')}
-        </Button>
-      }
+      action={<RemoveButton name={item.display_name} onRemove={onRemove} />}
     />
+  )
+}
+
+/** A saved type the catalog does not list, shown by its type so it can be removed. */
+function MissingCard({ type, onRemove }: { type: string; onRemove: () => void }) {
+  const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
+  return (
+    <div className="flex items-center gap-3 rounded-lg border p-3">
+      <span className="moldy-dashboard-action-icon moldy-status-warn flex size-8 shrink-0 items-center justify-center rounded-md">
+        <LayersIcon className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-mono text-sm font-medium">{type}</p>
+        <p className="moldy-ui-caption text-muted-foreground">{t('missing')}</p>
+      </div>
+      <RemoveButton name={type} onRemove={onRemove} />
+    </div>
+  )
+}
+
+function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }) {
+  const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={onRemove}
+      className="shrink-0"
+      aria-label={t('removeNamed', { name })}
+    >
+      <Trash2Icon className="size-3.5" />
+      {t('remove')}
+    </Button>
   )
 }
 

@@ -9,7 +9,13 @@ export type ReadinessResult =
   | 'owner_must_connect'
   | 'unavailable'
 export type ReadinessOverall = 'ready' | 'needs_connection' | 'limited' | 'blocked'
-export type ReadinessKind = 'llm_model' | 'tool' | 'mcp_server' | 'skill' | 'sub_agent'
+export type ReadinessKind =
+  | 'llm_model'
+  | 'tool'
+  | 'mcp_server'
+  | 'skill'
+  | 'sub_agent'
+  | 'middleware'
 
 export interface ReadinessCredential {
   mode: string
@@ -37,6 +43,8 @@ export interface ReadinessItem {
   count?: number
   credential?: ReadinessCredential
   action?: ReadinessAction | null
+  /** `unavailable` `mcp_server` items: the linked tools the server no longer lists. */
+  missing_tools?: string[]
 }
 
 export interface AgentReadiness {

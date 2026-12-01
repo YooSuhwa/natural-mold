@@ -51,9 +51,11 @@ def _blocked_stub(name: str, reason: str) -> BaseTool:
     return attach_tool_risk(tool, mcp_tool_risk(name))
 
 
-def split_blocked(configs: list[dict]) -> tuple[list[dict], list[BaseTool]]:
+def split_blocked(configs: list[dict]) -> tuple[list[dict], list[tuple[dict, BaseTool]]]:
+    """The configs that may connect, and a stub per blocked one (with its config, so the
+    loader renames it like the live tool of that server)."""
     allowed: list[dict] = []
-    stubs: list[BaseTool] = []
+    stubs: list[tuple[dict, BaseTool]] = []
     for config in configs:
         reason = mcp_destination_error(config)
         if reason is None:
@@ -62,9 +64,8 @@ def split_blocked(configs: list[dict]) -> tuple[list[dict], list[BaseTool]]:
         name = str(config.get("mcp_tool_name") or config.get("name"))
         logger.warning("MCP tool %s blocked by credential destination: %s", name, reason)
         stub = _blocked_stub(name, reason)
-        stubs.append(
-            attach_tool_ref(stub, ref_from_config({"definition_key": "mcp", **config}, name=name))
-        )
+        ref = ref_from_config({"definition_key": "mcp", **config}, name=name)
+        stubs.append((config, attach_tool_ref(stub, ref)))
     return allowed, stubs
 
 

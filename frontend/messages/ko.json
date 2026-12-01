@@ -2177,6 +2177,17 @@
         "remove": "제거",
         "removeNamed": "{name} 제거",
         "superseded": "가드레일로 대체됐습니다. 가드레일이 같은 값을 검사하면 이 미들웨어는 실행되지 않습니다.",
+        "disabled": "더 이상 실행되지 않습니다. 제거해 주세요.",
+        "disabledReason": {
+          "host_execution": "서버에서 명령을 실행하는 기능이라 막았습니다. 제거해 주세요.",
+          "workspace_files": "작업 공간의 파일 검색(glob·grep)이 같은 일을 합니다. 제거해 주세요.",
+          "agent_fallback_models": "대체 모델은 모델 설정의 대체 모델 목록에서 정합니다. 제거해 주세요.",
+          "test_only": "테스트용 기능이라 실행되지 않습니다. 제거해 주세요."
+        },
+        "disabledShort": "실행 안 됨",
+        "missing": "미들웨어 목록에 없는 항목이라 저장된 설정이 에이전트 실행에 쓰이지 않습니다. 제거해 주세요.",
+        "missingShort": "목록에 없음",
+        "loadFailed": "미들웨어 목록을 불러오지 못했습니다.",
         "selectToPreview": "미리보기할 미들웨어를 선택하세요",
         "configSchema": "설정 스키마",
         "providerOnly": "{provider} 전용",
@@ -7737,7 +7748,8 @@
         "tool": "도구",
         "mcp_server": "MCP 서버",
         "skill": "스킬",
-        "sub_agent": "하위 에이전트"
+        "sub_agent": "하위 에이전트",
+        "middleware": "미들웨어"
       },
       "counted": "{kind} {count}개",
       "result": {
@@ -7747,7 +7759,10 @@
         "owner_must_connect": "소유자 계정 연결이 필요해요",
         "no_permission": "권한이 없어 이번 실행에서 제외돼요",
         "no_permission_required": "권한이 없어 실행할 수 없어요",
-        "unavailable": "관리자 점검을 기다리고 있어요"
+        "unavailable": "관리자 점검을 기다리고 있어요",
+        "middleware_fails": "이 미들웨어 설정으로는 실행되지 않아요. 에이전트 설정을 바꿔야 해요",
+        "middleware_skipped": "이 미들웨어는 실행할 때 빠져요",
+        "mcp_tool_missing": "서버가 더 이상 제공하지 않는 도구예요: {tools}. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요"
       },
       "chip": {
         "ready": "사용 가능",

@@ -16,6 +16,7 @@ interface ChatEmptyStateProps {
 const MAX_CAPABILITY_CHIPS = 6
 
 interface CapabilityChip {
+  readonly id: string
   readonly kind: 'skill' | 'tool' | 'mcp'
   readonly name: string
 }
@@ -23,9 +24,9 @@ interface CapabilityChip {
 function capabilityChips(agent: Agent | undefined): CapabilityChip[] {
   if (!agent) return []
   return [
-    ...(agent.skills ?? []).map((s) => ({ kind: 'skill' as const, name: s.name })),
-    ...(agent.tools ?? []).map((t) => ({ kind: 'tool' as const, name: t.name })),
-    ...(agent.mcp_tools ?? []).map((m) => ({ kind: 'mcp' as const, name: m.name })),
+    ...(agent.skills ?? []).map((s) => ({ id: s.id, kind: 'skill' as const, name: s.name })),
+    ...(agent.tools ?? []).map((t) => ({ id: t.id, kind: 'tool' as const, name: t.name })),
+    ...(agent.mcp_tools ?? []).map((m) => ({ id: m.id, kind: 'mcp' as const, name: m.name })),
   ]
 }
 
@@ -92,7 +93,7 @@ export function ChatEmptyState({ agent, fallback }: ChatEmptyStateProps) {
           >
             {visibleCapabilities.map((capability) => (
               <span
-                key={`${capability.kind}-${capability.name}`}
+                key={`${capability.kind}-${capability.id}`}
                 className="inline-flex items-center gap-1 rounded-full border border-border bg-background/80 px-2.5 py-1 text-xs text-muted-foreground"
               >
                 <CapabilityIcon kind={capability.kind} />

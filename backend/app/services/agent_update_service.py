@@ -10,6 +10,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import validate_identity_mode
+from app.agent_runtime.middleware_registry import (
+    reject_invalid_params,
+    reject_newly_disabled,
+    reject_unknown_types,
+)
 from app.agent_runtime.runtime_policy import runtime_policy_to_json
 from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
@@ -108,6 +113,19 @@ async def update_agent(
     if data.model_params is not None:
         agent.model_params = data.model_params
     if data.middleware_configs is not None:
+        stored = agent.middleware_configs or []
+        reject_unknown_types(
+            (mc.type for mc in data.middleware_configs),
+            (str(mc.get("type")) for mc in stored),
+        )
+        reject_newly_disabled(
+            (mc.type for mc in data.middleware_configs),
+            (str(mc.get("type")) for mc in stored),
+        )
+        reject_invalid_params(
+            ((mc.type, mc.params) for mc in data.middleware_configs),
+            ((str(mc.get("type")), mc.get("params", {})) for mc in stored),
+        )
         agent.middleware_configs = [mc.model_dump() for mc in data.middleware_configs]
     if "runtime_policy" in data.model_fields_set:
         await validate_agent_capabilities(db, context.tenant_id, data.runtime_policy)

@@ -4,8 +4,9 @@
 ``TTL_SECONDS`` (60 s) in this process. Any committed change that can move a 12.1 result
 clears the whole cache: grants and their outbox apply (``resource_grants``,
 ``authz_outbox`` — ``processed_at`` is set once the tuples landed), memberships, per-user
-connections, credential status, MCP server/tool status, tool/model/skill/agent rows,
-link status (broken links) and catalog policy (``organizations``/``tenants`` settings).
+connections, credential status, MCP server/tool status, the MCP health poll (a tool its
+server no longer lists), tool/model/skill/agent rows, link status (broken links) and
+catalog policy (``organizations``/``tenants`` settings).
 Detection is session-wide: ORM inserts/deletes of those classes, updates of the listed
 columns, and bulk ``DELETE``/``INSERT`` or ``UPDATE`` of a listed column on their tables
 mark the session; ``after_commit`` clears. Limits: other processes rely on the TTL; a
@@ -45,10 +46,20 @@ _CREDENTIALED = frozenset(
 )
 # Class -> the columns whose UPDATE can move a 12.1 result (``None``: any column). Inserts
 # and deletes of these classes always count; e.g. ``health_status``, ``last_pinged_at``,
-# ``last_seen_at``, ``last_used_at`` or ``updated_at`` alone never flush the cache.
+# ``last_used_at`` or ``updated_at`` alone never flush the cache. Each MCP health poll
+# writes ``health_polled_at`` (with ``health_status``) and stamps listed tools'
+# ``last_seen_at``: together they say which linked tools a server no longer lists.
 WATCHED: dict[type, frozenset[str] | None] = {
     Agent: frozenset(
-        {"identity_mode", "model_id", "llm_credential_id", "archived_at", "user_id", "org_id"}
+        {
+            "identity_mode",
+            "model_id",
+            "llm_credential_id",
+            "archived_at",
+            "user_id",
+            "org_id",
+            "middleware_configs",  # a middleware that cannot run (readiness_items)
+        }
     ),
     AgentToolLink: _LINK,
     AgentMcpToolLink: _LINK,
@@ -57,9 +68,9 @@ WATCHED: dict[type, frozenset[str] | None] = {
     AuthzOutbox: frozenset({"processed_at"}),  # tuples landed in OpenFGA
     Credential: frozenset({"status", "user_id", "org_id", "definition_key", "is_system"}),
     GroupMember: None,
-    McpServer: _CREDENTIALED | {"status", "url"},
-    McpTool: frozenset({"enabled", "server_id"}),
-    Model: frozenset({"is_visible", "default_credential_id"}),
+    McpServer: _CREDENTIALED | {"status", "url", "health_polled_at"},
+    McpTool: frozenset({"enabled", "server_id", "last_seen_at"}),
+    Model: frozenset({"is_visible", "default_credential_id", "provider"}),
     Organization: frozenset({"status", "settings"}),  # settings: catalog policy
     OrganizationMember: None,
     ResourceCredentialBinding: None,

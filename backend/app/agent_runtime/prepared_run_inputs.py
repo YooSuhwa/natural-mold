@@ -127,6 +127,9 @@ class PreparationInputs:
     # Interactive (non-trigger) runs: merge each discovered MCP tool's required
     # approval policy into ``interrupt_on`` before compile and digest.
     mcp_interrupts: bool = False
+    # The root's ``human_in_the_loop`` entries as saved: ``mcp_interrupt_on`` puts an ask
+    # saved for an MCP tool under the name the lease gave it.
+    saved_interrupt_on: Mapping[str, Any] = field(default_factory=dict)
     skills: list[str] | None = None
     memory: list[str] | None = None
     checkpoint_id: str | None = None

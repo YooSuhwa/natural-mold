@@ -1,26 +1,34 @@
-"""Shared chat-model instance cache, cache keys, client cleanup and SSL context."""
+"""Shared chat-model and moderation client caches, cache keys, client cleanup and SSL context."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import json
 import logging
 import os
 import ssl
+import weakref
 from collections import OrderedDict
 from collections.abc import Awaitable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import certifi
 from langchain_core.language_models import BaseChatModel
+
+if TYPE_CHECKING:
+    import httpx
+    from openai import AsyncOpenAI, OpenAI
 
 logger = logging.getLogger("app.agent_runtime.model_factory")
 
 _MODEL_CACHE_MAXSIZE = 64
 _MODEL_CACHE: OrderedDict[tuple[Any, ...], BaseChatModel] = OrderedDict()
+# Keyed by (key fingerprint, base URL), never by the key itself.
+_MODERATION_CLIENTS: OrderedDict[tuple[str | None, str], tuple[OpenAI, AsyncOpenAI]] = OrderedDict()
 
 
 def _api_key_fingerprint(api_key: str | None) -> str | None:
@@ -98,12 +106,62 @@ def _close_cached_model(model: BaseChatModel) -> None:
         _close_maybe_async(getattr(model, attr, None))
 
 
+def _aclose_on(loop: asyncio.AbstractEventLoop, http: httpx.AsyncClient) -> None:
+    """Close a dropped async pool on the loop its connections belong to, from any thread.
+
+    The finalizer of the SDK client that used the pool calls it wherever the collector runs:
+    on another thread, inside another loop or outside any. Once that loop has closed there is
+    nothing to close the pool on; its sockets go with their transports.
+    """
+    with contextlib.suppress(RuntimeError):  # the loop has closed
+        loop.call_soon_threadsafe(lambda: loop.create_task(http.aclose()))
+
+
+def moderation_clients(api_key: str, base_url: str) -> tuple[OpenAI, AsyncOpenAI]:
+    """The ``openai_moderation`` clients for one key and endpoint, kept like cached models.
+
+    Reused across runs and bounded by ``_MODEL_CACHE_MAXSIZE``. A run keeps the pair it was
+    given for its whole turn, so eviction and ``clear_model_cache`` only drop a pair, and each
+    pool is closed once its SDK client is collected: httpx does not close a client's
+    connection pool when it is garbage collected, so a pair built per run stayed open.
+    """
+    slot = (_api_key_fingerprint(api_key), base_url)
+    cached = _MODERATION_CLIENTS.get(slot)
+    if cached is not None:
+        _MODERATION_CLIENTS.move_to_end(slot)
+        return cached
+    from openai import AsyncOpenAI, OpenAI
+
+    # Call-time lookup so a test that replaces the outbound constructors sees them.
+    from app.outbound.client import outbound_http_client, outbound_sync_http_client
+
+    sync_http = outbound_sync_http_client(timeout=5.0)
+    async_http = outbound_http_client(timeout=5.0)
+    clients = (
+        OpenAI(api_key=api_key, base_url=base_url, http_client=sync_http),
+        AsyncOpenAI(api_key=api_key, base_url=base_url, http_client=async_http),
+    )
+    # The finalizers hold the pools, never the SDK clients, and do not run at exit.
+    weakref.finalize(clients[0], sync_http.close).atexit = False
+    with contextlib.suppress(RuntimeError):  # made outside a loop: no loop owns its pool
+        loop = asyncio.get_running_loop()
+        weakref.finalize(clients[1], _aclose_on, loop, async_http).atexit = False
+    _MODERATION_CLIENTS[slot] = clients
+    while len(_MODERATION_CLIENTS) > _MODEL_CACHE_MAXSIZE:
+        _MODERATION_CLIENTS.popitem(last=False)
+    return clients
+
+
 def clear_model_cache() -> None:
-    """Clear cached model instances and close owned HTTP clients when present."""
+    """Clear cached model instances, closing their HTTP clients, and the moderation clients.
+
+    A moderation pair is only dropped: a run may still hold it (``moderation_clients``).
+    """
 
     while _MODEL_CACHE:
         _, model = _MODEL_CACHE.popitem()
         _close_cached_model(model)
+    _MODERATION_CLIENTS.clear()
 
 
 # SSL 컨텍스트.

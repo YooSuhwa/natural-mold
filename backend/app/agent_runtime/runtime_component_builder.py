@@ -88,6 +88,7 @@ from app.agent_runtime.runtime.models import (
     _model_chain,
     _model_constructor_params,
     _resolve_middleware_model_params,
+    _with_moderation_clients,
 )
 from app.agent_runtime.runtime.models import (
     single_send_candidate as _single_send_candidate,  # noqa: F401 - preparation binding
@@ -232,6 +233,7 @@ __all__ += ["_parse_uuid", "_prepare_agent", "_prepare_runtime_components"]
 __all__ += ["_prepare_runtime_components_impl", "_prepare_skill_builder_components"]
 __all__ += ["_prepare_skill_builder_components_impl", "_recalled_memory_briefs"]
 __all__ += ["_resolve_middleware_model_params", "_runtime_db_session_factory_impl"]
+__all__ += ["_with_moderation_clients"]
 __all__ += ["_runtime_preparation_bindings", "_scoped_runtime_backend"]
 __all__ += ["_scoped_runtime_backend_impl", "_selected_skill_slugs", "_selected_skill_slugs_impl"]
 __all__ += ["_stored_filesystem_tool_names", "_system_prompt_with_temporal_context"]

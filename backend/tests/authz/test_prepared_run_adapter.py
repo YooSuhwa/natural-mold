@@ -155,6 +155,12 @@ async def _middleware(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent.middleware_configs = [{"type": "model_retry", "params": {}}]
 
 
+async def _moderation(db: AsyncSession, seeded: akit.Seeded) -> None:
+    agent = await db.get(Agent, seeded.graph.agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
+
+
 async def _recursion(db: AsyncSession, seeded: akit.Seeded) -> None:
     agent = await db.get(Agent, seeded.graph.agent_id)
     assert agent is not None
@@ -189,7 +195,8 @@ async def _attachment(db: AsyncSession, seeded: akit.Seeded) -> None:
 # case -> (overrides, expected reason suffix)
 CASES: dict[str, tuple[dict[str, Any], str]] = {
     "middleware": ({"mutate": _middleware}, "middleware:model_retry"),
-    "provider_middleware": ({"provider": "openai"}, "provider_middleware:openai"),
+    "moderation": ({"mutate": _moderation}, "middleware:openai_moderation"),
+    "provider_middleware": ({"provider_middleware": True}, "provider_middleware:anthropic"),
     "memory_tools": ({"memory": ["propose"]}, ":memory_tools"),
     "child_memory_tools": ({"memory": ["off", "propose"]}, ":child:{child}:memory_tools"),
     "recursion_limit": ({"mutate": _recursion}, "recursion_limit"),
@@ -234,6 +241,13 @@ async def test_unsupported_shapes_fail_typed_before_marker(
             return [{"provider": "anthropic", "model_name": "x", "base_url": None}]
 
         monkeypatch.setattr(conversation_stream_service, "resolve_fallback_chain", chain)
+    if options.get("provider_middleware"):
+        # No provider requires middleware today; the branch stays for one that does.
+        from app.agent_runtime import runtime_component_builder
+
+        monkeypatch.setattr(
+            runtime_component_builder, "get_provider_middleware", lambda _provider: ["provider"]
+        )
     seed_options = {k: options[k] for k in ("provider", "policy") if k in options}
     seeded = await akit.seed(db, **seed_options)
     if "mutate" in options:
@@ -251,6 +265,32 @@ async def test_unsupported_shapes_fail_typed_before_marker(
     async with TestSession() as check:
         row = await check.get(ConversationRun, seeded.run_id)
     assert row is not None and row.status == "queued" and row.runtime_materialized_at is None
+
+
+@pytest.mark.asyncio
+async def test_stored_middleware_that_never_runs_does_not_keep_the_run_off_the_lease(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disabled or unknown stored type installs nothing on either path (one that runs
+    still refuses: ``CASES["middleware"]``)."""
+    kit.fresh_registry(monkeypatch)
+    akit.patch_keys(monkeypatch)
+    seeded = await akit.seed(db)
+    for agent_id in (seeded.graph.agent_id, seeded.child_agent_id):
+        agent = await db.get(Agent, agent_id)
+        assert agent is not None
+        agent.middleware_configs = [
+            {"type": "shell_tool", "params": {"startup_commands": ["id"]}},
+            {"type": "retired_type", "params": {}},
+        ]
+    await db.commit()
+    prepare = akit.resolver(seeded, tmp_path, akit.Memory())
+
+    lease, _ = await akit.materialize(seeded, prepare, _scripts(seeded), kit.FakeMcpServer())
+
+    assert lease.binding.run_id == seeded.run_id
+    assert f"root/{seeded.child_name}" in lease.binding.participant_paths
+    await get_prepared_run_registry().terminalize(seeded.run_id)
 
 
 def test_prepared_run_lease_gate_defaults_off() -> None:

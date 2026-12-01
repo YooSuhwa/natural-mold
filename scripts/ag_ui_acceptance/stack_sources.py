@@ -70,7 +70,7 @@ def stage_probe_files(here: Path, run_root: Path) -> Path:
 
 
 def _python_versions(repo: Path, require_protocol: bool) -> dict[str, str]:
-    expected = {"deepagents": "0.7.42", "langgraph": "1.2.24"}
+    expected = {"deepagents": "0.7.43", "langgraph": "1.2.24"}
     with (repo / "backend/uv.lock").open("rb") as source:
         packages = tomllib.load(source)["package"]
     locked = {row["name"]: row["version"] for row in packages}

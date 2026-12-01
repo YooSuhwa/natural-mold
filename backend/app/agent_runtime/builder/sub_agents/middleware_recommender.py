@@ -69,7 +69,13 @@ async def recommend_middlewares(
     """Intent + 도구 기반으로 미들웨어를 추천한다."""
     description = _build_task_description(intent, tools, middlewares_catalog)
 
-    valid_types = {m.get("type", "").lower() for m in middlewares_catalog}
+    # The catalog's spelling for each type, also found by the class name the catalog shows
+    # beside it (``ToolRetryMiddleware``): finalization keeps only exact catalog keys, so
+    # another spelling shown on the approval card would be dropped from the agent.
+    catalog_keys = {m.get("type", "").lower(): m.get("type", "") for m in middlewares_catalog}
+    for m in middlewares_catalog:
+        if m.get("name"):
+            catalog_keys.setdefault(m["name"].lower(), m.get("type", ""))
 
     try:
         raw_list = await invoke_with_json_retry(
@@ -86,10 +92,13 @@ async def recommend_middlewares(
         recommendations: list[MiddlewareRecommendation] = []
         for item in raw_list:
             name = item.get("middleware_name", "")
-            if name.lower() in valid_types:
-                recommendations.append(MiddlewareRecommendation(**item))
-            else:
+            key = catalog_keys.get(name.lower())
+            if key is None:
                 logger.warning("Filtered out non-existent middleware: %s", name)
+            # Once per type: two spellings of one type would store it twice, and a run
+            # refuses duplicate middleware.
+            elif key not in {r.middleware_name for r in recommendations}:
+                recommendations.append(MiddlewareRecommendation(**{**item, "middleware_name": key}))
         return recommendations
     except (ValueError, TypeError) as exc:
         logger.error("Middleware recommendation failed after retries: %s", exc)

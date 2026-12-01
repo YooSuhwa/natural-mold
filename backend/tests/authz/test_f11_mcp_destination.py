@@ -65,9 +65,11 @@ def test_mcp_call_time_checks_allowed_hosts_https_and_the_token_resource(
 
 
 async def test_blocked_mcp_tools_become_stubs_and_never_connect() -> None:
-    allowed, stubs = split_blocked([_config(hosts=["elsewhere.example.com"])])
+    config = _config(hosts=["elsewhere.example.com"])
+    allowed, stubs = split_blocked([config])
     assert allowed == []
-    [stub] = stubs
+    [(blocked_config, stub)] = stubs
+    assert blocked_config is config
     assert "cannot send its credential" in await stub.ainvoke({})
 
 

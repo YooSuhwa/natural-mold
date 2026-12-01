@@ -2,7 +2,7 @@ import { toast } from 'sonner'
 
 import { ReadinessDialog } from '@/components/readiness/readiness-dialog'
 import type { AgentReadiness } from '@/lib/types/readiness'
-import { render, screen, userEvent, waitFor } from '../../test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 
 const readiness = vi.hoisted(() => ({ get: vi.fn(), notifyOwner: vi.fn(), summary: vi.fn() }))
 const bindings = vi.hoisted(() => ({ bind: vi.fn(), list: vi.fn(), unbind: vi.fn() }))
@@ -103,6 +103,139 @@ describe('ReadinessDialog (S21) and the per-user connection dialog (S23)', () =>
       ),
     )
     expect(screen.getByRole('button', { name: '소유자에게 알림' })).toBeEnabled()
+  })
+
+  it('tells which middleware blocks the run and which one is only left out', async () => {
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [
+        {
+          kind: 'middleware',
+          name: 'OpenAI 콘텐츠 모더레이션',
+          required: true,
+          result: 'unavailable',
+        },
+        { kind: 'middleware', name: '쉘 명령어 실행', required: false, result: 'unavailable' },
+      ],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    const row = async (name: string) => {
+      const item = (await screen.findByText(name)).closest('li')
+      expect(item).not.toBeNull()
+      return within(item as HTMLElement)
+    }
+    const moderation = await row('OpenAI 콘텐츠 모더레이션')
+    expect(moderation.getByText(/이 미들웨어 설정으로는 실행되지 않아요/)).toBeInTheDocument()
+    expect(moderation.getByText(/필수/)).toBeInTheDocument()
+    const shell = await row('쉘 명령어 실행')
+    expect(shell.getByText(/이 미들웨어는 실행할 때 빠져요/)).toBeInTheDocument()
+    expect(shell.getByText(/선택/)).toBeInTheDocument()
+    expect(screen.queryByText(/관리자 점검을 기다리고 있어요/)).not.toBeInTheDocument()
+  })
+
+  it('names the MCP tools a server no longer lists and how to fix them', async () => {
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [
+        {
+          kind: 'mcp_server',
+          id: 'srv-1',
+          name: 'Notion',
+          required: true,
+          result: 'unavailable',
+          missing_tools: ['crawl', 'fetch'],
+        },
+        { kind: 'mcp_server', id: 'srv-2', name: 'Jira', required: false, result: 'unavailable' },
+      ],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    const row = async (name: string) => {
+      const item = (await screen.findByText(name)).closest('li')
+      expect(item).not.toBeNull()
+      return within(item as HTMLElement)
+    }
+    const notion = await row('Notion')
+    expect(
+      notion.getByText(
+        '서버가 더 이상 제공하지 않는 도구예요: crawl, fetch. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요 · 필수',
+      ),
+    ).toBeInTheDocument()
+    const jira = await row('Jira') // a server that is down keeps the administrator text
+    expect(jira.getByText(/관리자 점검을 기다리고 있어요/)).toBeInTheDocument()
+  })
+
+  it('shows the missing tools of a server apart from its switched-off ones', async () => {
+    const error = vi.spyOn(console, 'error')
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [
+        {
+          kind: 'mcp_server',
+          id: 'srv-1',
+          name: 'Notion',
+          required: false,
+          result: 'unavailable',
+          missing_tools: ['fetch'],
+        },
+        { kind: 'mcp_server', id: 'srv-1', name: 'Notion', required: true, result: 'unavailable' },
+      ],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    const [missing, switchedOff] = (await screen.findAllByText('Notion')).map((name) =>
+      within(name.closest('li') as HTMLElement),
+    )
+    expect(
+      missing.getByText(
+        '서버가 더 이상 제공하지 않는 도구예요: fetch. MCP 서버 화면에서 도구를 새로고침하거나 에이전트에서 빼야 해요 · 선택',
+      ),
+    ).toBeInTheDocument()
+    expect(switchedOff.getByText('관리자 점검을 기다리고 있어요 · 필수')).toBeInTheDocument()
+    const sameKey = error.mock.calls.filter(([message]) => String(message).includes('same key'))
+    error.mockRestore()
+    expect(sameKey).toEqual([])
+  })
+
+  it('shows a parent and its subagent apart when both link one server', async () => {
+    const error = vi.spyOn(console, 'error')
+    const missing = (agentId: string, tool: string) => ({
+      kind: 'mcp_server' as const,
+      id: 'srv-1',
+      agent_id: agentId,
+      name: 'Notion',
+      required: true,
+      result: 'unavailable' as const,
+      missing_tools: [tool],
+    })
+    readiness.get.mockResolvedValue({
+      overall: 'blocked',
+      identity_mode: 'per_user',
+      items: [missing('agent-1', 'fetch'), missing('sub-1', 'crawl')],
+    } satisfies AgentReadiness)
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    expect(await screen.findByText(/제공하지 않는 도구예요: fetch\./)).toBeInTheDocument()
+    expect(screen.getByText(/제공하지 않는 도구예요: crawl\./)).toBeInTheDocument()
+    const sameKey = error.mock.calls.filter(([message]) => String(message).includes('same key'))
+    error.mockRestore()
+    expect(sameKey).toEqual([])
+  })
+
+  it('keeps rows without an agent id apart when the settings are hidden', async () => {
+    const error = vi.spyOn(console, 'error')
+    // A parent and its subagent both ask the caller to connect one per-user server.
+    readiness.get.mockResolvedValue({ ...body, items: [body.items[0], body.items[0]] })
+    render(<ReadinessDialog open onOpenChange={vi.fn()} agentId="agent-1" />)
+
+    expect(await screen.findAllByRole('button', { name: '연결하기' })).toHaveLength(2)
+    const sameKey = error.mock.calls.filter(([message]) => String(message).includes('same key'))
+    error.mockRestore()
+    expect(sameKey).toEqual([])
   })
 
   it('offers a retry when the check cannot be loaded', async () => {

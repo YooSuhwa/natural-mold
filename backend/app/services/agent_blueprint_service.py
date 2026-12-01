@@ -9,7 +9,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
+from app.agent_runtime.middleware_registry import (
+    MIDDLEWARE_REGISTRY,
+    is_disabled,
+    valid_middleware_params,
+)
 from app.agent_runtime.runtime_policy import (
     RuntimePolicyV1,
     resolve_runtime_policy,
@@ -147,8 +151,8 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
     """Validate publisher-controlled middleware configs against the catalog.
 
     Unknown keys are rejected with ``marketplace_invalid_package`` (naming
-    the offending keys) instead of leaking a 500 from the AgentCreate
-    pydantic validator.
+    the offending keys), the package error an install answers with, before
+    agent creation would refuse them as ``middleware_unknown``.
     """
 
     configs = agent_spec.get("middleware_configs")
@@ -162,10 +166,14 @@ def _validated_middleware_configs(agent_spec: dict[str, Any]) -> list[Middleware
         if not isinstance(row, dict):
             raise marketplace_invalid_package("middleware config is malformed")
         key = str(row.get("type") or "")
+        if is_disabled(key):
+            continue  # never runs; a package that still carries one installs without it
         if key not in MIDDLEWARE_REGISTRY:
             unknown.append(key or "<missing type>")
             continue
-        validated.append(MiddlewareConfigEntry.model_validate(row))
+        # The publisher's params: only declared, valid keys reach the new agent.
+        params = valid_middleware_params(key, row.get("params", {}))
+        validated.append(MiddlewareConfigEntry.model_validate({**row, "params": params}))
     if unknown:
         raise marketplace_invalid_package(
             f"unknown middleware keys: {', '.join(sorted(set(unknown)))}"

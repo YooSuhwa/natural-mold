@@ -29,6 +29,7 @@ from app.agent_runtime.langgraph_agent_stream_runner import (
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.runtime_config import AgentConfig
 from app.exceptions import AppError
+from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -239,8 +240,12 @@ async def test_workflow_resume_retains_its_output_schema_on_the_native_runner(
 async def test_unsupported_agent_falls_back_to_legacy_deterministically(
     db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # OpenAI moderation middleware is not leasable yet: legacy path, logged + counted.
+    # A configured OpenAI moderation owns its client, not leasable: legacy path, logged + counted.
     harness = await ekit.setup(db, tmp_path, monkeypatch, [AIMessage("done")], provider="openai")
+    agent = await db.get(Agent, harness.seeded.graph.agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": "openai_moderation", "params": {}}]
+    await db.commit()
     prepared_conversation_start.FALLBACKS.clear()
     payload = {"messages": [{"role": "user", "content": "hi"}]}
 
@@ -252,7 +257,7 @@ async def test_unsupported_agent_falls_back_to_legacy_deterministically(
         execute_agent_stream_langgraph,
     )
 
-    assert prepared_conversation_start.FALLBACKS == {"provider_middleware:openai": 1}
+    assert prepared_conversation_start.FALLBACKS == {"middleware:openai_moderation": 1}
     assert harness.prepare_agent_calls == 1 and harness.leases == []
     # The legacy transition really started the run, whose (spied) prepare failed.
     assert (row.status, row.error_code) == ("failed", "runtime_error")

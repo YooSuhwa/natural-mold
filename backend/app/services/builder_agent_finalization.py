@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, validate_identity_mode
+from app.agent_runtime.middleware_registry import is_offered
 from app.authz import registration
 from app.authz.agent_delegations import added_keys, lock_delegations, sync_agent_delegations
 from app.authz.attach_rules import require_attachable
@@ -100,8 +101,12 @@ async def confirm_build(
             identity_mode=validate_identity_mode(
                 config.get("identity_mode") or AGENT_IDENTITY_PER_USER
             ),
+            # Only types the settings picker offers: the builder model may write a name the
+            # catalog lacks or a type the runtime installs itself, and neither would run.
             middleware_configs=[
-                {"type": mw_name, "params": {}} for mw_name in config.get("middlewares", [])
+                {"type": mw_name, "params": {}}
+                for mw_name in config.get("middlewares", [])
+                if is_offered(mw_name)
             ],
         )
         actor = context.user_id  # F-02: delegator of the links (10.6)

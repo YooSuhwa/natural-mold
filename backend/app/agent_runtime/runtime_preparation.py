@@ -41,6 +41,7 @@ from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
+from app.tools.keys import builtin_key
 from app.tools.risk import unattended_interrupt_policy
 
 _SHARED_MEMO_READ_ONLY = (
@@ -60,10 +61,14 @@ _STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
 def stored_interrupt_policy(
     interrupt_on: dict[str, Any] | None, middleware_configs: Iterable[Mapping[str, Any]] | None
 ) -> dict[str, Any] | None:
-    """Stored filesystem permissions replace implicit defaults. Keep explicit file approvals."""
+    """Stored filesystem permissions replace implicit defaults. Keep explicit file approvals,
+    saved by name or by key (``builtin:write_file``)."""
     if interrupt_on is None:
         return None
-    explicit_file_approvals = legacy_always_from(middleware_configs) & {"write_file", "edit_file"}
+    saved = legacy_always_from(middleware_configs)
+    explicit_file_approvals = {
+        name for name in ("write_file", "edit_file") if {name, builtin_key(name)} & saved
+    }
     retained = {
         tool_name: config
         for tool_name, config in interrupt_on.items()
@@ -213,9 +218,14 @@ async def prepare_runtime_components_impl(
         # The old PII middleware steps aside where the guardrail checks the same value.
         and not covered_by_guardrails(config, rules)
     ]
-    resolved_middleware = bindings.resolve_middleware_model_params(
-        filtered_middleware,
-        cfg.provider_api_keys or {},
+    resolved_middleware = bindings.with_moderation_clients(
+        bindings.resolve_middleware_model_params(
+            filtered_middleware,
+            cfg.provider_api_keys or {},
+            # The run carries only this agent's key; it belongs to this model route.
+            base_urls={cfg.provider: cfg.base_url},
+        ),
+        cfg,
     )
     middleware = (
         []

@@ -23,10 +23,12 @@ export function EditOnlyAddButton({ label, onClick }: { label: string; onClick: 
 interface RowProps {
   icon: ReactNode
   name: string
+  /** Short status after the name, e.g. a middleware that no longer runs. */
+  note?: string
   onRemove: () => void
 }
 
-export function Row({ icon, name, onRemove }: RowProps) {
+export function Row({ icon, name, note, onRemove }: RowProps) {
   const tc = useTranslations('common')
   const { canEdit } = useAgentAccess()
   return (
@@ -34,6 +36,9 @@ export function Row({ icon, name, onRemove }: RowProps) {
       <div className="flex min-w-0 items-center gap-2">
         {icon}
         <span className="truncate text-sm">{name}</span>
+        {note ? (
+          <span className="shrink-0 moldy-ui-caption text-muted-foreground">{note}</span>
+        ) : null}
       </div>
       {canEdit ? (
         <div className="flex shrink-0 items-center gap-1">

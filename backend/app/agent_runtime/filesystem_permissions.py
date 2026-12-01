@@ -10,8 +10,16 @@ from wcmatch import glob as wcglob
 
 FilesystemAccess = Literal["allow", "deny", "interrupt"]
 FilesystemOperation = Literal["read", "write"]
-_MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE
+# DOTGLOB: ``*`` and ``**`` also match leading-dot names, so a run's own tree covers
+# ``.gitignore`` or ``.github/`` and each protected tree's deny names its dot-paths. Deep
+# Agents reads its rules this way from 0.7.43. The guard lets an interrupt-mode path through
+# because Deep Agents' approval step has already asked, so both must read a pattern alike.
+_MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE | wcglob.DOTGLOB
 _RULE_META: Final = frozenset("*?[]{}!%")
+# Folders the server writes inside a run's own trees: image previews sit next to conversation
+# files and are served as immutable, so a run that rewrote one would change what people see.
+# Matched without case: on macOS and Docker Desktop bind mounts ``.PREVIEWS`` is that folder.
+_SERVER_WRITTEN_NAMES: Final = frozenset({".previews"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +84,10 @@ def calculate_filesystem_access(
     """Canonicalize once and resolve the first matching ordered rule."""
 
     path = canonicalize_virtual_path(raw_path)
+    if operation == "write" and not _SERVER_WRITTEN_NAMES.isdisjoint(
+        part.casefold() for part in path.split("/")
+    ):
+        return "deny", path
     for rule in permissions:
         if operation not in rule.operations:
             continue
@@ -87,6 +99,19 @@ def calculate_filesystem_access(
 def _path_and_descendants(path: str) -> list[str]:
     normalized = "/" + path.strip("/")
     return [normalized, f"{normalized}/", f"{normalized}/**"]
+
+
+def _skill_copy_paths(path: str) -> list[str]:
+    """A selected skill copy without its top-level dot entries.
+
+    ``execute_in_skill`` runs scripts with ``HOME`` set to the copy, so what a script or its
+    client library caches under ``~`` (``.netrc``, ``.config/<tool>/``) lands there, with tokens
+    derived from the skill's credential that run-secret masking does not know. Those entries
+    fall through to the ``/runtime`` deny; dot entries deeper in the package stay readable.
+    """
+
+    normalized = "/" + path.strip("/")
+    return [normalized, f"{normalized}/", f"{normalized}/[!.]*", f"{normalized}/[!.]*/**"]
 
 
 def _protected_tree(path: str) -> FilesystemPermission:
@@ -170,7 +195,7 @@ def build_filesystem_permissions(
         permissions.append(
             FilesystemPermission(
                 operations=["read"],
-                paths=_path_and_descendants(f"{skill_base}/{slug}"),
+                paths=_skill_copy_paths(f"{skill_base}/{slug}"),
                 mode="allow",
             )
         )

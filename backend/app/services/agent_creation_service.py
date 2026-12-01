@@ -10,6 +10,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import make_agent_runtime_name, validate_identity_mode
+from app.agent_runtime.middleware_registry import (
+    reject_invalid_params,
+    reject_newly_disabled,
+    reject_unknown_types,
+)
 from app.agent_runtime.runtime_policy import runtime_policy_to_json
 from app.authz import registration
 from app.authz.agent_delegations import (
@@ -138,6 +143,9 @@ async def create_agent(db: AsyncSession, data: AgentCreate, context: OrgContext)
     await _validate_agent_binding_ids(db, data, context)
     fallback_ids = data.model_fallback_ids or []
     actor = context.user_id  # F-02: delegator of every link created here
+    reject_unknown_types(mc.type for mc in data.middleware_configs)
+    reject_newly_disabled(mc.type for mc in data.middleware_configs)
+    reject_invalid_params((mc.type, mc.params) for mc in data.middleware_configs)
 
     agent_id = uuid.uuid4()
     agent = Agent(

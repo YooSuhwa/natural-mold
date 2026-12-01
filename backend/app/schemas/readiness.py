@@ -15,7 +15,7 @@ ReadinessResult = Literal[
     "ready", "no_permission", "connect_by_me", "owner_must_connect", "unavailable"
 ]
 ReadinessOverall = Literal["ready", "needs_connection", "limited", "blocked"]
-ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent"]
+ReadinessKind = Literal["llm_model", "tool", "mcp_server", "skill", "sub_agent", "middleware"]
 
 
 class ReadinessCredential(BaseModel):
@@ -40,6 +40,8 @@ class ReadinessItemResponse(BaseModel):
     count: int | None = None
     credential: ReadinessCredential | None = None
     action: ReadinessAction | None = None
+    # ``unavailable`` ``mcp_server`` items: the linked tools the server no longer lists.
+    missing_tools: list[str] | None = None
 
 
 class AgentReadinessResponse(BaseModel):

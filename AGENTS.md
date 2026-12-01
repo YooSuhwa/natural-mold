@@ -1,6 +1,6 @@
 # Moldy — AI Agent Builder
 
-<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.42; ruff=0.16.5; refreshed=2026-11-28 -->
+<!-- project-current-source: migration=i62_conversation_sandboxes; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-11-28 -->
 
 노코드로 AI 에이전트를 만들고, 채팅하고, 스케줄링하는 웹 애플리케이션.
 **ADR-016에 따라 멀티유저 인증 적용 완료** (JWT + super_user). 운영자(super_user)와 일반 사용자 권한이 분리되어 있다.
@@ -14,7 +14,7 @@
 | Frontend | Next.js (App Router) + React + TailwindCSS v4 + shadcn/ui | Next 16, React 19 |
 | 상태관리 | TanStack Query (서버), Jotai (클라이언트) | |
 | Backend | FastAPI + SQLAlchemy (async) + Alembic | FastAPI 0.115+, SA 2.0+ |
-| AI Runtime | LangChain 1.x + LangGraph 1.2.24 + **deepagents** 0.7.42 + LangSmith | `create_deep_agent` 기반 |
+| AI Runtime | LangChain 1.x + LangGraph 1.2.24 + **deepagents** 0.7.43 + LangSmith | `create_deep_agent` 기반 |
 | 인증 | JWT (HS256) + HttpOnly Cookie + CSRF double-submit | ADR-016 |
 | 암호화 | Cipher V2 — HKDF-SHA256 + AES-256-GCM, multi-key rotation | ADR-009 |
 | DB | PostgreSQL 16 (docker-compose) | |

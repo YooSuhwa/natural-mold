@@ -325,9 +325,9 @@ async def test_add_middleware_to_agent(db: AsyncSession, patch_write_session):
     tools = _build_write_tools(db, agent_id)
     tool = _find_tool(tools, "add_middleware_to_agent")
 
-    result = await tool.ainvoke({"middleware_names": ["summarization"]})
+    result = await tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "추가 완료" in result
-    assert "summarization" in result
+    assert "tool_retry" in result
 
 
 @pytest.mark.asyncio
@@ -337,10 +337,32 @@ async def test_add_middleware_already_exists(db: AsyncSession, patch_write_sessi
     tool = _find_tool(tools, "add_middleware_to_agent")
 
     # First add
-    await tool.ainvoke({"middleware_names": ["summarization"]})
+    assert "추가 완료" in await tool.ainvoke({"middleware_names": ["tool_retry"]})
     # Second add should say already exists
-    result = await tool.ainvoke({"middleware_names": ["summarization"]})
+    result = await tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "추가할 미들웨어가 없습니다" in result
+
+
+@pytest.mark.asyncio
+async def test_add_middleware_adds_a_type_named_twice_in_one_batch_once(
+    db: AsyncSession, patch_write_session
+):
+    """Two entries of one type fail every run: LangChain refuses duplicate middleware."""
+    agent_id, _ = await _seed_full(db)
+    tool = _find_tool(_build_write_tools(db, agent_id), "add_middleware_to_agent")
+
+    result = await tool.ainvoke(
+        {"middleware_names": ["tool_retry", "model_call_limit", "tool_retry"]}
+    )
+
+    assert result == "미들웨어 추가 완료: tool_retry, model_call_limit"
+    async with TestSession() as check:
+        agent = await check.get(Agent, agent_id)
+        assert agent is not None
+        assert agent.middleware_configs == [
+            {"type": "tool_retry", "params": {}},
+            {"type": "model_call_limit", "params": {}},
+        ]
 
 
 @pytest.mark.asyncio
@@ -351,6 +373,36 @@ async def test_add_middleware_unknown(db: AsyncSession, patch_write_session):
 
     result = await tool.ainvoke({"middleware_names": ["nonexistent_mw"]})
     assert "추가할 미들웨어가 없습니다" in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disabled", ["shell_tool", "anthropic_bash_tool", "llm_tool_emulator"])
+async def test_add_middleware_refuses_disabled_types(
+    db: AsyncSession, patch_write_session, disabled: str
+):
+    agent_id, _ = await _seed_full(db)
+    tools = _build_write_tools(db, agent_id)
+    tool = _find_tool(tools, "add_middleware_to_agent")
+
+    result = await tool.ainvoke({"middleware_names": [disabled]})
+    assert "추가할 미들웨어가 없습니다" in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("installed", ["summarization", "filesystem", "subagent", "todo_list"])
+async def test_add_middleware_refuses_what_the_runtime_installs(
+    db: AsyncSession, patch_write_session, installed: str
+):
+    """The settings screen hides it: stored, it could neither be seen nor run."""
+    agent_id, _ = await _seed_full(db)
+    tool = _find_tool(_build_write_tools(db, agent_id), "add_middleware_to_agent")
+
+    result = await tool.ainvoke({"middleware_names": [installed]})
+    assert "추가할 미들웨어가 없습니다" in result
+    async with TestSession() as check:
+        agent = await check.get(Agent, agent_id)
+        assert agent is not None
+        assert not agent.middleware_configs
 
 
 # ---------------------------------------------------------------------------
@@ -365,12 +417,12 @@ async def test_remove_middleware_from_agent(db: AsyncSession, patch_write_sessio
 
     # Add first, then remove
     add_tool = _find_tool(tools, "add_middleware_to_agent")
-    await add_tool.ainvoke({"middleware_names": ["summarization"]})
+    await add_tool.ainvoke({"middleware_names": ["tool_retry"]})
 
     remove_tool = _find_tool(tools, "remove_middleware_from_agent")
-    result = await remove_tool.ainvoke({"middleware_names": ["summarization"]})
+    result = await remove_tool.ainvoke({"middleware_names": ["tool_retry"]})
     assert "제거 완료" in result
-    assert "summarization" in result
+    assert "tool_retry" in result
 
 
 @pytest.mark.asyncio
@@ -585,16 +637,57 @@ async def test_update_middleware_config(db: AsyncSession, patch_write_session):
 
     # Add middleware first
     add_tool = _find_tool(tools, "add_middleware_to_agent")
-    await add_tool.ainvoke({"middleware_names": ["summarization"]})
+    await add_tool.ainvoke({"middleware_names": ["model_call_limit"]})
 
     tool = _find_tool(tools, "update_middleware_config")
     result = await tool.ainvoke(
         {
-            "middleware_name": "summarization",
-            "params": {"trigger": ["tokens", 8000]},
+            "middleware_name": "model_call_limit",
+            "params": {"run_limit": 10},
         }
     )
     assert "변경 완료" in result
+
+
+@pytest.mark.asyncio
+async def test_update_middleware_config_refuses_undeclared_or_bad_params(
+    db: AsyncSession, patch_write_session
+):
+    agent_id, _ = await _seed_full(db)
+    tools = _build_write_tools(db, agent_id)
+    add_tool = _find_tool(tools, "add_middleware_to_agent")
+    await add_tool.ainvoke({"middleware_names": ["model_retry"]})
+    tool = _find_tool(tools, "update_middleware_config")
+
+    result = await tool.ainvoke(
+        {"middleware_name": "model_retry", "params": {"retry_on": "x", "max_retries": 2}}
+    )
+    assert "바꿀 수 없습니다" in result and "retry_on" in result
+    async with TestSession() as check:
+        agent = await check.get(Agent, agent_id)
+        assert agent is not None
+        assert agent.middleware_configs == [{"type": "model_retry", "params": {}}]
+
+
+@pytest.mark.asyncio
+async def test_update_middleware_config_keeps_older_stored_keys(
+    db: AsyncSession, patch_write_session
+):
+    agent_id, _ = await _seed_full(db)
+    agent = await db.get(Agent, agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": "tool_retry", "params": {"old_knob": True}}]
+    await db.commit()
+    tool = _find_tool(_build_write_tools(db, agent_id), "update_middleware_config")
+
+    result = await tool.ainvoke({"middleware_name": "tool_retry", "params": {"max_retries": 4}})
+    assert "변경 완료" in result
+    async with TestSession() as check:
+        stored = await check.get(Agent, agent_id)
+        assert stored is not None
+        assert stored.middleware_configs == [
+            {"type": "tool_retry", "params": {"old_knob": True, "max_retries": 4}}
+        ]
 
 
 @pytest.mark.asyncio

@@ -229,6 +229,84 @@ async def test_recommend_middlewares_filters_invalid():
 
 
 @pytest.mark.asyncio
+async def test_recommend_middlewares_names_each_type_once_by_its_catalog_key():
+    """Finalization keeps only exact catalog keys: an approved 'Tool_Retry' was dropped."""
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    mock_data = [
+        {"middleware_name": "Tool_Retry", "description": "재시도", "reason": "외부 API"},
+        {"middleware_name": "MODEL_CALL_LIMIT", "description": "제한", "reason": "비용"},
+        {"middleware_name": "tool_retry", "description": "재시도", "reason": "같은 타입"},
+    ]
+
+    with patch(
+        "app.agent_runtime.builder.sub_agents.middleware_recommender.invoke_with_json_retry",
+        new_callable=AsyncMock,
+        return_value=mock_data,
+    ):
+        from app.agent_runtime.builder.sub_agents.middleware_recommender import (
+            recommend_middlewares,
+        )
+
+        result = await recommend_middlewares(_make_intent(), [], _get_middlewares_catalog())
+
+    assert [(m.middleware_name, m.reason) for m in result] == [
+        ("tool_retry", "외부 API"),
+        ("model_call_limit", "비용"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recommend_middlewares_maps_a_class_name_to_its_catalog_key():
+    """The catalog shows each class name beside its key: an answer naming the class was dropped."""
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    mock_data = [
+        {"middleware_name": "ToolRetryMiddleware", "description": "재시도", "reason": "외부 API"},
+        {"middleware_name": "tool_retry", "description": "재시도", "reason": "같은 타입"},
+        {"middleware_name": "modelcalllimitmiddleware", "description": "제한", "reason": "비용"},
+        # The runtime installs it itself: the builder catalog does not offer it.
+        {"middleware_name": "TodoListMiddleware", "description": "계획", "reason": "카탈로그 밖"},
+    ]
+
+    with patch(
+        "app.agent_runtime.builder.sub_agents.middleware_recommender.invoke_with_json_retry",
+        new_callable=AsyncMock,
+        return_value=mock_data,
+    ):
+        from app.agent_runtime.builder.sub_agents.middleware_recommender import (
+            recommend_middlewares,
+        )
+
+        result = await recommend_middlewares(_make_intent(), [], _get_middlewares_catalog())
+
+    assert [(m.middleware_name, m.reason) for m in result] == [
+        ("tool_retry", "외부 API"),
+        ("model_call_limit", "비용"),
+    ]
+
+
+def test_middleware_recommender_prompt_names_only_types_the_builder_offers():
+    """Answers that followed the prompt (todo_list, summarization) were dropped from phase 4."""
+    import re
+
+    from app.agent_runtime.builder.sub_agents.middleware_recommender import SYSTEM_PROMPT
+    from app.agent_runtime.middleware_registry import MIDDLEWARE_REGISTRY
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    named = {
+        key
+        for key, entry in MIDDLEWARE_REGISTRY.items()
+        for spelling in (key, entry["name"])
+        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(spelling)}(?![A-Za-z0-9_])", SYSTEM_PROMPT)
+    }
+    offered = {entry["type"] for entry in _get_middlewares_catalog()}
+
+    assert named, "the selection criteria name catalog types"
+    assert sorted(named - offered) == []
+
+
+@pytest.mark.asyncio
 async def test_recommend_middlewares_failure():
     """When LLM fails, empty list is returned."""
     with patch(

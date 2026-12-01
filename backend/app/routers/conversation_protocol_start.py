@@ -16,6 +16,11 @@ from fastapi.responses import JSONResponse
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime.models import (
+    MiddlewareModelCredentialRequiredError,
+    OpenAIModerationModelRequiredError,
+    validate_middleware_model_routes,
+)
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
@@ -136,8 +141,13 @@ async def lock_run_start(
             checkpoint_id=resolved_checkpoint_id,
             context=context,
         )
+        validate_middleware_model_routes(cfg)
         await db.commit()
-    except ConflictError as exc:
+    except (
+        ConflictError,
+        MiddlewareModelCredentialRequiredError,
+        OpenAIModerationModelRequiredError,
+    ) as exc:
         return command_error(
             command,
             code=exc.code,

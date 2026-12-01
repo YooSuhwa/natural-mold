@@ -345,7 +345,7 @@ export default function ManualCreationPage() {
                   models={models}
                   tools={tools ?? EMPTY_RESOURCE_LIST}
                   skills={skills ?? EMPTY_RESOURCE_LIST}
-                  middlewares={middlewares ?? EMPTY_RESOURCE_LIST}
+                  middlewares={middlewares}
                   mode="create"
                   embedded
                   controlledState={visualControlledState}

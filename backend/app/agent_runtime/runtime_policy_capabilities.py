@@ -9,6 +9,7 @@ from deepagents.middleware.filesystem import FilesystemPermission
 from app.agent_runtime.filesystem_permissions import (
     FilesystemOperation,
     _path_and_descendants,
+    _skill_copy_paths,
     _validate_rule_segment,
 )
 from app.agent_runtime.runtime_policy_parent_permissions import (
@@ -74,7 +75,7 @@ def build_stored_filesystem_permissions(
     permissions = [
         FilesystemPermission(
             operations=["read"],
-            paths=_path_and_descendants(f"{skill_base}/{slug}"),
+            paths=_skill_copy_paths(f"{skill_base}/{slug}"),
             mode="allow",
         )
         for slug in selected_skill_slugs
@@ -156,10 +157,10 @@ def sanitize_child_filesystem_permissions(
     )
     sanitized: list[FilesystemPermission] = []
     for rule in candidate_permissions or ():
-        if rule.mode != "allow" or "read" not in rule.operations or len(rule.paths) != 3:
+        if rule.mode != "allow" or "read" not in rule.operations or not rule.paths:
             continue
         skill_root = rule.paths[0]
-        if rule.paths != _path_and_descendants(skill_root):
+        if rule.paths != _skill_copy_paths(skill_root):
             continue
         if not skill_root.startswith(child_skill_root) or "/skills/" not in skill_root:
             continue
