@@ -229,6 +229,34 @@ async def test_recommend_middlewares_filters_invalid():
 
 
 @pytest.mark.asyncio
+async def test_recommend_middlewares_names_each_type_once_by_its_catalog_key():
+    """Finalization keeps only exact catalog keys: an approved 'Tool_Retry' was dropped."""
+    from app.services.builder_session_service import _get_middlewares_catalog
+
+    mock_data = [
+        {"middleware_name": "Tool_Retry", "description": "재시도", "reason": "외부 API"},
+        {"middleware_name": "MODEL_CALL_LIMIT", "description": "제한", "reason": "비용"},
+        {"middleware_name": "tool_retry", "description": "재시도", "reason": "같은 타입"},
+    ]
+
+    with patch(
+        "app.agent_runtime.builder.sub_agents.middleware_recommender.invoke_with_json_retry",
+        new_callable=AsyncMock,
+        return_value=mock_data,
+    ):
+        from app.agent_runtime.builder.sub_agents.middleware_recommender import (
+            recommend_middlewares,
+        )
+
+        result = await recommend_middlewares(_make_intent(), [], _get_middlewares_catalog())
+
+    assert [(m.middleware_name, m.reason) for m in result] == [
+        ("tool_retry", "외부 API"),
+        ("model_call_limit", "비용"),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_recommend_middlewares_failure():
     """When LLM fails, empty list is returned."""
     with patch(
