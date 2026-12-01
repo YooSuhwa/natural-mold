@@ -1057,6 +1057,10 @@ def test_a_run_never_writes_the_preview_cache_the_server_serves(rule_set: str) -
     assert decide("write", "/conversations/thread-a/.previews") == "deny"
     assert decide("write", "/skill-drafts/session-a/out/.previews/x.webp") == "deny"
     assert decide("read", preview) == ("deny" if rule_set == "skill-builder" else "allow")
+    # macOS and Docker Desktop bind mounts ignore case, so these name the same folder.
+    for folder in (".PREVIEWS", ".Previews"):
+        assert decide("write", preview.replace(".previews", folder)) == "deny", folder
+        assert decide("write", f"/skill-drafts/session-a/out/{folder}/x.webp") == "deny", folder
 
 
 def test_dot_paths_in_the_draft_workspace_and_offload_follow_their_allow_rules() -> None:

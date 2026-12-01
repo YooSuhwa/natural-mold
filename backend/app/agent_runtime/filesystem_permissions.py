@@ -18,6 +18,7 @@ _MATCH_FLAGS: Final = wcglob.GLOBSTAR | wcglob.BRACE | wcglob.DOTGLOB
 _RULE_META: Final = frozenset("*?[]{}!%")
 # Folders the server writes inside a run's own trees: image previews sit next to conversation
 # files and are served as immutable, so a run that rewrote one would change what people see.
+# Matched without case: on macOS and Docker Desktop bind mounts ``.PREVIEWS`` is that folder.
 _SERVER_WRITTEN_NAMES: Final = frozenset({".previews"})
 
 
@@ -83,7 +84,9 @@ def calculate_filesystem_access(
     """Canonicalize once and resolve the first matching ordered rule."""
 
     path = canonicalize_virtual_path(raw_path)
-    if operation == "write" and not _SERVER_WRITTEN_NAMES.isdisjoint(path.split("/")):
+    if operation == "write" and not _SERVER_WRITTEN_NAMES.isdisjoint(
+        part.casefold() for part in path.split("/")
+    ):
         return "deny", path
     for rule in permissions:
         if operation not in rule.operations:
