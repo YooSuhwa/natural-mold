@@ -382,3 +382,33 @@ async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     # prepares the lease again, maybe in another worker).
     assert key == "c444a5a8ba949f85@mcp_example_test_mcp"
     assert reason == "discovery:srv_062994b0f4ae2045"
+
+
+@pytest.mark.asyncio
+async def test_a_header_token_reaches_lease_ids_only_keyed(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Transport headers usually hold the token. A plain hash of them in a lease id would let
+    # anyone who sees the id test guesses of a short one, as with a URL query.
+    url = "https://mcp.example.test/mcp"
+
+    async def unreachable(*_args: Any) -> list[BaseTool]:
+        raise ConnectionError("refused")
+
+    async def reason(master_key: str, headers: dict[str, str] | None) -> str:
+        monkeypatch.setattr(key_provider, "get_keys", lambda: [CipherKey.from_hex(master_key)])
+        extra = {"mcp_transport_headers": headers} if headers else {}
+        with pytest.raises(McpPreparationError) as error:
+            await prepare_mcp_tools(
+                [_config(url, "search", None, None, **extra)],
+                per_server_timeout=1.0,
+                total_timeout=2.0,
+                discover=unreachable,
+            )
+        return error.value.reason
+
+    pin = {"X-Pin": "4829"}
+    first = await reason("30" * 32, pin)
+    assert await reason("30" * 32, pin) == first  # the same in every process for one key
+    assert await reason("30" * 32, {"X-Pin": "4830"}) != first  # another token, another server
+    assert await reason("31" * 32, pin) != first  # does not follow from the headers alone
+    # No headers, nothing secret: the id is the same under any master key.
+    assert await reason("30" * 32, None) == await reason("31" * 32, None)

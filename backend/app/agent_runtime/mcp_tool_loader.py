@@ -255,9 +255,14 @@ def _server_key(tc: dict) -> str:
     # (url, headers) 조합이 같은 key(서버 id 없는 설정은 이름 digest의 재료)를
     # 생성하도록 deterministic 사용. `hash()`는 PYTHONHASHSEED 때문에
     # process-randomized라 HiTL resume 시 tool name이 바뀜 (Codex 8차 adversarial F2).
-    headers_digest = hashlib.sha256(
-        json.dumps(_transport_headers(tc) or {}, sort_keys=True).encode()
-    ).hexdigest()[:8]
+    # Headers usually carry a token, so a set of them enters keyed, like the URL credentials.
+    headers = _transport_headers(tc) or {}
+    material = json.dumps(headers, sort_keys=True).encode()
+    headers_digest = (
+        hmac.digest(get_active_key().raw, b"moldy:mcp-server-headers:v1\0" + material, "sha256")
+        if headers
+        else hashlib.sha256(material).digest()
+    ).hex()[:8]
     return f"{_url_to_server_key(tc['mcp_server_url'])}|{headers_digest}"
 
 
