@@ -204,17 +204,21 @@ test('reads one delegated chat across replicas, approval, AG-UI cutover and roll
     expect(hiddenStream.status()).toBe(404)
     await Promise.all([
       observer.waitForResponse(
-        (response) =>
-          response.request().method() === 'GET' &&
-          new URL(response.url()).pathname === `/api/conversations/${conversationId}/messages` &&
-          response.status() === 404,
+        (response) => {
+          const url = new URL(response.url())
+          return (
+            response.request().method() === 'GET' &&
+            url.pathname === `/api/conversations/${conversationId}/ag-ui/history-page` &&
+            response.status() === 404
+          )
+        },
       ),
       observer.goto(standardUrl),
     ])
     await expect(
       observer
         .getByRole('alert')
-        .filter({ hasText: /대화 유형을 확인할 수 없습니다|chat type could not be verified/i }),
+        .filter({ hasText: /이 대화를 열 수 없어요|this chat is unavailable/i }),
     ).toBeVisible()
     await expect(observer.getByText(oldQuestion, { exact: true })).toHaveCount(0)
     expect(databaseState(conversationId)).toEqual(pending)

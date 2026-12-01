@@ -61,6 +61,83 @@ function activity(messageId: string) {
 }
 
 describe('AG-UI history session', () => {
+  it('appends a committed turn to the loaded branch and falls back on a stale base', async () => {
+    const display = {
+      conversation_source: 'ui',
+      total_estimated_cost: 0,
+      messages: [],
+    }
+    function savedTurn(prefix: string, parent: string | null) {
+      const messages = [
+        { id: prefix + '-user', role: 'user', content: 'Question ' + prefix },
+        { id: prefix + '-answer', role: 'assistant', content: 'Answer ' + prefix },
+      ]
+      return {
+        messages,
+        messageLinks: messages.map((message, index) => ({
+          messageId: message.id,
+          uiMessageId: message.id + '-ui',
+          physicalRunId: physical,
+          checkpointId: prefix,
+          parentMessageId: index ? messages[0].id : parent,
+        })),
+        display: {
+          ...display,
+          messages: messages.map((message) => ({
+            id: message.id + '-ui',
+            role: message.role,
+            conversation_id: threadId,
+            created_at: '2026-12-01T00:00:00Z',
+          })),
+        },
+      }
+    }
+    const initial = snapshot({
+      ...savedTurn('before', null),
+      checkpointId: 'before',
+      activeTipMessageId: 'before-answer',
+    })
+    const runId = 'last-run'
+    const added = savedTurn('after', null)
+    const turn = {
+      ...snapshot(),
+      ...added,
+      display: { ...added.display, latest_run: { id: physical } },
+      checkpointId: 'after',
+      activeTipMessageId: 'after-answer',
+      runStatus: 'completed',
+      runId,
+      latestPhysicalRunId: physical,
+      cursor: 'committed-cursor',
+    }
+    const readSnapshot = vi.fn().mockResolvedValue(initial)
+    const readTurnDelta = vi
+      .fn()
+      .mockResolvedValueOnce({ afterCheckpointId: 'before', turn })
+      .mockResolvedValueOnce({ afterCheckpointId: 'before', turn })
+    const session = createAgUiChatSession({
+      conversationId: threadId,
+      readSnapshot,
+      readTurnDelta,
+      getServerMessages: () => [],
+    })
+    await session.history.load()
+    const repository = await session.refreshRepository({ turnRunId: runId })
+    expect(readSnapshot).toHaveBeenCalledOnce()
+    expect(repository.messages.map((row) => [row.message.id, row.parentId])).toEqual([
+      ['before-user', null],
+      ['before-answer', 'before-user'],
+      ['after-user', 'before-answer'],
+      ['after-answer', 'after-user'],
+    ])
+    expect(session.getSnapshot().snapshot?.cursor).toBe('committed-cursor')
+
+    await session.refreshRepository({ turnRunId: 'another-run' })
+    expect(readSnapshot).toHaveBeenCalledTimes(2)
+    expect(session.getSnapshot().snapshot?.checkpointId).toBe('before')
+    session.dispose()
+  })
+
   it('captures agent origin separately from ordinary user steers on the live wire', async () => {
     const runId = 'run-for-inbox'
     const session = sessionFor(async () =>

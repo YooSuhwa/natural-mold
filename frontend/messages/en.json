@@ -2966,6 +2966,9 @@
     },
     "page": {
       "historyUnavailable": "This chat is unavailable.",
+      "loadOlderHistory": "Load older messages",
+      "loadingOlderHistory": "Loading older messages",
+      "olderHistoryFailed": "Could not load older messages. Try again.",
       "draftStartFailed": "Could not start a new chat.",
       "retryDraft": "Try again",
       "sourceUnavailable": "The chat type could not be verified.",

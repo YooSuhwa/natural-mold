@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from typing import Any
 from uuid import UUID
 
@@ -30,6 +31,7 @@ from app.services.conversation_protocol_event_projection import (
 
 _MAX_PAGE = 256
 _CHUNKS_PER_PAGE = 4
+_SNAPSHOT_PAGE = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,7 +226,7 @@ async def read_journal_page(
     conversation: Conversation,
     physical_run_id: UUID,
     after: int = 0,
-    limit: int = 128,
+    limit: int = _SNAPSHOT_PAGE,
     secret_values: Collection[str] = (),
 ) -> JournalPage:
     """Return only committed source rows. The caller reauthorizes before each page."""
@@ -237,6 +239,148 @@ async def read_journal_page(
         if conversation.agent_lifecycle_state == "purged":
             return await _retained_page(db, record, after, limit, secret_values)
         return await _live_page(db, record, after, limit, secret_values)
+
+
+def _chunk_range(
+    first: int, last: int, events: JsonValue, ids: JsonValue, prefix_size: int
+) -> _Range | None:
+    if (
+        first <= prefix_size
+        or not isinstance(events, list)
+        or ids != [raw["id"] for raw in events if isinstance(raw, dict) and raw.get("id")]
+    ):
+        return None
+    return _Range(first, last, events)
+
+
+def _trim_text_run_values(ranges: list[_Range]) -> list[_Range]:
+    # Values message references prove the source of synthetic tool and usage
+    # events. A complete root text journal has neither, and the public projector
+    # only emits todos and interrupt slots from its values.
+    if any(
+        not isinstance(event, dict)
+        or event.get("method") not in ("messages", "values", "lifecycle")
+        or event.get("type") == "event"
+        or event.get("namespace") != []
+        or (event.get("method") != "messages" and event.get("checkpoint_ns") not in (None, ""))
+        for group in ranges
+        for event in group.events
+    ):
+        return ranges
+    return [
+        _Range(
+            group.first,
+            group.last,
+            [
+                {**event, "data": {key: value for key, value in data.items() if key != "messages"}}
+                if isinstance(event, dict)
+                and event.get("method") == "values"
+                and isinstance(data := event.get("data"), dict)
+                else event
+                for event in group.events
+            ],
+        )
+        for group in ranges
+    ]
+
+
+async def read_completed_journal_pages(
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
+    physical_run_ids: Collection[UUID],
+    secret_values: Collection[str],
+) -> dict[UUID, JournalPage]:
+    """Read short, finalized journals of already authorized runs in bounded batches."""
+    trace, chunk = MessageEvent, MessageEventChunk
+    tail = (
+        select(chunk.seq_end)
+        .where(
+            chunk.message_event_id == trace.id,
+            chunk.conversation_id == trace.conversation_id,
+            chunk.assistant_msg_id == trace.assistant_msg_id,
+        )
+        .order_by(chunk.seq_start.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    prefix_size = func.json_array_length(trace.events)
+    result: dict[UUID, JournalPage] = {}
+    for group in batched(physical_run_ids, 64):
+        ids = {str(run_id): run_id for run_id in group}
+        traces = (
+            await db.execute(
+                select(trace.id, trace.assistant_msg_id, trace.events, tail).where(
+                    trace.conversation_id == conversation.id,
+                    trace.assistant_msg_id.in_(ids),
+                    trace.status == "completed",
+                    prefix_size <= _SNAPSHOT_PAGE,
+                    func.coalesce(tail, 0) <= _SNAPSHOT_PAGE,
+                )
+            )
+        ).all()
+        if not traces:
+            continue
+        order = (chunk.seq_start, chunk.created_at, chunk.id)
+        window = (
+            select(
+                chunk.message_event_id,
+                chunk.seq_start,
+                chunk.seq_end,
+                chunk.events,
+                chunk.event_ids,
+                func.row_number()
+                .over(partition_by=chunk.message_event_id, order_by=order)
+                .label("n"),
+            )
+            .join(
+                trace,
+                (trace.id == chunk.message_event_id)
+                & (trace.conversation_id == chunk.conversation_id)
+                & (trace.assistant_msg_id == chunk.assistant_msg_id),
+            )
+            .where(
+                trace.id.in_([row.id for row in traces]),
+                chunk.seq_start <= _SNAPSHOT_PAGE,
+                chunk.seq_end > prefix_size,
+            )
+            .subquery()
+        )
+        grouped: dict[UUID, list[tuple[int, int, JsonValue, JsonValue]]] = {}
+        for trace_id, first, last, events, event_ids in await db.execute(
+            select(
+                window.c.message_event_id,
+                window.c.seq_start,
+                window.c.seq_end,
+                window.c.events,
+                window.c.event_ids,
+            )
+            .where(window.c.n <= _CHUNKS_PER_PAGE)
+            .order_by(window.c.message_event_id, window.c.n)
+        ):
+            grouped.setdefault(trace_id, []).append((first, last, events, event_ids))
+        for trace_id, assistant_id, prefix, end in traces:
+            horizon = max(len(prefix), end or 0)
+            ranges = [_Range(1, len(prefix), prefix)] if prefix else []
+            for first, last, events, event_ids in grouped.get(trace_id, []):
+                item = _chunk_range(first, last, events, event_ids, len(prefix))
+                if item is None:
+                    break
+                ranges.append(item)
+            else:
+                page = _page(
+                    MessageEvent(conversation_id=conversation.id, assistant_msg_id=assistant_id),
+                    str(trace_id),
+                    "completed",
+                    _trim_text_run_values(ranges),
+                    after=0,
+                    limit=_SNAPSHOT_PAGE,
+                    high_water=horizon,
+                    secrets=secret_values,
+                )
+                if not page.gap and not page.has_more:
+                    result[ids[assistant_id]] = page
+    return result
 
 
 async def read_legacy_trace_page(
@@ -317,13 +461,10 @@ async def _live_page(
             .limit(_CHUNKS_PER_PAGE)
         )
         for first, last, events, ids in parts:
-            if (
-                first <= prefix_size
-                or not isinstance(events, list)
-                or ids != [raw["id"] for raw in events if isinstance(raw, dict) and raw.get("id")]
-            ):
+            item = _chunk_range(first, last, events, ids, prefix_size)
+            if item is None:
                 return JournalPage(generation, (), False, True, status, horizon)
-            ranges.append(_Range(first, last, events))
+            ranges.append(item)
     return _page(
         record,
         generation,

@@ -309,6 +309,7 @@ async def _live_history(
     *,
     tenant_id: UUID | None = None,
     secret_values: Collection[str] = (),
+    after_checkpoint: str | None = None,
 ) -> SnapshotHistory:
     checkpoints = await _root_checkpoints(saver, thread_id, tenant_id)
     parents = {cid: item.parent for cid, item in checkpoints.items()}
@@ -318,16 +319,25 @@ async def _live_history(
     refs: list[SnapshotMessageRef] = []
     messages: list[AnyMessage] = []
     parent = None
+    base: list[SnapshotMessageRef] | None = [] if after_checkpoint == "" else None
     for cid in path:
         checkpoint = checkpoints[cid]
         updated = _at_checkpoint(checkpoint, parent, messages)
         if updated is not messages:
             refs = _replace_snapshot(refs, updated, cid, checkpoint.parent)
         messages, parent = updated, checkpoint
+        if cid == after_checkpoint:
+            base = refs
     parent_ids = set(parents.values())
     leaves = [cid for cid in checkpoints if cid not in parent_ids]
     if len(leaves) > 1:
         _add_siblings(refs, checkpoints, parents, path[-1], leaves)
+    if after_checkpoint is not None:
+        from app.services.ag_ui_read_target import snapshot_required
+
+        if len(leaves) != 1 or base is None or refs[: len(base)] != base:
+            raise snapshot_required()
+        refs = refs[len(base) :]
     selected_checkpoints = set(path)
     return SnapshotHistory(
         path[-1],
@@ -351,6 +361,7 @@ async def load_snapshot_history(
     context: OrgContext,
     *,
     secret_values: Collection[str] = (),
+    after_checkpoint: str | None = None,
 ) -> SnapshotHistory:
     conversation = await require_private_conversation(db, conversation.id, context)
     if conversation.agent_lifecycle_state == "purged":
@@ -373,6 +384,7 @@ async def load_snapshot_history(
             conversation.active_branch_checkpoint_id,
             tenant_id=context.tenant_id,
             secret_values=secret_values,
+            after_checkpoint=after_checkpoint,
         )
     restored = await restore_legacy_steers(
         db, conversation, context, [ref.message for ref in history.messages]

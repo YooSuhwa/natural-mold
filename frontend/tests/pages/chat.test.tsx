@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '../test-utils'
+import { useEffect } from 'react'
 import ChatPage from '@/app/agents/[agentId]/conversations/[conversationId]/page'
 import * as chatRuntime from '@/components/chat/chat-runtime-section'
 import * as pinnedSummary from '@/components/chat/pinned-conversation-summary'
@@ -265,7 +266,17 @@ describe('ChatPage', () => {
     vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue('ag_ui')
     vi.spyOn(conversationsApi, 'createDraft').mockReturnValue(new Promise(() => {}))
     const activities = [] as const
+    const displayFor = (messages: typeof mockMessageList) => ({
+      messages,
+      conversation_source: 'ui',
+      total_estimated_cost: 0.01,
+    })
     vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockImplementation(function UsageRuntime(props) {
+      const { activeConversationId, onHistoryDisplay } = props
+      useEffect(() => {
+        if (activeConversationId === 'conv-1')
+          onHistoryDisplay?.(activeConversationId, displayFor(cached.data))
+      }, [activeConversationId, onHistoryDisplay])
       useMoldyAgUiActivityEffects(props.activeConversationId ?? '', activities, {
         serverMessages: props.messages,
       })
@@ -299,6 +310,7 @@ describe('ChatPage', () => {
     const page = render(route('conv-1'))
     try {
       expect(store.get(sessionTokenUsageAtom)).toEqual(totals)
+      expect(mockUseMessages).toHaveBeenCalledWith('conv-1', false)
       expect(store.get(latestTurnUsageAtom)).toEqual(breakdown)
 
       mockUseMessages.mockReturnValue({ data: undefined, isLoading: true })
@@ -521,7 +533,10 @@ describe('ChatPage', () => {
       http.post('*/api/agents/agent-1/conversations/draft', () =>
         HttpResponse.json({ id: 'created-draft' }, { status: 201 }),
       ),
-      http.delete('*/api/conversations/created-draft', () => new HttpResponse(null, { status: 204 })),
+      http.delete(
+        '*/api/conversations/created-draft',
+        () => new HttpResponse(null, { status: 204 }),
+      ),
     )
     const params = { agentId: 'agent-1', conversationId: 'new' }
     const { unmount } = render(<ChatPage params={params as unknown as Promise<typeof params>} />)
@@ -701,7 +716,15 @@ describe('ChatPage', () => {
       const parentId = 'conv-main'
       const sideId = 'conv-side'
       vi.spyOn(runtimeMode, 'getChatRuntimeMode').mockReturnValue(mode)
-      const runtime = vi.spyOn(chatRuntime, 'ChatRuntimeSection').mockReturnValue(<></>)
+      const runtime = vi
+        .spyOn(chatRuntime, 'ChatRuntimeSection')
+        .mockImplementation(function SideChatRuntime({ activeConversationId, onHistoryDisplay }) {
+          useEffect(() => {
+            if (activeConversationId)
+              onHistoryDisplay?.(activeConversationId, { conversation_source: 'ui', messages: [] })
+          }, [activeConversationId, onHistoryDisplay])
+          return <></>
+        })
       const createSide = vi
         .spyOn(conversationsApi, 'createSideChat')
         .mockResolvedValue({ ...mockConversation, id: sideId })

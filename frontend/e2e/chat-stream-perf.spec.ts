@@ -86,14 +86,51 @@ test.describe('Chat streaming performance', () => {
     // so it never matches the lowercase "E2E slow" chunk text.
     const firstChunk = page.getByText('E2E slow', { exact: false }).last()
     const final = page.getByText('E2E slow stream completed after detached navigation.').last()
+    const standardChat = process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
+    const messagesPath = `/api/conversations/${setup.conversationId}/messages`
+    const snapshotPath = `/api/conversations/${setup.conversationId}/ag-ui/snapshot`
+    const historyPath = `/api/conversations/${setup.conversationId}/ag-ui/history-page`
+    const turnPath = `/api/conversations/${setup.conversationId}/ag-ui/turn-delta`
+    const runPath = `/api/conversations/${setup.conversationId}/ag-ui/runs`
+    let legacyHistoryReads = 0
+    let snapshotReads = 0
+    let snapshotsAfterSubmission = 0
+    let submitted = false
+    const displayRead = () =>
+      page.waitForResponse((response) => {
+        const url = new URL(response.url())
+        return (
+          response.ok() &&
+          url.pathname === historyPath
+        )
+      })
 
     try {
       if (sampleId) await installStreamPerfTiming(page, API_BASE, setup.conversationId, sampleId)
-      await page.goto(`/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`)
+      if (standardChat)
+        page.on('request', (request) => {
+          const url = new URL(request.url())
+          if (request.method() === 'POST' && url.pathname === runPath) submitted = true
+          if (request.method() !== 'GET') return
+          if (url.pathname === messagesPath) legacyHistoryReads++
+          if (
+            url.pathname === historyPath ||
+            (url.pathname === snapshotPath && url.searchParams.get('display') === 'true')
+          ) {
+            snapshotReads++
+            if (submitted) snapshotsAfterSubmission++
+          }
+        })
+      const route = `/agents/${setup.parentAgentId}/conversations/${setup.conversationId}`
+      if (standardChat) await Promise.all([displayRead(), page.goto(route)])
+      else await page.goto(route)
       const t0 = performance.now()
       const prompt = sampleId
         ? `E2E_SLOW_STREAM E2E_AGUI_PERF_${sampleId} 성능 측정`
         : 'E2E_SLOW_STREAM 성능 측정'
+      const settledDisplay = standardChat
+        ? page.waitForResponse((response) => new URL(response.url()).pathname === turnPath)
+        : null
       await sendMessage(page, prompt)
 
       await expect(firstChunk).toBeVisible({ timeout: 20_000 })
@@ -117,6 +154,21 @@ test.describe('Chat streaming performance', () => {
         spreadMs,
         `stream not progressive (first->last spread only ${Math.round(spreadMs)}ms)`,
       ).toBeGreaterThan(1500)
+      if (settledDisplay) {
+        const response = await settledDisplay
+        expect(response.ok()).toBe(true)
+        const { turn } = (await response.json()) as {
+          turn: { activeTipMessageId: string; messageLinks: { messageId: string; uiMessageId: string }[] }
+        }
+        const storedId = turn.messageLinks.find((link) => link.messageId === turn.activeTipMessageId)
+        await expect(page.getByText(prompt, { exact: true })).toBeVisible()
+        await expect(
+          page.locator('[data-moldy-message-role="assistant"]').filter({ has: final }),
+        ).toHaveAttribute('data-moldy-message-id', storedId?.uiMessageId ?? '')
+        expect(snapshotsAfterSubmission, 'Full history reads after submission').toBe(0)
+        expect(snapshotReads, 'Total full history reads').toBe(1)
+        expect(legacyHistoryReads).toBe(0)
+      }
     } finally {
       try {
         if (sampleId) {

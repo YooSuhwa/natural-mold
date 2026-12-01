@@ -24,9 +24,13 @@ import {
   type WireChatSnapshot,
 } from './chat-history-types'
 import { buildAgUiChatRepository } from './chat-projection'
+import { appendAgUiTurn, canAppendAgUiTurn } from './chat-turn-delta'
+import { prependHistoryPage, type ChatHistoryPage } from './chat-history-page'
 
 export interface AgUiChatSessionState {
   readonly snapshot: WireChatSnapshot | null
+  readonly olderCursor: string | null
+  readonly olderTipMessageId: string | null
   readonly activities: readonly AgUiActivitySnapshot[]
   readonly nativeActivities: readonly RunActivity[]
   readonly liveInboxIds: ReadonlySet<string>
@@ -57,10 +61,23 @@ interface SessionOptions {
     isCurrent: () => boolean,
   ) => Promise<WireChatSnapshot>
   readonly getServerMessages: () => readonly MoldyMessage[]
+  readonly readHistoryPage?: (
+    before: string | null,
+    signal: AbortSignal,
+    isCurrent: () => boolean,
+  ) => Promise<ChatHistoryPage>
+  readonly readTurnDelta?: (
+    runId: string,
+    afterCheckpointId: string,
+    signal: AbortSignal,
+  ) => Promise<unknown>
+  readonly onSnapshot?: (snapshot: WireChatSnapshot) => void
 }
 
 const initialState = (): AgUiChatSessionState => ({
   snapshot: null,
+  olderCursor: null,
+  olderTipMessageId: null,
   activities: [],
   nativeActivities: [],
   liveSteerIds: new Set<string>(),
@@ -122,7 +139,10 @@ function waitForCheckpointRead(delay: number, signal: AbortSignal): Promise<void
 export function createAgUiChatSession({
   conversationId,
   readSnapshot,
+  readHistoryPage,
+  readTurnDelta,
   getServerMessages,
+  onSnapshot,
 }: SessionOptions) {
   const orgSignal = withOrgScopeSignal(
     `/api/conversations/${encodeURIComponent(conversationId)}/ag-ui/snapshot`,
@@ -214,7 +234,15 @@ export function createAgUiChatSession({
 
   async function refreshRepository({
     signal,
-  }: { signal?: AbortSignal } = {}): Promise<ExportedMessageRepository> {
+    turnRunId,
+    initial,
+    olderCursor,
+  }: {
+    signal?: AbortSignal
+    turnRunId?: string
+    initial?: boolean
+    olderCursor?: string
+  } = {}): Promise<ExportedMessageRepository> {
     if (disposed) throw new SupersededHistoryRead()
     invalidateHistoryRead()
     const generation = readGeneration
@@ -225,11 +253,43 @@ export function createAgUiChatSession({
     const isCurrent = () => generation === readGeneration && !readSignal.aborted && !disposed
     try {
       readSignal.throwIfAborted()
-      const snapshot = await readSelectedSnapshot(readSignal, isCurrent)
+      const previous = state.snapshot
+      let snapshot: WireChatSnapshot | undefined
+      let paging: Pick<ChatHistoryPage, 'olderCursor' | 'olderTipMessageId'> | undefined
+      if (readHistoryPage && (initial || (previous && olderCursor))) {
+        try {
+          if (olderCursor && olderCursor !== state.olderCursor) throw new SupersededHistoryRead()
+          const page = await readHistoryPage(olderCursor ?? null, readSignal, isCurrent)
+          if (!isCurrent()) throw new SupersededHistoryRead()
+          snapshot =
+            previous && olderCursor
+              ? prependHistoryPage(previous, page, olderCursor, state.olderTipMessageId)
+              : page.snapshot
+          paging = page
+        } catch (error) {
+          if (!isCurrent() || error instanceof SupersededHistoryRead) throw error
+          // A changed branch or upgraded server can require the full authorized transcript.
+        }
+      }
+      if (turnRunId && readTurnDelta && previous && canAppendAgUiTurn(previous)) {
+        try {
+          const delta = await readTurnDelta(turnRunId, previous.checkpointId ?? '', readSignal)
+          if (!isCurrent()) throw new SupersededHistoryRead()
+          snapshot = appendAgUiTurn(delta, previous, turnRunId, getServerMessages())
+          paging = state
+        } catch (error) {
+          if (!isCurrent()) throw error
+          // The selected branch or worker state changed. Read the authoritative history.
+        }
+      }
+      snapshot ??= await readSelectedSnapshot(readSignal, isCurrent)
       readSignal.throwIfAborted()
       if (!isCurrent()) throw new SupersededHistoryRead()
       if (snapshot.threadId !== conversationId) throw new Error('Chat history thread mismatch.')
-      const repository = buildAgUiChatRepository(snapshot, getServerMessages())
+      const repository = buildAgUiChatRepository(
+        snapshot,
+        snapshot.display?.messages ?? getServerMessages(),
+      )
       const activities = snapshot.activities
       const failedId = snapshot.failedPhysicalRunId ?? null
       const visibleIds = new Set(activities.map((entry) => entry.messageId))
@@ -239,6 +299,8 @@ export function createAgUiChatSession({
       resetEventOwners()
       publish({
         snapshot,
+        olderCursor: paging?.olderCursor ?? null,
+        olderTipMessageId: paging?.olderTipMessageId ?? null,
         followupRunId:
           state.followupRunId &&
           !snapshot.activeRunId &&
@@ -279,6 +341,7 @@ export function createAgUiChatSession({
             : snapshot.partialOutput,
         recoveryError: recoveryErrorCode(snapshot.errorCode),
       })
+      onSnapshot?.(snapshot)
       return repository
     } catch (error) {
       if (orgSignal?.aborted && !disposed && !state.readDenied) revokeRead()
@@ -301,7 +364,7 @@ export function createAgUiChatSession({
       // here would race it and can make an SDK without connect start a new run.
       for (;;) {
         try {
-          return { ...(await refreshRepository()), unstable_resume: false }
+          return { ...(await refreshRepository({ initial: true })), unstable_resume: false }
         } catch (error) {
           // The SDK will import this result and reports every rejection as a load failure.
           // If the branch changed during its first GET, finish loading the current branch.

@@ -149,9 +149,11 @@ async def replay_snapshot_run(
     public_id: str,
     parent_public_id: str | None,
     secret_values: Collection[str],
+    completed_root: ReadTarget | None = None,
+    initial_page: JournalPage | None = None,
 ) -> SnapshotRunReplay:
     """Materialize a finite committed prefix for a single authorized physical/public pair."""
-    target = await resolve_read_target(db, conversation, context, public_id)
+    target = completed_root or await resolve_read_target(db, conversation, context, public_id)
     if (
         target.run is None
         or target.run.id != run.id
@@ -164,13 +166,14 @@ async def replay_snapshot_run(
     result = SnapshotRunReplay.from_target(target)
     horizon: int | None = None
     while True:
-        page = await read_journal_page(
+        page = initial_page or await read_journal_page(
             db,
             conversation=conversation,
             physical_run_id=run.id,
             after=projection.source_ordinal,
             secret_values=secret_values,
         )
+        initial_page = None
         if horizon is None:
             horizon = page.high_water
         if page.gap or page.high_water < horizon:
@@ -181,7 +184,16 @@ async def replay_snapshot_run(
             page = replace(
                 page, entries=tuple(e for e in page.entries if e.ordinal <= horizon), has_more=True
             )
-        current = await resolve_read_target(db, conversation, context, public_id)
+        # The caller batch-rechecks these completed roots before returning any data.
+        # Keep per-page authorization for multi-page journals and all other runs.
+        current = (
+            completed_root
+            if completed_root is not None
+            and projection.source_ordinal == 0
+            and not page.has_more
+            and page.trace_status == "completed"
+            else await resolve_read_target(db, conversation, context, public_id)
+        )
         if current.scope != target.scope or current.visibility != target.visibility:
             raise snapshot_required()
         last_ordinal = page.entries[-1].ordinal if page.entries else projection.source_ordinal

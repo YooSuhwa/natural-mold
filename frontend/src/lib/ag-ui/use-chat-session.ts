@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Message } from '@/lib/types'
+import type { Message, MessagesEnvelope } from '@/lib/types'
 import { createAgUiChatSession } from './chat-history'
 import { MoldyAgUiAgent } from './moldy-agent'
 
@@ -10,6 +10,7 @@ interface ChatSessionOptions {
   readonly serverMessages: readonly Message[]
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
+  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
 }
 
 function createChatConnection(initial: ChatSessionOptions) {
@@ -32,7 +33,18 @@ function createChatConnection(initial: ChatSessionOptions) {
   })
   const session = createAgUiChatSession({
     conversationId,
-    readSnapshot: (signal, isCurrent) => agent.readSnapshot({ signal, isCurrent }),
+    readSnapshot: (signal, isCurrent) =>
+      agent.readSnapshot({
+        signal,
+        isCurrent,
+        includeDisplay: current.onHistoryDisplay !== undefined,
+      }),
+    readTurnDelta: (runId, afterCheckpointId, signal) =>
+      agent.readTurnDelta(runId, afterCheckpointId, signal),
+    readHistoryPage: initial.onHistoryDisplay
+      ? (before, signal, isCurrent) => agent.readHistoryPage(before, signal, isCurrent)
+      : undefined,
+    onSnapshot: (snapshot) => current.onHistoryDisplay?.(conversationId, snapshot.display ?? null),
     getServerMessages: () => current.serverMessages,
   })
   return {

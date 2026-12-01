@@ -20,6 +20,7 @@ import {
   type OrgScopeToken,
 } from '@/lib/org-scope/org-scope-signal'
 import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
+import { parseHistoryPage } from './chat-history-page'
 import { moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
 import { readAcceptance, type MoldyAgUiAcceptance } from './moldy-agent-receipt'
 
@@ -146,18 +147,25 @@ export class MoldyAgUiAgent extends HttpAgent {
     runId,
     signal,
     isCurrent,
+    includeDisplay,
   }: {
     runId?: string
     signal?: AbortSignal
     isCurrent?: () => boolean
+    includeDisplay?: boolean
   } = {}): Promise<WireChatSnapshot> {
     const session = this.session
     const version = runId === undefined ? ++session.generation : session.generation
-    const query = runId === undefined ? '' : '?' + new URLSearchParams({ runId })
-    const response = await this.request(session.path + '/snapshot' + query, {
-      method: 'GET',
-      signal,
-    })
+    const params = new URLSearchParams()
+    if (runId !== undefined) params.set('runId', runId)
+    if (includeDisplay) params.set('display', 'true')
+    const response = await this.request(
+      session.path + '/snapshot' + (params.size ? '?' + params : ''),
+      {
+        method: 'GET',
+        signal,
+      },
+    )
     const snapshot = parseWireChatSnapshot(await response.json(), session.options.conversationId)
     session.lifetime.signal.throwIfAborted()
     if (!isOrgScopeCurrent(session.scope))
@@ -168,6 +176,36 @@ export class MoldyAgUiAgent extends HttpAgent {
       this.pendingInterrupts = [...snapshot.interrupts]
     }
     return snapshot
+  }
+
+  async readTurnDelta(runId: string, afterCheckpointId: string, signal: AbortSignal) {
+    const scope = this.scopeSignal(signal)
+    const params = new URLSearchParams({ runId, afterCheckpointId })
+    const response = await this.request(this.session.path + '/turn-delta?' + params, {
+      method: 'GET',
+      signal: scope,
+    })
+    const turn: unknown = await response.json()
+    scope.throwIfAborted()
+    return turn
+  }
+
+  async readHistoryPage(before: string | null, signal: AbortSignal, isCurrent: () => boolean) {
+    const session = this.session
+    const scope = this.scopeSignal(signal)
+    const generation = before === null ? ++session.generation : session.generation
+    const query = before ? '?' + new URLSearchParams({ before }) : ''
+    const response = await this.request(session.path + '/history-page' + query, {
+      method: 'GET',
+      signal: scope,
+    })
+    const page = parseHistoryPage(await response.json(), session.options.conversationId)
+    scope.throwIfAborted()
+    if (before === null && generation === session.generation && isCurrent()) {
+      session.selection = page.snapshot.activeRunId
+      this.pendingInterrupts = [...page.snapshot.interrupts]
+    }
+    return page
   }
 
   private async submit(input: RunAgentInput, signal: AbortSignal, activate: boolean) {

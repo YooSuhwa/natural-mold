@@ -44,6 +44,8 @@ export type ThreadRenderProps = Pick<
   | 'resourceContextResetKey'
   | 'compact'
   | 'threadHeader'
+  | 'loadOlderHistory'
+  | 'olderHistoryDisabled'
 > & { readonly retryLastFailedRunId?: string }
 
 interface RuntimeFrameProps {

@@ -47,6 +47,9 @@ class MessageEvent(Base):
     # ``MessageResponse.id``와 동일 형식이라 frontend가 직접 매칭 가능.
     # NULL은 m33 이전 row 또는 streaming이 메시지 id를 노출 안 한 경우.
     linked_message_ids: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    ag_ui_display: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True, deferred=True
+    )
     # External trace correlation for authenticated debug tooling. The public
     # /traces schema intentionally does not expose these fields.
     external_trace_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)

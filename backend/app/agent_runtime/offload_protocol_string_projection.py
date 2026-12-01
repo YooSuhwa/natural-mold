@@ -142,6 +142,8 @@ def project_offload_string(
 ) -> str:
     """Replace only structurally known references and fail closed on leftovers."""
 
+    if "/" not in value or not contains_internal_offload_marker(value):
+        return value
     projected = _replace_tool_pointers(value, tool_call_id)
     projected = _replace_physical(projected, roots)
     projected = _replace_matches(projected, _VIRTUAL_HISTORY_RE, OffloadKind.HISTORY)

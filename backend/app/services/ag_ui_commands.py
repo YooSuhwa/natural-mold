@@ -146,6 +146,36 @@ async def load_run_binding(
     return await _binding(db, context, conversation, public_run_id)
 
 
+async def load_snapshot_bound_runs(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, run_ids: Collection[UUID]
+) -> dict[UUID, AgUiRunBinding]:
+    """Batch directly bound receipts for runs of an already authorized root conversation."""
+    if not run_ids:
+        return {}
+    rows = await db.execute(
+        _bindings(context, conversation_id).where(ConversationRun.id.in_(run_ids))
+    )
+    bindings = {}
+    ambiguous = set()
+    for receipt, physical_id, status, position, revision, _ in rows:
+        if physical_id is None:
+            continue
+        if physical_id in bindings:
+            ambiguous.add(physical_id)
+        bindings[physical_id] = AgUiRunBinding(
+            public_run_id=receipt.public_run_id,
+            run_id=physical_id,
+            input_id=receipt.input_id,
+            input_status=status,
+            position=position,
+            projection_version=receipt.projection_version,
+            checkpoint_id=receipt.checkpoint_id,
+            parent_public_run_id=receipt.parent_public_run_id,
+            revision=revision,
+        )
+    return {key: value for key, value in bindings.items() if key not in ambiguous}
+
+
 async def load_run_identities(
     db: AsyncSession, context: OrgContext, conversation_id: UUID, run_ids: Collection[UUID]
 ) -> dict[UUID, tuple[str, str | None]]:

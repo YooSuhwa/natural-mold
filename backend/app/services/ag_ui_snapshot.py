@@ -24,11 +24,14 @@ from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.schemas.ag_ui_snapshot import AgUiSnapshot, AgUiSnapshotMessageLink, SnapshotTodo
+from app.services.ag_ui_journal import read_completed_journal_pages
+from app.services.ag_ui_prepared_display import load_prepared_run_displays
 from app.services.ag_ui_read_cursor import CursorScope
 from app.services.ag_ui_read_pending import CurrentReadInterrupts, read_proven_interrupts
 from app.services.ag_ui_read_target import resolve_read_target, snapshot_required
 from app.services.ag_ui_snapshot_approval_decisions import snapshot_approval_decisions
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot, SnapshotAssembly
+from app.services.ag_ui_snapshot_display import load_snapshot_display
 from app.services.ag_ui_snapshot_history import (
     SnapshotHistory,
     SnapshotMessageRef,
@@ -39,6 +42,7 @@ from app.services.ag_ui_snapshot_legacy import read_unlinked_legacy_transcript
 from app.services.ag_ui_snapshot_legacy_assembly import insert_legacy_transcript
 from app.services.ag_ui_snapshot_messages import public_checkpoint_message
 from app.services.ag_ui_snapshot_runs import SnapshotRuns, snapshot_runs
+from app.services.ag_ui_snapshot_targets import load_completed_root_targets
 from app.services.ag_ui_snapshot_widgets import restore_snapshot_widgets
 from app.services.chat.secrets import collect_conversation_secret_values
 from app.services.partial_model_output import (
@@ -222,6 +226,8 @@ async def load_ag_ui_snapshot(
     public_run_id: str | None = None,
     projection_version: str = "1",
     cursor: str | None = None,
+    include_display: bool = False,
+    after_checkpoint: str | None = None,
 ) -> AgUiSnapshot:
     """Return committed public state at the selected conversation head."""
     if projection_version != "1":
@@ -236,9 +242,29 @@ async def load_ag_ui_snapshot(
         if target and run_id is not None and (target.run is None or target.run.id != run_id):
             raise resume_not_found()
         requested = target.run.id if target and target.run else run_id
+        if after_checkpoint is not None and (
+            target is None
+            or target.run is None
+            or target.run.status != "completed"
+            or target.run.is_active
+            or target.run.source not in ("start", "chat")
+            or target.run.run_source != "CHAT"
+            or target.run.parent_run_id is not None
+            or target.artifacts
+            or target.widget_bindings
+            or conversation.source != "ui"
+            or conversation.agent_lifecycle_state == "purged"
+        ):
+            raise snapshot_required()
         selection = conversation.active_branch_checkpoint_id
         secrets = await collect_conversation_secret_values(db, conversation, context)
-        history = await load_snapshot_history(db, conversation, context, secret_values=secrets)
+        history = await load_snapshot_history(
+            db,
+            conversation,
+            context,
+            secret_values=secrets,
+            after_checkpoint=after_checkpoint,
+        )
         entries = [
             (ref, message)
             for ref in history.messages
@@ -253,6 +279,34 @@ async def load_ag_ui_snapshot(
             [message["id"] for _, message in entries],
             run_id=requested,
         )
+        candidates = runs.candidates
+        if after_checkpoint is not None:
+            origin = next(
+                (
+                    i
+                    for i, checkpoint in enumerate(history.lineage_checkpoint_ids)
+                    if history.checkpoint_run_ids.get(checkpoint) == requested
+                ),
+                None,
+            )
+            if (
+                not candidates
+                or candidates[-1].id != requested
+                or any(run.is_active for run in candidates)
+                or origin is None
+                or (history.lineage_checkpoint_ids[origin - 1] if origin else "")
+                != after_checkpoint
+                or len(history.messages) != 2
+                or [message["role"] for _, message in entries] != ["user", "assistant"]
+                or any(
+                    message.get("toolCalls")
+                    or not ref.checkpoint_id
+                    or history.checkpoint_run_ids.get(ref.checkpoint_id) != requested
+                    for ref, message in entries
+                )
+            ):
+                raise snapshot_required()
+            candidates = candidates[-1:]
         linked = []
         idless_checkpoint_ids: set[str] = set()
         parent = None
@@ -273,8 +327,20 @@ async def load_ag_ui_snapshot(
         )
         accepted: dict[UUID, ConversationRun] = {}
         evidence: dict[UUID, _RunEvidence] = {}
-        for run in runs.candidates:
-            replay = await replay_snapshot_run(
+        completed_roots = await load_completed_root_targets(
+            db, conversation, context, candidates, runs.public_ids
+        )
+        if after_checkpoint is not None and requested not in completed_roots:
+            raise snapshot_required()
+        prepared = await load_prepared_run_displays(db, conversation, completed_roots, secrets)
+        completed_pages = await read_completed_journal_pages(
+            db,
+            conversation=conversation,
+            physical_run_ids=completed_roots.keys() - prepared.keys(),
+            secret_values=secrets,
+        )
+        for run in candidates:
+            replay = prepared.pop(run.id, None) or await replay_snapshot_run(
                 db,
                 conversation=conversation,
                 context=context,
@@ -282,6 +348,8 @@ async def load_ag_ui_snapshot(
                 public_id=runs.public_ids[run.id],
                 parent_public_id=None,
                 secret_values=secrets,
+                completed_root=completed_roots.get(run.id),
+                initial_page=completed_pages.pop(run.id, None),
             )
             anchored = run.id in runs.branch_verified
             if not anchored and not assembly.has_root_match(
@@ -396,12 +464,26 @@ async def load_ag_ui_snapshot(
                 ident: evidence[ident].approval_interrupt_owners for ident in full_runs
             },
         )
+        display = (
+            await load_snapshot_display(db, conversation, context, history, entries)
+            if include_display
+            else None
+        )
         current = await require_private_conversation(db, conversation.id, context)
         if current.active_branch_checkpoint_id != selection:
             raise snapshot_required()
+        final_roots = await load_completed_root_targets(
+            db,
+            current,
+            context,
+            (r for r in accepted.values() if r.id in completed_roots),
+            runs.public_ids,
+        )
         widget_bindings: dict[UUID, frozenset[tuple[str, str]]] = {}
         for ident, recovered in evidence.items():
-            final_target = await resolve_read_target(db, current, context, runs.public_ids[ident])
+            final_target = final_roots.get(ident) or await resolve_read_target(
+                db, current, context, runs.public_ids[ident]
+            )
             final_run = final_target.run
             if (
                 final_target.scope != recovered.scope
@@ -439,6 +521,19 @@ async def load_ag_ui_snapshot(
             recovered = evidence[chosen.id]
             if recovered.complete:
                 watermark = recovered.cursor
+        if after_checkpoint is not None and (
+            watermark is None
+            or children
+            or pending
+            or decisions
+            or [m["role"] for m in merged.messages if m["role"] != "activity"]
+            != ["user", "assistant"]
+            or display is None
+            or display.active_run is not None
+            or display.latest_run is None
+            or display.latest_run.id != requested
+        ):
+            raise snapshot_required()
         return AgUiSnapshot.model_validate(
             {
                 "threadId": str(conversation.id),
@@ -473,5 +568,6 @@ async def load_ag_ui_snapshot(
                 "subagents": children,
                 "todos": _todos(root_todos),
                 "cursor": watermark,
+                "display": display,
             }
         )
