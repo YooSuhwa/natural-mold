@@ -308,6 +308,7 @@ async def test_enqueue_does_not_cancel_same_process_active_run(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_interrupt_retry_does_not_cancel_its_resulting_run(
     client: AsyncClient,
     detached_reader: list[str],
@@ -369,6 +370,7 @@ async def test_interrupt_retry_does_not_cancel_its_resulting_run(
         f"/api/conversations/{conversation_id}/ag-ui/runs",
         json=payload,
     )
+    assert first.status_code == 200, first.text
     with anyio.fail_after(3):
         await correction_entered.wait()
     second = await client.post(

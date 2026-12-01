@@ -125,6 +125,8 @@ async def test_context_edit_preserves_checkpoint_and_submitted_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from langchain_core.messages import HumanMessage
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.checkpoint.base import get_checkpoint_id
     from langgraph.checkpoint.memory import InMemorySaver
     from langgraph.graph import END, START, MessagesState, StateGraph
     from langgraph.types import Overwrite
@@ -139,16 +141,17 @@ async def test_context_edit_preserves_checkpoint_and_submitted_message(
 
     graph = (
         StateGraph(MessagesState)
-        .add_node("keep", lambda _state: {})
+        .add_node("keep", lambda state: {})
         .add_edge(START, "keep")
         .add_edge("keep", END)
         .compile(checkpointer=saver)
     )
-    config = {"configurable": {"thread_id": str(conversation_id)}}
+    config: RunnableConfig = {"configurable": {"thread_id": str(conversation_id)}}
     await graph.ainvoke({"messages": [HumanMessage("prior turn")]}, config)
-    target = (await graph.aget_state(config)).config["configurable"]["checkpoint_id"]
+    target = get_checkpoint_id((await graph.aget_state(config)).config)
     await graph.ainvoke({"messages": [HumanMessage("original user turn")]}, config)
-    head = (await graph.aget_state(config)).config["configurable"]["checkpoint_id"]
+    head = get_checkpoint_id((await graph.aget_state(config)).config)
+    assert target and head and target != head
     body = context_command(
         conversation_id,
         attachment.id,

@@ -858,6 +858,7 @@ async def test_ag_ui_turn_runs_locally_without_a_run_worker(
     item = await _accepted_input(db, cid)
     assert item.run_id is not None
     local.assert_awaited_once()
+    assert local.await_args is not None
     assert local.await_args.kwargs["run_id"] == item.run_id
     assert await _jobs() == []
 

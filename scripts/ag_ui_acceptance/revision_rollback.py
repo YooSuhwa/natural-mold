@@ -58,9 +58,7 @@ async def _native_command(
     return body
 
 
-async def _status(
-    actor: Participant, thread: str, run: str, target: str
-) -> dict[str, Any]:
+async def _status(actor: Participant, thread: str, run: str, target: str) -> dict[str, Any]:
     async with asyncio.timeout(75):
         while True:
             state = await actor.json("GET", f"{_base(thread)}/runs/{UUID(run)}")
@@ -101,9 +99,7 @@ async def _assert_paused(gate: Gate, case: dict[str, str]) -> str:
 
 async def _seed(gate: Gate, *, standard: bool) -> dict[str, str]:
     skill = await _docx_skill(gate)
-    _, thread = await gate.create_chat(
-        "revision rollback", agent_overrides={"skill_ids": [skill]}
-    )
+    _, thread = await gate.create_chat("revision rollback", agent_overrides={"skill_ids": [skill]})
     if standard:
         reply = await gate.owner_a.send(
             "POST",
@@ -115,8 +111,7 @@ async def _seed(gate: Gate, *, standard: bool) -> dict[str, str]:
         )
         frames = gate.check_sse(reply)
         require(
-            frames[-1]["type"] == "RUN_FINISHED"
-            and frames[-1]["outcome"]["type"] == "interrupt",
+            frames[-1]["type"] == "RUN_FINISHED" and frames[-1]["outcome"]["type"] == "interrupt",
             "candidate did not leave a durable AG-UI pause",
         )
         snap = await gate.owner_b.json("GET", f"{_base(thread)}/ag-ui/snapshot")
@@ -169,9 +164,7 @@ async def _resume_previous_builder(gate: Gate, session_id: str) -> dict[str, str
     bind = f"/api/builder/{session_id}/conversation"
     expect_status(await gate.other_b.send("PUT", bind), 404)
     adopted = await gate.owner_b.json("PUT", bind)
-    require(
-        adopted["conversation_id"] == session_id, "Builder replaced the original thread"
-    )
+    require(adopted["conversation_id"] == session_id, "Builder replaced the original thread")
     base = _base(session_id) + "/ag-ui"
     saved = await gate.owner_a.json("GET", base + "/snapshot?display=true")
     slots = saved["interrupts"]
@@ -191,17 +184,13 @@ async def _resume_previous_builder(gate: Gate, session_id: str) -> dict[str, str
                 {
                     "interruptId": interrupt_id,
                     "status": "resolved",
-                    "payload": {
-                        "decisions": [{"type": "respond", "message": "Visitor Desk"}]
-                    },
+                    "payload": {"decisions": [{"type": "respond", "message": "Visitor Desk"}]},
                 }
             ],
         ),
     )
     frames = gate.check_sse(reply)
-    require(
-        frames[-1]["type"] == "RUN_FINISHED", "Builder resume stream did not finish"
-    )
+    require(frames[-1]["type"] == "RUN_FINISHED", "Builder resume stream did not finish")
     restored = await gate.owner_a.json("GET", base + "/snapshot?display=true")
     slots = restored["interrupts"]
     require(
@@ -224,9 +213,7 @@ async def probe_phase(phase: str, *, retirement: bool = False) -> None:
         if phase == "seed-previous":
             receipt = {"previous_to_candidate": await _seed(gate, standard=False)}
             if retirement:
-                receipt["previous_builder"] = {
-                    "session": await _seed_previous_builder(gate)
-                }
+                receipt["previous_builder"] = {"session": await _seed_previous_builder(gate)}
             receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
             return
         receipt = json.loads(receipt_path.read_text())
@@ -238,9 +225,7 @@ async def probe_phase(phase: str, *, retirement: bool = False) -> None:
                 retired_stream = f"{base}/runs/{case['parent']}/ag-ui-stream"
                 expect_status(await gate.owner_b.send("POST", commands, {}), 404)
                 expect_status(await gate.owner_b.send("GET", retired_stream), 404)
-                expect_status(
-                    await gate.owner_b.send("POST", base + "/messages", {}), 405
-                )
+                expect_status(await gate.owner_b.send("POST", base + "/messages", {}), 405)
             interrupt = await _assert_paused(gate, case)
             body = _request(
                 case["thread"],
@@ -258,8 +243,7 @@ async def probe_phase(phase: str, *, retirement: bool = False) -> None:
                 require(
                     frames[-1]["type"] == "RUN_FINISHED"
                     and frames[-1].get("runId") == body["runId"]
-                    and (frames[-1].get("outcome") or {"type": "success"})["type"]
-                    == "success",
+                    and (frames[-1].get("outcome") or {"type": "success"})["type"] == "success",
                     "candidate could not continue the previous checkpoint",
                 )
             case["after"] = await _assert_completed(gate, case)
@@ -276,16 +260,12 @@ async def probe_phase(phase: str, *, retirement: bool = False) -> None:
                 "interrupt_id": interrupt,
                 "response": {"decisions": [{"type": "approve"}]},
             }
-            restored = await _native_command(
-                gate.owner_a, case["thread"], "input.respond", params
-            )
+            restored = await _native_command(gate.owner_a, case["thread"], "input.respond", params)
             require(
                 restored.get("type") == "success",
                 "previous server could not continue the candidate pause",
             )
-            await _status(
-                gate.owner_b, case["thread"], restored["result"]["run_id"], "completed"
-            )
+            await _status(gate.owner_b, case["thread"], restored["result"]["run_id"], "completed")
             case["after"] = await _assert_completed(gate, case)
             await _assert_completed(gate, receipt["previous_to_candidate"])
         else:
@@ -339,9 +319,7 @@ def run_revision_rollback(
                 logs,
             )
             record["candidate_browser_routes_retired"] = True
-        with worker_pair(
-            backend, logs, scoped_env, ports_by_label, record, prefix=phase
-        ):
+        with worker_pair(backend, logs, scoped_env, ports_by_label, record, prefix=phase):
             if phase == "seed-previous":
                 identities = provision_identities(
                     env["MOLDY_AGUI_PRIMARY_URL"],
@@ -351,9 +329,7 @@ def run_revision_rollback(
                 )
                 env.update(identities.environment)
                 scoped_env.update(identities.environment)
-                record.update(
-                    identities=identities.evidence, postgres_role_verified=True
-                )
+                record.update(identities=identities.evidence, postgres_role_verified=True)
             command(
                 phase,
                 [

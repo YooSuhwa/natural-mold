@@ -33,6 +33,7 @@ from sqlalchemy import and_, event, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
+from app.authz.conversation_input_scope import input_bound_to_run
 from app.authz.memory_agent_access import shared_memory_agent_ids
 from app.authz.memory_scope import recallable_memory_record_predicate
 from app.authz.org_context import OrgContext
@@ -765,10 +766,8 @@ async def run_inputs(db: AsyncSession, run: ConversationRun) -> list[str]:
         .outerjoin(
             queued,
             and_(
-                queued.run_id == ConversationRun.id,
-                queued.conversation_id == ConversationRun.conversation_id,
+                input_bound_to_run(),
                 queued.agent_id == ConversationRun.agent_id,
-                queued.user_id == ConversationRun.user_id,
                 queued.source == "chat",
                 queued.status == "claimed",
             ),

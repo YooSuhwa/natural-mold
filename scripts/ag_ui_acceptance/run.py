@@ -57,9 +57,7 @@ def arguments() -> argparse.Namespace:
         default=HARNESS,
         help="checkout with installed locked workspace packages",
     )
-    parser.add_argument(
-        "--skill-deps", type=Path, help="optional locked skill dependency checkout"
-    )
+    parser.add_argument("--skill-deps", type=Path, help="optional locked skill dependency checkout")
     parser.add_argument(
         "--reference-python",
         type=Path,
@@ -79,9 +77,7 @@ def arguments() -> argparse.Namespace:
         "--rollback-revision",
         help="immutable previous product revision for the two-revision rollback gate",
     )
-    parser.add_argument(
-        "--output", type=Path, required=True, help="new local evidence directory"
-    )
+    parser.add_argument("--output", type=Path, required=True, help="new local evidence directory")
     parser.add_argument(
         "--extra-probe",
         type=Path,
@@ -115,9 +111,7 @@ def arguments() -> argparse.Namespace:
     args = parser.parse_args()
     two_revisions = args.phase in {"rollback", "retirement"}
     if bool(args.rollback_revision) != two_revisions:
-        parser.error(
-            "--rollback-revision is required for rollback and retirement phases"
-        )
+        parser.error("--rollback-revision is required for rollback and retirement phases")
     if two_revisions and (
         args.reference_python
         or args.extra_probe
@@ -158,9 +152,7 @@ def browser_gate(
     port = str(httpx.URL(url).port)
     dist = frontend / ".next" / "ag_ui"
     dist.mkdir(parents=True, exist_ok=True)
-    build_env = {
-        key: value for key, value in env.items() if key != "NEXT_PUBLIC_CHAT_RUNTIME"
-    }
+    build_env = {key: value for key, value in env.items() if key != "NEXT_PUBLIC_CHAT_RUNTIME"}
     build_env.update(
         E2E_NEXT_BUILD_DIR=str(dist),
         NEXT_PUBLIC_API_BASE_URL=env["E2E_API_BASE_URL"],
@@ -200,18 +192,12 @@ def browser_gate(
     )
     wait_ready(proc, log, build_env, url=f"{url}/login", timeout=90)
     cache = dist / "cache" / "webpack"
-    if (
-        cache.is_dir()
-        and not cache.is_symlink()
-        and cache.resolve().is_relative_to(root)
-    ):
+    if cache.is_dir() and not cache.is_symlink() and cache.resolve().is_relative_to(root):
         shutil.rmtree(cache)
     record["processes"]["next-ag_ui"] = proc.pid
     # Companion probes may now reuse the same authenticated, production-built frontend.
     env.update(MOLDY_AGUI_BROWSER_READY="1", E2E_BASE_URL=url)
-    extra_specs = resolve_case_specs(
-        frontend, build_env, logs, probes, extra_cases, extra_specs
-    )
+    extra_specs = resolve_case_specs(frontend, build_env, logs, probes, extra_cases, extra_specs)
     record["selected_browser_cases"] = {
         "case_titles": extra_cases,
         "resolved_specs": extra_specs,
@@ -267,9 +253,7 @@ def browser_gate(
                     performance_timing=env.get("E2E_AGUI_PERF_TIMING") == "1",
                 )
             record["browser"][name] = report
-            (output / f"{name}-results.json").write_text(
-                json.dumps(report, indent=2) + "\n"
-            )
+            (output / f"{name}-results.json").write_text(json.dumps(report, indent=2) + "\n")
         if command_failed or not report["passed"]:
             failed.append(name)
     if failed:
@@ -284,9 +268,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         args.output.resolve(),
     )
     sha = revision(source, args.revision)
-    previous_sha = (
-        revision(source, args.rollback_revision) if args.rollback_revision else None
-    )
+    previous_sha = revision(source, args.rollback_revision) if args.rollback_revision else None
     if previous_sha == sha:
         raise ValueError("Rollback evidence requires two different product commits")
     record.update(source_commit=sha, phase=args.phase, processes={}, browser={})
@@ -303,9 +285,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
             processes.append(name)
         record["cleaned"] = not remaining and not processes
         if remaining or processes:
-            raise RuntimeError(
-                f"Owned resources survived cleanup: {remaining}, {processes}"
-            )
+            raise RuntimeError(f"Owned resources survived cleanup: {remaining}, {processes}")
 
     with ExitStack() as stack:
         stack.callback(check_cleanup)
@@ -338,9 +318,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
             skill_deps=args.skill_deps.resolve() if args.skill_deps else None,
             require_protocol=args.phase != "smoke",
         )
-        record["dependencies"] = json.loads(
-            (root / "source-dependencies.json").read_text()
-        )
+        record["dependencies"] = json.loads((root / "source-dependencies.json").read_text())
         backend = repo / "backend"
         fga = stack.enter_context(acceptance_openfga(backend))
         pg = stack.enter_context(native_postgres())
@@ -353,9 +331,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         env.update(docx_attempt_environment(root, node))
         a, b, proxy, web = ports(4)
         frontend_url = f"http://localhost:{web}"
-        urls = {
-            label: f"http://localhost:{port}" for label, port in (("a", a), ("b", b))
-        }
+        urls = {label: f"http://localhost:{port}" for label, port in (("a", a), ("b", b))}
         scope = uuid5(NAMESPACE_URL, "moldy/e2e-organization")
         env.update(
             {
@@ -549,9 +525,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                 "file": "sdk-transcripts.json",
             }
             if sdk["status"] != "passed":
-                final_errors.append(
-                    "Incomplete or invalid public SDK request or event sequence"
-                )
+                final_errors.append("Incomplete or invalid public SDK request or event sequence")
             if args.reference_python:
                 try:
                     record["reference_comparison"] = {"status": "running"}
@@ -582,9 +556,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                         raise RuntimeError(
                             "Missing official structured approval comparison receipt"
                         )
-                    (output / f"{label}.json").write_text(
-                        json.dumps(reports[0], indent=2) + "\n"
-                    )
+                    (output / f"{label}.json").write_text(json.dumps(reports[0], indent=2) + "\n")
                     record["reference_comparison"] = {
                         "status": "passed",
                         "file": f"{label}.json",
@@ -669,9 +641,7 @@ def main() -> int:
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
     finally:
         record["elapsed_seconds"] = round(time.monotonic() - started, 2)
-        (args.output / "stack.json").write_text(
-            json.dumps(record, indent=2, default=str) + "\n"
-        )
+        (args.output / "stack.json").write_text(json.dumps(record, indent=2, default=str) + "\n")
     return 0 if record["passed"] else 1
 
 

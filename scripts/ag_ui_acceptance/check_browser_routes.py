@@ -99,16 +99,12 @@ def check_routes(app: FastAPI, *, compatibility: bool) -> dict[str, list[str]]:
     required = _REQUIRED | _RETIRED if compatibility else _REQUIRED
     forbidden = set() if compatibility else _RETIRED
     return {
-        "forbidden_registered": sorted(
-            f"{m} {p}" for m, p in forbidden & installed.keys()
-        ),
+        "forbidden_registered": sorted(f"{m} {p}" for m, p in forbidden & installed.keys()),
         "forbidden_documented": sorted(f"{m} {p}" for m, p in forbidden & openapi),
         "required_missing_or_duplicated": sorted(
             f"{m} {p}" for m, p in required if installed[m, p] != 1
         ),
-        "required_missing_from_openapi": sorted(
-            f"{m} {p}" for m, p in required - openapi
-        ),
+        "required_missing_from_openapi": sorted(f"{m} {p}" for m, p in required - openapi),
     }
 
 

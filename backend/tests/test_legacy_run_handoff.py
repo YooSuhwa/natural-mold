@@ -184,7 +184,8 @@ async def test_legacy_input_waiting_at_cutover_is_processed_by_the_worker(
         if source == "regenerate":
             assert "재생성 요청" in cfg.system_prompt and "이전 답변" in cfg.system_prompt
     _, queued, persisted = await _job_and_input(run_id)
-    assert persisted.status == "completed" and persisted.metadata_json["protocol"] == "sse"
+    assert persisted.status == "completed"
+    assert persisted.metadata_json is not None and persisted.metadata_json["protocol"] == "sse"
     if source in ("edit", "regenerate", "resume"):
         assert queued.input_payload == {}
     record = await trace_storage.get_trace_by_msg_id(db, run_id)

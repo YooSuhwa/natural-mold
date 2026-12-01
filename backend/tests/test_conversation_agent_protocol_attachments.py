@@ -65,4 +65,7 @@ async def test_ag_ui_send_binds_attachments_and_carries_ids_to_the_worker(
     assert persisted.attachment_ids == [str(attachment.id)]
     assert persisted.input_payload == started["input_payload"]
     assert set(persisted.input_payload) == {"messages"}
-    assert persisted.input_payload["messages"][0]["content"] == "please review"
+    messages = persisted.input_payload["messages"]
+    assert isinstance(messages, list) and messages
+    message = messages[0]
+    assert isinstance(message, dict) and message["content"] == "please review"

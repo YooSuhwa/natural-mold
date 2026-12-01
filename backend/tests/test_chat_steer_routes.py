@@ -166,12 +166,13 @@ async def test_steer_input_contract_limits_content_and_ids(
 ) -> None:
     conversation_id, run_id = await active_run(db)
     root = f"/api/conversations/{conversation_id}"
-    for controls in (
+    invalid_controls: list[dict[str, Any]] = [
         {"text": "  "},
         {"text": "x" * 12_001},
         {"requestId": "not-a-uuid"},
         {"attachmentIds": ["file"]},
-    ):
+    ]
+    for controls in invalid_controls:
         response = await client.post(
             f"{root}/ag-ui/runs", json=steer_envelope(conversation_id, run_id, **controls)
         )

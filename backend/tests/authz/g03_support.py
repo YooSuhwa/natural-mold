@@ -156,7 +156,7 @@ async def seed_native_interrupt(
     monkeypatch.setattr(checkpointer, "_checkpointer", saver)
     run_id = uuid.uuid4()
 
-    def wait(_state: MessagesState) -> dict[str, Any]:
+    def wait(state: MessagesState) -> dict[str, Any]:
         interrupt(payloads[-1])
         return {}
 
