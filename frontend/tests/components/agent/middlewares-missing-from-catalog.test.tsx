@@ -13,10 +13,20 @@ import { toggleSetItem } from '@/lib/utils'
 import { mockAgent } from '../../mocks/fixtures'
 import { render, screen, userEvent, within } from '../../test-utils'
 
-// What useMiddlewares() returns: undefined while the catalog loads.
-const catalog = vi.hoisted(() => ({ data: undefined as MiddlewareRegistryItem[] | undefined }))
+// What useMiddlewares() returns: no data while the catalog loads, nor once its request failed.
+const catalog = vi.hoisted(() => ({
+  data: undefined as MiddlewareRegistryItem[] | undefined,
+  isError: false,
+  refetch: vi.fn(),
+}))
 
-vi.mock('@/lib/hooks/use-middlewares', () => ({ useMiddlewares: () => ({ data: catalog.data }) }))
+vi.mock('@/lib/hooks/use-middlewares', () => ({
+  useMiddlewares: () => ({
+    data: catalog.data,
+    isError: catalog.isError,
+    refetch: catalog.refetch,
+  }),
+}))
 vi.mock('@/lib/hooks/use-attachable-tools', () => ({ useAttachableTools: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-skills', () => ({ useSkills: () => ({ data: [] }) }))
 vi.mock('@/lib/hooks/use-mcp-servers', () => ({ useAllMcpTools: () => ({ data: [] }) }))
@@ -69,9 +79,12 @@ const ONLY_UNLISTED: Agent = {
 const NOTE = /미들웨어 목록에 없는 항목이라/
 // What the canvas node and the settings form box say when no middleware is selected.
 const NONE_CONNECTED = '연결된 미들웨어 없음'
+const LOAD_FAILED = '미들웨어 목록을 불러오지 못했습니다.'
 
 afterEach(() => {
   catalog.data = undefined
+  catalog.isError = false
+  catalog.refetch.mockClear()
 })
 
 function useSelectedTypes(saved: readonly string[]) {
@@ -158,6 +171,11 @@ function rowOf(text: string): HTMLElement {
   const row = screen.getByText(text).closest('div')
   if (!row) throw new Error(`no row is named ${text}`)
   return row
+}
+
+/** Loading placeholders on the page (the dialog renders in a portal). */
+function skeletonCount(): number {
+  return document.querySelectorAll("[data-slot='skeleton']").length
 }
 
 describe('a saved middleware type the catalog does not list', () => {
@@ -303,5 +321,127 @@ describe('an agent whose only saved middleware type the catalog does not list', 
 
     expect(screen.getByText(NONE_CONNECTED)).toBeInTheDocument()
     expect(onSave.mock.lastCall?.[0].middleware_configs).toEqual([])
+  })
+})
+
+// The editors list the saved types only once there is a catalog. Without one, a failed
+// request says so with a retry, and no saved type is listed as missing with a remove button.
+describe('the middleware catalog while it loads, after it failed, and once loaded', () => {
+  it('in the dialog', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Dialog />)
+
+    expect(skeletonCount()).toBeGreaterThan(0)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    catalog.isError = true
+    rerender(<Dialog />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(LOAD_FAILED)
+    expect(skeletonCount()).toBe(0)
+    expect(screen.queryByText('summarization')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /제거/ })).not.toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    expect(catalog.refetch).toHaveBeenCalledTimes(1)
+
+    catalog.data = CATALOG
+    catalog.isError = false
+    rerender(<Dialog />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('현재 선택 (2)')).toBeInTheDocument()
+
+    // A later refetch that fails keeps the catalog the query still holds.
+    catalog.isError = true
+    rerender(<Dialog />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('현재 선택 (2)')).toBeInTheDocument()
+  })
+
+  it('in the canvas node', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Node />)
+
+    expect(skeletonCount()).toBe(1)
+    expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    catalog.isError = true
+    rerender(<Node />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(LOAD_FAILED)
+    expect(skeletonCount()).toBe(0)
+    expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
+    expect(screen.queryByText('summarization')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '미들웨어 제거' })).not.toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    expect(catalog.refetch).toHaveBeenCalledTimes(1)
+
+    // The page passes the catalog down once its query has it.
+    catalog.data = CATALOG
+    catalog.isError = false
+    rerender(<Node provided={CATALOG} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
+    expect(screen.getByText('도구 재시도')).toBeInTheDocument()
+
+    // A later refetch that fails keeps the catalog the page already passed down.
+    catalog.isError = true
+    rerender(<Node provided={CATALOG} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
+  })
+
+  it('in the settings form box', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<SettingsForm onSave={() => {}} />)
+
+    // The tools box beside it already has its lists: the one skeleton is the middleware box's.
+    expect(skeletonCount()).toBe(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    catalog.isError = true
+    rerender(<SettingsForm onSave={() => {}} />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(LOAD_FAILED)
+    expect(skeletonCount()).toBe(0)
+    expect(screen.queryByText(NONE_CONNECTED)).not.toBeInTheDocument()
+    expect(screen.queryByText('summarization')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '제거 summarization' })).not.toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    expect(catalog.refetch).toHaveBeenCalledTimes(1)
+
+    catalog.data = CATALOG
+    catalog.isError = false
+    rerender(<SettingsForm onSave={() => {}} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
+    expect(screen.getByText('도구 재시도')).toBeInTheDocument()
+
+    // A later refetch that fails keeps the catalog the query still holds.
+    catalog.isError = true
+    rerender(<SettingsForm onSave={() => {}} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(rowOf('summarization')).toHaveTextContent('목록에 없음')
+  })
+
+  it('after it failed, on the canvas the settings pages render', async () => {
+    catalog.isError = true
+    const user = userEvent.setup()
+    render(<Canvas />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(LOAD_FAILED)
+    expect(screen.queryByText('summarization')).not.toBeInTheDocument()
+    await user.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    expect(catalog.refetch).toHaveBeenCalledTimes(1)
   })
 })

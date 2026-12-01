@@ -5,13 +5,16 @@ import { Handle, Position } from '@xyflow/react'
 import { PlusIcon, TrashIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
+import { ErrorState } from '@/components/shared/error-state'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { MiddlewaresDialog } from '../dialogs/middlewares-dialog'
 import { middlewareTypesMissingFromCatalog } from '@/lib/agents/middleware-catalog'
+import { useMiddlewares } from '@/lib/hooks/use-middlewares'
 import type { MiddlewareRegistryItem } from '@/lib/types'
 
 export interface MiddlewaresNodeData {
-  /** Undefined until the catalog has loaded. */
+  /** Undefined until the catalog has loaded, and after its request failed. */
   allMiddlewares?: MiddlewareRegistryItem[]
   selectedTypes: Set<string>
   onToggleMiddleware: (type: string) => void
@@ -21,6 +24,8 @@ export interface MiddlewaresNodeData {
 export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
   const t = useTranslations('agent.visualSettings')
   const [dialogOpen, setDialogOpen] = useState(false)
+  // The pages pass this query's data down; only the query tells a failed request from a slow one.
+  const { isError: catalogFailed, refetch: refetchCatalog } = useMiddlewares()
 
   const { allMiddlewares, selectedTypes, onToggleMiddleware } = data
   const types = selectedTypes instanceof Set ? selectedTypes : new Set<string>()
@@ -61,7 +66,16 @@ export function MiddlewaresNode({ data }: { data: MiddlewaresNodeData }) {
 
         {/* Content */}
         <div className="px-1 py-1">
-          {rows.length === 0 ? (
+          {!allMiddlewares ? (
+            catalogFailed ? (
+              <ErrorState
+                title={t('addMiddlewaresDialog.loadFailed')}
+                onRetry={() => void refetchCatalog()}
+              />
+            ) : (
+              <Skeleton className="m-1 h-6" />
+            )
+          ) : rows.length === 0 ? (
             <p className="px-2 py-2 text-xs text-muted-foreground">{t('middlewares.empty')}</p>
           ) : (
             <div className="max-h-40 overflow-y-auto">

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { LayersIcon, PlusIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { DialogShell } from '@/components/shared/dialog-shell'
+import { ErrorState } from '@/components/shared/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -52,9 +53,11 @@ export function MiddlewaresDialog({
   allMiddlewares: providedAll,
 }: MiddlewaresDialogProps) {
   const t = useTranslations('agent.visualSettings.addMiddlewaresDialog')
-  const { data: fetched } = useMiddlewares()
+  const { data: fetched, isError, refetch } = useMiddlewares()
   const allMiddlewares = useMemo(() => providedAll ?? fetched ?? [], [providedAll, fetched])
   const isLoading = !providedAll && !fetched
+  // No catalog because its request failed: the skeletons would wait for nothing.
+  const loadFailed = isLoading && isError
 
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<CategoryFilter>('all')
@@ -90,25 +93,29 @@ export function MiddlewaresDialog({
         description={t('description')}
       />
       <DialogShell.Body>
-        <div className="grid gap-6 md:grid-cols-2">
-          <CurrentColumn
-            isLoading={isLoading}
-            selected={selected}
-            missing={missing}
-            onRemove={onToggleMiddleware}
-            t={t}
-          />
-          <AvailableColumn
-            isLoading={isLoading}
-            available={available}
-            query={query}
-            onQueryChange={setQuery}
-            category={category}
-            onCategoryChange={setCategory}
-            onAdd={onToggleMiddleware}
-            tc={t}
-          />
-        </div>
+        {loadFailed ? (
+          <ErrorState title={t('loadFailed')} onRetry={() => void refetch()} />
+        ) : (
+          <div className="grid gap-6 md:grid-cols-2">
+            <CurrentColumn
+              isLoading={isLoading}
+              selected={selected}
+              missing={missing}
+              onRemove={onToggleMiddleware}
+              t={t}
+            />
+            <AvailableColumn
+              isLoading={isLoading}
+              available={available}
+              query={query}
+              onQueryChange={setQuery}
+              category={category}
+              onCategoryChange={setCategory}
+              onAdd={onToggleMiddleware}
+              tc={t}
+            />
+          </div>
+        )}
       </DialogShell.Body>
     </DialogShell>
   )

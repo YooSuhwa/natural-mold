@@ -2187,6 +2187,7 @@
         "disabledShort": "Not running",
         "missing": "It is not in the middleware list, so its saved setting is not used when the agent runs. Remove it.",
         "missingShort": "Not in list",
+        "loadFailed": "Could not load the middleware list.",
         "selectToPreview": "Select To Preview",
         "configSchema": "Config Schema",
         "providerOnly": "{provider} only",
