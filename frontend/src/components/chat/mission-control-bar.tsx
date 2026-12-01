@@ -4,7 +4,7 @@ import { ListChecksIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { completedTodoCount, TodosBody } from '@/components/chat/deepagents-todos'
 import { CollapsiblePill } from '@/components/chat/tool-ui/collapsible-pill'
-import type { DeepAgentTodo } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentTodo } from '@/lib/chat/deepagents-state'
 
 /**
  * MissionControlBar — 에이전트 계획(write_todos)의 상시 노출 체크리스트.

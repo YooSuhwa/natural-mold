@@ -21,6 +21,7 @@ from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY, AttachmentI
 from app.auth.cookies import ACTIVE_ORG_COOKIE
 from app.config import settings
 from app.models.agent import Agent
+from app.models.conversation_run_input import ConversationRunInput
 from app.models.organization import OrganizationRoleGrant
 from app.services import conversation_run_queue_service, conversation_run_queue_worker
 from app.services.chat import image_description_provider as provider
@@ -30,7 +31,10 @@ from app.services.chat.image_description_admission import (
     AcceptedImageDescription,
     accepted_image_description,
 )
+from tests.authz.g03_support import ag_ui_run_input
 from tests.conftest import TestSession
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
+from tests.test_chat_resource_context_support import input_for_command
 
 if TYPE_CHECKING:
     from tests.authz.image_description_fixture import Case
@@ -45,7 +49,7 @@ class UploadCommand:
     attachment_id: UUID
     digest: str
     root_model_id: str
-    send: Callable[[str], Coroutine[Any, Any, dict[str, Any]]]
+    send: Callable[[], Coroutine[Any, Any, ConversationRunInput]]
 
 
 @pytest.fixture
@@ -56,6 +60,7 @@ async def command(
     db: AsyncSession,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    detached_reader: list[str],
 ) -> UploadCommand:
     # Use a real authenticated upload so acceptance receives the server's content digest.
     raw_client.cookies.set(ACTIVE_ORG_COOKIE, str(case.context.org_id))
@@ -77,26 +82,21 @@ async def command(
     assert agent is not None
     await db.commit()
 
-    async def send(strategy: str) -> dict[str, Any]:
+    async def send() -> ConversationRunInput:
         cid = case.run.conversation_id
         result = await raw_client.post(
-            f"/api/conversations/{cid}/langgraph/threads/{cid}/commands",
+            f"/api/conversations/{cid}/ag-ui/runs",
             headers=org_fixture.session.headers(),
-            json={
-                "id": "admission-check",
-                "method": "run.start",
-                "params": {
-                    "clientRequestId": "same-upload-command",
-                    "multitaskStrategy": strategy,
-                    "input": {
-                        "messages": [{"role": "user", "content": QUESTION}],
-                        "attachments": [{"id": str(attachment_id)}],
-                    },
-                },
-            },
+            json=ag_ui_run_input(
+                cid,
+                runId="same-upload-command",
+                messages=[{"id": "upload-question", "role": "user", "content": QUESTION}],
+                forwardedProps={"moldy": {"attachmentIds": [str(attachment_id)]}},
+            ),
         )
         assert result.status_code == 200, result.text
-        return result.json()["result"]
+        assert detached_reader[-1] == "same-upload-command"
+        return await input_for_command(db, cid, "same-upload-command")
 
     return UploadCommand(attachment_id, sha256(data).hexdigest(), str(agent.model_id), send)
 
@@ -108,13 +108,15 @@ async def test_direct_command_commits_image_pin_before_worker_start(
 ) -> None:
     seen: list[UUID] = []
 
-    async def inspect_start(*, run_id: UUID, **_kwargs: Any) -> None:
+    async def inspect_start(input_id: UUID) -> None:
         async with TestSession() as worker_db:
+            item = await worker_db.get(ConversationRunInput, input_id)
+            assert item is not None and item.run_id is not None
             pin = await accepted_image_description(
                 worker_db,
                 context=case.context,
                 conversation_id=case.run.conversation_id,
-                run_id=run_id,
+                run_id=item.run_id,
                 root_model_id=command.root_model_id,
                 attachment_id=command.attachment_id,
             )
@@ -122,13 +124,11 @@ async def test_direct_command_commits_image_pin_before_worker_start(
             assert pin.content_sha256 == command.digest
             assert pin.model_id == case.model.id
             assert pin.policy_fingerprint
-            seen.append(run_id)
+            seen.append(item.run_id)
 
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run", inspect_start
-    )
-    direct = await command.send("reject")
-    assert seen == [UUID(direct["run_id"])]
+    monkeypatch.setattr(conversation_run_queue_worker, "launch_claimed_input", inspect_start)
+    direct = await command.send()
+    assert direct.run_id is not None and seen == [direct.run_id]
 
 
 @pytest.mark.parametrize("policy_change", ["later-opt-in", "edited", "restored"])
@@ -161,8 +161,8 @@ async def test_queue_replay_and_claim_preserve_original_image_admission(
     expected_fingerprint = (
         None if policy_change == "later-opt-in" else (await case.resolve(db)).policy_fingerprint
     )
-    accepted = await command.send("enqueue")
-    assert accepted.get("run_id") is None
+    accepted = await command.send()
+    assert accepted.run_id is None
 
     path = f"/api/orgs/{case.org.id}"
     current = await raw_client.get(path)
@@ -176,13 +176,13 @@ async def test_queue_replay_and_claim_preserve_original_image_admission(
             json={"settings": {"image_description": policy}},
         )
         assert current.status_code == 200, current.text
-    retry = await command.send("enqueue")
-    assert retry["input_id"] == accepted["input_id"]
+    retry = await command.send()
+    assert retry.id == accepted.id
 
     claim = await conversation_run_queue_service.claim_next_input(
         db, conversation_id=case.run.conversation_id, context=case.context
     )
-    assert claim is not None and str(claim.input.id) == accepted["input_id"]
+    assert claim is not None and claim.input.id == accepted.id
     await db.commit()
     pin = await accepted_image_description(
         db,
@@ -251,14 +251,13 @@ async def test_admission_denial_is_visible_after_reconnect_without_sending_image
     else:
         case.model.supports_vision = False
     await db.commit()
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run", AsyncMock()
-    )
+    monkeypatch.setattr(conversation_run_queue_worker, "launch_claimed_input", AsyncMock())
     wire = AsyncMock(return_value=("should never be dispatched", 1, 1))
     secrets = AsyncMock(return_value={"api_key": "fixture"})
     monkeypatch.setattr(provider, "send_image_description", wire)
     monkeypatch.setattr(provider, "open_values", secrets)
-    run_id = UUID((await command.send("reject"))["run_id"])
+    run_id = (await command.send()).run_id
+    assert run_id is not None
     conversation_id = case.run.conversation_id
     with pytest.raises(provider.ImageDescriptionDenied) as denied:
         await provider.resolve_image_description_target(

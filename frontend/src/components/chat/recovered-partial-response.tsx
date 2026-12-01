@@ -3,8 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'next-intl'
 import { conversationRunKeys } from '@/lib/hooks/use-conversation-runs'
-import { streamSSEGetResume } from '@/lib/sse/parse-sse'
-import { isRecord } from '@/lib/chat/langgraph-runtime/activity-state'
+import { readAgUiPartialResponse } from '@/lib/ag-ui/read-partial-response'
 
 export function RecoveredPartialResponse({
   conversationId,
@@ -16,34 +15,7 @@ export function RecoveredPartialResponse({
   const t = useTranslations('chat.page')
   const replay = useQuery({
     queryKey: conversationRunKeys.partialOutput(conversationId, runId),
-    queryFn: async ({ signal }) => {
-      const chunks: string[] = []
-      // This existing read-only adapter projects both v3 records and older SSE records.
-      const events = streamSSEGetResume(
-        `/api/conversations/${conversationId}/runs/${runId}/ag-ui-stream`,
-        signal,
-        {
-          runId,
-          defaultEvent: 'CUSTOM',
-          onMode: (info) => {
-            if (info.mode !== 'replay' || info.runId !== runId)
-              throw new Error('Unexpected replay source')
-          },
-        },
-      )
-      for await (const { data } of events) {
-        if (
-          !isRecord(data) ||
-          data.type !== 'TEXT_MESSAGE_CONTENT' ||
-          typeof data.delta !== 'string'
-        )
-          continue
-        const raw = data.rawEvent
-        if (isRecord(raw) && Array.isArray(raw.namespace) && raw.namespace.length > 0) continue
-        chunks.push(data.delta)
-      }
-      return chunks.join('')
-    },
+    queryFn: ({ signal }) => readAgUiPartialResponse(conversationId, runId, signal),
     gcTime: 0,
     retry: false,
   })

@@ -230,6 +230,19 @@ async def instruct_child(
     context: OrgContext,
     payload: ChildInstructionCreate,
 ) -> ChildTaskResponse:
+    child, _ = await admit_child_instruction(db, conversation_id, child_id, context, payload)
+    response = await _view(db, child)
+    await db.commit()
+    return response
+
+
+async def admit_child_instruction(
+    db: AsyncSession,
+    conversation_id: UUID,
+    child_id: UUID,
+    context: OrgContext,
+    payload: ChildInstructionCreate,
+) -> tuple[ConversationChildTask, ConversationChildInstruction]:
     child, run = await _load(db, conversation_id, child_id, context, command=True)
     request = await db.scalar(
         select(ConversationChildInstruction).where(
@@ -251,19 +264,16 @@ async def instruct_child(
                 ConversationChildInstruction.child_id == child.id
             )
         )
-        db.add(
-            ConversationChildInstruction(
-                child_id=child.id,
-                client_request_id=payload.client_request_id,
-                sequence=(last or 0) + 1,
-                text=payload.text,
-                status="pending",
-            )
+        request = ConversationChildInstruction(
+            child_id=child.id,
+            client_request_id=payload.client_request_id,
+            sequence=(last or 0) + 1,
+            text=payload.text,
+            status="pending",
         )
+        db.add(request)
         await db.flush()
-    response = await _view(db, child)
-    await db.commit()
-    return response
+    return child, request
 
 
 async def cancel_child(

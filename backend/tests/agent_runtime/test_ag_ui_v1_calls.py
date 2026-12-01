@@ -9,10 +9,13 @@ from typing import Any
 
 import pytest
 from ag_ui.core import BaseEvent
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import ToolException
 
 from app.agent_runtime import event_names
 from app.agent_runtime.ag_ui_v1_calls import PUBLIC_TOOL_FAILURE, PublicToolCalls
+from app.agent_runtime.filesystem_permissions import FILESYSTEM_PERMISSION_DENIED
+from app.agent_runtime.langgraph_protocol_adapter import adapt_v3_protocol_event
 from app.agent_runtime.memory_event_projection import MEMORY_TOOL_NAMES
 from app.agent_runtime.protocol_redaction import MEMORY_RESULT_TOOL_NAMES, REDACTED_MEMORY_FIELD
 from app.agent_runtime.tools.agent_memo import _payload as agent_memo_result
@@ -273,6 +276,55 @@ def test_error_is_owned_by_the_tool_and_marked_in_namespaced_metadata() -> None:
     assert result["toolCallId"] == calls.public_id(None, "call")
     assert result["metadata"] == {"moldy": {"isError": True}}
     assert "isError" not in result
+
+
+@pytest.mark.parametrize(
+    ("tool", "path", "content", "expected"),
+    [
+        (
+            "read_file",
+            "/conversations/test/../sibling.md",
+            FILESYSTEM_PERMISSION_DENIED,
+            FILESYSTEM_PERMISSION_DENIED,
+        ),
+        (
+            "edit_file",
+            "/conversations/test/report.md",
+            f"{FILESYSTEM_PERMISSION_DENIED}: private path",
+            PUBLIC_TOOL_FAILURE,
+        ),
+        ("search", "/doc", FILESYSTEM_PERMISSION_DENIED, PUBLIC_TOOL_FAILURE),
+    ],
+)
+def test_project_only_the_fixed_filesystem_denial(
+    tool: str, path: str, content: str, expected: str
+) -> None:
+    calls = PublicToolCalls("root", _allow)
+    proposal = _proposal(name=tool)
+    proposal["tool_calls"][0]["args"] = {"file_path": path}
+    calls.message(proposal, owner=None, parent_id="p", event_id="1")
+    native = adapt_v3_protocol_event(
+        {
+            "method": "tools",
+            "params": {
+                "data": {
+                    "event": "tool-finished"
+                    if content == FILESYSTEM_PERMISSION_DENIED
+                    else "tool-error",
+                    "tool_call_id": "call",
+                    "output": ToolMessage(
+                        name=tool, tool_call_id="call", content=content, status="error"
+                    ),
+                },
+            },
+        },
+        run_id="root",
+        thread_id="thread",
+    )
+    events = calls.tool(native["data"], owner=None, event_id="2")
+    (result,) = [frame for frame in _wire(events) if frame["type"] == "TOOL_CALL_RESULT"]
+    assert result["content"] == expected
+    assert result["metadata"] == {"moldy": {"isError": True}}
 
 
 def test_revocation_after_issuance_prevents_private_result_disclosure() -> None:

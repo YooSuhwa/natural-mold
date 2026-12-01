@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from fastapi import HTTPException, Request
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Overwrite
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +27,11 @@ from app.services.ag_ui_commands import (
     bind_command,
 )
 from app.services.ag_ui_fork_branch import FORK_SELECTION_KEY
-from app.services.ag_ui_fork_checkpoints import ForkOperation, load_fork_checkpoint
+from app.services.ag_ui_fork_checkpoints import (
+    ForkOperation,
+    load_fork_checkpoint,
+    regeneration_reference,
+)
 from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
 from app.services.chat_resource_context_integration import (
     freeze_resource_context_payload,
@@ -158,7 +162,7 @@ async def prepare_fork_delivery(
     cfg: AgentConfig,
     checkpoint_id: str,
     payload: JsonValue,
-) -> tuple[dict[str, Any], list[uuid.UUID]]:
+) -> tuple[dict[str, Any], list[uuid.UUID], AIMessage | None]:
     from app.services.ag_ui_start_effects import authorize_start_attachments
 
     source = run.source
@@ -217,7 +221,7 @@ async def prepare_fork_delivery(
             HumanMessage(content=content, id=mid, additional_kwargs=_input_kwargs(message))
         )
     saver = await conversation_checkpointer(str(conversation.id), context, db=db)
-    _, history = await load_fork_checkpoint(
+    head, history = await load_fork_checkpoint(
         saver,
         thread_id=str(conversation.id),
         tenant_id=context.tenant_id,
@@ -226,13 +230,25 @@ async def prepare_fork_delivery(
         expected=head,
         operation=operation,
     )
+    previous_answer = (
+        await regeneration_reference(
+            saver,
+            thread_id=str(conversation.id),
+            tenant_id=context.tenant_id,
+            verified_head=head,
+            history=history,
+        )
+        if operation == "regenerate"
+        else None
+    )
     # The dispatcher commits this under its conversation lock before the
     # physical claim. Only an authenticated, still-owned delivery enters here.
     run.metadata_json = {
         **(run.metadata_json or {}),
         FORK_SELECTION_KEY: conversation.active_branch_checkpoint_id,
     }
-    return {
-        "messages": Overwrite(value=[*history, *append]),
-        FORK_APPEND_COUNT: len(append),
-    }, attachment_ids
+    return (
+        {"messages": Overwrite(value=[*history, *append]), FORK_APPEND_COUNT: len(append)},
+        attachment_ids,
+        previous_answer,
+    )

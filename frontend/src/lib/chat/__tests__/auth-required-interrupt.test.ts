@@ -8,9 +8,11 @@ import {
 import {
   activeInterruptPayloads,
   resolvedInterruptToolCallsFromDecisions,
+} from '@/lib/chat/langgraph-runtime/hitl-interrupts'
+import {
   standardPayloadFromInterrupt,
   standardPayloadsFromInterrupts,
-} from '@/lib/chat/langgraph-runtime/hitl-interrupts'
+} from '@/lib/chat/interrupt-payload'
 import { standardInterruptToToolCalls } from '@/lib/chat/standard-interrupt'
 
 const value = {

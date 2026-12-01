@@ -46,7 +46,6 @@ import {
 import {
   INDEPENDENT_JOB_SPEC,
   independentJobBackendEnvironment,
-  resolveE2EChatRuntime,
 } from './e2e-lane-runtime.mjs'
 import {
   authenticationSetupFailure,
@@ -57,9 +56,7 @@ import { collectJsonNodes, parseArguments, runIsolatedLane } from './run-e2e-lan
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 describe('E2E lane contract', () => {
-  it.each(['ag_ui', 'langgraph_v3', 'legacy'])(
-    'collects the native approval readiness case only for AG-UI (%s)',
-    (runtime) => {
+  it('collects the AG-UI approval readiness and side chat cases', () => {
       const approval = 'ag-ui-approval-readiness.spec.ts'
       const shared = 'chat-side-chat.spec.ts'
       const list = spawnSync(
@@ -79,7 +76,6 @@ describe('E2E lane contract', () => {
             PATH: process.env.PATH,
             HOME: process.env.HOME,
             E2E_SELECTION_ONLY: '1',
-            NEXT_PUBLIC_CHAT_RUNTIME: runtime,
           },
           encoding: 'utf8',
           timeout: 20_000,
@@ -87,10 +83,8 @@ describe('E2E lane contract', () => {
       )
       expect(list.status, list.stderr).toBe(0)
       const files = JSON.parse(list.stdout).suites.map((suite) => path.basename(suite.file))
-      expect(files.sort()).toEqual(runtime === 'ag_ui' ? [approval, shared] : [shared])
-    },
-    25_000,
-  )
+      expect(files.sort()).toEqual([approval, shared])
+  }, 25_000)
 
   it('grants loopback to the independent model fixture only in its dedicated scripted selection', () => {
     const spec = INDEPENDENT_JOB_SPEC
@@ -150,35 +144,14 @@ describe('E2E lane contract', () => {
     expect(() => buildLaneEnvironment('scripted', optIn, 'scripted-smoke')).toThrow('scripted-full')
   })
 
-  it.each(['legacy', 'langgraph_v3', 'ag_ui'])(
-    'uses the selected %s runtime in the launcher, production build, and server',
-    (runtime) => {
-      const environment = buildE2ELauncherEnvironment('scripted', 'scripted-full', {
-        NEXT_PUBLIC_CHAT_RUNTIME: runtime,
-      })
-      expect(environment.NEXT_PUBLIC_CHAT_RUNTIME).toBe(runtime)
-      const command = buildFrontendWebServerCommand(
-        environment.NEXT_PUBLIC_CHAT_RUNTIME,
-        'http://localhost:8101',
-        '3100',
-      )
-      expect(command).toContain('pnpm prepare:assets')
-      expect(command.match(/NEXT_PUBLIC_CHAT_RUNTIME=\w+/g)).toEqual([
-        `NEXT_PUBLIC_CHAT_RUNTIME=${runtime}`,
-        `NEXT_PUBLIC_CHAT_RUNTIME=${runtime}`,
-      ])
-      expect(command.match(/NEXT_PUBLIC_API_BASE_URL=http:\/\/localhost:8101/g)).toHaveLength(2)
-      expect(command).toContain('pnpm exec next build --webpack')
-      expect(command).toContain('pnpm exec next start --port 3100')
-      expect(command).not.toContain('next dev')
-    },
-  )
-
-  it('uses v3 by default and rejects unknown chat runtime selections', () => {
-    expect(resolveE2EChatRuntime()).toBe('langgraph_v3')
-    expect(() => buildFrontendWebServerCommand('unknown', 'http://localhost:8101', '3100')).toThrow(
-      'NEXT_PUBLIC_CHAT_RUNTIME',
-    )
+  it('builds and starts the frontend with its API URL and the default AG-UI client', () => {
+    const command = buildFrontendWebServerCommand('http://localhost:8101', '3100')
+    expect(command).toContain('pnpm prepare:assets')
+    expect(command).not.toContain('NEXT_PUBLIC_CHAT_RUNTIME')
+    expect(command.split('NEXT_PUBLIC_API_BASE_URL=http://localhost:8101')).toHaveLength(3)
+    expect(command).toContain('pnpm exec next build --webpack')
+    expect(command).toContain('pnpm exec next start --port 3100')
+    expect(command).not.toContain('next dev')
   })
 
   it('keeps each project artifact policy compatible with export rules', () => {
@@ -384,8 +357,8 @@ describe('E2E lane contract', () => {
       MOLDY_GATE_DOCKER_IDENTITY: inheritedEnvironment.MOLDY_GATE_DOCKER_IDENTITY,
       E2E_RUN_MANIFEST: inheritedEnvironment.E2E_RUN_MANIFEST,
       E2E_TEST_TIMEOUT_MS: '60000',
-      NEXT_PUBLIC_CHAT_RUNTIME: 'langgraph_v3',
     })
+    expect(environment.NEXT_PUBLIC_CHAT_RUNTIME).toBeUndefined()
     expect(environment.OPENAI_API_KEY).toBeUndefined()
     expect(environment.TAVILY_API_KEY).toBeUndefined()
     expect(environment.E2E_EGRESS_UPSTREAM_API_KEY).toBeUndefined()
@@ -821,19 +794,12 @@ describe('E2E lane contract', () => {
     expect(() => resolveE2EProject('live', 'unknown')).toThrow('unknown E2E project')
   })
 
-  it('routes the named LangGraph v3 suite through functional and capture projects', () => {
-    // Given: the user-facing package scripts for the LangGraph v3 E2E suite.
+  it('keeps only the standard chat E2E commands', () => {
     const packageJson = JSON.parse(readFileSync(path.join(frontendRoot, 'package.json'), 'utf8'))
-
-    // When / Then: the aggregate command preserves both isolated project-specific runs.
-    expect(packageJson.scripts['test:e2e:langgraph-v3']).toBe(
-      'pnpm test:e2e:langgraph-v3:functional && pnpm test:e2e:langgraph-v3:capture',
-    )
-    expect(packageJson.scripts['test:e2e:langgraph-v3:functional']).toBe(
-      'NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 node scripts/run-e2e-lane.mjs scripted e2e/chat-langgraph-v3.spec.ts e2e/draft-conversation-langgraph-v3.spec.ts e2e/chat-transcript-stability.spec.ts',
-    )
-    expect(packageJson.scripts['test:e2e:langgraph-v3:capture']).toBe(
-      'NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 E2E_CAPTURE_TOUR=1 node scripts/run-e2e-lane.mjs scripted --project=scripted-capture e2e/chat-langgraph-v3-visual-matrix.spec.ts',
+    expect(packageJson.scripts['test:e2e:langgraph-v3']).toBeUndefined()
+    expect(packageJson.scripts['test:e2e:legacy']).toBeUndefined()
+    expect(packageJson.scripts['test:e2e:chat-transcript-stability']).toContain(
+      'node scripts/run-e2e-lane.mjs scripted',
     )
   })
 

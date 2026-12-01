@@ -25,7 +25,7 @@ import {
   BuilderTitle,
 } from './builder-primitives'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
-import { useApprovalForm } from './use-approval-form'
+import { useApprovalForm, type BuilderApprovalTarget } from './use-approval-form'
 
 interface DraftConfig {
   name?: string
@@ -39,7 +39,7 @@ interface DraftConfig {
   image_url?: string | null
 }
 
-interface DraftConfigArgs {
+interface DraftConfigArgs extends BuilderApprovalTarget {
   phase: number
   title?: string
   draft: DraftConfig
@@ -241,6 +241,7 @@ function DraftApprovalView({
   const t = useTranslations('chat.builderApproval')
   const form = useApprovalForm({
     isComplete: status === 'complete',
+    target: args,
     approveDisplay: t('finalApproveLabel'),
   })
   const [feedbackOpen, setFeedbackOpen] = useState(false)

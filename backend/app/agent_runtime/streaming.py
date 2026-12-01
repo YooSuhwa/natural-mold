@@ -14,6 +14,7 @@ from langgraph.errors import GraphInterrupt
 from langgraph.types import Command
 
 from app.agent_runtime import event_names
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW, builder_review_payload
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
 from app.agent_runtime.journal_continuity import (
     JOURNAL_GAP_BEFORE,
@@ -196,6 +197,10 @@ def _interrupt_to_standard_chunk(
     """
     if intr_value is None:
         return None
+    if intr_value.get(BUILDER_REVIEW) is True:
+        review = builder_review_payload(intr_value)
+        if review is not None:
+            return {"interrupt_id": intr_id, **review}
     if "action_requests" in intr_value and "review_configs" in intr_value:
         return {
             "interrupt_id": intr_id,

@@ -39,6 +39,12 @@ class BuilderSession(RequiredOrgScope, Base):
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
     error_message: Mapped[str | None] = mapped_column(Text)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "conversations.id", name="fk_builder_sessions_conversation_id", ondelete="SET NULL"
+        ),
+        unique=True,
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None),

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { builderApi } from '@/lib/api/builder'
-import { mockBuilderSession, mockAgent } from '../../mocks/fixtures'
+import { mockBuilderSession } from '../../mocks/fixtures'
 
 describe('builderApi', () => {
   it('start()는 POST /api/builder를 호출하고 세션을 반환한다', async () => {
@@ -20,10 +20,11 @@ describe('builderApi', () => {
     expect(session.draft_config).not.toBeNull()
   })
 
-  it('confirm()은 POST /api/builder/{id}/confirm으로 에이전트를 생성한다', async () => {
-    const agent = await builderApi.confirm('builder-session-1')
+  it('binds a Builder session to its AG-UI conversation', async () => {
+    const session = await builderApi.bindConversation('builder-session-1')
 
-    expect(agent.id).toBe('agent-from-builder')
-    expect(agent.name).toBe(mockAgent.name)
+    expect(session.id).toBe('builder-session-1')
+    expect(session.conversation_id).toBe('builder-conversation-1')
+    expect(session.conversation_agent_id).toBe('builder-runtime-agent-1')
   })
 })

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi.responses import StreamingResponse
 from httpx import AsyncClient
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
@@ -22,15 +23,16 @@ from app.models.conversation import Conversation
 from app.models.conversation_goal import GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent, MessageEventChunk
+from app.routers import conversation_ag_ui_commands
 from app.services import conversation_goal_worker as worker
 from app.services import conversation_run_service as runs
 from app.services.chat_notification_outbox import drain_chat_notification_outbox
 from tests.authz.g03_support import (
+    ag_ui_resume_input,
     approval_payload,
     auth_payload,
-    commands_url,
-    respond_command,
     resume_runs,
+    stub_pending_checkpoint,
 )
 from tests.feature_setting_helpers import enable_company_work_notifications
 from tests.test_conversation_goal_worker import _accept, _seed
@@ -112,7 +114,7 @@ async def test_only_tool_approval_uses_approval_inbox_and_every_answer_continues
     enable_company_work_notifications(monkeypatch)
     if prompt == "ask_user":
         payload = {"type": "ask_user", "question": PRIVATE_PROMPT, "options": []}
-        answer = {"text": "우리 조직만"}
+        answer = {"decisions": [{"type": "respond", "message": "우리 조직만"}]}
     elif prompt == "wrapped_question":
         payload = WRAPPED_QUESTION
         answer = {"decisions": [{"type": "respond", "message": "우리 조직만"}]}
@@ -155,10 +157,17 @@ async def test_only_tool_approval_uses_approval_inbox_and_every_answer_continues
 
     # The HTTP command still builds, authorizes, creates and claims the resumed run.
     # Keep execution out of this isolated database after its durable acceptance.
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run", AsyncMock()
+    monkeypatch.setattr("app.services.ag_ui_deferred_delivery.dispatch_ag_ui_run", AsyncMock())
+
+    async def detach(*_args: Any) -> StreamingResponse:
+        return StreamingResponse(iter(()), media_type="text/event-stream")
+
+    monkeypatch.setattr(conversation_ag_ui_commands, "ag_ui_run_response", detach)
+    stub_pending_checkpoint(monkeypatch, IID, payload)
+    response = await client.post(
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, answer, IID),
     )
-    response = await client.post(commands_url(conversation), json=respond_command(answer, iid=IID))
     assert response.status_code == 200, response.text
     [resumed] = await resume_runs(db, conversation)
     attempt = (await db.scalars(select(GoalAttempt).where(GoalAttempt.run_id == resumed.id))).one()

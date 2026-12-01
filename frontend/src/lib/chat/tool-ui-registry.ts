@@ -28,6 +28,7 @@ import {
   DraftApprovalToolUI,
 } from '@/components/chat/tool-ui/draft-config-ui'
 import { SubAgentToolUI } from '@/components/chat/tool-ui/sub-agent-ui'
+import { WorkflowEditorProposal } from '@/components/chat/tool-ui/workflow-editor-proposal'
 import { SkillExecutionToolUI } from '@/components/chat/tool-ui/skill-execution-ui'
 import {
   ProposeMemoryToolUI,
@@ -79,9 +80,6 @@ export const ALL_TOOLKIT = defineToolkit({
   ...COMMON_TOOLKIT,
 })
 
-/** Settings test chat policy: ordinary domain renderers without paused-run HITL controls. */
-export const SETTINGS_TEST_TOOLKIT = defineToolkit(COMMON_TOOLKIT)
-
 /** Builder v3 policy: builder controls and approvals plus the shared ask_user flow. */
 export const BUILDER_TOOLKIT = defineToolkit({
   ask_user: backendRenderer(UserInputUI),
@@ -94,6 +92,10 @@ export const BUILDER_TOOLKIT = defineToolkit({
   image_approval: backendRenderer(ImageApprovalToolUI),
   draft_config_card: backendRenderer(DraftConfigCardToolUI),
   draft_approval: backendRenderer(DraftApprovalToolUI),
+})
+
+export const WORKFLOW_EDITOR_TOOLKIT = defineToolkit({
+  moldy_workflow_edit_proposal: backendRenderer(WorkflowEditorProposal),
 })
 
 /** Main-thread Tools resource with MCP Apps bound to the mounted conversation. */

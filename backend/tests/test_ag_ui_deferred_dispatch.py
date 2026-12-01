@@ -267,9 +267,13 @@ async def test_independent_resume_rechecks_delegation_before_opening_the_private
     await db.commit()
     launch = AsyncMock()
     monkeypatch.setattr(queue, "start_conversation_run", launch)
+    settle = AsyncMock()
+    monkeypatch.setattr("app.approvals.waiters.settle_best_effort", settle)
     with queue_resource_sql(db) as statements:
         await delivery.dispatch_ag_ui_run(accepted.run_id)
     launch.assert_not_awaited()
     assert_no_projection(statements, ("ag_ui_command_receipts.delivery_encrypted",))
     await db.refresh(resumed)
     assert resumed.status == "failed" and not resumed.is_active
+    await delivery.dispatch_ag_ui_run(accepted.run_id)
+    settle.assert_awaited_once_with(accepted.run_id, "failed", ctx)

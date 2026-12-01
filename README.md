@@ -18,7 +18,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i63_ag_ui_run_display; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-01 -->
+<!-- project-current-source: migration=i67_workflow_edit_conversation; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-01 -->
 
 </div>
 
@@ -41,7 +41,7 @@ original owner checks to an OpenFGA model.
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i63_ag_ui_run_display` |
+| Data | PostgreSQL 16, Alembic head `i67_workflow_edit_conversation` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
 
@@ -320,7 +320,7 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
 uv sync
-uv run alembic upgrade head     # head: i63_ag_ui_run_display
+uv run alembic upgrade head     # head: i67_workflow_edit_conversation
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
@@ -349,17 +349,10 @@ jobs twice.
 
 ### Chat transport and rollback
 
-Apply the backend migrations through `i63_ag_ui_run_display` when upgrading
-an existing installation. For a frontend rollback against the upgraded backend,
-rebuild with the previous transport:
-
-```bash
-NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
-```
-
-For a standalone frontend, pass the same value to `pnpm build`. Both
-transports use the same stored conversations, so the existing database serves
-either frontend.
+Browser chats use AG-UI. Apply backend migrations through
+`i67_workflow_edit_conversation` when upgrading an existing installation. Test
+rollback with the previous compatible server and frontend image pair on a copy
+of the database at the current schema before rolling back a deployment.
 
 ## Configuration
 
@@ -387,7 +380,6 @@ important settings:
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | Frontend; inlined into the bundle at build time. |
 | `CHAT_RUN_RECOVERY_ENABLED` | `true` | Another API can take over an eligible chat after its owner stops sending heartbeats. Set `false` to stop enrolling chats and close abandoned ones on the general sweep. |
 | `CHAT_RUN_EXECUTION` | `worker` | Chat, trigger and Agent API runs use the matching run worker when available. Set `api` for local execution in the API process. |
-| `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | Ordinary and side chat transport. Set `langgraph_v3` at build time to use the previous transport. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | Operator emergency stop for goals with completion criteria. Who may use them is the `chat.goals` feature setting (company, then organization). How far a goal goes alone is set there too: `chat.goals.max_followups` (default 3), `chat.goals.max_no_progress` (default 3) and `chat.goals.max_cost_usd` (estimated follow-up spend, default 20), with an organization picking within the company's cap. An agent's editor can keep goals off for its conversations (runtime policy `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | Organizations enrolled before the `chat.goals` setting existed. They keep goals on until their company or organization saves a choice; new enrollment uses the setting. |
 | `CHAT_STEER_ENABLED` | `true` | Emergency stop for instructions during a chat run. Who may use them is the Features setting of the company and the organization (on by default for personal tenants, off for companies). |

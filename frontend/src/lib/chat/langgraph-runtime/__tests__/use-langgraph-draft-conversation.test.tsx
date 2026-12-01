@@ -17,8 +17,6 @@ vi.mock('@/lib/api/conversations', () => ({
   },
 }))
 
-const draftModes = ['langgraph_v3', 'ag_ui'] as const
-
 describe('useLangGraphDraftConversation', () => {
   beforeEach(() => {
     mocks.create.mockReset()
@@ -51,14 +49,14 @@ describe('useLangGraphDraftConversation', () => {
     })
   })
 
-  it('creates a hidden draft conversation for LangGraph v3 draft threads', async () => {
+  it('creates a hidden draft conversation for new chat threads', async () => {
     const onConversationId = vi.fn()
 
     const { result } = renderHook(() =>
       useLangGraphDraftConversation({
         agentId: 'agent-1',
         isDraftConversation: true,
-        runtimeMode: 'langgraph_v3',
+
         onConversationId,
       }),
     )
@@ -72,36 +70,15 @@ describe('useLangGraphDraftConversation', () => {
     expect(onConversationId).toHaveBeenCalledWith('conversation-v3')
   })
 
-  it('leaves legacy drafts and existing conversations untouched', () => {
+  it('does not create a draft for an existing conversation', () => {
     const onConversationId = vi.fn()
-
-    renderHook(() =>
-      useLangGraphDraftConversation({
-        agentId: 'agent-1',
-        isDraftConversation: true,
-        runtimeMode: 'legacy',
-        onConversationId,
-      }),
-    )
     renderHook(() =>
       useLangGraphDraftConversation({
         agentId: 'agent-1',
         isDraftConversation: false,
-        runtimeMode: 'langgraph_v3',
         onConversationId,
       }),
     )
-
-    renderHook(() =>
-      useLangGraphDraftConversation({
-        agentId: 'agent-1',
-        isDraftConversation: false,
-        runtimeMode: 'ag_ui',
-        onConversationId,
-      }),
-    )
-
-    expect(mocks.create).not.toHaveBeenCalled()
     expect(mocks.createDraft).not.toHaveBeenCalled()
     expect(onConversationId).not.toHaveBeenCalled()
   })
@@ -121,7 +98,7 @@ describe('useLangGraphDraftConversation', () => {
         useLangGraphDraftConversation({
           agentId: 'agent-1',
           isDraftConversation: true,
-          runtimeMode: 'langgraph_v3',
+
           onConversationId,
         }),
       { initialProps: { onConversationId: firstCallback } },
@@ -138,7 +115,7 @@ describe('useLangGraphDraftConversation', () => {
     expect(secondCallback).toHaveBeenCalledWith('cancelled-conversation')
   })
 
-  it.each(draftModes)('creates one %s draft in StrictMode', async (runtimeMode) => {
+  it('creates one draft in StrictMode', async () => {
     const onConversationId = vi.fn()
     const wrapper = ({ children }: { readonly children: ReactNode }) => (
       <StrictMode>{children}</StrictMode>
@@ -149,7 +126,7 @@ describe('useLangGraphDraftConversation', () => {
         useLangGraphDraftConversation({
           agentId: 'agent-1',
           isDraftConversation: true,
-          runtimeMode,
+
           onConversationId,
         }),
       { wrapper },
@@ -171,7 +148,7 @@ describe('useLangGraphDraftConversation', () => {
       useLangGraphDraftConversation({
         agentId: 'agent-1',
         isDraftConversation: true,
-        runtimeMode: 'langgraph_v3',
+
         onConversationId,
       }),
     )
@@ -192,7 +169,7 @@ describe('useLangGraphDraftConversation', () => {
       useLangGraphDraftConversation({
         agentId: 'agent-1',
         isDraftConversation: true,
-        runtimeMode: 'ag_ui',
+
         onConversationId,
       }),
     )
@@ -216,7 +193,7 @@ describe('useLangGraphDraftConversation', () => {
     expect(mocks.delete).not.toHaveBeenCalled()
   })
 
-  it('creates a fresh conversation when the same agent re-enters a v3 draft route', async () => {
+  it('creates a fresh conversation when the same agent re-enters a draft route', async () => {
     mocks.createDraft
       .mockResolvedValueOnce({
         id: 'conversation-first',
@@ -249,7 +226,7 @@ describe('useLangGraphDraftConversation', () => {
         useLangGraphDraftConversation({
           agentId: 'agent-1',
           isDraftConversation,
-          runtimeMode: 'langgraph_v3',
+
           onConversationId,
         }),
       { initialProps: { isDraftConversation: true } },
@@ -279,7 +256,7 @@ describe('useLangGraphDraftConversation', () => {
         useLangGraphDraftConversation({
           agentId: 'agent-1',
           isDraftConversation,
-          runtimeMode: 'langgraph_v3',
+
           onConversationId,
         }),
       { initialProps: { isDraftConversation: true } },
@@ -296,7 +273,7 @@ describe('useLangGraphDraftConversation', () => {
     })
   })
 
-  it.each(draftModes)('retains committed %s drafts on navigation', async (runtimeMode) => {
+  it('retains committed drafts on navigation', async () => {
     const onConversationId = vi.fn()
 
     const { result, rerender } = renderHook(
@@ -304,7 +281,7 @@ describe('useLangGraphDraftConversation', () => {
         useLangGraphDraftConversation({
           agentId: 'agent-1',
           isDraftConversation,
-          runtimeMode,
+
           onConversationId,
         }),
       { initialProps: { isDraftConversation: true } },
@@ -328,7 +305,7 @@ describe('useLangGraphDraftConversation', () => {
         useLangGraphDraftConversation({
           agentId: 'agent-1',
           isDraftConversation,
-          runtimeMode: 'langgraph_v3',
+
           onConversationId,
         }),
       { initialProps: { isDraftConversation: true } },

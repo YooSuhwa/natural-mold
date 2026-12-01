@@ -23,7 +23,6 @@ import {
 import {
   INDEPENDENT_JOB_SPEC,
   independentJobBackendEnvironment,
-  resolveE2EChatRuntime,
 } from './scripts/e2e-lane-runtime.mjs'
 
 const selectionOnly = process.env.E2E_SELECTION_ONLY === '1'
@@ -65,8 +64,6 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://localhost:${frontendPort}`
 const apiBaseURL = process.env.E2E_API_BASE_URL ?? `http://localhost:${backendPort}`
 const corsOrigins = `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`
 const testTimeout = Number(process.env.E2E_TEST_TIMEOUT_MS ?? '60000')
-const chatRuntime = resolveE2EChatRuntime(process.env.NEXT_PUBLIC_CHAT_RUNTIME)
-process.env.NEXT_PUBLIC_CHAT_RUNTIME = chatRuntime
 
 if (!selectionOnly && !skipBackend) assertIsolatedDatabaseEnvironment(e2eLane, process.env)
 
@@ -108,7 +105,7 @@ const runtimeWebServers = [
         })),
       ]),
   {
-    command: buildFrontendWebServerCommand(chatRuntime, apiBaseURL, frontendPort),
+    command: buildFrontendWebServerCommand(apiBaseURL, frontendPort),
     port: frontendPort,
     reuseExistingServer: false,
     timeout: webServerTimeout,
@@ -132,7 +129,6 @@ const runtimePolicyCaptureSpecGlobs = [
   '**/chat-recovery-discovery.spec.ts',
 ]
 const scriptedFullIgnore = [
-  ...(chatRuntime === 'ag_ui' ? [] : ['**/ag-ui-approval-readiness.spec.ts']),
   ...(independentJobEnv ? [] : [`**/${path.posix.basename(INDEPENDENT_JOB_SPEC)}`]),
   // Its runner provisions a historical skill catalog and local search providers.
   '**/deep-research-upgrade-fallback.spec.ts',
@@ -151,7 +147,10 @@ const resourceCaptureSpecGlobs = [
 const projects = [
   {
     name: E2E_PROJECTS[0],
-    testMatch: '**/smoke.spec.ts',
+    testMatch: [
+      '**/smoke.spec.ts',
+      '**/ag-ui-reconnect.spec.ts',
+    ],
     use: buildPlaywrightProjectUse(E2E_PROJECTS[0]),
   },
   {

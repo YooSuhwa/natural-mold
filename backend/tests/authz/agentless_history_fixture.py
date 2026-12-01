@@ -39,7 +39,7 @@ class NativeHistorySeed:
 class HistorySurfaces:
     history: Response
     messages: Response
-    state: Response
+    snapshot: Response
     traces: Response
     active_run: Response
     run: Response
@@ -210,9 +210,9 @@ async def seed_native_history(
 async def read_history_surfaces(client: AsyncClient, seed: NativeHistorySeed) -> HistorySurfaces:
     prefix = f"/api/conversations/{seed.conversation_id}"
     return HistorySurfaces(
-        history=await client.get(f"{prefix}/history"),
+        history=await client.get(f"{prefix}/ag-ui/history-page"),
         messages=await client.get(f"{prefix}/messages"),
-        state=await client.get(f"{prefix}/langgraph/threads/{seed.conversation_id}/state"),
+        snapshot=await client.get(f"{prefix}/ag-ui/snapshot"),
         traces=await client.get(f"{prefix}/traces"),
         active_run=await client.get(f"{prefix}/runs/active"),
         run=await client.get(f"{prefix}/runs/{seed.run_id}"),
@@ -225,13 +225,12 @@ async def read_history_surfaces(client: AsyncClient, seed: NativeHistorySeed) ->
 
 def assert_history_surfaces(surfaces: HistorySurfaces) -> None:
     assert surfaces.history.status_code == 200, surfaces.history.text
-    assert surfaces.history.json()["messages"][0]["content"] == "[REDACTED]"
-    assert surfaces.history.json()["runs"][0]["metrics"]["estimated_cost"] == 0.87654321
-    assert surfaces.history.json()["usage"][0]["estimated_cost"] == 0.876543
+    assert surfaces.history.json()["history"]["messages"][0]["content"] == "[REDACTED]"
     assert surfaces.messages.status_code == 200, surfaces.messages.text
     assert surfaces.messages.json()["messages"][0]["content"] == "[REDACTED]"
-    assert surfaces.state.status_code == 200, surfaces.state.text
-    assert surfaces.state.json()["values"]["safe"] == "[REDACTED]"
+    assert surfaces.snapshot.status_code == 200, surfaces.snapshot.text
+    assert surfaces.snapshot.json()["messages"][0]["content"] == "[REDACTED]"
+    assert surfaces.snapshot.json()["activeRunId"] is None
     assert surfaces.traces.status_code == 200, surfaces.traces.text
     assert surfaces.traces.json()[0]["events"][0]["data"]["content"] == "[REDACTED]"
     assert surfaces.active_run.status_code == 200, surfaces.active_run.text

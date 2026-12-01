@@ -144,6 +144,16 @@ class ResearchModel:
 
 async def begin_targeted_run(gate: Gate, model: ResearchModel, url: str) -> tuple[str, str]:
     http = gate.owner_a
+    features = f"/api/tenants/{gate.tenant_id}/features"
+    current = await http.send("GET", features)
+    expect_status(current, 200)
+    enabled = await http.send(
+        "PUT",
+        f"{features}/agents.async_subagents",
+        {"value": True},
+        headers={"If-Match": current.headers["ETag"]},
+    )
+    expect_status(enabled, 200)
     name = f"sibling-model-{uuid4().hex[:8]}"
     credential = await http.json(
         "POST",
@@ -254,23 +264,62 @@ async def begin_targeted_run(gate: Gate, model: ResearchModel, url: str) -> tupl
                     f"parent ended before child dispatch: {status}, calls={model.requests}",
                 )
     controls = f"{base}/child-tasks"
-    tasks = (await gate.owner_b.json("GET", controls))["items"]
-    by_call = {t["tool_call_id"]: t for t in tasks}
-    require(
-        set(by_call) == {"delegate-alpha", "delegate-beta"},
-        "two actual delegated tasks required",
-    )
+    expected_calls = {"delegate-alpha", "delegate-beta"}
+    deadline = asyncio.get_running_loop().time() + 5
+    while True:
+        tasks = (await gate.owner_b.json("GET", controls))["items"]
+        by_call = {t["tool_call_id"]: t for t in tasks}
+        if set(by_call) == expected_calls:
+            break
+        if asyncio.get_running_loop().time() >= deadline:
+            observed = sorted(by_call)
+            require(False, f"expected both delegated calls, observed {observed}")
+        await asyncio.sleep(0.1)
     require(
         {t["child_agent_id"] for t in tasks} == {child["id"]},
         "expected the same child agent",
     )
     destination = by_call["delegate-alpha"]["id"]
-    payload = {"client_request_id": str(uuid4()), "text": FOLLOWUP}
-    path = f"{controls}/{destination}/instructions"
+    instruction_id = str(uuid4())
+    public_command = f"mctl1:child_instruction:{destination}:{instruction_id}"
+    command_path = f"{base}/ag-ui/runs"
+    instruction = {
+        "threadId": thread,
+        "runId": public_command,
+        "protocolVersion": "1.0",
+        "messages": [],
+        "state": {},
+        "tools": [],
+        "context": [],
+        "forwardedProps": {
+            "moldy": {
+                "operation": "child_instruction",
+                "requestId": instruction_id,
+                "childTaskId": destination,
+                "text": FOLLOWUP,
+            }
+        },
+    }
     try:
+        receipts = []
         for actor in (http, gate.owner_b):
-            accepted = await actor.json("POST", path, payload)
-            require(len(accepted["instructions"]) == 1, "duplicate target instruction")
+            accepted = checked_sse(await actor.send("POST", command_path, instruction))
+            require(
+                [event["type"] for event in accepted] == ["RUN_STARTED", "CUSTOM", "RUN_FINISHED"]
+                and accepted[0].get("runId") == public_command
+                and accepted[1].get("name") == "moldy.command_receipt"
+                and accepted[1]["value"]["requestId"] == instruction_id
+                and accepted[2].get("runId") == public_command,
+                "child instruction acknowledgement changed",
+            )
+            receipts.append(accepted[1]["value"]["receiptId"])
+        updated = (await gate.owner_b.json("GET", controls))["items"]
+        [target] = [task for task in updated if task["id"] == destination]
+        require(
+            len(target["instructions"]) == 1
+            and receipts[0] == receipts[1] == target["instructions"][0]["id"],
+            "duplicate or misdirected target instruction",
+        )
         expect_status(await gate.other_b.send("GET", controls), 404)
     finally:
         model.release.set()

@@ -23,6 +23,10 @@ pytestmark = pytest.mark.integration
 
 
 def migration_config(lab: RlsLab) -> Config:
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    cfg.attributes["database_url"] = async_url(lab.admin_url)
+    command.downgrade(cfg, "i61_steer_attachments")
     # Exercise this part of the upgrade as an ordinary table owner, subject to FORCE RLS.
     # The throwaway role already has DML grants, but no superuser or BYPASSRLS privilege.
     with lab.admin.begin() as db:
@@ -49,8 +53,6 @@ def migration_config(lab: RlsLab) -> Config:
             assert db.scalar(select(Tenant.id).limit(1)) is None
     finally:
         engine.dispose()
-    cfg = Config(str(BACKEND / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
     cfg.attributes["database_url"] = async_url(lab.app_url)
     return cfg
 
@@ -214,7 +216,6 @@ def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch
     with rls_lab() as lab:
         asyncio.run(seed_old_job(lab))
         cfg = migration_config(lab)
-        command.downgrade(cfg, "i61_steer_attachments")
         with lab.admin.begin() as db:
             db.exec_driver_sql("UPDATE conversation_run_steers SET attachment_ids = '[\"upload\"]'")
         with pytest.raises(RuntimeError, match="instructions carry attachments or references"):

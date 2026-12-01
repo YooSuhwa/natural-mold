@@ -10,6 +10,7 @@ from wcmatch import glob as wcglob
 
 FilesystemAccess = Literal["allow", "deny", "interrupt"]
 FilesystemOperation = Literal["read", "write"]
+FILESYSTEM_PERMISSION_DENIED: Final = "Error: filesystem permission denied"
 # DOTGLOB: ``*`` and ``**`` also match leading-dot names, so a run's own tree covers
 # ``.gitignore`` or ``.github/`` and each protected tree's deny names its dot-paths. Deep
 # Agents reads its rules this way from 0.7.43. The guard lets an interrupt-mode path through

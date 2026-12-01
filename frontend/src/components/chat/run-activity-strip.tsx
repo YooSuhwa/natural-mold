@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { RunSummaryPanel } from '@/components/chat/run-summary'
 import { cn } from '@/lib/utils'
 import { buildLiveRunSummary } from '@/lib/chat/run-summary-model'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { RunActivity } from '@/lib/chat/activity-types'
 
 interface RunActivityStripProps {
   readonly activities: readonly RunActivity[]

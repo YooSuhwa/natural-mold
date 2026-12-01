@@ -16,12 +16,19 @@ from psycopg.rows import DictRow, dict_row
 def snapshot(conversation_id: UUID) -> dict[str, object]:
     url = os.environ["MOLDY_AGUI_OBSERVER_URL"]
     info = conninfo_to_dict(url)
-    if not str(info.get("host", "")).startswith("/") or not str(info.get("dbname", "")).startswith(
+    host = str(info.get("host", ""))
+    isolated_runner = (
+        host == "127.0.0.1"
+        and info.get("user") == "runner"
+        and os.environ.get("E2E_LANE") == "scripted"
+        and os.environ.get("DATABASE_URL_SYNC") == url
+    )
+    if not (host.startswith("/") or isolated_runner) or not str(info.get("dbname", "")).startswith(
         "moldy_e2e_scripted_"
     ):
         raise ValueError("The observation requires the private acceptance cluster")
     statements: dict[str, LiteralString] = {
-        "runs": "SELECT id, parent_run_id, status FROM conversation_runs WHERE conversation_id=%s ORDER BY id",
+        "runs": "SELECT id, parent_run_id, source, status FROM conversation_runs WHERE conversation_id=%s ORDER BY id",
         "inputs": "SELECT id, run_id, status FROM conversation_run_inputs WHERE conversation_id=%s ORDER BY id",
         "message_events": "SELECT id, assistant_msg_id, status FROM message_events WHERE conversation_id=%s ORDER BY id",
         "skill_uses": "SELECT id, skill_id, execution_count FROM skill_usage_events WHERE conversation_id=%s ORDER BY id",

@@ -8,13 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_conversation_agent_id
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import conversation_run_service
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
+from tests.test_chat_resource_context_support import input_for_command
 
 
 async def _seed_active_run(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
@@ -45,32 +49,24 @@ async def test_run_start_rejects_null_resource_context_before_enqueue(
     db: AsyncSession,
 ) -> None:
     conversation_id, active_run_id = await _seed_active_run(db)
-    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
+    endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
 
     response = await client.post(
         endpoint,
-        json={
-            "id": "null-context-start",
-            "method": "run.start",
-            "params": {
-                "client_request_id": "null-context-start",
-                "multitask_strategy": "enqueue",
-                "input": {
-                    "messages": [{"role": "user", "content": "hello"}],
-                    "resource_context": None,
-                },
-            },
-        },
+        json=ag_ui_run_input(
+            conversation_id,
+            runId="null-context-start",
+            forwardedProps={"moldy": {"resourceContext": None}},
+        ),
     )
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "RESOURCE_CONTEXT_INVALID"
     queued = await db.scalar(
-        select(ConversationRunInput).where(
-            ConversationRunInput.client_request_id == "null-context-start"
-        )
+        select(ConversationRunInput).where(ConversationRunInput.conversation_id == conversation_id)
     )
     assert queued is None
+    assert await db.get(AgUiCommandReceipt, (conversation_id, "null-context-start")) is None
     runs = (
         await db.scalars(
             select(ConversationRun).where(ConversationRun.conversation_id == conversation_id)
@@ -83,27 +79,18 @@ async def test_run_start_rejects_null_resource_context_before_enqueue(
 async def test_queue_patch_rejects_null_context_without_mutating_input(
     client: AsyncClient,
     db: AsyncSession,
+    detached_reader: list[str],
 ) -> None:
     conversation_id, _active_run_id = await _seed_active_run(db)
-    command_endpoint = (
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    )
+    command_endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
     accepted = await client.post(
         command_endpoint,
-        json={
-            "id": "null-context-edit",
-            "method": "run.start",
-            "params": {
-                "client_request_id": "null-context-edit",
-                "multitask_strategy": "enqueue",
-                "input": {"messages": [{"role": "user", "content": "original"}]},
-            },
-        },
+        json=ag_ui_run_input(conversation_id, runId="null-context-edit"),
     )
     assert accepted.status_code == 200
-    input_id = uuid.UUID(accepted.json()["result"]["input_id"])
-    queued = await db.get(ConversationRunInput, input_id)
-    assert queued is not None
+    assert detached_reader == ["null-context-edit"]
+    queued = await input_for_command(db, conversation_id, "null-context-edit")
+    input_id = queued.id
     original_payload = queued.input_payload
 
     response = await client.patch(

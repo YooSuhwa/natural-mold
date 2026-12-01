@@ -348,9 +348,9 @@ async def _fork_input(
     db: AsyncSession, command: StoredCommand, *, conversation: Conversation, context: OrgContext
 ) -> dict[str, Any]:
     from app.authz.conversation_scope import require_conversation_agent_id
-    from app.routers.conversation_protocol_fork import build_protocol_fork
     from app.services.chat_resource_context_integration import reauthorize_resource_context_payload
     from app.services.chat_resource_context_sources import ResourceContextScope
+    from app.services.conversation_fork_input import build_protocol_fork
 
     stored = command.payload.get("input")
     if not isinstance(stored, dict) or not command.checkpoint_id:
@@ -383,17 +383,17 @@ async def _respond_input(
     cfg: AgentConfig,
 ) -> Any:
     from app.agent_runtime.memory_paths import origin_run_path
-    from app.routers.conversation_agent_protocol_contracts import AgentCommandParams
-    from app.routers.conversation_agent_protocol_interrupts import load_run_interrupts
-    from app.routers.conversation_agent_protocol_resume import (
-        build_resume_payload,
-        validate_resume_payload,
-    )
-    from app.routers.conversation_agent_protocol_resume_redaction import (
+    from app.schemas.conversation_resume import InputRespondParams
+    from app.services.conversation_pending_interrupts import load_run_interrupts
+    from app.services.conversation_resume_checkpoint_args import (
         RedactedResumeArgsUnavailable,
         restore_redacted_resume_payload,
     )
     from app.services.conversation_resume_decisions import decision_problem
+    from app.services.conversation_resume_validation import (
+        build_resume_payload,
+        validate_resume_payload,
+    )
     from app.workflows.tool_waits import adapt_resume
 
     parent = command.parent
@@ -401,7 +401,7 @@ async def _respond_input(
     if parent is None or not isinstance(stored, dict) or _RESPOND_FIELDS.isdisjoint(stored):
         raise CommandUnavailable("the stored answer is malformed")
     try:
-        resume = build_resume_payload(AgentCommandParams.model_validate(stored))
+        resume = build_resume_payload(InputRespondParams.model_validate(stored))
     except ValidationError as exc:
         raise CommandUnavailable("the stored answer is malformed") from exc
     # The answer was checked against these interrupts when it was accepted. It is checked

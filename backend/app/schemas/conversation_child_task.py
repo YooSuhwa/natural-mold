@@ -5,6 +5,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 ChildTaskStatus = Literal["running", "awaiting_approval", "completed", "cancelled", "failed"]
+ChildInstructionText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
+]
 
 
 class ChildInstructionCreate(BaseModel):
@@ -13,7 +16,7 @@ class ChildInstructionCreate(BaseModel):
     client_request_id: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
     ]
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    text: ChildInstructionText
 
 
 class ChildInstructionResponse(BaseModel):

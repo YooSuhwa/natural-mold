@@ -26,6 +26,7 @@ type ImeSafeComposerInputProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement
   autoFocusKey?: string | number | null
   restoreFocusOnTextClear?: boolean
   /** `now`: apply to the running work right away instead of waiting in the queue. */
+  enableRuntimeQueue?: boolean
   queueSend?: (now: boolean) => void
   /** What Enter does while the agent is working; Cmd/Ctrl+Enter does the other one. */
   runningEnter?: 'queue' | 'steer'
@@ -58,6 +59,7 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
       addAttachmentOnPaste = true,
       autoFocusKey,
       restoreFocusOnTextClear = true,
+      enableRuntimeQueue = true,
       queueSend,
       runningEnter = 'queue',
       ...props
@@ -156,16 +158,20 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
       if (event.key !== 'Enter') return
 
       const threadState = aui.thread.getState()
-      const hasQueue = Boolean(queueSend) || threadState.capabilities.queue
+      const hasQueue = Boolean(queueSend) || (enableRuntimeQueue && threadState.capabilities.queue)
       const send = (now: boolean) => {
         if (queueSend) queueSend(now)
         else aui.composer.send({ steer: now })
       }
 
       if (event.shiftKey) return
-      if (threadState.isRunning && !hasQueue) return
-
       const modified = event.ctrlKey || event.metaKey
+      const shouldSubmit =
+        effectiveSubmitMode === 'enter' || (effectiveSubmitMode === 'ctrlEnter' && modified)
+      if (threadState.isRunning && !hasQueue) {
+        if (shouldSubmit) event.preventDefault()
+        return
+      }
       if (hasQueue && effectiveSubmitMode === 'enter') {
         event.preventDefault()
         // While the agent works, Enter and Cmd/Ctrl+Enter are opposites: one waits its
@@ -173,9 +179,6 @@ export const ImeSafeComposerInput = forwardRef<HTMLTextAreaElement, ImeSafeCompo
         send(threadState.isRunning && (runningEnter === 'steer') !== modified)
         return
       }
-
-      const shouldSubmit =
-        effectiveSubmitMode === 'enter' || (effectiveSubmitMode === 'ctrlEnter' && modified)
 
       if (shouldSubmit) {
         event.preventDefault()

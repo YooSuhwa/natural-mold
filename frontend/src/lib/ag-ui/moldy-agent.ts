@@ -21,12 +21,13 @@ import {
 } from '@/lib/org-scope/org-scope-signal'
 import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
 import { parseHistoryPage } from './chat-history-page'
-import { moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
+import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
 import { readAcceptance, type MoldyAgUiAcceptance } from './moldy-agent-receipt'
 
 export type { MoldyAgUiAcceptance }
 
 export interface MoldyAgUiAgentOptions {
+  readonly workflowDraftRevision?: () => number | undefined
   readonly conversationId: string
   readonly onBeforeSubmit?: () => void
   readonly onAccepted?: (receipt: MoldyAgUiAcceptance) => void
@@ -210,9 +211,14 @@ export class MoldyAgUiAgent extends HttpAgent {
 
   private async submit(input: RunAgentInput, signal: AbortSignal, activate: boolean) {
     const session = this.session
-    const command = enforceOutgoingInput(moldyCommandInput(input, session.options.conversationId), {
-      maxEntries: this.maxEnforcedEntries,
-    })
+    const command = enforceOutgoingInput(
+      moldyCommandInput(
+        input,
+        session.options.conversationId,
+        session.options.workflowDraftRevision?.(),
+      ),
+      { maxEntries: this.maxEnforcedEntries },
+    )
     const submissionScope = signalForOrgScope(session.scope, session.path, session.lifetime.signal)
     submissionScope?.throwIfAborted()
     signal.throwIfAborted()
@@ -376,8 +382,14 @@ export class MoldyAgUiAgent extends HttpAgent {
 
   override async runAgent(parameters?: RuntimeParameters, subscriber?: AgentSubscriber) {
     if (this.isRunning) throw new Error('This chat agent is already consuming a run.')
+    const initialRunId = parameters?.resume?.length
+      ? undefined
+      : initialChatRunId(this.session.options.conversationId, parameters?.forwardedProps)
     try {
-      return await super.runAgent(parameters, subscriber)
+      return await super.runAgent(
+        initialRunId ? { ...parameters, runId: initialRunId } : parameters,
+        subscriber,
+      )
     } finally {
       this.finishReader()
     }

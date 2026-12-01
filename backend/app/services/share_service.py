@@ -34,10 +34,10 @@ from app.authz.private_actor import (
 )
 from app.authz.published_conversation import PublishedConversationContext
 from app.authz.scoping import private_scope_predicate, private_scoped
-from app.error_codes import agent_not_found, public_share_links_disabled
+from app.error_codes import agent_not_found, conversation_not_found, public_share_links_disabled
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, PRIVATE_CHAT_SOURCES, Conversation
 from app.models.organization import Organization, Tenant
 from app.models.share_link import ShareLink
 from app.services.agent_lifecycle_locks import read_agent_tree
@@ -136,6 +136,8 @@ async def create_or_get_active_share(
     db: AsyncSession, conversation: Conversation, context: OrgContext
 ) -> ShareLink:
     conversation = await require_private_conversation(db, conversation.id, context)
+    if conversation.source in PRIVATE_CHAT_SOURCES:
+        raise conversation_not_found()
     if not await public_links_allowed(db, context.org_id):
         raise public_share_links_disabled()
     if conversation.agent_id is None:
@@ -249,7 +251,11 @@ async def load_share_with_conversation_and_agent(
             .where(Conversation.id == link.conversation_id)
         )
         conversation = conv_result.scalar_one_or_none()
-        if conversation is None or conversation.agent_id is None:
+        if (
+            conversation is None
+            or conversation.agent_id is None
+            or conversation.source in PRIVATE_CHAT_SOURCES
+        ):
             return None
         if (link.created_by, link.org_id, link.tenant_id) != (
             conversation.user_id,

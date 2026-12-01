@@ -24,7 +24,7 @@ from app.models.organization import (
 )
 from app.models.organization_group import Group, GroupMember
 from app.models.user import User
-from app.services import audit_service
+from app.services import audit_service, conversation_stream_service
 from tests.authz.agent_lifecycle_fixture import LifecycleActors, LifecycleSentinel
 
 
@@ -164,6 +164,7 @@ async def registered_lifecycle_actors(
     monkeypatch.setattr(settings, "registration_policy", "default_org")
     monkeypatch.setattr(settings, "allow_first_user_as_admin", True)
     monkeypatch.setattr(audit_service, "async_session", sessions)
+    monkeypatch.setattr(conversation_stream_service, "async_session", sessions)
     app = create_app()
 
     async def database_session() -> AsyncGenerator[AsyncSession, None]:

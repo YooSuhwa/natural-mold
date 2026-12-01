@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import path from 'node:path'
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
 import { z } from 'zod'
 
@@ -180,7 +181,7 @@ export async function company(request: APIRequestContext) {
 const observed = z.object({
   conversation_id: z.string(),
   runs: z.array(
-    z.object({ id: z.string(), status: z.string(), parent_run_id: z.string().nullable() }),
+    z.object({ id: z.string(), status: z.string(), source: z.string(), parent_run_id: z.string().nullable() }),
   ),
   inputs: z.array(z.object({ id: z.string(), status: z.string(), run_id: z.string().nullable() })),
   counts: z.object({ runs: z.number(), inputs: z.number() }),
@@ -188,11 +189,17 @@ const observed = z.object({
 })
 
 export function databaseState(conversationId: string) {
-  const output = execFileSync(
-    requiredEnvironment('MOLDY_GATE_PYTHON'),
-    [requiredEnvironment('MOLDY_AGUI_OBSERVER'), conversationId],
-    { encoding: 'utf8' },
-  )
+  const observer =
+    process.env.MOLDY_AGUI_OBSERVER ??
+    path.resolve(
+      requiredEnvironment('MOLDY_BACKEND_SOURCE_ROOT'),
+      '../scripts/ag_ui_acceptance/observe.py',
+    )
+  const url = process.env.MOLDY_AGUI_OBSERVER_URL ?? requiredEnvironment('DATABASE_URL_SYNC')
+  const output = execFileSync(requiredEnvironment('MOLDY_GATE_PYTHON'), [observer, conversationId], {
+    encoding: 'utf8',
+    env: { ...process.env, MOLDY_AGUI_OBSERVER_URL: url },
+  })
   const data = observed.parse(JSON.parse(output))
   expect(data.conversation_id).toBe(conversationId)
   data.runs.sort((a, b) => a.id.localeCompare(b.id))

@@ -12,7 +12,7 @@ import { sendMessage, setupLangGraphV3Agent } from './langgraph-v3-helpers'
  */
 test.describe('Chat generative UI (ui_data demo)', () => {
   test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
-  test.skip(process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'legacy', 'Skipped for the legacy chat runtime')
+
 
   test('renders a demo_note data part in the bubble and keeps it after reload', async ({
     page,

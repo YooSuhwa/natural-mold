@@ -20,9 +20,9 @@ import {
   BuilderTitle,
 } from './builder-primitives'
 import { PhaseCard, PhaseCardFooter, PhaseCardHeader } from './phase-card'
-import { useApprovalForm } from './use-approval-form'
+import { useApprovalForm, type BuilderApprovalTarget } from './use-approval-form'
 
-interface PromptApprovalArgs {
+interface PromptApprovalArgs extends BuilderApprovalTarget {
   phase: number
   title: string
   system_prompt: string
@@ -54,6 +54,7 @@ function PromptApproval({
   const t = useTranslations('chat.builderApproval')
   const form = useApprovalForm({
     isComplete: status === 'complete',
+    target: args,
     revisionFallback: t('promptRevisionFallback'),
   })
   const [feedbackOpen, setFeedbackOpen] = useState(false)

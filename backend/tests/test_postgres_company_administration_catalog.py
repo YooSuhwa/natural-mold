@@ -29,6 +29,10 @@ from tests.integration_marker_scan import integration_modules, is_integration_mo
 # Marker-detected integration modules at the B11/B12 planning baseline 6d5323ee.
 BASELINE = Path(__file__).with_name("postgres_integration_baseline.txt")
 BASELINE_SHA256 = "72619a4eed475c657037fae82497f85737b4584f2fa8896546e5a75e3af2602a"
+_RETIRED_CHAT_INTEGRATION_MODULES = {
+    "tests/integration/test_broker_dual_write.py",
+    "tests/integration/test_stream_resume.py",
+}
 _AMBIENT = (
     "DATABASE_URL",
     "DATABASE_URL_SYNC",
@@ -70,7 +74,7 @@ def test_named_lanes_cover_every_new_integration_module() -> None:
     missing = new_files - registered
     orphan = registered - new_files
     assert (sorted(missing), sorted(orphan)) == ([], [])
-    assert baseline <= current
+    assert baseline - current == _RETIRED_CHAT_INTEGRATION_MODULES
 
 
 def test_runner_child_uses_only_the_fixed_argv(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
+import { submitAgUiControl } from '@/lib/ag-ui/control-commands'
 import { apiFetch } from './client'
 
 const receiptSchema = z.object({
@@ -52,21 +53,26 @@ export const conversationRunSteersApi = {
     return z.array(receiptSchema).parse(await apiFetch<unknown>(path, { signal }))
   },
   async submit(conversationId: string, request: RunSteerRequest): Promise<RunSteerReceipt> {
-    const path = `/api/conversations/${encodeURIComponent(conversationId)}/runs/${encodeURIComponent(request.runId)}/steers`
-    return receiptSchema.parse(
-      await apiFetch<unknown>(path, {
-        method: 'POST',
-        body: JSON.stringify({
-          client_request_id: request.requestId,
-          text: request.text,
-          queue_if_completed: true,
-          // A text-only instruction stays the same request it was before attachments.
-          ...(request.attachmentIds?.length
-            ? { attachments: request.attachmentIds.map((id) => ({ id })) }
-            : {}),
-          ...(request.resourceContext?.length ? { resource_context: request.resourceContext } : {}),
-        }),
-      }),
-    )
+    const accepted = await submitAgUiControl(conversationId, {
+      operation: 'steer',
+      targetRunId: request.runId,
+      requestId: request.requestId,
+      text: request.text,
+      queueIfCompleted: true,
+      ...(request.attachmentIds?.length ? { attachmentIds: request.attachmentIds } : {}),
+      ...(request.resourceContext?.length
+        ? { resourceContext: { resources: request.resourceContext } }
+        : {}),
+    })
+    const row = receiptSchema.parse(accepted.receipt)
+    if (
+      row.id !== accepted.receiptId ||
+      row.client_request_id !== accepted.requestId ||
+      row.conversation_id !== conversationId ||
+      row.status !== accepted.status
+    ) {
+      throw new Error('Steer receipt does not match the accepted instruction.')
+    }
+    return row
   },
 }

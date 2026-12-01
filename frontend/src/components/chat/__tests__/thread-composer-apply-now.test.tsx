@@ -64,10 +64,10 @@ function mine(steer: boolean, enter: 'queue' | 'steer' = 'queue') {
   }
 }
 
-async function composer() {
+async function composer(queue = true, steer = true) {
   render(
     <Running>
-      <ThreadComposer enableRunSteer />
+      <ThreadComposer enableMessageQueue={queue} enableRunSteer={steer} />
     </Running>,
   )
   await waitFor(() => expect(settings.mine).toHaveBeenCalled())
@@ -119,6 +119,30 @@ describe('지금 반영', () => {
     expect(onSteer).not.toHaveBeenCalled()
     expect(onEnqueue).not.toHaveBeenCalled()
     await waitFor(() => expect(input).toHaveValue(''))
+  })
+
+  it('sends to the active run with the queue disabled and keeps restart unavailable', async () => {
+    const user = userEvent.setup()
+    const input = await composer(false, true)
+    await user.type(input, '국내 사례만')
+    await user.click(await screen.findByRole('button', { name: '지금 반영' }))
+    const sameRun = await screen.findByRole('button', { name: '진행 중인 작업에 반영' })
+    await waitFor(() => expect(sameRun).toBeEnabled())
+    expect(screen.queryByRole('button', { name: '중단하고 새로 시작' })).toBeNull()
+    await user.click(sameRun)
+    expect(conversationRunSteersApi.submit).toHaveBeenCalledOnce()
+    expect(onEnqueue).not.toHaveBeenCalled()
+    expect(onSteer).not.toHaveBeenCalled()
+  })
+
+  it('keeps the draft on both Enter shortcuts when queue and steer are disabled', async () => {
+    const user = userEvent.setup()
+    const input = await composer(false, false)
+    await user.type(input, '다음 요청{Enter}{Control>}{Enter}{/Control}')
+    expect(input).toHaveValue('다음 요청')
+    expect(conversationRunSteersApi.submit).not.toHaveBeenCalled()
+    expect(onEnqueue).not.toHaveBeenCalled()
+    expect(onSteer).not.toHaveBeenCalled()
   })
 
   it('offers both ways from the button when the running work can take the message', async () => {

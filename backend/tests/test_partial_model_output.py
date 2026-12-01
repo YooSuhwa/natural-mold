@@ -5,16 +5,20 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
 from langchain_core.messages import HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+from app.auth.jwt import create_access_token
+from app.config import settings
 from app.dependencies import CurrentUser
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
@@ -22,9 +26,9 @@ from app.services import conversation_run_worker as worker
 from app.services.partial_model_output import PARTIAL_OUTPUT_KEY, capture_partial_output
 from app.services.thread_branch_service import _CheckpointSlim
 from tests.authz.run_fixture_config import run_fixture_config
+from tests.authz.unit_scope_fixture import ensure_unit_scope
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.test_conversation_agent_protocol_router import _seed_conversation
-from tests.test_conversation_agent_protocol_state_hydration import _FakeCheckpointer
 from tests.test_conversation_run_finishing_cancel import _queued_run
 
 
@@ -34,6 +38,14 @@ def _event(kind: str, **kwargs: Any) -> dict[str, Any]:
 
 def _delta(text: str) -> dict[str, Any]:
     return _event("content-block-delta", delta={"type": "text-delta", "text": text})
+
+
+@pytest.fixture
+async def authenticated_client(client: AsyncClient, db: AsyncSession) -> AsyncClient:
+    await ensure_unit_scope(db, CurrentUser(id=TEST_USER_ID, email="owner@test", name="Owner"))
+    await db.commit()
+    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
+    return client
 
 
 def test_project_only_unfinished_root_text_and_confirmed_tool_progress() -> None:
@@ -119,7 +131,7 @@ def test_legacy_partial_is_display_only_after_an_earlier_tool_result() -> None:
 
 
 async def test_worker_saves_read_only_partial_and_restores_only_on_its_branch(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    authenticated_client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     conversation_id, run_id = await _queued_run()
     registry = worker.RunTaskRegistry(worker_instance_id="partial-stream")
@@ -172,43 +184,45 @@ async def test_worker_saves_read_only_partial_and_restores_only_on_its_branch(
         "sibling", "base", [*parent.messages, HumanMessage(id="sib", content="other")]
     )
 
-    class BranchSaver(_FakeCheckpointer):
-        async def aget_tuple(self, config: Any) -> Any:
-            item = await super().aget_tuple(config)
-            checkpoint_id = config["configurable"].get("checkpoint_id")
-            item.metadata = {
-                "moldy_run_id": str(run_id) if checkpoint_id == "own" else str(UUID(int=0))
-            }
-            return item
+    class BranchSaver:
+        async def alist(self, _config: Any) -> AsyncGenerator[Any, None]:
+            for branch in (own, sibling, parent):
+                yield SimpleNamespace(
+                    config={"configurable": {"checkpoint_id": branch.checkpoint_id}},
+                    parent_config={"configurable": {"checkpoint_id": branch.parent_checkpoint_id}},
+                    checkpoint={"channel_values": {"messages": branch.messages}},
+                    metadata={"moldy_run_id": str(run_id)} if branch is own else {},
+                )
 
-    saver = BranchSaver([own, sibling, parent])
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol_state_snapshot.get_checkpointer", lambda: saver
-    )
+    saver = BranchSaver()
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None
     for selected in ("own", "sibling", "missing-old-branch", "own"):
         conversation.active_branch_checkpoint_id = selected
         await db.commit()
-        response = await client.get(
-            f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/state"
+        response = await authenticated_client.get(
+            f"/api/conversations/{conversation_id}/ag-ui/snapshot"
         )
+        if selected == "missing-old-branch":
+            assert response.status_code == 409
+            assert stored["text"] not in response.text
+            continue
         assert response.status_code == 200, response.text
         state = response.json()
-        meta = state["values"]["__moldy_runtime"]["latest_run"]
-        assert meta["id"] == str(run_id)
-        assert meta == state["metadata"]["latest_run"]
         if selected == "own":
-            assert meta["partial_output"] == stored
+            assert state["failedPhysicalRunId"] == str(run_id)
+            assert state["partialOutput"] == stored
         else:
-            assert "partial_output" not in meta
-    detail = await client.get(f"/api/conversations/{conversation_id}/runs/{run_id}")
+            assert state["failedPhysicalRunId"] is None
+            assert state["partialOutput"] is None
+    detail = await authenticated_client.get(f"/api/conversations/{conversation_id}/runs/{run_id}")
     assert detail.status_code == 200 and stored["text"] not in detail.text
     assert sends == 1
 
 
 async def test_other_owners_cannot_hydrate_partial_data(
-    client: AsyncClient, db: AsyncSession
+    authenticated_client: AsyncClient, db: AsyncSession
 ) -> None:
     conversation = await _seed_conversation(db, user_id=uuid4())
     run = ConversationRun(
@@ -225,20 +239,18 @@ async def test_other_owners_cannot_hydrate_partial_data(
     )
     db.add(run)
     await db.commit()
-    response = await client.get(
-        f"/api/conversations/{conversation.id}/langgraph/threads/{conversation.id}/state"
+    response = await authenticated_client.get(
+        f"/api/conversations/{conversation.id}/ag-ui/snapshot"
     )
     assert response.status_code == 404
     assert "private-partial" not in response.text
 
 
-@pytest.mark.parametrize("use_compat", [False, True])
 async def test_recovery_read_leaves_a_newer_running_run_untouched(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, use_compat: bool
+    authenticated_client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol_stale.settings.chat_run_stale_after_seconds", 1
-    )
+    monkeypatch.setattr("app.config.settings.chat_run_stale_after_seconds", 1)
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: InMemorySaver())
     conversation = await _seed_conversation(db)
     old = utc_now_naive() - timedelta(minutes=10)
     row = ConversationRun(
@@ -254,9 +266,8 @@ async def test_recovery_read_leaves_a_newer_running_run_untouched(
     )
     db.add(row)
     await db.commit()
-    suffix = "state" if use_compat else f"threads/{conversation.id}/state"
-    response = await client.get(
-        f"/api/conversations/{conversation.id}/langgraph/{suffix}?read_only=true"
+    response = await authenticated_client.get(
+        f"/api/conversations/{conversation.id}/ag-ui/snapshot"
     )
     assert response.status_code == 200, response.text
     await db.refresh(row)

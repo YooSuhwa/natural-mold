@@ -176,6 +176,15 @@ class WorkflowAssistResponse(BaseModel):
     base_revision: int
 
 
+class WorkflowEditConversation(BaseModel):
+    conversation_id: uuid.UUID
+    runtime_agent_id: uuid.UUID
+
+
+class WorkflowEditProposal(WorkflowAssistResponse):
+    proposal_id: uuid.UUID
+
+
 class AgentWorkflowToolsUpdate(BaseModel):
     """The workflows an agent may call as chat tools, in order (workflow-tool-plan 3.1)."""
 

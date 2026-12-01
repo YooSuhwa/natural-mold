@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from anyio import Path as AsyncPath
@@ -15,16 +15,19 @@ from sqlalchemy import select
 
 from app.agent_runtime.checkpointer import get_checkpointer
 from app.models.agent_purge import AgentPurgeCleanupItem, AgentPurgeReceipt
+from app.models.conversation import Conversation
+from app.schemas.ag_ui_snapshot import AgUiSnapshot
 from app.schemas.agent_lifecycle import (
     AgentLifecycleMetadataResponse,
     AgentPurgeReceiptResponse,
     AgentRestoreResponse,
 )
-from app.schemas.conversation_history import (
-    ConversationHistoryCheckpointResponse,
-    ConversationHistoryResponse,
-)
+from app.schemas.conversation_history import ConversationHistoryCheckpointResponse
 from app.services import agent_purge_cleanup
+from app.services.conversation_history_content import (
+    ConversationHistoryContent,
+    read_purged_history_content,
+)
 from app.services.conversation_run_cancellation_recovery import (
     finalize_workerless_cancel_before_start,
 )
@@ -208,45 +211,50 @@ async def test_registered15_cross_surface_witness(
             assert completed.receipt_id == pending.receipt_id
             assert completed.state == "completed"
 
-            history: list[ConversationHistoryResponse] = []
-            owner_cases = (
-                (fixture.actors.owner_one_id, graph.conversation_ids[0]),
-                (fixture.actors.owner_two_id, graph.conversation_ids[1]),
-                (fixture.actors.owner_one_id, graph.conversation_ids[2]),
+            owners = (
+                fixture.actors.owner_one_id,
+                fixture.actors.owner_two_id,
+                fixture.actors.owner_one_id,
             )
-            for owner_id, conversation_id in owner_cases:
+            inputs: set[UUID] = set()
+            for owner_id, conversation_id, run_id in zip(
+                owners, graph.conversation_ids, graph.run_ids, strict=True
+            ):
                 async with actor_client(fixture, owner_id) as (client, _csrf):
-                    response = await client.get(f"/api/conversations/{conversation_id}/history")
+                    prefix = f"/api/conversations/{conversation_id}"
+                    response = await client.get(f"{prefix}/ag-ui/snapshot")
+                    run = await client.get(f"{prefix}/runs/{run_id}")
+                    inbox = await client.get(f"{prefix}/run-inputs")
                 assert response.status_code == 200, response.text
-                history.append(ConversationHistoryResponse.model_validate_json(response.content))
+                snapshot = AgUiSnapshot.model_validate_json(response.content)
+                assert snapshot.thread_id == str(conversation_id)
+                assert snapshot.active_run_id is None
+                assert SECRET_USERNAME not in response.text and SECRET_MARKER not in response.text
+                assert run.status_code == 200 and run.json()["id"] == str(run_id), run.text
+                assert run.json()["agent_id"] is None
+                assert inbox.status_code == 200, inbox.text
+                inputs.update(UUID(item["id"]) for item in inbox.json()["items"])
+            assert inputs == set(graph.input_ids)
 
-            assert {item.conversation.id for item in history} == set(graph.conversation_ids)
-            assert {run.id for item in history for run in item.runs} == set(graph.run_ids)
-            assert {item.id for body in history for item in body.inputs} == set(graph.input_ids)
-            assert all(
-                item.conversation.agent_id is None
-                and item.conversation.lifecycle_state == "purged"
-                and item.conversation.read_only
-                and item.manifest is not None
-                and item.manifest.state == "complete"
-                for item in history
-            )
-            assert {
-                item.conversation.id: item.manifest.checkpoint_count
-                for item in history
-                if item.manifest is not None
-            } == {
+            retained_history: dict[UUID, ConversationHistoryContent] = {}
+            async with fixture.sessions() as db:
+                manifests: dict[UUID, int] = {}
+                for conversation_id in graph.conversation_ids:
+                    conversation = await db.get(Conversation, conversation_id)
+                    assert (
+                        conversation is not None and conversation.agent_lifecycle_state == "purged"
+                    )
+                    retained = await read_purged_history_content(db, conversation)
+                    assert retained.manifest is not None and retained.manifest.state == "complete"
+                    manifests[conversation_id] = retained.manifest.checkpoint_count
+                    retained_history[conversation_id] = retained
+            assert manifests == {
                 graph.conversation_ids[0]: 3,
                 graph.conversation_ids[1]: 1,
                 graph.conversation_ids[2]: 1,
             }
-            serialized = TypeAdapter(list[ConversationHistoryResponse]).dump_json(history).decode()
-            assert_secret_masked(serialized)
-            root_history = next(
-                item for item in history if item.conversation.id == graph.conversation_ids[0]
-            )
             checkpoints = TypeAdapter(list[ConversationHistoryCheckpointResponse]).validate_python(
-                root_history.checkpoints
+                retained_history[graph.conversation_ids[0]].checkpoints
             )
             assert {item.checkpoint_id for item in checkpoints} == {
                 *graph.checkpoint_ids,
@@ -255,6 +263,7 @@ async def test_registered15_cross_surface_witness(
             checkpoint_bytes = TypeAdapter(list[ConversationHistoryCheckpointResponse]).dump_json(
                 checkpoints
             )
+            assert_secret_masked(checkpoint_bytes.decode())
             assert b"ui://fixture/static" in checkpoint_bytes
             assert str(graph.mcp_binding_id).encode() in checkpoint_bytes
             assert str(graph.run_ids[0]).encode() in checkpoint_bytes

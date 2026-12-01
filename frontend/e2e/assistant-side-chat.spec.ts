@@ -1,4 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
 
 import {
   API_BASE,
@@ -12,6 +14,8 @@ import {
   type CsrfHeaders,
 } from './fixtures'
 import { isSeededScriptedModel } from './helpers/scripted-model'
+import { acceptedPhysicalRun, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
+import { waitForRunStatus } from './langgraph-v3-helpers'
 
 interface SideChatFixture {
   readonly agentId: string
@@ -66,36 +70,83 @@ test.describe('Independent assistant side chat', () => {
     }
   })
 
+  test('keeps the Assistant draft when Enter is pressed during a run', async ({ page }) => {
+    await page.goto(`/agents/${fixture.agentId}/settings`)
+    await page.getByRole('button', { name: 'AI Assistant' }).click()
+    const panel = page.getByTestId('assistant-side-chat')
+    const input = panel.locator('textarea[data-moldy-composer-input]')
+    const gate = Promise.withResolvers<void>()
+    let requests = 0
+    await page.route('**/ag-ui/runs', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      ++requests
+      const response = await route.fetch()
+      await gate.promise
+      await route.fulfill({ response })
+    })
+    try {
+      await input.fill('E2E_SLOW_STREAM')
+      await panel.getByRole('button', { name: '전송', exact: true }).click()
+      await expect.poll(() => requests).toBe(1)
+      await input.fill('보존할 다음 초안')
+      await input.press('Enter')
+      await expect(input).toHaveValue('보존할 다음 초안')
+      await expect(panel.getByRole('button', { name: '다음 요청으로 대기' })).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: '지금 반영' })).toHaveCount(0)
+    } finally {
+      gate.resolve()
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+    expect(requests).toBe(1)
+  })
+
   test('isolates the main draft and retains the side transcript across close and navigation', async ({
     page,
+    request,
     errors,
   }, testInfo) => {
+    const canceledHistoryReads: string[] = []
+    let closedPanel = false
+    page.on('requestfailed', (outgoing) => {
+      const path = new URL(outgoing.url()).pathname
+      if (
+        closedPanel &&
+        outgoing.method() === 'GET' &&
+        outgoing.failure()?.errorText === 'net::ERR_ABORTED' &&
+        /^\/api\/conversations\/[^/]+\/ag-ui\/(?:snapshot|history-page)$/.test(path)
+      ) {
+        canceledHistoryReads.push(path)
+      }
+    })
     await page.goto(`/agents/${fixture.agentId}/conversations/${fixture.conversationId}`)
     const main = page.getByRole('main')
     const mainComposer = main.locator('textarea[data-moldy-composer-input="true"]')
     await mainComposer.fill('main draft remains independent')
 
+    const bindingPromise = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
+    )
     await page.getByRole('button', { name: 'AI Assistant' }).click()
+    const binding = await bindingPromise
+    expect(binding.status()).toBe(200)
+    const assistant = await binding.json()
+    expect(assistant.conversation_id).not.toBe(fixture.conversationId)
     const sideChat = page.getByTestId('assistant-side-chat')
     const sideComposer = sideChat.locator('textarea[data-moldy-composer-input="true"]')
     await sideComposer.fill('side transcript survives')
-    const sideRequestPromise = page.waitForRequest(
-      (request) =>
-        request.method() === 'POST' &&
-        request.url().endsWith(`/api/agents/${fixture.agentId}/assistant/message`),
+    const sideResponse = page.waitForResponse(
+      (response) => !!readAgUiRunInput(response.request(), assistant.conversation_id),
     )
     await sideChat.getByRole('button', { name: '전송' }).click()
-    const sideRequest = await sideRequestPromise
-    const sidePayload: unknown = sideRequest.postDataJSON()
-    expect(isRecord(sidePayload) && typeof sidePayload.session_id === 'string').toBe(true)
-    if (!isRecord(sidePayload) || typeof sidePayload.session_id !== 'string') {
-      throw new Error('Side assistant request did not include its independent session id')
-    }
-    expect(sidePayload.session_id).not.toBe(fixture.conversationId)
-    expect((await sideRequest.response())?.status()).toBe(200)
+    const submitted = await sideResponse
+    expect(submitted.status()).toBe(200)
+    const physical = await acceptedPhysicalRun(request, submitted)
+    await waitForRunStatus(request, assistant.conversation_id, physical, 'completed')
     await expect(sideChat.getByText('side transcript survives')).toBeVisible()
+    await expect(sideChat.getByRole('button', { name: '전송' })).toBeVisible()
     await expect(mainComposer).toHaveValue('main draft remains independent')
 
+    closedPanel = true
     await sideChat.getByRole('button', { name: '닫기' }).click()
     await expect(sideChat).toBeHidden()
     await expect(page.getByRole('button', { name: 'AI Assistant' })).toBeFocused()
@@ -119,7 +170,16 @@ test.describe('Independent assistant side chat', () => {
     await page.screenshot({ path: testInfo.outputPath('wide-retained-side-chat.png') })
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
-    expect(errors.network).toEqual(['api_request_abort'])
+    const expectedPaths = [assistant.conversation_id, fixture.conversationId].flatMap(
+      (id) => ['snapshot', 'history-page'].map((read) => `/api/conversations/${id}/ag-ui/${read}`),
+    )
+    const onlyDetachedHistory =
+      canceledHistoryReads.length > 0 &&
+      canceledHistoryReads.every((path) => expectedPaths.includes(path))
+    expect(
+      errors.network.filter((code) => !(onlyDetachedHistory && code === 'api_request_abort')),
+      JSON.stringify(canceledHistoryReads),
+    ).toEqual([])
   })
 
   test('recovers the side composer after a failed request without touching the main transcript', async ({
@@ -127,7 +187,17 @@ test.describe('Independent assistant side chat', () => {
   }) => {
     let sideRequests = 0
     let failSideRequests = true
-    await page.route(`**/api/agents/${fixture.agentId}/assistant/message`, async (route) => {
+    await page.goto(`/agents/${fixture.agentId}/conversations/${fixture.conversationId}`)
+    const main = page.getByRole('main')
+    const bindingPromise = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/global`),
+    )
+    await page.getByRole('button', { name: 'AI Assistant' }).click()
+    const binding = await bindingPromise
+    expect(binding.status()).toBe(200)
+    const { conversation_id: assistantId } = await binding.json()
+    expect(typeof assistantId).toBe('string')
+    await page.route(`**/api/conversations/${assistantId}/ag-ui/runs`, async (route) => {
       sideRequests += 1
       if (failSideRequests) {
         await route.fulfill({
@@ -139,9 +209,6 @@ test.describe('Independent assistant side chat', () => {
       }
       await route.continue()
     })
-    await page.goto(`/agents/${fixture.agentId}/conversations/${fixture.conversationId}`)
-    const main = page.getByRole('main')
-    await page.getByRole('button', { name: 'AI Assistant' }).click()
     const sideChat = page.getByTestId('assistant-side-chat')
     const composer = sideChat.locator('textarea[data-moldy-composer-input="true"]')
 
@@ -189,6 +256,63 @@ test.describe('Independent assistant side chat', () => {
     await expect(trigger).toBeFocused()
     expect(errors.console).toEqual([])
     expect(errors.page).toEqual([])
-    expect(errors.network).toEqual([])
+    expect(errors.network).toEqual(['api_request_abort'])
+  })
+
+  test('restores settings approval, rejects stale decisions, and commits one edit', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(75_000)
+    const agentRoute = `${API_BASE}/api/agents/${fixture.agentId}`
+    const agent = z.object({ system_prompt: z.string() })
+    async function savedPrompt() {
+      return agent.parse(await apiGetJson(request, agentRoute)).system_prompt
+    }
+    const original = await savedPrompt()
+    const bindingPromise = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/agents/${fixture.agentId}/assistant/conversation/settings`),
+    )
+    await page.goto(`/agents/${fixture.agentId}/settings`)
+    await page.getByRole('tab', { name: 'Fix 에이전트' }).click()
+    const binding = await bindingPromise
+    expect(binding.status()).toBe(200)
+    const { conversation_id: id } = z.object({ conversation_id: z.string().uuid() }).parse(await binding.json())
+    const settings = page.getByRole('tabpanel', { name: 'Fix 에이전트' })
+    const send = async (text: string) => {
+      await settings.locator('textarea[data-moldy-composer-input="true"]').fill(`E2E_ASSISTANT_EDIT: ${text}`)
+      await settings.getByRole('button', { name: '전송' }).click()
+      await expect(settings.getByTestId('approval-approve-button')).toBeVisible()
+    }
+    const decision = async (button: ReturnType<typeof settings.getByRole>) => {
+      const [response] = await Promise.all([
+        page.waitForResponse((candidate) => !!readAgUiRunInput(candidate.request(), id)?.resume?.length),
+        button.click(),
+      ])
+      expect(response.status()).toBe(200)
+      await waitForRunStatus(request, id, await acceptedPhysicalRun(request, response), 'completed')
+      const input = readAgUiRunInput(response.request(), id)
+      if (!input) throw new Error('Missing assistant approval submission')
+      return input
+    }
+
+    await send('This rejected prompt must never be applied.')
+    await page.reload()
+    await page.getByRole('tab', { name: 'Fix 에이전트' }).click()
+    await settings.getByRole('button', { name: '거부', exact: true }).click()
+    const rejected = await decision(settings.getByRole('button', { name: '거부 확인', exact: true }))
+    expect(await savedPrompt()).toBe(original)
+    const csrf = await loginApi(request)
+    const stale = await request.post(`${API_BASE}/api/conversations/${id}/ag-ui/runs`, {
+      headers: csrf,
+      data: { ...rejected, runId: randomUUID() },
+    })
+    expect(stale.status()).toBe(409)
+
+    const replacement = 'Only answer questions about the visitor program.'
+    await send(replacement)
+    await decision(settings.getByTestId('approval-approve-button'))
+    await expect.poll(savedPrompt).toBe(replacement)
+    await expect(page.getByPlaceholder('에이전트 지침을 입력하세요')).toHaveValue(replacement)
   })
 })

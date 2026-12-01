@@ -1,4 +1,4 @@
-import type { DeepAgentTodo } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentTodo } from '@/lib/chat/deepagents-state'
 import { readAgUiChildTodos, type AgUiSubagentSnapshot } from './chat-history-children'
 import type { AgUiActivitySnapshot, AgUiMessageLink } from './chat-history-types'
 

@@ -43,7 +43,7 @@ export function QuoteComposerBridge({
         })
         aui.composer.setText(request.prompt)
         if (queueSend) queueSend(false)
-        else aui.composer.send()
+        else if (!aui.thread.getState().isRunning) aui.composer.send()
       }
       inputRef.current?.focus()
     }

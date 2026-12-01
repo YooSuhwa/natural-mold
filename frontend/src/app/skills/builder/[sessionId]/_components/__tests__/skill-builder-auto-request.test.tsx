@@ -12,7 +12,10 @@ vi.mock('@assistant-ui/react', () => ({
     selector({ thread: { isEmpty: mockThreadEmpty } }),
 }))
 
-import { SkillBuilderAutoRequest, resolveAutoFirstMessage } from '../skill-builder-auto-request'
+import {
+  SkillBuilderAutoRequest,
+  resolveAutoFirstMessage,
+} from '@/components/chat/presets/skill-builder-auto-request'
 
 const ENVELOPE_EMPTY = { messages: [], active_run: null, latest_run: null } as MessagesEnvelope
 
@@ -67,6 +70,7 @@ describe('SkillBuilderAutoRequest', () => {
     expect(appendMock).toHaveBeenCalledTimes(1)
     expect(appendMock).toHaveBeenCalledWith({
       content: [{ type: 'text', text: '스킬 만들어줘' }],
+      runConfig: { custom: { initialSkillBuilderRequest: true } },
     })
 
     // 부모 리렌더(envelope가 여전히 stale-empty)에도 재발화하지 않는다 (ref latch).

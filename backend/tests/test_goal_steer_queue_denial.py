@@ -31,6 +31,7 @@ from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import company_default_on, enable_company_work_notifications
 from tests.integration._seed import seed_conversation_with_agent
 from tests.sqlite_test_engine import TestSession
+from tests.test_chat_steer_routes import steer_envelope, steer_receipt
 from tests.test_conversation_goal_worker import _accept
 
 OWNER = unit_context(TEST_USER_ID)
@@ -59,11 +60,12 @@ async def waiting(
     await conversation_run_service.transition_run(db, original, "running", worker_instance_id="old")
     await db.commit()
     receipt = await client.post(
-        f"/api/conversations/{room.id}/runs/{original.id}/steers",
-        json={"client_request_id": str(uuid4()), "text": "Include prices."},
+        f"/api/conversations/{room.id}/ag-ui/runs",
+        json=steer_envelope(room.id, original.id, text="Include prices."),
     )
     assert receipt.status_code == 200, receipt.text
-    assert receipt.json()["status"] == "pending"
+    received = steer_receipt(receipt)
+    assert received["status"] == "pending"
     await conversation_run_service.transition_run(db, original, "completed")
     await db.commit()
 
@@ -86,7 +88,7 @@ async def waiting(
     await db.commit()
     await reconcile_terminal_steers(db, conversation_id=room.id, run_id=original.id, context=OWNER)
     await db.commit()
-    return Waiting(room.id, room.agent_id, run.id, original.id, UUID(receipt.json()["id"]))
+    return Waiting(room.id, room.agent_id, run.id, original.id, UUID(received["id"]))
 
 
 async def assert_queue_state(waiting: Waiting, *, denied: bool) -> None:

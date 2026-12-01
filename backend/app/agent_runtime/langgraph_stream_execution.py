@@ -14,6 +14,8 @@ from collections.abc import AsyncGenerator, Sequence
 from contextlib import nullcontext
 from typing import Any
 
+from langgraph.types import Command
+
 from app.agent_runtime.agent_stream_facade_bindings import langgraph_attr
 from app.agent_runtime.message_utils import RuntimeMessage
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
@@ -24,7 +26,12 @@ from app.agent_runtime.run_recovery_checkpoint import (
     verified_resume_config,
 )
 from app.agent_runtime.run_start_events import excluded_capabilities_of
-from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_config import (
+    AgentConfig,
+    AssistantGraphConfig,
+    BuilderGraphConfig,
+    WorkflowEditGraphConfig,
+)
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
@@ -116,8 +123,26 @@ async def _stream_langgraph_with_secrets(
     elif stream_input is _USE_PREPPED_LC_MESSAGES:
         bind_recoverable_input(lc_messages, run_id)
         actual_input = lc_messages or None
+    elif isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) and isinstance(
+        stream_input, Command
+    ):
+        actual_input = stream_input
+    elif isinstance(cfg, WorkflowEditGraphConfig):
+        if (
+            not isinstance(stream_input, dict)
+            or type(stream_input.get("workflow_revision")) is not int
+        ):
+            raise ValueError("Workflow edit has no admitted draft revision")
+        actual_input = await bind_recoverable_state_input(
+            {"messages": stream_input.get("messages")}, run_id, agent, config
+        )
+        actual_input["workflow_revision"] = stream_input["workflow_revision"]
     else:
         actual_input = await bind_recoverable_state_input(stream_input, run_id, agent, config)
+    if isinstance(cfg, BuilderGraphConfig):
+        from app.agent_runtime.builder_v3.conversation_input import builder_graph_input
+
+        actual_input = await builder_graph_input(cfg, agent, config, actual_input)
     async for chunk in _stream_langgraph_body(
         cfg,
         agent=agent,

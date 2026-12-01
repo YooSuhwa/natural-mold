@@ -7,7 +7,7 @@ import pytest
 from langchain_core.messages import HumanMessage
 from pydantic import ValidationError
 
-from app.agent_runtime.ag_ui_adapter import moldy_event_to_ag_ui_events
+from app.agent_runtime.ag_ui_v1 import AgUiV1Projector
 from app.agent_runtime.langgraph_event_projection import project_stable_event
 from app.agent_runtime.langgraph_protocol_adapter import (
     adapt_stream_mode_chunk,
@@ -53,10 +53,10 @@ def test_streams_and_replay_omit_private_receipts(method: str, v3: bool, channel
         "node": {"progress": "researching"},
         "messages": [{"type": "human", "content": "국내 사례만"}],
     }
-    public = to_protocol_wire_event(projected.wire_event)
+    projector = AgUiV1Projector(thread_id="chat", run_id="run", source_run_id="run")
     for view in (
         projected.persistable_event,
-        moldy_event_to_ag_ui_events(public, thread_id="chat", run_id="run"),
+        [item.model_dump(mode="json", by_alias=True) for item in projector.project(event)],
         project_and_redact_protocol_data("protocol_replay", [to_protocol_wire_event(event)]),
     ):
         assert not _contains_private_state(view)

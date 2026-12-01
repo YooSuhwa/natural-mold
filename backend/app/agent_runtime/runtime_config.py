@@ -16,6 +16,7 @@ from app.config import settings
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_inputs import AttachmentInputs
+    from app.agent_runtime.builder_v3.state import BuilderState
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
     from app.authz.runtime_access_planner import RuntimeAccessPlan
     from app.guardrails.rules import RuleSet
@@ -229,6 +230,23 @@ class OrganizationChatConfig(AgentConfig):
     """Org policy for an ordinary conversation, retained when its run config is cloned."""
 
     archive_days: int = field(kw_only=True)
+    memory_writes_allowed: bool = field(default=True, kw_only=True)
+
+
+@dataclass
+class BuilderGraphConfig(AgentConfig):
+    initial_state: BuilderState = field(kw_only=True)
+
+
+@dataclass
+class AssistantGraphConfig(AgentConfig):
+    target_agent_id: uuid.UUID = field(kw_only=True)
+    compile_graph: Callable[..., Any] = field(kw_only=True)
+
+
+@dataclass
+class WorkflowEditGraphConfig(AgentConfig):
+    workflow_id: uuid.UUID = field(kw_only=True)
 
 
 @dataclass

@@ -124,7 +124,7 @@ describe('ThreadComposer queue runtime controls', () => {
     const user = userEvent.setup()
     render(
       <RunningQueueRuntime>
-        <ThreadComposer />
+        <ThreadComposer enableMessageQueue enableRunSteer />
       </RunningQueueRuntime>,
     )
 
@@ -144,7 +144,7 @@ describe('ThreadComposer queue runtime controls', () => {
     const onSteer = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     render(
       <RunningQueueRuntime onSteer={onSteer}>
-        <ThreadComposer />
+        <ThreadComposer enableMessageQueue enableRunSteer />
       </RunningQueueRuntime>,
     )
 
@@ -171,7 +171,7 @@ describe('ThreadComposer queue runtime controls', () => {
     const onEnqueue = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
     render(
       <RunningQueueRuntime onSteer={onSteer} onEnqueue={onEnqueue}>
-        <ThreadComposer />
+        <ThreadComposer enableMessageQueue enableRunSteer />
       </RunningQueueRuntime>,
     )
 

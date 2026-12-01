@@ -77,29 +77,29 @@ def assert_catalog(lab: RlsLab, revision: str, *, guard: bool) -> None:
         assert count == int(guard)
 
 
-async def deployed_queue(db: AsyncSession) -> sa.Table:
+async def deployed_table(db: AsyncSession, name: str) -> sa.Table:
     # A historical writer must only use columns present in the deployed catalog.
     connection = await db.connection()
     return await connection.run_sync(
-        lambda conn: sa.Table(
-            "conversation_run_inputs", sa.MetaData(), autoload_with=conn, resolve_fks=False
-        )
+        lambda conn: sa.Table(name, sa.MetaData(), autoload_with=conn, resolve_fks=False)
     )
 
 
 async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UUID:
     # The i51 writer did not know current account or feature-setting columns.
     # Insert the deployed queue and receipt shape under the ordinary application role.
-    room = await db.get(Conversation, owner.conversation)
-    assert room is not None
+    agent_id = await db.scalar(
+        sa.select(Conversation.agent_id).where(Conversation.id == owner.conversation)
+    )
+    assert agent_id is not None
     input_id = uuid4()
-    queue = await deployed_queue(db)
+    queue = await deployed_table(db, "conversation_run_inputs")
     now = utc_now_naive()
     await db.execute(
         queue.insert().values(
             id=input_id,
-            conversation_id=room.id,
-            agent_id=room.agent_id,
+            conversation_id=owner.conversation,
+            agent_id=agent_id,
             user_id=owner.context.user_id,
             client_request_id=str(uuid4()),
             source="chat",
@@ -116,7 +116,7 @@ async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UU
     db.add(
         AgUiCommandReceipt(
             input_id=input_id,
-            conversation_id=room.id,
+            conversation_id=owner.conversation,
             user_id=owner.context.user_id,
             org_id=owner.context.org_id,
             tenant_id=owner.context.tenant_id,
@@ -136,12 +136,16 @@ async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UU
 
 
 async def assert_retained(db: AsyncSession, owner: Actor, input_id: UUID, status: str) -> None:
-    room = await db.get(Conversation, owner.conversation)
-    assert room and room.active_branch_checkpoint_id == _SELECTED
+    checkpoint = await db.scalar(
+        sa.select(Conversation.active_branch_checkpoint_id).where(
+            Conversation.id == owner.conversation
+        )
+    )
+    assert checkpoint == _SELECTED
     receipt = await db.get(AgUiCommandReceipt, (owner.conversation, _PUBLIC))
     assert receipt and (receipt.input_id, receipt.request_digest) == (input_id, _DIGEST)
     assert receipt.run_id is None and receipt.projection_version == "1"
-    queue = await deployed_queue(db)
+    queue = await deployed_table(db, "conversation_run_inputs")
     input_row = (await db.execute(sa.select(queue).where(queue.c.id == input_id))).one()
     assert (input_row.status, input_row.run_id, input_row.checkpoint_id) == (
         status,
@@ -157,14 +161,18 @@ async def assert_retained(db: AsyncSession, owner: Actor, input_id: UUID, status
 async def saved_rows(db: AsyncSession, owner: Actor) -> list[dict[str, object]]:
     # Each table must have exactly the original row; include all columns in the comparison.
     result = []
-    queue = await deployed_queue(db)
-    for table, predicate in (
-        (Conversation.__table__, Conversation.id == owner.conversation),
-        (queue, queue.c.conversation_id == owner.conversation),
-        (ConversationRun.__table__, ConversationRun.conversation_id == owner.conversation),
-        (AgUiCommandReceipt.__table__, AgUiCommandReceipt.conversation_id == owner.conversation),
+    for name, key in (
+        ("conversations", "id"),
+        ("conversation_run_inputs", "conversation_id"),
+        ("conversation_runs", "conversation_id"),
+        ("ag_ui_command_receipts", "conversation_id"),
     ):
-        row = (await db.execute(sa.select(table).where(predicate))).mappings().one()
+        table = await deployed_table(db, name)
+        row = (
+            (await db.execute(sa.select(table).where(table.c[key] == owner.conversation)))
+            .mappings()
+            .one()
+        )
         result.append(dict(row))
     return result
 
@@ -172,7 +180,7 @@ async def saved_rows(db: AsyncSession, owner: Actor) -> list[dict[str, object]]:
 async def claim_without_pin(
     db: AsyncSession, owner: Actor, input_id: UUID, *, attested_default: bool = False
 ) -> UUID:
-    queue = await deployed_queue(db)
+    queue = await deployed_table(db, "conversation_run_inputs")
     queued = (await db.execute(sa.select(queue).where(queue.c.id == input_id))).one()
     run = ConversationRun(
         id=uuid4(),
@@ -245,7 +253,7 @@ async def test_upgrade_keeps_selected_pending_receipt(
     assert_catalog(lab, _I52, guard=True)
     async with tenant_session(owner.context, maker=sessions) as db:
         await assert_retained(db, owner, input_id, "pending")
-        queue = await deployed_queue(db)
+        queue = await deployed_table(db, "conversation_run_inputs")
         await db.execute(
             queue.update()
             .where(queue.c.id == input_id)

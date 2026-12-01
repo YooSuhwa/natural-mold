@@ -21,14 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.langgraph_streaming import stream_agent_response_langgraph
 from app.models.conversation_run import ConversationRun
-from app.routers.conversation_agent_protocol_replay import (
-    load_protocol_events,
-    protocol_replay_generator,
-)
 from app.services import trace_storage
-from tests.agent_runtime.langgraph_streaming_fixtures import sse_payload
 from tests.agent_runtime.test_moldy_v3_runtime_state import FakeToolBindingChatModel
-from tests.authz.unit_scope_fixture import unit_context
+from tests.test_ag_ui_v1_read_recovery import _sign_in
 from tests.test_conversation_run_message_links import _seed_conversation
 
 pytestmark = pytest.mark.filterwarnings(
@@ -103,7 +98,6 @@ async def test_delegated_chat_keeps_root_message_links_and_child_identity_on_rep
     assert {r["run_id"] for r in records} == {str(_RUN_ID)}
     assert {r["thread_id"] for r in records} == {str(_THREAD_ID)}
     agent, conversation = await _seed_conversation(db, conversation_id=_THREAD_ID)
-    context = unit_context(agent.user_id)
     db.add(
         ConversationRun(
             id=_RUN_ID,
@@ -131,41 +125,46 @@ async def test_delegated_chat_keeps_root_message_links_and_child_identity_on_rep
     )
     assert links.status_code == 200
     assert links.json() == [{"message_id": mid, "run_id": str(_RUN_ID)} for mid in _ROOT_IDS]
-    events = await load_protocol_events(db, conversation.id, context=context)
-    wire = [
-        sse_payload(frame) async for frame in protocol_replay_generator(events, {}, after_id=None)
-    ]
+    wire = records
     (child_start,) = [
-        e["params"]["data"]
+        e["data"]
         for e in wire
-        if e["method"] == "lifecycle" and e["params"]["data"].get("graph_name") == "researcher"
+        if e["method"] == "lifecycle" and e["data"].get("graph_name") == "researcher"
     ]
     assert child_start["cause"] == {"type": "toolCall", "tool_call_id": "call-research"}
     child_namespace = child_start["namespace"]
     assert child_namespace and child_namespace[0].startswith("tools:")
     messages = [e for e in wire if e["method"] == "messages"]
-    assert [
-        (m["params"]["namespace"], m["params"]["data"]["id"], m["params"]["data"]["content"])
-        for m in messages
-    ] == [
+    assert [(m["namespace"], m["data"]["id"], m["data"]["content"]) for m in messages] == [
         ([], "boss-task", "위임합니다."),
         (child_namespace, "child-summary", "대상은 세 곳입니다."),
         ([], "boss-final", "조사를 마쳤습니다."),
     ]
-    assert wire[0]["params"]["data"] == {"event": "running"}
-    assert wire[-1]["params"]["data"] == {"event": "completed"}
-    tools = [e["params"]["data"] for e in wire if e["method"] == "tools"]
+    assert wire[0]["data"] == {"event": "running"}
+    assert wire[-1]["data"] == {"event": "completed"}
+    tools = [e["data"] for e in wire if e["method"] == "tools"]
     assert {event["tool_call_id"] for event in tools} == {"call-research"}
     assert {event["event"] for event in tools} == {"tool-started", "tool-finished"}
-    assert messages[0]["params"]["data"]["tool_calls"][0]["id"] == "call-research"
+    assert messages[0]["data"]["tool_calls"][0]["id"] == "call-research"
 
-    reconnected = await client.post(
-        f"/api/conversations/{conversation.id}/langgraph/threads/{conversation.id}/stream/events",
-        json={"channels": ["messages", "tools"]},
-        headers={"Last-Event-ID": messages[1]["event_id"]},
-    )
-    assert reconnected.status_code == 200
-    assert reconnected.headers["x-resume-mode"] == "replay"
-    tail = [sse_payload(frame) for frame in reconnected.text.strip().split("\n\n")]
-    expected_tail = wire[wire.index(messages[1]) + 1 :]
-    assert tail == [e for e in expected_tail if e["method"] in {"messages", "tools"}]
+    _sign_in(client)
+    events_url = f"/api/conversations/{conversation.id}/ag-ui/events"
+    params = {"runId": str(_RUN_ID)}
+    restored = await client.get(events_url, params=params)
+    assert restored.status_code == 200, restored.text
+    frames = restored.json()["frames"]
+    rendered = [frame["event"] for frame in frames]
+    assert rendered[0]["type"] == "RUN_STARTED" and rendered[-1]["type"] == "RUN_FINISHED"
+    texts = [frame for frame in rendered if frame["type"] == "TEXT_MESSAGE_CONTENT"]
+    assert [frame["delta"] for frame in texts] == [
+        "위임합니다.",
+        "대상은 세 곳입니다.",
+        "조사를 마쳤습니다.",
+    ]
+    assert not texts[0].get("subagentRunId") and not texts[2].get("subagentRunId")
+    assert texts[1]["subagentRunId"]
+    child_text = rendered.index(texts[1])
+    reconnected = await client.get(events_url, params={**params, "after": frames[child_text]["id"]})
+    assert reconnected.status_code == 200, reconnected.text
+    assert reconnected.json()["frames"] == frames[child_text + 1 :]
+    assert reconnected.json()["terminal"] is True

@@ -19,6 +19,7 @@ from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.models.refresh_token import RefreshToken
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.platform_tenant_suspension_workload import (
     SuspensionWorkload,
     seed_suspension_workload,
@@ -72,13 +73,12 @@ async def _new_private_requests(
             headers=csrf,
         ),
         "chat_send": await member.post(
-            f"/api/conversations/{work.conversation_id}/messages",
-            json={"content": "hello"},
+            f"/api/conversations/{work.conversation_id}/ag-ui/runs",
+            json=ag_ui_run_input(work.conversation_id),
             headers=csrf,
         ),
         "chat_start": await member.post(
-            f"/api/agents/{work.agent_id}/conversations/start",
-            json={"content": "hello"},
+            f"/api/agents/{work.agent_id}/conversations/draft",
             headers=csrf,
         ),
         "trigger_run_now": await member.post(

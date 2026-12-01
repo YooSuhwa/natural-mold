@@ -69,11 +69,14 @@ def arguments() -> argparse.Namespace:
         help="measure model emission, PostgreSQL commit, client receipt and DOM display per token",
     )
     parser.add_argument(
-        "--verify-default",
-        action="store_true",
-        help="verify that a frontend built and started with no transport override uses AG-UI",
+        "--phase",
+        choices=("smoke", "api", "browser", "full", "rollback", "retirement"),
+        default="full",
     )
-    parser.add_argument("--phase", choices=("smoke", "api", "browser", "full"), default="full")
+    parser.add_argument(
+        "--rollback-revision",
+        help="immutable previous product revision for the two-revision rollback gate",
+    )
     parser.add_argument("--output", type=Path, required=True, help="new local evidence directory")
     parser.add_argument(
         "--extra-probe",
@@ -91,7 +94,7 @@ def arguments() -> argparse.Namespace:
         "--extra-spec",
         action="append",
         default=[],
-        help="additional e2e relative spec after main cutover",
+        help="additional e2e relative spec after the standard browser cases",
     )
     parser.add_argument(
         "--ag-ui-spec",
@@ -103,13 +106,23 @@ def arguments() -> argparse.Namespace:
         "--extra-case",
         action="append",
         default=[],
-        help="select a single normal case in both modes by e2e/file.spec.ts::exact test title",
+        help="select a single normal case by e2e/file.spec.ts::exact test title",
     )
     args = parser.parse_args()
+    two_revisions = args.phase in {"rollback", "retirement"}
+    if bool(args.rollback_revision) != two_revisions:
+        parser.error("--rollback-revision is required for rollback and retirement phases")
+    if two_revisions and (
+        args.reference_python
+        or args.extra_probe
+        or args.delegation_probe
+        or args.extra_spec
+        or args.ag_ui_spec
+        or args.extra_case
+    ):
+        parser.error("Rollback and retirement run only the two-revision HTTP gate")
     if args.perf_timing and args.phase not in {"browser", "full"}:
         parser.error("--perf-timing requires a browser or full gate")
-    if args.verify_default and args.phase not in {"browser", "full"}:
-        parser.error("--verify-default requires a browser or full gate")
     for spec in (*args.extra_spec, *args.ag_ui_spec):
         if not re.fullmatch(
             r"e2e/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.spec\.ts(?::[1-9][0-9]*)?", spec
@@ -121,7 +134,7 @@ def arguments() -> argparse.Namespace:
 
 
 def browser_gate(
-    modes: dict[str, str],
+    url: str,
     env: dict[str, str],
     root: Path,
     output: Path,
@@ -130,99 +143,83 @@ def browser_gate(
     extra_specs: list[str],
     extra_cases: list[str],
     ag_ui_specs: list[str],
-    verify_default: bool,
     probes: Path,
     record: dict,
     start_delegation_pair: Callable[[], None],
 ) -> None:
     frontend = root / "frontend"
-    frontend_envs: dict[str, dict[str, str]] = {}
-    record["frontend_transport_environment"] = {}
     command("assets", ["pnpm", "run", "prepare:assets"], frontend, env, logs)
-    for mode, url in modes.items():
-        port = str(httpx.URL(url).port)
-        dist = frontend / ".next" / mode
-        dist.mkdir(parents=True, exist_ok=True)
-        build_env = {
-            **env,
-            "E2E_NEXT_BUILD_DIR": str(dist),
-            "NEXT_PUBLIC_CHAT_RUNTIME": mode,
-            "NEXT_PUBLIC_API_BASE_URL": env["E2E_API_BASE_URL"],
-            "E2E_BASE_URL": url,
-            "E2E_FRONTEND_PORT": port,
-            "NEXT_TELEMETRY_DISABLED": "1",
-        }
-        if verify_default and mode == "ag_ui":
-            del build_env["NEXT_PUBLIC_CHAT_RUNTIME"]
-        record["frontend_transport_environment"][mode] = {
-            "build_and_start_override": build_env.get("NEXT_PUBLIC_CHAT_RUNTIME"),
-            "expected_browser_transport": mode,
-        }
-        command(
-            f"build-{mode}",
-            ["pnpm", "exec", "next", "build", "--webpack"],
+    port = str(httpx.URL(url).port)
+    dist = frontend / ".next" / "ag_ui"
+    dist.mkdir(parents=True, exist_ok=True)
+    build_env = {key: value for key, value in env.items() if key != "NEXT_PUBLIC_CHAT_RUNTIME"}
+    build_env.update(
+        E2E_NEXT_BUILD_DIR=str(dist),
+        NEXT_PUBLIC_API_BASE_URL=env["E2E_API_BASE_URL"],
+        E2E_BASE_URL=url,
+        E2E_FRONTEND_PORT=port,
+        NEXT_TELEMETRY_DISABLED="1",
+    )
+    record["frontend_transport_environment"] = {
+        "build_and_start_override": None,
+        "expected_browser_transport": "ag_ui",
+    }
+    command(
+        "build-ag_ui",
+        ["pnpm", "exec", "next", "build", "--webpack"],
+        frontend,
+        build_env,
+        logs,
+        900,
+    )
+    proc, log = stack.enter_context(
+        managed(
+            "next-ag_ui",
+            [
+                "pnpm",
+                "exec",
+                "next",
+                "start",
+                "--hostname",
+                "127.0.0.1",
+                "--port",
+                port,
+            ],
             frontend,
             build_env,
             logs,
-            900,
         )
-        proc, log = stack.enter_context(
-            managed(
-                f"next-{mode}",
-                [
-                    "pnpm",
-                    "exec",
-                    "next",
-                    "start",
-                    "--hostname",
-                    "127.0.0.1",
-                    "--port",
-                    port,
-                ],
-                frontend,
-                build_env,
-                logs,
-            )
-        )
-        wait_ready(proc, log, build_env, url=f"{url}/login", timeout=90)
-        cache = dist / "cache" / "webpack"
-        if cache.is_dir() and not cache.is_symlink() and cache.resolve().is_relative_to(root):
-            # Next only reads its webpack cache on a subsequent compilation.
-            shutil.rmtree(cache)
-        frontend_envs[mode] = {**build_env, "NEXT_PUBLIC_CHAT_RUNTIME": mode}
-        record["processes"][f"next-{mode}"] = proc.pid
-    # Companion probes may now reuse the same authenticated, production-built frontends.
-    env["MOLDY_AGUI_BROWSER_READY"] = "1"
-    extra_specs = resolve_case_specs(
-        frontend, frontend_envs["ag_ui"], logs, probes, extra_cases, extra_specs
     )
-    record["selected_browser_cases"] = {"case_titles": extra_cases, "resolved_specs": extra_specs}
+    wait_ready(proc, log, build_env, url=f"{url}/login", timeout=90)
+    cache = dist / "cache" / "webpack"
+    if cache.is_dir() and not cache.is_symlink() and cache.resolve().is_relative_to(root):
+        shutil.rmtree(cache)
+    record["processes"]["next-ag_ui"] = proc.pid
+    # Companion probes may now reuse the same authenticated, production-built frontend.
+    env.update(MOLDY_AGUI_BROWSER_READY="1", E2E_BASE_URL=url)
+    extra_specs = resolve_case_specs(frontend, build_env, logs, probes, extra_cases, extra_specs)
+    record["selected_browser_cases"] = {
+        "case_titles": extra_cases,
+        "resolved_specs": extra_specs,
+    }
     suites = [
-        ("performance-langgraph_v3", "langgraph_v3", ["e2e/chat-stream-perf.spec.ts"]),
-        ("performance-ag_ui", "ag_ui", ["e2e/chat-stream-perf.spec.ts"]),
-        ("cutover", "ag_ui", ["e2e/manual/chat-ag-ui-cutover.spec.ts"]),
+        ("performance-ag_ui", ["e2e/chat-stream-perf.spec.ts"]),
+        ("standard-reconnect", ["e2e/ag-ui-reconnect.spec.ts"]),
     ]
     independent = "e2e/independent-chat-jobs.spec.ts"
-    run_delegation = independent in extra_specs
-    ordinary = [spec for spec in extra_specs if spec != independent]
-    if ag_ui_specs:
-        suites.append(("standard-client-regressions", "ag_ui", ag_ui_specs))
+    ordinary = [spec for spec in (*extra_specs, *ag_ui_specs) if spec != independent]
     if ordinary:
-        suites.extend(
-            (f"ordinary-regressions-{mode}", mode, ordinary) for mode in ("langgraph_v3", "ag_ui")
-        )
-    if run_delegation:
-        suites.extend(
-            (f"independent-{mode}", mode, [independent]) for mode in ("langgraph_v3", "ag_ui")
-        )
+        suites.append(("standard-client-regressions", ordinary))
+    if independent in (*extra_specs, *ag_ui_specs):
+        suites.append(("independent-ag_ui", [independent]))
     failed = []
-    for name, mode, specs in suites:
-        if name == "independent-langgraph_v3":
+    for name, specs in suites:
+        if name == "independent-ag_ui":
             start_delegation_pair()
         report = {"passed": False, "errors": ["missing_playwright_report"]}
         command_failed = False
         cfg = {
-            **frontend_envs[mode],
+            **build_env,
             "MOLDY_AGUI_PLAYWRIGHT_GROUP": name,
             "MOLDY_AGUI_PLAYWRIGHT_JSON": str(logs / f"pw-{name}.json"),
         }
@@ -271,6 +268,9 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         args.output.resolve(),
     )
     sha = revision(source, args.revision)
+    previous_sha = revision(source, args.rollback_revision) if args.rollback_revision else None
+    if previous_sha == sha:
+        raise ValueError("Rollback evidence requires two different product commits")
     record.update(source_commit=sha, phase=args.phase, processes={}, browser={})
     resources: list[Path] = []
 
@@ -329,11 +329,8 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         if node is None:
             raise RuntimeError("Node 22 is required for actual skill processes")
         env.update(docx_attempt_environment(root, node))
-        a, b, proxy, web, previous = ports(5)
-        modes = {
-            "ag_ui": f"http://localhost:{web}",
-            "langgraph_v3": f"http://localhost:{previous}",
-        }
+        a, b, proxy, web = ports(4)
+        frontend_url = f"http://localhost:{web}"
         urls = {label: f"http://localhost:{port}" for label, port in (("a", a), ("b", b))}
         scope = uuid5(NAMESPACE_URL, "moldy/e2e-organization")
         env.update(
@@ -354,13 +351,12 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                 "E2E_FRONTEND_PORT": str(web),
                 "E2E_BACKEND_PORT": str(proxy),
                 "E2E_API_BASE_URL": f"http://localhost:{proxy}",
-                "CORS_ALLOWED_ORIGINS": ",".join(modes.values()),
+                "CORS_ALLOWED_ORIGINS": frontend_url,
                 "SKILL_EVALUATION_ENABLED": "true",
                 "MOLDY_AGUI_PRIMARY_URL": urls["a"],
                 "MOLDY_AGUI_SECONDARY_URL": urls["b"],
                 "MOLDY_AGUI_EVIDENCE_DIR": str(output),
                 "MOLDY_AGUI_CUTOVER": "1",
-                "E2E_AGUI_LEGACY_FRONTEND_URL": modes["langgraph_v3"],
                 "MOLDY_AGUI_OBSERVER": str(probes / "observe.py"),
                 "MOLDY_AGUI_OBSERVER_URL": pg.admin_database_url,
                 "MOLDY_AGUI_PROXY_RECEIPT": str(output / "replicas.json"),
@@ -382,6 +378,38 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         record["locks"] = {
             name: digest(repo / name) for name in ("pnpm-lock.yaml", "backend/uv.lock")
         }
+        if previous_sha is not None:
+            from revision_rollback import run_revision_rollback
+
+            previous_root = root / ".moldy-test-run.previous"
+            previous_root.mkdir(mode=0o700)
+            previous_repo = stage(
+                source,
+                previous_sha,
+                deps,
+                previous_root,
+                probes.parents[1],
+                False,
+                skill_deps=args.skill_deps.resolve() if args.skill_deps else None,
+                require_protocol=False,
+                backend_only=True,
+            )
+            record["rollback_source_commit"] = previous_sha
+            record["rollback_dependencies"] = json.loads(
+                (previous_root / "source-dependencies.json").read_text()
+            )
+            run_revision_rollback(
+                previous_backend=previous_repo / "backend",
+                candidate_backend=backend,
+                probe=probes / "revision_rollback.py",
+                ports_by_label={"a": a, "b": b},
+                env=env,
+                logs=logs,
+                record=record,
+                verify_db_role=pg.assert_application_access,
+                retirement=args.phase == "retirement",
+            )
+            return
         command(
             "migration",
             [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -550,7 +578,7 @@ def execute(args: argparse.Namespace, record: dict) -> None:
         try:
             if use_browser:
                 browser_gate(
-                    modes,
+                    frontend_url,
                     env,
                     root,
                     output,
@@ -559,7 +587,6 @@ def execute(args: argparse.Namespace, record: dict) -> None:
                     args.extra_spec,
                     args.extra_case,
                     args.ag_ui_spec,
-                    args.verify_default,
                     probes,
                     record,
                     start_delegation_pair,
@@ -602,7 +629,11 @@ def main() -> int:
     except (KeyboardInterrupt, Exception) as exc:  # noqa: BLE001 - always close owned resources and write the receipt
         record["failure"] = type(exc).__name__
         record["failure_location"] = [
-            {"file": Path(frame.filename).name, "line": frame.lineno, "function": frame.name}
+            {
+                "file": Path(frame.filename).name,
+                "line": frame.lineno,
+                "function": frame.name,
+            }
             for frame in traceback.extract_tb(exc.__traceback__)[-8:]
         ]
         # Probe and subprocess errors can contain untrusted output. Only sanitized library

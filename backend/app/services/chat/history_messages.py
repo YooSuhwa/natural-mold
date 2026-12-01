@@ -27,7 +27,7 @@ from app.schemas.conversation import (
 from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_history import JsonValue
 from app.services.artifact_service import list_conversation_artifacts_by_message_id
-from app.services.conversation_history_service import read_purged_history_content
+from app.services.conversation_history_content import read_purged_history_content
 from app.services.conversation_steer_history import restore_legacy_steers
 
 

@@ -13,12 +13,12 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 
 from app.agent_runtime.filesystem_permissions import (
+    FILESYSTEM_PERMISSION_DENIED,
     UnsafeFilesystemPath,
     calculate_filesystem_access,
     validate_search_pattern,
 )
 
-_SAFE_DENIAL: Final = "Error: filesystem permission denied"
 _PATH_ARGUMENTS: Final = {
     "ls": "path",
     "read_file": "file_path",
@@ -31,7 +31,7 @@ _PATH_ARGUMENTS: Final = {
 
 def _denial(tool_name: str, runtime: Any) -> ToolMessage:
     return ToolMessage(
-        content=_SAFE_DENIAL,
+        content=FILESYSTEM_PERMISSION_DENIED,
         name=tool_name,
         tool_call_id=getattr(runtime, "tool_call_id", "filesystem-denied"),
         status="error",

@@ -3,10 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { workflowsApi } from '@/lib/api/workflows'
+import { privateChatQueryKeys } from '@/lib/query-keys/private-chat'
 import { workflowQueryKeys } from '@/lib/query-keys/workflows'
 import {
   RUN_TERMINAL,
-  type WorkflowAssistTurn,
   type WorkflowDefinition,
   type WorkflowDetail,
   type WorkflowSchedule,
@@ -44,11 +44,28 @@ export function useCreateWorkflow() {
   })
 }
 
-/** AI editing (W5): asks for a proposal; nothing is saved, so no cache to invalidate. */
-export function useWorkflowAssist(id: string) {
+export function useWorkflowEditorBinding(
+  id: string,
+  orgId: string | undefined,
+  userId: string | undefined,
+  authorized: boolean,
+) {
+  return useQuery({
+    queryKey: privateChatQueryKeys.workflow(orgId, userId, id),
+    enabled: authorized && !!orgId && !!userId,
+    queryFn: ({ signal }) => workflowsApi.bindEditorConversation(id, signal),
+  })
+}
+
+export function useWorkflowEditProposal(workflowId: string) {
   return useMutation({
-    mutationFn: (body: { revision: number; message: string; history: WorkflowAssistTurn[] }) =>
-      workflowsApi.assist(id, body),
+    mutationFn: async (id: string) => {
+      const [proposal, draft] = await Promise.all([
+        workflowsApi.getEditProposal(workflowId, id),
+        workflowsApi.get(workflowId),
+      ])
+      return { proposal, draftRevision: draft.draft_revision }
+    },
   })
 }
 

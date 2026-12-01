@@ -47,8 +47,12 @@ export function useCancelConversationRun(conversationId: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (runId: string) => conversationRunsApi.cancel(conversationId, runId),
-    onSuccess: (run, runId) => {
+    mutationFn: (input: string | { runId: string; cascade: true }) =>
+      typeof input === 'string'
+        ? conversationRunsApi.cancel(conversationId, input)
+        : conversationRunsApi.cancel(conversationId, input.runId, input.cascade),
+    onSuccess: (run, input) => {
+      const runId = typeof input === 'string' ? input : input.runId
       queryClient.invalidateQueries({ queryKey: conversationKeys.messages(conversationId) })
       queryClient.invalidateQueries({ queryKey: conversationRunKeys.active(conversationId) })
       queryClient.invalidateQueries({ queryKey: conversationRunKeys.detail(conversationId, runId) })

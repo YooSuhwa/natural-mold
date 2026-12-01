@@ -1,8 +1,8 @@
-"""G-02: chat start/send/resume answer ``409 agent_not_ready`` before any row (plan 12.2, 12.3).
+"""G-02: chat commands answer ``409 agent_not_ready`` before accepting a turn (plan 12.2, 12.3).
 
 A ``blocked`` agent (12.2: a required ``no_permission``/``owner_must_connect``/
 ``unavailable`` item) is refused with the 12.3 body (``readiness_service.present``: a runner
-sees counts, not the rows it cannot view) before a conversation or run row is written.
+sees counts, not the rows it cannot view) before writing a run or promoting a draft.
 ``needs_connection`` and ``limited`` start (the connection guard asks in-run, F-07). Legacy
 (nothing enforced) never assesses.
 """
@@ -24,6 +24,7 @@ from app.authz.service import AuthzService
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
 from app.services import readiness_cache, readiness_gate, readiness_service
 from tests.authz.authz_service_testkit import RecordingClient
 from tests.authz.d04_support import add_tool
@@ -31,6 +32,7 @@ from tests.authz.e01_support import THIRD_USER_ID, add_agent, add_member, seed
 from tests.authz.e08_support import add_conversation
 from tests.authz.f05_support import CALLER, per_user_tool, shared_agent
 from tests.authz.g01_support import AS_CALLER, enforce, link_tool, runnable
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TestSession
 
@@ -55,15 +57,11 @@ def install(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Any:
     test_app.dependency_overrides.pop(get_authz, None)
 
 
-async def _count(model: Any, agent_id: UUID) -> int:
+async def _assert_no_turn(conversation_id: UUID) -> None:
     async with TestSession() as db:
-        return int(await db.scalar(select(func.count()).where(model.agent_id == agent_id)) or 0)
-
-
-async def _run_count(conversation_id: UUID) -> int:
-    async with TestSession() as db:
-        query = select(func.count()).where(ConversationRun.conversation_id == conversation_id)
-        return int(await db.scalar(query) or 0)
+        for model in (ConversationRun, ConversationRunInput):
+            query = select(func.count()).where(model.conversation_id == conversation_id)
+            assert await db.scalar(query) == 0
 
 
 async def _blocked_shared(db: AsyncSession) -> tuple[Any, Any]:
@@ -91,16 +89,22 @@ def _assert_runner_body(response: Any, agent: Any, denied: Any) -> None:
     } in details["items"]
 
 
-async def test_start_refuses_a_blocked_agent_before_any_conversation(
+async def test_first_turn_refuses_a_blocked_agent_without_promoting_its_draft(
     client: AsyncClient, db: AsyncSession, install: Any
 ) -> None:
     agent, denied = await _blocked_shared(db)
     install(*runnable(agent))
-    response = await client.post(
-        f"/api/agents/{agent.id}/conversations/start", json={"content": "hi"}
-    )
+    draft = await client.post(f"/api/agents/{agent.id}/conversations/draft")
+    assert draft.status_code == 201, draft.text
+    cid = draft.json()["id"]
+    response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
     _assert_runner_body(response, agent, denied)
-    assert await _count(Conversation, agent.id) == 0
+    await _assert_no_turn(UUID(cid))
+    async with TestSession() as reader:
+        assert (
+            await reader.scalar(select(Conversation.source).where(Conversation.id == UUID(cid)))
+            == "draft"
+        )
 
 
 async def test_send_refuses_with_the_same_body_and_writes_no_run(
@@ -112,30 +116,10 @@ async def test_send_refuses_with_the_same_body_and_writes_no_run(
     )
     install(*runnable(agent))
     response = await client.post(
-        f"/api/conversations/{conversation_id}/messages", json={"content": "hi"}
+        f"/api/conversations/{conversation_id}/ag-ui/runs", json=ag_ui_run_input(conversation_id)
     )
     _assert_runner_body(response, agent, denied)
-    assert await _run_count(conversation_id) == 0
-
-
-async def test_protocol_run_start_refuses_before_any_run(
-    client: AsyncClient, db: AsyncSession, install: Any
-) -> None:
-    agent, denied = await _blocked_shared(db)
-    conversation_id = await add_conversation(
-        db, agent, user=CALLER, last_activity=datetime.now(UTC)
-    )
-    install(*runnable(agent))
-    command = {
-        "id": 1,
-        "method": "run.start",
-        "params": {"assistant_id": str(agent.id), "input": {"messages": []}},
-    }
-    url = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    response = await client.post(url, json=command)
-    assert response.status_code == 409, response.text
-    assert "agent_not_ready" in response.text and str(denied.id) not in response.text
-    assert await _run_count(conversation_id) == 0
+    await _assert_no_turn(conversation_id)
 
 
 async def test_my_agent_with_a_disabled_required_tool_is_blocked_with_ids(
@@ -146,9 +130,8 @@ async def test_my_agent_with_a_disabled_required_tool_is_blocked_with_ids(
     tool.enabled = False
     await link_tool(db, agent, tool, required=True)
     install(*runnable(agent, account=CALLER))  # the model is the only other item: ready
-    response = await client.post(
-        f"/api/agents/{agent.id}/conversations/start", json={"content": "hi"}
-    )
+    cid = await add_conversation(db, agent, user=CALLER, last_activity=datetime.now(UTC))
+    response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
     assert response.status_code == 409, response.text
     item = {"kind": "tool", "id": str(tool.id), "agent_id": str(agent.id), "name": "web",
             "required": True, "result": "unavailable", "action": None}  # fmt: skip
@@ -156,7 +139,7 @@ async def test_my_agent_with_a_disabled_required_tool_is_blocked_with_ids(
     items = details["items"]
     assert item in items and [i["result"] for i in items].count("ready") == 1
     assert details["agent_id"] == str(agent.id)  # G-04: the chat gate matches its agent
-    assert await _count(Conversation, agent.id) == 0
+    await _assert_no_turn(cid)
 
 
 @pytest.mark.parametrize("required", [True, False])

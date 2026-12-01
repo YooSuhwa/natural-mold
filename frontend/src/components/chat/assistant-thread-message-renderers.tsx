@@ -44,7 +44,7 @@ import {
 import { AssistantMessageParts } from '@/components/chat/assistant-message-parts'
 import { MessageRunSummary } from '@/components/chat/run-summary'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
-import type { TerminalNoticeStatus } from '@/lib/chat/langgraph-runtime/terminal-notice'
+import type { TerminalNoticeStatus } from '@/lib/chat/run-terminal-notice'
 import { quotedResourcesFromText } from '@/lib/chat/context/quoted-resource-message'
 import { QuotedResourceMessage } from '@/components/chat/side-chat/quoted-resource-message'
 import { InboxMessageNote } from '@/components/chat/inbox-message-note'
@@ -62,8 +62,13 @@ function useTranscriptAnchor() {
 }
 
 function UserMessage() {
-  const { isBuilder, readOnlyConversation, showMessageTimestamp, user } =
-    useAssistantThreadDynamicContext()
+  const {
+    isBuilder,
+    enableBranchActions = true,
+    readOnlyConversation,
+    showMessageTimestamp,
+    user,
+  } = useAssistantThreadDynamicContext()
   const { messageId, wireId } = useTranscriptAnchor()
   const t = useTranslations('chat.runSteer')
   const liveSteerIds = useContext(AgUiSteerMessageContext)
@@ -95,8 +100,8 @@ function UserMessage() {
   }
   const metaRow = (
     <MessageMetaRow>
-      {!readOnlyConversation && <BranchPicker />}
-      {!readOnlyConversation && !isSteer && <EditButton />}
+      {enableBranchActions && !readOnlyConversation && <BranchPicker />}
+      {enableBranchActions && !readOnlyConversation && !isSteer && <EditButton />}
       <CopyButton />
       {showMessageTimestamp && <MessageTimestamp />}
     </MessageMetaRow>
@@ -161,6 +166,7 @@ function AssistantMessage() {
     builderAgentSubtitle,
     deepAgentsState,
     isBuilder,
+    enableBranchActions = true,
     readOnlyConversation,
     showMessageTimestamp,
   } = useAssistantThreadDynamicContext()
@@ -171,6 +177,7 @@ function AssistantMessage() {
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const hasMessageContent = useAuiState((s) => Boolean(s.message?.content.length))
   const liveSteerIds = useContext(AgUiSteerMessageContext)
   const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
   const position = useAuiState((s) =>
@@ -182,10 +189,12 @@ function AssistantMessage() {
   const isFailedNotice = terminalNotice === 'failed'
   const metaRow = isFailedNotice ? null : (
     <MessageMetaRow>
-      {!readOnlyConversation && <BranchPicker />}
+      {enableBranchActions && !readOnlyConversation && <BranchPicker />}
       <CopyButton />
       <PinSummaryButton />
-      {!readOnlyConversation && position !== 'earlier' && <RegenerateButton />}
+      {enableBranchActions && !readOnlyConversation && position !== 'earlier' && (
+        <RegenerateButton />
+      )}
       <FeedbackButtons />
       {!position && <TokenUsagePopover />}
       {showMessageTimestamp && <MessageTimestamp />}
@@ -227,7 +236,7 @@ function AssistantMessage() {
           <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
             <div className="moldy-chat-failed-notice-content min-w-0 flex-1 space-y-2">
-              <AssistantMessageParts />
+              {hasMessageContent ? <AssistantMessageParts /> : <p>{tChat('page.runFailed')}</p>}
               <MessageRunSummary />
               {!readOnlyConversation && <RetryButton />}
             </div>

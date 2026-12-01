@@ -8,7 +8,7 @@ import type {
 } from '@assistant-ui/react-ag-ui'
 import { authRequiredAttempt } from '@/lib/chat/auth-required-interrupt'
 import type { HiTLContextValue } from '@/lib/chat/hitl-context'
-import { standardPayloadFromInterrupt } from '@/lib/chat/langgraph-runtime/hitl-interrupts'
+import { standardPayloadFromInterrupt } from '@/lib/chat/interrupt-payload'
 import { useHitlDecisionController } from '@/lib/chat/langgraph-runtime/use-hitl-decision-controller'
 import type { Decision, StandardInterruptPayload } from '@/lib/types'
 

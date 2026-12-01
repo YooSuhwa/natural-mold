@@ -61,6 +61,44 @@ function activity(messageId: string) {
 }
 
 describe('AG-UI history session', () => {
+  it('revalidates only the visible pages on focus and keeps the next cursor', async () => {
+    const page = (id: string, previous: string | null, before: string | null) => ({
+      snapshot: snapshot({
+        checkpointId: 'head',
+        activeTipMessageId: id,
+        messages: [{ id, role: 'user', content: id }],
+        messageLinks: [
+          { messageId: id, parentMessageId: null, uiMessageId: id, physicalRunId: physical },
+        ],
+        display: { messages: [], conversation_source: 'ui', total_estimated_cost: 0 },
+      }),
+      before,
+      olderCursor: previous ? id : null,
+      olderTipMessageId: previous,
+    })
+    const readSnapshot = vi.fn<ReadSnapshot>()
+    const readHistoryPage = vi.fn(async (before: string | null) =>
+      before === null ? page('third', 'second', null) : page('second', 'first', 'third'),
+    )
+    const session = createAgUiChatSession({
+      conversationId: threadId,
+      readSnapshot,
+      readHistoryPage,
+      getServerMessages: () => [],
+    })
+    await session.refreshRepository({ initial: true })
+    await session.refreshRepository({ olderCursor: 'third' })
+    readHistoryPage.mockClear()
+    await session.refreshRepository({ keepWindow: true })
+    expect(readSnapshot).not.toHaveBeenCalled()
+    expect(readHistoryPage.mock.calls.map(([cursor]) => cursor)).toEqual([null, 'third'])
+    expect(session.getSnapshot().snapshot?.messages.map(({ id }) => id)).toEqual([
+      'second',
+      'third',
+    ])
+    expect(session.getSnapshot().olderCursor).toBe('second')
+  })
+
   it('appends a committed turn to the loaded branch and falls back on a stale base', async () => {
     const display = {
       conversation_source: 'ui',
@@ -135,6 +173,58 @@ describe('AG-UI history session', () => {
     await session.refreshRepository({ turnRunId: 'another-run' })
     expect(readSnapshot).toHaveBeenCalledTimes(2)
     expect(session.getSnapshot().snapshot?.checkpointId).toBe('before')
+    session.dispose()
+  })
+
+  it('reads the full history after a completed turn with a tool call', async () => {
+    const readSnapshot = vi.fn().mockResolvedValue(
+      snapshot({
+        display: { conversation_source: 'ui', messages: [], total_estimated_cost: 0 },
+      }),
+    )
+    const readTurnDelta = vi.fn()
+    const session = createAgUiChatSession({
+      conversationId: threadId,
+      readSnapshot,
+      readTurnDelta,
+      getServerMessages: () => [],
+    })
+    await session.history.load()
+    const runId = 'run-with-tool'
+    session.onRunAccepted({ runId, physicalRunId: physical })
+    const reader = { source: 'run' as const, runId }
+    session.onPublicEvent(
+      { type: EventType.TOOL_CALL_START, toolCallId: 'read', toolCallName: 'read_file' },
+      reader,
+    )
+    session.onPublicEvent(
+      { type: EventType.RUN_FINISHED, runId, outcome: { type: 'success' } },
+      reader,
+    )
+    await session.refreshRepository({ turnRunId: session.getSnapshot().followupRunId ?? undefined })
+    expect(readTurnDelta).not.toHaveBeenCalled()
+    expect(readSnapshot).toHaveBeenCalledTimes(2)
+    session.dispose()
+  })
+
+  it('restores a retry anchor only for the latest failed execution on the selected branch', async () => {
+    const failure = {
+      failedPhysicalRunId: physical,
+      latestPhysicalRunId: physical,
+      runStatus: 'failed',
+      errorCode: 'stream_error',
+    }
+    const readSnapshot = vi
+      .fn()
+      .mockResolvedValueOnce(snapshot(failure))
+      .mockResolvedValueOnce(snapshot({ ...failure, latestPhysicalRunId: 'other-run' }))
+    const session = sessionFor(readSnapshot)
+    const failed = await session.refreshRepository()
+    const [notice] = failed.messages
+    expect(notice.message.id).toBe('moldy-failed-' + physical)
+    expect(notice.message.metadata.custom.terminalNotice).toBe('failed')
+    expect(failed.headId).toBe(notice.message.id)
+    expect((await session.refreshRepository()).messages).toEqual([])
     session.dispose()
   })
 
@@ -479,7 +569,7 @@ describe('AG-UI history session', () => {
     session.dispose()
   })
 
-  it('treats history and attached activities as recovered state and marks only a new run activity live', async () => {
+  it('marks activity live only for the current submission and its reattached stream', async () => {
     const session = sessionFor(async () =>
       snapshot({
         messages: [
@@ -524,7 +614,37 @@ describe('AG-UI history session', () => {
     )
     session.onPublicEvent(activity('new-activity'), { source: 'run' })
     session.onPublicEvent(activity('new-activity'), { source: 'run' })
-    expect([...session.getSnapshot().liveActivityIds]).toEqual(['new-activity'])
+    session.onPublicEvent(activity('other-run'), { source: 'attach', runId: 'active' })
+    session.onPublicEvent(activity('local-reconnect'), { source: 'attach', runId: 'next' })
+    expect([...session.getSnapshot().liveActivityIds]).toEqual(['new-activity', 'local-reconnect'])
+    session.dispose()
+  })
+
+  it('restores current submission file versions discovered during stream recovery', async () => {
+    const files = ['earlier-file', 'submitted-file'].map((id) => ({
+      id,
+      role: 'activity',
+      activityType: 'moldy.file_event',
+      content: { op: 'updated' },
+    }))
+    const result = snapshot({
+      runId: 'submitted',
+      selectedPhysicalRunId: physical,
+      latestPhysicalRunId: physical,
+      messages: files,
+      messageLinks: files.map(({ id }) => ({
+        messageId: id,
+        uiMessageId: null,
+        physicalRunId: id === 'submitted-file' ? physical : threadId,
+      })),
+    })
+    const session = sessionFor(async () => result)
+    await session.history.load()
+    expect(session.getSnapshot().liveActivityIds.size).toBe(0)
+
+    session.onRunAccepted({ runId: 'submitted', physicalRunId: physical })
+    await session.refreshRepository()
+    expect([...session.getSnapshot().liveActivityIds]).toEqual(['submitted-file'])
     session.dispose()
   })
 

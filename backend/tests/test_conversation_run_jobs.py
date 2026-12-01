@@ -10,6 +10,7 @@ from typing import Any, Literal
 from unittest.mock import AsyncMock
 
 import pytest
+from httpx import AsyncClient, Response
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +22,7 @@ from app.conversation_runs.site import RUN_JOB
 from app.conversation_runs.status import conversation_status
 from app.jobs import registry, service
 from app.jobs.worker import Worker
+from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.job import Job, JobWorker
@@ -32,12 +34,14 @@ from app.services import (
     conversation_run_worker,
 )
 from tests.ag_ui_deferred_testkit import seed_deferred
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.org_context_fixture import org_fixture as org_fixture
 from tests.authz.private_scope_fixture import PrivateScopes
 from tests.authz.private_scope_fixture import private_scopes as private_scopes
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
 
 OWNER = unit_context(TEST_USER_ID)
 
@@ -450,8 +454,6 @@ async def _no_run_worker(db: AsyncSession) -> None:
 async def test_a_run_waiting_for_a_worker_slot_is_not_swept_as_stale(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from app.routers.conversation_runs import _waits_for_worker
-
     run, _ = await _handed(db, monkeypatch)
     run.created_at = run.created_at - timedelta(hours=1)  # every worker slot was busy
     await db.commit()
@@ -460,10 +462,8 @@ async def test_a_run_waiting_for_a_worker_slot_is_not_swept_as_stale(
 
     await db.refresh(run)
     assert run.status == "queued" and run.is_active
-    assert await _waits_for_worker(db, run) is True
     # The last worker is gone, but the durable input is still available for API recovery.
     await _no_run_worker(db)
-    assert await _waits_for_worker(db, run) is True
     await conversation_run_service.sweep_stale_conversation_runs(session_factory=TestSession)
     await db.refresh(run)
     assert run.status == "queued"
@@ -803,106 +803,92 @@ async def test_shutdown_cannot_acknowledge_a_run_while_its_lost_owner_unwinds(
     assert old.done()
 
 
-async def _direct_v3_message(client: Any, conversation_id: uuid.UUID, **params: Any) -> Any:
+async def _submit_chat(client: AsyncClient, cid: uuid.UUID) -> Response:
     return await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-        json={
-            "id": "direct",
-            "method": "run.start",
-            "params": {
-                "input": {"messages": [{"role": "user", "content": "바로 보내기"}]},
-                "multitaskStrategy": "reject",
-                **params,
-            },
-        },
+        f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid, runId="job-turn")
     )
 
 
-async def test_a_direct_v3_message_is_accepted_with_its_job_and_started_by_the_worker(
-    client: Any, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.test_conversation_agent_protocol_commands import _seed_protocol_conversation
+async def _accepted_input(db: AsyncSession, cid: uuid.UUID) -> ConversationRunInput:
+    receipt = await db.get(AgUiCommandReceipt, (cid, "job-turn"))
+    assert receipt is not None and receipt.input_id is not None
+    item = await db.get(ConversationRunInput, receipt.input_id, populate_existing=True)
+    assert item is not None
+    return item
 
+
+@pytest.mark.usefixtures("detached_reader")
+async def test_ag_ui_turn_is_claimed_with_its_job_and_started_by_the_worker(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
     seen: list[Any] = []
     _executor(seen, monkeypatch)
-    local: list[Any] = []
-
-    async def local_start(**kwargs: Any) -> None:
-        local.append(kwargs)
-
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run", local_start
-    )
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     worker = _run_worker()
     await _alive(worker)
-    conversation = await _seed_protocol_conversation(db)
+    cid = await seed_conversation_with_agent()
 
-    response = await _direct_v3_message(client, conversation.id)
-
+    response = await _submit_chat(client, cid)
     assert response.status_code == 200, response.text
-    run_id = response.json()["result"]["run_id"]
-    assert local == []  # the accepting process started nothing
+    stored = await _accepted_input(db, cid)
+    run_id = stored.run_id
+    assert run_id is not None and seen == []
     [job] = await _jobs()
-    stored = await db.scalar(
-        select(ConversationRunInput).where(ConversationRunInput.run_id == uuid.UUID(run_id))
-    )
-    assert stored is not None
-    # References only: the worker reads the message back from the stored input.
-    assert job.payload == {"run_id": run_id, "input_id": str(stored.id)}
-    assert job.idempotency_key == run_id
+    assert job.payload == {"run_id": str(run_id), "input_id": str(stored.id)}
+    assert job.idempotency_key == str(run_id)
 
     assert await worker.run_once() == 1
     await worker.drain()
     assert len(seen) == 1
-    async with TestSession() as other:
-        run = await other.get(ConversationRun, uuid.UUID(run_id))
+    async with TestSession() as reader:
+        run = await reader.get(ConversationRun, run_id)
         assert run is not None and run.status == "completed"
 
 
-async def test_a_direct_v3_message_runs_here_without_a_run_worker(
-    client: Any, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("detached_reader")
+async def test_ag_ui_turn_runs_locally_without_a_run_worker(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests.test_conversation_agent_protocol_commands import _seed_protocol_conversation
-
-    local: list[Any] = []
-
-    async def local_start(**kwargs: Any) -> None:
-        local.append(kwargs)
-
-    monkeypatch.setattr(
-        "app.routers.conversation_agent_protocol.start_conversation_run", local_start
-    )
-    monkeypatch.setattr(settings, "chat_run_execution", "worker")  # switched, but nobody serves
-    conversation = await _seed_protocol_conversation(db)
-
-    response = await _direct_v3_message(client, conversation.id)
-
+    local = AsyncMock()
+    monkeypatch.setattr(conversation_run_queue_worker, "start_conversation_run", local)
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    cid = await seed_conversation_with_agent()
+    response = await _submit_chat(client, cid)
     assert response.status_code == 200, response.text
-    assert len(local) == 1
+    item = await _accepted_input(db, cid)
+    assert item.run_id is not None
+    local.assert_awaited_once()
+    assert local.await_args is not None
+    assert local.await_args.kwargs["run_id"] == item.run_id
     assert await _jobs() == []
 
 
-async def test_a_direct_v3_message_is_not_accepted_when_its_job_cannot_be_issued(
-    client: Any, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("detached_reader")
+async def test_ag_ui_input_stays_pending_if_its_physical_run_job_cannot_be_issued(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One transaction: a run that believes it was handed over must have its job."""
-    from tests.test_conversation_agent_protocol_commands import _seed_protocol_conversation
-
     monkeypatch.setattr(settings, "chat_run_execution", "worker")
     await _alive(_run_worker())
-    conversation = await _seed_protocol_conversation(db)
+    cid = await seed_conversation_with_agent()
 
     async def broken(*_: Any, **__: Any) -> None:
         raise RuntimeError("the queue is unavailable")
 
-    monkeypatch.setattr("app.routers.conversation_protocol_response.enqueue_stored_run", broken)
-    with pytest.raises(RuntimeError):
-        await _direct_v3_message(client, conversation.id)
-
-    async with TestSession() as other:
-        runs = await other.scalars(
-            select(ConversationRun).where(ConversationRun.conversation_id == conversation.id)
+    with monkeypatch.context() as fixture:
+        fixture.setattr(conversation_run_queue_worker, "enqueue_run", broken)
+        response = await _submit_chat(client, cid)
+    assert response.status_code == 200, response.text
+    stored = await _accepted_input(db, cid)
+    assert stored.status == "pending" and stored.run_id is None
+    async with TestSession() as reader:
+        runs = await reader.scalars(
+            select(ConversationRun).where(ConversationRun.conversation_id == cid)
         )
         assert runs.all() == []
     assert await _jobs() == []
+
+    await conversation_run_queue_worker.dispatch_next_for_conversation(cid)
+    same = await _accepted_input(db, cid)
+    assert same.id == stored.id and same.run_id is not None
+    [job] = await _jobs()
+    assert job.payload == {"run_id": str(same.run_id), "input_id": str(same.id)}

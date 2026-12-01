@@ -130,7 +130,9 @@ async def _install_template_skills(
     return [s for s in skill_ids if s in valid]
 
 
-async def create_agent(db: AsyncSession, data: AgentCreate, context: OrgContext) -> Agent:
+async def create_agent(
+    db: AsyncSession, data: AgentCreate, context: OrgContext, *, agent_id: uuid.UUID | None = None
+) -> Agent:
     mark_org_writer(db)  # F-02: the prefix takes the org row FOR UPDATE (no upgrade)
     await resolve_private_actor(
         db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
@@ -147,7 +149,7 @@ async def create_agent(db: AsyncSession, data: AgentCreate, context: OrgContext)
     reject_newly_disabled(mc.type for mc in data.middleware_configs)
     reject_invalid_params((mc.type, mc.params) for mc in data.middleware_configs)
 
-    agent_id = uuid.uuid4()
+    agent_id = agent_id or uuid.uuid4()
     agent = Agent(
         id=agent_id,
         user_id=context.user_id,

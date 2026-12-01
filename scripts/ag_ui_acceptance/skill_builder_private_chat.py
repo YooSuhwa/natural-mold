@@ -13,11 +13,16 @@ import httpx
 from http_common import Gate, Participant, expect_status, open_gate, require
 
 
-def _command() -> dict[str, Any]:
+def _command(conversation: str) -> dict[str, Any]:
     return {
-        "id": 1,
-        "method": "run.start",
-        "params": {"input": {"messages": [{"role": "user", "content": "E2E_TOKEN_USAGE_STREAM"}]}},
+        "threadId": conversation,
+        "runId": f"skill-builder-initial:{conversation}",
+        "protocolVersion": "1.0",
+        "messages": [{"id": str(uuid4()), "role": "user", "content": "E2E_TOKEN_USAGE_STREAM"}],
+        "state": {},
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
     }
 
 
@@ -65,13 +70,14 @@ async def _exercise(gate: Gate, mode: str, source: str | None) -> dict[str, Any]
     await owner.json("GET", f"{path}/files")
     denied_session = await foreign.send("GET", path)
     absent_session = await foreign.send("GET", f"/api/skill-builder/{uuid4()}")
-    endpoint = f"/api/conversations/{conversation}/langgraph/threads/{conversation}/commands"
-    other = await foreign.send("POST", endpoint, _command())
+    endpoint = f"/api/conversations/{conversation}/ag-ui/runs"
+    command = _command(conversation)
+    other = await foreign.send("POST", endpoint, command)
     absent = str(uuid4())
     missing = await foreign.send(
         "POST",
-        f"/api/conversations/{absent}/langgraph/threads/{absent}/commands",
-        _command(),
+        f"/api/conversations/{absent}/ag-ui/runs",
+        _command(absent),
     )
     share_path = f"/api/resources/agent/{agent}/grants"
     grant_body = {
@@ -91,8 +97,7 @@ async def _exercise(gate: Gate, mode: str, source: str | None) -> dict[str, Any]
     missing_transfer = await owner.send(
         "POST", f"/api/resources/agent/{uuid4()}/transfer", transfer_body
     )
-    owner_command = await owner.send("POST", endpoint, _command())
-    command_body = owner_command.json()
+    owner_command = await owner.send("POST", endpoint, command)
     result = {
         "mode": mode,
         "conversation_id": conversation,
@@ -127,10 +132,21 @@ async def _exercise(gate: Gate, mode: str, source: str | None) -> dict[str, Any]
     ):
         agents = await owner.json("GET", url)
         result[key] = any(row["id"] == agent for row in agents)
-    if owner_command.status_code == 200 and command_body.get("type") == "success":
-        run_id = str(UUID(command_body["result"]["run_id"]))
-        result["physical_terminal"] = await _terminal(owner, conversation, run_id)
+    if owner_command.status_code == 200:
+        events = gate.check_sse(owner_command)
+        require(events[-1]["type"] == "RUN_FINISHED", "private skill builder run did not finish")
+        run_id = owner_command.headers.get("X-Moldy-Run-Id")
+        if run_id is None:
+            snapshot = await owner.json(
+                "GET",
+                f"/api/conversations/{conversation}/ag-ui/snapshot?runId={command['runId']}&display=true",
+            )
+            latest = (snapshot.get("display") or {}).get("latest_run")
+            run_id = latest["id"] if latest else None
+        require(run_id is not None, "private skill builder never received a physical run ID")
+        result["physical_terminal"] = await _terminal(owner, conversation, str(UUID(str(run_id))))
     else:
+        command_body = owner_command.json()
         details = command_body.get("error", command_body.get("detail", {}))
         if isinstance(details, dict):
             code = details.get("code", "")
@@ -146,7 +162,10 @@ async def main() -> None:
             "/api/skills",
             {
                 "name": f"builder-private-{uuid4().hex[:12]}",
-                "content": "---\nname: builder-private\ndescription: Test private drafts.\n---\n\nOriginal.\n",
+                "content": (
+                    "---\nname: builder-private\ndescription: Test private drafts.\n"
+                    "---\n\nOriginal.\n"
+                ),
             },
             expected=201,
         )

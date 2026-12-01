@@ -22,6 +22,18 @@ const waiting = { type: 'requires-action', reason: 'interrupt' } as const
 const decisionToolNames = new Set(['ask_user', 'request_approval', AUTH_REQUIRED_ACTION])
 const jsonArguments = z.record(z.string(), z.json())
 
+function builderCardName(action: { name: string; args: Record<string, unknown> }) {
+  const phase = action.args.phase
+  if (action.name === 'builder_review') {
+    if (phase === 3 || phase === 4) return 'recommendation_approval'
+    if (phase === 5) return 'prompt_approval'
+    if (phase === 8) return 'draft_approval'
+  }
+  if (phase === 6 && (action.name === 'image_choice' || action.name === 'image_approval'))
+    return action.name
+  return null
+}
+
 function sdkMetadata(message: ThreadAssistantMessage): Record<string, unknown> {
   const value: unknown = message.metadata.custom.agui
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {}
@@ -51,6 +63,42 @@ function pendingCards(
       if (!call.id) continue
       const args = jsonArguments.safeParse(call.args)
       if (!args.success) continue
+      const action = payload.action_requests[actionIndex]
+      const builderName = builderCardName(action)
+      if (builderName) {
+        const matches = content.flatMap((part, index) =>
+          part.type === 'tool-call' &&
+          part.result === undefined &&
+          part.toolName === builderName &&
+          part.args.phase === action.args.phase
+            ? [{ part, index }]
+            : [],
+        )
+        const match = matches.length === 1 ? matches[0] : undefined
+        const image = builderName === 'image_choice' || builderName === 'image_approval'
+        if (match || image) {
+          const metadata = { ...args.data }
+          delete metadata.tool_name
+          delete metadata.tool_args
+          const toolCallId = match?.part.toolCallId ?? call.id
+          const cardArgs = {
+            ...(match?.part.args ?? { phase: 6 }),
+            ...metadata,
+            approval_id: toolCallId,
+          }
+          const card: ToolCallMessagePart = {
+            type: 'tool-call',
+            toolCallId,
+            toolName: builderName,
+            args: cardArgs,
+            argsText: JSON.stringify(cardArgs),
+            providerExecuted: true,
+          }
+          if (match) content[match.index] = card
+          else content.push(card)
+          continue
+        }
+      }
       let index = content.findIndex(
         (part) =>
           part.type === 'tool-call' &&
@@ -61,7 +109,6 @@ function pendingCards(
       // A native middleware approval can omit the call ID. Match only one
       // unanswered call with the same public action inside this message.
       if (index < 0 && !slot?.toolCallId) {
-        const action = payload.action_requests[actionIndex]
         const key = hashKey([action.name, action.args])
         const matches = content.flatMap((part, offset) =>
           part.type === 'tool-call' &&

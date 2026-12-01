@@ -32,6 +32,7 @@ from collections.abc import Callable
 from langchain_core.tools import StructuredTool
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.assistant.edit_transaction import watch_assistant_edit
 from app.agent_runtime.assistant.tools.write_tools.agent_config import build_agent_config_tools
 from app.agent_runtime.assistant.tools.write_tools.composition import build_composition_tools
 from app.agent_runtime.assistant.tools.write_tools.context import WriteToolContext
@@ -59,6 +60,8 @@ def build_write_tools(
     db: AsyncSession,  # noqa: ARG001 — kept for interface compatibility
     agent_id: uuid.UUID,
     context: OrgContext,
+    *,
+    conversation_id: uuid.UUID | None = None,
 ) -> list[StructuredTool]:
     """Assistant 쓰기 도구 18개를 생성한다.
 
@@ -69,10 +72,19 @@ def build_write_tools(
     # call-time global lookup: 테스트가 이 모듈의 `async_session_factory`를
     # monkeypatch하므로, import 시점 바인딩이 아니라 호출 시점에 모듈 전역을 읽어
     # 컨텍스트에 주입한다. 그룹 모듈은 ctx.session_factory만 사용해야 한다.
+    factory = org_writer_sessions(tenant_sessions(context, maker=async_session_factory))
+
+    def open_session() -> AsyncSession:
+        session = factory()
+        if conversation_id is not None:
+            watch_assistant_edit(session, conversation_id, agent_id, context)
+        return session
+
     ctx = WriteToolContext(
-        session_factory=org_writer_sessions(tenant_sessions(context, maker=async_session_factory)),
+        session_factory=open_session,
         agent_id=agent_id,
         org_context=context,
+        dedicated_chat=conversation_id is not None,
     )
     return [
         *build_tool_link_tools(ctx),

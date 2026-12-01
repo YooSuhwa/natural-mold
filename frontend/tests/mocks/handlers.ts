@@ -328,7 +328,12 @@ export const handlers = [
     return HttpResponse.json({ ...mockBuilderSession, id: params.id })
   }),
 
-  http.post(`${API_BASE}/api/builder/:id/confirm`, () => {
-    return HttpResponse.json({ ...mockAgent, id: 'agent-from-builder' })
+  http.put(`${API_BASE}/api/builder/:id/conversation`, ({ params }) => {
+    return HttpResponse.json({
+      ...mockBuilderSession,
+      id: params.id,
+      conversation_id: 'builder-conversation-1',
+      conversation_agent_id: 'builder-runtime-agent-1',
+    })
   }),
 ]

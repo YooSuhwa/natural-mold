@@ -1,8 +1,10 @@
+import json
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_conversation_agent_id
@@ -44,24 +46,60 @@ async def active_run(db: AsyncSession) -> tuple[UUID, UUID]:
     return conversation_id, run.id
 
 
+def steer_envelope(
+    conversation_id: UUID, run_id: UUID, *, key: UUID | None = None, **values: Any
+) -> dict[str, Any]:
+    request_id = str(key or uuid4())
+    return {
+        "threadId": str(conversation_id),
+        "runId": f"mctl1:steer:{request_id}",
+        "protocolVersion": "1.0",
+        "messages": [],
+        "tools": [],
+        "state": {},
+        "context": [],
+        "forwardedProps": {
+            "moldy": {
+                "operation": "steer",
+                "targetRunId": str(run_id),
+                "requestId": request_id,
+                "text": "include more sources",
+                **values,
+            }
+        },
+    }
+
+
+def _frames(response: Response) -> list[dict[str, Any]]:
+    return [
+        json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")
+    ]
+
+
+def steer_receipt(response: Response) -> dict[str, Any]:
+    return _frames(response)[1]["value"]["receipt"]
+
+
 @pytest.mark.usefixtures("enabled")
 async def test_receipt_replays_after_disconnect_disable_and_retry(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     conversation_id, run_id = await active_run(db)
-    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
-    request = {"client_request_id": str(uuid4()), "text": "국내 사례만 조사해 줘"}
+    root = f"/api/conversations/{conversation_id}"
+    path = f"{root}/ag-ui/runs"
+    instruction = "국내 사례만 조사해 줘"
+    request = steer_envelope(conversation_id, run_id, text=instruction)
     first = await client.post(path, json=request)
     assert first.status_code == 200, first.text
-    receipt = first.json()
+    receipt = steer_receipt(first)
     assert receipt["run_id"] == str(run_id) and receipt["status"] == "pending"
-    assert receipt["text"] == request["text"] and receipt["applied_at"] is None
-    assert (await client.post(path, json=request)).json() == receipt
-    assert (await client.get(path)).json() == [receipt]
+    assert receipt["text"] == instruction and receipt["applied_at"] is None
+    assert steer_receipt(await client.post(path, json=request)) == receipt
+    assert (await client.get(f"{root}/runs/{run_id}/steers")).json() == [receipt]
 
     monkeypatch.setattr(settings, "chat_steer_enabled", False)
     assert (
-        await client.post(path, json={**request, "client_request_id": str(uuid4())})
+        await client.post(path, json=steer_envelope(conversation_id, run_id))
     ).status_code == 404
     recovered = await client.get(f"/api/conversations/{conversation_id}/steers")
     assert recovered.json() == [receipt]
@@ -77,16 +115,49 @@ async def test_steer_refuses_a_run_from_another_conversation(
 ) -> None:
     conversation_id, _ = await active_run(db)
     _, other_run_id = await active_run(db)
-    root = f"/api/conversations/{conversation_id}/runs"
-    request = {"client_request_id": str(uuid4()), "text": "foreign scope probe"}
-    foreign = f"{root}/{other_run_id}/steers"
-    missing = f"{root}/{uuid4()}/steers"
-    for method, body in (("GET", None), ("POST", request)):
-        existing = await client.request(method, foreign, json=body)
-        absent = await client.request(method, missing, json=body)
+    root = f"/api/conversations/{conversation_id}"
+    missing = uuid4()
+    for existing, absent in (
+        (
+            await client.get(f"{root}/runs/{other_run_id}/steers"),
+            await client.get(f"{root}/runs/{missing}/steers"),
+        ),
+        (
+            await client.post(
+                f"{root}/ag-ui/runs", json=steer_envelope(conversation_id, other_run_id)
+            ),
+            await client.post(f"{root}/ag-ui/runs", json=steer_envelope(conversation_id, missing)),
+        ),
+    ):
         assert existing.status_code == absent.status_code == 404
         assert existing.json() == absent.json()
     assert (await client.get(f"/api/conversations/{conversation_id}/steers")).json() == []
+
+
+@pytest.mark.usefixtures("enabled")
+async def test_ag_ui_steer_emits_and_persists_the_same_receipt(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    conversation_id, run_id = await active_run(db)
+    base = f"/api/conversations/{conversation_id}"
+    text = "Include the domestic examples."
+    envelope = steer_envelope(conversation_id, run_id, text=text, queueIfCompleted=False)
+    response = await client.post(f"{base}/ag-ui/runs", json=envelope)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    frames = _frames(response)
+    assert [event["type"] for event in frames] == ["RUN_STARTED", "CUSTOM", "RUN_FINISHED"]
+    assert frames[0]["runId"] == frames[2]["runId"] == envelope["runId"]
+    assert frames[1]["name"] == "moldy.command_receipt"
+    receipt = frames[1]["value"]["receipt"]
+    assert receipt["text"] == text and receipt["status"] == "pending"
+
+    envelope["forwardedProps"]["moldy"]["queueIfCompleted"] = True
+    conflict = await client.post(f"{base}/ag-ui/runs", json=envelope)
+    assert conflict.status_code == 409
+    assert (await client.get(f"{base}/steers")).json() == [receipt]
+    active = await client.get(f"{base}/runs/active")
+    assert active.json()["id"] == str(run_id)
 
 
 @pytest.mark.usefixtures("enabled")
@@ -94,23 +165,27 @@ async def test_steer_input_contract_limits_content_and_ids(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     conversation_id, run_id = await active_run(db)
-    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
-    valid = {"client_request_id": str(uuid4()), "text": "add sources"}
-    for payload in (
-        {**valid, "text": "  "},
-        {**valid, "text": "x" * 12_001},
-        {**valid, "client_request_id": "not-a-uuid"},
-        {**valid, "attachments": ["file"]},
-    ):
-        assert (await client.post(path, json=payload)).status_code == 422
-    assert (await client.get(path)).json() == []
+    root = f"/api/conversations/{conversation_id}"
+    invalid_controls: list[dict[str, Any]] = [
+        {"text": "  "},
+        {"text": "x" * 12_001},
+        {"requestId": "not-a-uuid"},
+        {"attachmentIds": ["file"]},
+    ]
+    for controls in invalid_controls:
+        response = await client.post(
+            f"{root}/ag-ui/runs", json=steer_envelope(conversation_id, run_id, **controls)
+        )
+        assert response.status_code == 422, response.text
+    assert (await client.get(f"{root}/runs/{run_id}/steers")).json() == []
 
 
 @pytest.mark.usefixtures("enabled")
 async def test_steer_requires_authenticated_actor_and_csrf(raw_client: AsyncClient) -> None:
-    path = f"/api/conversations/{uuid4()}/runs/{uuid4()}/steers"
-    payload = {"client_request_id": str(uuid4()), "text": "inspect"}
-    assert (await raw_client.get(path)).status_code == 401
+    conversation_id, run_id = uuid4(), uuid4()
+    path = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    payload = steer_envelope(conversation_id, run_id)
+    assert (await raw_client.post(path, json=payload)).status_code == 401
     session = await register_session(raw_client, email="steer-auth@test.com", name="Steer Test")
     session.apply(raw_client)
     assert (await raw_client.post(path, json=payload)).status_code == 403
@@ -131,27 +206,28 @@ async def test_an_instruction_is_taken_only_where_the_feature_is_on(
 ) -> None:
     monkeypatch.setattr(settings, "chat_steer_enabled", True)
     conversation_id, run_id = await active_run(db)
-    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
 
-    def request() -> dict[str, str]:
-        return {"client_request_id": str(uuid4()), "text": "국내 사례만"}
+    async def send() -> Response:
+        return await client.post(
+            f"/api/conversations/{conversation_id}/ag-ui/runs",
+            json=steer_envelope(conversation_id, run_id, text="국내 사례만"),
+        )
 
     # A company has it off until its administrator turns it on.
-    assert (await client.post(path, json=request())).status_code == 404
+    assert (await send()).status_code == 404
     await _allow(db, company=True, organization=None)
-    denied = await client.post(path, json=request())
+    denied = await send()
     assert denied.status_code == 409 and "STEER_RUN_INACTIVE" in denied.text
     active = await client.get(f"/api/conversations/{conversation_id}/runs/active")
     assert active.json()["steer_enabled"] is False
     # The new run captures the enabled setting. Its admission still honors later restrictions.
     conversation_id, run_id = await active_run(db)
-    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
-    assert (await client.post(path, json=request())).status_code == 200
+    assert (await send()).status_code == 200
     await _allow(db, company=True, organization=False)
-    assert (await client.post(path, json=request())).status_code == 404
+    assert (await send()).status_code == 404
     await _allow(db, company=True, organization=True)
     monkeypatch.setattr(settings, "chat_steer_enabled", False)
-    assert (await client.post(path, json=request())).status_code == 404
+    assert (await send()).status_code == 404
 
 
 async def test_a_run_is_built_to_take_instructions_only_where_the_feature_is_on(
@@ -270,12 +346,13 @@ async def test_apply_racing_completion_becomes_one_followup(
     monkeypatch.setattr(
         "app.services.conversation_run_queue_worker.dispatch_next_for_conversation", dispatch
     )
-    path = f"/api/conversations/{conversation_id}/runs/{run_id}/steers"
-    data = {"client_request_id": str(uuid4()), "text": "one more", "queue_if_completed": True}
+    path = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    data = steer_envelope(conversation_id, run_id, text="one more", queueIfCompleted=True)
     result = await client.post(path, json=data)
     assert result.status_code == 200, result.text
-    assert result.json()["status"] == "queued"
-    assert (await client.post(path, json=data)).json() == result.json()
+    receipt = steer_receipt(result)
+    assert receipt["status"] == "queued"
+    assert steer_receipt(await client.post(path, json=data)) == receipt
     queue = (await client.get(f"/api/conversations/{conversation_id}/run-inputs")).json()["items"]
-    assert len(queue) == 1 and queue[0]["id"] == result.json()["queued_input_id"]
+    assert len(queue) == 1 and queue[0]["id"] == receipt["queued_input_id"]
     dispatch.assert_awaited_with(conversation_id)

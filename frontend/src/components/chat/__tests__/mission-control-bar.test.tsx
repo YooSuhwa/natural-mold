@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MissionControlBar } from '../mission-control-bar'
-import type { DeepAgentTodo } from '@/lib/chat/langgraph-runtime/deepagents-state'
+import type { DeepAgentTodo } from '@/lib/chat/deepagents-state'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>

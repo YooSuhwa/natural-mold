@@ -150,7 +150,7 @@ def _interrupt_payloads_from_pending_writes(
     #     "recover namespace from ``PregelTask.path``" attempt was a verified no-op:
     #     real paths look like ``('__pregel_pull', 'tools')`` with no ``:`` segment).
     #   * The empty namespace is validated by the resume round-trip (root-level resume
-    #     default), and the hydration caller in ``conversation_agent_protocol_interrupts``
+    #     default), and the hydration caller in ``conversation_pending_interrupts``
     #     does NOT pass any task namespaces — so empty is the only honest value.
     if not isinstance(pending_writes, Sequence) or isinstance(pending_writes, str | bytes):
         return []

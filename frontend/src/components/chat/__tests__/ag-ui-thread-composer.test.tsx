@@ -40,7 +40,7 @@ function setupComposer(shouldQueue: boolean) {
     const isRunning = useAuiState((state) => state.thread.isRunning)
     return (
       <AgUiChatActionContext.Provider value={{ ...actions, shouldQueue: shouldQueue || isRunning }}>
-        <ThreadComposer enableAttachments />
+        <ThreadComposer enableAttachments enableMessageQueue enableRunSteer />
       </AgUiChatActionContext.Provider>
     )
   }

@@ -21,11 +21,12 @@ import { useCanceledRunSummary } from '@/lib/ag-ui/use-canceled-run-summary'
 import { useDurableAgUiHistory } from '@/lib/ag-ui/use-durable-ag-ui-history'
 import { ALL_DATA_UI } from '@/lib/chat/data-ui'
 import { blocksInputRetry } from '@/lib/chat-runs/recovery-error'
-import { terminalRunNotice } from '@/lib/chat/langgraph-runtime/stream-thread-state-projection'
+import { terminalRunNotice } from '@/lib/chat/run-terminal-notice'
 import { AgUiSubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
 import type { ConversationRun, Message, MessagesEnvelope } from '@/lib/types'
 import { AgUiChildPendingForms } from './ag-ui-child-pending-forms'
+import { supportsConversationCommands } from './chat-presets'
 import { RuntimeFrame, type ThreadRenderProps } from './chat-runtime-frame'
 import { CanceledRunSummaryContext } from './run-summary'
 
@@ -47,10 +48,14 @@ interface AgUiRuntimeSectionProps {
   readonly serverLatestRun: ConversationRun | null
   readonly serverMessages: readonly Message[]
   readonly threadProps: ThreadRenderProps
+  readonly enableMessageQueue?: boolean
+  readonly sendDisabled?: boolean
+  readonly workflowDraftRevision?: number
 }
 
 export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const { conversationId, agentId, serverMessages, threadProps } = props
+  const isDedicated = !supportsConversationCommands(threadProps.chatPreset)
   const t = useTranslations('chat.page')
   const tReconnect = useTranslations('chat.reconnect')
   const { agent, session } = useChatSession(props)
@@ -75,7 +80,8 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     showThinking: false,
     autoCancelPendingToolCalls: false,
     unstable_enableMessageQueue: false,
-    isSendDisabled: threadProps.readOnlyConversation || state.readDenied || !state.snapshot,
+    isSendDisabled:
+      props.sendDisabled || threadProps.readOnlyConversation || state.readDenied || !state.snapshot,
   })
 
   const [claimedRunId, setClaimedRunId] = useState<string | null>(null)
@@ -118,6 +124,9 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     activeRunId: state.activeRunId,
     activePhysicalRunId: state.physicalRunId,
     runtimeIsRunning: isRunning,
+    conversationCommandsEnabled: !isDedicated,
+    queueEnabled:
+      !isDedicated && !threadProps.readOnlyConversation && props.enableMessageQueue !== false,
     onClaimedRun: setClaimedRunId,
   })
   const getReadyBatchKey = useCallback(
@@ -178,6 +187,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       runtime={runtime}
       threadProps={{
         ...threadProps,
+        enableAttachments: Boolean(adapters.attachments),
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
         emptyContent: isStale || isModelRefused ? false : threadProps.emptyContent,
@@ -194,7 +204,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 {t('recovery.model_refused')}
               </p>
             )}
-            {!threadProps.readOnlyConversation && (
+            {!isDedicated && !threadProps.readOnlyConversation && (
               <AgUiChildPendingForms
                 conversationId={conversationId}
                 snapshot={state}
@@ -225,11 +235,16 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       partialOutput={
         state.partialOutput === undefined ? matchingNotice?.partialOutput : state.partialOutput
       }
-      messageQueue={threadProps.readOnlyConversation ? undefined : messageQueue}
+      messageQueue={
+        threadProps.readOnlyConversation || isDedicated || props.enableMessageQueue === false
+          ? undefined
+          : messageQueue
+      }
       retryFailedInput={retryFailedInput}
       wrapThread={(children) => (
         <AgUiSubagentRuntimeProvider
           conversationId={conversationId}
+          allowLegacyDetails={isDedicated ? false : undefined}
           publicChildren={state.subagents}
           activities={state.activities}
           links={state.messageLinks}

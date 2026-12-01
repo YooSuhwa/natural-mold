@@ -10,9 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -24,7 +23,6 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy.engine import URL
 
 from alembic import command
-from app.models.conversation_run import RUN_ACTIVE_STATUSES
 from app.security import cipher
 from tests.authz.legacy_upgrade_fixture import (
     API_KEY,
@@ -90,27 +88,30 @@ def _assert_scoped_to_default_org(lab_engine: sa.Engine, rows: LegacyRows, org_i
 
 
 def _run_agent(client: httpx.Client, conversation_id: UUID, csrf: str) -> dict[str, object]:
-    """Start a run the way the v3 chat does (agent-protocol run.start) and wait for it."""
+    public_id = str(uuid4())
     started = client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+        f"/api/conversations/{conversation_id}/ag-ui/runs",
         json={
-            "id": 1,
-            "method": "run.start",
-            "params": {"input": {"messages": [{"role": "user", "content": PROMPT}]}},
+            "threadId": str(conversation_id),
+            "runId": public_id,
+            "messages": [{"id": str(uuid4()), "role": "user", "content": PROMPT}],
         },
         headers={"X-CSRF-Token": csrf},
     )
     assert started.status_code == 200, started.text
-    assert started.json()["type"] == "success", started.text
-    run_id = started.json()["result"]["run_id"]
-    deadline = time.monotonic() + 90
-    while time.monotonic() < deadline:
-        run = client.get(f"/api/conversations/{conversation_id}/runs/{run_id}")
-        assert run.status_code == 200, run.text
-        if run.json()["status"] not in RUN_ACTIVE_STATUSES:
-            return run.json()
-        time.sleep(0.5)
-    raise AssertionError(f"run {run_id} did not finish")
+    assert started.headers["content-type"].startswith("text/event-stream")
+    events = [
+        json.loads(line[6:]) for line in started.text.splitlines() if line.startswith("data: ")
+    ]
+    assert events[0]["type"] == "RUN_STARTED" and events[0]["runId"] == public_id
+    assert events[-1]["type"] == "RUN_FINISHED" and events[-1]["runId"] == public_id
+    snapshot = client.get(f"/api/conversations/{conversation_id}/ag-ui/snapshot")
+    assert snapshot.status_code == 200, snapshot.text
+    assert snapshot.json()["runId"] == public_id
+    run_id = UUID(snapshot.json()["latestPhysicalRunId"])
+    run = client.get(f"/api/conversations/{conversation_id}/runs/{run_id}")
+    assert run.status_code == 200, run.text
+    return run.json()
 
 
 def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
@@ -150,7 +151,7 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
             conversations = client.get(f"/api/agents/{rows.agent_id}/conversations")
             assert conversations.status_code == 200, conversations.text
             assert str(rows.conversation_id) in {c["id"] for c in conversations.json()}
-            history = client.get(f"/api/conversations/{rows.conversation_id}/messages")
+            history = client.get(f"/api/conversations/{rows.conversation_id}/ag-ui/snapshot")
             assert history.status_code == 200, history.text
             assert HISTORY_TEXT in _texts(history.json()["messages"])
 
@@ -158,7 +159,7 @@ def test_legacy_user_keeps_agent_credential_and_conversation_after_upgrade(
             run = _run_agent(client, rows.conversation_id, csrf)
             log = (tmp_path / "backend.log").read_text()[-6000:]
             assert run["status"] == "completed", f"{run}\n--- backend log ---\n{log}"
-            after = client.get(f"/api/conversations/{rows.conversation_id}/messages")
+            after = client.get(f"/api/conversations/{rows.conversation_id}/ag-ui/snapshot")
             assert after.status_code == 200, after.text
             texts = _texts(after.json()["messages"])
             assert HISTORY_TEXT in texts and PROMPT in texts, texts

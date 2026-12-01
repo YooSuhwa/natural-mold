@@ -3,50 +3,34 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.conversation import Decision
+from app.schemas.agent import AgentCreate
 
-# ---------------------------------------------------------------------------
-# Assistant 요청/응답
-# ---------------------------------------------------------------------------
+AssistantPanel = Literal["settings", "global"]
 
 
-class AssistantMessageRequest(BaseModel):
-    """POST /api/agents/{agent_id}/assistant/message — 메시지 요청."""
+class AssistantConversationResponse(BaseModel):
+    conversation_id: uuid.UUID
+    runtime_agent_id: uuid.UUID
+    initial_message: str | None = None
 
+
+class ManualAgentHandoffRequest(BaseModel):
+    client_request_id: uuid.UUID
+    agent: AgentCreate
     content: str = Field(..., min_length=1, max_length=4000)
-    session_id: str | None = Field(
-        default=None,
-        description="클라이언트가 생성한 세션 ID (crypto.randomUUID). "
-        "같은 session_id는 같은 대화를 유지, 없으면 agent_id 기반 기본값 사용.",
-    )
 
 
-class AssistantResumeRequest(BaseModel):
-    decisions: list[Decision] = Field(..., min_length=1)
-    session_id: str | None = None
-    display_text: str | None = None
-    interrupt_id: str | None = None
+class ManualAgentHandoffResponse(AssistantConversationResponse):
+    agent_id: uuid.UUID
 
 
-class AssistantMessageResponse(BaseModel):
-    """Assistant 메시지 응답 (SSE message_end 이벤트의 최종 데이터)."""
-
-    role: str = "assistant"
-    content: str
-    tool_calls: list[AssistantToolCallResult] = Field(default_factory=list)
-    usage: dict[str, int] = Field(default_factory=dict)
-
-
-class AssistantToolCallResult(BaseModel):
-    """Assistant가 실행한 개별 도구 호출 결과 요약."""
-
-    tool_name: str
-    success: bool = True
-    summary: str = ""
+class AssistantEditResult(BaseModel):
+    agent_id: uuid.UUID
+    revision: str
 
 
 # ---------------------------------------------------------------------------

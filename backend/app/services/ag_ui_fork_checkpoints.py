@@ -106,19 +106,9 @@ def _checkpoint_messages(value: Any) -> list[BaseMessage]:
     return messages
 
 
-async def load_fork_checkpoint(
-    saver: Any,
-    *,
-    thread_id: str,
-    tenant_id: UUID,
-    selected: str | None,
-    target: str,
-    expected: str | None,
-    operation: ForkOperation,
-) -> tuple[str, list[BaseMessage]]:
-    head = await selected_branch_head(
-        saver, thread_id, selected, target, expected, tenant_id=tenant_id
-    )
+async def _load_checkpoint_messages(
+    saver: Any, thread_id: str, tenant_id: UUID, target: str
+) -> list[BaseMessage]:
     config = {
         "configurable": {"thread_id": thread_id, "checkpoint_ns": "", "checkpoint_id": target}
     }
@@ -147,10 +137,25 @@ async def load_fork_checkpoint(
             state.replay_writes(history["writes"])
         else:
             state = channel.from_checkpoint(None)  # pre-input checkpoint of the first human turn
-        messages = _checkpoint_messages(state.get())
+        return _checkpoint_messages(state.get())
     except (KeyError, TypeError, ValueError, NotImplementedError) as exc:
         raise _conflict() from exc
 
+
+async def load_fork_checkpoint(
+    saver: Any,
+    *,
+    thread_id: str,
+    tenant_id: UUID,
+    selected: str | None,
+    target: str,
+    expected: str | None,
+    operation: ForkOperation,
+) -> tuple[str, list[BaseMessage]]:
+    head = await selected_branch_head(
+        saver, thread_id, selected, target, expected, tenant_id=tenant_id
+    )
+    messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, target)
     pending_calls: set[str] = set()
     for message in messages:
         if isinstance(message, AIMessage):
@@ -169,3 +174,24 @@ async def load_fork_checkpoint(
                 status_code=422, detail="Regeneration requires an existing user turn"
             )
     return head, messages
+
+
+async def regeneration_reference(
+    saver: Any,
+    *,
+    thread_id: str,
+    tenant_id: UUID,
+    verified_head: str,
+    history: list[BaseMessage],
+) -> AIMessage | None:
+    """Find the previous answer for this fork inside the already-verified selected branch."""
+    messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, verified_head)
+    if messages[: len(history)] != history:
+        return None
+    answer = None
+    for message in messages[len(history) :]:
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, AIMessage) and message.content and not message.tool_calls:
+            answer = message
+    return answer

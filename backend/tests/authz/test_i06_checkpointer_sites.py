@@ -23,9 +23,9 @@ from app.models.builder_session import BuilderSession
 from app.models.conversation import Conversation
 from app.routers import conversation_agent_protocol_state_snapshot as snapshot_module
 from app.routers import conversation_pinned_summaries
-from app.routers.conversation_protocol_fork import _fork_overwrite_input
 from app.schemas.builder import BuilderStatus
 from app.services.conversation_branch_service import resolve_branch_checkpoint
+from app.services.conversation_fork_input import _fork_overwrite_input
 from tests.authz.agent_execution_runtime_fixture import seed_runtime_run
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
 from tests.conftest import TEST_USER_ID, TestSession

@@ -1,4 +1,4 @@
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-types'
+import type { RunActivity } from '@/lib/chat/activity-types'
 import { reduceAgUiNativeActivities } from './activity-native-summary'
 import type { AgUiHistoryChild } from './chat-history-children'
 import type { AgUiMessageLink, WireChatSnapshot } from './chat-history-types'

@@ -1,6 +1,5 @@
 import type { APIRequestContext, Locator, Page, Request, Response } from '@playwright/test'
 
-import { parseConversationRunStartUrl } from '../scripts/e2e-run-start-response'
 import { API_BASE, apiGetJson, expect, isRecord } from './fixtures'
 import { readAgUiAcceptance, readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 
@@ -56,15 +55,7 @@ export function inputHasExactHuman(value: unknown, expectedText: string): boolea
 
 export function runStartHasExactHuman(request: Request | undefined, expectedText: string): boolean {
   if (!request) return false
-  if (process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui') {
-    return inputHasExactHuman(readAgUiRunInput(request), expectedText)
-  }
-  try {
-    const body = request.postDataJSON() as { params?: unknown }
-    return isRecord(body.params) && inputHasExactHuman(body.params.input, expectedText)
-  } catch {
-    return false
-  }
+  return inputHasExactHuman(readAgUiRunInput(request), expectedText)
 }
 
 export async function expectUniqueTranscriptTurn(
@@ -93,20 +84,10 @@ export async function expectUniqueTranscriptTurn(
 
 export function commandStrategy(request: Request): string | null {
   if (request.method() !== 'POST') return null
-  if (process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui') {
-    const props: unknown = readAgUiRunInput(request)?.forwardedProps
-    if (!isRecord(props) || !isRecord(props.moldy)) return null
-    const strategy = props.moldy.strategy
-    return strategy === 'enqueue' || strategy === 'interrupt' ? strategy : null
-  }
-  try {
-    const body = request.postDataJSON() as { method?: unknown; params?: unknown }
-    if (body.method !== 'run.start' || !isRecord(body.params)) return null
-    const strategy = body.params.multitask_strategy
-    return typeof strategy === 'string' ? strategy : null
-  } catch {
-    return null
-  }
+  const props: unknown = readAgUiRunInput(request)?.forwardedProps
+  if (!isRecord(props) || !isRecord(props.moldy)) return null
+  const strategy = props.moldy.strategy
+  return strategy === 'enqueue' || strategy === 'interrupt' ? strategy : null
 }
 
 export async function queueState(
@@ -133,9 +114,7 @@ function queueCommand(
   text: string,
 ): boolean {
   const requestedThread =
-    process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
-      ? readAgUiRunInput(request, threadId)?.threadId
-      : parseConversationRunStartUrl(request.url(), API_BASE)
+    readAgUiRunInput(request, threadId)?.threadId
   return (
     requestedThread === threadId &&
     commandStrategy(request) === strategy &&
@@ -146,12 +125,9 @@ function queueCommand(
 async function enqueueOnce(thread: Locator, text: string): Promise<void> {
   const input = thread.locator('textarea[data-moldy-composer-input="true"]')
   await input.fill(text)
-  // A v3 thread with no SDK history can enqueue through the ordinary send control.
   const sendAction = thread.getByRole('button', {
     name:
-      process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui'
-        ? /^(다음 요청으로 대기|Queue as next request)$/
-        : /^(다음 요청으로 대기|Queue as next request|전송|Send Button)$/,
+      /^(다음 요청으로 대기|Queue as next request)$/,
   })
   await expect(sendAction).toBeVisible()
   await expect(sendAction).toBeEnabled()
@@ -199,19 +175,9 @@ export async function sendForStrategy(
   ])
   const response = await responseFor(command)
   expect(response.ok()).toBeTruthy()
-  if (process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui') {
-    const { queue, physicalRunId } = await readAgUiAcceptance(response)
-    if (!queue) throw new Error('Missing AG-UI queue input receipt')
-    return { inputId: queue.inputId, runId: physicalRunId }
-  }
-  const body = (await response.json()) as { result?: unknown }
-  if (!isRecord(body.result) || typeof body.result.input_id !== 'string') {
-    throw new Error('queued run.start did not return input_id')
-  }
-  return {
-    inputId: body.result.input_id,
-    runId: typeof body.result.run_id === 'string' ? body.result.run_id : null,
-  }
+  const { queue, physicalRunId } = await readAgUiAcceptance(response)
+  if (!queue) throw new Error('Missing AG-UI queue input receipt')
+  return { inputId: queue.inputId, runId: physicalRunId }
 }
 
 export async function beginPersistedEnqueue(
@@ -226,33 +192,14 @@ export async function beginPersistedEnqueue(
     enqueueOnce(thread, text),
   ])
   const responsePromise = responseFor(command)
-  if (process.env.NEXT_PUBLIC_CHAT_RUNTIME === 'ag_ui') {
-    const { queue } = await readAgUiAcceptance(await responsePromise)
-    if (!queue) throw new Error('Missing AG-UI queue input receipt')
-    await expect
-      .poll(
-        async () =>
-          (await queueState(request, conversationId)).items.find(
-            (item) => item.id === queue.inputId,
-          )?.status,
-      )
-      .toBe('pending')
-    return { inputId: queue.inputId, responsePromise }
-  }
-  const body = command.postDataJSON() as { params?: unknown }
-  if (!isRecord(body.params) || typeof body.params.client_request_id !== 'string') {
-    throw new Error('queued run.start did not send client_request_id')
-  }
-  const requestId = body.params.client_request_id
-  let inputId = ''
+  const { queue } = await readAgUiAcceptance(await responsePromise)
+  if (!queue) throw new Error('Missing AG-UI queue input receipt')
   await expect
-    .poll(async () => {
-      const input = (await queueState(request, conversationId)).items.find(
-        (candidate) => candidate.client_request_id === requestId,
-      )
-      inputId = input?.id ?? ''
-      return input?.status
-    })
+    .poll(async () =>
+      (await queueState(request, conversationId)).items.find(
+        (item) => item.id === queue.inputId,
+      )?.status,
+    )
     .toBe('pending')
-  return { inputId, responsePromise }
+  return { inputId: queue.inputId, responsePromise }
 }

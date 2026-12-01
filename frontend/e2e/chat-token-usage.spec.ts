@@ -97,44 +97,31 @@ const FAKE_MESSAGES = {
   total_estimated_cost: 0.0123,
 }
 
-const FAKE_THREAD_STATE = {
-  values: {
-    messages: [
-      {
-        type: 'human',
-        id: 'message-user-token-usage',
-        content: '토큰 사용량 hover를 확인해줘.',
-      },
-      {
-        type: 'ai',
-        id: 'message-assistant-token-usage',
-        content: '토큰 사용량 상세 팝오버가 정상적으로 표시되는 응답입니다.',
-        usage_metadata: {
-          input_tokens: 1200,
-          output_tokens: 900,
-          input_token_details: {
-            cache_creation: 400,
-            cache_read: 250,
-          },
-          estimated_cost: 0.0123,
-        },
-      },
-    ],
-  },
-  metadata: {
-    checkpoint_by_message_id: {
-      'message-user-token-usage': 'checkpoint-after-user-token-usage',
-      'message-assistant-token-usage': 'checkpoint-token-usage',
-    },
-    parent_checkpoint_by_message_id: {
-      'message-user-token-usage': 'checkpoint-root',
-      'message-assistant-token-usage': 'checkpoint-after-user-token-usage',
-    },
-  },
+const snapshot = {
+  protocolVersion: '1.0',
+  projectionVersion: '1',
+  threadId: CONVERSATION_ID,
+  checkpointId: FAKE_MESSAGES.active_checkpoint_id,
+  activeTipMessageId: FAKE_MESSAGES.active_tip_message_id,
+  messages: FAKE_MESSAGES.messages.map(({ id, role, content }) => ({ id, role, content })),
+  messageLinks: FAKE_MESSAGES.messages.map(({ id, role, parent_id }) => ({
+    messageId: id,
+    uiMessageId: id,
+    parentMessageId: parent_id,
+    checkpointId: role === 'user' ? 'checkpoint-after-user' : FAKE_MESSAGES.active_checkpoint_id,
+    parentCheckpointId: role === 'user' ? 'checkpoint-root' : 'checkpoint-after-user',
+    createdAt: ISO,
+  })),
+  subagents: [],
+  interrupts: [],
+  display: FAKE_MESSAGES,
 }
 
 test.describe('Chat token usage hover', () => {
-  test('shows the assistant message token breakdown and cost on hover', async ({ page, errors }) => {
+  test('shows the assistant message token breakdown and cost on hover', async ({
+    page,
+    errors,
+  }) => {
     await page.route('**/api/agents/summary', (route) =>
       route.fulfill({
         json: [
@@ -206,6 +193,9 @@ test.describe('Chat token usage hover', () => {
       if (route.request().method() !== 'GET') return route.fallback()
       return route.fulfill({ json: { enabled: false, goal: null } satisfies GoalEnvelope })
     })
+    await page.route(`**/api/conversations/${CONVERSATION_ID}/inbox`, (route) =>
+      route.fulfill({ json: [] }),
+    )
     await page.route(`**/api/conversations/${CONVERSATION_ID}/steers`, (route) =>
       route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback(),
     )
@@ -235,16 +225,12 @@ test.describe('Chat token usage hover', () => {
     await page.route(`**/api/conversations/${CONVERSATION_ID}/messages`, (route) =>
       route.fulfill({ json: FAKE_MESSAGES }),
     )
-    await page.route(
-      `**/api/conversations/${CONVERSATION_ID}/langgraph/threads/${CONVERSATION_ID}/state`,
-      (route) => route.fulfill({ json: FAKE_THREAD_STATE }),
-    )
-    await page.route(
-      `**/api/conversations/${CONVERSATION_ID}/langgraph/threads/${CONVERSATION_ID}/stream/events`,
-      (route) => route.fulfill({ json: FAKE_THREAD_STATE }),
-    )
-    await page.route(`**/threads/${CONVERSATION_ID}/history`, (route) =>
-      route.fulfill({ json: [] }),
+    const historyApi = `**/api/conversations/${CONVERSATION_ID}/ag-ui`
+    await page.route(`${historyApi}/snapshot**`, (route) => route.fulfill({ json: snapshot }))
+    await page.route(`${historyApi}/history-page**`, (route) =>
+      route.fulfill({
+        json: { history: snapshot, before: null, olderCursor: null, olderTipMessageId: null },
+      }),
     )
 
     await page.goto(`/agents/${AGENT_ID}/conversations/${CONVERSATION_ID}`)

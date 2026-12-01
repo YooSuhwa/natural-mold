@@ -82,6 +82,7 @@ class ConversationRunSteer(RequiredOrgScope, Base):
     run_id: Mapped[UUID] = mapped_column(ForeignKey("conversation_runs.id", ondelete="CASCADE"))
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     client_request_id: Mapped[UUID]
+    queue_if_completed: Mapped[bool | None]
     sequence: Mapped[int]
     text: Mapped[str] = mapped_column(Text)
     # ``user_steer`` is what the user typed; the rest was put here by an agent.

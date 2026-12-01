@@ -139,7 +139,7 @@ async def list_traces(
     conversation: Conversation = Depends(owned_conversation),
 ):
     if conversation.agent_lifecycle_state == "purged":
-        from app.services.conversation_history_service import read_purged_history_content
+        from app.services.conversation_history_content import read_purged_history_content
 
         retained = await read_purged_history_content(db, conversation)
         responses: list[TurnTraceResponse] = []

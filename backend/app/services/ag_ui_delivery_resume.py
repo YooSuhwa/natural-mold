@@ -36,9 +36,12 @@ def resume_config_transform(cfg: AgentConfig) -> Callable[[AgentConfig], AgentCo
     if cfg.unattended_approval != "wait":
         return None
     output_schema = cfg.output_schema
+    origin = cfg.run_path
 
     def apply(fresh: AgentConfig) -> AgentConfig:
-        return replace(fresh, unattended_approval="wait", output_schema=output_schema)
+        return replace(
+            fresh, run_path=origin, unattended_approval="wait", output_schema=output_schema
+        )
 
     return apply
 

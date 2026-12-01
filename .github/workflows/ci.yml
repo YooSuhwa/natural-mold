@@ -63,6 +63,8 @@ jobs:
       # not in the default dev dependency-group.
       - run: uv sync --frozen --all-extras
       - run: uv run ruff check .
+      - name: Browser chat route contract
+        run: PYTHONPATH=. MOLDY_DISABLE_ENV_FILE=true uv run python ../scripts/ag_ui_acceptance/check_browser_routes.py
       - name: Authorization ownership predicate ratchet
         run: uv run python ../scripts/check_authz_predicates.py
       - name: Resolve changed-file base
@@ -350,6 +352,7 @@ jobs:
       - run: pnpm lint:design-system
       - run: pnpm lint:type-safety
       - run: pnpm lint:e2e-hygiene
+      - run: pnpm lint:chat-contract
       - name: Enforce reviewed frontend coverage floor
         run: python3 ../scripts/run_coverage_gate.py frontend
       - run: pnpm build

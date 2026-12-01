@@ -169,6 +169,52 @@ describe('restoring pending AG-UI interrupts', () => {
     })
   })
 
+  it('binds the current builder approval while keeping the real recommendation card', () => {
+    const first = {
+      type: 'tool-call' as const,
+      toolCallId: 'tools',
+      toolName: 'recommendation_approval',
+      args: { phase: 3, items: [{ name: 'search' }] },
+      argsText: '{}',
+    }
+    const current = {
+      ...first,
+      toolCallId: 'middlewares',
+      args: { phase: 4, items: [{ name: 'guardrails' }] },
+    }
+    const pending: Interrupt = {
+      id: 'current-review',
+      reason: 'moldy.tool_approval',
+      metadata: {
+        moldy: {
+          action_requests: [{ name: 'builder_review', args: { phase: 4 } }],
+          review_configs: [
+            { action_name: 'builder_review', allowed_decisions: ['approve', 'reject'] },
+          ],
+        },
+      },
+    }
+    const [message] = restoreAgUiInterrupts(
+      [{ ...assistant('head'), content: [first, current] }],
+      [pending],
+      rootContext,
+    )
+    expect(message).toMatchObject({
+      content: [
+        first,
+        {
+          toolCallId: current.toolCallId,
+          toolName: current.toolName,
+          args: {
+            ...current.args,
+            hitl_interrupt_id: pending.id,
+            hitl_action_index: 0,
+          },
+        },
+      ],
+    })
+  })
+
   it('shows a read-only batch as notices across root and child while retaining both SDK IDs', () => {
     const rawForm = {
       type: 'tool-call' as const,

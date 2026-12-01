@@ -885,6 +885,26 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        assistant_edit_marker = "E2E_ASSISTANT_EDIT:"
+        if (
+            "update_system_prompt" in self._bound_tool_names
+            and human_text.startswith(assistant_edit_marker)
+            and not isinstance(messages[-1], ToolMessage)
+        ):
+            edit = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "update_system_prompt",
+                        "args": {
+                            "new_system_prompt": human_text[len(assistant_edit_marker) :].strip()
+                        },
+                        "id": f"e2e-assistant-edit-{uuid.uuid4().hex[:8]}",
+                    }
+                ],
+                usage_metadata={"input_tokens": 13, "output_tokens": 5, "total_tokens": 18},
+            )
+            return ChatResult(generations=[ChatGeneration(message=edit)])
         if self._workflow_chat_tool is not None and WORKFLOW_CALL_MARKER in human_text:
             name, argument = self._workflow_chat_tool
             last = messages[-1] if messages else None
@@ -901,7 +921,11 @@ class E2EScriptedChatModel(BaseChatModel):
         if WORKFLOW_EDIT_TOOL in self._bound_tool_names:
             args = workflow_edit_args(human_text)
             call = {"name": WORKFLOW_EDIT_TOOL, "args": args, "id": "e2e-workflow-edit"}
-            message = AIMessage(content="", tool_calls=[call])
+            message = AIMessage(
+                content="",
+                tool_calls=[call],
+                usage_metadata={"input_tokens": 17, "output_tokens": 5, "total_tokens": 22},
+            )
             return ChatResult(generations=[ChatGeneration(message=message)])
         if self._workflow_output_args is not None and not isinstance(messages[-1], ToolMessage):
             args = workflow_output_args(self._workflow_output_args, human_text)

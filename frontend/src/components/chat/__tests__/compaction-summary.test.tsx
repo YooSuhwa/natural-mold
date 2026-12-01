@@ -2,7 +2,7 @@ import { act } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from '@/lib/api/client'
-import { dispatchMoldyBranchSwitched } from '@/lib/chat/langgraph-runtime/branch-switch-events'
+import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
 import { createTestQueryClient, render, screen, userEvent } from '../../../../tests/test-utils'
 import { CompactionSummary } from '../compaction-summary'
 
@@ -19,8 +19,41 @@ const evidence = {
 }
 const digest = 'a'.repeat(64)
 const endpoint = `/api/conversations/${evidence.conversationId}/history-evidence/${evidence.checkpointId}`
+const snapshotEndpoint = `/api/conversations/${evidence.conversationId}/ag-ui/snapshot`
 const unavailable = '이 요약에 연결된 대화를 확인할 수 없어요.'
 const fetchMock = vi.mocked(apiFetch)
+
+function compactionSnapshot(messageId = evidence.messageId) {
+  const physicalRunId = 'physical-compaction-run'
+  const marker = 'saved-compaction-marker'
+  return {
+    threadId: evidence.conversationId,
+    protocolVersion: '1.0',
+    projectionVersion: '1',
+    checkpointId: evidence.checkpointId,
+    activeTipMessageId: messageId,
+    activeRunId: null,
+    physicalRunId: null,
+    interruptRunId: null,
+    physicalInterruptRunId: null,
+    cursor: null,
+    messages: [
+      { id: messageId, role: 'assistant', content: '요약 후 답변' },
+      {
+        id: marker,
+        role: 'activity',
+        activityType: 'moldy.compaction',
+        content: { state: 'done', history_id: evidence.historyId },
+      },
+    ],
+    messageLinks: [
+      { messageId, checkpointId: evidence.checkpointId, physicalRunId },
+      { messageId: marker, parentMessageId: messageId, physicalRunId },
+    ],
+    interrupts: [],
+    subagents: [],
+  }
+}
 
 function evidencePage(text: string, nextOffset: number | null = null) {
   return {
@@ -93,14 +126,11 @@ describe('CompactionSummary', () => {
     const user = userEvent.setup()
     const { rerender } = render(summary())
     await user.click(screen.getByRole('button', { name: '요약 전 대화 보기' }))
-    expect(requestAt(0).pathname).toContain('/langgraph/threads/')
-    expect(requestAt(0).searchParams.get('read_only')).toBe('true')
+    expect(requestAt(0).pathname).toBe(snapshotEndpoint)
 
     rerender(summary(evidence.checkpointId))
     await act(async () => {
-      mapping.resolve({
-        metadata: { checkpoint_by_message_id: { [evidence.messageId]: evidence.checkpointId } },
-      })
+      mapping.resolve(compactionSnapshot())
       await mapping.promise
     })
 
@@ -131,9 +161,7 @@ describe('CompactionSummary', () => {
       }
       rerender(<CompactionSummary evidence={{ ...evidence, checkpointId: 'next-checkpoint' }} />)
       await act(async () => {
-        mapping.resolve({
-          metadata: { checkpoint_by_message_id: { [evidence.messageId]: evidence.checkpointId } },
-        })
+        mapping.resolve(compactionSnapshot())
         await mapping.promise
       })
 
@@ -256,31 +284,18 @@ describe('CompactionSummary', () => {
 
   it('실시간 메시지는 해당 메시지의 서버 체크포인트로만 연결한다', async () => {
     fetchMock
-      .mockResolvedValueOnce({
-        metadata: {
-          checkpoint_by_message_id: {
-            'other-message': 'sibling-checkpoint',
-            [evidence.messageId]: evidence.checkpointId,
-          },
-        },
-        values: { messages: [{ id: evidence.messageId, type: 'ai' }] },
-      })
+      .mockResolvedValueOnce(compactionSnapshot())
       .mockResolvedValueOnce(evidencePage('연결된 메시지입니다'))
     const user = userEvent.setup()
     render(<CompactionSummary evidence={{ ...evidence, checkpointId: undefined }} />)
     await user.click(screen.getByRole('button', { name: '요약 전 대화 보기' }))
     expect(await screen.findByText('연결된 메시지입니다')).toBeVisible()
-    expect(requestAt(0).pathname).toBe(
-      `/api/conversations/${evidence.conversationId}/langgraph/threads/${evidence.conversationId}/state`,
-    )
+    expect(requestAt(0).pathname).toBe(snapshotEndpoint)
     expect(requestAt(1).pathname).toBe(endpoint)
   })
 
   it('메시지에 맞는 체크포인트가 없으면 이웃 메시지의 원문을 요청하지 않는다', async () => {
-    fetchMock.mockResolvedValueOnce({
-      metadata: { checkpoint_by_message_id: { 'other-message': evidence.checkpointId } },
-      values: { messages: [{ id: 'other-message', type: 'ai' }] },
-    })
+    fetchMock.mockResolvedValueOnce(compactionSnapshot('other-message'))
     const user = userEvent.setup()
     render(<CompactionSummary evidence={{ ...evidence, checkpointId: undefined }} />)
     await user.click(screen.getByRole('button', { name: '요약 전 대화 보기' }))

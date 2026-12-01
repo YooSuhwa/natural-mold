@@ -9,7 +9,7 @@ import {
   threadId,
 } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { csrfStore } from '@/lib/auth/csrf'
-import { dispatchMoldyBranchSwitched } from '@/lib/chat/langgraph-runtime/branch-switch-events'
+import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
 afterEach(() => {

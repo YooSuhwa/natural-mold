@@ -120,10 +120,15 @@ def checkpoint_response(
             or not isinstance(decisions[0]["message"], str)
         ):
             raise _invalid("A question requires one text response")
-    elif kind in (None, "approval") and "action_requests" in value:
+    elif kind in (None, "approval", "builder") and "action_requests" in value:
         actions = _tool_actions(value)
         if cancelled:
-            decisions = [{"type": "reject"} for _ in actions]
+            decisions = [
+                {"type": "respond", "message": "skip"}
+                if kind == "builder" and action["name"] in {"image_choice", "image_approval"}
+                else {"type": "reject"}
+                for action in actions
+            ]
         if len(decisions) != len(actions):
             raise _invalid("Each pending action requires its own decision")
         configs = value["review_configs"]

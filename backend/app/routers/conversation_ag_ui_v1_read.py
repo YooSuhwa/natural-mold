@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,9 +15,10 @@ from app.database import tenant_session
 from app.dependencies import get_current_user, get_db, get_org_context
 from app.schemas.ag_ui_snapshot import AgUiHistoryPage, AgUiSnapshot, AgUiTurnDelta
 from app.services import conversation_stream_service
+from app.services.ag_ui_commands import load_public_run_id
 from app.services.ag_ui_history_pages import history_page
 from app.services.ag_ui_read import ag_ui_run_response, read_frame_page
-from app.services.ag_ui_read_access import require_read_conversation
+from app.services.ag_ui_read_access import require_read_conversation, require_read_run
 from app.services.ag_ui_read_target import resolve_read_target
 from app.services.ag_ui_snapshot import load_ag_ui_snapshot
 
@@ -160,12 +161,28 @@ async def read_events_by_query(
     request: Request,
     conversation_id: uuid.UUID,
     response: Response,
-    public_run_id: str = Query(..., alias="runId", min_length=1, max_length=200),
+    public_run_id: str | None = Query(None, alias="runId", min_length=1, max_length=200),
+    physical_run_id: uuid.UUID | None = Query(None, alias="physicalRunId"),
     after: str | None = Query(None, max_length=200),
     limit: int = Query(64, ge=1, le=256),
     context: OrgContext = Depends(get_org_context),
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
+    if physical_run_id is not None:
+        if public_run_id is not None:
+            raise HTTPException(422, "Provide either runId or physicalRunId")
+        async with tenant_session(context, maker=conversation_stream_service.async_session) as db:
+            conversation = await require_read_conversation(
+                db, request=request, context=context, conversation_id=conversation_id
+            )
+            await require_read_run(
+                db, conversation=conversation, context=context, run_id=physical_run_id
+            )
+            public_run_id = await load_public_run_id(
+                db, context, conversation_id, physical_run_id
+            ) or str(physical_run_id)
+    if public_run_id is None:
+        raise HTTPException(422, "Provide either runId or physicalRunId")
     return await read_frame_page(
         request, context, conversation_id, public_run_id, after=after, limit=limit
     )

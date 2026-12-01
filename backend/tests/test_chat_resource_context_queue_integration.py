@@ -22,10 +22,14 @@ from app.services.chat_resource_context_payload import (
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
 from tests.test_chat_resource_context_support import (
-    resource_context_run_start_body,
+    context_command,
+    input_for_command,
     seed_context_attachment,
 )
+
+pytestmark = pytest.mark.usefixtures("detached_reader")
 
 
 async def _active_run(db: AsyncSession, conversation_id: uuid.UUID) -> ConversationRun:
@@ -55,11 +59,13 @@ async def test_interrupt_retry_does_not_repeat_cancel_or_refresh_context(
     await _active_run(db, conversation_id)
     attachment = await seed_context_attachment(db, conversation_id, tmp_path)
     await db.commit()
-    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    body = resource_context_run_start_body(attachment.id, "interrupt-context-retry")
-    body["params"]["multitask_strategy"] = "interrupt"
+    endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    body = context_command(
+        conversation_id, attachment.id, "interrupt-context-retry", strategy="interrupt"
+    )
 
     first = await client.post(endpoint, json=body)
+    accepted_input = (await input_for_command(db, conversation_id, body["runId"])).id
     await run_in_threadpool(
         Path(attachment.storage_path).write_text,
         "changed before retry",
@@ -69,13 +75,8 @@ async def test_interrupt_retry_does_not_repeat_cancel_or_refresh_context(
 
     assert first.status_code == 200
     assert second.status_code == 200
-    assert second.json()["result"]["input_id"] == first.json()["result"]["input_id"]
-    queued = await db.scalar(
-        select(ConversationRunInput).where(
-            ConversationRunInput.client_request_id == "interrupt-context-retry"
-        )
-    )
-    assert queued is not None
+    queued = await input_for_command(db, conversation_id, body["runId"])
+    assert queued.id == accepted_input
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
     assert frozen.resources[0].text == "enqueue snapshot"
@@ -97,10 +98,10 @@ async def test_dispatch_fails_honestly_when_context_access_is_revoked(
     active = await _active_run(db, conversation_id)
     attachment = await seed_context_attachment(db, conversation_id, tmp_path)
     await db.commit()
-    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
+    endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
 
     accepted = await client.post(
-        endpoint, json=resource_context_run_start_body(attachment.id, "revoked-context")
+        endpoint, json=context_command(conversation_id, attachment.id, "revoked-context")
     )
     assert accepted.status_code == 200
     await db.delete(attachment)
@@ -109,12 +110,7 @@ async def test_dispatch_fails_honestly_when_context_access_is_revoked(
 
     await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
 
-    queued = await db.scalar(
-        select(ConversationRunInput).where(
-            ConversationRunInput.client_request_id == "revoked-context"
-        )
-    )
-    assert queued is not None
+    queued = await input_for_command(db, conversation_id, "revoked-context")
     await db.refresh(queued)
     assert queued.status == "failed"
     assert queued.run_id is not None
@@ -138,14 +134,13 @@ async def test_queue_edit_refreezes_refs_and_never_accepts_internal_snapshot(
     await _active_run(db, conversation_id)
     attachment = await seed_context_attachment(db, conversation_id, tmp_path)
     await db.commit()
-    command_endpoint = (
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    )
+    command_endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
     accepted = await client.post(
         command_endpoint,
-        json=resource_context_run_start_body(attachment.id, "editable-context"),
+        json=context_command(conversation_id, attachment.id, "editable-context"),
     )
-    input_id = accepted.json()["result"]["input_id"]
+    assert accepted.status_code == 200, accepted.text
+    input_id = (await input_for_command(db, conversation_id, "editable-context")).id
     await run_in_threadpool(
         Path(attachment.storage_path).write_text,
         "edited snapshot",
@@ -175,7 +170,7 @@ async def test_queue_edit_refreezes_refs_and_never_accepts_internal_snapshot(
     assert edited.json()["resource_context"] == [{"kind": "file", "id": str(attachment.id)}]
     assert INTERNAL_RESOURCE_CONTEXT_KEY not in edited.json()["input_payload"]
     assert forged.status_code == 422
-    queued = await db.get(ConversationRunInput, uuid.UUID(input_id))
+    queued = await db.get(ConversationRunInput, input_id)
     assert queued is not None
     frozen = frozen_resource_context_from_payload(queued.input_payload)
     assert frozen is not None
@@ -193,19 +188,18 @@ async def test_refused_queue_retry_matches_refs_after_snapshot_is_discarded(
     await _active_run(db, conversation_id)
     attachment = await seed_context_attachment(db, conversation_id, tmp_path)
     await db.commit()
-    endpoint = f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands"
-    body = resource_context_run_start_body(attachment.id, "refused-context-retry")
+    endpoint = f"/api/conversations/{conversation_id}/ag-ui/runs"
+    body = context_command(conversation_id, attachment.id, "refused-context-retry")
     first = await client.post(endpoint, json=body)
     assert first.status_code == 200
-    input_id = first.json()["result"]["input_id"]
-    queued = await db.get(ConversationRunInput, uuid.UUID(input_id))
-    assert queued is not None
+    queued = await input_for_command(db, conversation_id, body["runId"])
+    input_id = queued.id
     queued.input_payload = refused_payload(queued.id, queued.input_payload)
     await db.commit()
 
     retry = await client.post(endpoint, json=body)
     assert retry.status_code == 200
-    assert retry.json()["result"]["input_id"] == input_id
-    body["params"]["input"]["resource_context"][0]["id"] = str(uuid.uuid4())
+    assert (await input_for_command(db, conversation_id, body["runId"])).id == input_id
+    body["forwardedProps"]["moldy"]["resourceContext"]["resources"][0]["id"] = str(uuid.uuid4())
     conflict = await client.post(endpoint, json=body)
     assert conflict.status_code == 409

@@ -6,10 +6,12 @@ import {
   appendResolvedInterruptToolCallMessages,
   interruptPayloadResolvedByMessages,
   resolvedInterruptToolCallsFromDecisions,
-  standardPayloadFromInterrupt,
-  standardPayloadsFromInterrupts,
   stripInterruptedRawToolCalls,
 } from '../hitl-interrupts'
+import {
+  standardPayloadFromInterrupt,
+  standardPayloadsFromInterrupts,
+} from '@/lib/chat/interrupt-payload'
 import type { StandardInterruptPayload } from '@/lib/types'
 
 describe('standardPayloadFromInterrupt', () => {

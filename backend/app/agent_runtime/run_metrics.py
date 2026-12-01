@@ -30,7 +30,8 @@ tail; ``activity_truncated`` tells persistence/UI that older activity was remove
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
+from typing import Any
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.protocol_usage_normalization import (
@@ -140,6 +141,12 @@ class RunMetricsAccumulator:
         if self._terminal_snapshot is not None:
             return
         self._finish_model_generation(invocation_id, self._monotonic())
+
+    def record_private_model_usage(self, invocation_id: str, usage: Mapping[str, Any]) -> None:
+        if self._terminal_snapshot is None:
+            candidate = usage_candidate_from_mapping(usage)
+            if candidate is not None:
+                self._usage_by_message[((), "private:" + invocation_id)] = candidate
 
     def finalize(self, terminal_state: TerminalRunState) -> RunMetricsSnapshot:
         """Freeze the terminal state while retaining all partial metrics gathered so far."""

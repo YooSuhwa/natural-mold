@@ -12,6 +12,7 @@ import {
   loginApi,
   test,
 } from './fixtures'
+import { fixtureRunInput } from './helpers/ag-ui-run-receipt'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { records, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
@@ -74,22 +75,13 @@ test('a closed chat delivers one goal notification and downloads its verified fi
     await chatTab.goto(chatPath)
     await chatTab.close()
 
-    const start = await apiPostJson(
-      request,
-      `${base}/langgraph/threads/${conversationId}/commands`,
-      headers,
-      {
-        id: randomUUID(),
-        method: 'run.start',
-        params: {
-          assistant_id: agentId,
-          client_request_id: randomUUID(),
-          input: { messages: [{ role: 'user', content: 'E2E_RUNTIME_FILESYSTEM_ARTIFACT_WRITE' }] },
-        },
-      },
-    )
-    if (!isRecord(start) || !isRecord(start.result)) throw new Error('Missing accepted run')
-    const runId = stringField(start.result, 'run_id', 'accepted run')
+    const started = await request.post(`${base}/ag-ui/runs`, {
+      headers: { ...headers, Accept: 'text/event-stream' },
+      data: fixtureRunInput(conversationId, 'E2E_RUNTIME_FILESYSTEM_ARTIFACT_WRITE'),
+    })
+    expect(started.ok(), await started.text()).toBeTruthy()
+    const runId = started.headers()['x-moldy-run-id']
+    if (!runId) throw new Error('Missing physical run in AG-UI receipt')
     await waitForRunStatus(request, conversationId, runId, 'completed')
 
     let noticeId: string | undefined

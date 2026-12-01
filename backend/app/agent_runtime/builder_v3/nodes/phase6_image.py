@@ -19,6 +19,7 @@ from app.agent_runtime.builder_v3.image_gen import (
     generate_agent_image,
     is_image_generation_available,
 )
+from app.agent_runtime.builder_v3.interrupts import BUILDER_REVIEW
 from app.agent_runtime.builder_v3.nodes._helpers import (
     build_phase_complete,
     close_pending_tool_card,
@@ -105,6 +106,7 @@ async def phase6_choice_wait(state: BuilderState) -> dict:
     response = interrupt(
         {
             "type": "image_choice",
+            BUILDER_REVIEW: True,
             "phase": 6,
             "title": "에이전트 이미지를 생성하시겠습니까?",
             "auto_prompt": auto_prompt,
@@ -153,9 +155,7 @@ async def phase6_image_generate(state: BuilderState) -> dict:
     prompt = state.get("last_revision_message") or _get_image_prompt_seed(state)
 
     try:
-        public_url, _local_path = await generate_agent_image(
-            prompt=prompt, session_id=session_id
-        )
+        public_url, _local_path = await generate_agent_image(prompt=prompt, session_id=session_id)
     except ImageGenerationError as exc:
         logger.warning("Image generation failed: %s", exc)
         msgs, fail_tc_id = make_pending_tool_card(
@@ -212,6 +212,7 @@ async def phase6_image_approval(state: BuilderState) -> dict:
     response = interrupt(
         {
             "type": "image_approval",
+            BUILDER_REVIEW: True,
             "phase": 6,
             "image_url": state.get("image_url"),
         }

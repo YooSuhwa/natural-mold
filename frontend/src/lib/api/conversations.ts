@@ -51,6 +51,15 @@ export const conversationsApi = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+  createSettingsTest: (agentId: string, requestId: string, signal: AbortSignal) =>
+    apiFetch<Conversation>(
+      `/api/agents/${encodeURIComponent(agentId)}/conversations/settings-test`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ request_id: requestId }),
+        signal,
+      },
+    ),
   update: (conversationId: string, data: ConversationUpdateRequest) =>
     apiFetch<Conversation>(`/api/conversations/${conversationId}`, {
       method: 'PATCH',

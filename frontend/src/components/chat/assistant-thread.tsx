@@ -42,8 +42,8 @@ import {
 import { isThreadViewportAtBottom } from '@/components/chat/scroll-bottom'
 import { cn } from '@/lib/utils'
 import type { User } from '@/lib/types/user'
-import type { DeepAgentsStateSnapshot } from '@/lib/chat/langgraph-runtime/deepagents-state'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
+import type { RunActivity } from '@/lib/chat/activity-types'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
 import type { SkillBrief } from '@/lib/types'
 import 'katex/dist/katex.min.css'
@@ -58,6 +58,7 @@ export {
 } from '@/components/chat/assistant-message-parts'
 
 export interface AssistantThreadProps {
+  enableBranchActions?: boolean
   readOnlyConversation?: boolean
   threadHeader?: ReactNode
   loadOlderHistory?: (all?: boolean) => Promise<boolean>
@@ -77,6 +78,7 @@ export interface AssistantThreadProps {
   activities?: readonly RunActivity[]
   deepAgentsState?: DeepAgentsStateSnapshot
   enableAttachments?: boolean
+  enableComposerResources?: boolean
   enableMessageQueue?: boolean
   enableRunSteer?: boolean
   conversationId?: string
@@ -84,6 +86,8 @@ export interface AssistantThreadProps {
   builderModelLabel?: string
   builderAgentSubtitle?: string
   composerHint?: ReactNode
+  composer?: ReactNode
+  transcriptLabel?: string
   dictationAvailability?: DictationAvailability
   onDictationStart?: () => void
   commandActions?: ChatCommandActions
@@ -94,6 +98,7 @@ export interface AssistantThreadProps {
 
 export function AssistantThread({
   readOnlyConversation = false,
+  enableBranchActions = true,
   threadHeader,
   loadOlderHistory,
   olderHistoryDisabled,
@@ -112,6 +117,7 @@ export function AssistantThread({
   activities = [],
   deepAgentsState,
   enableAttachments = false,
+  enableComposerResources = true,
   enableMessageQueue = false,
   enableRunSteer = false,
   conversationId,
@@ -119,6 +125,8 @@ export function AssistantThread({
   builderModelLabel,
   builderAgentSubtitle,
   composerHint,
+  composer,
+  transcriptLabel,
   dictationAvailability,
   onDictationStart,
   commandActions,
@@ -128,7 +136,9 @@ export function AssistantThread({
 }: AssistantThreadProps) {
   const sideChat = useSideChat()
   const tPage = useTranslations('chat.page')
-  const [olderHistoryStatus, setOlderHistoryStatus] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const [olderHistoryStatus, setOlderHistoryStatus] = useState<'idle' | 'loading' | 'failed'>(
+    'idle',
+  )
   const isBuilder = variant === 'builder'
   const [isViewportAtBottom, setIsViewportAtBottom] = useState(true)
   const handleViewportScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
@@ -144,6 +154,7 @@ export function AssistantThread({
       builderAgentSubtitle,
       deepAgentsState,
       isBuilder,
+      enableBranchActions,
       readOnlyConversation,
       showMessageTimestamp,
       user,
@@ -156,6 +167,7 @@ export function AssistantThread({
       builderAgentSubtitle,
       deepAgentsState,
       isBuilder,
+      enableBranchActions,
       readOnlyConversation,
       showMessageTimestamp,
       user,
@@ -211,6 +223,8 @@ export function AssistantThread({
           {!isBuilder ? <ConversationToolGrantChips /> : null}
           <ThreadPrimitive.Viewport
             ref={viewportRef}
+            role={transcriptLabel ? 'region' : undefined}
+            aria-label={transcriptLabel}
             className="min-h-0 flex-1 overflow-y-auto"
             onScroll={handleViewportScroll}
           >
@@ -238,6 +252,7 @@ export function AssistantThread({
                 <div className="flex flex-col items-center gap-2">
                   <Button
                     type="button"
+                    data-testid="chat-load-older-messages"
                     size="sm"
                     variant="outline"
                     disabled={olderHistoryDisabled || olderHistoryStatus === 'loading'}
@@ -255,7 +270,9 @@ export function AssistantThread({
                       } else setOlderHistoryStatus('failed')
                     }}
                   >
-                    {tPage(olderHistoryStatus === 'loading' ? 'loadingOlderHistory' : 'loadOlderHistory')}
+                    {tPage(
+                      olderHistoryStatus === 'loading' ? 'loadingOlderHistory' : 'loadOlderHistory',
+                    )}
                   </Button>
                   {olderHistoryStatus === 'failed' && (
                     <p role="status" className="text-sm text-muted-foreground">
@@ -267,7 +284,7 @@ export function AssistantThread({
               <ThreadPrimitive.Messages>
                 {({ message }) => {
                   const Component =
-                    message.composer.isEditing && !readOnlyConversation
+                    message.composer.isEditing && enableBranchActions && !readOnlyConversation
                       ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserEditComposer
                       : message.role === 'user'
                         ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserMessage
@@ -285,35 +302,39 @@ export function AssistantThread({
             <DataComponent key={`data-${index}`} />
           ))}
           <ReconnectIndicator />
-          {readOnlyConversation ? null : isBuilder ? (
-            <Suspense fallback={<BuilderComposerFallback />}>
-              <BuilderComposer modelLabel={builderModelLabel} />
-            </Suspense>
-          ) : (
-            <div className="mx-auto w-full max-w-3xl px-4 pb-4">
-              {composerHint}
-              <ThreadComposer
-                modelName={modelName}
-                showTokenBar={showTokenBar}
-                showContextGauge={showContextGauge}
-                contextWindow={contextWindow}
-                compact={compact}
-                enableAttachments={enableAttachments}
-                enableMessageQueue={enableMessageQueue}
-                enableRunSteer={enableRunSteer}
-                focusKey={conversationId}
-                dictationAvailability={dictationAvailability}
-                onDictationStart={onDictationStart}
-                commandActions={{
-                  ...commandActions,
-                  openTranscriptSearch: (argument) => void openTranscriptSearch(argument),
-                }}
-                linkedSkills={linkedSkills}
-                retryLastFailedInput={retryLastFailedInput}
-                resourceContextResetKey={resourceContextResetKey}
-              />
-            </div>
-          )}
+          {readOnlyConversation
+            ? null
+            : (composer ??
+              (isBuilder ? (
+                <Suspense fallback={<BuilderComposerFallback />}>
+                  <BuilderComposer modelLabel={builderModelLabel} />
+                </Suspense>
+              ) : (
+                <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+                  {composerHint}
+                  <ThreadComposer
+                    modelName={modelName}
+                    showTokenBar={showTokenBar}
+                    showContextGauge={showContextGauge}
+                    contextWindow={contextWindow}
+                    compact={compact}
+                    enableAttachments={enableAttachments}
+                    enableComposerResources={enableComposerResources}
+                    enableMessageQueue={enableMessageQueue}
+                    enableRunSteer={enableRunSteer}
+                    focusKey={conversationId}
+                    dictationAvailability={dictationAvailability}
+                    onDictationStart={onDictationStart}
+                    commandActions={{
+                      ...commandActions,
+                      openTranscriptSearch: (argument) => void openTranscriptSearch(argument),
+                    }}
+                    linkedSkills={linkedSkills}
+                    retryLastFailedInput={retryLastFailedInput}
+                    resourceContextResetKey={resourceContextResetKey}
+                  />
+                </div>
+              )))}
         </ThreadPrimitive.Root>
       </ChatConversationContext.Provider>
     </AssistantThreadDynamicContext.Provider>

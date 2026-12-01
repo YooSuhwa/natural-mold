@@ -1,19 +1,20 @@
 'use client'
 
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
-import { AuiConfig, AssistantRuntimeProvider, type AssistantRuntime } from '@assistant-ui/react'
+import type { AssistantRuntime } from '@assistant-ui/react'
 import type { AnyStream } from '@langchain/react'
-import { AssistantThread, type AssistantThreadProps } from '@/components/chat/assistant-thread'
+import type { AssistantThreadProps } from '@/components/chat/assistant-thread'
 import { FailedMessageRetryProvider } from '@/components/chat/failed-message-retry'
 import { ScopedSubagentRuntimeProvider } from '@/components/chat/delegated-child-tasks'
-import { HiTLContext, type HiTLContextValue } from '@/lib/chat/hitl-context'
+import type { HiTLContextValue } from '@/lib/chat/hitl-context'
 import {
   ChatSteerTargetContext,
   type ChatSteerTarget,
 } from '@/lib/hooks/use-conversation-run-steers'
 import { ALL_DATA_UI } from '@/lib/chat/data-ui'
-import { ALL_TOOLKIT, createMoldyChatTools } from '@/lib/chat/tool-ui-registry'
-import type { PartialModelOutput } from '@/lib/chat/langgraph-runtime/partial-model-output'
+import { MoldyChatView } from './moldy-chat-view'
+import type { ChatPresetName } from './chat-presets'
+import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { ServerMessageQueueProvider } from '@/lib/chat/message-queue/server-message-queue-context'
 import type {
   ConversationRunInput,
@@ -30,7 +31,10 @@ export type ThreadRenderProps = Pick<
   | 'agentName'
   | 'readOnlyConversation'
   | 'composerHint'
+  | 'composer'
+  | 'transcriptLabel'
   | 'enableRunSteer'
+  | 'enableAttachments'
   | 'conversationId'
   | 'contextWindow'
   | 'dictationAvailability'
@@ -46,7 +50,12 @@ export type ThreadRenderProps = Pick<
   | 'threadHeader'
   | 'loadOlderHistory'
   | 'olderHistoryDisabled'
-> & { readonly retryLastFailedRunId?: string }
+  | 'builderModelLabel'
+  | 'builderAgentSubtitle'
+> & {
+  readonly chatPreset?: ChatPresetName
+  readonly retryLastFailedRunId?: string
+}
 
 interface RuntimeFrameProps {
   readonly activities?: AssistantThreadProps['activities']
@@ -99,65 +108,67 @@ export function RuntimeFrame({
     partialOutput === undefined ? failedRunId : undefined,
     retryFailedInput,
   )
-  const { retryLastFailedRunId: _retryLastFailedRunId, ...assistantThreadProps } = threadProps
+  const {
+    chatPreset = 'conversation',
+    retryLastFailedRunId: _retryLastFailedRunId,
+    ...assistantThreadProps
+  } = threadProps
   void _retryLastFailedRunId
-  const config = AuiConfig({
-    tools: createMoldyChatTools(ALL_TOOLKIT, threadProps.conversationId),
-  })
-
-  const content = (
-    <FailedMessageRetryProvider
-      value={{
-        failedRunId,
-        partialOutput,
-        retryAction: retryLastFailedInput,
-      }}
-    >
-      <AssistantThread
-        {...assistantThreadProps}
-        commandActions={{
-          ...assistantThreadProps.commandActions,
-          retryLastFailedInput,
-        }}
-        retryLastFailedInput={retryLastFailedInput}
-        resourceContextResetKey={
-          (resetContextOnQueueAcceptance ? queueAcceptanceKey : null) ??
-          threadProps.resourceContextResetKey
-        }
-        activities={activities}
-        dataUI={dataUI}
-        deepAgentsState={deepAgentsState}
-        showTokenBar
-        showMessageTimestamp
-        enableAttachments
-        enableMessageQueue={Boolean(messageQueue)}
-      />
-    </FailedMessageRetryProvider>
-  )
-  const thread = (
-    <ChatSteerTargetContext.Provider value={steerTarget}>
-      <HiTLContext.Provider value={hitlValue}>
-        {wrapThread ? (
-          wrapThread(content)
-        ) : (
-          <ScopedSubagentRuntimeProvider
-            conversationId={threadProps.conversationId}
-            stream={subagentStream}
-          >
-            {content}
-          </ScopedSubagentRuntimeProvider>
-        )}
-      </HiTLContext.Provider>
-    </ChatSteerTargetContext.Provider>
-  )
 
   return (
-    <AssistantRuntimeProvider runtime={runtime} config={config}>
-      {messageQueue ? (
-        <ServerMessageQueueProvider controller={messageQueue}>{thread}</ServerMessageQueueProvider>
-      ) : (
-        thread
-      )}
-    </AssistantRuntimeProvider>
+    <MoldyChatView
+      preset={chatPreset}
+      runtime={runtime}
+      hitlValue={hitlValue}
+      threadProps={{
+        ...assistantThreadProps,
+        commandActions: {
+          ...assistantThreadProps.commandActions,
+          retryLastFailedInput,
+        },
+        retryLastFailedInput,
+        resourceContextResetKey:
+          (resetContextOnQueueAcceptance ? queueAcceptanceKey : null) ??
+          threadProps.resourceContextResetKey,
+        activities,
+        dataUI,
+        deepAgentsState,
+        showTokenBar: true,
+        showMessageTimestamp: true,
+        enableAttachments: assistantThreadProps.enableAttachments ?? false,
+        enableMessageQueue: Boolean(messageQueue),
+      }}
+      wrapThread={(thread) => {
+        const content = (
+          <FailedMessageRetryProvider
+            value={{ failedRunId, partialOutput, retryAction: retryLastFailedInput }}
+          >
+            {thread}
+          </FailedMessageRetryProvider>
+        )
+        const scoped = (
+          <ChatSteerTargetContext.Provider value={steerTarget}>
+            {wrapThread ? (
+              wrapThread(content)
+            ) : (
+              <ScopedSubagentRuntimeProvider
+                conversationId={threadProps.conversationId}
+                stream={subagentStream}
+              >
+                {content}
+              </ScopedSubagentRuntimeProvider>
+            )}
+          </ChatSteerTargetContext.Provider>
+        )
+
+        return messageQueue ? (
+          <ServerMessageQueueProvider controller={messageQueue}>
+            {scoped}
+          </ServerMessageQueueProvider>
+        ) : (
+          scoped
+        )
+      }}
+    />
   )
 }

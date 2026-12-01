@@ -1,6 +1,7 @@
 import type { RunAgentInput } from '@ag-ui/core'
 import { RunAgentInputSchema } from '@ag-ui/core/schemas'
-import type { APIRequestContext, Request, Response } from '@playwright/test'
+import type { APIRequestContext, Page, Request, Response } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 
 import type { MoldyAgUiAcceptance } from '../../src/lib/ag-ui/moldy-agent-receipt'
 import { API_BASE, apiGetJson, expect, isRecord } from '../fixtures'
@@ -8,6 +9,23 @@ import { acceptedAgUiStream, agUiCommandThread } from './ag-ui-stream-acceptance
 
 type RunRequest = Pick<Request, 'url' | 'method' | 'postData'>
 type RunResponse = Pick<Response, 'status' | 'allHeaders'> & { request(): RunRequest }
+
+export function fixtureRunInput(
+  conversationId: string,
+  text: string,
+  forwardedProps: Record<string, unknown> = {},
+): RunAgentInput {
+  return {
+    threadId: conversationId,
+    runId: randomUUID(),
+    protocolVersion: '1.0',
+    state: {},
+    messages: [{ role: 'user', id: randomUUID(), content: text }],
+    tools: [],
+    context: [],
+    forwardedProps,
+  }
+}
 
 /** Match the authenticated run endpoint and the standard input for that same conversation. */
 export function readAgUiRunInput(req: RunRequest, conversationId?: string): RunAgentInput | null {
@@ -67,4 +85,32 @@ export async function acceptedPhysicalRun(
     )
     .toBeTruthy()
   return runId
+}
+
+/** Capture the command's conversation even when a draft still owns the page URL. */
+export async function waitForAgUiStart(
+  page: Page,
+  action: () => Promise<void>,
+  conversationId?: string,
+): Promise<{ conversationId: string; runId: string }> {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (response) => {
+        const input = readAgUiRunInput(response.request(), conversationId)
+        if (!input || input.resume?.length) return false
+        const controls = input.forwardedProps?.moldy
+        const operation = isRecord(controls) ? controls.operation : undefined
+        return (
+          operation === 'retry' ||
+          operation === 'regenerate' ||
+          input.messages.at(-1)?.role === 'user'
+        )
+      },
+      { timeout: 45_000 },
+    ),
+    action(),
+  ])
+  const input = readAgUiRunInput(response.request())
+  if (!input) throw new Error('Missing accepted AG-UI command')
+  return { conversationId: input.threadId, runId: await acceptedPhysicalRun(page.request, response) }
 }

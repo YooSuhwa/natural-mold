@@ -19,8 +19,8 @@ _SDK_HELPER = "frontend/e2e/helpers/ag-ui-sdk-verification.ts"
 _BROWSER_FILES = (
     "frontend/e2e/ag-ui-approval-readiness.spec.ts",
     "frontend/e2e/helpers/approval-readiness-fetch.ts",
-    "frontend/e2e/manual/chat-ag-ui-cutover.spec.ts",
     "frontend/e2e/helpers/ag-ui-cutover.ts",
+    "frontend/e2e/helpers/chat-history-evidence.ts",
     _SDK_HELPER,
 )
 
@@ -119,27 +119,37 @@ def _installed_version(modules: Path, store: Path, name: str, version: str) -> s
     return version
 
 
-def _node_modules(repo: Path, deps: Path, skill_deps: Path, require_protocol: bool) -> dict:
+def _node_modules(
+    repo: Path,
+    deps: Path,
+    skill_deps: Path,
+    require_protocol: bool,
+    *,
+    backend_only: bool = False,
+) -> dict:
     source_lock = repo / "pnpm-lock.yaml"
     lock_digest = digest(source_lock)
     store = (deps / "node_modules/.pnpm").resolve()
-    if not (store / "lock.yaml").is_file() or digest(store / "lock.yaml") != lock_digest:
-        raise ValueError("The installed frontend pnpm store lock differs from the source revision")
-    if digest(deps / "pnpm-lock.yaml") != lock_digest:
-        raise ValueError("Frontend dependency checkout lock differs from the source revision")
     lock = yaml.safe_load(source_lock.read_bytes())
     frontend = deps / "frontend/node_modules"
-    importer = lock["importers"]["frontend"]
-    refs = importer["dependencies"] | importer["devDependencies"]
-    names = ["react", "next", "@assistant-ui/react", "@playwright/test"]
-    if require_protocol:
-        names.extend(["@ag-ui/core", "@ag-ui/client", "@assistant-ui/react-ag-ui"])
     frontend_versions = {}
-    for name in names:
-        if name not in refs:
-            raise ValueError(f"Frontend source has no locked {name}")
-        version = refs[name]["version"].split("(", 1)[0]
-        frontend_versions[name] = _installed_version(frontend, store, name, version)
+    if not backend_only:
+        if not (store / "lock.yaml").is_file() or digest(store / "lock.yaml") != lock_digest:
+            raise ValueError(
+                "The installed frontend pnpm store lock differs from the source revision"
+            )
+        if digest(deps / "pnpm-lock.yaml") != lock_digest:
+            raise ValueError("Frontend dependency checkout lock differs from the source revision")
+        importer = lock["importers"]["frontend"]
+        refs = importer["dependencies"] | importer["devDependencies"]
+        names = ["react", "next", "@assistant-ui/react", "@playwright/test"]
+        if require_protocol:
+            names.extend(["@ag-ui/core", "@ag-ui/client", "@assistant-ui/react-ag-ui"])
+        for name in names:
+            if name not in refs:
+                raise ValueError(f"Frontend source has no locked {name}")
+            version = refs[name]["version"].split("(", 1)[0]
+            frontend_versions[name] = _installed_version(frontend, store, name, version)
 
     skill_modules = skill_deps / "backend/skill-node/node_modules"
     skill_store = (skill_deps / "node_modules/.pnpm").resolve()
@@ -161,12 +171,16 @@ def _node_modules(repo: Path, deps: Path, skill_deps: Path, require_protocol: bo
                 raise ValueError(f"{name} vendored package integrity differs from pnpm-lock.yaml")
         version = entry.get("version", reference.split("(", 1)[0])
         skill_versions[name] = _installed_version(skill_modules, skill_store, name, version)
-    for rel, modules in (
-        ("node_modules", deps / "node_modules"),
-        ("frontend/node_modules", frontend),
-        ("backend/skill-node/node_modules", skill_modules),
-    ):
-        (repo / rel).symlink_to(modules.resolve(strict=True), target_is_directory=True)
+    (repo / "backend/skill-node/node_modules").symlink_to(
+        skill_modules.resolve(strict=True), target_is_directory=True
+    )
+    if not backend_only:
+        (repo / "node_modules").symlink_to(
+            (deps / "node_modules").resolve(strict=True), target_is_directory=True
+        )
+        (repo / "frontend/node_modules").symlink_to(
+            frontend.resolve(strict=True), target_is_directory=True
+        )
     return {
         "pnpm_lock_sha256": lock_digest,
         "frontend": frontend_versions,
@@ -184,6 +198,7 @@ def stage(
     *,
     skill_deps: Path | None = None,
     require_protocol: bool = True,
+    backend_only: bool = False,
 ) -> Path:
     repo = root / "source"
     repo.mkdir()
@@ -193,6 +208,9 @@ def stage(
         assert producer.stdout
         with tarfile.open(fileobj=producer.stdout, mode="r|") as tar:
             tar.extractall(repo, filter="data")
+        # The tar reader stops at the end marker while Git may still write record padding.
+        while producer.stdout.read(1024 * 1024):
+            pass
     finally:
         if producer.stdout:
             producer.stdout.close()
@@ -200,7 +218,9 @@ def stage(
     if producer.returncode:
         raise RuntimeError("Cannot stage product revision")
     python = _python_versions(repo, require_protocol)
-    modules = _node_modules(repo, deps, skill_deps or deps, require_protocol)
+    modules = _node_modules(
+        repo, deps, skill_deps or deps, require_protocol, backend_only=backend_only
+    )
     sdk_verifier = "scripts/ag_ui_acceptance/verify_transcripts.mjs"
     browser_files = _BROWSER_FILES if browser else ()
     sdk_files = (_SDK_HELPER, sdk_verifier) if require_protocol else ()
@@ -210,18 +230,19 @@ def stage(
         if not target.is_file() or digest(target) != checksum:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(harness / rel, target)
-    subprocess.run(
-        [
-            sys.executable,
-            str(repo / "scripts/prepare-isolated-run.py"),
-            str(root),
-            str(repo),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    if (deps / "node_modules").is_dir():
-        (root / "node_modules").symlink_to(deps / "node_modules", target_is_directory=True)
+    if not backend_only:
+        subprocess.run(
+            [
+                sys.executable,
+                str(repo / "scripts/prepare-isolated-run.py"),
+                str(root),
+                str(repo),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        if (deps / "node_modules").is_dir():
+            (root / "node_modules").symlink_to(deps / "node_modules", target_is_directory=True)
     if require_protocol:
         # The standard preparation step mirrors only frontend sources.
         (root / sdk_verifier).parent.mkdir(parents=True, exist_ok=True)

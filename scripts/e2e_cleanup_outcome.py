@@ -103,7 +103,12 @@ def validate_outcome(
     if project == "scripted-smoke":
         require(
             all(
-                node.startswith("scripted-smoke::e2e/smoke.spec.ts::")
+                node.startswith(
+                    (
+                        "scripted-smoke::e2e/smoke.spec.ts::",
+                        "scripted-smoke::e2e/ag-ui-reconnect.spec.ts::",
+                    )
+                )
                 for node in (*selected, *executed)
             ),
             "smoke_selection",

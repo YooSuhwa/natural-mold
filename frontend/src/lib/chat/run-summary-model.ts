@@ -1,5 +1,5 @@
 import { recoveryErrorCode, type RecoveryErrorCode } from '@/lib/chat-runs/recovery-error'
-import type { RunActivity } from '@/lib/chat/langgraph-runtime/activity-model'
+import type { RunActivity } from '@/lib/chat/activity-types'
 import type {
   ConversationRunActivityMetric,
   ConversationRunMetrics,

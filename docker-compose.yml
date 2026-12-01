@@ -504,16 +504,12 @@ services:
         # NEXT_PUBLIC_* is inlined into the browser bundle at build time, so the
         # API URL must be set HERE — a runtime env var alone never reaches the
         # client. Override for remote deploys, e.g. https://api.example.com.
-        # Changing it (or MOLDY_BACKEND_PORT) needs `up -d --build`.
+        # Changing the URL or MOLDY_BACKEND_PORT needs `up -d --build`.
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
-        NEXT_PUBLIC_CHAT_RUNTIME: ${NEXT_PUBLIC_CHAT_RUNTIME:-ag_ui}
     ports:
       - "${MOLDY_FRONTEND_PORT:-3000}:3000"
     environment:
-      # Kept in step with the build arg. The Next server itself never calls the
-      # backend; pages fetch it from the browser.
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:${MOLDY_BACKEND_PORT:-8001}}
-      NEXT_PUBLIC_CHAT_RUNTIME: ${NEXT_PUBLIC_CHAT_RUNTIME:-ag_ui}
     healthcheck:
       test:
         - CMD

@@ -12,6 +12,7 @@ import {
   loginApi,
   test,
 } from './fixtures'
+import { fixtureRunInput } from './helpers/ag-ui-run-receipt'
 import { isSeededScriptedModel } from './helpers/scripted-model'
 import { records, stringField, waitForRunStatus } from './langgraph-v3-helpers'
 
@@ -101,18 +102,13 @@ test('the approval inbox resumes a goal and delivers one separately verified com
       ),
     )
     const goalId = stringField(object(created.goal), 'id', 'goal')
-    const started = object(
-      await apiPostJson(request, `${base}/langgraph/threads/${conversationId}/commands`, headers, {
-        id: randomUUID(),
-        method: 'run.start',
-        params: {
-          assistant_id: agentId,
-          client_request_id: randomUUID(),
-          input: { messages: [{ role: 'user', content: 'E2E_APPROVED_GOAL_FILE' }] },
-        },
-      }),
-    )
-    const runId = stringField(object(started.result), 'run_id', 'first run')
+    const started = await request.post(`${base}/ag-ui/runs`, {
+      headers: { ...headers, Accept: 'text/event-stream' },
+      data: fixtureRunInput(conversationId, 'E2E_APPROVED_GOAL_FILE'),
+    })
+    expect(started.ok(), await started.text()).toBeTruthy()
+    const runId = started.headers()['x-moldy-run-id']
+    if (!runId) throw new Error('Missing physical run in AG-UI receipt')
     await waitForRunStatus(request, conversationId, runId, 'interrupted')
     const pendingApprovals = async () =>
       (await inbox(request, '/api/approvals?status=pending')).filter(

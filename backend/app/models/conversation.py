@@ -4,7 +4,17 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -15,6 +25,14 @@ if TYPE_CHECKING:
 
 
 INDEPENDENT_JOB_SOURCE = "independent_job"
+SETTINGS_TEST_SOURCE = "settings_test"
+AGENT_BUILDER_SOURCE = "agent_builder"
+ASSISTANT_EDIT_SOURCE = "assistant_edit"
+WORKFLOW_EDIT_SOURCE = "workflow_editor"
+DEDICATED_CHAT_SOURCES = frozenset(
+    {AGENT_BUILDER_SOURCE, ASSISTANT_EDIT_SOURCE, WORKFLOW_EDIT_SOURCE}
+)
+PRIVATE_CHAT_SOURCES = DEDICATED_CHAT_SOURCES | {SETTINGS_TEST_SOURCE}
 
 
 class Conversation(RequiredOrgScope, Base):
@@ -56,6 +74,19 @@ class Conversation(RequiredOrgScope, Base):
     last_activity_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     title: Mapped[str | None] = mapped_column(String(200))
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="ui")
+    assistant_target_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agents.id", name="fk_conversations_assistant_target", ondelete="SET NULL"),
+        index=True,
+    )
+    assistant_panel: Mapped[str | None] = mapped_column(String(20))
+    assistant_initial_text: Mapped[str | None] = mapped_column(Text)
+    assistant_creation_digest: Mapped[str | None] = mapped_column(String(64))
+    workflow_edit_target_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "workflows.id", name="fk_conversations_workflow_edit_target", ondelete="SET NULL"
+        ),
+        index=True,
+    )
     side_chat_parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, unique=True
     )
@@ -98,4 +129,6 @@ class Conversation(RequiredOrgScope, Base):
         DateTime(timezone=False), nullable=True
     )
 
-    agent: Mapped[Agent | None] = relationship(back_populates="conversations")
+    agent: Mapped[Agent | None] = relationship(
+        back_populates="conversations", foreign_keys=[agent_id]
+    )

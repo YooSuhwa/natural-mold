@@ -20,7 +20,7 @@ from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.notification import Notification
 from app.models.organization import OrganizationMember
 from app.models.user import User
-from app.routers import conversation_protocol_fork
+from app.services import conversation_resume_execution
 from app.services.conversation_run_steers import admit_steer
 from tests.authz.g03_support import (
     approval_payload,
@@ -31,7 +31,7 @@ from tests.authz.g03_support import (
 from tests.authz.unit_scope_fixture import ensure_unit_scope, unit_context
 from tests.conftest import TEST_USER_ID
 
-_START = "app.routers.conversation_agent_protocol.start_conversation_run"
+_START = "app.services.conversation_run_worker.start_conversation_run"
 APPROVE = {"decisions": [{"type": "approve"}, {"type": "approve"}]}
 
 
@@ -68,13 +68,13 @@ async def _request(
     return conversation, row
 
 
-def _started(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+def _started(monkeypatch: pytest.MonkeyPatch, start_target: str = _START) -> list[dict[str, Any]]:
     started: list[dict[str, Any]] = []
 
     async def start(**kwargs: Any) -> None:
         started.append(kwargs)
 
-    monkeypatch.setattr(_START, start)
+    monkeypatch.setattr(start_target, start)
     return started
 
 
@@ -248,7 +248,7 @@ async def test_old_request_cannot_answer_a_new_run_with_the_same_interrupt(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["_handle_input_respond_command", "accept_owned_execution"])
+@pytest.mark.parametrize("boundary", ["resume_conversation", "accept_owned_execution"])
 async def test_changing_the_parent_after_review_does_not_retarget_admission(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:
@@ -259,7 +259,7 @@ async def test_changing_the_parent_after_review_does_not_retarget_admission(
     new_parent.status = "completed"
     await db.commit()
     started = _started(monkeypatch)
-    original = getattr(conversation_protocol_fork, boundary)
+    original = getattr(conversation_resume_execution, boundary)
 
     async def switch_parent(*args: Any, **kwargs: Any) -> Any:
         session: AsyncSession = kwargs["db"] if "db" in kwargs else args[0]
@@ -270,7 +270,7 @@ async def test_changing_the_parent_after_review_does_not_retarget_admission(
         await session.commit()
         return await original(*args, **kwargs)
 
-    monkeypatch.setattr(conversation_protocol_fork, boundary, switch_parent)
+    monkeypatch.setattr(conversation_resume_execution, boundary, switch_parent)
     result = await client.post(_url(old), json=APPROVE)
 
     assert result.status_code == 409

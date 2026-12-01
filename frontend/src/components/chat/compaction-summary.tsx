@@ -72,27 +72,13 @@ export function CompactionSummary(props: CompactionSummaryProps) {
       target.historyId,
       target.cutoffIndex,
     ])
-  return (
-    <CompactionDisclosure
-      key={origin}
-      className={props.className}
-      evidence={target}
-      standardHistory={Boolean(scope)}
-    />
-  )
+  return <CompactionDisclosure key={origin} className={props.className} evidence={target} />
 }
 
-function CompactionDisclosure({
-  className,
-  evidence,
-  standardHistory,
-}: CompactionSummaryProps & { readonly standardHistory: boolean }) {
+function CompactionDisclosure({ className, evidence }: CompactionSummaryProps) {
   const t = useTranslations('chat.compaction')
   const panelId = useId()
-  const { expanded, checkpointId, unavailable, toggle } = useCompactionDisclosure(
-    evidence,
-    standardHistory,
-  )
+  const { expanded, checkpointId, unavailable, toggle } = useCompactionDisclosure(evidence)
   return (
     <div
       className={cn('space-y-2 text-xs text-muted-foreground', className)}

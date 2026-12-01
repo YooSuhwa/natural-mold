@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, PrivateAttr
 
 from app.schemas.artifact import ArtifactSummary
+from app.schemas.assistant import AssistantEditResult
 from app.schemas.conversation_resume import Decision as Decision  # re-export (G-06 move)
 from app.schemas.conversation_resume import ResumeRequest as ResumeRequest
 from app.schemas.conversation_run import ConversationRunHistoryResponse, ConversationRunResponse
@@ -32,6 +33,11 @@ ConversationSort = Literal["updated", "created"]
 
 class ConversationCreate(BaseModel):
     title: str | None = None
+
+
+class SettingsTestConversationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: uuid.UUID
 
 
 class ConversationUpdate(BaseModel):
@@ -268,6 +274,7 @@ class MessagesEnvelope(BaseModel):
     # 알 수 없다. 메시지가 checkpointer 파생이라 run ↔ message id 매칭이
     # 불가능하므로, 프론트는 이 필드로 "중단됨" notice 를 durable 하게 렌더.
     latest_run: ConversationRunHistoryResponse | None = None
+    assistant_edit: AssistantEditResult | None = None
     active_tip_message_id: uuid.UUID | None = None
     active_checkpoint_id: str | None = None
     # W7-4 — conversation 단위 누적 비용 (USD). 메시지 단위는 model_id를 추적

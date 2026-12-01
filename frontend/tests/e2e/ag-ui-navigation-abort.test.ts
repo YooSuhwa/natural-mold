@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { API_BASE } from '../../e2e/fixtures'
 
@@ -199,13 +199,6 @@ describe('accepted AG-UI command across a document replacement', () => {
 })
 
 describe('completed AG-UI command in one document', () => {
-  beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_CHAT_RUNTIME', 'ag_ui')
-  })
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
-
   it.each(['before', 'after'] as const)(
     'checks native completion %s the abort callback',
     async (order) => {
@@ -280,22 +273,6 @@ describe('completed AG-UI command in one document', () => {
       ).toHaveLength(1)
     },
   )
-
-  it('keeps the abort when the client uses the LangGraph runtime', async () => {
-    vi.stubEnv('NEXT_PUBLIC_CHAT_RUNTIME', 'langgraph_v3')
-    const annotations = await observe((page, codes) => {
-      const request = fetchRun()
-      page.emit('request', request)
-      page.emit('response', responseFor(request))
-      nativeCompletion.add(request)
-      page.emit('requestfailed', request)
-      expect(codes()).toEqual(['api_request_abort'])
-    })
-    expect(annotations).toContainEqual({
-      type: 'moldy.network-failure.v1',
-      description: 'api_request_abort',
-    })
-  })
 
   it('keeps a concurrent interrupted command when the other command finished', async () => {
     const annotations = await observe((page, codes) => {

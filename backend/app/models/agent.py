@@ -25,9 +25,15 @@ if TYPE_CHECKING:
 # navigator/...) and rejected (404) by PUT/DELETE.
 AGENT_RUNTIME_PROFILE_STANDARD = "standard"
 AGENT_RUNTIME_PROFILE_SKILL_BUILDER = "skill_builder"
+AGENT_RUNTIME_PROFILE_BUILDER = "agent_builder"
+AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT = "assistant_edit"
+AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT = "workflow_editor"
 AGENT_RUNTIME_PROFILES = (
     AGENT_RUNTIME_PROFILE_STANDARD,
     AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
+    AGENT_RUNTIME_PROFILE_BUILDER,
+    AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
+    AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
 )
 
 
@@ -136,7 +142,7 @@ class Agent(RequiredOrgScope, Base):
         lazy="selectin",
     )
     conversations: Mapped[list[Conversation]] = relationship(  # type: ignore[name-defined]
-        back_populates="agent", passive_deletes="all"
+        back_populates="agent", passive_deletes="all", foreign_keys="[Conversation.agent_id]"
     )
 
     @property

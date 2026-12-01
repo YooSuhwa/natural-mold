@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.exceptions import ConflictError
+from app.models.conversation import PRIVATE_CHAT_SOURCES, WORKFLOW_EDIT_SOURCE, Conversation
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.schemas.chat_resource_context import (
     INTERNAL_RESOURCE_CONTEXT_KEY,
@@ -53,13 +54,17 @@ def _invalid_stored_input() -> HTTPException:
     return HTTPException(409, "The stored AG-UI input no longer matches its command")
 
 
-def _stored_omission(queued: ConversationRunInput) -> bool:
+def _stored_omission(queued: ConversationRunInput, *, workflow: bool = False) -> bool:
     """Validate even rows updated by a worker running the old graph-input editor."""
     payload = queued.input_payload
+    allowed_keys = {"messages", INTERNAL_RESOURCE_CONTEXT_KEY}
+    if workflow:
+        allowed_keys = {"messages", "workflow_revision"}
     if (
         queued.source != "chat"
         or not isinstance(payload, dict)
-        or payload.keys() - {"messages", INTERNAL_RESOURCE_CONTEXT_KEY}
+        or payload.keys() - allowed_keys
+        or ("workflow_revision" in payload) != workflow
     ):
         raise _invalid_stored_input()
     messages = payload.get("messages")
@@ -75,6 +80,16 @@ def _stored_omission(queued: ConversationRunInput) -> bool:
         raise _invalid_stored_input()
     validate_chat_text(text)
     omitted = is_omitted_user_message(message)
+    revision = payload.get("workflow_revision")
+    if workflow and (
+        type(revision) is not int
+        or revision < 1
+        or not text.strip()
+        or len(text) > 4000
+        or omitted
+        or queued.attachment_ids
+    ):
+        raise _invalid_stored_input()
     if omitted:
         if not queued.client_request_id.endswith(OMITTED_MEDIA_SUFFIX):
             raise _invalid_stored_input()
@@ -90,9 +105,9 @@ def _stored_omission(queued: ConversationRunInput) -> bool:
 
 
 async def _authorized_omission(
-    db: AsyncSession, context: OrgContext, queued: ConversationRunInput
+    db: AsyncSession, context: OrgContext, queued: ConversationRunInput, *, workflow: bool = False
 ) -> bool:
-    omitted = _stored_omission(queued)
+    omitted = _stored_omission(queued, workflow=workflow)
     try:
         if not isinstance(queued.attachment_ids, list):
             raise ValueError
@@ -111,6 +126,7 @@ async def validate_ag_ui_queue_delivery(
     queued: ConversationRunInput,
     *,
     selected_checkpoint_id: str | None = None,
+    conversation_source: str | None = None,
 ) -> bool:
     """Return the true omission marker only after verifying its bound input and files."""
     if not await db.scalar(select(bound_ag_ui_input(context, queued.conversation_id, queued.id))):
@@ -126,7 +142,9 @@ async def validate_ag_ui_queue_delivery(
         raise ConflictError(
             "queue_branch_unpinned", "The queued run has no recorded branch checkpoint"
         )
-    return await _authorized_omission(db, context, queued)
+    return await _authorized_omission(
+        db, context, queued, workflow=conversation_source == WORKFLOW_EDIT_SOURCE
+    )
 
 
 async def public_queue_edit(
@@ -138,6 +156,11 @@ async def public_queue_edit(
     """Preserve native graph edits for legacy rows; validate a bound command's user delta."""
     if not await db.scalar(select(bound_ag_ui_input(context, queued.conversation_id, queued.id))):
         return payload
+    source = await db.scalar(
+        select(Conversation.source).where(Conversation.id == queued.conversation_id)
+    )
+    if source in PRIVATE_CHAT_SOURCES:
+        raise HTTPException(422, "Private chat inputs cannot be edited in the queue")
     omitted = await _authorized_omission(db, context, queued)
     if payload.keys() - {"messages", PUBLIC_RESOURCE_CONTEXT_KEY}:
         raise HTTPException(422, "Unsupported AG-UI queue input fields")

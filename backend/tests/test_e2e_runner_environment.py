@@ -19,20 +19,10 @@ def _environment(tmp_path: Path, project: Project = "scripted-smoke") -> dict[st
     return build_lane_environment("scripted", project, dsns, tmp_path)
 
 
-@pytest.mark.parametrize("runtime", ["legacy", "langgraph_v3", "ag_ui"])
-def test_valid_chat_runtime_is_forwarded(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, runtime: str
-) -> None:
-    monkeypatch.setenv("NEXT_PUBLIC_CHAT_RUNTIME", runtime)
+def test_transport_override_is_ignored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("NEXT_PUBLIC_CHAT_RUNTIME", "langgraph_v3")
 
-    assert _environment(tmp_path)["NEXT_PUBLIC_CHAT_RUNTIME"] == runtime
-
-
-def test_invalid_chat_runtime_is_rejected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("NEXT_PUBLIC_CHAT_RUNTIME", "experimental")
-
-    with pytest.raises(E2eContractError, match="invalid_chat_runtime"):
-        _environment(tmp_path)
+    assert "NEXT_PUBLIC_CHAT_RUNTIME" not in _environment(tmp_path)
 
 
 def test_capture_tour_is_limited_to_scripted_capture(

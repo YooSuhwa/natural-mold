@@ -2,7 +2,7 @@ import { act } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgUiActivityProvider } from '@/lib/ag-ui/activity-context'
 import { apiFetch } from '@/lib/api/client'
-import { dispatchMoldyBranchSwitched } from '@/lib/chat/langgraph-runtime/branch-switch-events'
+import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
 import { CompactionSummary } from '../compaction-summary'
 

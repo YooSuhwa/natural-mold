@@ -25,7 +25,8 @@ export default function AgentNewPage() {
   function handleChatSubmit() {
     const text = input.trim()
     if (!text) return
-    router.push(`/agents/new/conversational?initialMessage=${encodeURIComponent(text)}`)
+    const params = new URLSearchParams({ initialMessage: text, requestId: crypto.randomUUID() })
+    router.push(`/agents/new/conversational?${params}`)
   }
 
   const examples = t.raw('examples.items') as ExamplePrompt[]
@@ -119,6 +120,7 @@ function ChatInput({
   return (
     <div className="moldy-create-input group relative">
       <textarea
+        aria-label={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {

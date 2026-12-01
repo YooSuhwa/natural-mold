@@ -37,6 +37,7 @@ from tests.integration.test_conversation_queue_concurrency import (
     _postgres_session_factory,
     _seed_conversation,
 )
+from tests.test_chat_steer_routes import steer_envelope, steer_receipt
 
 pytestmark = pytest.mark.integration
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -54,9 +55,11 @@ class ActiveChat:
     def receipt_url(self) -> str:
         return f"/api/conversations/{self.conversation_id}/runs/{self.run_id}/steers"
 
-    async def send(self, key: UUID, text: str) -> Response:
+    async def send(self, key: UUID, text: str, *, target: UUID | None = None) -> Response:
+        conversation_id = target or self.conversation_id
         return await self.client.post(
-            self.receipt_url, json={"text": text, "client_request_id": str(key)}
+            f"/api/conversations/{conversation_id}/ag-ui/runs",
+            json=steer_envelope(conversation_id, self.run_id, key=key, text=text),
         )
 
 
@@ -110,8 +113,9 @@ async def test_concurrent_admissions_keep_one_receipt_per_request(active_chat: A
     async with asyncio.timeout(30):
         responses = await asyncio.gather(*(active_chat.send(key, text) for key, text in requests))
     assert [response.status_code for response in responses] == [200] * len(requests)
-    assert responses[0].json() == responses[1].json()
-    assert len({response.json()["id"] for response in responses}) == 3
+    decoded = [steer_receipt(response) for response in responses]
+    assert decoded[0] == decoded[1]
+    assert len({receipt["id"] for receipt in decoded}) == 3
 
     conflict = await active_chat.send(first, "different directive")
     assert conflict.status_code == 409
@@ -137,18 +141,16 @@ async def test_other_tenant_of_same_user_cannot_read_or_submit(active_chat: Acti
         db.add(OrganizationMember(tenant_id=tenant.id, org_id=org.id, user_id=active_chat.user_id))
         await db.commit()
     active_chat.client.cookies.set(ACTIVE_ORG_COOKIE, str(org.id))
-    for method in ("get", "post"):
-        body = (
-            {"text": "owner-only directive", "client_request_id": str(key)}
-            if method == "post"
-            else None
-        )
-        foreign = await active_chat.client.request(method, active_chat.receipt_url, json=body)
-        missing = await active_chat.client.request(
-            method,
-            f"/api/conversations/{uuid4()}/runs/{uuid4()}/steers",
-            json=body,
-        )
+    for foreign, missing in (
+        (
+            await active_chat.client.get(active_chat.receipt_url),
+            await active_chat.client.get(f"/api/conversations/{uuid4()}/runs/{uuid4()}/steers"),
+        ),
+        (
+            await active_chat.send(key, "owner-only directive"),
+            await active_chat.send(key, "owner-only directive", target=uuid4()),
+        ),
+    ):
         assert foreign.status_code == missing.status_code == 404
         assert foreign.json() == missing.json()
 
@@ -190,7 +192,7 @@ async def test_terminal_race_and_repeated_recovery_enqueue_each_accepted_input_o
         await asyncio.gather(reconcile(), reconcile())
     duplicate = await active_chat.send(first_key, "first directive")
     assert duplicate.status_code == 200
-    assert duplicate.json()["id"] == first.json()["id"]
+    assert steer_receipt(duplicate)["id"] == steer_receipt(first)["id"]
     assert (await active_chat.send(uuid4(), "too late")).status_code == 409
     accepted_keys = {first_key, racing_key} if racing.status_code == 200 else {first_key}
     async with active_chat.sessions() as db:
@@ -230,7 +232,7 @@ async def test_new_worker_confirms_only_steers_observed_by_model_after_worker_cr
     context = unit_context(active_chat.user_id)
     submitted = await active_chat.send(uuid4(), "use domestic sources")
     assert submitted.status_code == 200
-    receipt_id = submitted.json()["id"]
+    receipt_id = steer_receipt(submitted)["id"]
     url = make_url(os.environ["INTEGRATION_DATABASE_URL"])
     dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
     worker_env = {
@@ -325,8 +327,10 @@ async def test_held_receipt_retry_racing_resume_is_delivered_once(active_chat: A
         await conversation_run_service.transition_run(db, parent, "interrupted", interrupt_id="A")
         await db.commit()
     held = await active_chat.send(key, "Keep this instruction through approval")
-    assert held.status_code == 200 and held.json()["status"] == "held"
-    receipt_id = UUID(held.json()["id"])
+    assert held.status_code == 200, held.text
+    receipt = steer_receipt(held)
+    assert receipt["status"] == "held"
+    receipt_id = UUID(receipt["id"])
 
     async def resume() -> UUID:
         async with active_chat.sessions() as db:
@@ -350,7 +354,7 @@ async def test_held_receipt_retry_racing_resume_is_delivered_once(active_chat: A
         resumed_id, replay = await asyncio.gather(
             resume(), active_chat.send(key, "Keep this instruction through approval")
         )
-    assert replay.status_code == 200 and replay.json()["id"] == str(receipt_id)
+    assert replay.status_code == 200 and steer_receipt(replay)["id"] == str(receipt_id)
 
     async def claim() -> list[UUID]:
         async with active_chat.sessions() as db:

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { submitAgUiControl } from '@/lib/ag-ui/control-commands'
 import { apiFetch } from './client'
 
 const instruction = z.object({
@@ -66,12 +67,12 @@ export async function sendChildInstruction(
   taskId: string,
   request: ChildInstructionRequest,
 ) {
-  return childTask.parse(
-    await apiFetch<unknown>(`${taskPath(conversationId, taskId)}/instructions`, {
-      method: 'POST',
-      body: JSON.stringify(request),
-    }),
-  )
+  await submitAgUiControl(conversationId, {
+    operation: 'child_instruction',
+    childTaskId: taskId,
+    requestId: request.client_request_id,
+    text: request.text,
+  })
 }
 
 export async function cancelChildTask(conversationId: string, taskId: string) {

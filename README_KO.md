@@ -18,7 +18,7 @@
 
 [기능](#기능) · [빠른 시작](#빠른-시작) · [로컬 개발](#로컬-개발) · [설정](#설정) · [아키텍처](#아키텍처) · [테스트](#테스트) · [문서](#문서)
 
-<!-- project-current-source: migration=i63_ag_ui_run_display; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-01 -->
+<!-- project-current-source: migration=i67_workflow_edit_conversation; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-01 -->
 
 </div>
 
@@ -39,7 +39,7 @@ OpenFGA 모델로 단계적으로 옮길 수 있습니다.
 | 프론트엔드 | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | 백엔드 | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | 에이전트 런타임 | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| 데이터 | PostgreSQL 16, Alembic head `i63_ag_ui_run_display` |
+| 데이터 | PostgreSQL 16, Alembic head `i67_workflow_edit_conversation` |
 | 권한 | 소유자 판정(legacy) 또는 OpenFGA(shadow / enforce), 선택적 PostgreSQL 행 단위 보안(RLS) |
 | 라이선스 | MIT |
 
@@ -240,7 +240,7 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # ENCRYPTION_KEYS, JWT_SECRET 설정
 uv sync
-uv run alembic upgrade head     # head: i63_ag_ui_run_display
+uv run alembic upgrade head     # head: i67_workflow_edit_conversation
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
@@ -268,16 +268,10 @@ pnpm dev
 
 ### 채팅 통신과 원복
 
-기존 설치를 갱신할 때는 백엔드 마이그레이션을 `i63_ag_ui_run_display`까지
-적용합니다. 갱신된 백엔드에 기존 채팅 통신을 다시 연결하려면 프런트엔드를
-다음과 같이 빌드합니다.
-
-```bash
-NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
-```
-
-프런트엔드를 별도로 빌드할 때는 `pnpm build`에 같은 환경변수를 지정합니다. 두 방식은
-같은 DB에 저장된 대화를 사용합니다.
+브라우저 채팅에는 AG-UI를 사용합니다. 기존 설치를 갱신할 때는 백엔드
+마이그레이션을 `i67_workflow_edit_conversation`까지 적용합니다. 배포를
+원복하기 전에 현재 스키마를 적용한 복제 DB에서 직전 호환 서버와 프런트엔드
+이미지 조합을 검증합니다.
 
 ## 설정
 
@@ -300,7 +294,6 @@ NEXT_PUBLIC_CHAT_RUNTIME=langgraph_v3 docker compose up -d --build frontend
 | `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8001` | 프론트엔드. 빌드할 때 번들에 들어갑니다. |
 | `CHAT_RUN_RECOVERY_ENABLED` | `true` | 등록된 채팅의 소유 API가 heartbeat를 보내지 않으면 다른 API가 같은 런을 이어받습니다. `false`로 두면 새 채팅 등록을 멈추고, 소유자를 잃은 기존 런은 일반 스위프에서 종료합니다. |
 | `CHAT_RUN_EXECUTION` | `worker` | 채팅·트리거·Agent API 실행을 해당 유형의 워커가 맡습니다. 워커가 없거나 `api`로 설정하면 API 프로세스에서 실행합니다. |
-| `NEXT_PUBLIC_CHAT_RUNTIME` | `ag_ui` | 일반·사이드 채팅 통신 방식. 이전 방식은 빌드할 때 `langgraph_v3`를 지정합니다. |
 | `CONVERSATION_GOALS_ENABLED` | `true` | 완료 조건이 있는 목표의 운영자 비상 정지. 사용 여부는 기능 설정 `chat.goals`(회사, 조직 순)로 정합니다. 목표가 혼자 갈 수 있는 범위도 같은 화면에서 정합니다: `chat.goals.max_followups`(기본 3), `chat.goals.max_no_progress`(기본 3), `chat.goals.max_cost_usd`(후속 실행 추정 비용, 기본 20). 조직은 회사 상한 안에서 고릅니다. 에이전트 편집자는 그 에이전트 대화에서 목표를 끌 수 있습니다(실행 정책 `goals.enabled`). |
 | `CONVERSATION_GOAL_ORG_IDS` | `[]` | `chat.goals` 설정이 생기기 전에 등록한 조직. 회사나 조직이 설정을 저장하기 전까지 목표를 계속 사용하며, 새 등록은 설정으로 합니다. |
 | `CHAT_STEER_ENABLED` | `true` | 실행 중 보충 지시의 비상 정지입니다. 사용 여부는 회사 설정과 조직 설정의 기능 항목에서 정합니다(개인 테넌트 기본 켬, 회사 테넌트 기본 끔). |

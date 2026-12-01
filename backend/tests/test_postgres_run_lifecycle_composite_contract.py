@@ -103,10 +103,11 @@ def test_composite_child_selects_exactly_two_integration_files(
     # When the internal composite scenario starts its only child process.
     exit_code, _ = run_test_child(environment, "run-lifecycle+stream-resume")
 
-    # Then one pytest invocation contains exactly the two approved files.
+    # Then one pytest invocation covers lifecycle, replay and read revocation.
     assert exit_code == 0
-    assert commands[0][4:6] == [
+    assert commands[0][4:7] == [
         "tests/integration/test_conversation_run_lifecycle.py",
-        "tests/integration/test_stream_resume.py",
+        "tests/integration/test_ag_ui_v1_read_faults_postgres.py",
+        "tests/authz/test_ag_ui_read_access_integration.py",
     ]
     assert len(commands) == 1

@@ -99,8 +99,18 @@ test.describe('Public share link', () => {
     const anon = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     try {
       const pub = await anon.newPage()
+      const ownerChatRequests: string[] = []
+      pub.on('request', (outgoing) => {
+        const path = new URL(outgoing.url()).pathname
+        if (/^\/api\/(conversations|builder)\/|\/assistant\/message|\/conversations\/start/.test(path)) {
+          ownerChatRequests.push(`${outgoing.method()} ${path}`)
+        }
+      })
       await pub.goto(`${FRONTEND}/shared/${shareToken}`)
-      await expect(pub.getByText(message)).toBeVisible({ timeout: 15_000 })
+      const transcript = pub.locator('[data-slot="moldy-shared-transcript"]')
+      await expect(transcript.getByText(message)).toBeVisible({ timeout: 15_000 })
+      await expect(pub.getByRole('textbox')).toHaveCount(0)
+      expect(ownerChatRequests).toEqual([])
     } finally {
       await anon.close()
     }

@@ -1,9 +1,10 @@
 import type { Request } from '@playwright/test'
 
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
+import { readAgUiRunInput } from './helpers/ag-ui-run-receipt'
 import { readinessServer } from './helpers/readiness-server'
-import { commandMethod, sendMessage } from './langgraph-v3-helpers'
 import { isSeededScriptedModel } from './helpers/scripted-model'
+import { sendMessage } from './langgraph-v3-helpers'
 
 // Plan 16.5 E2E #4 (G-04): "per_user MCP가 붙은 에이전트: 점검 패널에서 연결하기 → 시작".
 // The agent and the chat run are real (scripted model); the readiness, credential and
@@ -77,8 +78,10 @@ test.describe('Readiness panel → connect → start (E2E #4)', () => {
     const refused: Request[] = []
     try {
       await server.install(page, agentId)
-      await page.route('**/langgraph/threads/*/commands', async (route) => {
-        if (commandMethod(route.request()) !== 'run.start') return route.fallback()
+      await page.route('**/api/conversations/*/ag-ui/runs', async (route) => {
+        const input = readAgUiRunInput(route.request())
+        if (!input || input.resume?.length || input.messages.at(-1)?.role !== 'user')
+          return route.fallback()
         refused.push(route.request())
         await route.fulfill({
           status: 409,

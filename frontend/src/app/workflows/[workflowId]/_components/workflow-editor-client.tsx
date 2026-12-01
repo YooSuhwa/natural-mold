@@ -515,6 +515,7 @@ function Editor({ detail, onReload }: { detail: WorkflowDetail; onReload: () => 
             <AiEditPanel
               workflowId={detail.id}
               revision={revision}
+              authorized={canEdit}
               canSend={canEdit && status === 'saved'}
               proposal={proposal}
               onProposal={onProposal}

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 import sqlalchemy as sa
+from fastapi.responses import StreamingResponse
 from httpx import AsyncClient
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,10 +23,9 @@ from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.job import Job
 from app.models.workflow import WorkflowRun, WorkflowStepRun
-from app.routers import conversation_agent_protocol_interrupts
-from app.services.conversation_resume_types import ThreadInterrupt
+from app.services import ag_ui_delivery_resume, ag_ui_resume
+from app.services.ag_ui_pending_checkpoint import PendingCheckpoint
 from app.workflows import agent_step, tool_waits
-from tests.authz.g03_support import commands_url, respond_command
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.test_approval_inbox import _started
@@ -248,21 +249,56 @@ async def test_the_chat_resume_path_keeps_the_workflow_steps_configuration(
     conversation = await db.get(Conversation, origin.conversation_id)
     assert conversation is not None
 
-    async def checkpoint(*_: Any) -> list[ThreadInterrupt]:
-        return [{"id": "int-1", "value": MAIL, "ns": []}]
+    checkpoint_id = str(uuid.uuid4())
+    pending = PendingCheckpoint(
+        checkpoint_id=checkpoint_id,
+        interrupts=[{"id": "int-1", "value": MAIL, "ns": []}],
+        expires_at={},
+    )
+    for service in (ag_ui_resume, ag_ui_delivery_resume):
+        monkeypatch.setattr(service, "read_pending_checkpoint", AsyncMock(return_value=pending))
+
+    async def detached_response(*_: Any) -> StreamingResponse:
+        return StreamingResponse(iter([": accepted\n\n"]), media_type="text/event-stream")
 
     monkeypatch.setattr(
-        conversation_agent_protocol_interrupts, "_checkpoint_interrupts", checkpoint
+        "app.routers.conversation_ag_ui_commands.ag_ui_run_response", detached_response
     )
-    started = _started(monkeypatch)
+    started = _started(
+        monkeypatch, "app.services.conversation_run_queue_worker.start_conversation_run"
+    )
     response = await client.post(
-        commands_url(conversation),
-        json=respond_command({"decisions": [{"type": "approve"}]}, iid="int-1"),
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json={
+            "threadId": str(conversation.id),
+            "runId": str(uuid.uuid4()),
+            "protocolVersion": "1.0",
+            "messages": [],
+            "resume": [
+                {
+                    "interruptId": "int-1",
+                    "status": "resolved",
+                    "payload": {"decisions": [{"type": "approve"}]},
+                }
+            ],
+        },
     )
     assert response.status_code == 200, response.text
+    resume = await db.scalar(
+        sa.select(ConversationRun).where(ConversationRun.parent_run_id == origin.id)
+    )
+    assert resume is not None
     [launch] = started
     cfg = launch["cfg"]
     assert (cfg.run_path, cfg.output_schema, cfg.unattended_approval) == (
+        "workflow",
+        CLASSIFY_SCHEMA,
+        "wait",
+    )
+    rebuilt = launch["config_transform"](
+        replace(cfg, run_path="chat", unattended_approval="block", output_schema=None)
+    )
+    assert (rebuilt.run_path, rebuilt.output_schema, rebuilt.unattended_approval) == (
         "workflow",
         CLASSIFY_SCHEMA,
         "wait",

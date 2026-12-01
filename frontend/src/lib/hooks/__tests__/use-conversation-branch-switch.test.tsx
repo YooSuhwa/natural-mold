@@ -4,14 +4,14 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { conversationsApi } from '@/lib/api/conversations'
 import { conversationKeys } from '@/lib/hooks/use-conversations'
-import { dispatchMoldyBranchSwitched } from '@/lib/chat/langgraph-runtime/branch-switch-events'
+import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
 import { useConversationBranchSwitch } from '@/lib/hooks/use-conversation-branch-switch'
 
 vi.mock('@/lib/api/conversations', () => ({
   conversationsApi: { switchBranch: vi.fn() },
 }))
 
-vi.mock('@/lib/chat/langgraph-runtime/branch-switch-events', () => ({
+vi.mock('@/lib/chat/branch-switch-events', () => ({
   dispatchMoldyBranchSwitched: vi.fn(),
 }))
 

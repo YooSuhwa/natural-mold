@@ -22,11 +22,17 @@ _MEMORY_SHAPE = {
     "valid_until": True,
 }
 _B08_ADDED_COLUMN_NULLABILITY = {
+    "builder_sessions": {"conversation_id": True},
     "conversations": {
         "agent_archived_at_snapshot": True,
         "agent_lifecycle_state": False,
         "agent_purged_at": True,
         "memory_external_content_at": True,  # 순번 15 (i21, memory plan 5.3-1)
+        "assistant_target_id": True,
+        "assistant_panel": True,
+        "assistant_initial_text": True,
+        "assistant_creation_digest": True,
+        "workflow_edit_target_id": True,
     },
     # tool-governance (i36, plan 3.3): the tool's / server's own approval default.
     # i38 (plan 3.7): registration review state; a server keeps the approved fingerprint.
@@ -82,6 +88,11 @@ _B08_REMOVED_FOREIGN_KEYS = {
     "conversation_artifacts": {(("agent_id",), ("agents.id",), "CASCADE")},
 }
 _B08_ADDED_FOREIGN_KEYS = {
+    "builder_sessions": {(("conversation_id",), ("conversations.id",), "SET NULL")},
+    "conversations": {
+        (("assistant_target_id",), ("agents.id",), "SET NULL"),
+        (("workflow_edit_target_id",), ("workflows.id",), "SET NULL"),
+    },
     "conversation_artifacts": {(("agent_id",), ("agents.id",), "SET NULL")},
     "agents": {(("llm_credential_delegated_by",), ("users.id",), "SET NULL")},  # F-01
     # 순번 15 (i21): supersession, approver and revoker.

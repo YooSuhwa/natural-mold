@@ -16,13 +16,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.e2e_scripted_model import E2EScriptedChatModel
+from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.memory import MemoryRecall, MemoryRecallRun
 from app.services import memory_lifecycle, memory_vectors, model_service
+from tests.authz.g03_support import ag_ui_run_input
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.integration._seed import seed_conversation_with_agent
 from tests.integration.run_status_wait import wait_for_run_status
+from tests.test_conversations_router import completed_local_run as completed_local_run
 from tests.test_memory_recall import _save
 from tests.test_memory_recall_policy import _evaluated_report
 from tests.test_memory_vectors import _embedding, _tenant
@@ -30,13 +33,18 @@ from tests.test_memory_vectors import _embedding, _tenant
 
 @pytest.mark.asyncio
 async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_outage(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    completed_local_run: None,
 ) -> None:
     question = "주간 보고서 양식"
     approved = "주간 보고서 양식은 파란 표지로 작성한다."
     revoked = "주간 보고서 양식은 보라색 봉투에 넣는다."
     answer = "파란 표지를 사용합니다."
     conversation_id = await seed_conversation_with_agent(model_provider="openai_compatible")
+    client.cookies.set(settings.cookie_name_access, create_access_token(TEST_USER_ID))
     context = unit_context(TEST_USER_ID)
     seen: list[list[BaseMessage]] = []
     sent_to_embedding: list[tuple[bytes, dict[str, Any]]] = []
@@ -101,17 +109,19 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
         keep = await _save(db, approved)
         remove = await _save(db, revoked)
         assert await memory_lifecycle.revoke(db, context=context, memory_id=remove.id, reason=None)
-        response = await client.post(
-            f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
-            json={
-                "id": 1,
-                "method": "run.start",
-                "params": {"input": {"messages": [{"role": "user", "content": question}]}},
-            },
-        )
+        async with asyncio.timeout(10):
+            response = await client.post(
+                f"/api/conversations/{conversation_id}/ag-ui/runs",
+                json=ag_ui_run_input(
+                    conversation_id,
+                    messages=[{"id": "memory-question", "role": "user", "content": question}],
+                ),
+            )
         assert response.status_code == 200, response.text
-        run_id = response.json()["result"]["run_id"]
-        await wait_for_run_status(run_id, "completed")
+        run_id = response.headers["x-moldy-run-id"]
+        public_run_id = response.headers["x-run-id"]
+        completed = await wait_for_run_status(run_id, "completed")
+        assert completed.input_preview is None
 
     assert sent_to_embedding == [
         (
@@ -131,9 +141,9 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
     assert list(
         await db.scalars(select(MemoryRecall.record_id).where(MemoryRecall.run_id == run_id))
     ) == [keep.id]
-    replay = await client.post(
-        f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/stream/events",
-        json={"channels": ["messages"]},
+    replay = await client.get(
+        f"/api/conversations/{conversation_id}/ag-ui/stream",
+        params={"runId": public_run_id},
     )
     assert replay.status_code == 200 and answer in replay.text
     assert revoked not in replay.text

@@ -35,61 +35,11 @@
     },
     {
       "rule": "routers_to_models",
-      "importer": "app.routers.chat_resume_entries",
-      "imported": "app.models.message_event"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.chat_run_entries",
-      "imported": "app.models.message_event"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_ag_ui",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_ag_ui",
-      "imported": "app.models.conversation_run"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_ag_ui",
-      "imported": "app.models.message_event"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_attach",
-      "imported": "app.models.conversation_run"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_commands",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_interrupts",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
       "importer": "app.routers.conversation_agent_protocol_legacy",
       "imported": "app.models.message_event"
     },
     {
       "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_replay",
-      "imported": "app.models.message_event"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_resume_redaction",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
       "importer": "app.routers.conversation_agent_protocol_runtime",
       "imported": "app.models.conversation"
     },
@@ -97,16 +47,6 @@
       "rule": "routers_to_models",
       "importer": "app.routers.conversation_agent_protocol_runtime",
       "imported": "app.models.message_event"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_stale",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_agent_protocol_stale",
-      "imported": "app.models.conversation_run"
     },
     {
       "rule": "routers_to_models",
@@ -116,16 +56,6 @@
     {
       "rule": "routers_to_models",
       "importer": "app.routers.conversation_agent_protocol_state_snapshot",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_branch_entries",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_branches",
       "imported": "app.models.conversation"
     },
     {
@@ -140,58 +70,8 @@
     },
     {
       "rule": "routers_to_models",
-      "importer": "app.routers.conversation_messages",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_messages",
-      "imported": "app.models.message_event"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_protocol_fork",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_protocol_persistence",
-      "imported": "app.models.conversation_run"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_protocol_persistence",
-      "imported": "app.models.conversation_run_input"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_protocol_response",
-      "imported": "app.models.conversation_run"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_protocol_start",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
       "importer": "app.routers.conversation_run_cancel",
       "imported": "app.models.conversation_run"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_runs",
-      "imported": "app.models.conversation"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_runs",
-      "imported": "app.models.conversation_run"
-    },
-    {
-      "rule": "routers_to_models",
-      "importer": "app.routers.conversation_runs",
-      "imported": "app.models.message_event"
     },
     {
       "rule": "routers_to_models",
@@ -485,14 +365,6 @@
     }
   ],
   "legacy_cyclic_edges": [
-    {
-      "importer": "app.agent_runtime.ag_ui_adapter",
-      "imported": "app.agent_runtime.ag_ui_streaming"
-    },
-    {
-      "importer": "app.agent_runtime.ag_ui_streaming",
-      "imported": "app.agent_runtime.ag_ui_adapter"
-    },
     {
       "importer": "app.agent_runtime.agent_invoke_runner",
       "imported": "app.agent_runtime.agent_stream_facade_bindings"

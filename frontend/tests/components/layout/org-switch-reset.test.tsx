@@ -23,7 +23,6 @@ import {
 } from '@/lib/providers/org-context-provider'
 import { useRegisterUnsavedOrgDraft } from '@/lib/org-scope/unsaved-drafts'
 import { finishOrgSwitch, withOrgScopeSignal } from '@/lib/org-scope/org-scope-signal'
-import { createMoldyAgentTransport } from '@/lib/chat/langgraph-runtime/moldy-agent-transport'
 import { storeFixInitialMessage } from '@/lib/agents/fix-message-handoff'
 import * as chatArtifactsStore from '@/lib/stores/chat-artifacts'
 import * as chatDataUiStore from '@/lib/stores/chat-data-ui'
@@ -409,31 +408,6 @@ describe('org-scoped request signal', () => {
     expect(withOrgScopeSignal('/api/agents')?.aborted).toBe(false)
     // A token from the previous generation stays aborted.
     expect(signalForOrgScope(token, '/api/agents')?.aborted).toBe(true)
-  })
-
-  it('a LangGraph transport from the previous org never reopens its event stream', async () => {
-    const { beginOrgSwitch, finishOrgSwitch } = await import('@/lib/org-scope/org-scope-signal')
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockImplementation(() => new Promise<Response>(() => undefined))
-    type Params = Parameters<ReturnType<typeof createMoldyAgentTransport>['openEventStream']>[0]
-    const params = { channels: ['values'] } as unknown as Params
-
-    const current = createMoldyAgentTransport('conv-now-1', 'agent-now-1')
-    current.openEventStream(params)
-    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
-
-    const stale = createMoldyAgentTransport('conv-prev-1', 'agent-prev-1')
-    act(() => beginOrgSwitch())
-    act(() => finishOrgSwitch())
-    fetchSpy.mockClear()
-    const handle = stale.openEventStream(params)
-    await handle.ready
-    const events: unknown[] = []
-    for await (const event of handle.events) events.push(event)
-    expect(events).toEqual([])
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    expect(fetchSpy).not.toHaveBeenCalled()
   })
 
   it('the AbortSignal.any fallback detaches its listeners once settled', async () => {

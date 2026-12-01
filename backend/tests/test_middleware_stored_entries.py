@@ -69,7 +69,7 @@ async def test_builder_finalization_keeps_only_offered_types(db: AsyncSession) -
     await _seed_model(db)
     await db.commit()
     session = await create_session(db, unit_context(TEST_USER_ID), "봇")
-    session.status = BuilderStatus.CONFIRMING
+    session.status = BuilderStatus.PREVIEW
     session.draft_config = {
         "name": "Bot",
         "system_prompt": "p",
@@ -88,7 +88,7 @@ async def test_builder_finalization_keeps_only_offered_types(db: AsyncSession) -
     }
     await db.commit()
 
-    agent = await confirm_build(db, session, context=unit_context(TEST_USER_ID))
+    agent = await confirm_build(db, session.id, context=unit_context(TEST_USER_ID))
 
     assert agent is not None
     assert agent.middleware_configs == [

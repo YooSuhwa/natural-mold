@@ -20,17 +20,19 @@ from app.models.conversation_run import ConversationRun
 from app.models.notification import Notification
 from app.models.organization import OrganizationMember, TenantMember
 from app.models.user import User
+from app.services import ag_ui_deferred_delivery
 from tests.authz.g03_support import (
+    ag_ui_resume_input,
     approval_payload,
-    commands_url,
-    respond_command,
     resume_runs,
     seed_conversation,
     seed_interrupted,
+    stub_pending_checkpoint,
 )
 from tests.authz.queue_resource_fixture import queue_resource_sql
 from tests.authz.test_private_queue_worker_read_order import private_selects
 from tests.authz.unit_scope_fixture import ensure_unit_scope
+from tests.test_ag_ui_command_http import detached_reader as detached_reader
 
 SECRET = "sk-live-approval-secret-123"
 ASK = {
@@ -174,40 +176,44 @@ async def test_an_expired_request_can_no_longer_be_approved(db: AsyncSession) ->
     assert (expired.status, expired.channel) == ("expired", "expiry")
 
 
-def _no_worker(monkeypatch: pytest.MonkeyPatch, target: str) -> list[dict[str, Any]]:
-    started: list[dict[str, Any]] = []
+def _record_dispatch(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    started: list[uuid.UUID] = []
 
-    async def start(**kwargs: Any) -> None:
-        started.append(kwargs)
+    async def dispatch(run_id: uuid.UUID) -> None:
+        started.append(run_id)
 
-    monkeypatch.setattr(target, start)
+    monkeypatch.setattr(ag_ui_deferred_delivery, "dispatch_ag_ui_run", dispatch)
     return started
 
 
-_PROTOCOL = "app.routers.conversation_agent_protocol.start_conversation_run"
-_REST = "app.routers.chat_resume_entries.start_conversation_run"
 _APPROVE = {"decisions": [{"type": "approve"}, {"type": "approve"}]}
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("detached_reader")
 async def test_the_chat_card_claims_the_request_it_answers(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, row = await _pending(db)
-    started = _no_worker(monkeypatch, _PROTOCOL)
+    started = _record_dispatch(monkeypatch)
     conversation = await db.get(Conversation, run.conversation_id)
     assert conversation is not None
 
-    result = await client.post(commands_url(conversation), json=respond_command(_APPROVE))
+    stub_pending_checkpoint(monkeypatch, "intr-1", _payload())
+    result = await client.post(
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, _APPROVE),
+    )
 
     assert result.status_code == 200, result.text
     [resumed] = await resume_runs(db, conversation)
     await db.refresh(row)
     assert (row.status, row.channel, row.resumed_run_id) == ("approved", "chat", resumed.id)
-    assert len(started) == 1
+    assert started == [resumed.id]
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("detached_reader")
 async def test_late_worker_does_not_reopen_an_approval_after_the_chat_answer(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,8 +223,12 @@ async def test_late_worker_does_not_reopen_an_approval_after_the_chat_answer(
     context = OrgContext(
         user_id=run.user_id, org_id=conversation.org_id, tenant_id=conversation.tenant_id
     )
-    _no_worker(monkeypatch, _PROTOCOL)
-    result = await client.post(commands_url(conversation), json=respond_command(_APPROVE))
+    _record_dispatch(monkeypatch)
+    stub_pending_checkpoint(monkeypatch, "intr-1", _payload())
+    result = await client.post(
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, {"decisions": [{"type": "reject"}] * 2}),
+    )
     assert result.status_code == 200, result.text
     [resumed] = await resume_runs(db, conversation)
     assert resumed.parent_run_id == run.id
@@ -228,7 +238,8 @@ async def test_late_worker_does_not_reopen_an_approval_after_the_chat_answer(
 
     monkeypatch.setattr(recording, "checkpoint_interrupts", checkpoint)
     assert await recording.record_interrupted_run(run.id, context) == []
-    assert await db.scalar(select(ApprovalRequest.id)) is None
+    [reconstructed] = (await db.scalars(select(ApprovalRequest))).all()
+    assert (reconstructed.status, reconstructed.resumed_run_id) == ("rejected", resumed.id)
     assert (
         await db.scalar(select(Notification.id).where(Notification.kind == "approval.requested"))
         is None
@@ -321,17 +332,22 @@ async def test_recorder_skips_an_owner_who_lost_membership_before_the_hook(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("detached_reader")
 async def test_a_card_answer_after_the_inbox_decided_is_stale_and_starts_nothing(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, _row = await _pending(db)
     await service.claim(db, _claim(run, "reject", "reject"))
     await db.commit()
-    started = _no_worker(monkeypatch, _PROTOCOL)
+    started = _record_dispatch(monkeypatch)
     conversation = await db.get(Conversation, run.conversation_id)
     assert conversation is not None
 
-    result = await client.post(commands_url(conversation), json=respond_command(_APPROVE))
+    stub_pending_checkpoint(monkeypatch, "intr-1", _payload())
+    result = await client.post(
+        f"/api/conversations/{conversation.id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, _APPROVE),
+    )
 
     assert result.status_code == 409
     assert result.json()["error"]["code"] == "STALE_INTERRUPT"
@@ -339,18 +355,21 @@ async def test_a_card_answer_after_the_inbox_decided_is_stale_and_starts_nothing
 
 
 @pytest.mark.asyncio
-async def test_the_rest_resume_after_expiry_is_refused(
+@pytest.mark.usefixtures("detached_reader")
+async def test_an_ag_ui_approval_after_expiry_is_refused(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run, row = await _pending(db)
     row.expires_at = service.now() - timedelta(minutes=1)
     await db.commit()
-    started = _no_worker(monkeypatch, _REST)
+    started = _record_dispatch(monkeypatch)
     conversation = await db.get(Conversation, run.conversation_id)
     assert conversation is not None
 
+    stub_pending_checkpoint(monkeypatch, "intr-1", _payload())
     result = await client.post(
-        f"/api/conversations/{run.conversation_id}/messages/resume", json=_APPROVE
+        f"/api/conversations/{run.conversation_id}/ag-ui/runs",
+        json=ag_ui_resume_input(conversation.id, _APPROVE),
     )
 
     assert result.status_code == 409
