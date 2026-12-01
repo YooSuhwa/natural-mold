@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -29,15 +31,20 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.agent_runtime import mcp_cache, runtime_component_builder
 from app.agent_runtime.agent_stream_runner import execute_agent_stream
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
+from app.agent_runtime.mcp_preparation import prepare_mcp_tools
+from app.agent_runtime.prepared_run_input_builder import _interrupts
+from app.agent_runtime.prepared_run_participants import mcp_interrupt_on
+from app.agent_runtime.prepared_run_tool_inputs import prepared_tool_set
 from app.agent_runtime.runtime.interrupts import _build_interrupt_on_policy
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, resolve_runtime_policy
 from app.approvals import tool_modes
 from app.approvals.tool_grants import runtime_name
-from app.guardrails.tool_risk import ToolRiskPolicy, policy_from_actions
+from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent, policy_from_actions
 from app.tools.keys import ToolRef, attach_tool_ref, ref_from_config, ref_of
 from app.tools.risk import attach_tool_risk, mcp_tool_risk, risk_from_tool_config
+from tests.authz.prepared_materialization_testkit import inputs
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
@@ -342,3 +349,43 @@ async def test_the_effective_table_says_ask_exactly_where_the_run_asks(
         }
         ran = {key[call] for call in run.ran}
         assert ran == {k for k, kind in table.items() if kind == "auto"}
+
+
+@pytest.mark.parametrize("servers", [1, 2])
+async def test_a_lease_puts_a_saved_ask_under_the_name_it_gave_the_tool(
+    tmp_path: Path, servers: int
+) -> None:
+    """A prepared lease adds the MCP tools after the marker (``srv_…_<tool>`` on a clash)."""
+    configs = _configs(servers, (DELETE,))
+    root = prepared_tool_set(
+        configs, create_tool=lambda _: None, allow_mcp=True, stored_policy=False
+    )
+    saved = _interrupts(
+        _hitl({DELETE: True}),
+        root,
+        trigger=False,
+        stored=False,
+        bindings=SimpleNamespace(build_interrupt_on_policy=_build_interrupt_on_policy),
+    )
+
+    async def discover(_key: str, config: dict[str, Any], _inject: Any) -> list[BaseTool]:
+        return [_listed(config["url"], DELETE, [])]
+
+    mcp = await prepare_mcp_tools(
+        list(root.mcp_configs), per_server_timeout=5.0, total_timeout=5.0, discover=discover
+    )
+    tools = [item.tool for item in mcp.tools]
+    policy = mcp_interrupt_on(inputs(tmp_path, interrupt_on=saved, mcp_interrupts=True), mcp)
+    company = policy_from_actions(ALLOW)
+    assert company is not None
+    # The lease root's company step (``build_agent_impl``) removes the default asks.
+    settled = apply_to_agent(
+        company, tools=tools, interrupt_on=policy, middleware=[], subagents=[]
+    ).interrupt_on
+
+    names = [tool.name for tool in tools]
+    assert len(names) == servers
+    if servers == 2:
+        assert DELETE not in names
+    assert isinstance(settled, dict)
+    assert {name: settled.get(name) for name in names} == dict.fromkeys(names, True)
