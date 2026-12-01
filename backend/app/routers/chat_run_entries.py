@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import event_names
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker, slice_events_after
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+from app.agent_runtime.runtime.models import validate_middleware_model_routes
 from app.agent_runtime.streaming import format_sse
 from app.authz.conversation_agent_checks import require_scoped_agent_permission
 from app.authz.conversation_scope import require_conversation_agent_id
@@ -59,6 +60,7 @@ async def start_conversation_with_message(
     await db.commit()
     await chat_service.prepare_executable_conversation(db, conv.id, context, agent_checked=True)
     cfg = await resolve_agent_context(db, conv.id, user, context=context)
+    validate_middleware_model_routes(cfg)
     await db.commit()
     handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(
@@ -217,6 +219,7 @@ async def send_message(
 ) -> StreamingResponse:
     agent_id = await chat_service.prepare_executable_conversation(db, conversation_id, context)
     cfg = await resolve_agent_context(db, conversation_id, user, context=context)
+    validate_middleware_model_routes(cfg)
     await db.commit()
     handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(

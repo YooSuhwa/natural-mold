@@ -9,6 +9,7 @@ from ag_ui.core import RunAgentInput
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime.models import validate_middleware_model_routes
 from app.authz.org_context import OrgContext
 from app.conversation_runs.inbox import UserMessage, post_to_inbox
 from app.dependencies import CurrentUser
@@ -76,6 +77,7 @@ async def accept_start(
     cfg = await resolve_agent_context(
         db, conversation.id, user, context=context, checkpoint_id=parsed.checkpoint_id
     )
+    validate_middleware_model_routes(cfg)
     if parsed.operation == "edit" or parsed.operation == "regenerate":
         from app.services.ag_ui_fork import accept_fork
 

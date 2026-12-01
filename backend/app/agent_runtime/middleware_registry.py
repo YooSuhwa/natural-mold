@@ -8,7 +8,7 @@ is not yet installed, build_middleware_instances() returns an empty list.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Literal
 
 logger = logging.getLogger(__name__)
@@ -716,6 +716,14 @@ def never_runs(middleware_type: str) -> bool:
     return middleware_type not in MIDDLEWARE_REGISTRY or is_disabled(middleware_type)
 
 
+def middleware_model_providers(middleware_type: str, params: Any) -> Iterator[str]:
+    schema = MIDDLEWARE_REGISTRY[middleware_type].get("config_schema", {})
+    for key, spec in schema.items():
+        value = params.get(key) if isinstance(params, dict) else None
+        if spec.get("type") == "model" and isinstance(value, str) and ":" in value:
+            yield value.split(":", 1)[0]
+
+
 def run_blocker(
     middleware_type: str, provider: str | None, params: Any = None
 ) -> Literal["skipped", "fails"] | None:
@@ -729,16 +737,8 @@ def run_blocker(
         return "skipped"
     if middleware_type == "openai_moderation" and provider != "openai":
         return "fails"
-    schema = MIDDLEWARE_REGISTRY[middleware_type].get("config_schema", {})
-    for key, spec in schema.items():
-        value = params.get(key) if isinstance(params, dict) else None
-        if (
-            spec.get("type") == "model"
-            and isinstance(value, str)
-            and ":" in value
-            and value.split(":", 1)[0] != provider
-        ):
-            return "fails"
+    if any(route != provider for route in middleware_model_providers(middleware_type, params)):
+        return "fails"
     return None
 
 

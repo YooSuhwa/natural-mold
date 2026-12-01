@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
+from app.agent_runtime.runtime.models import validate_middleware_model_routes
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
@@ -76,6 +77,7 @@ async def edit_message(
     cfg = await resolve_agent_context(
         db, conversation_id, user, context=context, checkpoint_id=checkpoint_id
     )
+    validate_middleware_model_routes(cfg)
     await db.commit()
     handed = await chat_run_handoff.handed()
     accepted = await accept_owned_execution(
@@ -198,6 +200,7 @@ async def regenerate_message(
     cfg = await resolve_agent_context(
         db, conversation_id, user, context=context, checkpoint_id=checkpoint_id
     )
+    validate_middleware_model_routes(cfg)
 
     def guidance(resolved: AgentConfig) -> AgentConfig:
         return with_regeneration_guidance(resolved, target_msg)

@@ -80,6 +80,23 @@ describe('ChatEmptyState', () => {
     expect(screen.queryByText('도구 7')).not.toBeInTheDocument()
   })
 
+  it('서버가 다른 동명 MCP 도구를 중복 키 경고 없이 표시한다', () => {
+    const consoleError = vi.spyOn(console, 'error')
+    try {
+      const agent = makeAgent({
+        mcp_tools: [
+          { id: 'm1', name: 'search', server_id: 'a', server_name: 'Alpha' },
+          { id: 'm2', name: 'search', server_id: 'b', server_name: 'Beta' },
+        ],
+      })
+      render(<ChatEmptyState agent={agent} fallback="시작" />)
+      expect(screen.getAllByText('search')).toHaveLength(2)
+      expect(consoleError.mock.calls.flat().join(' ')).not.toContain('same key')
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
   it('opener가 있으면 템플릿 조회 없이 opener 스타터를 쓴다', () => {
     const agent = makeAgent({
       opener_questions: ['오늘 일정 알려줘'],

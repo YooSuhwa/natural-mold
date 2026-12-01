@@ -18,6 +18,7 @@ from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.dependencies import get_db
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
+from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -43,6 +44,57 @@ def _body(conversation_id: UUID) -> dict[str, Any]:
         "protocolVersion": "1.0",
         "messages": [{"id": "user1", "role": "user", "content": "current turn"}],
     }
+
+
+@pytest.mark.parametrize("transport", ["ag_ui", "langgraph_v3", "legacy"])
+@pytest.mark.parametrize(
+    ("middleware_type", "params", "code"),
+    [
+        ("openai_moderation", {}, "openai_moderation_requires_openai_model"),
+        ("llm_tool_selector", {"model": "anthropic:qa"}, "middleware_model_credential_required"),
+    ],
+)
+async def test_chat_start_rejects_incompatible_middleware_before_accepting_work(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    transport: str,
+    middleware_type: str,
+    params: dict[str, str],
+    code: str,
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
+    conversation_id = await seed_conversation_with_agent(model_provider="e2e_scripted")
+    conversation = await db.get(Conversation, conversation_id)
+    assert conversation is not None
+    agent = await db.get(Agent, conversation.agent_id)
+    assert agent is not None
+    agent.middleware_configs = [{"type": middleware_type, "params": params}]
+    await db.commit()
+
+    if transport == "ag_ui":
+        response = await client.post(_endpoint(conversation_id), json=_body(conversation_id))
+    elif transport == "langgraph_v3":
+        response = await client.post(
+            f"/api/conversations/{conversation_id}/langgraph/threads/{conversation_id}/commands",
+            json={
+                "id": "middleware-start",
+                "method": "run.start",
+                "params": {"input": {"messages": [{"type": "human", "content": "hello"}]}},
+            },
+        )
+        assert response.json()["type"] == "error"
+    else:
+        response = await client.post(
+            f"/api/conversations/{conversation_id}/messages", json={"content": "hello"}
+        )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == code
+    for model in (ConversationRun, ConversationRunInput, AgUiCommandReceipt):
+        assert await db.scalar(select(func.count()).select_from(model)) == 0
 
 
 @pytest.fixture

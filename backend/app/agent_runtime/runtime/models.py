@@ -29,9 +29,9 @@ class MiddlewareModelCredentialRequiredError(AppError):
         super().__init__(
             code="middleware_model_credential_required",
             message=(
-                f"미들웨어 모델({provider})에 사용할 본인의 LLM API 키가 등록되어 있지 않습니다. "
-                "/credentials 페이지에서 해당 제공자의 키를 등록하거나 미들웨어 모델 설정을 "
-                "변경해주세요."
+                f"미들웨어 모델({provider})을 현재 에이전트의 모델 경로에서 사용할 수 없습니다. "
+                "미들웨어 모델을 에이전트와 같은 제공자로 지정하고 에이전트에 연결된 "
+                "자격증명을 확인해 주세요."
             ),
             status=422,
         )
@@ -52,6 +52,40 @@ class OpenAIModerationModelRequiredError(AppError):
 
 
 _MIDDLEWARE_MODEL_FIELDS = frozenset({"model", "fallback_model"})
+
+
+def _require_middleware_model_key(provider: str, keys: dict[str, str | None]) -> str:
+    api_key = keys.get(provider)
+    if not api_key:
+        raise MiddlewareModelCredentialRequiredError(provider)
+    return api_key
+
+
+def _moderation_api_key(cfg: AgentConfig) -> str:
+    from app.agent_runtime.middleware_registry import run_blocker
+
+    if run_blocker("openai_moderation", cfg.provider) == "fails":
+        raise OpenAIModerationModelRequiredError
+    return _require_middleware_model_key("openai", cfg.provider_api_keys or {})
+
+
+def validate_middleware_model_routes(cfg: AgentConfig) -> None:
+    """Check stored model routes before accepting chat work, without building clients."""
+    from app.agent_runtime.middleware_registry import (
+        DEEPAGENT_BUILTIN_TYPES,
+        middleware_model_providers,
+        never_runs,
+    )
+
+    keys = {cfg.provider: (cfg.provider_api_keys or {}).get(cfg.provider)}
+    for config in cfg.middleware_configs or ():
+        kind = str(config.get("type"))
+        if kind in DEEPAGENT_BUILTIN_TYPES or never_runs(kind):
+            continue
+        if kind == "openai_moderation":
+            _moderation_api_key(cfg)
+        for provider in middleware_model_providers(kind, config.get("params")):
+            _require_middleware_model_key(provider, keys)
 
 
 def _resolve_middleware_model_params(
@@ -87,9 +121,7 @@ def _resolve_middleware_model_params(
             val = params.get(field_name)
             if isinstance(val, str) and ":" in val:
                 prov, mname = val.split(":", 1)
-                api_key = provider_api_keys.get(prov)
-                if not api_key:
-                    raise MiddlewareModelCredentialRequiredError(prov)
+                api_key = _require_middleware_model_key(prov, provider_api_keys)
                 route: dict[str, Any] = {}
                 if base_url := (base_urls or {}).get(prov):
                     route["base_url"] = base_url
@@ -116,14 +148,9 @@ def _with_moderation_clients(
     """
     if not any(config.get("type") == "openai_moderation" for config in configs):
         return configs
-    from app.agent_runtime.middleware_registry import run_blocker
     from app.agent_runtime.model_provider_registry import _OPENAI_FAMILY_BASE_URLS
 
-    if run_blocker("openai_moderation", cfg.provider) == "fails":
-        raise OpenAIModerationModelRequiredError
-    api_key = (cfg.provider_api_keys or {}).get("openai")
-    if not api_key:
-        raise MiddlewareModelCredentialRequiredError("openai")
+    api_key = _moderation_api_key(cfg)
     client, async_client = moderation_clients(
         api_key, cfg.base_url or _OPENAI_FAMILY_BASE_URLS["openai"]
     )
