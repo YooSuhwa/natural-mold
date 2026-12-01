@@ -7,6 +7,7 @@ part (a URL can carry ``user:password@`` or a query token), the same in every pr
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from typing import Any
@@ -182,6 +183,35 @@ async def test_names_stay_unique_when_two_servers_give_the_same_prefix(
     assert len(set(names)) == 6
     for name in names:
         assert name.startswith(prefix) and OPENAI.fullmatch(name) and GEMINI.fullmatch(name), name
+
+
+async def test_long_server_names_named_alike_keep_each_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Server names run to 150 characters (``mcp_servers.name``). A label taking the whole 64
+    # would cut off the digest, and two servers named alike would give the same names.
+    alike = ("Engineering Knowledge Base " * 6)[:149]
+    configs = [
+        _config(url, tool, server_id, alike + last)
+        for url, server_id, last in (
+            (SECRET_URL, str(uuid.uuid4()), "A"),
+            (PLAIN_URL, str(uuid.uuid4()), "B"),
+        )
+        for tool in ("search", "fetch")
+    ]
+
+    tools = await _build(
+        monkeypatch, configs, {SECRET_URL: ["search", "fetch"], PLAIN_URL: ["search", "fetch"]}
+    )
+
+    names = {ref_of(tool).key: tool.name for tool in tools}
+    assert len(set(names.values())) == 4
+    for config in configs:
+        name = names[f"mcp:{config['mcp_tool_id']}"]
+        # The digest covers the server's id and the tool's name.
+        material = f"{config['mcp_server_id']}\0{config['mcp_tool_name']}"
+        digest = hashlib.sha256(material.encode()).hexdigest()[:8]
+        assert len(name) <= 64 and f"_{digest}_" in name, name
 
 
 async def test_only_colliding_names_change_and_refs_keep_the_original_name(
