@@ -19,7 +19,12 @@ from app.agent_runtime import mcp_cache
 from app.agent_runtime.mcp_auth_errors import McpAuthError
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.mcp_preparation import McpPreparationError, prepare_mcp_tools
-from app.agent_runtime.mcp_tool_loader import _build_mcp_tools, _server_key, _url_to_server_key
+from app.agent_runtime.mcp_tool_loader import (
+    _build_mcp_tools,
+    _plan_mcp_servers,
+    _server_key,
+    _url_to_server_key,
+)
 from app.security import key_provider
 from app.security.cipher import CipherKey
 from app.tools.keys import ref_of
@@ -352,6 +357,50 @@ async def test_urls_that_differ_only_in_credentials_never_share_a_connection(
     assert len({tool.name for tool in both}) == 2
 
 
+@pytest.mark.parametrize(
+    ("a_url", "b_url"),
+    [
+        # ``urlparse`` cut ``;params`` off the path and dropped them, credential and all.
+        (
+            "https://mcp.example.test/mcp;key=ALICE-SECRET",
+            "https://mcp.example.test/mcp;key=BOB-SECRET",
+        ),
+        ("https://mcp.example.test/mcp;", "https://mcp.example.test/mcp"),  # another path still
+        # Without the scheme, the https server's calls could go out over http.
+        ("http://mcp.example.test/mcp", "https://mcp.example.test/mcp"),
+        # ".", ":" and "/" all became "_": two hosts.
+        ("https://mcp.corp.co.kr/mcp", "https://mcp.corp.co/kr/mcp"),
+    ],
+    ids=["path-params", "empty-params", "scheme", "dot-or-slash"],
+)
+def test_distinct_urls_never_share_a_key_or_a_connection(a_url: str, b_url: str) -> None:
+    # One key is one connection: the second server's tools would be listed and called at the
+    # first one's URL, with the first one's credentials.
+    a = _config(a_url, "search", str(uuid.uuid4()), "Hub A")
+    b = _config(b_url, "fetch", str(uuid.uuid4()), "Hub B")
+
+    plan = _plan_mcp_servers([a, b])
+
+    planned = sorted((server["url"], server["tools"]) for server in plan.servers.values())
+    assert planned == sorted([(a_url, ["search"]), (b_url, ["fetch"])])
+    keys = [_url_to_server_key(url) for url in (a_url, b_url)]
+    assert len(set(keys)) == 2
+    # No key holds a credential, and a URL gives the same key on every call.
+    assert not any("SECRET" in key for key in keys)
+    assert keys == [_url_to_server_key(url) for url in (a_url, b_url)]
+
+
+def test_a_trailing_slash_names_the_same_server() -> None:
+    configs = [
+        _config("https://mcp.example.test/mcp/", "search", None, None),
+        _config("https://mcp.example.test/mcp", "fetch", None, None),
+    ]
+
+    [server] = _plan_mcp_servers(configs).servers.values()
+
+    assert server["tools"] == ["fetch", "search"]
+
+
 async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -381,8 +430,8 @@ async def test_keys_and_lease_ids_of_a_credentialed_url_need_the_master_key(
     assert other_key != key and other_reason != reason
     # Fixed values: one master key gives the same ones in every process (a HiTL resume
     # prepares the lease again, maybe in another worker).
-    assert key == "c444a5a8ba949f85@mcp_example_test_mcp"
-    assert reason == "discovery:srv_441f155e2af3b844"
+    assert key == "https://c404f72f6a7b67b4@mcp.example.test/mcp"
+    assert reason == "discovery:srv_cadee25b11d23072"
 
 
 @pytest.mark.asyncio

@@ -9,7 +9,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from langchain_core.tools import BaseTool, StructuredTool
 
@@ -38,25 +38,28 @@ def _auth_config_to_headers(auth_config: dict[str, str] | None) -> dict[str, str
 
 
 def _url_to_server_key(url: str) -> str:
-    """MCP 서버 URL을 고유 키로 변환 (호스트 + 경로 포함).
+    """MCP 서버 URL을 고유 키로 변환: ``<scheme>://[<digest>@]<host><path>``.
 
-    The parts that can carry credentials, userinfo (``user:password@``) and the query, enter
-    as a digest only: two URLs that differ only there stay two connections and two cache
-    entries, and no key carries the credentials themselves. The digest is keyed with the
-    active master key: without a server id, lease ids (``srv_<id>``, in tool names and
-    failure reasons) and renamed tool names come from this key, so a plain hash would let
-    anyone who sees one and knows the host and path test guesses of a short token offline.
-    Not a per-process key: a HiTL resume rebuilds those names, maybe in another process.
-    Rotating the master key changes them, as rotating the credential does.
+    Every part that tells two endpoints apart stays (scheme, host and port, path; a trailing
+    ``/`` aside): URLs that share a key share a connection, which calls the second server's
+    tools at the first one's URL with the first one's credentials. The parts that can carry
+    credentials, userinfo (``user:password@``), path parameters (``;key=…``, from the first
+    ``;`` on) and the query, enter as a digest only: two URLs that differ only there stay two
+    connections and two cache entries, and no key carries the credentials themselves. The
+    digest is keyed with the active master key: without a server id, lease ids (``srv_<id>``,
+    in tool names and failure reasons) and renamed tool names come from this key, so a plain
+    hash would let anyone who sees one and knows the host and path test guesses of a short
+    token offline. Not a per-process key: a HiTL resume rebuilds those names, maybe in
+    another process. Rotating the master key changes them, as rotating the credential does.
     """
-    parsed = urlparse(url)
-    userinfo, _, host = parsed.netloc.rpartition("@")
-    if userinfo or parsed.query:
-        secret = f"{userinfo}?{parsed.query}".encode()  # the netloc never holds a "?"
+    parts = urlsplit(url)
+    userinfo, _, host = parts.netloc.rpartition("@")
+    path, semicolon, params = parts.path.rstrip("/").partition(";")
+    if userinfo or semicolon or parts.query:
+        secret = json.dumps([userinfo, params, parts.query]).encode()
         digest = hmac.digest(get_active_key().raw, b"moldy:mcp-server-key:v1\0" + secret, "sha256")
         host = f"{digest.hex()[:16]}@{host}"
-    key = host + parsed.path.rstrip("/")
-    return key.replace(".", "_").replace(":", "_").replace("/", "_")
+    return f"{parts.scheme}://{host}{path}"
 
 
 def _server_label(config: dict[str, Any]) -> str:
