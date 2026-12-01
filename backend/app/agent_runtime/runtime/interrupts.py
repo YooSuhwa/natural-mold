@@ -20,6 +20,17 @@ from app.tools.risk import (
 )
 
 
+def saved_interrupt_on(middleware_configs: Iterable[Mapping[str, Any]] | None) -> dict[str, Any]:
+    """The entries saved in the agent's ``human_in_the_loop`` middleware, as saved."""
+
+    for mw_config in middleware_configs or []:
+        if mw_config.get("type") != "human_in_the_loop":
+            continue
+        explicit = mw_config.get("params", {}).get("interrupt_on")
+        return dict(explicit) if isinstance(explicit, dict) else {}
+    return {}
+
+
 def under_run_names(entries: Mapping[str, Any], tools: Iterable[BaseTool]) -> dict[str, Any]:
     """``entries`` with each tool's saved ask also under the name the run calls it by.
 
@@ -65,13 +76,9 @@ def _build_interrupt_on_policy(
         return None
 
     interrupt_on: dict[str, Any] = _default_interrupt_on_from_tools(tools)
-    for mw_config in middleware_configs or []:
-        if mw_config.get("type") != "human_in_the_loop":
-            continue
-        explicit = mw_config.get("params", {}).get("interrupt_on")
-        if isinstance(explicit, dict):
-            interrupt_on = merge_interrupt_policies(interrupt_on, under_run_names(explicit, tools))
-        break
+    explicit = saved_interrupt_on(middleware_configs)
+    if explicit:
+        interrupt_on = merge_interrupt_policies(interrupt_on, under_run_names(explicit, tools))
 
     policy = dict(interrupt_on or {})
     if include_ask_user:

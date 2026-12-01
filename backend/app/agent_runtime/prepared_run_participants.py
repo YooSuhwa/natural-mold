@@ -55,14 +55,20 @@ from app.tools.risk import interrupt_policy_for_tool
 def mcp_interrupt_on(inputs: PreparationInputs, mcp: PreparedMcpResources) -> dict[str, Any] | None:
     """``interrupt_on`` plus required MCP approvals (an explicit ``False`` cannot disable).
 
-    The MCP tools join after ``inputs.interrupt_on`` was built, which holds the saved entries
-    as saved: an ask saved under a tool's key or its name reaches the name the lease gave it
-    (``srv_…_<tool>`` when two servers list the same name).
+    The MCP tools join after ``inputs.interrupt_on`` was built: an ask saved under a tool's
+    key or its name reaches the name the lease gave it (``srv_…_<tool>`` when two servers list
+    the same name). Only the saved entries are mapped: the rest of ``interrupt_on`` (Deep
+    Agents' ``edit_file`` or ``execute`` default, Moldy's ``ask_user``) is for the run's own
+    tool of that name, never an ask for an MCP tool listed under it.
     """
 
     if not inputs.mcp_interrupts:
         return inputs.interrupt_on
-    policy = under_run_names(inputs.interrupt_on or {}, [item.tool for item in mcp.tools])
+    policy = dict(inputs.interrupt_on or {})
+    saved = under_run_names(inputs.saved_interrupt_on, [item.tool for item in mcp.tools])
+    for item in mcp.tools:
+        if saved.get(item.tool.name):
+            policy[item.tool.name] = saved[item.tool.name]
     for item in mcp.tools:
         for name, config in interrupt_policy_for_tool(item.tool).items():
             if policy.get(name, False) is False:

@@ -6,11 +6,14 @@ two linked servers list the same name, a run renames both (``<server>_<digest>_<
 prepared lease ``srv_…_<tool>``) and ``interrupt_on`` is keyed by the new names. Where the
 company leaves the level ``allow`` (or the tool is read-only on a trusted host), the saved
 ask is then the only thing that stops the call, and the effective table
-(``GET /api/agents/{id}/tool-approval``, ``tool_modes.effective``) promises it.
+(``GET /api/agents/{id}/tool-approval``, ``tool_modes.effective``) promises it. Nothing else
+asks there either: Deep Agents' and Moldy's own entries under the same name (``edit_file``,
+``ask_user``) are no ask for an MCP tool.
 
 Runs go through ``execute_agent_stream`` and the real ``build_agent``. Stubbed: MCP discovery,
 the MCP wrapper's DB-backed call checks, the chat model (scripted), the checkpointer (in
 memory) and the SSE streamer, which runs the graph instead; sessions use the test database.
+Leases go through the real input builder and MCP preparation.
 """
 
 from __future__ import annotations
@@ -18,7 +21,6 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -30,27 +32,37 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.agent_runtime import mcp_cache, runtime_component_builder
 from app.agent_runtime.agent_stream_runner import execute_agent_stream
+from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.mcp_cache import MCPToolWithRetry
 from app.agent_runtime.mcp_preparation import prepare_mcp_tools
-from app.agent_runtime.prepared_run_input_builder import _interrupts
+from app.agent_runtime.prepared_run_input_builder import (
+    PreparedRunSources,
+    build_preparation_inputs,
+)
+from app.agent_runtime.prepared_run_input_policy import (
+    PreparedRunUnsupportedError,
+    require_lease_supported,
+)
 from app.agent_runtime.prepared_run_participants import mcp_interrupt_on
-from app.agent_runtime.prepared_run_tool_inputs import prepared_tool_set
 from app.agent_runtime.runtime.interrupts import _build_interrupt_on_policy
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, resolve_runtime_policy
+from app.agent_runtime.runtime_preparation_bindings import _runtime_preparation_bindings
 from app.approvals import tool_modes
 from app.approvals.tool_grants import runtime_name
 from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent, policy_from_actions
 from app.tools.keys import ToolRef, attach_tool_ref, ref_from_config, ref_of
 from app.tools.risk import attach_tool_risk, mcp_tool_risk, risk_from_tool_config
-from tests.authz.prepared_materialization_testkit import inputs
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 
 # Two servers on hosts ``app.tools.risk`` trusts for read-only tools, both listing both tools.
 SERVERS = (("http://localhost:18001/mcp", "Jira A"), ("http://localhost:18002/mcp", "Jira B"))
 DELETE, SEARCH = "delete_issue", "search_issues"  # external mutation; read-only (name prefix)
+# Names the run's own tools carry too; ``execute`` is a read-only query (``readOnlyHint``).
+EDIT, EXECUTE, ASK = "edit_file", "execute", "ask_user"
+LISTED = (DELETE, SEARCH, EDIT, EXECUTE, ASK)  # what each server lists
 ALLOW = {"external_mutation": "allow"}
 
 
@@ -73,6 +85,7 @@ def _configs(servers: int, tools: tuple[str, ...]) -> list[dict[str, Any]]:
                     "mcp_server_url": url,
                     "mcp_server_id": server_id,
                     "mcp_server_name": server_name,
+                    **({"mcp_tool_metadata": {"readOnlyHint": True}} if tool == EXECUTE else {}),
                 }
             )
     return found
@@ -93,17 +106,21 @@ def _listed(url: str, tool: str, ran: list[tuple[str, str]]) -> StructuredTool:
         return "done"
 
     description = "Search issues." if tool == SEARCH else "Delete an issue."
-    return StructuredTool.from_function(coroutine=_call, name=tool, description=description)
+    listed = StructuredTool.from_function(coroutine=_call, name=tool, description=description)
+    if tool == EXECUTE:
+        listed.metadata = {"readOnlyHint": True}
+    return listed
 
 
 class _CallsEveryMcpTool(FakeMessagesListChatModel):
     """Calls every MCP tool it is offered in one turn (it reads the names the run gave
-    them), then answers once the results are in."""
+    them, and tells them from the run's own tools by their keys), then answers once the
+    results are in."""
 
     offered: list[str] = []
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> _CallsEveryMcpTool:
-        self.offered = [str(getattr(t, "name", None) or t.get("name")) for t in tools]
+        self.offered = [tool.name for tool in _mcp([t for t in tools if isinstance(t, BaseTool)])]
         return self
 
     def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
@@ -113,7 +130,6 @@ class _CallsEveryMcpTool(FakeMessagesListChatModel):
             calls = [
                 {"name": name, "args": {}, "id": f"call-{index}", "type": "tool_call"}
                 for index, name in enumerate(self.offered)
-                if name.endswith((DELETE, SEARCH))
             ]
             message = AIMessage(content="", tool_calls=calls)
         return ChatResult(generations=[ChatGeneration(message=message)])
@@ -163,7 +179,7 @@ async def _run(monkeypatch: pytest.MonkeyPatch, cfg: AgentConfig) -> _Run:
     saver = MemorySaver()
 
     async def discover(config: dict[str, Any], *_: Any) -> list[BaseTool]:
-        return [_listed(config["url"], tool, ran) for tool in (DELETE, SEARCH)]
+        return [_listed(config["url"], tool, ran) for tool in LISTED]
 
     async def not_stopped(*_: Any, **__: Any) -> bool:
         return False
@@ -351,41 +367,110 @@ async def test_the_effective_table_says_ask_exactly_where_the_run_asks(
         assert ran == {k for k, kind in table.items() if kind == "auto"}
 
 
+async def _lease(tmp_path: Path, cfg: AgentConfig) -> tuple[list[BaseTool], dict[str, Any]]:
+    """A prepared lease of ``cfg``: its MCP tools and its root's ``interrupt_on``.
+
+    The real input builder and MCP preparation (``srv_…_<tool>`` on a clash) and
+    ``mcp_interrupt_on``, then the lease root's company step (``build_agent_impl``), which
+    removes the default asks where the company allows the level.
+    """
+    bindings = _runtime_preparation_bindings()
+    require_lease_supported(  # the agent is one a lease runs
+        cfg,
+        builtin_types=bindings.deepagent_builtin_types,
+        provider_middleware=bindings.get_provider_middleware(cfg.provider),
+        memory_write_policy="off",
+    )
+    model = LeaseModelSpec(provider="openai", model_name="synthetic", api_key="fixture")
+    sources = PreparedRunSources(
+        cfg=cfg,
+        model=model,
+        messages_history=[],
+        data_dir=tmp_path / "data",
+        run_root=tmp_path / "run",
+    )
+    inputs = build_preparation_inputs(sources, bindings=bindings)
+
+    async def discover(_key: str, config: dict[str, Any], _inject: Any) -> list[BaseTool]:
+        return [_listed(config["url"], tool, []) for tool in LISTED]
+
+    mcp = await prepare_mcp_tools(
+        list(inputs.mcp_configs), per_server_timeout=5.0, total_timeout=5.0, discover=discover
+    )
+    tools = [item.tool for item in mcp.tools]
+    policy = mcp_interrupt_on(inputs, mcp)
+    if cfg.tool_risk is not None:
+        policy = apply_to_agent(
+            cfg.tool_risk,
+            tools=[*inputs.tools, *tools],
+            interrupt_on=policy,
+            middleware=[],
+            subagents=[],
+        ).interrupt_on
+    assert policy is None or isinstance(policy, dict)
+    return tools, policy or {}
+
+
 @pytest.mark.parametrize("servers", [1, 2])
 async def test_a_lease_puts_a_saved_ask_under_the_name_it_gave_the_tool(
     tmp_path: Path, servers: int
 ) -> None:
     """A prepared lease adds the MCP tools after the marker (``srv_…_<tool>`` on a clash)."""
     configs = _configs(servers, (DELETE,))
-    root = prepared_tool_set(
-        configs, create_tool=lambda _: None, allow_mcp=True, stored_policy=False
-    )
-    saved = _interrupts(
-        _hitl({DELETE: True}),
-        root,
-        trigger=False,
-        stored=False,
-        bindings=SimpleNamespace(build_interrupt_on_policy=_build_interrupt_on_policy),
-    )
+    cfg = _cfg(configs, company=policy_from_actions(ALLOW), interrupt_on={DELETE: True})
 
-    async def discover(_key: str, config: dict[str, Any], _inject: Any) -> list[BaseTool]:
-        return [_listed(config["url"], DELETE, [])]
-
-    mcp = await prepare_mcp_tools(
-        list(root.mcp_configs), per_server_timeout=5.0, total_timeout=5.0, discover=discover
-    )
-    tools = [item.tool for item in mcp.tools]
-    policy = mcp_interrupt_on(inputs(tmp_path, interrupt_on=saved, mcp_interrupts=True), mcp)
-    company = policy_from_actions(ALLOW)
-    assert company is not None
-    # The lease root's company step (``build_agent_impl``) removes the default asks.
-    settled = apply_to_agent(
-        company, tools=tools, interrupt_on=policy, middleware=[], subagents=[]
-    ).interrupt_on
+    tools, policy = await _lease(tmp_path, cfg)
 
     names = [tool.name for tool in tools]
     assert len(names) == servers
     if servers == 2:
         assert DELETE not in names
-    assert isinstance(settled, dict)
-    assert {name: settled.get(name) for name in names} == dict.fromkeys(names, True)
+    assert {name: policy.get(name) for name in names} == dict.fromkeys(names, True)
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["nothing-saved", "saved-by-name"])
+@pytest.mark.parametrize("tool", [EDIT, EXECUTE, ASK])
+async def test_a_tool_named_like_the_runs_own_asks_only_for_an_ask_saved_for_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool: str, saved: bool
+) -> None:
+    """Two servers list a tool named like one of the run's own (Deep Agents' ``edit_file`` or
+    ``execute``, Moldy's ``ask_user``). That own tool's entry is in the lease's
+    ``interrupt_on`` before the MCP tools join, and it is no ask for the renamed MCP tools;
+    an ask saved under the name is, on both paths. The company allows external mutations;
+    ``execute`` is read-only."""
+    configs = _configs(2, (tool,))
+    cfg = _cfg(
+        configs, company=policy_from_actions(ALLOW), interrupt_on={tool: True} if saved else None
+    )
+    table = _effective_chat(cfg)
+    asks = {key for key, kind in table.items() if kind == "ask"}
+
+    tools, policy = await _lease(tmp_path, cfg)
+    run = await _run(monkeypatch, cfg)
+
+    assert asks == (set(table) if saved else set())  # both tools, or neither
+    assert len(tools) == 2 and not {tool} & {t.name for t in tools}  # both renamed
+    assert {ref_of(t).key for t in tools if policy.get(t.name)} == asks
+    by_name = {t.name: ref_of(t).key for t in _mcp(run.tools)}
+    assert {by_name[name] for name in run.asked} == asks
+    if not saved:  # nothing stopped the turn: both calls reached their servers
+        assert sorted(run.ran) == sorted((url, tool) for url, _ in SERVERS)
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["nothing-saved", "saved-by-name"])
+async def test_an_unattended_lease_starts_only_where_none_of_its_calls_asks(
+    tmp_path: Path, saved: bool
+) -> None:
+    """A leased run nobody watches (an Agent API stream with the blocked policy) cannot wait
+    for an approval, so the input builder refuses it, for the ordinary path, where a call
+    asks. Two servers list a read-only ``execute``; Deep Agents' own ``execute`` asks."""
+    configs = _configs(2, (EXECUTE,))
+    cfg = _cfg(configs, company=None, interrupt_on={EXECUTE: True} if saved else None)
+    cfg.unattended_approval = "block"
+
+    if saved:  # the saved ask stops both calls
+        with pytest.raises(PreparedRunUnsupportedError, match="unattended_approval"):
+            await _lease(tmp_path, cfg)
+    else:
+        tools, policy = await _lease(tmp_path, cfg)
+        assert len(tools) == 2 and not any(policy.get(t.name) for t in tools)
