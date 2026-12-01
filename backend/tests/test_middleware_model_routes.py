@@ -5,24 +5,29 @@
   base URL, so a gateway's key went to the provider's default endpoint.
 * ``openai_moderation`` built an OpenAI client pair on fresh httpx clients for every run
   and never closed them (httpx does not close a pool when it is collected). The pair is
-  now kept per key and route like a cached chat model: bounded, closed on eviction and by
-  ``clear_model_cache``.
+  now kept per key and route like a cached chat model and bounded. Eviction and
+  ``clear_model_cache`` only drop it, since a run keeps its pair for the whole turn; each
+  pool closes once nothing holds its SDK client, on the loop the pair was made on.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import gc
+import sys
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import httpx2
 import pytest
+from langchain_core.messages import HumanMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime import model_client_cache
+from app.agent_runtime import model_client_cache, model_factory
 from app.agent_runtime import runtime_component_builder as builder
 from app.agent_runtime.identity import (
     AGENT_IDENTITY_FIXED,
@@ -30,6 +35,7 @@ from app.agent_runtime.identity import (
     make_agent_runtime_name,
     resolve_agent_run_identity,
 )
+from app.agent_runtime.middleware_registry import build_middleware_instances
 from app.agent_runtime.model_client_cache import clear_model_cache
 from app.agent_runtime.runtime.models import (
     MiddlewareModelCredentialRequiredError,
@@ -42,6 +48,7 @@ from app.dependencies import CurrentUser
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.model import Model
+from app.outbound import client as outbound
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
     TEST_TENANT_ID,
@@ -52,6 +59,8 @@ from tests.conftest import TEST_USER_ID
 from tests.feature_setting_helpers import enable_child_instructions
 
 MODERATION = [{"type": "openai_moderation", "params": {}}]
+NOTHING_FLAGGED = {"id": "m", "model": "omni-moderation-latest", "results": [{"flagged": False}]}
+STATE = {"messages": [HumanMessage("hello")]}
 
 
 @pytest.fixture(autouse=True)
@@ -332,6 +341,51 @@ def _moderation(cfg: AgentConfig) -> tuple[Any, Any]:
     return config["params"]["client"], config["params"]["async_client"]
 
 
+def _moderation_run(cfg: AgentConfig) -> Any:
+    """The ``openai_moderation`` middleware a run on ``cfg`` holds for its whole turn."""
+    [middleware] = build_middleware_instances(_with_moderation_clients(MODERATION, cfg))
+    return middleware
+
+
+class _OpenAI(httpx.MockTransport):
+    """An in-memory OpenAI that flags nothing; notes the loop each async pool closes on."""
+
+    def __init__(self) -> None:
+        super().__init__(lambda _request: httpx.Response(200, json=NOTHING_FLAGGED))
+        self.closed_on: list[asyncio.AbstractEventLoop] = []
+
+    async def aclose(self) -> None:
+        self.closed_on.append(asyncio.get_running_loop())
+
+
+def _moderation_wire(monkeypatch: pytest.MonkeyPatch) -> tuple[_OpenAI, list[Any]]:
+    """Build the moderation pools on one in-memory OpenAI and keep each, sync then async."""
+    wire = _OpenAI()
+    pools: list[Any] = []
+
+    def on_wire(cls: type[Any]) -> Callable[..., Any]:
+        def build(**_kw: Any) -> Any:
+            pools.append(cls(transport=wire))
+            return pools[-1]
+
+        return build
+
+    monkeypatch.setattr(outbound, "outbound_sync_http_client", on_wire(httpx.Client))
+    monkeypatch.setattr(outbound, "outbound_http_client", on_wire(httpx.AsyncClient))
+    return wire, pools
+
+
+async def _closed(pools: list[Any]) -> list[bool]:
+    """Which pools are closed once what nothing holds any more has been collected.
+
+    A used SDK client sits in a reference cycle, so a collection frees it; its async pool
+    then closes on its loop.
+    """
+    gc.collect()
+    await asyncio.sleep(0.01)
+    return [pool.is_closed for pool in pools]
+
+
 async def test_two_runs_on_one_route_share_the_moderation_clients(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -368,25 +422,116 @@ def test_another_key_or_route_gets_its_own_moderation_clients(
         assert (str(client.base_url), client.api_key) == (endpoint, key)
 
 
-def test_an_evicted_moderation_pair_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_run_keeps_its_moderation_clients_through_an_llm_credential_save(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The save re-seeds the env fallback keys; later tests get them back as they were.
+    for provider, key in dict(model_factory._ENV_FALLBACK).items():
+        monkeypatch.setitem(model_factory._ENV_FALLBACK, provider, key)
+    _, pools = _moderation_wire(monkeypatch)
+    run = _moderation_run(_cfg())
+
+    response = await client.post(
+        "/api/credentials",
+        json={"definition_key": "anthropic", "name": "Team key", "data": {"api_key": "sk-ant"}},
+    )
+
+    assert response.status_code == 201, response.text
+    _moderation(_cfg())
+    assert len(pools) == 4  # the save dropped the cached pair: the next run gets new clients
+    assert await run.abefore_model(STATE, None) is None  # this run still checks on its own
+
+
+async def test_an_evicted_moderation_pair_lasts_until_its_run_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Moderation clients share the chat model cache's bound.
     monkeypatch.setattr(model_client_cache, "_MODEL_CACHE_MAXSIZE", 1)
+    _, pools = _moderation_wire(monkeypatch)
+    run = _moderation_run(_cfg(key="sk-oldest"))
 
-    oldest = _moderation(_cfg(key="sk-oldest"))
-    newest = _moderation(_cfg(key="sk-newest"))
+    _moderation(_cfg(key="sk-newest"))
 
-    assert [client.is_closed() for client in oldest] == [True, True]
-    assert [client.is_closed() for client in newest] == [False, False]
-    assert _moderation(_cfg(key="sk-newest"))[1] is newest[1]
+    _moderation(_cfg(key="sk-oldest"))
+    assert len(pools) == 6  # the run's pair was evicted: a new run on its key gets new clients
+    assert await run.abefore_model(STATE, None) is None
+    assert await _closed(pools[:2]) == [False, False]
+    del run  # the run ends
+    assert await _closed(pools[:2]) == [True, True]
 
 
-def test_clear_model_cache_closes_the_moderation_clients() -> None:
-    kept = _moderation(_cfg())
+async def test_cleared_moderation_pairs_close_once_no_run_holds_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, pools = _moderation_wire(monkeypatch)
+    run = _moderation_run(_cfg(key="sk-running"))
+    _moderation(_cfg(key="sk-ended"))  # its run is over: only the cache holds it
 
     clear_model_cache()
 
-    assert [client.is_closed() for client in kept] == [True, True]
-    assert _moderation(_cfg())[1] is not kept[1]
+    assert await _closed(pools) == [False, False, True, True]
+    del run
+    assert await _closed(pools) == [True, True, True, True]
+
+
+@pytest.mark.parametrize("where", ["worker thread", "other loop"])
+async def test_a_dropped_async_pool_closes_on_the_loop_it_was_made_on(
+    monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """A finalizer runs wherever the collector does: off the loop, or inside another one."""
+    wire, _ = _moderation_wire(monkeypatch)
+    runs = [_moderation_run(_cfg())]
+    assert await runs[0].abefore_model(STATE, None) is None
+    clear_model_cache()
+
+    def collect() -> None:
+        runs.clear()
+        gc.collect()
+
+    async def collect_on_another_loop() -> None:
+        collect()
+
+    if where == "worker thread":
+        await asyncio.to_thread(collect)
+    else:
+        await asyncio.to_thread(asyncio.run, collect_on_another_loop())
+    await asyncio.sleep(0.01)
+
+    assert wire.closed_on == [asyncio.get_running_loop()]
+
+
+def test_a_pool_whose_loop_has_closed_is_left_to_its_transports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unraisable: list[Any] = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+    wire, pools = _moderation_wire(monkeypatch)
+    runs: list[Any] = []
+
+    async def a_run_on_a_loop_that_ends() -> None:
+        runs.append(_moderation_run(_cfg()))
+
+    asyncio.run(a_run_on_a_loop_that_ends())
+    clear_model_cache()
+    runs.clear()
+    gc.collect()
+
+    assert [pool.is_closed for pool in pools] == [True, False]
+    assert (wire.closed_on, unraisable) == ([], [])  # no close on another loop, no error
+
+
+def test_the_least_recently_used_moderation_pair_is_the_one_evicted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(model_client_cache, "_MODEL_CACHE_MAXSIZE", 2)
+    reused = _moderation(_cfg(key="sk-reused"))
+    idle = _moderation(_cfg(key="sk-idle"))
+    assert _moderation(_cfg(key="sk-reused"))[1] is reused[1]  # another run on that key
+
+    _moderation(_cfg(key="sk-new"))
+
+    assert _moderation(_cfg(key="sk-reused"))[1] is reused[1]
+    assert _moderation(_cfg(key="sk-idle"))[1] is not idle[1]
 
 
 def test_the_moderation_cache_is_not_keyed_by_the_key() -> None:
