@@ -777,11 +777,6 @@ def reject_newly_disabled(requested: Iterable[str], existing: Iterable[str] = ()
         )
 
 
-def without_disabled(configs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """``configs`` minus disabled types, for copies (publish, install) that never run them."""
-    return [config for config in configs if not is_disabled(str(config.get("type") or ""))]
-
-
 # ---------------------------------------------------------------------------
 # Stored params: ``config_schema`` is the whole contract
 # ---------------------------------------------------------------------------
@@ -1003,10 +998,15 @@ def param_change_errors(
 
 
 def portable_middleware_configs(configs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Configs a package carries and an install keeps: no disabled type, only valid params."""
+    """Configs a package carries and an install keeps: no type that never runs, valid params.
+
+    An agent may keep an unknown stored type (saves send it back), but every agent made
+    from a package that carries one is refused (``unknown middleware keys``).
+    """
     return [
         {**config, "params": valid_middleware_params(str(config["type"]), config.get("params"))}
-        for config in without_disabled(configs)
+        for config in configs
+        if not never_runs(str(config.get("type") or ""))
     ]
 
 

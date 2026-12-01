@@ -6,6 +6,8 @@
   saved at all: the settings screen sends stored entries back.
 * An entry that never runs (unknown or disabled type) still kept the run off the lease,
   off background targets and off recovery, and its stored model could stop the run.
+* Publishing copied a stored unknown type into the package, and creating an agent from
+  the installed package was then refused (``unknown middleware keys``).
 """
 
 from __future__ import annotations
@@ -24,8 +26,10 @@ from app.agent_runtime.middleware_registry import (
 )
 from app.agent_runtime.runtime.models import MiddlewareModelCredentialRequiredError
 from app.agent_runtime.runtime_component_builder import _resolve_middleware_model_params
+from app.marketplace.agent_spec import build_agent_spec_payload
 from app.models.agent import Agent
 from app.schemas.builder import BuilderStatus
+from app.services.agent_blueprint_service import _validated_middleware_configs
 from app.services.builder_service import _get_middlewares_catalog, confirm_build, create_session
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -143,6 +147,31 @@ async def test_update_keeps_a_stored_unknown_entry_and_refuses_a_new_one(
     dropped = await client.put(f"/api/agents/{agent_id}", json={"middleware_configs": []})
     assert dropped.status_code == 200
     assert dropped.json()["middleware_configs"] == []
+
+
+def test_publishing_leaves_out_every_type_that_never_runs() -> None:
+    agent = Agent(
+        name="Published",
+        system_prompt="p",
+        identity_mode="per_user",
+        middleware_configs=[
+            {"type": "retired_type", "params": {"knob": 1}},  # left the catalog
+            {"type": "tool_retry", "params": {"max_retries": 2}},
+            {"type": "Tool_Retry", "params": {}},  # a spelling the builder once stored
+            {"type": "shell_tool", "params": {}},  # disabled
+        ],
+    )
+    for links in ("tool_links", "skill_links", "mcp_tool_links", "sub_agent_links"):
+        setattr(agent, links, [])
+
+    package = build_agent_spec_payload(agent)["agent"]
+
+    assert package["middleware_configs"] == [{"type": "tool_retry", "params": {"max_retries": 2}}]
+    # What creating an agent from the installed package checks: it no longer refuses.
+    installed = _validated_middleware_configs(package)
+    assert [(entry.type, entry.params) for entry in installed] == [
+        ("tool_retry", {"max_retries": 2})
+    ]
 
 
 def test_a_stored_model_on_an_entry_that_never_runs_does_not_stop_the_run() -> None:
