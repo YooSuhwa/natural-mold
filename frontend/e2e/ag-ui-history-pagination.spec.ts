@@ -64,6 +64,7 @@ test('opens 50 and 100 turns and restores every message across history pages', a
           const assistants = page.locator('[data-moldy-message-role="assistant"]')
           const entry = page.waitForResponse(
             (response) => response.ok() && new URL(response.url()).pathname === entryPath,
+            { timeout: 30_000 },
           )
           const started = performance.now()
           await Promise.all([
@@ -80,7 +81,8 @@ test('opens 50 and 100 turns and restores every message across history pages', a
           const older = page.getByRole('button', { name: '이전 메시지 불러오기' })
           if (expectsPagination && attempt === 2) {
             for (let count = 20; count <= index; count += 10) {
-              await older.click()
+              await page.bringToFront()
+              await older.click({ timeout: 10_000 })
               await expect(users).toHaveCount(count)
               await expect(assistants).toHaveCount(count)
             }
@@ -111,7 +113,10 @@ test('opens 50 and 100 turns and restores every message across history pages', a
         await page.goto(`/agents/${agent.id}/conversations/${conversation.id}`)
         const users = page.locator('[data-moldy-message-role="user"]')
         await expect(users).toHaveCount(10)
-        await page.locator('textarea[data-moldy-composer-input="true"]').last().click()
+        await page.bringToFront()
+        await page.locator('textarea[data-moldy-composer-input="true"]').last().click({
+          timeout: 10_000,
+        })
         await page.keyboard.press('ControlOrMeta+f')
         const search = page.getByRole('textbox', { name: '대화 내 검색' })
         await expect(search).toBeVisible()
