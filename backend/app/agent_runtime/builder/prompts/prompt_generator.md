@@ -78,11 +78,6 @@
 
 ### 9. Middleware-Specific Sections (미들웨어 특수 섹션)
 포함된 미들웨어에 따라 전용 섹션을 추가:
-- **TodoListMiddleware** 포함 시: "작업 계획 및 실행" 섹션 필수 추가
-  - write_todos 도구로 계획 수립 → 순차 실행 → 진행 상황 업데이트
-- **SummarizationMiddleware** 포함 시:
-  - 에이전트가 이를 인지하되 직접 제어하지 않음 명시
-  - "대화가 길어지면 시스템이 자동으로 이전 내용을 요약합니다"
 - 미들웨어가 없으면 이 섹션 생략
 
 ---

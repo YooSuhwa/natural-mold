@@ -71,7 +71,6 @@ def _build_task_description(
         "- 금지 표현: '적절히 대응', '필요 시', '상황에 따라 판단' 사용 금지\n"
         "- 응답 스타일과 톤 가이드 포함\n"
         "- 복잡한 도구는 호출 예시 필수 포함\n"
-        "- TodoListMiddleware 포함 시 write_todos 사용 지침 섹션 필수 추가\n"
         "- 2000~5000자 범위"
     )
 
@@ -112,30 +111,7 @@ async def generate_system_prompt(
     mw_section = ""
     if middlewares:
         mw_names = [m.middleware_name for m in middlewares]
-        # 레지스트리 키(todo_list) + PascalCase(TodoListMiddleware) 모두 매칭
-        # "todo_list" → "todolist", "TodoListMiddleware" → "todolistmiddleware"
-        normalized = [n.lower().replace("_", "") for n in mw_names]
-        has_todo = any("todolist" in n for n in normalized)
-        has_summarization = any("summarization" in n for n in normalized)
-
         mw_section = f"\n## Middleware\n사용 중인 미들웨어: {', '.join(mw_names)}\n"
-
-        if has_todo:
-            mw_section += (
-                "\n## 작업 계획 및 실행 (Todo List)\n"
-                "복잡한 작업을 수행할 때는 `write_todos` 도구로 "
-                "작업 계획을 먼저 수립하세요.\n"
-                "1. 사용자 요청을 분석하여 필요한 단계를 파악\n"
-                "2. `write_todos`로 작업 계획을 작성\n"
-                "3. 계획에 따라 각 단계를 순차적으로 실행\n"
-                "4. 각 단계 완료 시 진행 상황을 업데이트\n"
-            )
-        if has_summarization:
-            mw_section += (
-                "\n## 대화 요약\n"
-                "대화가 길어지면 시스템이 자동으로 이전 내용을 "
-                "요약합니다. 직접 제어할 필요는 없습니다.\n"
-            )
 
     return (
         f"# {intent.agent_name}\n\n"
