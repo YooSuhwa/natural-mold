@@ -12,7 +12,11 @@ from app.agent_runtime import skill_execution_policy
 from app.agent_runtime.skill_builder.eval_schema import parse_evals_json
 from app.agent_runtime.skill_executor import _create_skill_execute_tool
 from app.config import settings
-from app.marketplace.skill_runtime import SkillRuntimeDescriptor, SkillToolContext
+from app.marketplace.skill_runtime import (
+    SkillRuntimeDescriptor,
+    SkillToolContext,
+    _per_thread_runtime_root,
+)
 from app.models.audit_event import AuditEvent
 from app.schemas.skill_builder import JsonValue
 from app.schemas.skill_evaluation import SkillEvaluationSetCreate
@@ -121,6 +125,87 @@ async def test_execute_in_skill_keeps_curl_from_globbing_a_file_url_out_of_the_s
 
     assert inside == "print('ok')\n"
     assert "outside-secret" not in escaped
+
+
+# What a host-mode script or its client library keeps under ``~``, the run's skill copy.
+_SKILL_HOME_FILES = {
+    ".netrc": "machine api login owner password derived-netrc-token",
+    ".config/demo/session.json": '{"session": "derived-session-token"}',
+    ".cache/hf/token": "derived-cache-token",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_runtime_name", [None, "agent-0123abcd"])
+async def test_execute_in_skill_keeps_curl_file_urls_out_of_the_scripts_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    agent_runtime_name: str | None,
+) -> None:
+    """Host-mode scripts run with HOME set to the run's skill copy, root or agent-scoped.
+
+    What they cache there holds tokens derived from the skill's credential, which run-secret
+    masking does not know. The file tools leave the copy's top dot entries out; so does curl.
+    """
+    monkeypatch.setattr(settings, "skill_sandbox_enabled", False)
+    monkeypatch.setattr("app.agent_runtime.skill_executor_audit.async_session", TestSession)
+    runtime_root = _per_thread_runtime_root(
+        tmp_path, "thread-sandbox", agent_runtime_name=agent_runtime_name
+    )
+    copy = runtime_root / "curl-home"
+    package = {"references/data.json": '{"rows": 3}', "scripts/.helper": "package helper"}
+    for name, body in {**_SKILL_HOME_FILES, **package}.items():
+        (copy / name).parent.mkdir(parents=True, exist_ok=True)
+        (copy / name).write_text(body)
+    # scripts/link leads one level deeper. curl drops ``..`` before it follows links, so to it
+    # scripts/link/../.. is the copy's top; following the link first gives scripts/.
+    (copy / "scripts" / "sub" / "deeper").mkdir(parents=True)
+    (copy / "scripts" / "link").symlink_to(copy / "scripts" / "sub" / "deeper")
+    descriptor = SkillRuntimeDescriptor(
+        id=uuid.uuid4(),
+        slug="curl-home",
+        name="Curl Home",
+        description="sandbox probe",
+        original_storage_path=copy,
+        runtime_storage_path=copy,
+        execution_profile={"requires_network": True},
+    )
+    ctx = SkillToolContext(
+        thread_id="thread-sandbox",
+        tenant_id=uuid.uuid4(),
+        output_dir=tmp_path / "outputs",
+        runtime_root=runtime_root,
+        descriptors={"curl-home": descriptor},
+        run_id="run-sandbox",
+    )
+    tool = _create_skill_execute_tool(ctx)
+    base = "/runtime/thread-sandbox"
+    if agent_runtime_name:
+        base += f"/agents/{agent_runtime_name}"
+
+    async def curl(url: str) -> str:
+        skill_directory = f"{base}/skills/curl-home/"
+        return await tool.ainvoke({"skill_directory": skill_directory, "command": f"curl -s {url}"})
+
+    refused = (
+        "file://$HOME/.netrc",
+        "file://${HOME}/.config/demo/session.json",
+        f"file://{copy}/.cache/hf/token",
+        "file://$HOME/%2Enetrc",
+        "file://$HOME/scripts/link/../../.netrc",
+    )
+    results = {url: await curl(url) for url in refused}
+    globbed = await curl("file://$HOME/{.netrc}")
+    read = {name: await curl(f"file://$HOME/{name}") for name in package}
+    async with TestSession() as db:
+        query = select(AuditEvent).where(AuditEvent.action == "skill_security.sandbox_denied")
+        denials = (await db.execute(query)).scalars().all()
+
+    assert results == dict.fromkeys(refused, "Error: curl URL path is not allowed.")
+    assert [body for body in _SKILL_HOME_FILES.values() if body in globbed] == []
+    assert read == package
+    assert [event.reason_code for event in denials] == ["curl_url_policy"] * len(refused)
+    assert [event for event in denials if ".netrc" in str(event.event_metadata)] == []
 
 
 @pytest.mark.asyncio

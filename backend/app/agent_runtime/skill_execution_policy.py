@@ -7,7 +7,7 @@ import shlex
 import shutil
 import socket
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Final
 from urllib.parse import ParseResult, unquote, urlparse
 
@@ -214,9 +214,19 @@ def _curl_url_policy_result(raw_url: str, *, resolved: Path) -> tuple[str | None
     if parsed.scheme == "file":
         if parsed.hostname not in {None, "", "localhost"}:
             return "Error: curl URL host is not allowed.", []
-        file_path = Path(unquote(parsed.path)).resolve()
+        path = unquote(parsed.path)
+        file_path = Path(path).resolve()
         if not file_path.is_relative_to(resolved):
             return "Error: curl URL host is not allowed.", []
+        # curl drops ``..`` before it follows links, so it could open another file than
+        # ``file_path``; the file tools refuse ``..`` too.
+        if ".." in PurePosixPath(path).parts:
+            return "Error: curl URL path is not allowed.", []
+        # The copy is its scripts' HOME: its top dot entries are what they cache under ``~``
+        # (``.netrc``, ``.config/<tool>/``), which the file tools leave out too.
+        top = file_path.relative_to(resolved).parts[:1]
+        if top and top[0].startswith("."):
+            return "Error: curl URL path is not allowed.", []
         return None, []
     if parsed.scheme not in {"http", "https"}:
         return "Error: curl URL must use http or https.", []
