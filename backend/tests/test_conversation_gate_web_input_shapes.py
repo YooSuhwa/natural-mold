@@ -61,6 +61,40 @@ def _endpoint(conversation_id: UUID) -> str:
     return f"/api/conversations/{conversation_id}/ag-ui/runs"
 
 
+async def test_a_blocked_web_send_does_not_affect_the_next_message(
+    db: AsyncSession, client: AsyncClient, draft: Conversation
+) -> None:
+    await _publish_policy(
+        db,
+        ConversationGateConfig(web_mode="enforce", prohibit_original=True, on_detection="block"),
+    )
+    conversation_id = draft.id
+    url = _endpoint(conversation_id)
+    blocked = "blocked-input@example.invalid"
+    for run_id, content, status in (
+        ("blocked-turn", blocked, 422),
+        ("next-turn", "안녕", 200),
+    ):
+        response = await client.post(
+            url,
+            json=ag_ui_run_input(
+                conversation_id,
+                runId=run_id,
+                messages=[{"id": run_id, "role": "user", "content": content}],
+            ),
+        )
+        assert response.status_code == status, response.text
+        if status == 422:
+            assert response.json()["error"]["code"] == "CONVERSATION_GATE_POLICY_BLOCKED"
+
+    (queued,) = (await db.scalars(select(ConversationRunInput))).all()
+    assert queued.conversation_id == conversation_id
+    assert "안녕" in str(queued.input_payload)
+    assert blocked not in str(queued.input_payload)
+    (receipt,) = (await db.scalars(select(AgUiCommandReceipt))).all()
+    assert receipt.input_id == queued.id and receipt.public_run_id == "next-turn"
+
+
 @pytest.mark.parametrize(
     "input_kind", ["file_reference", "upload", "mixed_external_media", "external_media_only"]
 )

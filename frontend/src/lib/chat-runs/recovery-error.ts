@@ -26,9 +26,12 @@ export function recoveryErrorCode(value: unknown): RecoveryErrorCode | undefined
   return conversationGateFailure(value)?.notice ?? recoveryErrorCodes.find((code) => code === value)
 }
 
-/** Require review before replaying input with prior effects, output, or an exhausted send budget. */
+/** Block an identical retry when policy rejected it or recovery requires review. */
 export function blocksInputRetry(code: RecoveryErrorCode | undefined): boolean {
   return (
+    code === 'gate_blocked' ||
+    code === 'gate_unsupported' ||
+    code === 'gate_limit' ||
     code === 'recovery_effect_unconfirmed' ||
     code === 'recovery_steer_unconfirmed' ||
     code === 'recovery_output_started' ||

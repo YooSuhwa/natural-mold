@@ -165,7 +165,7 @@ async def test_child_refusal_finishes_the_tool_call_and_the_parent_continues(
     )
     result = await graph.ainvoke({"messages": [("user", "hi")]})
     notice = tool_messages(result)["call-r"]
-    assert "모델 제공사의 정책" in notice and "private detail" not in notice
+    assert "모델의 안전 정책" in notice and "private detail" not in notice
     assert result["messages"][-1].content == "done"
 
 

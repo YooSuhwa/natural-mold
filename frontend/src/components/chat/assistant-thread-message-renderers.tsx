@@ -46,6 +46,7 @@ import { AssistantMessageParts } from '@/components/chat/assistant-message-parts
 import { MessageRunSummary } from '@/components/chat/run-summary'
 import { useAssistantThreadDynamicContext } from '@/components/chat/assistant-thread-context'
 import type { TerminalNoticeStatus } from '@/lib/chat/run-terminal-notice'
+import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
 import { quotedResourcesFromText } from '@/lib/chat/context/quoted-resource-message'
 import { QuotedResourceMessage } from '@/components/chat/side-chat/quoted-resource-message'
 import { InboxMessageNote } from '@/components/chat/inbox-message-note'
@@ -184,6 +185,9 @@ function AssistantMessage() {
       (s.message?.metadata as { custom?: { terminalNotice?: TerminalNoticeStatus } } | undefined)
         ?.custom?.terminalNotice,
   )
+  const gateNotice = useAuiState(
+    (s) => s.message?.metadata?.custom?.gateNotice as ConversationGateNotice | undefined,
+  )
   const hasMessageContent = useAuiState((s) => Boolean(s.message?.content.length))
   const liveSteerIds = useContext(AgUiSteerMessageContext)
   const steer = useAuiState((s) => isSteerBubble(s.message, liveSteerIds))
@@ -243,7 +247,11 @@ function AssistantMessage() {
           <div className="moldy-status-surface moldy-status-danger flex items-start gap-2 rounded-lg px-3 py-2.5 leading-normal">
             <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
             <div className="moldy-chat-failed-notice-content min-w-0 flex-1 space-y-2">
-              {hasMessageContent ? <AssistantMessageParts /> : <p>{tChat('page.runFailed')}</p>}
+              {hasMessageContent ? (
+                <AssistantMessageParts />
+              ) : (
+                <p>{tChat(gateNotice ? `page.recovery.${gateNotice}` : 'page.runFailed')}</p>
+              )}
               <MessageRunSummary />
               {!readOnlyConversation && <RetryButton />}
             </div>

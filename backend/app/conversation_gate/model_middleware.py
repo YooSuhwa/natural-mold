@@ -14,6 +14,7 @@ from langchain.agents.middleware.types import ExtendedModelResponse, ModelReques
 from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.runnables.config import ensure_config, var_child_runnable_config
 
+from app.agent_runtime.runtime.model_refusal import raise_if_filtered
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
 from app.conversation_gate.model_messages import message_text, safe_message
@@ -175,7 +176,7 @@ class _TextProvider(ModelRefusalMiddleware):
         config["run_id"] = new_model_call_id()
         token = var_child_runnable_config.set(config)
         try:
-            response = await super().awrap_model_call(checked, handler)
+            response = raise_if_filtered(await super().awrap_model_call(checked, handler))
         finally:
             var_child_runnable_config.reset(token)
         return await _response(self.policy, response, self.blocks, server_metadata=False)

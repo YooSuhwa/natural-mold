@@ -1,5 +1,4 @@
 import * as navigation from 'next/navigation'
-import { toast } from 'sonner'
 import { cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
@@ -106,38 +105,55 @@ it.each([
   },
 )
 
-it('shows a fixed retryable privacy notice when a required check rejects the send', async () => {
-  csrfStore.set('synthetic-csrf')
-  installChatApi()
-  const fetchFixture = globalThis.fetch
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
-    if (url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
-      return Response.json(
-        {
-          error: {
-            code: 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
-            message: 'synthetic-private-marker',
+it.each([
+  {
+    status: 422,
+    code: 'CONVERSATION_GATE_POLICY_BLOCKED',
+    notice: '개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.',
+  },
+  {
+    status: 503,
+    code: 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+    notice: '개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  },
+])(
+  'keeps an inline privacy notice for a rejected send ($status) until acceptance',
+  async ({ status, code, notice }) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    let reject = true
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      if (reject && url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
+        return Response.json(
+          {
+            error: {
+              code,
+              message: 'synthetic-private-marker',
+            },
           },
-        },
-        { status: 503 },
-      )
-    }
-    return fetchFixture(input, init)
-  })
-  const notify = vi.spyOn(toast, 'error')
-  const user = userEvent.setup()
-  openChat()
-  const composer = await screen.findByRole('textbox')
-  await waitFor(() => expect(composer).toBeEnabled())
-  await user.type(composer, question + '{Enter}')
-  await waitFor(() =>
-    expect(notify).toHaveBeenCalledWith(
-      '개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.',
-    ),
-  )
-  expect(document.body).not.toHaveTextContent('synthetic-private-marker')
-})
+          { status },
+        )
+      }
+      return fetchFixture(input, init)
+    })
+    const user = userEvent.setup()
+    openChat()
+    const composer = await screen.findByRole('textbox')
+    await waitFor(() => expect(composer).toBeEnabled())
+    await user.type(composer, question + '{Enter}')
+    expect(await screen.findByText(notice)).toHaveAttribute('role', 'status')
+    expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+    reject = false
+    await user.clear(composer)
+    await user.type(composer, '안녕')
+    expect(screen.getByText(notice)).toBeVisible()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText(answer)).toBeVisible()
+    expect(screen.queryByText(notice)).toBeNull()
+  },
+)
 
 it('withholds a new chat during a privacy check outage and reopens it when history is authorized', async () => {
   const api = installChatApi()
@@ -198,11 +214,12 @@ it('shows the stale notice for an empty transcript only when its failed run is s
 it.each([
   ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
   ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
+  ['CONVERSATION_GATE_POLICY_BLOCKED', /개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요/],
 ] as const)('shows the %s notice only on the selected failed run', async (code, notice) => {
   const api = installChatApi()
   const fetchFixture = globalThis.fetch
   const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
-  const protectedFailure = code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE'
+  const protectedFailure = code.startsWith('CONVERSATION_GATE_')
   let selectedRun = failedRun
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchFixture(input, init)
@@ -227,9 +244,12 @@ it.each([
   })
 
   const first = openChat()
-  expect(await screen.findByText(notice)).toBeVisible()
-  if (protectedFailure)
+  const failureMessages = await screen.findAllByText(notice)
+  expect(failureMessages[0]).toBeVisible()
+  if (code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
     expect(await screen.findByRole('button', { name: '다시 시도' })).toBeEnabled()
+  if (code === 'CONVERSATION_GATE_POLICY_BLOCKED')
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
   expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
   first.unmount()
 
@@ -238,7 +258,7 @@ it.each([
   openChat()
   await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(reads))
   await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
-  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  expect(screen.queryAllByText(notice)).toHaveLength(0)
 })
 
 it('sends once, reopens the pending approval by GET, then resumes the current interrupt from the chat card', async () => {

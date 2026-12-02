@@ -88,6 +88,7 @@ SLOW_STREAM_PARTS = (
 )
 VISUAL_SLOW_STREAM_MARKER = "E2E_VISUAL_SLOW_STREAM"
 CONVERSATION_GATE_MARKER = "E2E_CONVERSATION_GATE"
+CHAT_REFUSAL_MARKER = "E2E_CHAT_SAFETY_REFUSAL"
 CONVERSATION_GATE_PARTS = (
     "Gate stream started. " + "This sentence is safe to display. " * 16,
     "Contact: fixture.",
@@ -908,6 +909,20 @@ class E2EScriptedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        if any(
+            isinstance(message, HumanMessage) and CHAT_REFUSAL_MARKER in _message_text(message)
+            for message in messages
+        ):
+            logger.info("E2E chat safety refusal")
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="", response_metadata={"finish_reason": "content_filter"}
+                        )
+                    )
+                ]
+            )
         skill_eval_response = _skill_eval_arm_response(messages)
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
@@ -1301,6 +1316,7 @@ class E2EScriptedChatModel(BaseChatModel):
         yield ChatGenerationChunk(
             message=AIMessageChunk(
                 content=message.content,
+                response_metadata=message.response_metadata,
                 tool_calls=list(getattr(message, "tool_calls", []) or []),
                 usage_metadata=usage_metadata,
             )

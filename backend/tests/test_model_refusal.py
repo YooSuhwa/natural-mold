@@ -7,7 +7,8 @@ scripted fake models that record what they were sent.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 import pytest
 from langchain.agents import create_agent
@@ -20,6 +21,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from app.agent_runtime.lease_middleware_policy import unsupported_middleware
 from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.runtime.memory_context import MEMORY_USE_RULES
 from app.agent_runtime.runtime.model_refusal import (
     MODEL_REFUSAL,
     ProviderRefusalMiddleware,
@@ -32,7 +34,13 @@ from app.agent_runtime.runtime.model_refusal import (
 )
 from app.agent_runtime.runtime.models import _is_retryable_model_error
 from app.agent_runtime.runtime.reliability import _build_default_reliability_middleware
+from app.agent_runtime.runtime_agent_builder import build_agent
+from app.agent_runtime.temporal import build_temporal_context_prompt
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+from app.conversation_gate.model_middleware import chat_model_build
+from app.conversation_gate.policy import GatePolicy
 from app.guardrails.history import REFUSED_INPUT_TEXT
+from app.services.ag_ui_start_input import start_message_id
 
 REQUEST = "정책에 걸리는 요청"
 
@@ -163,7 +171,7 @@ async def test_a_refused_request_is_not_sent_to_the_fallback_model() -> None:
     assert len(primary.seen) == 1
     assert fallback.seen == []
     notice = await _last(agent, config)
-    assert "모델 제공사의 정책" in str(notice.content)
+    assert "모델의 안전 정책" in str(notice.content)
     assert notice.response_metadata[MODEL_REFUSAL]["kind"] == "refusal"
 
 
@@ -184,7 +192,7 @@ async def test_a_fallback_that_refuses_stops_the_chain() -> None:
     agent, config = await _ask([primary, second, third])
 
     assert third.seen == []
-    assert "모델 제공사의 정책" in str((await _last(agent, config)).content)
+    assert "모델의 안전 정책" in str((await _last(agent, config)).content)
 
 
 async def test_the_company_may_allow_one_resend_within_the_same_provider() -> None:
@@ -211,7 +219,7 @@ async def test_an_allowed_provider_gets_exactly_one_resend() -> None:
 
     assert len(first.seen) == 1
     assert second.seen == []
-    assert "모델 제공사의 정책" in str((await _last(agent, config)).content)
+    assert "모델의 안전 정책" in str((await _last(agent, config)).content)
 
 
 async def test_a_filtered_response_ends_in_a_notice_without_a_second_send() -> None:
@@ -238,12 +246,72 @@ async def test_the_turn_after_a_refusal_does_not_resend_the_refused_request() ->
     sent = primary.seen[1]
     assert REQUEST not in _text(sent)
     assert REFUSED_INPUT_TEXT in _text(sent)
-    assert "모델 제공사의 정책" not in _text(sent)
+    assert "모델의 안전 정책에 따라 이 요청에는 답변하지 않았습니다" not in _text(sent)
     assert "안녕" in _text(sent)
     assert (await _last(agent, config)).content == "안녕하세요!"
     # The user still sees what they asked and the notice.
     stored = (await agent.aget_state(config)).values["messages"]
     assert stored[0].content == REQUEST
+
+
+@pytest.mark.parametrize(
+    ("provider", "refused"),
+    [
+        pytest.param("anthropic", _refused(), id="explicit-refusal"),
+        pytest.param(
+            "openai",
+            AIMessage(content="", response_metadata={"finish_reason": "content_filter"}),
+            id="openai-content-filter",
+        ),
+        pytest.param(
+            "google",
+            AIMessage(
+                content="", response_metadata={"prompt_feedback": {"block_reason": "SAFETY"}}
+            ),
+            id="gemini-safety",
+        ),
+    ],
+)
+@pytest.mark.parametrize("action", ["redact", "block"])
+async def test_protected_chat_does_not_resend_a_provider_refusal(
+    provider: str, refused: AIMessage | ModelRefusalError, action: Literal["redact", "block"]
+) -> None:
+    primary = _model(provider, refused, AIMessage(content="안녕하세요!"))
+    fallback = _model("openrouter", AIMessage(content="Unexpected fallback"))
+    chain = _build_default_reliability_middleware([primary, fallback], configured_types=set())
+    policy = GatePolicy(uuid.uuid4(), "enforce", action=action, prohibit_original=True)
+    thread = uuid.uuid4()
+    saver = ProtectedCheckpointSaver(
+        MemorySaver(), policy, thread_id=str(thread), run_id=str(uuid.uuid4())
+    )
+    temporal_context = build_temporal_context_prompt(now=datetime(2026, 12, 2, 14, tzinfo=UTC))
+    prompt = f"Answer plainly.{temporal_context}\n\n{MEMORY_USE_RULES}"
+    with chat_model_build(policy):
+        agent = build_agent(primary, [], prompt, middleware=chain, checkpointer=saver)
+    saver.bind_graph(agent)
+    config: RunnableConfig = {"configurable": {"thread_id": str(thread)}}
+
+    async def send(run: str, content: str) -> AIMessage:
+        message_id = start_message_id(thread, run, "question", protected=True)
+        state = await agent.ainvoke(
+            {"messages": [{"role": "user", "id": message_id, "content": content}]},
+            config,
+            durability="sync",
+        )
+        return state["messages"][-1]
+
+    notice = await send("first-turn", REQUEST)
+    assert len(primary.seen) == 1
+    assert not fallback.seen
+    assert isinstance(notice.content, str) and "모델의 안전 정책" in notice.content
+
+    answer = await send("next-turn", "안녕")
+    assert len(primary.seen) == 2
+    assert not fallback.seen
+    sent = _text(primary.seen[1])
+    assert REQUEST not in sent and notice.content not in sent
+    assert REFUSED_INPUT_TEXT in sent and "안녕" in sent
+    assert answer.content == "안녕하세요!"
 
 
 # --- assembly -------------------------------------------------------------------------
@@ -347,7 +415,7 @@ async def test_a_configured_retry_neither_resends_nor_rewords_a_refusal() -> Non
 
     assert len(primary.seen) == 1
     notice = await _last(agent, config)
-    assert "모델 제공사의 정책" in str(notice.content)
+    assert "모델의 안전 정책" in str(notice.content)
     assert MODEL_REFUSAL in notice.response_metadata
 
 
@@ -433,4 +501,4 @@ async def test_same_provider_policy_does_not_cross_custom_endpoints() -> None:
     object.__setattr__(other, "_moldy_refusal_endpoint", "https://two.test/v1")
     agent, config = await _ask([first, other], retry=RefusalRetry("same_provider"))
     assert other.seen == []
-    assert "모델 제공사의 정책" in str((await _last(agent, config)).content)
+    assert "모델의 안전 정책" in str((await _last(agent, config)).content)

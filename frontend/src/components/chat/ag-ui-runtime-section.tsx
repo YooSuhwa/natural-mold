@@ -13,8 +13,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { AttachmentAdapter, DictationAdapter, FeedbackAdapter } from '@assistant-ui/react'
 import { useAgUiRuntime, type AgUiInterrupt } from '@assistant-ui/react-ag-ui'
 import { useTranslations } from 'next-intl'
-import { toast } from 'sonner'
-import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import {
+  conversationGateFailure,
+  type ConversationGateNotice,
+} from '@/lib/chat-runs/conversation-gate-error'
 import { webComposerContext } from '@/lib/ag-ui/web-command-id'
 import { currentAgUiApprovalKey } from '@/lib/ag-ui/approval-admission'
 import { AgUiActivityProvider } from '@/lib/ag-ui/activity-context'
@@ -76,7 +78,15 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const t = useTranslations('chat.page')
   const tReconnect = useTranslations('chat.reconnect')
   const gateNotice = useTranslations('chat.page.recovery')
-  const { agent, session } = useChatSession({ ...props, gateNotice })
+  const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
+  const { agent, session } = useChatSession({
+    ...props,
+    gateNotice,
+    onNewMessageAccepted: () => {
+      setSubmissionNotice(undefined)
+      props.onNewMessageAccepted?.()
+    },
+  })
   const readSnapshot = useCallback(
     (signal?: AbortSignal) => agent.readSnapshot({ signal }),
     [agent],
@@ -120,7 +130,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         : undefined,
     onError: (error) => {
       const gate = 'code' in error && conversationGateFailure(error.code)
-      if (gate) toast.error(gateNotice(gate.notice))
+      if (gate) setSubmissionNotice(gate.notice)
     },
     adapters,
     resumeTranscript: 'appended',
@@ -247,6 +257,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     (failureReason === 'model_refused' || failureReason?.startsWith('gate_'))
       ? failureReason
       : undefined
+  const visibleFailureNotice = submissionNotice ?? selectedFailureNotice
   const isStale =
     !!currentFailure &&
     currentFailure === activityRunId &&
@@ -262,7 +273,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         enableAttachments: Boolean(adapters.attachments),
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
-        emptyContent: isStale || selectedFailureNotice ? false : threadProps.emptyContent,
+        emptyContent: isStale || visibleFailureNotice ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
@@ -271,9 +282,9 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 {tReconnect('stale')}
               </p>
             )}
-            {selectedFailureNotice && (
+            {visibleFailureNotice && (
               <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
-                {gateNotice(selectedFailureNotice)}
+                {gateNotice(visibleFailureNotice)}
               </p>
             )}
             {!isDedicated && !threadProps.readOnlyConversation && (
