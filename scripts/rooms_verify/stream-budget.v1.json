@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "baseline_3_0": {
+    "git_revision": "9a70206e5ae23989c13c7a35b96be690ff9b6245",
+    "api_replicas": 1,
+    "pool_per_replica": {"size": 10, "max_overflow": 20, "timeout_seconds": 30},
+    "test_admission_per_replica": {"opening": 4, "opening_plus_waiting": 100, "wait_ms": 4000, "retry_after_seconds": 1},
+    "idle_and_event_window_seconds": 10,
+    "steady_writes_per_second": 1,
+    "repeats": 3
+  },
+  "rooms_s10_s11_candidate": {
+    "status": "proposed_for_acceptance_testing",
+    "api_replicas": 2,
+    "pool_per_replica": {
+      "size": 10,
+      "max_overflow": 20,
+      "rooms_simultaneous_db_sections": 6,
+      "max_connections_per_room_db_section": 1,
+      "non_rooms_headroom_target_connections": 4,
+      "overflow_budgeted_for_rooms": 0
+    },
+    "admission_per_replica": {
+      "opening": 4, "opening_plus_waiting": 100, "wait_ms": 4000, "overload_retry_after_seconds": 1
+    },
+    "shared_reader": {
+      "active_read_loops_per_replica_and_room": 1,
+      "idle_session_and_authorization_recheck_ms": 1000,
+      "missed_wake_journal_recheck_ms": 1000,
+      "check_current_authority_before_every_frame": true
+    },
+    "outbound_queue_per_reader": {
+      "max_entries": 64,
+      "max_utf8_encoded_bytes": 262144,
+      "max_age_ms": 3000,
+      "on_overflow": "close_subscription_and_recover_from_last_applied_cursor"
+    },
+    "targets": {
+      "idle_window_seconds": 60,
+      "steady_write_window_seconds": 60,
+      "steady_writes_per_second": 1,
+      "readers": [10, 50, 100],
+      "independent_users_at_100_readers": 100,
+      "idle_select_per_reader_reduction_percent": 80,
+      "commit_to_client_apply_p95_ms": 2000,
+      "non_rooms_p95_increase_percent": 20,
+      "reconnect_all_readers_within_seconds": 30,
+      "unexpected_5xx": 0,
+      "pool_timeouts": 0,
+      "post_revocation_disclosures": 0
+    }
+  }
+}

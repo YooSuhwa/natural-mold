@@ -27,9 +27,7 @@ SENTINEL = re.compile(
         |\b(?:conversation|run|history|envelope|trace|request)\s*(?:\?\.|\.)\s*source\b""",
     re.VERBOSE,
 )
-SOURCE_FIELD = re.compile(
-    r"\b(?:source|origin|ApprovalSource|ConversationSource|RunSource)\b"
-)
+SOURCE_FIELD = re.compile(r"\b(?:source|origin|ApprovalSource|ConversationSource|RunSource)\b")
 SOURCE_ALIAS = re.compile(
     r"\b(?:const|let)\s+(\w+)\s*=\s*[\w?.]*"
     r"(?:\.source|\.conversation_source|\.run_path|\.runPath)\b"
@@ -77,9 +75,7 @@ def scan_source(source: str) -> Counter[str]:
             lines[-1] += " " + line
         else:
             lines.append(line)
-    expressions = [
-        f"{name}.{field.strip()}" for name, field in WIRE_SOURCE.findall(code)
-    ]
+    expressions = [f"{name}.{field.strip()}" for name, field in WIRE_SOURCE.findall(code)]
     aliases = set(SOURCE_ALIAS.findall(code))
     declaration = ""
     for line in lines:
@@ -91,9 +87,7 @@ def scan_source(source: str) -> Counter[str]:
         if not CONTEXT_VALUE.search(line):
             continue
         source_case = line.startswith("case ") and SOURCE_BRANCH.search(code)
-        source_union = line.startswith(("| ", "'", '"')) and SOURCE_BRANCH.search(
-            declaration
-        )
+        source_union = line.startswith(("| ", "'", '"')) and SOURCE_BRANCH.search(declaration)
         if (
             source_case
             or source_union
@@ -107,9 +101,7 @@ def scan_source(source: str) -> Counter[str]:
 def discover(root: Path) -> Counter[str]:
     counts: Counter[str] = Counter()
     for path in sorted((root / "frontend/src").rglob("*")):
-        if path.suffix not in SUFFIXES or {"__tests__", "__mocks__"}.intersection(
-            path.parts
-        ):
+        if path.suffix not in SUFFIXES or {"__tests__", "__mocks__"}.intersection(path.parts):
             continue
         if ".test." in path.name or ".spec." in path.name:
             continue

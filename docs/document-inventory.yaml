@@ -622,6 +622,9 @@ documents:
   - path: scripts/rooms_contract/entry_http.md
     lifecycle: reference/spec
     status: reference
+  - path: scripts/rooms_verify/README.md
+    lifecycle: canonical-current
+    status: current
   - path: tasks/archive-multiuser-auth-2026-05/CHECKPOINT.md
     lifecycle: historical
     status: archived

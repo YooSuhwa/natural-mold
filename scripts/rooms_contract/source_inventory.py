@@ -116,11 +116,7 @@ def name(node: ast.AST) -> str:
 def selectors(node: ast.AST) -> tuple[set[str], set[str]]:
     nodes = list(ast.walk(node))
     names = {name(n) for n in nodes}
-    values = {
-        n.value
-        for n in nodes
-        if isinstance(n, ast.Constant) and isinstance(n.value, str)
-    }
+    values = {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     for n in nodes:
         if (
             isinstance(n, ast.Call)
@@ -149,10 +145,7 @@ def selectors(node: ast.AST) -> tuple[set[str], set[str]]:
 
 def concerns_origin(node: ast.AST, file: str, aliases: set[str]) -> bool:
     names, values = selectors(node)
-    if (
-        names & (CONVERSATION_SOURCES | PROVENANCE_NAMES | aliases)
-        or "CHAT" in names | values
-    ):
+    if names & (CONVERSATION_SOURCES | PROVENANCE_NAMES | aliases) or "CHAT" in names | values:
         return True
     if "ui" in values or ("room" in values and "source" in names):
         return True
@@ -196,11 +189,7 @@ def source_collection(node: ast.AST | None) -> bool:
 
 def discover_file(file: str, source: str, switches: dict | None = None) -> list[Site]:
     tree = ast.parse(source)
-    parents = {
-        child: parent
-        for parent in ast.walk(tree)
-        for child in ast.iter_child_nodes(parent)
-    }
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     aliases: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
@@ -264,14 +253,9 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
         ):
             selected = node
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if (
-                node.func.attr == "require"
-                and name(node.func.value) == "AgentRunSource"
-            ):
+            if node.func.attr == "require" and name(node.func.value) == "AgentRunSource":
                 selected = node
-            elif node.func.attr in SQL_PREDICATES and concerns_origin(
-                node, file, aliases
-            ):
+            elif node.func.attr in SQL_PREDICATES and concerns_origin(node, file, aliases):
                 selected = contextual_predicate(node, parents)
             elif node.func.attr == "get" and (
                 name(node.func.value) in MAPPING_NAMES
@@ -329,18 +313,14 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 node.pattern, file, aliases
             ):
                 selected = node.pattern
-                override = (
-                    f"match {ast.unparse(subject)} case {ast.unparse(node.pattern)}"
-                )
+                override = f"match {ast.unparse(subject)} case {ast.unparse(node.pattern)}"
         elif (
             isinstance(node, ast.Subscript)
             and file in SOURCE_MODULES
             and name(node.value) in MAPPING_NAMES
         ):
             selected = node
-        if (file, qualified) in switches and isinstance(
-            node, (ast.expr, ast.stmt, ast.keyword)
-        ):
+        if (file, qualified) in switches and isinstance(node, (ast.expr, ast.stmt, ast.keyword)):
             spelling = ast.unparse(node)
             if spelling in switches[file, qualified]:
                 selected, override, expected = (
@@ -363,14 +343,9 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 )
                 defaults += list(zip(node.args.kwonlyargs, node.args.kw_defaults))
                 for arg, default in defaults:
-                    if (
-                        arg.arg not in {"run_source", "run_path", "source"}
-                        or default is None
-                    ):
+                    if arg.arg not in {"run_source", "run_path", "source"} or default is None:
                         continue
-                    if selectors(default)[1] & (
-                        CONVERSATION_VALUES | PATH_VALUES | {"CHAT"}
-                    ):
+                    if selectors(default)[1] & (CONVERSATION_VALUES | PATH_VALUES | {"CHAT"}):
                         sites[default] = Site(
                             file,
                             ".".join(scope),
@@ -443,9 +418,7 @@ def verify(root: Path = ROOT) -> list[Site]:
     if error:
         raise ValueError(f"Review Rooms source matrix changes:\n{error}")
     actual_switches = {
-        (s.file, s.scope, s.expression, s.switch_expectation)
-        for s in sites
-        if s.switch_expectation
+        (s.file, s.scope, s.expression, s.switch_expectation) for s in sites if s.switch_expectation
     }
     required_switches = {
         (file, scope, expr, policy)

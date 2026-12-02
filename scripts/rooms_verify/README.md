@@ -1,0 +1,30 @@
+# Rooms 3-0 구독 기준선
+
+Rooms 도입 전의 일반 1:1 웹 대화를 계측한다. 한 소유자의 여러 탭에 해당하는 인증 HTTP 클라이언트가 같은 실행의 AG-UI 읽기 스트림을 구독한다. Rooms 화면이나 여러 사용자의 권한 검증은 이후 단계에서 다룬다.
+
+Python 3.12, 잠긴 backend 의존성, PostgreSQL 16 실행 파일과 `pg_stat_statements`가 필요하다. 저장소 루트에서 새 결과 디렉터리를 지정한다. `VERIFY_PG_BIN`으로 PostgreSQL의 `bin` 경로를 지정할 수 있다.
+
+```sh
+mkdir -p "$PWD/output/e2e-captures"
+run_dir=$(mktemp -d "$PWD/output/e2e-captures/rooms-baseline-XXXXXXXX")
+python_bin="$PWD/backend/.venv/bin/python"
+"$python_bin" scripts/rooms_verify/stack.py up --run-dir "$run_dir/stack" \
+  --revision 9a70206e5ae23989c13c7a35b96be690ff9b6245
+trap '"$python_bin" scripts/rooms_verify/stack.py down --run-dir "$run_dir/stack"' EXIT
+"$python_bin" scripts/rooms_verify/baseline.py "$run_dir/stack/private.json" --out "$run_dir/trials"
+"$python_bin" scripts/rooms_verify/report.py "$run_dir/trials" "$run_dir/report"
+```
+
+스택은 지정한 리비전에서 앱과 마이그레이션을 추출하고 임시 데이터베이스·API를 루프백에서 실행한다. 앱은 RLS를 강제한 일반 DB 역할과 기본 연결 풀 10+20을 사용한다. 부하 조건별로 회사 설정 API를 통해 웹 보호를 끄거나 공통 검출기의 가림 정책을 적용한다.
+
+각 정책에서 독자 수 0·10·50·100, 120ms 간격 접속과 일제 접속을 각각 세 번 측정한다. 검증 서버는 4개까지 첫 읽기를 시작하고, 대기를 포함해 최대 100개를 받는다. 대기 4초를 넘기면 503과 `Retry-After: 1`을 보낸다. 접수 제한은 이 시험 서버에만 적용한다. 보호 장치를 소스에 포함하지 않은 #420 서버의 무제한 일제 접속은 이 결과로 판단할 수 없다.
+
+구독이 열린 뒤 유휴 10초와 초당 1회씩 합성 메시지를 쓰는 10초를 구분한다. 각 메시지는 실제 출력 검사와 저널 저장 서비스를 통과한다. PostgreSQL의 해당 트랜잭션 커밋 시각부터 클라이언트가 디코딩한 AG-UI 메시지를 메모리에 반영할 때까지를 잰다. SQL·CPU 측정에는 늦은 수신의 추가 대기가 포함되지 않는다. 단독 웹 채팅은 정책·회차당 20턴을 실제 채팅 API와 스크립트 모델로 끝까지 실행하고, 대화 생성·접수·응답·종료·제목 저장을 확인한다.
+
+공유할 결과는 `report/`와 `trials/`에 남는다. 실행 디렉터리의 `private.json`과 `backend-env.json`에는 임시 인증 정보가 있으므로 게시 대상에서 제외한다. 종료 명령은 해당 임시 API·DB를 닫고 임시 비밀과 DB 데이터를 지운다.
+
+## S10·S11의 초기 시험 예산
+
+[버전 1 설정](stream-budget.v1.json)은 3-0에서 실제 사용한 조건과 이후 Rooms에서 검증할 값을 따로 둔다. S10·S11은 API 두 복제본에서 실행한다. 복제본마다 Rooms DB 구간은 최대 여섯 개이고 각 구간은 연결을 하나만 쓴다는 가정이다. 최초 접수 네 건과 공유 읽기·전송 직전 확인 등이 이 여섯 개를 함께 사용한다. 평상시 풀 열 개 중 네 개를 일반 채팅·쓰기 몫으로 잡는다. overflow 20개는 이 계산에서 제외한다. 실제 여유는 혼합 부하에서 일반 채팅·쓰기 p95와 풀 대기로 판정한다.
+
+유휴 권한 확인과 누락된 깨우기의 저널 재확인은 룸·복제본별로 1초마다 묶어 수행한다. 본문을 보내기 직전에는 현재 권한을 별도로 확인한다. 독자 한 명의 전송 대기열은 64건, 인코딩 후 256KiB, 가장 오래된 항목 3초를 초기 상한으로 둔다. 100명 기준 대기열 본문 예산은 전체 25MiB이며 런타임 객체·소켓 버퍼는 별도로 관찰한다. 어느 상한이든 넘으면 해당 구독만 닫고 마지막 적용 커서에서 복구한다. 이 값은 S10의 혼합 부하와 S11의 느린 독자·철회·복구 시험을 통과한 뒤 조정한다.
