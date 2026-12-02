@@ -80,6 +80,12 @@ details{margin:1em 0}summary{cursor:pointer;color:var(--accent);font-weight:650}
 <p>일반 대화의 음성 입력, 피드백, MCP Apps, 아티팩트·사용량은 현재 권한과 기능 설정으로 확인한다. 채팅 입력과 읽기 전용 표시를 별도의 내부 진입점으로 나눠 공유 페이지가 인증 Provider나 실행 SDK를 마운트하지 않게 한다.</p>
 <h3>동시에 열린 패널과 이력 복원</h3><p>설정의 수정·테스트 탭은 <code>keepMounted</code>다. 비활성 탭을 렌더했다는 이유로 숨김 세션·런·구독을 만들지 않는다. 수정 탭과 공용 패널의 최근 세션은 조직·사용자·대상 에이전트·패널 종류별로 찾는다. Jotai 저장소와 런 구독을 조직 세대·세션에 묶어 사용량, 우측 패널, 초안, 승인과 비동기 응답이 다른 대화에 섞이지 않게 한다. 주 대화·인용·스킬은 표시 콜백을 첫 마운트부터 전달하고, 정상 페이지 읽기·완료 턴 증분·복구 시 전체 스냅샷을 각각 검사한다. <a href="https://github.com/YooSuhwa/natural-mold/blob/1de554e0f6cf17cf50f76ec6d3a98b30649c1a28/frontend/src/app/agents/%5BagentId%5D/settings/_components/right-panel/right-panel.tsx#L112">탭 수명</a> · <a href="https://github.com/YooSuhwa/natural-mold/blob/1de554e0f6cf17cf50f76ec6d3a98b30649c1a28/frontend/src/lib/ag-ui/activity-effects.ts#L173">사용량 저장</a> · <a href="https://github.com/YooSuhwa/natural-mold/blob/1de554e0f6cf17cf50f76ec6d3a98b30649c1a28/frontend/src/lib/ag-ui/use-chat-session.ts#L42">페이지 읽기 조건</a></p>
 <aside id="room-author-contract"><h3>Projects·Rooms의 메시지 작성자</h3><p>후속 Projects·Rooms는 공통 메시지 행에 작성자 종류·ID·이름·아바타와 작성자 카드 열기 동작을 메시지별로 전달한다. 기존 대화는 스레드 단위 작성자 표시를 기본으로 쓴다. Rooms 단계에서 사람과 에이전트의 동시 발언, 실시간 스트림과 저장 이력의 작성자 일치, 키보드와 모바일에서 작성자 카드를 여는 동작을 검증한다. 이번 채팅 통합의 완료 조건은 위 표의 기존 화면 이전이다. 룸 프리셋과 작성자 카드는 Projects·Rooms 단계에 포함한다.</p></aside>
+<aside id="room-client-contract">
+<h3>룸 범위 예약</h3>
+<p>Projects·Rooms의 <code>room</code> 프리셋은 <code>roomId</code>와 참여자·배정·요청 스레드를 여는 콜백을 받는다. 공통 메시지 행은 서버가 같은 메시지에 대해 공개한 작성자와 본문을 표시한다. 작성자 정보가 빠진 룸 메시지에 로그인 사용자의 이름을 채우면 다른 사람의 글이 내 글로 보이므로 해당 행은 다시 조회한다.</p>
+<p>룸의 보내기는 룸 쓰기 명령을 접수한다. 타임라인과 열린 배정 상세는 각각 룸 전용 클라이언트와 저장소를 통해 수신자에게 허용된 기록을 구독한다. 구독마다 관찰 런을 하나 열고, 연결이 끊기면 마지막으로 반영한 룸 커서에서 복구한다. 구독 해제는 배정 실행에 영향을 주지 않는다. 룸 작성창의 멘션 후보는 현재 룸의 참여자로 제한한다.</p>
+<p>3-3에서 <code>lint:chat-contract</code>의 표준 연결 파일에 룸 클라이언트를 등록하고 룸 주소의 직접 호출과 허용 경계 밖의 <code>useAgUiRuntime</code> 사용을 검사한다. 일반 대화의 실행·대기열·보충 지시 및 중지 계약은 기존 채팅 클라이언트가 담당한다. <a href="projects-rooms.md">Rooms 단계별 인수</a></p>
+</aside>
 </section><section id="wire">
 <h2>실행·이력 계약과 기존 통신 폐기</h2>
 <p>제품 채팅의 실행 클라이언트는 <code>MoldyAgUiAgent</code>로 통일한다. 서버는 AG-UI 1.0 이벤트를 SSE로 전송한다. 화면을 닫으면 구독을 해제하고, 사용자가 중지를 누르면 소유권을 확인한 물리 런에 취소를 요청한다.</p>
