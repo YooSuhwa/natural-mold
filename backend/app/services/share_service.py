@@ -37,7 +37,12 @@ from app.authz.scoping import private_scope_predicate, private_scoped
 from app.error_codes import agent_not_found, conversation_not_found, public_share_links_disabled
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, PRIVATE_CHAT_SOURCES, Conversation
+from app.models.conversation import (
+    INDEPENDENT_JOB_SOURCE,
+    PRIVATE_CHAT_SOURCES,
+    ROOM_SOURCE,
+    Conversation,
+)
 from app.models.organization import Organization, Tenant
 from app.models.share_link import ShareLink
 from app.services.agent_lifecycle_locks import read_agent_tree
@@ -255,6 +260,7 @@ async def load_share_with_conversation_and_agent(
             conversation is None
             or conversation.agent_id is None
             or conversation.source in PRIVATE_CHAT_SOURCES
+            or conversation.source == ROOM_SOURCE
         ):
             return None
         if (link.created_by, link.org_id, link.tenant_id) != (
