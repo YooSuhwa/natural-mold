@@ -5,16 +5,16 @@ import type { AgUiMessageLink } from './chat-history-types'
 
 export type ChatMessageIdentity = Pick<ThreadMessage, 'id' | 'metadata'>
 
-/** Local SDK appends precede the POST. Only an authorized read can mark its user text visible. */
+/** A saved or acknowledged user message carries the server's policy, including an explicit off. */
 export function mayDisplayUserInput(
   message: Pick<ThreadMessage, 'role' | 'metadata'>,
-  policyVersion?: string,
+  policyVersion?: string | null,
 ) {
-  return (
-    !policyVersion ||
-    message.role !== 'user' ||
-    message.metadata?.custom?.moldyOutputPolicyVersion === policyVersion
-  )
+  if (policyVersion === undefined || message.role !== 'user') return true
+  const checked = message.metadata?.custom?.moldyOutputPolicyVersion
+  return policyVersion === null
+    ? checked === null || typeof checked === 'string'
+    : checked === policyVersion
 }
 
 /** The SDK can assign the reply a local ID before it receives the model's text message ID. */

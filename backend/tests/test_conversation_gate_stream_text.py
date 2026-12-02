@@ -25,6 +25,13 @@ PROSE = "The weather is pleasant today. " * 12
         "설명을 계속합니다. " * 24,
         "## Summary\n\n1. " + PROSE + "\n42) " + PROSE,
         "- **Notes**\n" + "Did that answer your question?\n" * 12,
+        "## 요약:\n" + "설명을 계속합니다. " * 100,
+        "## 일정 (2026년)\n" + "설명을 계속합니다. " * 100,
+        "## [요약]\n" + "설명을 계속합니다. " * 100,
+        "[요약] " + PROSE,
+        "✅ 진행:\n" + "I/O 및 build_version을 확인합니다. " * 32,
+        "I/O and build_version are ready " * 36,
+        "🔍 (Notes): " + PROSE,
     ],
 )
 async def test_safe_prose_streams_before_completion_and_reassembles(text: str) -> None:
@@ -39,6 +46,7 @@ async def test_safe_prose_streams_before_completion_and_reassembles(text: str) -
     ("parts", "fragment"),
     [
         (["synthetic" * 70, "@example", ".invalid"], "synthetic"),
+        (["build_version" * 30, "@", "example.invalid"], "build_version"),
         (["sk-", "Z" * 384], "sk-"),
         (["010. ", "8321. ", "7465"], "8321"),
         (["０１０", "\u200b１２３４", "５６７８"], "０１０"),
@@ -81,12 +89,58 @@ async def test_egress_minimum_with_future_context_holds_the_whole_message() -> N
     assert denied.value.reason is GateReason.POLICY_BLOCKED
 
 
+@pytest.mark.parametrize(
+    "policy",
+    [
+        replace(POLICY, output_hold="complete"),
+        replace(POLICY, entity_actions=(("EMAIL", "block"),)),
+    ],
+)
+async def test_company_full_message_and_entity_block_settings_hold_safe_prose(
+    policy: GatePolicy,
+) -> None:
+    assert await checked_prefix(policy, PROSE, "", final=False) == ""
+    assert await checked_prefix(policy, PROSE, "", final=True) == PROSE
+
+
+@pytest.mark.parametrize("key", ["AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS"])
+async def test_compound_word_is_not_published_while_its_assignment_can_still_match(
+    key: str,
+) -> None:
+    raw = "Ordinary words " + key + " " * 150
+    published = await checked_prefix(POLICY, raw, "", final=False)
+    assert published == "Ordinary words "
+    final = await checked_prefix(POLICY, raw + ":", published, final=True)
+    assert key not in final
+
+
 async def test_changed_final_prefix_is_an_explicit_body_free_failure() -> None:
     private = "final-gap@example.invalid"
     with pytest.raises(GateRejected) as denied:
         await checked_prefix(POLICY, private + " rest", private, final=True)
     assert denied.value.reason is GateReason.POLICY_BLOCKED
     assert private not in str(denied.value)
+
+
+async def test_normalization_activated_by_a_later_delta_cannot_change_released_digits() -> None:
+    text = PROSE + "01O. 4567. 8012" + ". " + PROSE
+    assert "01O" in await inspect_text(POLICY, text, direction="egress")
+    released = await checked_prefix(POLICY, text, "", final=False)
+    assert released and "01O" not in released
+    final = await checked_prefix(POLICY, text + " 완료", released, final=True)
+    assert final.startswith(released) and "01O" not in final
+
+
+async def test_unfinished_json_container_cannot_stream_before_protocol_projection() -> None:
+    raw = '[ { "password": "' + PROSE
+    assert await checked_prefix(POLICY, raw, "", final=False) == ""
+    final = await checked_prefix(POLICY, raw + '" } ]', "", final=True)
+    assert "weather" not in final and REDACTED_SENSITIVE_FIELD in final
+
+
+async def test_observation_of_default_block_action_can_stream_safe_prose() -> None:
+    policy = replace(POLICY, mode="observe", action="block", prohibit_original=False)
+    assert await checked_prefix(policy, PROSE, "", final=False)
 
 
 async def test_run_credentials_are_matched_on_the_original_joined_text() -> None:

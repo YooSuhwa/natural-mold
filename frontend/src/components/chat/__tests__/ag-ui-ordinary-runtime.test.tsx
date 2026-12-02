@@ -49,21 +49,25 @@ afterEach(() => {
   csrfStore.clear()
 })
 
-it.each([true, false])(
-  'checks the published policy before the SDK renders user input (protected: %s)',
-  async (protectedInput) => {
+it.each([
+  { initial: false, accepted: false },
+  { initial: true, accepted: true },
+  { initial: false, accepted: true },
+])(
+  'waits for server-approved user text with initial policy $initial and admission policy $accepted',
+  async ({ initial, accepted }) => {
     csrfStore.set('synthetic-csrf')
     installChatApi({ textOnly: true })
     const fetchFixture = globalThis.fetch
     const version = 'c'.repeat(64)
+    let published = initial
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const response = await fetchFixture(input, init)
       const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
         .pathname
-      if (!protectedInput) return response
-      if (path.endsWith('/ag-ui/snapshot'))
+      if (path.endsWith('/ag-ui/snapshot') && published)
         return Response.json({ ...(await response.json()), outputPolicyVersion: version })
-      if (path.endsWith('/ag-ui/runs'))
+      if (path.endsWith('/ag-ui/runs') && accepted)
         response.headers.set('X-Moldy-Output-Policy-Version', version)
       return response
     })
@@ -82,17 +86,14 @@ it.each([true, false])(
     openChat()
     await user.type(await screen.findByRole('textbox'), raw)
     await waitFor(() => expect(screen.getByRole('button', { name: '전송' })).toBeEnabled())
+    published = accepted
     await user.keyboard('{Enter}')
     try {
       await waitFor(() => expect(run).toHaveBeenCalledOnce())
-      if (protectedInput) {
-        expect(document.querySelector('[data-moldy-message-role="user"]')).toBeNull()
-        expect(document.body).not.toHaveTextContent(raw)
-        await user.keyboard('{ArrowUp}')
-        expect(screen.getByRole('textbox')).not.toHaveValue(raw)
-      } else {
-        expect(await screen.findByText(raw)).toBeVisible()
-      }
+      expect(document.querySelector('[data-moldy-message-role="user"]')).toBeNull()
+      expect(document.body).not.toHaveTextContent(raw)
+      await user.keyboard('{ArrowUp}')
+      expect(screen.getByRole('textbox')).not.toHaveValue(raw)
     } finally {
       release.resolve()
     }

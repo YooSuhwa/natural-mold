@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import ChannelVersions, CheckpointMetadata, empty_checkpoint
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.checkpoint.serde.types import _DeltaSnapshot
+from langgraph.checkpoint.serde.types import TASKS, _DeltaSnapshot
 
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
@@ -166,3 +166,16 @@ def test_retaining_modes_preserve_original_saver() -> None:
     saver = InMemorySaver()
     for policy in (None, GatePolicy(uuid4(), "observe"), GatePolicy(uuid4(), "enforce")):
         assert protect_checkpointer(saver, policy, thread_id=str(uuid4()), run_id=None) is saver
+
+
+async def test_pending_legacy_tool_task_cannot_resume_on_a_text_turn() -> None:
+    saver, store, config = protected()
+    saver.bind_graph(SimpleNamespace(nodes={"tools"}, channels={TASKS}))
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"] = {TASKS: [{"name": "tools", "arg": SENSITIVE}]}
+    versions: ChannelVersions = {TASKS: store.get_next_version(None, None)}
+    checkpoint["channel_versions"] = versions
+    exact = await store.aput(config, checkpoint, {}, versions)
+    with pytest.raises(GateRejected) as rejected:
+        await saver.aget_tuple(exact)
+    assert rejected.value.reason == GateReason.UNSUPPORTED_FIELD

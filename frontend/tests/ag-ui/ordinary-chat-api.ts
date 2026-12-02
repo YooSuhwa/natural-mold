@@ -1,10 +1,15 @@
 import type { RunAgentInput } from '@ag-ui/core'
 import { expect, vi } from 'vitest'
 import { z } from 'zod'
+import {
+  queuedInput,
+  queueList,
+} from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
 import docxApproval from './docx-approval.json'
 
 export const threadId = 'a904bd9b-33fa-4160-9caf-d34f9e52134c'
 const firstPhysicalRunId = 'd7205d63-102b-4127-bcaf-665934361a10'
+const inputId = 'cd015c24-c6c0-4519-81f8-a0cdf2b8b421'
 export const storedAnswerId = 'a308c6bd-d3ce-453b-914d-849ea287f196'
 const resumedPhysicalRunId = '8b35686a-4212-4ccd-85ae-e5712ee52e01'
 export const question = '합성 보고서 전송을 준비해줘'
@@ -256,13 +261,17 @@ export function installChatApi({
         'Content-Type': 'text/event-stream',
         'X-Run-Id': runId,
         'X-Moldy-Run-Id': physicalRunId,
+        ...(commands.length === 1 && { 'X-Moldy-Input-Id': inputId }),
       },
     })
   }
 
   async function fetchFixture(input: RequestInfo | URL, init?: RequestInit) {
-    const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
-      .pathname
+    const address = new URL(
+      input instanceof Request ? input.url : String(input),
+      'http://localhost',
+    )
+    const path = address.pathname
     const method = init?.method ?? 'GET'
     if (method !== 'GET') writes.push(path)
     if (method === 'GET' && path.endsWith('/ag-ui/snapshot')) {
@@ -273,10 +282,6 @@ export function installChatApi({
       return Response.json(snapshot())
     }
     if (method === 'GET' && path.endsWith('/ag-ui/stream')) {
-      const address = new URL(
-        input instanceof Request ? input.url : String(input),
-        'http://localhost',
-      )
       const runId = address.searchParams.get('runId')
       if (!runId || runId !== selectedRunId) return new Response(null, { status: 404 })
       streamReads.push(runId)
@@ -285,7 +290,22 @@ export function installChatApi({
       return streamResponse(runId, false)
     }
     if (method === 'GET' && path.endsWith('/run-inputs'))
-      return Response.json({ items: [], queue_paused: false })
+      return Response.json(
+        queueList(
+          address.searchParams.get('input_id') === inputId
+            ? [
+                queuedInput({
+                  id: inputId,
+                  conversation_id: threadId,
+                  attachment_ids: [],
+                  input_payload: {
+                    messages: [user()],
+                  },
+                }),
+              ]
+            : [],
+        ),
+      )
     if (method === 'GET' && path.endsWith('/child-tasks'))
       return Response.json({
         items: [],

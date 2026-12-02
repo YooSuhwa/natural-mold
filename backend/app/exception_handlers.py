@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.exceptions import AppError
 from app.routers.conversation_gate_http import AG_UI_SUBMIT
-from app.security.conversation_access_log import COMPANY_POLICY, private_log_route
+from app.security.conversation_access_log import COMPANY_POLICY, COMPANY_PREVIEW, private_log_route
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         path = getattr(request.scope.get("route"), "path", None)
         if request.method == "POST" and path == AG_UI_SUBMIT:
             details = _safe_validation_details(exc, _AG_UI_INPUT_FIELDS, "conversation_id")
-        elif request.method == "PUT" and path == COMPANY_POLICY:
+        elif path in (COMPANY_POLICY, COMPANY_PREVIEW):
             from app.schemas.conversation_gate import ConversationGateUpdate
 
             details = _safe_validation_details(

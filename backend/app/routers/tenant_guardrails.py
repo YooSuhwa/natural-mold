@@ -20,6 +20,7 @@ from app.routers.conversation_gate_http import (
 )
 from app.routers.tenant_policies import company_context
 from app.schemas.conversation_gate import ConversationGateSettingsOut, ConversationGateUpdate
+from app.schemas.conversation_gate_preview import ConversationGatePreview
 from app.schemas.guardrails import (
     GuardrailPolicyOut,
     GuardrailPolicyUpdate,
@@ -38,6 +39,7 @@ from app.schemas.guardrails import (
 )
 from app.services import (
     conversation_gate_admin,
+    conversation_gate_preview,
     guardrails_admin,
     registration_admin,
     tool_policies_admin,
@@ -98,6 +100,7 @@ async def get_conversation_gate_settings(
 ) -> ConversationGateSettingsOut:
     result = await conversation_gate_admin.view(db, context.tenant.id)
     response.headers["ETag"] = etag(result.updated_at)
+    response.headers["Cache-Control"] = "private, no-store"
     return result
 
 
@@ -128,7 +131,27 @@ async def put_conversation_gate_settings(
 ) -> ConversationGateSettingsOut:
     result = await conversation_gate_admin.update(db, context, payload, if_match)
     response.headers["ETag"] = etag(result.updated_at)
+    response.headers["Cache-Control"] = "private, no-store"
     return result
+
+
+@router.post(
+    "/conversation-gate/preview",
+    response_model=ConversationGatePreview,
+    responses={
+        413: {"model": ConversationErrorResponse, "description": "Request exceeds the size limit"},
+        422: {"model": ConversationErrorResponse, "description": "Invalid policy fields"},
+        503: {"model": ConversationErrorResponse, "description": "Policy is unavailable"},
+    },
+)
+@authz_policy(GOVERNANCE)
+async def preview_conversation_gate_settings(
+    payload: ConversationGateUpdate,
+    db: AsyncSession = Depends(get_db),
+    _csrf: None = Depends(verify_csrf),
+    context: TenantAdminContext = Depends(company_context),
+) -> ConversationGatePreview:
+    return await conversation_gate_preview.preview(db, context, payload)
 
 
 @router.get("/templates", response_model=list[GuardrailTemplateOut])

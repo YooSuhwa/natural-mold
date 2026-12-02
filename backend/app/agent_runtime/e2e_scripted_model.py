@@ -96,6 +96,15 @@ CONVERSATION_GATE_PARTS = (
     "The last part is safe. " * 16,
     "Gate stream complete.",
 )
+CONVERSATION_GATE_MARKDOWN_PARTS = (
+    "## 요약:\n\n" + "I/O and build_version. 설명을 계속합니다. " * 16,
+    "다음 설명입니다. " * 24,
+    "\n\nContact: fixture.",
+    "output@",
+    "example.invalid. ",
+    "The last part is safe. " * 16,
+    "End of the report.",
+)
 VISUAL_SLOW_STREAM_PARTS = (
     "E2E visual ",
     "stream ",
@@ -840,6 +849,12 @@ def workflow_edit_args(payload_text: str) -> dict[str, Any]:
     }
 
 
+def _conversation_gate_parts(prompt: str) -> tuple[str, ...]:
+    if "E2E_CONVERSATION_GATE_MARKDOWN" in prompt:
+        return CONVERSATION_GATE_MARKDOWN_PARTS
+    return CONVERSATION_GATE_PARTS
+
+
 class E2EScriptedChatModel(BaseChatModel):
     """Deterministic dev-only model for document artifact E2E tests."""
 
@@ -1021,6 +1036,17 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_GATE_MEMORY_CONTEXT" in human_text:
+            note_present = any(
+                message.type == "system"
+                and "Use concise sentences. Contact [이메일]." in _message_text(message)
+                for message in messages
+            )
+            message = AIMessage(
+                content="Operating note available." if note_present else "Operating note missing.",
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if SLOW_STREAM_MARKER in human_text:
             message = AIMessage(content="".join(SLOW_STREAM_PARTS))
             return ChatResult(generations=[ChatGeneration(message=message)])
@@ -1032,8 +1058,9 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=message)])
         if CONVERSATION_GATE_MARKER in human_text:
             logger.info("E2E conversation gate model invocation")
+            parts = _conversation_gate_parts(human_text)
             message = AIMessage(
-                content="".join(CONVERSATION_GATE_PARTS),
+                content="".join(parts),
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
@@ -1258,7 +1285,7 @@ class E2EScriptedChatModel(BaseChatModel):
 
         if CONVERSATION_GATE_MARKER in human_text:
             logger.info("E2E conversation gate model invocation")
-            for i, part in enumerate(CONVERSATION_GATE_PARTS):
+            for i, part in enumerate(_conversation_gate_parts(human_text)):
                 # Leave time after the safe prefix for a second reader to attach and change policy.
                 if self.slow_stream_delay_seconds > 0:
                     time.sleep(self.slow_stream_delay_seconds * (6 if i == 1 else 1))

@@ -401,7 +401,7 @@ async def _prepare_agent(
             **_tool_approval_kwargs(cfg),
         )
     if isinstance(saver, ProtectedCheckpointSaver):
-        saver.bind_graph(agent)
+        saver.bind_graph(agent, memory_sources=components.memory_sources)
         # Start each step after its checkpoint becomes eligible for task writes.
         agent = agent.bind(durability="sync")
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)

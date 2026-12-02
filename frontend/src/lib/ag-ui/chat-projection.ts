@@ -186,8 +186,9 @@ function restoredRoot(
     : (row?.branch_index ?? checkpoints?.indexOf(checkpointId ?? '') ?? -1)
   const custom = {
     ...like.metadata?.custom,
-    ...(record.message.role === 'user' &&
-      outputPolicyVersion && { moldyOutputPolicyVersion: outputPolicyVersion }),
+    ...(record.message.role === 'user' && {
+      moldyOutputPolicyVersion: outputPolicyVersion ?? null,
+    }),
     ...(record.message.role === 'user' && isSteerAuthor(record.message.name) && { isSteer: true }),
     ...(record.message.role === 'user' &&
       isInboxAuthor(record.message.name) && { isInboxInput: true }),

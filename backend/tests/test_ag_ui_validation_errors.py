@@ -78,7 +78,7 @@ async def test_unrelated_route_keeps_per_field_validation_message(client: AsyncC
     assert detail["type"] == "string_type" and detail["msg"]
 
 
-@pytest.mark.parametrize("kind", ["ag-ui", "company-settings"])
+@pytest.mark.parametrize("kind", ["ag-ui", "company-settings", "company-preview"])
 async def test_transport_limit_precedes_json_parsing_even_without_content_length(
     kind: str, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -90,6 +90,9 @@ async def test_transport_limit_precedes_json_parsing_even_without_content_length
     else:
         method = "PUT"
         url = f"/api/tenants/{TEST_TENANT_ID}/guardrails/conversation-gate"
+        if kind == "company-preview":
+            method = "POST"
+            url += "/preview"
         limit = 16 * 1024
 
     async def chunks() -> AsyncIterator[bytes]:
@@ -109,6 +112,7 @@ async def test_transport_limit_precedes_json_parsing_even_without_content_length
     [
         "/api/conversations/private-id/ag-ui/runs/private-run/stream?cursor=private",
         "/api/tenants/private-id/guardrails/conversation-gate?private=query",
+        "/api/tenants/private-id/guardrails/conversation-gate/preview?private=query",
     ],
 )
 def test_conversation_access_log_uses_route_template(path: str) -> None:

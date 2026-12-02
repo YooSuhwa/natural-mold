@@ -76,11 +76,11 @@ async def test_policy_publication_during_detached_scan_rejects_then_retries_same
         messages=[{"id": "client-message", "role": "user", "content": marker}],
     )
     versions: list[str] = []
-    inspect = ingress.inspect_text
+    inspect = ingress.inspect_with_observations
 
     async def inspect_while_publishing(
         policy: GatePolicy, text: str, *, identifier: bool = False, direction: Direction = "ingress"
-    ) -> str:
+    ) -> tuple[str, tuple[tuple[str, int], ...]]:
         assert request_sessions and not request_sessions[-1].in_transaction()
         safe = await inspect(policy, text, identifier=identifier, direction=direction)
         if text == marker:
@@ -97,7 +97,7 @@ async def test_policy_publication_during_detached_scan_rejects_then_retries_same
         assert not request_sessions[-1].in_transaction()
         return safe
 
-    monkeypatch.setattr(ingress, "inspect_text", inspect_while_publishing)
+    monkeypatch.setattr(ingress, "inspect_with_observations", inspect_while_publishing)
     url = _endpoint(draft.id)
     headers = {"X-Request-Id": marker, "User-Agent": marker}
     rejected = await client.post(url, json=command, headers=headers)
@@ -188,7 +188,7 @@ async def test_rollout_pause_recovers_committed_binding_and_defers_new_sends(
     ]
     monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
     detector = AsyncMock(side_effect=AssertionError("Paused rollout ran the detector"))
-    monkeypatch.setattr(ingress, "inspect_text", detector)
+    monkeypatch.setattr(ingress, "inspect_with_observations", detector)
 
     duplicate = await client.post(url, json=command)
     assert duplicate.status_code == 200, duplicate.text

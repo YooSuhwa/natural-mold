@@ -4369,8 +4369,76 @@
       },
       "onDetection": "개인정보를 감지했을 때",
       "action": {
-        "redact": "해당 부분 삭제",
+        "redact": "해당 부분 가리기",
         "block": "전체 차단"
+      },
+      "outputHold": "답변 표시 시점",
+      "hold": {
+        "progressive": "검사를 마친 부분부터 표시",
+        "complete": "답변 전체 검사 후 표시"
+      },
+      "entityActions": "개인정보 유형별 처리",
+      "entityHint": "관찰 모드에서는 감지 건수를 기록합니다. 강제 적용 모드에서는 유형별로 선택한 동작을 따릅니다. 회사의 필수 규칙은 두 모드에서 모두 우선합니다.",
+      "entitySelect": "개인정보 유형",
+      "entityAction": "선택한 유형의 처리",
+      "inherit": "기본 동작 따르기",
+      "observeEntity": "관찰만",
+      "noOverrides": "모든 유형이 기본 동작을 따릅니다.",
+      "observationRetentionHint": "원문 보관을 금지하려면 ‘관찰만’인 유형의 처리를 먼저 바꿔 주세요.",
+      "detectorPaused": "필수 한국어 검사기를 사용할 수 없어 처리를 보류합니다.",
+      "outputPaused": "답변 표시 보류",
+      "entity": {
+        "ACCOUNT": "계좌번호",
+        "ADDRESS": "주소",
+        "AGE": "나이",
+        "BUSINESS_REG": "사업자등록번호",
+        "CARD": "카드번호",
+        "CORP_REG": "법인등록번호",
+        "COURT_CASE": "사건번호",
+        "DOC_ID": "문서번호",
+        "DRIVER_LICENSE": "운전면허번호",
+        "DT_BIRTH": "생년월일",
+        "EDI_DRUG": "의약품 코드",
+        "EDUCATION": "학력",
+        "EMAIL": "이메일",
+        "EMPLOYEE_ID": "사번",
+        "FAX": "팩스번호",
+        "FRN": "외국인등록번호",
+        "HEIGHT": "키",
+        "IP": "IP 주소",
+        "MAJOR": "전공",
+        "MEDICAL_INSURANCE": "건강보험번호",
+        "NATIONALITY": "국적",
+        "PASSPORT": "여권번호",
+        "PERSON": "이름",
+        "PETITION_ID": "민원 신청번호",
+        "PHONE": "전화번호",
+        "PNU": "필지 고유번호",
+        "POSITION": "직위",
+        "POSTAL_CODE": "우편번호",
+        "PRESCRIPTION_ID": "처방전 번호",
+        "RRN": "주민등록번호",
+        "URL": "웹 주소",
+        "VEHICLE": "차량번호",
+        "WEIGHT": "몸무게",
+        "SECRET": "비밀값"
+      },
+      "preview": {
+        "run": "예시로 변경 전후 비교",
+        "sample": "검사에 사용한 합성 예시",
+        "results": "경로별 예시 처리 결과",
+        "path": "경로",
+        "before": "현재 정책",
+        "after": "작성 중인 정책",
+        "impact": "이미 접수한 입력은 접수 당시의 정책으로 실행합니다. 답변을 다시 볼 때는 현재 정책으로 표시합니다.",
+        "decision": {
+          "allowed": "허용",
+          "observed": "관찰 기록",
+          "redacted": "가림",
+          "blocked": "차단",
+          "paused": "검사 보류",
+          "not_applied": "미적용"
+        }
       },
       "requiredDetector": "필수 검사기",
       "detector": {
@@ -4382,6 +4450,8 @@
       "publish": "저장한 설정 적용",
       "save": "채팅 보호 설정 저장",
       "saved": "채팅 보호 설정을 저장했습니다.",
+      "conflict": "다른 관리자가 회사 설정을 변경했습니다. 작성 중인 내용은 이 화면에 남아 있습니다. 최신 설정을 불러온 뒤 다시 편집해 주세요.",
+      "reload": "초안을 버리고 최신 설정 불러오기",
       "effective": "서버 적용 현황",
       "surface": {
         "web_ingress": "일반 웹 채팅 텍스트 입력 저장",
@@ -4707,7 +4777,7 @@
   },
   "guardrailModel": {
     "title": "가드레일 모델",
-    "description": "가드레일이 한국어 개인정보(이름·주소 등)를 찾을 때 쓰는 모델 서비스를 설정합니다. 끄거나 서비스가 응답하지 않으면 규칙(ko-pii)으로 대신 검사하며, 검사를 건너뛰지는 않습니다.",
+    "description": "가드레일이 한국어 이름과 주소 등 개인정보를 찾을 때 사용하는 모델을 설정합니다.",
     "loading": "불러오는 중…",
     "operatorOnly": {
       "title": "운영자 전용",
@@ -4723,7 +4793,15 @@
     },
     "enabled": {
       "label": "모델 사용",
-      "description": "끄면 규칙(ko-pii)으로만 검사합니다."
+      "description": "모델을 선택 사항으로 쓰는 가드레일은 모델을 끄면 규칙(ko-pii)으로 검사합니다."
+    },
+    "readiness": {
+      "title": "웹 채팅의 필수 한국어 검사",
+      "ready": "필수 검사기가 응답합니다.",
+      "paused": "한국어 검사가 필수인 회사에서는 웹 채팅 입력 접수와 응답 표시·재생을 보류합니다.",
+      "checking": "현재 설정으로 검사기 응답을 확인하고 있습니다.",
+      "unknown": "검사기 상태를 확인할 수 없습니다.",
+      "details": "필수 모델 {model} · 입력 접수 검사 제한 시간 {budget}ms"
     },
     "url": {
       "label": "서비스 주소",
@@ -7293,6 +7371,14 @@
         "runId": "Run",
         "traceId": "Trace",
         "eventId": "이벤트 ID",
+        "gateDecision": "접수 판정",
+        "gateDecisionLabel": {
+          "allowed": "허용",
+          "redacted": "가림"
+        },
+        "policyVersion": "채팅 보호 정책 버전",
+        "observations": "관찰된 개인정보",
+        "observationCount": "{count, number}건",
         "reason": "사유",
         "ip": "IP",
         "metadata": "Metadata",

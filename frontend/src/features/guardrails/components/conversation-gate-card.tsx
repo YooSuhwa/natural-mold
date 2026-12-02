@@ -10,12 +10,19 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { ApiError } from '@/lib/api/errors'
 import {
   useConversationGateSettings,
   useUpdateConversationGateSettings,
 } from '@/lib/hooks/use-guardrails'
-import type { ConversationGateSettings, ConversationGateSurface } from '@/lib/types/guardrails'
+import type {
+  ConversationGatePreferences,
+  ConversationGateSettings,
+  ConversationGateSurface,
+} from '@/lib/types/guardrails'
 import { useGuardrailErrorMessage } from '../lib/labels'
+import { ConversationGateEntities } from './conversation-gate-entities'
+import { ConversationGatePreviewPanel } from './conversation-gate-preview'
 
 export function ConversationGateCard({
   tenantId,
@@ -32,10 +39,11 @@ export function ConversationGateCard({
         <Skeleton className="h-24 w-full" />
       ) : settings.isSuccess ? (
         <ConversationGateForm
-          key={`${tenantId}-${settings.data.updated_at}`}
+          key={`${tenantId}-${isAdmin}`}
           tenantId={tenantId}
           isAdmin={isAdmin}
           settings={settings.data}
+          reload={() => settings.refetch({ throwOnError: true })}
         />
       ) : (
         <ApiErrorState error={settings.error} onRetry={() => void settings.refetch()} />
@@ -92,25 +100,54 @@ function ConversationGateForm({
   tenantId,
   isAdmin,
   settings,
+  reload,
 }: {
   tenantId: string
   isAdmin: boolean
   settings: ConversationGateSettings
+  reload: () => Promise<unknown>
 }) {
   const t = useTranslations('guardrails.conversationGate')
   const errorMessage = useGuardrailErrorMessage()
   const update = useUpdateConversationGateSettings(tenantId)
-  const [draft, setDraft] = useState(settings.configured)
+  const [edit, setEdit] = useState<{
+    base: ConversationGateSettings
+    draft: ConversationGatePreferences
+  } | null>(null)
+  const base = edit?.base ?? settings
+  const draft = edit?.draft ?? settings.configured
+  const versionConflict =
+    base.updated_at !== settings.updated_at ||
+    (update.error instanceof ApiError && update.error.code === 'stale_version')
   const disabled = !isAdmin || update.isPending
+  const supportsOverrides = Array.isArray(settings.supported_entities)
+  const observingEntity = Object.values(draft.entity_actions ?? {}).includes('observe')
   const pendingPublication = settings.effective.web_ingress === 'pending'
-  const dirty =
-    draft.web_mode !== settings.configured.web_mode ||
-    draft.on_detection !== settings.configured.on_detection ||
-    draft.required_detector !== settings.configured.required_detector ||
-    draft.prohibit_original !== settings.configured.prohibit_original
+  function setDraft(next: ConversationGatePreferences) {
+    const changed =
+      next.web_mode !== base.configured.web_mode ||
+      next.on_detection !== base.configured.on_detection ||
+      next.required_detector !== base.configured.required_detector ||
+      next.output_hold !== base.configured.output_hold ||
+      next.prohibit_original !== base.configured.prohibit_original ||
+      base.supported_entities?.some(
+        (entity) => next.entity_actions[entity] !== base.configured.entity_actions[entity],
+      )
+    setEdit(changed || versionConflict ? { base, draft: next } : null)
+  }
+  async function reloadSettings() {
+    try {
+      await reload()
+      setEdit(null)
+      update.reset()
+    } catch (error) {
+      toast.error(errorMessage(error))
+    }
+  }
   async function save() {
     try {
-      await update.mutateAsync({ data: draft, version: settings.updated_at })
+      await update.mutateAsync({ data: draft, version: base.updated_at })
+      setEdit(null)
       toast.success(t('saved'))
     } catch (error) {
       toast.error(errorMessage(error))
@@ -142,6 +179,25 @@ function ConversationGateForm({
           describe={(action) => t(`action.${action}`)}
           onChange={(on_detection) => setDraft({ ...draft, on_detection })}
         />
+        {supportsOverrides && (
+          <>
+            <Choice
+              label={t('outputHold')}
+              choices={['progressive', 'complete'] as const}
+              value={draft.output_hold}
+              disabled={disabled}
+              describe={(hold) => t(`hold.${hold}`)}
+              onChange={(output_hold) => setDraft({ ...draft, output_hold })}
+            />
+            <ConversationGateEntities
+              supported={settings.supported_entities}
+              actions={draft.entity_actions}
+              prohibitOriginal={draft.prohibit_original}
+              disabled={disabled}
+              onChange={(entity_actions) => setDraft({ ...draft, entity_actions })}
+            />
+          </>
+        )}
         <Choice
           label={t('requiredDetector')}
           choices={['common', 'kr_model'] as const}
@@ -153,24 +209,43 @@ function ConversationGateForm({
         <FormFieldShell
           id="gate-prohibit-original"
           label={t('prohibitOriginal')}
-          description={t('prohibitOriginalHint')}
+          description={t(observingEntity ? 'observationRetentionHint' : 'prohibitOriginalHint')}
           layout="inline"
         >
           <Switch
             id="gate-prohibit-original"
             aria-describedby="gate-prohibit-original-description"
             checked={draft.prohibit_original}
-            disabled={disabled || draft.web_mode !== 'enforce'}
+            disabled={disabled || draft.web_mode !== 'enforce' || observingEntity}
             onCheckedChange={(prohibit_original) => setDraft({ ...draft, prohibit_original })}
           />
         </FormFieldShell>
+        {isAdmin && supportsOverrides ? (
+          <ConversationGatePreviewPanel
+            key={`${settings.policy_version}-${settings.effective.web_ingress}-${settings.effective.web_output}-${settings.required_detector_ready}`}
+            tenantId={tenantId}
+            draft={draft}
+          />
+        ) : null}
         {isAdmin ? (
-          <Button
-            disabled={(!dirty && !pendingPublication) || update.isPending}
-            onClick={() => void save()}
-          >
-            {pendingPublication && !dirty ? t('publish') : t('save')}
-          </Button>
+          <>
+            {versionConflict && (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm text-status-warn">
+                  {t('conflict')}
+                </p>
+                <Button variant="outline" onClick={() => void reloadSettings()}>
+                  {t('reload')}
+                </Button>
+              </div>
+            )}
+            <Button
+              disabled={(!edit && !pendingPublication) || update.isPending || versionConflict}
+              onClick={() => void save()}
+            >
+              {pendingPublication && !edit ? t('publish') : t('save')}
+            </Button>
+          </>
         ) : null}
       </div>
       <div className="space-y-2">
@@ -182,7 +257,15 @@ function ConversationGateForm({
               className="flex flex-wrap items-baseline justify-between gap-2 py-1.5 text-sm"
             >
               <dt>{t(`surface.${surface}`)}</dt>
-              <dd>{t(`status.${settings.effective[surface]}`)}</dd>
+              <dd>
+                {settings.effective[surface] === 'paused' &&
+                settings.required_detector_ready === false &&
+                (surface === 'web_ingress' || surface === 'web_output')
+                  ? t('detectorPaused')
+                  : surface === 'web_output' && settings.effective[surface] === 'paused'
+                    ? t('outputPaused')
+                    : t(`status.${settings.effective[surface]}`)}
+              </dd>
             </div>
           ))}
         </dl>

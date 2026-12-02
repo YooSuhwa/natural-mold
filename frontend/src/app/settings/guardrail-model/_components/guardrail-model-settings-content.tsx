@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { useSystemCredentials } from '@/lib/hooks/use-credentials'
 import {
   useGuardrailModelSetting,
+  useRequiredDetectorReadiness,
   useResetGuardrailModelSetting,
   useTestGuardrailModelSetting,
   useUpdateGuardrailModelSetting,
@@ -92,6 +93,26 @@ function GuardrailModelSettings() {
           setting={setting}
           credentials={bearerCredentials}
         />
+      )}
+    </div>
+  )
+}
+
+function ConversationReadiness() {
+  const t = useTranslations('guardrailModel')
+  const readiness = useRequiredDetectorReadiness()
+  const status = readiness.isError ? 'unknown' : (readiness.data?.status ?? 'checking')
+  return (
+    <div role="status" data-testid="guardrail-model-readiness" data-status={status}>
+      <p className="text-sm font-medium">{t('readiness.title')}</p>
+      <p className="text-sm">{t(`readiness.${status}`)}</p>
+      {readiness.data && (
+        <p className="text-xs text-muted-foreground">
+          {t('readiness.details', {
+            model: readiness.data.required_model,
+            budget: readiness.data.admission_budget_ms,
+          })}
+        </p>
       )}
     </div>
   )
@@ -172,6 +193,7 @@ function SettingForm({
       }
     >
       <div className="space-y-5">
+        <ConversationReadiness />
         <FormFieldShell
           id="guardrail-model-enabled"
           label={t('enabled.label')}

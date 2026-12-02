@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 
 from ko_pii.context.particles import strip_trailing_particle
+from ko_pii.core.unicode_norm import normalize_unicode
 from ko_pii.dictionaries.common_words import is_common_word
 from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME
 from ko_pii.dictionaries.surnames import surname_prefix_len
 
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
+from app.agent_runtime.offload_protocol_string_projection import contains_internal_offload_marker
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD, redact_protocol_data
 from app.agent_runtime.run_secrets import get_run_secrets
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -21,11 +23,15 @@ from app.marketplace.redaction import prepare_secret_values
 # This optimization is specific to the local ko-pii and common rule signatures.
 # A new detector revision must establish its own streaming boundary.
 _STREAMING_REVISION = "ko-pii-1.15.2+common-kr-v1"
-# A decimal list marker starts a line and is already terminated. Free-form
-# digit runs may fold Latin homoglyphs when later text activates normalization.
-_PLAIN_PROSE = re.compile(r"(?:[A-Za-z가-힣 .,!?;\n#*>`-]|^[0-9]{1,6}[.)] )+", re.MULTILINE)
-_ENGLISH_WORDS = re.compile(r"(?:[A-Za-z]+ +)+")
-_SENTENCE_END = re.compile(r"(?<=[A-Za-z가-힣])[.!?][ \n]+")
+# The protocol projector can reserialize an entire JSON container at its closing
+# bracket. A Markdown label like [안내] cannot start an array of JSON values.
+_POSSIBLE_JSON = re.compile(r'\s*(?:\{|\[\s*(?:\Z|[\[{"\]ntfIN0-9-]))')
+# A slash between ASCII letters is not the start of an internal absolute path.
+_PATH_SLASH = re.compile(r"(?<![A-Za-z])/|/(?![A-Za-z])")
+# A compound word needs a following letter. Credentials such as an AWS key
+# label can still acquire a colon or equals after arbitrarily many spaces.
+_ENGLISH_WORDS = re.compile(r"(?:[A-Za-z]+(?:[_/][A-Za-z]+)+ +(?=[A-Za-z])|[A-Za-z]+ +)+")
+_SENTENCE_END = re.compile(r"(?<=[A-Za-z가-힣一-鿿])[.!?。][ \t\r\n]+")
 _KOREAN_TOKEN = re.compile(r"(?<![가-힣])[가-힣]{2,6}(?![가-힣])")
 _OPEN_BEARER = re.compile(r"\bBearer\s*\Z", re.IGNORECASE)
 _RIGHT_CONTEXT = 64
@@ -36,12 +42,25 @@ _PII_PLACEHOLDER = re.compile(
 
 def _complete_prose_end(raw: str, secrets: tuple[str, ...]) -> int:
     """Stop before identifiers, normalization-sensitive text and potential document-level names."""
-    prose = _PLAIN_PROSE.match(raw)
-    if prose is None:
+    if _POSSIBLE_JSON.match(raw):
         return 0
+    prose_end = len(raw)
+    if path := _PATH_SLASH.search(raw):
+        prose_end = path.start()
+    # ko-pii only turns on normalization when a non-ASCII or invisible
+    # character arrives. A later delta can therefore reinterpret an earlier
+    # ASCII digit/homoglyph sequence. Restrict early publication to the prefix
+    # on which the raw and normalized detectors see the same characters.
+    normalized, _ = normalize_unicode(raw)
+    if normalized != raw:
+        stable = next(
+            (i for i, (a, b) in enumerate(zip(raw, normalized, strict=False)) if a != b),
+            min(len(raw), len(normalized)),
+        )
+        prose_end = min(prose_end, stable)
     # The local address, personal-attribute and deterministic-name contexts look
     # ahead up to 25 characters. Leave 64 unchanged characters beyond the cut.
-    limit = prose.end() - _RIGHT_CONTEXT
+    limit = prose_end - _RIGHT_CONTEXT
     if secrets:
         # Exact injected credentials may themselves look like many complete
         # sentences. Any unfinished match begins inside this raw suffix.
@@ -54,7 +73,7 @@ def _complete_prose_end(raw: str, secrets: tuple[str, ...]) -> int:
     # ko-pii can promote an earlier PERSON using a much later name in the document.
     # These lexical exclusions precede the dictionary lookup in ko-pii's
     # PERSON detector. Hold all remaining candidates for the final inspection.
-    for token in _KOREAN_TOKEN.finditer(raw, 0, prose.end()):
+    for token in _KOREAN_TOKEN.finditer(raw, 0, prose_end):
         if token.start() >= limit:
             break
         stem, _ = strip_trailing_particle(token.group())
@@ -68,7 +87,7 @@ def _complete_prose_end(raw: str, secrets: tuple[str, ...]) -> int:
             break
     # Whitespace alone can occur inside keys, phone numbers, addresses and phrases.
     # A sentence ending in a letter, punctuation and whitespace closes all
-    # such spans in this restricted alphabet, including an unbounded email local part.
+    # such spans in normalization-stable text, including an unbounded email local part.
     end = 0
     # An initial run consisting exclusively of complete English words has no
     # Korean context or multiword common-pack signature. Requiring the actual
@@ -125,9 +144,15 @@ async def checked_prefix(policy: GatePolicy, raw: str, released: str, *, final: 
         if (
             policy.detector_version != _STREAMING_REVISION
             or policy.required_detector != "common"
-            or policy.action == "block"
+            or policy.output_hold == "complete"
+            or policy.mode == "enforce"
+            and (
+                policy.action == "block"
+                or any(action == "block" for _, action in policy.entity_actions)
+            )
             or any(rule.direction == "egress" for rule in policy.minimums)
-            or "/" in raw  # An unfinished offload path can temporarily mask the entire scalar.
+            # A provisionally incomplete internal path can mask the entire scalar.
+            or contains_internal_offload_marker(raw)
         ):
             return released
         end = _complete_prose_end(raw, secrets)

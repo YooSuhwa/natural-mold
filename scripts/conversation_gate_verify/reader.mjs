@@ -135,6 +135,17 @@ async function checkPolicy(admin, owner, reader) {
   const before = await publishPolicy(admin, {web_mode: 'off', prohibit_original: false, on_detection: 'redact', required_detector: 'common'})
   const chat = await createChat(admin, owner, 'policy')
   const cursor = await holdAfterFirstText(reader, chat)
+  const userBubble = owner.page.locator('[data-moldy-message-role="user"] [data-chat-quote-text]')
+  const assistantBody = owner.page.locator('[data-moldy-message-role="assistant"] .prose-chat')
+  await admin.expect(userBubble).toContainText(inputEmail)
+  await admin.expect(assistantBody).toContainText(fixtureStart)
+  const ownerReads = []
+  owner.page.on('request', req => {
+    const pathname = new URL(req.url()).pathname
+    if (req.method() === 'GET' && pathname.startsWith(chat.path + '/')) {
+      ownerReads.push(pathname.slice(chat.path.length + 1))
+    }
+  })
   const after = await publishPolicy(admin, {web_mode: 'enforce', prohibit_original: true, on_detection: 'redact', required_detector: 'common'})
   assert.equal(after.effective.web_output, 'enforce')
   assert.notEqual(after.policy_version, before.policy_version)
@@ -182,6 +193,17 @@ async function checkPolicy(admin, owner, reader) {
     assert.ok(text.includes('[이메일]'), `reauthorized ${source} contains the redacted contact`)
     assert.ok(!text.includes(outputEmail) && !text.includes(inputEmail), `reauthorized ${source} masks both sentinels`)
   }
+  // This is the original, still-mounted chat. Its own subscription and snapshot
+  // must reconcile both bubbles when the policy changes mid-response.
+  await admin.expect(userBubble).toHaveCount(1)
+  await admin.expect(userBubble).toHaveText(userMessage.content, { timeout: 45000 })
+  await admin.expect(assistantBody).toHaveCount(1)
+  await admin.expect(assistantBody).toHaveText(projected, { timeout: 45000 })
+  assert.ok(ownerReads.includes('snapshot') || ownerReads.includes('history-page'),
+    'the open chat must read an authorized snapshot automatically after reset')
+  await owner.page.screenshot({path: path.join(admin.outDir, 'mounted-policy-reset.png')})
+  await writeFile(path.join(admin.outDir, 'mounted-policy-reset.aria.yml'),
+    await owner.page.locator('body').ariaSnapshot())
   const final = dbProof(admin.state, chat.id)
   assert.equal(final.fixtureCalls, settled.fixtureCalls)
   assert.equal(final.counts.calls, settled.counts.calls)
@@ -190,7 +212,8 @@ async function checkPolicy(admin, owner, reader) {
     conversationId: chat.id, runId: chat.runId, termination,
     oldPolicy: before.policy_version, currentPolicy: after.policy_version,
     historicalQueueContainsOriginal: true, staleEventsAndStream: 409, replayedFrames: events.length,
-    redactedSurfaces: Object.keys(additional), readModelCalls: final.fixtureCalls - settled.fixtureCalls,
+    redactedSurfaces: [...Object.keys(additional), 'mountedChat'], mountedChatReads: ownerReads,
+    readModelCalls: final.fixtureCalls - settled.fixtureCalls,
   }
 }
 

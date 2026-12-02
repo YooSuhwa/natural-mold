@@ -14,12 +14,16 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.platform_scope import PlatformScope
 from app.config import settings
 from app.conversation_gate import ingress, korean_detector
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import CompanyMinimum, Direction, GatePolicy
+from app.credentials import service as credential_service
+from app.credentials.creation import CredentialCreation
 from app.database import platform_session
 from app.guardrails.detectors import Finding
+from app.models.credential import Credential
 from app.models.guardrail_model_setting import GuardrailModelSetting
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 from tests.sqlite_test_engine import TestSession
@@ -217,6 +221,41 @@ async def test_required_scan_uses_one_deadline_for_the_inference(
     assert [request.method for request in seen] == ["GET", "POST"]
 
 
+async def test_readiness_exercises_strict_inference_and_tracks_recovery(
+    db: AsyncSession, wire: InstallWire
+) -> None:
+    healthy = False
+
+    def inference(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content) == {"texts": [korean_detector.PROBE_TEXT]}
+        assert request.headers["x-moldy-required-detector"] == korean_detector.MODEL_ID
+        if not healthy:
+            return httpx.Response(503)
+        return httpx.Response(200, json={"model": korean_detector.MODEL_ID, "results": [[]]})
+
+    seen = wire(inference)
+    version = await korean_detector.pinned_detector_version(db)
+    await db.rollback()
+    assert not await korean_detector.required_detector_ready(korean_detector.NOT_AVAILABLE)
+    assert not seen
+    assert not await korean_detector.required_detector_ready(version)
+    healthy = True
+    assert await korean_detector.required_detector_ready(version)
+    assert [r.url.path for r in seen] == ["/healthz", "/detect", "/healthz", "/detect"]
+
+
+async def test_readiness_only_pauses_direction_with_unconfigured_mandatory_pack() -> None:
+    policy = GatePolicy(
+        uuid4(), "enforce", minimums=(CompanyMinimum("egress", ("kr_model",), None, "redact"),)
+    )
+    assert policy.supports_inspection("ingress")
+    assert await ingress.inspect_text(policy, "Hello", direction="ingress") == "Hello"
+    assert policy.path_status("web_output", required_detector_ready=None) == "paused"
+    with pytest.raises(GateRejected) as rejected:
+        await ingress.inspect_text(policy, "Hello", direction="egress")
+    assert rejected.value.reason is GateReason.DETECTOR_UNAVAILABLE
+
+
 @pytest.mark.parametrize(
     ("enabled", "url"),
     [
@@ -276,6 +315,42 @@ async def test_oversized_input_is_rejected_before_contacting_detector(
         await ingress.inspect_text(policy, "가" * (MAX_QUEUE_INPUT_BYTES // 3 + 1))
     assert rejected.value.reason is GateReason.LIMIT_EXCEEDED
     assert seen == []
+
+
+async def test_same_model_uses_rotated_auth_without_invalidating_completed_inspection(
+    db: AsyncSession, wire: InstallWire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def credential(token: str) -> Credential:
+        return await credential_service.create(
+            db, CredentialCreation("http_bearer", "sidecar", {"token": token}), PlatformScope()
+        )
+
+    seen = wire(_success)
+    with monkeypatch.context() as m:
+        m.setattr(korean_detector, "environment", lambda: pytest.fail("read the transport key"))
+        environment_pin = await korean_detector.pinned_detector_version(db, lock=True)
+    assert seen == []
+    old, new = await credential("fixture-before"), await credential("fixture-after")
+    new_id = new.id
+    row = GuardrailModelSetting(id=1, enabled=True, url=SIDECAR, credential_id=old.id)
+    db.add(row)
+    await db.commit()
+    before = await korean_detector.pinned_detector_version(db)
+    assert before == environment_pin
+    await db.rollback()
+    await korean_detector.required_findings(TEXT, before)
+    assert seen[-1].headers["Authorization"] == "Bearer fixture-before"
+
+    saved = await db.get(GuardrailModelSetting, 1)
+    assert saved is not None
+    saved.credential_id = new_id
+    await db.commit()
+    calls = len(seen)
+    assert await korean_detector.pinned_detector_version(db, lock=True) == before
+    assert len(seen) == calls
+    await db.rollback()
+    await korean_detector.required_findings(TEXT, before)
+    assert seen[-1].headers["Authorization"] == "Bearer fixture-after"
 
 
 async def test_superseded_pin_is_checked_before_sending_to_a_new_local_service(

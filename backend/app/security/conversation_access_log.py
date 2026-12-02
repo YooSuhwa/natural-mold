@@ -5,13 +5,14 @@ import re
 
 AG_UI_ROOT = "/api/conversations/{conversation_id}/ag-ui"
 COMPANY_POLICY = "/api/tenants/{tenant_id}/guardrails/conversation-gate"
+COMPANY_PREVIEW = COMPANY_POLICY + "/preview"
 
 _AG_UI_PATH = re.compile(r"^/api/conversations/[^/]+/ag-ui(?:/|$)")
-_POLICY_PATH = re.compile(r"^/api/tenants/[^/]+/guardrails/conversation-gate/?$")
+_POLICY_PATH = re.compile(r"^/api/tenants/[^/]+/guardrails/conversation-gate(/preview)?/?$")
 
 
 def private_log_route(template: str) -> bool:
-    return template == COMPANY_POLICY or template.startswith(AG_UI_ROOT + "/")
+    return template in (COMPANY_POLICY, COMPANY_PREVIEW) or template.startswith(AG_UI_ROOT + "/")
 
 
 class ConversationAccessFilter(logging.Filter):
@@ -23,8 +24,8 @@ class ConversationAccessFilter(logging.Filter):
         path = args[2].partition("?")[0]
         if _AG_UI_PATH.match(path):
             route = AG_UI_ROOT
-        elif _POLICY_PATH.fullmatch(path):
-            route = COMPANY_POLICY
+        elif match := _POLICY_PATH.fullmatch(path):
+            route = COMPANY_PREVIEW if match[1] else COMPANY_POLICY
         else:
             return True
         record.args = ("-", args[1], route, args[3], args[4])

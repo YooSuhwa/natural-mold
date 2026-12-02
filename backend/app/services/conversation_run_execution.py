@@ -24,6 +24,7 @@ from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
 from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.history_ids import historical_input_scope
 from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
@@ -33,6 +34,7 @@ from app.observability.conversation_privacy import (
 )
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_branch import tracks_fork_branch
+from app.services.ag_ui_history_input_ids import is_receipted_input
 from app.services.ag_ui_start_effects import materialize_builder_attachments
 from app.services.conversation_run_delivery import (
     _audit_action_for_terminal_status,
@@ -167,6 +169,21 @@ async def _run_conversation(
                 finalize_needed = False
             return
         owner_context.enter_context(conversation_trace_scope(cfg, source=moldy_source))
+        if (
+            cfg.conversation_gate is not None
+            and cfg.conversation_gate.mode != "off"
+            and cfg.run_path == "chat"
+        ):
+
+            async def prove_input(ident: uuid.UUID) -> bool:
+                async with _tenant_session(cfg.org_context) as session:
+                    return await is_receipted_input(
+                        session, cfg.org_context, conversation_id, ident
+                    )
+
+            owner_context.enter_context(
+                historical_input_scope(prove_input, tenant_id=cfg.org_context.tenant_id)
+            )
         if cfg.runtime_profile == "skill_builder" and attachment_ids:
             async with _tenant_session(cfg.org_context) as session:
                 await materialize_builder_attachments(

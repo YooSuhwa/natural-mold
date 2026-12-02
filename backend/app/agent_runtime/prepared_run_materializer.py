@@ -261,7 +261,7 @@ async def materialize_prepared_lease(
             **root_common,
         )
         if isinstance(saver, ProtectedCheckpointSaver):
-            saver.bind_graph(root)
+            saver.bind_graph(root, memory_sources=inputs.memory)
         trace("compile_root")
         if tool_node_names(root) != surfaces[ROOT_PATH] or any(
             runnable_tool_names(runnable) != surfaces[child_id]

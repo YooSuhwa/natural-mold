@@ -8,19 +8,19 @@ from collections import defaultdict
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Final, LiteralString
 from uuid import UUID
 
 import psycopg
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from psycopg import sql
-from psycopg.rows import dict_row
+from psycopg.rows import DictRow, dict_row
 from pydantic import BaseModel
 
-RUN_IDS = "SELECT id FROM conversation_runs WHERE conversation_id = %s"
-TEXT_RUN_IDS = "SELECT id::text FROM conversation_runs WHERE conversation_id = %s"
+RUN_IDS: Final = "SELECT id FROM conversation_runs WHERE conversation_id = %s"
+TEXT_RUN_IDS: Final = "SELECT id::text FROM conversation_runs WHERE conversation_id = %s"
 
-BY_CONVERSATION = {
+BY_CONVERSATION: dict[str, LiteralString] = {
     "conversations": "id = %s",
     "conversation_run_inputs": "conversation_id = %s",
     "ag_ui_command_receipts": "conversation_id = %s",
@@ -72,32 +72,19 @@ def text_values(value: object) -> Iterator[str]:
 def journal_text(rows: list[dict[str, Any]]) -> Iterator[str]:
     """Reassemble adjacent native and public body deltas in journal order."""
     bodies: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for row in sorted(
-        rows, key=lambda e: e.get("seq_start", e.get("sequence_start", 0))
-    ):
+    for row in sorted(rows, key=lambda e: e.get("seq_start", e.get("sequence_start", 0))):
         for event in row.get("events") or []:
             if not isinstance(event, Mapping):
                 continue
             data = event.get("data")
-            message_id = str(
-                row.get("assistant_msg_id", row.get("assistant_message_id", ""))
-            )
-            if event.get("type") == "TEXT_MESSAGE_CONTENT" and isinstance(
-                event.get("delta"), str
-            ):
-                bodies[(message_id, str(event.get("messageId", "")))].append(
-                    event["delta"]
-                )
-            if (
-                not isinstance(data, Mapping)
-                or data.get("event") != "content-block-delta"
-            ):
+            message_id = str(row.get("assistant_msg_id", row.get("assistant_message_id", "")))
+            if event.get("type") == "TEXT_MESSAGE_CONTENT" and isinstance(event.get("delta"), str):
+                bodies[(message_id, str(event.get("messageId", "")))].append(event["delta"])
+            if not isinstance(data, Mapping) or data.get("event") != "content-block-delta":
                 continue
             delta = data.get("delta")
             if isinstance(delta, Mapping) and isinstance(delta.get("text"), str):
-                bodies[(message_id, str(data.get("message_id", "")))].append(
-                    delta["text"]
-                )
+                bodies[(message_id, str(data.get("message_id", "")))].append(delta["text"])
     for parts in bodies.values():
         yield "".join(parts)
 
@@ -109,9 +96,7 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
     if pg_dir != run_dir / "pg":
         raise ValueError("Expected a verify-moldy cluster")
     markers = spec["markers"]
-    if not isinstance(markers, list) or not all(
-        isinstance(m, str) and m for m in markers
-    ):
+    if not isinstance(markers, list) or not all(isinstance(m, str) and m for m in markers):
         raise ValueError("Invalid markers")
 
     counts: dict[str, int] = {}
@@ -127,7 +112,7 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
 
     serde = JsonPlusSerializer()
     decoded = {}
-    with psycopg.connect(
+    with psycopg.Connection[DictRow].connect(
         host="127.0.0.1",
         port=int(spec["port"]),
         dbname=spec["database"],
@@ -144,9 +129,7 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
             query = sql.SQL("SELECT to_jsonb(t) AS row FROM {} t WHERE {}").format(
                 sql.Identifier(name), sql.SQL(where)
             )
-            rows = [
-                r["row"] for r in db.execute(query, (conversation,) * where.count("%s"))
-            ]
+            rows = [r["row"] for r in db.execute(query, (conversation,) * where.count("%s"))]
             columns[name] = rows
             counts[name] = len(rows)
             scan(name, text_values(rows))
@@ -157,9 +140,9 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
             ):
                 scan(name + ".joined", journal_text(rows))
         for name in ("checkpoint_blobs", "checkpoint_writes"):
-            query = sql.SQL(
-                "SELECT channel, type, blob FROM {} WHERE thread_id = %s"
-            ).format(sql.Identifier(name))
+            query = sql.SQL("SELECT channel, type, blob FROM {} WHERE thread_id = %s").format(
+                sql.Identifier(name)
+            )
             records = list(db.execute(query, (conversation,)))
             counts[name] = len(records)
             values = []
@@ -187,6 +170,18 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
         receipts=counts["ag_ui_command_receipts"],
         jobs=counts["jobs"],
         calls=counts["token_usages"],
+    )
+    counts["native_tool_starts"] = len(
+        {
+            (event["run_id"], data["tool_call_id"])
+            for row in columns["message_event_chunks"]
+            for event in row.get("events") or []
+            if isinstance(event, Mapping)
+            and isinstance(data := event.get("data"), Mapping)
+            and data.get("event") == "tool-started"
+            and data.get("tool_call_id")
+            and event.get("run_id")
+        }
     )
     return {
         "counts": counts,

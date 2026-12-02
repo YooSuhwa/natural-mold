@@ -15,6 +15,24 @@ vi.mock('@/lib/hooks/use-organizations', () => ({
   useTenantOverview: () => overview(),
 }))
 
+function mockChatEvent(metadata: Record<string, unknown>) {
+  apiFetch.mockResolvedValue({
+    items: [
+      {
+        id: 'event-01',
+        actor_type: 'user',
+        actor_user_id: 'user-01',
+        action: 'conversation.message_send',
+        target_type: 'conversation',
+        outcome: 'success',
+        created_at: '2026-12-02T10:00:00Z',
+        metadata,
+      },
+    ],
+    next_cursor: null,
+  })
+}
+
 describe('company audit access and scope', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -46,6 +64,48 @@ describe('company audit access and scope', () => {
     render(<CompanyAuditPage />)
     expect(apiFetch).not.toHaveBeenCalled()
   })
+
+  it('shows the auditor only typed observations for protected chat input', async () => {
+    overview.mockReturnValue({ data: { access: 'auditor' } })
+    const version = 'a'.repeat(64)
+    mockChatEvent({
+      policy_version: version,
+      decision: 'allowed',
+      observed_counts: { EMAIL: 2, PERSON: 1, PHONE: 'invalid-count', UNRECOGNIZED: 7 },
+      body: 'untyped-content',
+    })
+    render(<CompanyAuditPage />)
+
+    expect(await screen.findByRole('heading', { name: '관찰된 개인정보' })).toBeVisible()
+    expect(screen.getByText('허용')).toBeVisible()
+    expect(screen.getByText(version)).toBeVisible()
+    expect(screen.getByText('이메일')).toBeVisible()
+    expect(screen.getByText('2건')).toBeVisible()
+    expect(screen.getByText('이름')).toBeVisible()
+    expect(screen.getByText('1건')).toBeVisible()
+    expect(screen.queryByText(/invalid-count|untyped-content|UNRECOGNIZED/)).not.toBeInTheDocument()
+  })
+
+  it.each([true, false])(
+    'distinguishes zero findings from an unobserved event (%s)',
+    async (checked) => {
+      overview.mockReturnValue({ data: { access: 'auditor' } })
+      mockChatEvent({
+        policy_version: 'b'.repeat(64),
+        decision: 'allowed',
+        ...(checked && { observed_counts: {} }),
+      })
+      render(<CompanyAuditPage />)
+      expect(await screen.findByText('허용')).toBeVisible()
+      const heading = screen.queryByRole('heading', { name: '관찰된 개인정보' })
+      if (checked) {
+        expect(heading).toBeVisible()
+        expect(screen.getByText('없음')).toBeVisible()
+      } else {
+        expect(heading).not.toBeInTheDocument()
+      }
+    },
+  )
 
   it('keys the audit list by company and clears it on organization switch', () => {
     const key = auditKeys.list({ scope: { tenantId: 'a' } })

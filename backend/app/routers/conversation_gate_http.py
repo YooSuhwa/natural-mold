@@ -6,7 +6,7 @@ from pydantic import BaseModel, JsonValue
 from starlette.types import Message, Receive, Scope, Send
 
 from app.config import settings
-from app.security.conversation_access_log import AG_UI_ROOT, COMPANY_POLICY
+from app.security.conversation_access_log import AG_UI_ROOT, COMPANY_POLICY, COMPANY_PREVIEW
 
 AG_UI_SUBMIT = AG_UI_ROOT + "/runs"
 
@@ -30,7 +30,10 @@ class BoundedConversationJsonRoute(APIRoute):
             limit = settings.conversation_gate_ag_ui_max_bytes
             if limit is None and settings.conversation_gate_web_enabled:
                 limit = 1024 * 1024
-        elif self.path_format == COMPANY_POLICY and scope["method"] == "PUT":
+        elif (scope["method"], self.path_format) in {
+            ("PUT", COMPANY_POLICY),
+            ("POST", COMPANY_PREVIEW),
+        }:
             limit = 16 * 1024
         if limit is None:
             await super().handle(scope, receive, send)

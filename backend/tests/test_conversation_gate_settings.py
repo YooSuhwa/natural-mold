@@ -8,8 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
 from app.config import settings
+from app.conversation_gate import korean_detector
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import read_admission_policy
+from app.dependencies import get_db
 from app.models.organization import OrganizationRoleGrant, Tenant, TenantRoleGrant
 from app.schemas.conversation_gate import ConversationGateConfig
 from app.services import conversation_gate_admin
@@ -95,7 +97,7 @@ async def test_gate_keeps_shared_etag_locked_rules_and_body_free_audit(
     )
     assert updated.status_code == 200, updated.text
     body = updated.json()
-    assert body["configured"] == PREFERENCES
+    assert body["configured"] == ConversationGateConfig.model_validate(PREFERENCES).model_dump()
     assert body["policy_version"] != before.json()["policy_version"]
     assert set(body["effective"].values()) == {"not_applied"}
     assert (await read_admission_policy(db, TEST_TENANT_ID)).mode == "off"
@@ -152,7 +154,10 @@ async def test_corrupt_preferences_fail_closed_and_admin_can_repair(
     etag = (await client.get(POLICY)).headers["etag"]
     repaired = await client.put(GATE, json=PREFERENCES, headers={"If-Match": etag})
     assert repaired.status_code == 200
-    assert repaired.json()["configured"] == PREFERENCES
+    assert (
+        repaired.json()["configured"]
+        == ConversationGateConfig.model_validate(PREFERENCES).model_dump()
+    )
 
 
 async def test_other_company_and_missing_company_are_indistinguishable(
@@ -245,3 +250,80 @@ async def test_incompatible_worker_leaves_policy_and_audit_untouched(
     assert not [
         e for e in await actions(TEST_TENANT_ID) if e.action == CONVERSATION_GATE_POLICY_UPDATE
     ]
+
+
+async def test_worker_arriving_after_publication_pauses_intake_only(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+    monkeypatch.setattr(conversation_gate_admin, "queue_sessions", lambda: TestSession)
+    initial = await client.get(GATE)
+    saved = await client.put(
+        GATE,
+        json={**PREFERENCES, "required_detector": "common"},
+        headers={"If-Match": initial.headers["etag"]},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["effective"]["web_ingress"] == "enforce"
+
+    async def incompatible(_platform: object) -> None:
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
+
+    monkeypatch.setattr(conversation_gate_admin, "require_gate_capable_workers", incompatible)
+    paused = (await client.get(GATE)).json()
+    assert paused["effective"]["web_ingress"] == "paused"
+    assert paused["effective"]["web_output"] == "enforce"
+    assert paused["policy_version"] == saved.json()["policy_version"]
+
+
+async def test_detector_outage_and_recovery_change_only_live_web_status(
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "")
+    monkeypatch.setattr(conversation_gate_admin, "queue_sessions", lambda: TestSession)
+
+    async def request_db() -> AsyncIterator[AsyncSession]:
+        yield db
+
+    monkeypatch.setitem(test_app.dependency_overrides, get_db, request_db)
+    initial = await client.get(GATE)
+    assert initial.json()["required_detector_ready"] is None
+    published = await client.put(
+        GATE, json=PREFERENCES, headers={"If-Match": initial.headers["etag"]}
+    )
+    assert published.status_code == 200, published.text
+    offline = published.json()
+    assert offline["required_detector_ready"] is False
+    assert offline["effective"]["web_ingress"] == offline["effective"]["web_output"] == "paused"
+    assert offline["effective"]["agent_api"] == "not_applied"
+
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "http://pii-detector:8095")
+    available = False
+
+    async def check(version: str) -> bool:
+        assert not db.in_transaction() and version != korean_detector.NOT_AVAILABLE
+        return available
+
+    monkeypatch.setattr(conversation_gate_admin, "required_detector_ready", check)
+    saved = await client.put(
+        GATE, json=PREFERENCES, headers={"If-Match": published.headers["etag"]}
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["required_detector_ready"] is False
+    assert saved.json()["effective"]["web_ingress"] == "paused"
+
+    available = True
+    recovered = (await client.get(GATE)).json()
+    assert recovered["required_detector_ready"] is True
+    assert (
+        recovered["effective"]["web_ingress"] == recovered["effective"]["web_output"] == "enforce"
+    )
+    assert recovered["policy_version"] == saved.json()["policy_version"]
+
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
+    available = False
+    paused = (await client.get(GATE)).json()
+    assert paused["effective"]["web_ingress"] == paused["effective"]["web_output"] == "paused"

@@ -58,8 +58,13 @@ interface ConversationSession {
   generation: number
   pendingPrimary?: Reader
   localInput?: {
-    protected: () => boolean
-    replace: (id: string, text: string, outputPolicyVersion?: string) => void
+    policyVersion: () => string | null | undefined
+    replace: (
+      id: string,
+      text: string,
+      outputPolicyVersion?: string | null,
+      attachmentIds?: readonly string[],
+    ) => void
   }
 }
 
@@ -249,8 +254,8 @@ export class MoldyAgUiAgent extends HttpAgent {
     const { session, reader } = this
     const display = session.localInput
     const policyVersion = headers.get('X-Moldy-Output-Policy-Version')
-    if (!display || !policyVersion) return
-    display.replace(localId, '')
+    if (!display || (!policyVersion && display.policyVersion() === undefined)) return
+    if (policyVersion) display.replace(localId, '')
     const inputId = headers.get('X-Moldy-Input-Id')
     if (!reader || !inputId) return
 
@@ -262,8 +267,8 @@ export class MoldyAgUiAgent extends HttpAgent {
         inputId,
         signal,
       )
-      if (row && !signal.aborted && !reader.terminal && session.localInput === display)
-        display.replace(localId, queueInputText(row), policyVersion)
+      if (row && !signal.aborted && session.localInput === display)
+        display.replace(localId, queueInputText(row), policyVersion, row.attachment_ids)
     } catch {
       // Recover through the authorized history snapshot when the scoped queue read is unavailable.
     }
@@ -288,7 +293,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         ? input.messages.at(-1)?.id
         : undefined
     const display = session.localInput
-    if (localInputId && display?.protected()) display.replace(localInputId, '')
+    if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
     let response: Response
     try {
       response = await this.request(session.path + '/runs', {
@@ -349,6 +354,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         if (event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') {
           reader.terminal = true
           reader.claimRead?.abort()
+          if (event.type === 'RUN_ERROR') reader.displayRead?.abort()
         }
         if (event.type !== 'RUN_ERROR' || !('code' in event)) return event
         const gate = conversationGateFailure(event.code)
@@ -469,7 +475,8 @@ export class MoldyAgUiAgent extends HttpAgent {
   private finishReader() {
     if (this.session.pendingPrimary === this.reader) this.session.pendingPrimary = undefined
     this.reader?.claimRead?.abort()
-    this.reader?.displayRead?.abort()
+    // A fast successful run can finish while the authorized input read is still in flight.
+    if (!this.reader?.terminal) this.reader?.displayRead?.abort()
     this.reader = undefined
   }
 

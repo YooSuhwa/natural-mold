@@ -4,11 +4,13 @@ from datetime import datetime
 from typing import get_args
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.policy import product_path_integrated, read_admission_policy
+from app.conversation_gate.korean_detector import required_detector_ready
+from app.conversation_gate.policy import GatePolicy, product_path_integrated, read_admission_policy
 from app.conversation_runs.site import require_gate_capable_workers
 from app.schemas.conversation_gate import (
     SETTINGS_KEY,
@@ -16,6 +18,7 @@ from app.schemas.conversation_gate import (
     ConversationGateSettingsOut,
     ConversationGateUpdate,
     GatePath,
+    PathStatus,
 )
 from app.services import audit_service
 from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
@@ -29,9 +32,31 @@ from app.tenancy.admin_context import (
 
 async def view(db: AsyncSession, tenant_id: UUID) -> ConversationGateSettingsOut:
     policy = await read_admission_policy(db, tenant_id)
+    # Return the tenant connection before checking availability of the installation service.
+    await db.rollback()
+    return await _view(policy)
+
+
+async def _view(policy: GatePolicy) -> ConversationGateSettingsOut:
+    ready = (
+        await required_detector_ready(policy.detector_version)
+        if policy.mode != "off" and policy.required_detector == "kr_model"
+        else None
+    )
+    effective: dict[GatePath, PathStatus] = {
+        path: policy.path_status(path, required_detector_ready=ready) for path in get_args(GatePath)
+    }
+    if effective["web_ingress"] in ("observe", "enforce"):
+        try:
+            await require_gate_capable_workers(queue_sessions())
+        except GateRejected as exc:
+            if exc.reason != GateReason.WORKER_INCOMPATIBLE:
+                raise
+            effective["web_ingress"] = "paused"
     return ConversationGateSettingsOut(
         configured=policy.config,
-        effective={path: policy.path_status(path) for path in get_args(GatePath)},
+        effective=effective,
+        required_detector_ready=ready,
         policy_version=policy.version,
         updated_at=datetime.fromisoformat(policy.tenant_etag.strip('"')),
     )
@@ -48,6 +73,10 @@ async def update(
     )
     tenant = fresh.tenant
     require_current_version(tenant.updated_at, expected_version)
+    try:
+        changes = changes.with_existing_options(tenant.settings.get(SETTINGS_KEY))
+    except ValidationError:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     publish = changes.web_mode != "off" and product_path_integrated("web_ingress")
     if publish:
         await require_gate_capable_workers(queue_sessions())
@@ -55,12 +84,12 @@ async def update(
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
     tenant.settings = {
         **tenant.settings,
-        SETTINGS_KEY: changes.model_dump(mode="json"),
+        SETTINGS_KEY: changes.model_dump(mode="json", exclude_defaults=True),
         WEB_PUBLISHED_KEY: publish,
     }
     tenant.updated_at = bump_timestamp(tenant.updated_at)
     await db.flush()
-    result = await view(db, tenant.id)
+    policy = await read_admission_policy(db, tenant.id)
     await audit_service.record_event(
         db,
         actor_type="user",
@@ -72,7 +101,7 @@ async def update(
         request_id_override=str(uuid4()),
         action=CONVERSATION_GATE_POLICY_UPDATE,
         outcome="success",
-        metadata={"configured_mode": changes.web_mode, "policy_version": result.policy_version},
+        metadata={"configured_mode": changes.web_mode, "policy_version": policy.version},
     )
     await db.commit()
-    return result
+    return await _view(policy)

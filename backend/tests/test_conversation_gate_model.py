@@ -10,17 +10,19 @@ import pytest
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy
 from app.guardrails.detectors import Finding
+from app.guardrails.history import BLOCKED_RESULT, PLACEHOLDER
 from app.guardrails.middleware import Guard
 from app.guardrails.pseudonyms import Pseudonyms
 from app.guardrails.rules import Rule, RuleSet
@@ -99,7 +101,7 @@ async def test_actual_graph_inspects_history_final_prompt_and_complete_provider_
     )
     config = _config()
     state = await graph.ainvoke(
-        {"messages": [HumanMessage(content=f"Legacy input {EMAIL}")]}, config
+        {"messages": [HumanMessage(id="question", content=f"Legacy input {EMAIL}")]}, config
     )
     assert len(model.seen) == 1
     assert "Memory:" in str(model.seen[0][0].content)
@@ -127,7 +129,7 @@ async def test_actual_graph_rejects_unexpected_tool_call_without_side_effects() 
     model = _RecordingModel(responses=[reply])
     graph = _build_agent(model, [deliver], "System", conversation_gate=POLICY)
     with pytest.raises(GateRejected) as exc:
-        await graph.ainvoke({"messages": [HumanMessage(content="hello")]}, _config())
+        await graph.ainvoke({"messages": [HumanMessage(id="question", content="hello")]}, _config())
     assert exc.value.reason == GateReason.UNSUPPORTED_FIELD
     assert EMAIL not in str(exc.value)
     assert effects == []
@@ -149,12 +151,12 @@ async def test_unsupported_media_and_required_detector_fail_before_provider_call
     for policy, message, reason in [
         (
             POLICY,
-            HumanMessage(content=[{"type": "image", "data": EMAIL}]),
+            HumanMessage(id="question", content=[{"type": "image", "data": EMAIL}]),
             GateReason.UNSUPPORTED_FIELD,
         ),
         (
             GatePolicy(POLICY.tenant_id, "enforce", required_detector="kr_model"),
-            HumanMessage(content="hello"),
+            HumanMessage(id="question", content="hello"),
             GateReason.DETECTOR_UNAVAILABLE,
         ),
     ]:
@@ -185,7 +187,9 @@ async def test_non_enforcing_policy_preserves_tool_execution(mode: Any) -> None:
         ]
     )
     graph = _build_agent(model, [deliver], "System", conversation_gate=GatePolicy(uuid4(), mode))
-    result = await graph.ainvoke({"messages": [HumanMessage(content="test")]}, _config())
+    result = await graph.ainvoke(
+        {"messages": [HumanMessage(id="question", content="test")]}, _config()
+    )
     assert calls == ["hello"]
     assert result["messages"][-1].content == "completed"
 
@@ -204,7 +208,7 @@ async def test_existing_stronger_agent_block_precedes_gate_redaction(stage: Any)
     graph = _build_agent(model, [], "System", guard=guard, conversation_gate=POLICY)
     prompt = EMAIL if stage == "llm_send" else "test"
     with pytest.raises(GateRejected) as exc:
-        await graph.ainvoke({"messages": [HumanMessage(content=prompt)]}, _config())
+        await graph.ainvoke({"messages": [HumanMessage(id="question", content=prompt)]}, _config())
     assert exc.value.reason == GateReason.POLICY_BLOCKED
     assert len(model.seen) == (1 if stage == "output" else 0)
 
@@ -243,7 +247,76 @@ async def test_original_free_turn_does_not_create_reversible_guardrail_mapping(
     )
     model = _RecordingModel(responses=[AIMessage(content="ok")])
     graph = _build_agent(model, [], "System", guard=guard, conversation_gate=POLICY)
-    await graph.ainvoke({"messages": [HumanMessage(content=name)]}, _config())
+    await graph.ainvoke({"messages": [HumanMessage(id="question", content=name)]}, _config())
     assert len(model.seen) == 1
     assert name not in repr(model.seen)
     assert guard.rules.rules[0].action == "pseudonymize"
+
+
+async def test_historical_tool_projection_keeps_roles_and_refusals_and_omits_private_payloads() -> (
+    None
+):
+    call = AIMessage(
+        content=[
+            {"type": "text", "text": "Checking."},
+            {"type": "tool_use", "id": "old-call", "input": {"contact": EMAIL}},
+        ],
+        tool_calls=[{"id": "old-call", "name": "lookup", "args": {"contact": EMAIL}}],
+        additional_kwargs={"tool_calls": [{"function": {"arguments": EMAIL}}]},
+    )
+    safe = await safe_history_message(POLICY, call, direction="egress")
+    assert isinstance(safe, AIMessage) and safe.content == "Checking."
+    assert safe.tool_calls == [
+        {"id": "old-call", "name": "lookup", "args": {}, "type": "tool_call"}
+    ]
+    assert EMAIL not in repr(safe)
+    result = ToolMessage(
+        content="A previously denied result",
+        tool_call_id="old-call",
+        name="lookup",
+        artifact={"private": EMAIL},
+        response_metadata={BLOCKED_RESULT: True},
+    )
+    checked = await safe_history_message(POLICY, result, direction="egress")
+    assert isinstance(checked, ToolMessage) and checked.content == PLACEHOLDER
+    assert checked.tool_call_id == "old-call" and checked.artifact is None
+    with pytest.raises(GateRejected):
+        await safe_message(POLICY, call, direction="egress")
+
+
+@pytest.mark.parametrize("notes", [None, "Prefer short replies.", f"Contact {EMAIL}."])
+async def test_company_email_block_checks_real_memory_and_accepts_clear_questions(
+    tmp_path: Any, notes: str | None
+) -> None:
+    from deepagents.backends import FilesystemBackend
+
+    if notes:
+        (tmp_path / "AGENTS.md").write_text(notes)
+    model = _RecordingModel(responses=[AIMessage(content="Good morning.", id="reply")])
+    graph = _build_agent(
+        model,
+        [],
+        "Reply briefly.",
+        backend=FilesystemBackend(root_dir=tmp_path, virtual_mode=True),
+        memory=["/AGENTS.md"],
+        conversation_gate=GatePolicy(
+            uuid4(),
+            "enforce",
+            entity_actions=(("EMAIL", "block"), ("PERSON", "observe")),
+            output_hold="complete",
+        ),
+    )
+    prompt = {
+        "messages": [HumanMessage(id="question", content="이름: 홍길동. 간단히 답해 주세요.")]
+    }
+    if notes and EMAIL in notes:
+        with pytest.raises(GateRejected) as exc:
+            await graph.ainvoke(prompt, _config())
+        assert exc.value.reason == GateReason.POLICY_BLOCKED
+        assert model.seen == []
+    else:
+        result = await graph.ainvoke(prompt, _config())
+        assert result["messages"][-1].content == "Good morning."
+        assert len(model.seen) == 1
+        if notes:
+            assert notes in str(model.seen[0][0].content)

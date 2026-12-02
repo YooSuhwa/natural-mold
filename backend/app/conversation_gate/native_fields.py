@@ -9,6 +9,7 @@ from typing import Any, Final
 from app.agent_runtime import event_names
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import checked_history_input_id
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
@@ -70,7 +71,12 @@ async def _state_message(raw: object, policy: GatePolicy) -> dict[str, Any]:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     result: dict[str, Any] = {"type": kind}
     if source.get("id") is not None:
-        result["id"] = await _identifier(policy, source["id"], runtime=kind == "ai")
+        # Tool result messages receive LangGraph runtime identities just like model
+        # messages. Their separate call ID remains subject to the ordinary identifier check.
+        if kind == "human" and isinstance(source["id"], str) and 0 < len(source["id"]) <= 255:
+            result["id"] = await checked_history_input_id(policy, source["id"], direction="egress")
+        else:
+            result["id"] = await _identifier(policy, source["id"], runtime=kind in ("ai", "tool"))
     if kind == "tool":
         result["tool_call_id"] = await _identifier(policy, source.get("tool_call_id"))
     if kind not in ("human", "ai"):

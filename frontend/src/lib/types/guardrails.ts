@@ -3,12 +3,15 @@ import type { ToolApprovalRule } from './runtime-policy'
 
 export type GuardrailPolicyMode = 'off' | 'open' | 'default' | 'enforced'
 export type ConversationGateMode = 'off' | 'observe' | 'enforce'
+export type ConversationGateEntityAction = 'observe' | 'redact' | 'block'
 
 export interface ConversationGatePreferences {
   web_mode: ConversationGateMode
   prohibit_original: boolean
   on_detection: 'redact' | 'block'
   required_detector: 'common' | 'kr_model'
+  entity_actions: Record<string, ConversationGateEntityAction>
+  output_hold: 'progressive' | 'complete'
 }
 
 export type ConversationGateSurface =
@@ -27,6 +30,21 @@ export interface ConversationGateSettings {
   >
   policy_version: string
   updated_at: string
+  required_detector_ready: boolean | null
+  supported_entities: string[]
+}
+
+export interface ConversationGatePreviewResult {
+  decision: 'allowed' | 'observed' | 'redacted' | 'blocked' | 'paused' | 'not_applied'
+  text: string | null
+}
+
+export interface ConversationGatePreview {
+  sample: string
+  paths: Record<
+    'web_ingress' | 'web_output' | 'slack_dm' | 'slack_channel',
+    { before: ConversationGatePreviewResult; after: ConversationGatePreviewResult }
+  >
 }
 
 export type GuardrailStage = 'input' | 'llm_send' | 'tool_args' | 'tool_result' | 'output'

@@ -232,9 +232,13 @@ afterEach(() => {
 })
 
 describe('durable official chat history', () => {
-  it.each([true, false])(
-    'discards the optimistic input during a protected live turn (policy known: %s)',
-    async (known) => {
+  it.each([
+    { known: true, enforcing: true },
+    { known: false, enforcing: true },
+    { known: false, enforcing: false },
+  ])(
+    'restores the authorized queue row during a live turn (known: $known, enforcing: $enforcing)',
+    async ({ known, enforcing }) => {
       const version = 'b'.repeat(64)
       const secret = 'synthetic@example.test'
       let submitted!: ReturnType<typeof openSubmission>
@@ -245,7 +249,7 @@ describe('durable official chat history', () => {
           return Response.json(savedChat('initial', known ? { outputPolicyVersion: version } : {}))
         if (call.url.pathname.endsWith('/runs') && call.method === 'POST') {
           submitted = openSubmission(call)
-          submitted.response.headers.set('X-Moldy-Output-Policy-Version', version)
+          if (enforcing) submitted.response.headers.set('X-Moldy-Output-Policy-Version', version)
           submitted.response.headers.set('X-Moldy-Input-Id', physicalRunId)
           return new Promise<Response>((resolve) => {
             accept = () => resolve(submitted.response)
@@ -291,11 +295,19 @@ describe('durable official chat history', () => {
         await waitFor(() =>
           expect(JSON.stringify(thread.getState().messages)).toContain('새 응답 작성 중'),
         )
-        expect(JSON.stringify(thread.export())).not.toContain(secret)
+        if (enforcing) expect(JSON.stringify(thread.export())).not.toContain(secret)
         await act(async () => {
           showAccepted()
         })
         await waitFor(() => expect(JSON.stringify(thread.getState().messages)).toContain('[EMAIL]'))
+        const accepted = thread
+          .getState()
+          .messages.find(
+            (message) =>
+              message.role === 'user' &&
+              message.content.some((part) => part.type === 'text' && part.text === '[EMAIL]'),
+          )
+        expect(accepted?.metadata.custom.moldyOutputPolicyVersion).toBe(enforcing ? version : null)
         expect(thread.getState().isRunning).toBe(true)
         expect(thread.getState().messages[0].id).toBe('question')
         expect(JSON.stringify(thread.export())).not.toContain(secret)
@@ -312,6 +324,40 @@ describe('durable official chat history', () => {
   function useCheckpointClock() {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   }
+
+  it('resets the SDK tool tracker before importing a terminal snapshot from a newer policy', async () => {
+    const version = 'd'.repeat(64)
+    let submitted: ReturnType<typeof openSubmission> | undefined
+    intercept((call) => {
+      if (call.method === 'POST') {
+        submitted = openSubmission(call)
+        return submitted.response
+      }
+      return Response.json(
+        submitted
+          ? { ...submitted.snapshot(), outputPolicyVersion: version }
+          : savedChat('initial'),
+      )
+    })
+    const view = mountChat()
+    const thread = view.result.current.runtime.thread
+    try {
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('initial'))
+      const reset = vi.spyOn(thread, 'unstable_notifySessionReset')
+      const restore = vi.spyOn(thread, 'import')
+      act(() => {
+        void thread.append('Safe follow-up')
+      })
+      await waitFor(() => expect(submitted).toBeDefined())
+      expect(reset).not.toHaveBeenCalled()
+      await act(async () => submitted?.close(true))
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('saved-turn'))
+      expect(reset).toHaveBeenCalledOnce()
+      expect(reset).toHaveBeenCalledBefore(restore)
+    } finally {
+      view.unmount()
+    }
+  })
 
   function snapshotError(status = 409, code = 'AG_UI_SNAPSHOT_REQUIRED') {
     return Response.json(

@@ -17,6 +17,7 @@ interface HistoryOptions {
   readonly session: ReturnType<typeof createAgUiChatSession>
   readonly conversationId: string
   readonly agent: MoldyAgUiAgent
+  readonly waitForInputReceipt?: boolean
   readonly readOnly?: boolean
   readonly serverActiveRunId?: string | null
   readonly onSettled?: () => void
@@ -28,6 +29,7 @@ export function useDurableAgUiHistory({
   session,
   conversationId,
   agent,
+  waitForInputReceipt = true,
   readOnly = false,
   serverActiveRunId,
   onSettled,
@@ -102,7 +104,7 @@ export function useDurableAgUiHistory({
     }
 
     async function importCurrentBranch(recheckAccess = false) {
-      const previous = recheckAccess ? session.getSnapshot().snapshot : null
+      const previous = session.getSnapshot().snapshot
       const request = Symbol()
       const signal = readScope.signal
       read = request
@@ -131,8 +133,16 @@ export function useDurableAgUiHistory({
         }
         refreshRejected = false
         // A permission check can return the same pause. Preserve the user's local approval draft.
-        if (!previous || replaceEqualDeep(previous, state.snapshot) !== previous)
+        if (
+          !recheckAccess ||
+          !previous ||
+          replaceEqualDeep(previous, state.snapshot) !== previous
+        ) {
+          // Tool IDs survive policy changes, but their previously visible arguments may not.
+          if (previous && previous.outputPolicyVersion !== state.snapshot?.outputPolicyVersion)
+            thread.unstable_notifySessionReset()
           thread.import(repo)
+        }
         const disconnectedRunSettled = displayedRunId && state.activeRunId !== displayedRunId
         if (lastTerminal > notifiedTerminal || disconnectedRunSettled) {
           displayedRunId = null
@@ -238,6 +248,7 @@ export function useDurableAgUiHistory({
         needsRead = false
         clearTimeout(timer)
         timer = undefined
+        thread.unstable_notifySessionReset()
         thread.import({ headId: null, messages: [] })
         return
       }
@@ -332,22 +343,31 @@ export function useDurableAgUiHistory({
     }
     const offSession = session.subscribe(schedule)
     const offLocalInput = agent.bindLocalInput({
-      protected: () => Boolean(session.getSnapshot().snapshot?.outputPolicyVersion),
-      replace(id, text, outputPolicyVersion) {
+      policyVersion: () =>
+        session.getSnapshot().snapshot?.outputPolicyVersion ??
+        (waitForInputReceipt ? null : undefined),
+      replace(id, text, outputPolicyVersion, attachmentIds) {
         const repository = thread.export()
         const index = repository.messages.findIndex((item) => item.message.id === id)
         const item = repository.messages[index]
         if (!item || item.message.role !== 'user') return
         const { message } = item
+        if (message.metadata.custom.moldyOutputPolicyVersion !== undefined) return
         const messages = [...repository.messages]
         messages[index] = {
           ...item,
           message: {
             ...message,
             content: [{ type: 'text', text }],
-            attachments: [],
+            attachments:
+              outputPolicyVersion === null
+                ? message.attachments.filter((attachment) => attachmentIds?.includes(attachment.id))
+                : [],
             metadata: {
-              custom: outputPolicyVersion ? { moldyOutputPolicyVersion: outputPolicyVersion } : {},
+              custom:
+                outputPolicyVersion === undefined
+                  ? {}
+                  : { moldyOutputPolicyVersion: outputPolicyVersion },
             },
           },
         }
@@ -381,7 +401,7 @@ export function useDurableAgUiHistory({
       window.removeEventListener('focus', visible)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [session, thread, agent, conversationId, readOnly])
+  }, [session, thread, agent, conversationId, readOnly, waitForInputReceipt])
 
   useEffect(() => {
     if (serverActiveRunId === previousServerRun.current) return

@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
 
-from langchain_core.messages import AIMessage, BaseMessage, convert_to_messages
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage, convert_to_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
     BaseCheckpointSaver,
@@ -22,14 +22,20 @@ from langgraph.checkpoint.base import (
     DeltaChannelHistory,
     PendingWrite,
 )
-from langgraph.checkpoint.serde.types import ERROR, _DeltaSnapshot
+from langgraph.checkpoint.serde.types import ERROR, TASKS, _DeltaSnapshot
 
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.stream_text import checked_message_text
 
 _MAX_ITEMS = 512
+# A new text-only run can read completed tool messages. Its graph has no consumers for
+# these structured working channels and must not inherit their original-bearing blobs.
+_TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads"}
+_MEMORY_NODE = "MemoryMiddleware.before_agent"
 
 
 def _require(condition: bool) -> None:
@@ -49,6 +55,32 @@ def _uuid(value: Any) -> str:
     except ValueError:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     return value
+
+
+def _previous_run_state(
+    saved: CheckpointTuple, nodes: set[str]
+) -> tuple[Checkpoint, list[PendingWrite]]:
+    # Reload the memo from this run's authorized mount. Remove prior versions as well as
+    # values: PostgreSQL resolves immutable blobs through the version on the *new* row.
+    omitted = _TOOL_WORKING_STATE | {"memory_contents"}
+    retired_memory = _MEMORY_NODE not in nodes
+    if retired_memory:
+        omitted.add(f"branch:to:{_MEMORY_NODE}")
+    checkpoint = saved.checkpoint.copy()
+    checkpoint["channel_values"] = {
+        k: v for k, v in checkpoint["channel_values"].items() if k not in omitted
+    }
+    checkpoint["channel_versions"] = {
+        k: v for k, v in checkpoint["channel_versions"].items() if k not in omitted
+    }
+    checkpoint["versions_seen"] = {
+        node: {k: v for k, v in seen.items() if k not in omitted}
+        for node, seen in checkpoint["versions_seen"].items()
+        if not (retired_memory and node == _MEMORY_NODE)
+    }
+    if (updated := checkpoint.get("updated_channels")) is not None:
+        checkpoint["updated_channels"] = [key for key in updated if key not in omitted]
+    return checkpoint, [item for item in saved.pending_writes or [] if item[1] not in omitted]
 
 
 @asynccontextmanager
@@ -76,12 +108,14 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self.policy = policy
         self.thread_id = thread_id
         self.run_id = run_id
+        self._memory_sources: frozenset[str] = frozenset()
         self._nodes: set[str] = {"__input__"}
         self._channels: set[str] = {ERROR, "__no_writes__"}
         self._pending: dict[str, asyncio.Event] = {}
         self._committed: set[str] = set()
 
-    def bind_graph(self, graph: Any) -> None:
+    def bind_graph(self, graph: Any, *, memory_sources: Sequence[str] | None = None) -> None:
+        self._memory_sources = frozenset(memory_sources or ())
         # Bind to server-compiled names, including the middleware actually installed on this agent.
         self._nodes.update(graph.nodes)
         self._channels.update(graph.channels)
@@ -145,7 +179,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             result["counters_since_delta_snapshot"] = counts
         return cast(CheckpointMetadata, result)
 
-    async def _messages(self, values: Any) -> list[BaseMessage]:
+    async def _messages(self, values: Any, *, history: bool = False) -> list[BaseMessage]:
         _require(isinstance(values, (list, tuple)))
         _bounded(values)
         messages = []
@@ -157,26 +191,35 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 except (ValueError, TypeError, KeyError):
                     raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
             _require(isinstance(item, BaseMessage))
-            direction = "egress" if isinstance(item, AIMessage) else "ingress"
-            messages.append(await safe_message(self.policy, item, direction=direction))
+            direction = "egress" if isinstance(item, (AIMessage, ToolMessage)) else "ingress"
+            project = safe_history_message if history else safe_message
+            messages.append(await project(self.policy, item, direction=direction))
         return messages
 
-    async def _value(self, key: str, value: Any) -> Any:
+    async def _value(self, key: str, value: Any, *, history: bool = False) -> Any:
         _require(key in self._channels)
         snapshot = isinstance(value, _DeltaSnapshot)
         if snapshot:
             value = value.value
         if key == "messages":
-            safe = await self._messages(value)
+            safe = await self._messages(value, history=history or snapshot)
         elif key == "__start__" and isinstance(value, dict) and value.keys() == {"messages"}:
             safe = {"messages": await self._messages(value["messages"])}
+        elif key == "memory_contents":
+            _require(type(value) is dict and value.keys() <= self._memory_sources)
+            _bounded(value)
+            safe = {}
+            for path, content in value.items():
+                _require(isinstance(content, str))
+                _require(await checked_message_text(self.policy, path, direction="ingress") == path)
+                safe[path] = await checked_message_text(self.policy, content, direction="ingress")
         elif key == ERROR:
             safe = "conversation_gate_run_interrupted"
         elif (
             key == "jump_to"
             and value in ("model", "tools", "end")
             or value is None
-            or (key == "memory_contents" and type(value) is dict and not value)
+            or (key == TASKS and type(value) is list and not value)
             or (key in ("files", "todos", "_blob_payloads") and value in ({}, []))
         ):
             safe = value
@@ -196,7 +239,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             )
         return versions
 
-    async def _checkpoint(self, checkpoint: Checkpoint) -> Checkpoint:
+    async def _checkpoint(self, checkpoint: Checkpoint, *, history: bool = False) -> Checkpoint:
         _uuid(checkpoint["id"])
         _require(type(checkpoint["v"]) is int and not checkpoint.get("pending_sends"))
         try:
@@ -213,7 +256,8 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             id=checkpoint["id"],
             ts=checkpoint["ts"],
             channel_values={
-                k: await self._value(k, v) for k, v in checkpoint["channel_values"].items()
+                k: await self._value(k, v, history=history)
+                for k, v in checkpoint["channel_values"].items()
             },
             channel_versions=self._versions(checkpoint["channel_versions"]),
             versions_seen={k: self._versions(v) for k, v in seen.items()},
@@ -222,15 +266,23 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
 
     async def _writes(self, writes: Sequence[PendingWrite]) -> list[PendingWrite]:
         _bounded(writes)
-        return [(_uuid(task), key, await self._value(key, value)) for task, key, value in writes]
+        return [
+            (_uuid(task), key, await self._value(key, value, history=True))
+            for task, key, value in writes
+        ]
 
     async def _tuple(self, saved: CheckpointTuple) -> CheckpointTuple:
         # Treat older checkpoint contents as input under the current run's pinned policy.
+        checkpoint: Checkpoint = saved.checkpoint
+        pending = saved.pending_writes or []
+        metadata = self._metadata(saved.metadata)
+        if self.run_id is None or metadata.get("moldy_run_id") != self.run_id:
+            checkpoint, pending = _previous_run_state(saved, self._nodes)
         async with _inspection():
             safe = saved._replace(
-                checkpoint=await self._checkpoint(saved.checkpoint),
-                metadata=self._metadata(saved.metadata),
-                pending_writes=await self._writes(saved.pending_writes or []),
+                checkpoint=await self._checkpoint(checkpoint, history=True),
+                metadata=metadata,
+                pending_writes=await self._writes(pending),
             )
         self._committed.add(safe.checkpoint["id"])
         return safe
@@ -265,7 +317,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
             for key, row in rows.items():
                 entry: DeltaChannelHistory = {"writes": await self._writes(row["writes"])}
                 if "seed" in row:
-                    entry["seed"] = await self._value(key, row["seed"])
+                    entry["seed"] = await self._value(key, row["seed"], history=True)
                 result[key] = entry
         return result
 

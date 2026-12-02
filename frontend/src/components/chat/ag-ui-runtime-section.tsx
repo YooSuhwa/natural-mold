@@ -126,6 +126,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     conversationId,
     agent,
     readOnly: threadProps.readOnlyConversation,
+    waitForInputReceipt: !isDedicated,
     onSettled,
     serverActiveRunId: state.snapshot?.display
       ? claimedRunId
@@ -133,11 +134,16 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   })
   const loadOlderHistory = useCallback(
     async (all = false) => {
-      const olderCursor = session.getSnapshot().olderCursor
+      const { olderCursor, snapshot } = session.getSnapshot()
       if (!olderCursor || runtime.thread.getState().isRunning || agent.isRunning) return false
       try {
         const repo = await session.refreshRepository({ olderCursor: all ? undefined : olderCursor })
         if (runtime.thread.getState().isRunning || agent.isRunning) return false
+        if (
+          snapshot &&
+          snapshot.outputPolicyVersion !== session.getSnapshot().snapshot?.outputPolicyVersion
+        )
+          runtime.thread.unstable_notifySessionReset()
         runtime.thread.import(repo)
         return true
       } catch {
@@ -160,7 +166,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     conversationCommandsEnabled: !isDedicated,
     queueEnabled:
       !isDedicated && !threadProps.readOnlyConversation && props.enableMessageQueue !== false,
-    outputPolicyVersion: policyVersion ?? undefined,
+    outputPolicyVersion: policyVersion ?? (isDedicated ? undefined : null),
     onClaimedRun: setClaimedRunId,
   })
   const getReadyBatchKey = useCallback(

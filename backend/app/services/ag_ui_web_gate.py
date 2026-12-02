@@ -18,25 +18,21 @@ from app.authz.org_context import OrgContext
 from app.authz.run_agent_loader import authorize_shared_tree
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.config import settings
+from app.conversation_gate.admission_versions import locked_web_publication
 from app.conversation_gate.decisions import GateReason, GateRejected, record_decision
 from app.conversation_gate.ingress import Admitted, admit
-from app.conversation_gate.korean_detector import pinned_detector_version
 from app.conversation_gate.policy import GatePolicy, GateScope, current_web_ingress_policy
 from app.conversation_runs import site
 from app.conversation_runs.inbox import UserMessage, inbox_gate_value
 from app.conversation_runs.sources import web_input_path
 from app.error_codes import conversation_not_found
-from app.guardrails.templates import parse_ref
 from app.models.agent import Agent
 from app.models.conversation import Conversation
-from app.models.guardrail_template import GuardrailTemplate
-from app.models.organization import Tenant
 from app.services.ag_ui_commands import has_command_receipt
 from app.services.ag_ui_start_effects import authorize_start_attachments
 from app.services.ag_ui_start_input import parse_start_input, start_message_id, web_request_id
 from app.services.agent_lifecycle_locks import read_agent_tree
 from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
-from app.services.tenants.versioning import etag
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +134,7 @@ async def check_new_web_post(
     return CheckedPost(replace(post, input_payload=payload), proof)
 
 
-async def recheck_web_intake(
+def recheck_web_intake(
     db: AsyncSession, intake: WebIntake, conversation: Conversation, runtime_profile: str
 ) -> None:
     """The execution proof holds the tenant, agent and conversation until commit."""
@@ -149,28 +145,9 @@ async def recheck_web_intake(
         raise GateRejected(GateReason.STALE_POLICY)
     if intake.policy.mode != "off" and not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
-    if (
-        intake.policy.mode != "off"
-        and intake.policy.required_detector == "kr_model"
-        and await pinned_detector_version(db, lock=True) != intake.policy.detector_version
-    ):
+    published, tenant_version = locked_web_publication(db, intake.scope.tenant_id)
+    if (intake.policy.mode != "off") != published or tenant_version != intake.policy.tenant_etag:
         raise GateRejected(GateReason.STALE_POLICY)
-    updated = await db.scalar(select(Tenant.updated_at).where(Tenant.id == intake.scope.tenant_id))
-    if updated is None or etag(updated) != intake.policy.tenant_etag:
-        raise GateRejected(GateReason.STALE_POLICY)
-    ref = parse_ref(intake.policy.template_ref) if intake.policy.template_ref else None
-    if ref and ref[0] == "company":
-        published = await db.scalar(
-            select(GuardrailTemplate.published_version)
-            .where(
-                GuardrailTemplate.id == UUID(ref[1]),
-                GuardrailTemplate.tenant_id == intake.scope.tenant_id,
-                GuardrailTemplate.status == "published",
-            )
-            .with_for_update(read=True)
-        )
-        if published is None or published != intake.policy.published_version:
-            raise GateRejected(GateReason.STALE_POLICY)
 
 
 async def record_web_refusal(

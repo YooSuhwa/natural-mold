@@ -16,6 +16,7 @@ from app.conversation_gate import native_stream
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.native_stream import NativeMessageGate
 from app.conversation_gate.policy import GatePolicy
+from app.schemas.conversation_gate import GateMode
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _RUN = str(uuid4())
@@ -95,6 +96,25 @@ async def test_long_checked_prefix_arrives_before_message_finishes() -> None:
     assert (
         partial[0]["data"]["delta"]["text"] + tail[0]["data"]["delta"]["text"] == text + "[이메일]"
     )
+    gate.finish()
+
+
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+async def test_formatted_answer_streams_in_order_through_the_native_gate(mode: GateMode) -> None:
+    gate = NativeMessageGate(GatePolicy(tenant_id=uuid4(), mode=mode))
+    await _start(gate)
+    heading = "## 요약:\n"
+    paragraph = "✅ I/O 및 build_version을 확인합니다. " * 8
+    deltas = []
+    for part in [heading, paragraph, paragraph, paragraph]:
+        for event in await gate.project(_delta(part)):
+            assert event["data"]["id"] == "answer"
+            deltas.append(event["data"]["delta"]["text"])
+    assert len(deltas) >= 2
+    assert "".join(deltas).startswith(heading)
+    tail, finish = await gate.project(_record({"event": "message-finish"}))
+    assert finish["data"] == {"event": "message-finish", "id": "answer"}
+    assert "".join([*deltas, tail["data"]["delta"]["text"]]) == heading + paragraph * 3
     gate.finish()
 
 

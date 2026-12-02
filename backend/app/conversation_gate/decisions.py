@@ -94,6 +94,15 @@ async def record_admitted_action(
     from app.services import audit_service
 
     scope = admitted.scope
+    metadata: dict[str, object] = {
+        "policy_version": admitted.policy_version,
+        "decision": admitted.outcome,
+    }
+    if admitted.policy and (
+        admitted.policy.mode == "observe"
+        or any(action == "observe" for _, action in admitted.policy.entity_actions)
+    ):
+        metadata["observed_counts"] = dict(admitted.observed_counts)
     await audit_service.record_event(
         db,
         action=action,
@@ -108,5 +117,5 @@ async def record_admitted_action(
         run_id=run_id,
         outcome="success",
         request_id_override=str(uuid.uuid4()),
-        metadata={"policy_version": admitted.policy_version, "decision": admitted.outcome},
+        metadata=metadata,
     )

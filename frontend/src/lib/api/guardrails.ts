@@ -4,6 +4,7 @@ import type {
   AgentGuardrails,
   AgentGuardrailsUpdate,
   ConversationGatePreferences,
+  ConversationGatePreview,
   ConversationGateSettings,
   GuardrailPolicy,
   GuardrailPolicyUpdate,
@@ -28,6 +29,11 @@ const templatePath = (tenantId: string, id: string, rest = '') =>
 export const guardrailsApi = {
   getConversationGate: (tenantId: string) =>
     apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate')),
+  previewConversationGate: (tenantId: string, draft: ConversationGatePreferences) =>
+    apiFetch<ConversationGatePreview>(base(tenantId, '/conversation-gate/preview'), {
+      method: 'POST',
+      body: JSON.stringify(draft),
+    }),
   putConversationGate: (tenantId: string, data: ConversationGatePreferences, version: string) =>
     apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate'), {
       method: 'PUT',

@@ -4,12 +4,17 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from ko_pii.labels import ALL_LABELS
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 SETTINGS_KEY: Final = "conversation_gate"
 WEB_PUBLISHED_KEY: Final = "conversation_gate_web_published"
 GateMode = Literal["off", "observe", "enforce"]
 DetectionAction = Literal["redact", "block"]
+EntityAction = Literal["observe", "redact", "block"]
+OutputHold = Literal["progressive", "complete"]
+PII_ENTITIES: Final = tuple(sorted({*ALL_LABELS, "SECRET"}))
+MAX_OBSERVED_COUNT: Final = 65_535
 RequiredDetector = Literal["common", "kr_model"]
 GatePath = Literal[
     "web_ingress", "web_output", "other_web", "slack_dm", "slack_channel", "agent_api"
@@ -24,12 +29,33 @@ class ConversationGateUpdate(BaseModel):
     prohibit_original: bool
     on_detection: DetectionAction
     required_detector: RequiredDetector
+    entity_actions: dict[str, EntityAction] = Field(
+        default_factory=dict, max_length=len(PII_ENTITIES)
+    )
+    output_hold: OutputHold = "progressive"
 
     @model_validator(mode="after")
     def validate_retention(self) -> Self:
         if self.prohibit_original and self.web_mode != "enforce":
             raise ValueError("Prohibiting original storage requires enforcement")
+        if self.entity_actions.keys() - PII_ENTITIES:
+            raise ValueError("Unsupported personal data type")
+        if self.prohibit_original and "observe" in self.entity_actions.values():
+            raise ValueError("Prohibiting original storage requires masking or blocking each type")
         return self
+
+    def with_existing_options(self, stored: object) -> "ConversationGateUpdate":
+        """Existing clients omit the options. An explicit empty map clears overrides."""
+        if isinstance(stored, ConversationGateUpdate):
+            stored = stored.model_dump()
+        if not isinstance(stored, Mapping):
+            return self
+        retained = {
+            key: stored[key]
+            for key in ("entity_actions", "output_hold")
+            if key not in self.model_fields_set and key in stored
+        }
+        return ConversationGateUpdate.model_validate({**self.model_dump(), **retained})
 
 
 class ConversationGateConfig(ConversationGateUpdate):
@@ -48,6 +74,8 @@ def configured_policy(settings: Mapping[str, object] | None) -> ConversationGate
 
 class ConversationGateSettingsOut(BaseModel):
     configured: ConversationGateConfig
+    supported_entities: tuple[str, ...] = PII_ENTITIES
     effective: dict[GatePath, PathStatus]
+    required_detector_ready: bool | None
     policy_version: str
     updated_at: datetime

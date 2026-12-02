@@ -21,6 +21,7 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.database import guardrail_metadata_session
 from app.guardrails.detectors import Finding, rrn_fallback
 from app.guardrails.model_settings import (
+    PROBE_TEXT,
     ModelService,
     bearer_token,
     environment,
@@ -94,8 +95,8 @@ async def _read_version(db: AsyncSession) -> str:
     ).one_or_none()
     if row is not None:
         return _version(row.enabled, row.url)
-    service = environment()
-    return _version(service.enabled, service.url)
+    url = settings.guardrail_pii_model_url.strip()
+    return _version(bool(url), url)
 
 
 async def pinned_detector_version(db: AsyncSession, *, lock: bool = False) -> str:
@@ -211,3 +212,15 @@ async def required_findings(text: str, version: str) -> list[Finding]:
         raise GateRejected(GateReason.TIMEOUT) from None
     except Exception:
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE) from None
+
+
+async def required_detector_ready(version: str) -> bool:
+    """Check the active admission contract with a fixed synthetic sentence."""
+    from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
+
+    try:
+        async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
+            await required_findings(PROBE_TEXT, version)
+    except (GateRejected, TimeoutError):
+        return False
+    return True

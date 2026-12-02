@@ -12,6 +12,7 @@ from langchain_core.messages.ai import UsageMetadata
 from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import checked_history_input_id
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import Direction, GatePolicy
@@ -69,7 +70,7 @@ async def _refusal_metadata(
             if isinstance(ref, str):
                 if is_private_egress_identifier(ref):
                     raise GateRejected(GateReason.POLICY_BLOCKED)
-                await inspect_text(policy, ref, identifier=True, direction=direction)
+                await checked_history_input_id(policy, ref, direction=direction)
             elif type(ref) is not int or ref < 0:
                 raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         safe[key] = list(refs)
@@ -113,7 +114,7 @@ async def _refusal_metadata(
                 "digest" in ref and is_private_egress_identifier(ref["digest"])
             ):
                 raise GateRejected(GateReason.POLICY_BLOCKED)
-            ident = await inspect_text(policy, ref["id"], identifier=True, direction=direction)
+            ident = await checked_history_input_id(policy, ref["id"], direction=direction)
             # Canonical messages have a single text field. Also retain the digest for legacy
             # block-shaped history originally checkpointed before this policy was enabled.
             whole = {"id": ident, "kind": "content", "key": []}
@@ -153,12 +154,15 @@ async def safe_message(
     if ident is not None:
         if is_private_egress_identifier(ident):
             raise GateRejected(GateReason.POLICY_BLOCKED)
-        await inspect_text(
-            policy,
-            ident,
-            identifier="runtime" if isinstance(message, AIMessage) else True,
-            direction=direction,
-        )
+        if isinstance(message, HumanMessage):
+            await checked_history_input_id(policy, ident, direction=direction)
+        else:
+            await inspect_text(
+                policy,
+                ident,
+                identifier="runtime" if isinstance(message, AIMessage) else True,
+                direction=direction,
+            )
     metadata = await _refusal_metadata(policy, message, direction) if server_metadata else {}
     if isinstance(message, AIMessage):
         fields = await checked_usage_fields(

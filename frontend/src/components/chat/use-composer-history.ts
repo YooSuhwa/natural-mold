@@ -42,7 +42,7 @@ export function useComposerHistory(conversationId: string | null): {
   const policyVersion = useContext(AgUiChatActionContext)?.outputPolicyVersion
   const historySig = useAuiState((state) =>
     collectUserHistory(
-      (policyVersion || liveInboxIds.size) && Array.isArray(state.thread.messages)
+      (policyVersion !== undefined || liveInboxIds.size) && Array.isArray(state.thread.messages)
         ? state.thread.messages.filter(
             (message) =>
               mayDisplayUserInput(message, policyVersion) &&

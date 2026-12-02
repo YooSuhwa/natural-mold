@@ -19,6 +19,7 @@ from app.dependencies import CurrentUser, get_current_user, get_db
 from app.routers.audit_filters import AuditFilters, audit_filters, list_scoped
 from app.schemas.audit import AuditEventPageResponse, AuditEventResponse
 from app.services.audit_listing import AuditScopeFilter
+from app.services.audit_service import ADMISSION_ACTIONS, admission_audit_metadata
 from app.tenancy.context import TenantContext, resolve_tenant_context
 from app.tenancy.permissions import require_tenant_permission
 
@@ -66,6 +67,8 @@ def _company_summary(event: AuditEventResponse) -> AuditEventResponse:
             metadata["policy_version"] = version
         if mode in ("off", "observe", "enforce"):
             metadata["configured_mode"] = mode
+    elif event.action in ADMISSION_ACTIONS and event.metadata:
+        metadata = admission_audit_metadata(event.metadata)
     return AuditEventResponse(
         id=event.id,
         actor_type=event.actor_type,

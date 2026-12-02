@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.runnables.config import ensure_config, var_child_runnable_config
 
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_messages import safe_history_message, tool_history_text
 from app.conversation_gate.model_messages import message_text, safe_message
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.runtime_ids import new_model_call_id
@@ -75,11 +76,13 @@ async def _request(policy: GatePolicy, request: ModelRequest, blocks: Guard | No
     except (AttributeError, KeyError, TypeError, ValueError):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     await _check_blocks(blocks, [message_text(m) for _, m in current_inputs(readable)], "input")
-    texts = [message_text(m) for m in readable]
+    texts = [tool_history_text(m) for m in readable]
     if request.system_message:
         texts.append(message_text(request.system_message))
     await _check_blocks(blocks, texts, "llm_send")
-    messages = [await safe_message(policy, message, direction="ingress") for message in readable]
+    messages = [
+        await safe_history_message(policy, message, direction="ingress") for message in readable
+    ]
     system = request.system_message
     if system is not None:
         system = cast(SystemMessage, await safe_message(policy, system, direction="ingress"))

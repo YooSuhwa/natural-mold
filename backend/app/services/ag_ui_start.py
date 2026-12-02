@@ -169,7 +169,7 @@ async def accept_start(
         )
 
     if intake is not None:
-        await recheck_web_intake(db, intake, conversation, cfg.runtime_profile)
+        recheck_web_intake(db, intake, conversation, cfg.runtime_profile)
     payload = checked.post.input_payload if checked is not None else parsed.input_payload
     attachments = parsed.attachment_ids
     request_id = web_request_id(run_input.run_id)

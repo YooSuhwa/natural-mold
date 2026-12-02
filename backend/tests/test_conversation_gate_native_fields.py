@@ -371,3 +371,28 @@ async def test_state_text_blocks_share_one_byte_limit() -> None:
     with pytest.raises(GateRejected) as exc:
         await protect_native_fields(event, _POLICY)
     assert exc.value.reason == GateReason.LIMIT_EXCEEDED
+
+
+@pytest.mark.parametrize("method", ["values", "updates"])
+async def test_tool_history_uses_the_runtime_uuid_rule_only_for_the_result_message(
+    method: str,
+) -> None:
+    # A six-digit local postal candidate straddles the UUID separator. It is accepted
+    # only on the graph-generated message field; it cannot authorize a public call ID.
+    ident = "82e5f813-c579-409d-b322-edef0a98dd7c"
+    message = {"type": "tool", "id": ident, "tool_call_id": "call-reader", "content": _CONTACT}
+
+    def event(msg: dict[str, str]) -> StoredProtocolEvent:
+        state = {"messages": [msg]}
+        return _event(method, state if method == "values" else {"node": "model", "values": state})
+
+    (projected,) = await protect_native_fields(event(message), _POLICY)
+    assert ident in json.dumps(projected) and _CONTACT not in json.dumps(projected)
+    for invalid in (
+        {**message, "tool_call_id": ident},
+        {**message, "type": "human"},
+        {**message, "id": _CONTACT},
+    ):
+        with pytest.raises(GateRejected) as rejected:
+            await protect_native_fields(event(invalid), _POLICY)
+        assert rejected.value.reason == GateReason.POLICY_BLOCKED

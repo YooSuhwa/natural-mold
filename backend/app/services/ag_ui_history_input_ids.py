@@ -1,7 +1,7 @@
 """Prove the origin of AG-UI graph input UUIDs on legacy transcript reads."""
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from itertools import batched
 from uuid import UUID
 
@@ -39,6 +39,27 @@ async def verified_transcript_input_ids(
         and row.id.version == 5
         and row.runtime_message_id == str(row.id)
     }
+    return await _verified_inputs(db, conversation_id, context, candidates, contents=candidates)
+
+
+async def is_receipted_input(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, value: UUID
+) -> bool:
+    """Verify a historical physical ID, independently of a claimed message or its metadata."""
+    if value.version != 5:
+        return False
+    return bool(await _verified_inputs(db, conversation_id, context, (value,), completed=True))
+
+
+async def _verified_inputs(
+    db: AsyncSession,
+    conversation_id: UUID,
+    context: OrgContext,
+    candidates: Collection[UUID],
+    *,
+    contents: dict[UUID, str] | None = None,
+    completed: bool = False,
+) -> set[str]:
     queued, run, receipt = ConversationRunInput, ConversationRun, AgUiCommandReceipt
     stmt = (
         select(
@@ -66,6 +87,8 @@ async def verified_transcript_input_ids(
         )
         .execution_options(autoflush=False)
     )
+    if completed:
+        stmt = stmt.where(queued.status == "claimed", run.status == "completed")
     verified: set[str] = set()
     for page in batched(candidates, 256):
         for ident, request_id, stored, public_run_id in await db.execute(
@@ -78,7 +101,7 @@ async def verified_transcript_input_ids(
                 not isinstance(message, dict)
                 or message.get("id") != str(ident)
                 or message.get("role") != "user"
-                or message.get("content") != candidates[ident]
+                or (contents is not None and message.get("content") != contents[ident])
                 or message.get("subagentRunId") is not None
                 or message.get("subagent_run_id") is not None
             ):

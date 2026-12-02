@@ -381,7 +381,10 @@ function AuditDetail({ event, company }: { event: AuditEvent | null; company: bo
     return <aside className="moldy-panel p-4 text-sm text-muted-foreground">{t('empty')}</aside>
   }
 
-  const metadata = event.metadata ? JSON.stringify(event.metadata, null, 2) : t('none')
+  const companyChatInput =
+    company &&
+    (event.action === 'conversation.message_send' ||
+      event.action === 'conversation.run_steer_request')
 
   return (
     <aside className="moldy-panel h-fit space-y-4 p-4">
@@ -416,15 +419,69 @@ function AuditDetail({ event, company }: { event: AuditEvent | null; company: bo
         )}
       </dl>
 
-      {(!company || event.metadata) && (
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-muted-foreground">{t('metadata')}</p>
-          <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
-            {metadata}
-          </pre>
-        </div>
+      {companyChatInput && event.metadata ? (
+        <ChatInputAuditSummary metadata={event.metadata} />
+      ) : (
+        (!company || event.metadata) && (
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">{t('metadata')}</p>
+            <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
+              {event.metadata ? JSON.stringify(event.metadata, null, 2) : t('none')}
+            </pre>
+          </div>
+        )
       )}
     </aside>
+  )
+}
+
+function ChatInputAuditSummary({ metadata }: { metadata: Record<string, unknown> }) {
+  const t = useTranslations('appSettings.audit.detail')
+  const entityLabel = useTranslations('guardrails.conversationGate.entity')
+  const version = metadata.policy_version
+  const decision = metadata.decision
+  const observed = metadata.observed_counts
+  const hasCounts = typeof observed === 'object' && observed !== null && !Array.isArray(observed)
+  const entries: [string, unknown][] = hasCounts ? Object.entries(observed) : []
+  const counts = entries.filter((entry): entry is [string, number] => {
+    const [entity, count] = entry
+    return (
+      /^[A-Z_]+$/.test(entity) &&
+      entityLabel.has(entity) &&
+      typeof count === 'number' &&
+      Number.isSafeInteger(count) &&
+      count > 0
+    )
+  })
+  return (
+    <div className="space-y-3 text-sm">
+      <dl className="grid gap-2 text-xs">
+        {(decision === 'allowed' || decision === 'redacted') && (
+          <DetailRow label={t('gateDecision')} value={t(`gateDecisionLabel.${decision}`)} />
+        )}
+        {typeof version === 'string' && /^[a-f0-9]{64}$/.test(version) && (
+          <DetailRow label={t('policyVersion')} value={version} mono />
+        )}
+      </dl>
+      {hasCounts && (
+        <div className="space-y-1">
+          <h4 className="font-medium">{t('observations')}</h4>
+          {counts.length ? (
+            <dl className="grid gap-1 text-xs">
+              {counts.map(([entity, count]) => (
+                <DetailRow
+                  key={entity}
+                  label={entityLabel(entity)}
+                  value={t('observationCount', { count })}
+                />
+              ))}
+            </dl>
+          ) : (
+            <p className="text-muted-foreground">{t('none')}</p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

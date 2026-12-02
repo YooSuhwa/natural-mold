@@ -4372,6 +4372,74 @@
         "redact": "Redact the match",
         "block": "Block the request or response"
       },
+      "outputHold": "When to display replies",
+      "hold": {
+        "progressive": "Show inspected sections as they are ready",
+        "complete": "Show after inspecting the entire reply"
+      },
+      "entityActions": "Handling by personal data type",
+      "entityHint": "Observe mode records detection counts. Enforce mode uses the action selected for each type. Mandatory company rules take precedence in both modes.",
+      "entitySelect": "Personal data type",
+      "entityAction": "Action for this type",
+      "inherit": "Use the default action",
+      "observeEntity": "Observe only",
+      "noOverrides": "All types use the default action.",
+      "observationRetentionHint": "Change types set to “Observe only” before prohibiting storage of originals.",
+      "detectorPaused": "Processing is paused because the required Korean detector is unavailable.",
+      "outputPaused": "Reply display paused",
+      "entity": {
+        "ACCOUNT": "Bank account",
+        "ADDRESS": "Address",
+        "AGE": "Age",
+        "BUSINESS_REG": "Business registration number",
+        "CARD": "Payment card",
+        "CORP_REG": "Corporate registration number",
+        "COURT_CASE": "Court case number",
+        "DOC_ID": "Document ID",
+        "DRIVER_LICENSE": "Driver’s license",
+        "DT_BIRTH": "Date of birth",
+        "EDI_DRUG": "Drug code",
+        "EDUCATION": "Education",
+        "EMAIL": "Email",
+        "EMPLOYEE_ID": "Employee ID",
+        "FAX": "Fax number",
+        "FRN": "Foreign resident number",
+        "HEIGHT": "Height",
+        "IP": "IP address",
+        "MAJOR": "Academic major",
+        "MEDICAL_INSURANCE": "Health insurance number",
+        "NATIONALITY": "Nationality",
+        "PASSPORT": "Passport number",
+        "PERSON": "Name",
+        "PETITION_ID": "Petition ID",
+        "PHONE": "Phone number",
+        "PNU": "Parcel number",
+        "POSITION": "Position",
+        "POSTAL_CODE": "Postal code",
+        "PRESCRIPTION_ID": "Prescription ID",
+        "RRN": "Resident registration number",
+        "URL": "Web address",
+        "VEHICLE": "Vehicle registration",
+        "WEIGHT": "Weight",
+        "SECRET": "Secret"
+      },
+      "preview": {
+        "run": "Compare policies with a sample",
+        "sample": "Synthetic sample",
+        "results": "Sample results by path",
+        "path": "Path",
+        "before": "Current policy",
+        "after": "Draft policy",
+        "impact": "Inputs already admitted run under their admission policy. Replayed replies follow the current display policy.",
+        "decision": {
+          "allowed": "Allowed",
+          "observed": "Observed",
+          "redacted": "Redacted",
+          "blocked": "Blocked",
+          "paused": "Inspection paused",
+          "not_applied": "Not applied"
+        }
+      },
       "requiredDetector": "Required detector",
       "detector": {
         "common": "Common and Korean rules",
@@ -4382,6 +4450,8 @@
       "publish": "Apply saved settings",
       "save": "Save chat protection settings",
       "saved": "Chat protection settings saved.",
+      "conflict": "Another administrator changed the company settings. Your draft is still visible here. Load the latest settings before editing again.",
+      "reload": "Discard draft and load latest settings",
       "effective": "Server status",
       "surface": {
         "web_ingress": "Standard web chat text input storage",
@@ -4707,7 +4777,7 @@
   },
   "guardrailModel": {
     "title": "Guardrail model",
-    "description": "Set the model service the guardrails use to find Korean personal data (names, addresses and more). When it is off or does not answer, the rules (ko-pii) check instead; the check is never skipped.",
+    "description": "Configure the model that guardrails use to detect Korean personal data such as names and addresses.",
     "loading": "Loading…",
     "operatorOnly": {
       "title": "Operators only",
@@ -4723,7 +4793,15 @@
     },
     "enabled": {
       "label": "Use the model",
-      "description": "When off, only the rules (ko-pii) check."
+      "description": "Guardrails that use the model optionally run the ko-pii rules when the model is off."
+    },
+    "readiness": {
+      "title": "Required Korean checks for web chat",
+      "ready": "The required detector is responding.",
+      "paused": "Companies that require Korean checks pause web chat intake, reply display and replay.",
+      "checking": "Checking the detector with the current settings.",
+      "unknown": "Detector status is unavailable.",
+      "details": "Required model {model} · Input admission time limit {budget} ms"
     },
     "url": {
       "label": "Service address",
@@ -7293,6 +7371,14 @@
         "runId": "Run",
         "traceId": "Trace",
         "eventId": "Event ID",
+        "gateDecision": "Admission decision",
+        "gateDecisionLabel": {
+          "allowed": "Allowed",
+          "redacted": "Redacted"
+        },
+        "policyVersion": "Chat protection policy version",
+        "observations": "Observed personal data",
+        "observationCount": "{count, plural, one {# match} other {# matches}}",
         "reason": "Reason",
         "ip": "IP",
         "metadata": "Metadata",

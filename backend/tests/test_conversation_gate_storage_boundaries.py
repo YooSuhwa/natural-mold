@@ -34,6 +34,7 @@ from app.services.agent_execution_acceptance import (
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
+from tests.sqlite_test_engine import TestSession
 
 
 async def test_web_rollout_leaves_other_presets_available_and_refuses_false_route(
@@ -135,7 +136,11 @@ async def test_published_inbox_rejects_proof_for_a_weaker_policy(
         WEB_PUBLISHED_KEY: True,
     }
     await db.commit()
-    current = await current_web_ingress_policy(db, context.tenant_id)
+    async with TestSession() as preflight:
+        current = await current_web_ingress_policy(preflight, context.tenant_id)
+    snapshot = current.to_snapshot()
+    assert "_read_mac" not in snapshot
+    historical = GatePolicy.from_snapshot(context.tenant_id, snapshot)
     post = UserMessage(
         cid,
         context,
@@ -143,12 +148,24 @@ async def test_published_inbox_rejects_proof_for_a_weaker_policy(
         {"messages": [{"role": "user", "id": "public", "content": "hi"}]},
         [],
     )
-    for weaker in (replace(current, mode="off"), replace(current, mode="observe")):
+    for weaker in (replace(current, mode="off"), replace(current, mode="observe"), historical):
         _, proof = await admit(weaker, *inbox_gate_value(post))
         with pytest.raises(GateRejected) as rejected:
             await post_to_inbox(db, post, admitted=proof, policy_version=weaker.version)
         assert rejected.value.reason == GateReason.STALE_POLICY
     assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == 0
+
+    _, proof = await admit(current, *inbox_gate_value(post))
+    assert (await post_to_inbox(db, post, admitted=proof, policy_version=current.version)).created
+    await db.commit()
+    tenant.settings = {**tenant.settings, WEB_PUBLISHED_KEY: False}
+    await db.commit()
+    stale = replace(post, client_request_id="next-request")
+    _, stale_proof = await admit(current, *inbox_gate_value(stale))
+    with pytest.raises(GateRejected) as rejected:
+        await post_to_inbox(db, stale, admitted=stale_proof, policy_version=current.version)
+    assert rejected.value.reason == GateReason.STALE_POLICY
+    assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == 1
 
 
 async def test_agent_sender_and_label_are_part_of_the_approved_value(db: AsyncSession) -> None:

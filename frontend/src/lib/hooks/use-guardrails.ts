@@ -27,6 +27,20 @@ export function useConversationGateSettings(tenantId: string) {
     queryKey: tenantAdminKeys.conversationGate(tenantId),
     queryFn: () => guardrailsApi.getConversationGate(tenantId),
     retry: false,
+    refetchInterval: (query) => {
+      const paths = query.state.data?.effective
+      const active = [paths?.web_ingress, paths?.web_output].some(
+        (status) => status === 'observe' || status === 'enforce' || status === 'paused',
+      )
+      return active ? 30_000 : false
+    },
+  })
+}
+
+export function usePreviewConversationGate(tenantId: string) {
+  return useMutation({
+    mutationFn: (draft: ConversationGatePreferences) =>
+      guardrailsApi.previewConversationGate(tenantId, draft),
   })
 }
 

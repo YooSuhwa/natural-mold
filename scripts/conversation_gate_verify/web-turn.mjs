@@ -6,10 +6,14 @@ import { publishPolicy, request as httpRequest } from './fault-support.mjs'
 
 const INPUT_EMAIL = 'fixture.input@example.invalid'
 const OUTPUT_EMAIL = 'fixture.output@example.invalid'
-const QUERY = INPUT_EMAIL + ' E2E_CONVERSATION_GATE'
-const PREFIX = 'Gate stream started.'
-const SUFFIX = 'Gate stream complete.'
-const REPLY = PREFIX + ' ' + 'This sentence is safe to display. '.repeat(16) +
+const markdown = process.env.GATE_VERIFY_FORMAT === 'markdown'
+const QUERY = INPUT_EMAIL + (markdown ? ' E2E_CONVERSATION_GATE_MARKDOWN' : ' E2E_CONVERSATION_GATE')
+const PREFIX = markdown ? '요약:' : 'Gate stream started.'
+const SUFFIX = markdown ? 'End of the report.' : 'Gate stream complete.'
+const REPLY = (markdown
+  ? '## 요약:\n\n' + 'I/O and build_version. 설명을 계속합니다. '.repeat(16) +
+    '다음 설명입니다. '.repeat(24) + '\n\n'
+  : PREFIX + ' ' + 'This sentence is safe to display. '.repeat(16)) +
   'Contact: ' + OUTPUT_EMAIL + '. ' + 'The last part is safe. '.repeat(16) + SUFFIX
 const MASK = '[이메일]'
 const TIMEOUT = 90_000
@@ -18,7 +22,8 @@ async function observeDisplay(send) {
   // Use the browser monotonic clock at the actual click and the first rendering of this answer.
   // Accumulate only timestamps and booleans, never the submitted value.
   await send.evaluate((button, markers) => {
-    const sample = { clicked: null, firstSafe: null, final: null, partial: false, exposed: false, userExposed: false }
+    const sample = { clicked: null, firstSafe: null, final: null, partial: false, exposed: false,
+      userExposed: false, partialBodyLengths: [] }
     window.moldyGateTiming = sample
     const measure = () => {
       if (sample.clicked === null) return
@@ -35,7 +40,10 @@ async function observeDisplay(send) {
         const now = performance.now()
         sample.firstSafe ??= now
         if (shown.includes(markers.suffix)) sample.final ??= now
-        else sample.partial = true
+        else {
+          sample.partial = true
+          if (sample.partialBodyLengths.at(-1) !== shown.length) sample.partialBodyLengths.push(shown.length)
+        }
       }
     }
     button.addEventListener('click', () => { sample.clicked = performance.now() }, { capture: true, once: true })
@@ -163,6 +171,17 @@ function replayEvidence(frames) {
   })
 }
 
+async function expectVisibleAnswer(expect, assistant, answer) {
+  if (!markdown) {
+    await expect(assistant).toContainText(answer)
+    return
+  }
+  const body = assistant.locator('.prose-chat')
+  // The chat renderer uses a bold paragraph for Markdown headings.
+  await expect(body.locator('p').first()).toHaveClass(/font-bold/)
+  await expect(body.locator('p')).toHaveText([PREFIX, ...answer.split('\n\n').slice(1)])
+}
+
 async function runSample(ctx, agent, mode) {
   const { api, page, expect, step, outDir, state } = ctx
   const enforced = mode === 'enforce'
@@ -198,6 +217,16 @@ async function runSample(ctx, agent, mode) {
   assert.match(response.headers()['content-type'], /text\/event-stream/)
   const publicId = response.request().postDataJSON().runId
   assert.ok(publicId)
+  let workerAtFirstParagraph
+  if (markdown) {
+    const visible = page.locator('[data-moldy-message-role="assistant"] .prose-chat')
+    await expect(visible).toContainText('I/O and build_version.', { timeout: TIMEOUT })
+    const during = dbProof(state, conversation.id)
+    workerAtFirstParagraph = { run: during.runs[0]?.status, job: during.jobs[0]?.state }
+    assert.equal(workerAtFirstParagraph.run, 'running', 'formatted prose must be visible before the run ends')
+    if (process.env.GATE_VERIFY_SITE !== 'api') assert.equal(workerAtFirstParagraph.job, 'running')
+    await step(mode + '-partial-markdown')
+  }
   const { wire, method } = await readWire(response, captured.wire)
   const frames = parseSse(wire)
   await writeFile(path.join(outDir, mode + '-sse.txt'), wire)
@@ -212,12 +241,13 @@ async function runSample(ctx, agent, mode) {
   assert.equal(frames.filter(({ event }) => event.type === 'RUN_ERROR').length, 0)
   if (enforced) assertNoOriginal(wire)
   await expect(assistant).toHaveCount(1, { timeout: TIMEOUT })
-  await expect(assistant).toContainText(answer)
+  await expectVisibleAnswer(expect, assistant, answer)
   const user = page.locator('[data-moldy-message-role="user"] [data-chat-quote-text]')
   await expect(user).toHaveText(sent, { timeout: TIMEOUT })
   const timing = await page.evaluate(() => window.moldyGateTiming)
   assert.ok(timing.clicked !== null && timing.firstSafe !== null && timing.final !== null)
   assert.ok(timing.partial && timing.final > timing.firstSafe, 'first body and final text appeared together')
+  if (markdown) assert.ok(timing.partialBodyLengths.length > 1, 'formatted answer did not progress before completion')
   assert.equal(timing.exposed, !enforced)
   const usageFrames = frames.map(entry => entry.event)
     .filter(event => event.activityType === 'moldy.usage')
@@ -259,14 +289,14 @@ async function runSample(ctx, agent, mode) {
 
   await page.reload()
   await expect(assistant).toHaveCount(1, { timeout: TIMEOUT })
-  await expect(assistant).toContainText(answer)
+  await expectVisibleAnswer(expect, assistant, answer)
   await expect(usageBadge).toContainText('42')
   await expect(user).toHaveText(sent)
   const snapshot = await api.get(base + '/ag-ui/snapshot?display=true&runId=' + encodeURIComponent(publicId))
   const history = await api.get(base + '/ag-ui/history-page')
   const title = (await api.get(base)).title
   assert.ok(title.includes(enforced ? MASK : INPUT_EMAIL), 'auto title not derived from expected input')
-  assert.ok(JSON.stringify(snapshot.messages).includes(answer))
+  assert.ok(snapshot.messages.some(message => message.role === 'assistant' && message.content === answer))
   if (enforced) { assertNoOriginal(title); assertNoOriginal(snapshot); assertNoOriginal(history) }
   await step(mode + '-replayed')
   const db = dbProof(state, conversation.id, [INPUT_EMAIL, OUTPUT_EMAIL])
@@ -278,7 +308,8 @@ async function runSample(ctx, agent, mode) {
     serverRunTtftMs: db.metrics[0].ttftMs, serverMessageTtftMs: usage.ttft_ms ?? null,
     firstVisibleBodyMs: timing.firstSafe - timing.clicked, completeBodyMs: timing.final - timing.clicked,
     originalUserBubbleSeen: timing.userExposed, originalAssistantBodySeen: timing.exposed,
-    distinctDeltas: deltas.length, replayedDeltas: textParts(resumed.frames).length }
+    distinctDeltas: deltas.length, partialBodyLengths: timing.partialBodyLengths, workerAtFirstParagraph,
+    replayedDeltas: textParts(resumed.frames).length }
   await writeFile(path.join(outDir, mode + '-metrics.json'), JSON.stringify(summary, null, 2))
   assert.equal(timing.userExposed, !enforced, 'an unapproved optimistic user bubble became visible')
   return { ...summary, db }

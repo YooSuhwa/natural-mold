@@ -26,7 +26,7 @@ interface ChatActionOptions {
   onClaimedRun: (physicalRunId: string) => void
   runtimeIsRunning?: boolean
   queueEnabled?: boolean
-  outputPolicyVersion?: string
+  outputPolicyVersion?: string | null
   conversationCommandsEnabled?: boolean
 }
 
@@ -116,7 +116,7 @@ export function useAgUiChatActions({
   )
   const { controller: messageQueue, snapshot } = useServerMessageQueue({
     conversationId,
-    outputPolicyVersion,
+    outputPolicyVersion: outputPolicyVersion ?? undefined,
     createRequestId: outputPolicyVersion ? newProtectedQueueRequestId : undefined,
     submit,
     onClaimedRun: followClaim,
