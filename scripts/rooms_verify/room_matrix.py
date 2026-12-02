@@ -9,6 +9,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import httpx
 import psycopg
@@ -17,8 +18,14 @@ from room_http import checked, give, list_rooms, login, revoke, roster, select_o
 from room_periods_check import verify_periods
 
 
-async def make_room(client: httpx.AsyncClient) -> str:
-    room = (await checked(client, "POST", "/api/rooms", 201, json={})).json()
+async def make_room(client: httpx.AsyncClient, *, body: dict[str, str] | None = None) -> str:
+    if body is None:
+        body = {"request_id": str(uuid4())}
+    room = (await checked(client, "POST", "/api/rooms", 201, json=body)).json()
+    first = (await checked(client, "GET", f"/api/rooms/{room['id']}", 200)).json()
+    assert first["id"] == room["id"]
+    assert "can_view" in first["permissions"]
+    assert room["projection_status"] == "confirmed"
     assert room["name"] is None
     assert room["response_mode"] == "mention_only"
     assert "can_view" in room["permissions"]
@@ -100,7 +107,7 @@ async def agent_bindings(
 
 async def lifecycle(owner: httpx.AsyncClient) -> str:
     await checked(owner, "POST", "/api/rooms", 422, json={"name": "합성 입력"})
-    room_id = await make_room(owner)
+    room_id = await make_room(owner, body={})
     path = f"/api/rooms/{room_id}"
     await checked(owner, "PATCH", path, 422, json={"purpose": "합성 입력"})
     updated = (await checked(owner, "PATCH", path, 200, json={"response_mode": "suggest"})).json()
@@ -168,7 +175,12 @@ def audit_actions(db: psycopg.Connection, state: dict, lifecycle_room: str) -> l
 async def govern_without_content(
     governor: httpx.AsyncClient, member: httpx.AsyncClient, state: dict
 ) -> dict:
-    room = await make_room(member)
+    body = {"request_id": str(uuid4())}
+    room = await make_room(member, body=body)
+    replay = (await checked(member, "POST", "/api/rooms", 200, json=body)).json()
+    assert replay["id"] == room
+    assert replay["projection_status"] == "confirmed"
+    assert "can_view" in replay["permissions"]
     path = f"/api/rooms/{room}"
     transfer = f"/api/resources/room/{room}/transfer"
     for caller, previous, successor in (
@@ -299,6 +311,44 @@ def check_agent_audit(
         assert str(organization) == org
 
 
+async def first_grant_visibility(
+    member: httpx.AsyncClient,
+    db: psycopg.Connection,
+    fga: httpx.AsyncClient,
+    env: dict[str, str],
+    room: str,
+    user: str,
+    grant: str,
+) -> None:
+    received = {row["id"] for row in await list_rooms(member)}
+    if received == {room}:
+        return
+    # Preserve the first response. Read diagnostics after it without retrying the assertion.
+    snapshot = db.execute(
+        """SELECT clock_timestamp(), r.membership_check_at,
+                  (SELECT state FROM resource_grants WHERE id=%s),
+                  (SELECT count(*) FROM room_member_periods p WHERE p.room_id=r.id
+                   AND p.user_id=%s AND p.ended_at IS NULL AND p.confirmed_sources IS NOT NULL)
+           FROM rooms r WHERE r.id=%s""",
+        (grant, user, room),
+    ).fetchone()
+    projection = db.execute(
+        """SELECT seq, op, attempts, created_at, next_attempt_at, processed_at,
+                  last_error IS NOT NULL FROM authz_outbox
+           WHERE tuple_key=%s ORDER BY seq DESC LIMIT 1""",
+        (f"user:{user} member room:{room}",),
+    ).fetchone()
+    authority = {
+        permission: await current_fga(fga, env, user, f"room:{room}", permission)
+        for permission in ("member", "can_view")
+    }
+    raise AssertionError(
+        f"First shared-room list returned {len(received)} rows, expected only the new room. "
+        f"Database [time, due, grant state, confirmed periods]={snapshot}, OpenFGA={authority}, "
+        f"outbox [seq, op, failures, created, next attempt, processed, has error]={projection}"
+    )
+
+
 async def scope_matrix(
     owner: httpx.AsyncClient,
     member: httpx.AsyncClient,
@@ -344,7 +394,7 @@ async def scope_matrix(
         check_agent_audit(db, room_a, org, state, agents)
         if mode == "enforce":
             trial = await give(owner, "room", room_b, "user", state["member"]["id"], "member")
-            assert {r["id"] for r in await list_rooms(member)} == {room_b}
+            await first_grant_visibility(member, db, fga, env, room_b, state["member"]["id"], trial)
             assert [r["id"] for r in await list_rooms(member, search=title_b)] == [room_b]
             assert not await list_rooms(member, search=title_a)
             assert (await checked(member, "GET", f"/api/rooms/{room_b}", 200)).json()[

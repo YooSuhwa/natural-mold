@@ -42,3 +42,11 @@ backend/.venv/bin/python scripts/rooms_verify/management_gate.py \
 각 권한 모드마다 새 DB와 OpenFGA 저장소를 만든다. 두 조직에 가입한 서로 다른 일반 사용자가 로그인해 룸 목록, 직접 접근, 초대, 철회 및 보관을 확인한다. enforce에서는 실제 브라우저 두 세션에서 조직을 전환하고 데스크톱과 모바일 탐색을 검수한다. 합성 룸 이름은 검색 시험을 위해 격리 DB에 넣는다. 생성, 초대, 역할 변경과 삭제 작업은 제품 API를 통과한다. 조직 설정을 끈 뒤에도 현재 권한이 있는 기존 룸을 읽을 수 있는지 확인한다. 새 쓰기는 거절돼야 하며, 조직 설정을 다시 켜면 복구돼야 한다. 전역 긴급 중지는 같은 DB에 연결한 별도 API 프로세스에서 켜고 기존 기록의 접근 차단을 확인한다.
 
 `management.json`에는 제품 커밋, 모드별 HTTP·DB 검사 결과와 목록의 SQL·OpenFGA 호출 수가 기록된다. `browser/`에는 화면 검사 결과와 PNG 캡처가 남는다. `--mode legacy|shadow|enforce`로 한 모드만 실행하면 결과에 단일 모드 실행이라고 표시한다.
+
+공유 요청을 저장한 뒤 OpenFGA 반영이 늦어지는 상황은 별도 스택에서 재현한다. 지정한 룸·멤버의 튜플 쓰기만 일시 차단하고 정상 요청의 201, 지연 요청의 202, 반영 전 조회 거절과 백그라운드 재시도 후의 첫 조회를 대조한다. `--browser`는 두 사용자의 실제 브라우저로 공유 대기 표시가 반영 완료로 바뀌는 흐름도 검수한다.
+
+```sh
+backend/.venv/bin/python scripts/rooms_verify/room_pending_grant.py --browser \
+  --revision HEAD \
+  --output output/e2e-captures/20261203-rooms-3-1/run-01/pending-grant.json
+```

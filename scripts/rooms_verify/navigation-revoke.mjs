@@ -32,7 +32,7 @@ export async function revokeMemberFromRoom({ owner, member, state, expect }) {
   assert.ok(grant.revocable)
 
   const dialog = ownerPage.getByRole('dialog', { name: room.name + ' 공유', exact: true })
-  const accessList = dialog.getByRole('list', { name: '접근 권한이 있는 대상', exact: true })
+  const accessList = dialog.getByRole('list', { name: '등록된 룸 권한', exact: true })
   const displayName = grant.principal.display_name || grant.principal.id
   const role = accessList.getByRole('combobox', { name: displayName + ' 역할 변경', exact: true })
   await role.click()

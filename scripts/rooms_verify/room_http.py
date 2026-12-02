@@ -67,6 +67,8 @@ async def give(
     grant = response.json()
     assert grant["principal"] == {"type": subject_type, "id": subject_id}
     assert grant["level"] == level
+    if kind == "room":
+        assert grant["projection_status"] == "confirmed"
     return grant["grant_id"]
 
 
