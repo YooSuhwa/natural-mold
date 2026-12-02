@@ -41,6 +41,9 @@ class AgUiCommandReceipt(RequiredOrgScope, Base):
     public_run_id: Mapped[str] = mapped_column(String(200), primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     request_digest: Mapped[str] = mapped_column(String(64))
+    request_digest_version: Mapped[str] = mapped_column(
+        String(40), default="sha256-v1", server_default="sha256-v1"
+    )
     projection_version: Mapped[str] = mapped_column(String(16), default="1", server_default="1")
     checkpoint_id: Mapped[str | None] = mapped_column(String(64))
     parent_public_run_id: Mapped[str | None] = mapped_column(String(200))

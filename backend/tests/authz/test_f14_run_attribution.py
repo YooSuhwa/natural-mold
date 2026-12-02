@@ -77,7 +77,12 @@ async def _envelope(
 async def _accept(db: AsyncSession, source: str, conversation: Conversation, user: uuid.UUID):
     root = await db.get(Agent, conversation.agent_id)
     assert root is not None
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accept = (
+        agent_execution_owner.admit_chat_execution
+        if source == "chat"
+        else agent_execution_owner.accept_owned_execution
+    )
+    accepted = await accept(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,

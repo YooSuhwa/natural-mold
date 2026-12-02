@@ -13,6 +13,7 @@ import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import type {
   AgentGuardrailsUpdate,
+  ConversationGatePreferences,
   GuardrailPolicyUpdate,
   GuardrailTemplateCreate,
   GuardrailTemplateUpdate,
@@ -20,6 +21,22 @@ import type {
   ToolPolicyUpdate,
 } from '@/lib/types/guardrails'
 import { useTenantMutation } from './use-tenant-admin'
+
+export function useConversationGateSettings(tenantId: string) {
+  return useQuery({
+    queryKey: tenantAdminKeys.conversationGate(tenantId),
+    queryFn: () => guardrailsApi.getConversationGate(tenantId),
+    retry: false,
+  })
+}
+
+export function useUpdateConversationGateSettings(tenantId: string) {
+  return useTenantMutation(
+    tenantId,
+    ({ data, version }: { data: ConversationGatePreferences; version: string }) =>
+      guardrailsApi.putConversationGate(tenantId, data, version),
+  )
+}
 
 /** Company members read the policy; template edits are for company admins. */
 export function useGuardrailPolicy(tenantId: string) {

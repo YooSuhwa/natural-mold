@@ -45,6 +45,39 @@ class ConversationRunInput(Base):
             name="ck_conversation_run_inputs_revision_position",
         ),
         CheckConstraint(
+            """
+            (
+                admission_policy_version IS NULL AND admission_inspection_status IS NULL
+                AND admission_detector_version IS NULL AND admission_policy_snapshot IS NULL
+            ) OR (
+                admission_policy_version IS NOT NULL AND length(admission_policy_version) = 64
+                AND admission_inspection_status IS NOT NULL
+                AND (
+                    admission_policy_snapshot IS NULL OR (
+                        (admission_policy_snapshot ->> 'version') IS NOT NULL
+                        AND (admission_policy_snapshot ->> 'version') = admission_policy_version
+                    )
+                )
+                AND (
+                    (
+                        admission_inspection_status = 'not_required'
+                        AND admission_detector_version IS NULL
+                    )
+                    OR (
+                        admission_inspection_status = 'complete'
+                        AND admission_policy_snapshot IS NOT NULL
+                        AND admission_detector_version IS NOT NULL
+                        AND length(admission_detector_version) > 0
+                        AND (admission_policy_snapshot ->> 'detector_version') IS NOT NULL
+                        AND admission_detector_version =
+                            (admission_policy_snapshot ->> 'detector_version')
+                    )
+                )
+            )
+            """,
+            name="ck_run_inputs_admission_pin",
+        ),
+        CheckConstraint(
             "(status IN ('pending', 'canceled') AND run_id IS NULL) OR "
             "(status IN ('claimed', 'failed') AND run_id IS NOT NULL)",
             name="ck_conversation_run_inputs_binding",
@@ -104,6 +137,12 @@ class ConversationRunInput(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     input_payload: Mapped[dict[str, JsonValue]] = mapped_column(JSON, nullable=False)
+    admission_policy_version: Mapped[str | None] = mapped_column(String(64))
+    admission_inspection_status: Mapped[str | None] = mapped_column(String(24))
+    admission_detector_version: Mapped[str | None] = mapped_column(String(128))
+    admission_policy_snapshot: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
     attachment_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     # JSON null on older inputs means no external image description was admitted.
     image_description_admission: Mapped[dict[str, JsonValue] | None] = mapped_column(

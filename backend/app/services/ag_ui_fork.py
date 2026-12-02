@@ -32,7 +32,7 @@ from app.services.ag_ui_fork_checkpoints import (
     load_fork_checkpoint,
     regeneration_reference,
 )
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.chat_resource_context_integration import (
     freeze_resource_context_payload,
     reauthorize_resource_context_payload,
@@ -102,7 +102,7 @@ async def accept_fork(
     frozen = await freeze_resource_context_payload(
         db, ResourceContextScope(context, agent_id, conversation.id), input_payload
     )
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,

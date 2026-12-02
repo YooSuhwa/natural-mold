@@ -37,7 +37,7 @@ from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization, OrganizationMember
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from tests.authz import prepared_run_testkit as kit
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.conftest import TestSession
@@ -93,7 +93,7 @@ async def archived_run(
     )
     await db.commit()
     conversation_id = graph.conversation_ids[0]
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(conversation_id, parent.id, context, "chat", None)
     )
     catalog = build_prepared_child_catalog(

@@ -103,7 +103,7 @@ async def test_native_archive_first_config_first_and_recovery_zero_launch(
             assert not notify_local_owner(intent, conversation_run_worker.get_run_task_registry())
         async with fixture.sessions() as db:
             with pytest.raises(AppError) as accept_error:
-                await agent_execution_owner.accept_owned_execution(
+                await agent_execution_owner.admit_chat_execution(
                     db,
                     OwnedExecutionRequest(
                         draft_id, root_id, context, "chat", "blocked", run_source="chat"
@@ -167,7 +167,7 @@ async def test_native_launch_first_owner_cancels_and_acknowledges(
         context, root_id, conversation_id, _draft_id = await _seed_same_owner_chat(fixture)
         monkeypatch.setattr(conversation_run_worker, "async_session", fixture.sessions)
         async with fixture.sessions() as db:
-            accepted = await agent_execution_owner.accept_owned_execution(
+            accepted = await agent_execution_owner.admit_chat_execution(
                 db,
                 OwnedExecutionRequest(conversation_id, root_id, context, "chat", "launch"),
             )

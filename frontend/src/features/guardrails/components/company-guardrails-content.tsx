@@ -9,6 +9,7 @@ import {
   type CompanyScope,
 } from '@/features/company-settings/components/company-admin-gate'
 import { useGuardrailPolicy } from '@/lib/hooks/use-guardrails'
+import { ConversationGateCard } from './conversation-gate-card'
 import { GuardrailPolicyForm } from './guardrail-policy-form'
 import { GuardrailRegistrationCard } from './guardrail-registration-card'
 import { GuardrailToolPoliciesCard } from './guardrail-tool-policies-card'
@@ -39,6 +40,7 @@ function GuardrailsBody({ scope }: { scope: CompanyScope }) {
         policy={policy.data}
         readOnly={!scope.isAdmin}
       />
+      <ConversationGateCard tenantId={scope.tenantId} isAdmin={scope.isAdmin} />
       <GuardrailToolRiskForm
         key={`tool-risk-${policy.data.updated_at}`}
         tenantId={scope.tenantId}

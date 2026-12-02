@@ -9,6 +9,8 @@ The active organization authorization program follows the supplied
 
 ## Active
 
+- [몰디 Agent Gateway 웹·Slack 입출력 보호](active/2026-12-02-moldy-web-slack-ingress-pii-plan.html) — 2026-12-02 검수. 이번 개발 범위는 계약·운영 설정과 일반 웹 채팅 한 턴이다.
+- [대화 입출력 보호 1단계 개발 기록](active/conversation-gate-phase1.md) — 저장 경계, 정책 버전, 마이그레이션과 검증 결과.
 - [조직·권한·공유 실행 기록](active/org-authz-progress.md) — approved 2026-10-10; P0–P7 and P8 implementation merged in PR #314 (2026-10-19); I-01–I-05 operations and U-05 pending deployment.
 - [개인 테넌트·회사 키·공유 공백 실행 계획](active/personal-tenant-sharing-plan.md) — approved 2026-10-21 (Q1–Q8 recommendations accepted); implementation in progress.
 

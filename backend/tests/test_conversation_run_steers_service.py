@@ -17,7 +17,7 @@ from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.config import settings
-from app.conversation_runs.inbox import AgentInput, InputSender, post_to_inbox
+from app.conversation_runs.inbox import AgentInput, InputSender, admit_inbox_post
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.models.conversation import Conversation
@@ -392,7 +392,7 @@ async def test_new_run_settles_mixed_held_receipts_in_one_update_after_inbox_shu
     await db.commit()
     user_row = await _admit(db, run, "Keep my instruction with its original approval")
     await db.commit()
-    agent = await post_to_inbox(
+    agent = await admit_inbox_post(
         db,
         AgentInput(
             conversation_id=run.conversation_id,

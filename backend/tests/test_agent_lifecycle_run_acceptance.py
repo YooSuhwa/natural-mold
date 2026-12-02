@@ -69,7 +69,12 @@ async def test_all_sources_accept_one_run_complete_participants_and_exact_envelo
         await db.flush()
         envelope = ExecutionEnvelopeRef("trigger", trigger.id)
 
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accept = (
+        agent_execution_owner.admit_chat_execution
+        if source == "chat"
+        else agent_execution_owner.accept_owned_execution
+    )
+    accepted = await accept(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -220,7 +225,7 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
     )
 
     enable_child_instructions(monkeypatch, initially_enabled)
-    accepted = await agent_execution_owner.accept_owned_execution(db, request)
+    accepted = await agent_execution_owner.admit_chat_execution(db, request)
     await db.commit()
     expected = (
         {root.id: "per_user", child.id: "fixed"}
@@ -251,7 +256,7 @@ async def test_chat_resume_keeps_participant_identity_pins_from_the_interrupted_
     await db.commit()
 
     enable_child_instructions(monkeypatch, enabled_on_resume)
-    resumed = await agent_execution_owner.accept_owned_execution(
+    resumed = await agent_execution_owner.admit_chat_execution(
         db, replace(request, run_source="resume", parent_run_id=run.id, interrupt_id="approval")
     )
     await db.commit()
@@ -271,7 +276,7 @@ async def test_child_identity_control_for_forks_and_legacy_resumes(
     request = OwnedExecutionRequest(
         conversation.id, root.id, unit_context(root.user_id), "chat", "Research"
     )
-    accepted = await agent_execution_owner.accept_owned_execution(db, request)
+    accepted = await agent_execution_owner.admit_chat_execution(db, request)
     await db.commit()
     assert await _identity_modes(db, accepted.run_id) == {
         root.id: root.identity_mode,
@@ -292,5 +297,5 @@ async def test_child_identity_control_for_forks_and_legacy_resumes(
         # A fork is freshly admitted under the current flag despite its parent reference.
         enable_child_instructions(monkeypatch, False)
         followup = replace(request, run_source=source, parent_run_id=run.id)
-    next_run = await agent_execution_owner.accept_owned_execution(db, followup)
+    next_run = await agent_execution_owner.admit_chat_execution(db, followup)
     assert await _identity_modes(db, next_run.run_id) == {root.id: None, child.id: None}

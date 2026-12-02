@@ -191,6 +191,8 @@ class Settings(AuthzSettings):
     # (app/guardrails/rules.py: kr-default, kr-natural, kr-strict, common-basic, kr-observe).
     # Empty: only agents that chose a template. An unknown name fails the run.
     guardrail_default_template: str = ""
+    # Opt-in transport ceiling during rollout. Count the wire envelope, including SDK extensions.
+    conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     # Generic background jobs (app/jobs): the separate worker process's parallel jobs and
     # how often an idle worker looks for due jobs.
     jobs_worker_concurrency: int = 2

@@ -12,7 +12,7 @@ from app.authz.org_context import OrgContext
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_deferred_delivery import seal_ag_ui_delivery
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.chat_service import create_conversation
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.conftest import make_agent, make_model
@@ -53,7 +53,7 @@ async def seed_deferred(
         await saver.aput({"configurable": configurable}, checkpoint, {}, {"messages": 1})
     conversation.active_branch_checkpoint_id = checkpoint_id
     await db.commit()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,

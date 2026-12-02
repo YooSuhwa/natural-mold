@@ -1,0 +1,187 @@
+from collections.abc import AsyncIterator
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
+from app.conversation_gate.policy import read_admission_policy
+from app.models.organization import OrganizationRoleGrant, Tenant, TenantRoleGrant
+from app.schemas.conversation_gate import ConversationGateConfig
+from tests.authz.d04_support import seed_scope
+from tests.authz.e09_support import MEMBER, TENANT, acting_as, actions, make_admin
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+
+POLICY = f"{TENANT}/guardrails"
+GATE = f"{POLICY}/conversation-gate"
+PREFERENCES = {
+    "web_mode": "enforce",
+    "prohibit_original": True,
+    "on_detection": "block",
+    "required_detector": "kr_model",
+}
+
+
+@pytest.fixture(autouse=True)
+async def _scope(db: AsyncSession, test_app: FastAPI) -> AsyncIterator[None]:
+    await seed_scope(db)
+    with acting_as(test_app, MEMBER, TEST_ORG_ID):
+        yield
+
+
+@pytest.mark.parametrize("role", ["member", "auditor", "org_admin"])
+async def test_members_read_gate_preferences_but_cannot_change_them(
+    client: AsyncClient, db: AsyncSession, role: str
+) -> None:
+    if role == "auditor":
+        db.add(TenantRoleGrant(tenant_id=TEST_TENANT_ID, user_id=MEMBER.id, role="auditor"))
+    elif role == "org_admin":
+        db.add(
+            OrganizationRoleGrant(
+                org_id=TEST_ORG_ID,
+                tenant_id=TEST_TENANT_ID,
+                role="admin",
+                principal_type="user",
+                principal_id=MEMBER.id,
+            )
+        )
+    await db.commit()
+    read = await client.get(GATE)
+    assert read.status_code == 200
+    assert read.json()["configured"] == ConversationGateConfig().model_dump()
+    assert read.json()["effective"] == dict.fromkeys(
+        ["web_ingress", "web_output", "other_web", "slack_dm", "slack_channel", "agent_api"],
+        "not_applied",
+    )
+    denied = await client.put(GATE, json=PREFERENCES, headers={"If-Match": read.headers["etag"]})
+    assert denied.status_code == 403
+    assert (await client.get(GATE)).json() == read.json()
+
+
+async def test_gate_keeps_shared_etag_locked_rules_and_body_free_audit(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    await make_admin(db)
+    original = (await client.get(GATE)).headers["etag"]
+    legacy = await client.put(
+        POLICY,
+        headers={"If-Match": original},
+        json={
+            "mode": "enforced",
+            "default_template": "builtin:kr-default",
+            "locked_rules": ["secrets"],
+        },
+    )
+    assert legacy.status_code == 200
+    before = await client.get(GATE)
+    assert before.headers["etag"] == legacy.headers["etag"]
+    stale = await client.put(GATE, json=PREFERENCES, headers={"If-Match": original})
+    assert stale.status_code == 409
+    marker = "synthetic-guardrail-settings@example.invalid"
+    updated = await client.put(
+        GATE,
+        json=PREFERENCES,
+        headers={
+            "If-Match": before.headers["etag"],
+            "User-Agent": marker,
+            "X-Request-ID": marker,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["configured"] == PREFERENCES
+    assert body["policy_version"] != before.json()["policy_version"]
+    assert set(body["effective"].values()) == {"not_applied"}
+    assert (await read_admission_policy(db, TEST_TENANT_ID)).mode == "off"
+    assert (await client.get(GATE)).json() == body
+    legacy_after = await client.get(POLICY)
+    assert legacy_after.headers["etag"] == updated.headers["etag"]
+    assert legacy_after.json()["locked_rules"] == ["secrets"]
+    assert legacy_after.json()["mode"] == "enforced"
+    [event] = [
+        e for e in await actions(TEST_TENANT_ID) if e.action == CONVERSATION_GATE_POLICY_UPDATE
+    ]
+    assert event.tenant_id == TEST_TENANT_ID
+    assert event.event_metadata == {
+        "configured_mode": "enforce",
+        "policy_version": body["policy_version"],
+    }
+    assert event.request_id and UUID(event.request_id).version == 4
+    assert (
+        event.user_agent
+        is event.ip_address
+        is event.actor_email_snapshot
+        is event.target_name_snapshot
+        is None
+    )
+
+
+@pytest.mark.parametrize("mode", ["off", "observe"])
+async def test_no_original_requires_enforcement(
+    db: AsyncSession, client: AsyncClient, mode: str
+) -> None:
+    await make_admin(db)
+    original = await client.get(GATE)
+    refused = await client.put(
+        GATE,
+        json={**PREFERENCES, "web_mode": mode},
+        headers={"If-Match": original.headers["etag"]},
+    )
+    assert refused.status_code == 422
+    assert (await client.get(GATE)).json() == original.json()
+
+
+async def test_corrupt_preferences_fail_closed_and_admin_can_repair(
+    db: AsyncSession, client: AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    marker = "synthetic-bad-policy@example.invalid"
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = {**tenant.settings, "conversation_gate": {"web_mode": marker}}
+    await make_admin(db)
+    refused = await client.get(GATE)
+    assert refused.status_code == 503
+    assert refused.json()["error"]["code"] == "CONVERSATION_GATE_STALE_POLICY"
+    assert marker not in refused.text and marker not in caplog.text
+    etag = (await client.get(POLICY)).headers["etag"]
+    repaired = await client.put(GATE, json=PREFERENCES, headers={"If-Match": etag})
+    assert repaired.status_code == 200
+    assert repaired.json()["configured"] == PREFERENCES
+
+
+async def test_other_company_and_missing_company_are_indistinguishable(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    other = uuid4()
+    db.add(Tenant(id=other, name="Other", slug="other", secrets_namespace=f"tenants/{other}"))
+    await make_admin(db)
+    read = await client.get(GATE)
+    for method in ("GET", "PUT"):
+        kwargs = (
+            {}
+            if method == "GET"
+            else {"json": PREFERENCES, "headers": {"If-Match": read.headers["etag"]}}
+        )
+        existing = await client.request(
+            method, GATE.replace(str(TEST_TENANT_ID), str(other)), **kwargs
+        )
+        missing = await client.request(
+            method, GATE.replace(str(TEST_TENANT_ID), str(uuid4())), **kwargs
+        )
+        assert existing.status_code == missing.status_code == 404
+        assert existing.json() == missing.json()
+
+
+async def test_company_gate_settings_only_report_registered_field_names(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    await make_admin(db)
+    response = await client.put(
+        GATE, json={"web_mode": "private-value", "private-field": "private-content"}
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert {"loc": ["body", "web_mode"], "type": "invalid"} in response.json()["error"]["details"]
+    assert "private" not in response.text

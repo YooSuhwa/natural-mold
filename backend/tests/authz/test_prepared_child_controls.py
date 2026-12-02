@@ -26,7 +26,7 @@ from app.database import session_tenant
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
 from app.models.organization import OrganizationMember
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from tests.authz import prepared_adapter_testkit as adapter
 from tests.authz import prepared_materialization_testkit as materialization
 from tests.authz import prepared_run_testkit as kit
@@ -124,7 +124,7 @@ async def test_real_prepared_chat_adapter_freezes_and_tracks_only_linked_child(
     # Enter through the actual chat admission to capture the owner and child pins.
     await db.delete(run)
     await db.commit()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             seeded.request.conversation_id, seeded.graph.agent_id, context, "chat", None

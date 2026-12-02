@@ -108,7 +108,7 @@ async def delegation(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Deleg
     await db.flush()
     db.add(AgentSubAgentLink(parent_agent_id=root.id, sub_agent_id=sibling.id, position=1))
     await db.commit()
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accepted = await agent_execution_owner.admit_chat_execution(
         db, OwnedExecutionRequest(conversation.id, root.id, context, "chat", "Compare the cases")
     )
     run = await db.get(ConversationRun, accepted.run_id)
@@ -318,7 +318,7 @@ async def test_consumed_interrupt_cannot_accept_more_child_instructions(
         .values(status="awaiting_approval")
     )
     await db.commit()
-    resumed = await agent_execution_owner.accept_owned_execution(
+    resumed = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             delegation.conversation_id,
@@ -572,7 +572,7 @@ async def test_independent_room_preserves_child_history_and_rejects_nested_comma
     async def admit(
         room_id: UUID, source: RunSource, parent_id: UUID | None = None
     ) -> ConversationRun:
-        accepted = await agent_execution_owner.accept_owned_execution(
+        accepted = await agent_execution_owner.admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 room_id,

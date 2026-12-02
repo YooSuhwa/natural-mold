@@ -36,7 +36,7 @@ from app.models.job import Job
 from app.services import conversation_run_queue_service
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
-    accept_owned_execution,
+    admit_chat_execution,
 )
 from app.services.conversation_run_state import transition_run
 from tests.test_async_tasks import OWNER, Parent, _end, _inbox, _run, _start
@@ -95,7 +95,7 @@ async def _finish(db: AsyncSession, run_id: uuid.UUID, status: str = "completed"
 
 async def _resume(db: AsyncSession, job: IndependentChatJob, interrupted: uuid.UUID) -> uuid.UUID:
     """The run the user's approval starts, handed to the workers with its decision."""
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=job.child_conversation_id,

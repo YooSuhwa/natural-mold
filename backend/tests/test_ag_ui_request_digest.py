@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 from ag_ui.core import RunAgentInput
@@ -12,10 +13,12 @@ from fastapi.responses import StreamingResponse
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
-from app.exceptions import ValidationError
+from app.exceptions import AppError, ValidationError
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation_run import ConversationRun
-from app.services.ag_ui_request_digest import ag_ui_request_digest
+from app.security import key_provider
+from app.security.cipher import CipherKey
+from app.services.ag_ui_request_digest import ag_ui_request_digest, receipt_digests
 from tests.test_ag_ui_pending_checkpoint import PausedChat, ask, question
 from tests.test_ag_ui_pending_checkpoint import chat as chat
 
@@ -42,6 +45,36 @@ def test_wire_and_sdk_hash_the_same_canonical_values_including_extra_fields() ->
         assert ag_ui_request_digest(RunAgentInput.model_validate(body)) == ag_ui_request_digest(
             body
         )
+
+
+def test_tenant_hmac_v1_is_bound_to_company_and_canonical_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(key_provider, "get_keys", lambda: [CipherKey.from_hex("0a" * 32)])
+    sha = ag_ui_request_digest({"messages": ["synthetic"]})
+    candidates = receipt_digests(UUID(int=37), sha, prohibit_original=True)
+    version, digest = candidates.select(None)
+    assert version == "tenant-hmac-v1:b9b07dd4"
+    assert digest == "ead7ac59302f57c316d0c0290a005f775eb1fcceca81a71ae2b9769ba64a7938"
+    assert receipt_digests(UUID(int=38), sha, prohibit_original=True).select(None)[1] != digest
+    assert candidates.select("sha256-v1") == ("sha256-v1", sha)
+
+
+def test_missing_keys_allow_only_explicit_legacy_receipt_comparison(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unavailable() -> list[CipherKey]:
+        raise RuntimeError("No configured keys")
+
+    monkeypatch.setattr(key_provider, "get_keys", unavailable)
+    sha = ag_ui_request_digest({"messages": ["synthetic"]})
+    candidates = receipt_digests(UUID(int=37), sha, prohibit_original=True)
+    assert candidates.select("sha256-v1") == ("sha256-v1", sha)
+    for version in (None, "tenant-hmac-v1:00000000", "unknown-future-version"):
+        with pytest.raises(AppError) as rejected:
+            candidates.select(version)
+        assert rejected.value.code == "CONVERSATION_GATE_DIGEST_KEY_UNAVAILABLE"
+        assert rejected.value.status == 503
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), "\ud800", {1: "a"}])

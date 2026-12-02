@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.models import validate_middleware_model_routes
 from app.authz.org_context import OrgContext
-from app.conversation_runs.inbox import UserMessage, post_to_inbox
+from app.conversation_runs.inbox import UserMessage, admit_inbox_post
+from app.conversation_runs.sources import web_input_path
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.conversation import (
@@ -184,7 +185,7 @@ async def accept_start(
         ResourceContextScope(context, agent_id, conversation.id),
         QueuedResourceContextInput(conversation.id, request_id, payload),
     )
-    enqueued = await post_to_inbox(
+    enqueued = await admit_inbox_post(
         db,
         UserMessage(
             conversation_id=conversation.id,
@@ -194,6 +195,7 @@ async def accept_start(
             attachment_ids=attachments,
             priority=100 if parsed.strategy == "interrupt" else 0,
             input_id=input_id,
+            gate_path=web_input_path(conversation.source, cfg.runtime_profile),
         ),
     )
     if not enqueued.created:

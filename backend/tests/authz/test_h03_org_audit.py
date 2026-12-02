@@ -130,6 +130,44 @@ async def test_company_audit_403_for_members_404_for_outsiders(
 ORG_ROUTE = f"/api/orgs/{TEST_ORG_ID}/audit-events"
 
 
+async def test_company_summary_hides_legacy_free_text_and_limits_policy_metadata(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession
+) -> None:
+    await grant_company_role(db, ME.id, "auditor")
+    marker = "synthetic.company.audit@example.invalid"
+    for action in ("guardrails.template_publish", "conversation_gate.policy_update"):
+        row = await add_event(db, action)
+        row.target_name_snapshot = row.request_id = row.reason_message = marker
+        row.event_metadata = {"configured_mode": "enforce", "policy_version": "a" * 64, "x": marker}
+        await db.commit()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        response = await client.get(f"{TENANT}?view=summary")
+        detail = await client.get(f"{TENANT}?action=guardrails.template_publish")
+    assert response.status_code == 200
+    assert marker not in response.text
+    events = {event["action"]: event for event in response.json()["items"]}
+    assert events["guardrails.template_publish"]["metadata"] is None
+    assert events["conversation_gate.policy_update"]["metadata"] == {
+        "configured_mode": "enforce",
+        "policy_version": "a" * 64,
+    }
+    assert "org.far" not in events
+    assert marker in detail.text
+
+
+async def test_company_summary_drops_invalid_policy_metadata(
+    client: AsyncClient, test_app: FastAPI, db: AsyncSession
+) -> None:
+    await grant_company_role(db, ME.id, "admin")
+    row = await add_event(db, "conversation_gate.policy_update")
+    row.event_metadata = {"configured_mode": {"body": "marker"}, "policy_version": "marker"}
+    await db.commit()
+    with acting_as(test_app, ME, TEST_ORG_ID):
+        response = await client.get(f"{TENANT}?view=summary&action=conversation_gate.policy_update")
+    assert response.status_code == 200 and "marker" not in response.text
+    assert response.json()["items"][0]["metadata"] is None
+
+
 async def test_org_route_admits_non_member_auditors_and_hides_others(
     client: AsyncClient, test_app: FastAPI, db: AsyncSession
 ) -> None:

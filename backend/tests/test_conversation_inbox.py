@@ -27,8 +27,8 @@ from app.conversation_runs.inbox import (
     InboxClosed,
     InboxReceipt,
     UserMessage,
+    admit_inbox_post,
     list_inbox,
-    post_to_inbox,
 )
 from app.conversation_runs.sources import INBOX_DELIVERY
 from app.models.conversation import Conversation
@@ -99,14 +99,14 @@ async def test_agent_input_is_refused_until_the_installation_accepts_it(
     target, sender = await _pair()
 
     with pytest.raises(InboxClosed):
-        await post_to_inbox(db, _message(target, sender))
+        await admit_inbox_post(db, _message(target, sender))
 
 
 async def test_an_idle_conversation_gets_a_labelled_next_run_input_once(db: AsyncSession) -> None:
     target, sender = await _pair()
     post = _message(target, sender, "결과 <b>를 정리해")
 
-    receipt = await post_to_inbox(db, post)
+    receipt = await admit_inbox_post(db, post)
     await db.commit()
 
     assert (receipt.placement, receipt.created) == ("next_run", True)
@@ -127,7 +127,7 @@ async def test_an_idle_conversation_gets_a_labelled_next_run_input_once(db: Asyn
     assert "not a message from the user" in text
     assert "결과 &lt;b&gt;를 정리해" in text and "<b>" not in text
 
-    again = await post_to_inbox(db, post)
+    again = await admit_inbox_post(db, post)
     assert (again.created, again.input and again.input.id) == (False, queued.id)
     rows = await db.scalars(
         select(ConversationRunInput.id).where(ConversationRunInput.conversation_id == target)
@@ -140,7 +140,7 @@ async def test_a_working_run_takes_the_input_at_its_next_model_call(db: AsyncSes
     run = await _run(db, target)
     assert run.captured_feature(INBOX_DELIVERY) is True
 
-    receipt = await post_to_inbox(db, _message(target, sender))
+    receipt = await admit_inbox_post(db, _message(target, sender))
     await db.commit()
 
     steer = receipt.steer
@@ -155,7 +155,7 @@ async def test_a_working_run_takes_the_input_at_its_next_model_call(db: AsyncSes
     assert [row.id for row in claimed] == [steer.id]
     await db.commit()
 
-    again = await post_to_inbox(db, _message(target, sender))
+    again = await admit_inbox_post(db, _message(target, sender))
     assert (again.created, again.steer and again.steer.id) == (False, steer.id)
 
 
@@ -167,7 +167,7 @@ async def test_a_run_waiting_for_a_decision_keeps_the_input_for_its_resume(
     await conversation_run_service.transition_run(db, run, "interrupted", interrupt_id="A")
     await db.commit()
 
-    receipt = await post_to_inbox(db, _message(target, sender))
+    receipt = await admit_inbox_post(db, _message(target, sender))
     await db.commit()
 
     held = receipt.steer
@@ -197,7 +197,7 @@ async def test_input_a_run_never_took_becomes_the_next_run_with_its_sender(
 ) -> None:
     target, sender = await _pair()
     run = await _run(db, target)
-    receipt = await post_to_inbox(db, _message(target, sender))
+    receipt = await admit_inbox_post(db, _message(target, sender))
     await conversation_run_service.transition_run(db, run, "completed")
     await db.commit()
 
@@ -213,7 +213,7 @@ async def test_input_a_run_never_took_becomes_the_next_run_with_its_sender(
     # It is the next-run input it would have been had the conversation been idle.
     assert (queued.source, queued.sender_conversation_id) == ("conversation_message", sender)
     # Still one delivery: sending it again finds the original.
-    again = await post_to_inbox(db, _message(target, sender))
+    again = await admit_inbox_post(db, _message(target, sender))
     assert (again.created, again.placement) == (False, "next_run")
     (item,) = await list_inbox(db, target, OWNER)
     assert (item.kind, item.id, item.source, item.placement) == (
@@ -233,7 +233,7 @@ async def test_a_run_accepted_before_agent_input_existed_is_not_given_any(
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
     assert run.captured_feature(INBOX_DELIVERY) is False
 
-    receipt = await post_to_inbox(db, _message(target, sender))
+    receipt = await admit_inbox_post(db, _message(target, sender))
 
     assert receipt.placement == "next_run" and receipt.steer is None
 
@@ -255,7 +255,7 @@ async def test_only_a_conversation_of_the_same_owner_can_send(db: AsyncSession, 
         await db.commit()
 
     with pytest.raises(HTTPException) as refused:
-        await post_to_inbox(db, _message(target, sender))
+        await admit_inbox_post(db, _message(target, sender))
 
     assert refused.value.status_code == 404
 
@@ -272,7 +272,7 @@ async def test_a_follow_up_reaches_only_the_job_its_sender_started(db: AsyncSess
     )
 
     with pytest.raises(HTTPException) as refused:
-        await post_to_inbox(db, post)
+        await admit_inbox_post(db, post)
 
     assert refused.value.status_code == 404
 
@@ -301,7 +301,7 @@ async def test_a_conversation_starts_only_so_many_runs_nobody_typed_for(
     target, sender = await _pair()
     receipts: list[InboxReceipt] = []
     for index in range(3):
-        receipts.append(await post_to_inbox(db, _message(target, sender, key=f"k{index}")))
+        receipts.append(await admit_inbox_post(db, _message(target, sender, key=f"k{index}")))
         await db.commit()
 
     for expected in receipts[:2]:
@@ -321,7 +321,7 @@ async def test_a_conversation_starts_only_so_many_runs_nobody_typed_for(
     assert waiting.status == "pending"
 
     # What the user sends starts, and clears the count for what waited.
-    typed = await post_to_inbox(
+    typed = await admit_inbox_post(
         db,
         UserMessage(
             conversation_id=target,
@@ -344,7 +344,7 @@ async def test_approval_resumes_do_not_reset_the_automatic_input_limit(
 ) -> None:
     monkeypatch.setattr(settings, "inbox_auto_run_limit", 1)
     target, sender = await _pair()
-    await post_to_inbox(db, _message(target, sender, key="first"))
+    await admit_inbox_post(db, _message(target, sender, key="first"))
     await db.commit()
     started = await _claim(db, target)
     assert started is not None and started.run_id is not None
@@ -368,7 +368,7 @@ async def test_approval_resumes_do_not_reset_the_automatic_input_limit(
         await db.flush()
         parent_id = resumed.id
     await db.commit()
-    await post_to_inbox(db, _message(target, sender, key="another"))
+    await admit_inbox_post(db, _message(target, sender, key="another"))
     await db.commit()
     assert await _claim(db, target) is None
 
@@ -377,7 +377,7 @@ async def test_the_inbox_lists_what_the_run_is_given_before_what_waits_for_later
     db: AsyncSession,
 ) -> None:
     target, sender = await _pair()
-    typed = await post_to_inbox(
+    typed = await admit_inbox_post(
         db,
         UserMessage(
             conversation_id=target,
@@ -388,7 +388,7 @@ async def test_the_inbox_lists_what_the_run_is_given_before_what_waits_for_later
         ),
     )
     run = await _run(db, target)
-    given = await post_to_inbox(db, _message(target, sender))
+    given = await admit_inbox_post(db, _message(target, sender))
     await db.commit()
 
     items = await list_inbox(db, target, OWNER)
@@ -410,7 +410,7 @@ async def test_the_inbox_route_lists_one_conversations_waiting_input(
 ) -> None:
     target, sender = await _pair()
     await _run(db, target)
-    given = await post_to_inbox(db, _message(target, sender))
+    given = await admit_inbox_post(db, _message(target, sender))
     await db.commit()
 
     response = await client.get(f"/api/conversations/{target}/inbox")
@@ -499,7 +499,7 @@ async def test_old_checkpoint_inbox_authorship_requires_the_delivered_id_and_tex
     db: AsyncSession,
 ) -> None:
     target, sender = await _pair()
-    await post_to_inbox(db, _message(target, sender))
+    await admit_inbox_post(db, _message(target, sender))
     claimed = await _claim(db, target)
     assert claimed is not None
     [original] = cast("list[dict[str, str]]", claimed.input_payload["messages"])

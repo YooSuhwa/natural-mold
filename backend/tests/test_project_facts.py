@@ -65,6 +65,7 @@ down_revision: str | None = \"m70_current\"
 | ADR-022 | [Runtime policy](adr-022-runtime-policy-lifecycle.md) |
 """,
         "docs/exec-plans/active/active-plan.md": "# Active plan\n",
+        "docs/document-inventory.yaml": "schema_version: 1\ndocuments:\n",
         "docs/exec-plans/completed/completed-plan.md": "# Completed plan\n",
         "docs/exec-plans/index.md": """# Execution Plans Index
 
@@ -466,6 +467,33 @@ def test_inspect_project_facts_rejects_plan_outside_classified_directories(
     # When the plan inventory is checked, the unclassified directory is rejected.
     with pytest.raises(RuntimeError, match="active/ or completed/"):
         checker.inspect_project_facts(fixture_repository)
+
+
+def test_registered_html_plan_participates_in_active_index(fixture_repository: Path) -> None:
+    checker = _load_checker()
+    relative = "docs/exec-plans/active/plan.html"
+    (fixture_repository / relative).write_text("<h1>Plan</h1>", encoding="utf-8")
+    inventory = fixture_repository / "docs/document-inventory.yaml"
+    inventory.write_text(
+        inventory.read_text(encoding="utf-8")
+        + f"  - path: {relative}\n    lifecycle: active-plan\n"
+        "    status: active\n    index: active-plan\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["/usr/bin/git", "add", "--", relative], cwd=fixture_repository, check=True)
+    with pytest.raises(RuntimeError, match="Active links"):
+        checker.inspect_project_facts(fixture_repository)
+    index = fixture_repository / "docs/exec-plans/index.md"
+    index.write_text(
+        index.read_text(encoding="utf-8").replace(
+            "## Active\n", "## Active\n\n- [Plan](active/plan.html)\n"
+        ),
+        encoding="utf-8",
+    )
+    assert checker.inspect_project_facts(fixture_repository)[4] == (
+        "active/active-plan.md",
+        "active/plan.html",
+    )
 
 
 def test_inspect_project_facts_rejects_symlinked_metadata_parent(

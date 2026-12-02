@@ -38,7 +38,7 @@ from app.services import (
     prepared_conversation_executor,
     prepared_conversation_start,
 )
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.conversation_run_prepared_recovery import terminalize_orphaned_prepared_runs
 from app.services.conversation_run_queue_worker import recover_conversation_queue
@@ -99,7 +99,7 @@ async def handoff(
     db.add(UserMemorySettings(user_id=child.user_id, memory_write_policy="off"))
     await db.commit()
     ctx = unit_context(root.user_id)
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(conversation.id, root.id, ctx, "chat", "parent")
     )
     parent = await db.get(ConversationRun, accepted.run_id)
@@ -301,7 +301,7 @@ async def test_completed_child_refuses_new_unrelated_run(
     await transition_run(db, child, "completed")
     await db.commit()
     with pytest.raises(HTTPException, match="Independent work"):
-        await accept_owned_execution(
+        await admit_chat_execution(
             db,
             OwnedExecutionRequest(job.child_conversation_id, job.child_agent_id, ctx, "chat", ""),
         )
@@ -360,7 +360,7 @@ async def test_child_approves_one_tool_after_parent_finished(
         interrupt_id=first.interrupt_id,
     )
     with pytest.raises(AppError) as pending:
-        await accept_owned_execution(db, resume)
+        await admit_chat_execution(db, resume)
     assert pending.value.code == "independent_job_approval_sync_pending"
     assert pending.value.status == 409 and pending.value.details == {"retryable": True}
     assert handoff.server.calls == 0
@@ -368,7 +368,7 @@ async def test_child_approves_one_tool_after_parent_finished(
     await db.refresh(job)
     assert await reconcile_job_approval(db, job.id, ctx)
     await db.commit()
-    accepted = await accept_owned_execution(db, resume)
+    accepted = await admit_chat_execution(db, resume)
     await db.commit()
     user = CurrentUser(id=ctx.user_id, email="user@example.test", name="User")
     cfg = await resolve_agent_context(db, job.child_conversation_id, user, context=ctx)

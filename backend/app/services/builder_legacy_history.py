@@ -17,7 +17,7 @@ from app.schemas.builder import BuilderStatus
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services import conversation_run_service, trace_storage
 from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, decode_pending_checkpoint
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_runtime_policy import ensure_conversation_runtime_policy
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
@@ -65,7 +65,7 @@ async def record_legacy_builder_pause(
     if conversation.agent_id is None:
         raise ValueError("A builder conversation must have its runtime agent")
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,

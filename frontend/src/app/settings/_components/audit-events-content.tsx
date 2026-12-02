@@ -128,6 +128,7 @@ function OutcomeBadge({ outcome }: { outcome: string }) {
 
 export function AuditEventsContent({ scope, admin = false }: AuditEventsContentProps) {
   const t = useTranslations('appSettings.audit')
+  const company = typeof scope === 'object'
   const [draft, setDraft] = useState<FilterState>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -142,7 +143,8 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
     run_id: clean(filters.runId),
   })
 
-  const events = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data])
+  const pages = company && query.isError ? undefined : query.data?.pages
+  const events = useMemo(() => pages?.flatMap((page) => page.items) ?? [], [pages])
   const selected = events.find((event) => event.id === selectedId) ?? events[0] ?? null
   const successCount = events.filter((event) => event.outcome === 'success').length
   const failureCount = events.filter((event) => event.outcome === 'failure').length
@@ -162,15 +164,17 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
   return (
     <div className="space-y-5">
       <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold text-foreground">
-            {admin ? t('adminTitle') : t('title')}
-          </h2>
-          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            {admin ? t('adminDescription') : t('description')}
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+        {!company && (
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold text-foreground">
+              {admin ? t('adminTitle') : t('title')}
+            </h2>
+            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+              {admin ? t('adminDescription') : t('description')}
+            </p>
+          </div>
+        )}
+        <Button variant="outline" size="sm" className="sm:ms-auto" onClick={() => query.refetch()}>
           <RefreshCwIcon className="size-4" />
           {t('refresh')}
         </Button>
@@ -208,7 +212,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_VALUE}>{t('filters.allTargets')}</SelectItem>
-              {TARGET_TYPES.map((target) => (
+              {(company ? ['tenant', ...TARGET_TYPES] : TARGET_TYPES).map((target) => (
                 <SelectItem key={target} value={target}>
                   {target}
                 </SelectItem>
@@ -238,20 +242,22 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
             </SelectContent>
           </Select>
         </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Input
-            value={draft.requestId}
-            onChange={(event) => setDraft((prev) => ({ ...prev, requestId: event.target.value }))}
-            placeholder={t('filters.requestPlaceholder')}
-            aria-label={t('filters.requestId')}
-          />
-          <Input
-            value={draft.runId}
-            onChange={(event) => setDraft((prev) => ({ ...prev, runId: event.target.value }))}
-            placeholder={t('filters.runPlaceholder')}
-            aria-label={t('filters.runId')}
-          />
-        </div>
+        {!company && (
+          <div className="grid gap-3 md:grid-cols-2">
+            <Input
+              value={draft.requestId}
+              onChange={(event) => setDraft((prev) => ({ ...prev, requestId: event.target.value }))}
+              placeholder={t('filters.requestPlaceholder')}
+              aria-label={t('filters.requestId')}
+            />
+            <Input
+              value={draft.runId}
+              onChange={(event) => setDraft((prev) => ({ ...prev, runId: event.target.value }))}
+              placeholder={t('filters.runPlaceholder')}
+              aria-label={t('filters.runId')}
+            />
+          </div>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={resetFilters}>
             {t('filters.reset')}
@@ -302,7 +308,9 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
                         {event.action}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {event.target_type} · {targetLabel(event)}
+                        {company
+                          ? event.target_type
+                          : `${event.target_type} · ${targetLabel(event)}`}
                       </p>
                       {event.reason_code ? (
                         <p className="truncate text-xs text-status-danger">{event.reason_code}</p>
@@ -310,7 +318,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
                     </div>
                     <div className="min-w-0 space-y-1">
                       <p className="truncate text-xs font-medium text-foreground">
-                        {actorLabel(event)}
+                        {(company && event.actor_user_id) || actorLabel(event)}
                       </p>
                       <p className="truncate font-mono text-xs text-muted-foreground">
                         {event.request_id ?? event.run_id ?? event.id}
@@ -335,7 +343,7 @@ export function AuditEventsContent({ scope, admin = false }: AuditEventsContentP
             ) : null}
           </div>
 
-          <AuditDetail event={selected} />
+          <AuditDetail event={selected} company={company} />
         </section>
       )}
     </div>
@@ -367,7 +375,7 @@ function Metric({
   )
 }
 
-function AuditDetail({ event }: { event: AuditEvent | null }) {
+function AuditDetail({ event, company }: { event: AuditEvent | null; company: boolean }) {
   const t = useTranslations('appSettings.audit.detail')
   if (!event) {
     return <aside className="moldy-panel p-4 text-sm text-muted-foreground">{t('empty')}</aside>
@@ -387,21 +395,35 @@ function AuditDetail({ event }: { event: AuditEvent | null }) {
 
       <dl className="grid gap-2 text-xs">
         <DetailRow label={t('outcome')} value={event.outcome} />
-        <DetailRow label={t('actor')} value={actorLabel(event)} />
-        <DetailRow label={t('target')} value={`${event.target_type} · ${targetLabel(event)}`} />
-        <DetailRow label={t('requestId')} value={event.request_id} mono />
-        <DetailRow label={t('runId')} value={event.run_id} mono />
-        <DetailRow label={t('traceId')} value={event.trace_id} mono />
-        <DetailRow label={t('reason')} value={event.reason_message ?? event.reason_code} />
-        <DetailRow label={t('ip')} value={event.ip_address} mono />
+        <DetailRow
+          label={t('actor')}
+          value={(company && event.actor_user_id) || actorLabel(event)}
+        />
+        <DetailRow
+          label={t('target')}
+          value={company ? event.target_type : `${event.target_type} · ${targetLabel(event)}`}
+        />
+        {company ? (
+          <DetailRow label={t('eventId')} value={event.id} mono />
+        ) : (
+          <>
+            <DetailRow label={t('requestId')} value={event.request_id} mono />
+            <DetailRow label={t('runId')} value={event.run_id} mono />
+            <DetailRow label={t('traceId')} value={event.trace_id} mono />
+            <DetailRow label={t('reason')} value={event.reason_message ?? event.reason_code} />
+            <DetailRow label={t('ip')} value={event.ip_address} mono />
+          </>
+        )}
       </dl>
 
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">{t('metadata')}</p>
-        <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
-          {metadata}
-        </pre>
-      </div>
+      {(!company || event.metadata) && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">{t('metadata')}</p>
+          <pre className="max-h-80 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
+            {metadata}
+          </pre>
+        </div>
+      )}
     </aside>
   )
 }

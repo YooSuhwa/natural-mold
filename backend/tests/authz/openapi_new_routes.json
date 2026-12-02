@@ -5352,15 +5352,35 @@
             },
             "description": "Successful Response"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
+                }
+              }
+            },
+            "description": "Request body limit exceeded"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Invalid input or policy refusal"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
+                }
+              }
+            },
+            "description": "Required check incomplete"
           }
         },
         "summary": "Post Ag Ui Run",
@@ -22695,6 +22715,20 @@
           },
           {
             "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "detail",
+              "enum": [
+                "detail",
+                "summary"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -23648,6 +23682,146 @@
           }
         },
         "summary": "Put Guardrail Policy",
+        "tags": [
+          "company administration"
+        ]
+      }
+    },
+    "/api/tenants/{tenant_id}/guardrails/conversation-gate": {
+      "get": {
+        "operationId": "get_conversation_gate_settings_api_tenants__tenant_id__guardrails_conversation_gate_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationGateSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Conversation Gate Settings",
+        "tags": [
+          "company administration"
+        ]
+      },
+      "put": {
+        "operationId": "put_conversation_gate_settings_api_tenants__tenant_id__guardrails_conversation_gate_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationGateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationGateSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
+                }
+              }
+            },
+            "description": "Company settings version changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
+                }
+              }
+            },
+            "description": "Request exceeds the size limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid policy fields"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationErrorResponse"
+                }
+              }
+            },
+            "description": "Policy is temporarily unavailable"
+          }
+        },
+        "summary": "Put Conversation Gate Settings",
         "tags": [
           "company administration"
         ]
@@ -36861,6 +37035,188 @@
         }
       },
       "title": "ConversationCreate",
+      "type": "object"
+    },
+    "ConversationError": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/pydantic__types__JsonValue"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/pydantic__types__JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Details"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ConversationError",
+      "type": "object"
+    },
+    "ConversationErrorResponse": {
+      "properties": {
+        "error": {
+          "$ref": "#/components/schemas/ConversationError"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "ConversationErrorResponse",
+      "type": "object"
+    },
+    "ConversationGateConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "on_detection": {
+          "default": "redact",
+          "enum": [
+            "redact",
+            "block"
+          ],
+          "title": "On Detection",
+          "type": "string"
+        },
+        "prohibit_original": {
+          "default": false,
+          "title": "Prohibit Original",
+          "type": "boolean"
+        },
+        "required_detector": {
+          "default": "common",
+          "enum": [
+            "common",
+            "kr_model"
+          ],
+          "title": "Required Detector",
+          "type": "string"
+        },
+        "web_mode": {
+          "default": "off",
+          "enum": [
+            "off",
+            "observe",
+            "enforce"
+          ],
+          "title": "Web Mode",
+          "type": "string"
+        }
+      },
+      "title": "ConversationGateConfig",
+      "type": "object"
+    },
+    "ConversationGateSettingsOut": {
+      "properties": {
+        "configured": {
+          "$ref": "#/components/schemas/ConversationGateConfig"
+        },
+        "effective": {
+          "additionalProperties": {
+            "enum": [
+              "not_applied",
+              "off",
+              "observe",
+              "enforce"
+            ],
+            "type": "string"
+          },
+          "propertyNames": {
+            "enum": [
+              "web_ingress",
+              "web_output",
+              "other_web",
+              "slack_dm",
+              "slack_channel",
+              "agent_api"
+            ]
+          },
+          "title": "Effective",
+          "type": "object"
+        },
+        "policy_version": {
+          "title": "Policy Version",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "configured",
+        "effective",
+        "policy_version",
+        "updated_at"
+      ],
+      "title": "ConversationGateSettingsOut",
+      "type": "object"
+    },
+    "ConversationGateUpdate": {
+      "additionalProperties": false,
+      "properties": {
+        "on_detection": {
+          "enum": [
+            "redact",
+            "block"
+          ],
+          "title": "On Detection",
+          "type": "string"
+        },
+        "prohibit_original": {
+          "title": "Prohibit Original",
+          "type": "boolean"
+        },
+        "required_detector": {
+          "enum": [
+            "common",
+            "kr_model"
+          ],
+          "title": "Required Detector",
+          "type": "string"
+        },
+        "web_mode": {
+          "enum": [
+            "off",
+            "observe",
+            "enforce"
+          ],
+          "title": "Web Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "web_mode",
+        "prohibit_original",
+        "on_detection",
+        "required_detector"
+      ],
+      "title": "ConversationGateUpdate",
       "type": "object"
     },
     "ConversationInboxItem": {

@@ -120,6 +120,10 @@ describe('SettingsSidebar organization section', () => {
     orgHooks.overview.mockReturnValue({ data: { access: 'auditor' } })
     renderSidebar()
     expect(screen.getByRole('link', { name: '회사 조직 목록' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '회사 감사 기록' })).toHaveAttribute(
+      'href',
+      '/settings/company/audit',
+    )
   })
 
   it('shows the company settings screens to company admins (S05–S07)', () => {
@@ -128,6 +132,7 @@ describe('SettingsSidebar organization section', () => {
     for (const name of [
       '회사 조직 목록',
       '회사 구성원',
+      '회사 감사 기록',
       '회사 정책',
       '모델과 LLM 설정',
       'SSO와 도메인',
@@ -147,6 +152,7 @@ describe('SettingsSidebar organization section', () => {
     renderSidebar()
     expect(screen.getByRole('link', { name: '회사 정책' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '회사 구성원' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '회사 감사 기록' })).not.toBeInTheDocument()
   })
 
   it('collapses a solo personal company to one "make it a team" entry', () => {

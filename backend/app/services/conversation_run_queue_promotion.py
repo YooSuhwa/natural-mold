@@ -83,7 +83,7 @@ async def apply_pending_input(
     run_id: uuid.UUID,
 ) -> ConversationRunInput:
     """Transfer an ordinary queue item to the selected run in its admission transaction."""
-    from app.conversation_runs.inbox import UserSteer, post_to_inbox
+    from app.conversation_runs.inbox import UserSteer, admit_inbox_post
     from app.models.conversation_run_steer import ConversationRunSteer
     from app.services.conversation_run_steers import lock_steer_conversation
 
@@ -140,7 +140,7 @@ async def apply_pending_input(
         if queued.attachment_ids or frozen is not None
         else None
     )
-    await post_to_inbox(
+    await admit_inbox_post(
         db,
         UserSteer(
             conversation_id=conversation_id,

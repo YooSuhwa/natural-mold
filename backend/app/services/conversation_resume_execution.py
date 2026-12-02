@@ -25,7 +25,7 @@ from app.exceptions import ConflictError
 from app.models.conversation import Conversation
 from app.schemas.conversation_resume import InputRespondParams
 from app.services import chat_service, conversation_run_service, conversation_run_worker
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_pending_interrupts import (
     interrupts_from_tasks,
@@ -190,7 +190,7 @@ async def resume_conversation(
     )
 
     try:
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=conversation.id,

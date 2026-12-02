@@ -23,13 +23,13 @@ from app.database import engine, tenant_session
 from app.models.agent_lifecycle import ConversationRunAgent
 from app.models.approval_request import ApprovalRequest
 from app.services import conversation_run_service, trace_storage
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_stream_persistence import build_persist_callback
 
 
 async def _start(args: argparse.Namespace, context: OrgContext) -> dict[str, Any]:
     async with tenant_session(context) as db:
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=args.conversation_id,

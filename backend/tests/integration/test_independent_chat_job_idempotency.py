@@ -34,7 +34,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.memory import AgentMemorySettings, MemoryRecall, MemoryRecallRun, MemoryRecord
 from app.models.model import Model
 from app.schemas.independent_chat_job import IndependentJobCreate
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_service import transition_run
 from app.services.independent_jobs import accept_independent_job
 from app.services.prepared_run_adapter import (
@@ -79,7 +79,7 @@ async def _accepted_parent(
         db.add(AgentMemorySettings(agent_id=child.id, memory_policy_override="off"))
         db.add(AgentSubAgentLink(parent_agent_id=root_id, sub_agent_id=child.id))
         await db.commit()
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=conversation_id,

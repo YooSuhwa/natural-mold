@@ -4353,6 +4353,47 @@
     }
   },
   "guardrails": {
+    "conversationGate": {
+      "title": "Chat input and output protection",
+      "description": "Save the protection settings for your company. Server status shows where the policy currently applies.",
+      "configured": "Company settings",
+      "webMode": "Web chat protection mode",
+      "mode": {
+        "off": "Off",
+        "observe": "Observe",
+        "enforce": "Enforce"
+      },
+      "onDetection": "When personal data is detected",
+      "action": {
+        "redact": "Redact the match",
+        "block": "Block the request or response"
+      },
+      "requiredDetector": "Required detector",
+      "detector": {
+        "common": "Common and Korean rules",
+        "kr_model": "Korean model"
+      },
+      "prohibitOriginal": "Prohibit storage of original content",
+      "prohibitOriginalHint": "Select Enforce as the web chat protection mode to enable this option.",
+      "save": "Save chat protection settings",
+      "saved": "Chat protection settings saved.",
+      "effective": "Server status",
+      "surface": {
+        "web_ingress": "Standard web chat input storage",
+        "web_output": "Standard web chat output and replay",
+        "other_web": "Other web surfaces",
+        "slack_dm": "Slack direct messages",
+        "slack_channel": "Slack shared channels",
+        "agent_api": "External Agent API"
+      },
+      "status": {
+        "not_applied": "Not applied · path not connected",
+        "off": "Off",
+        "observe": "Observing",
+        "enforce": "Enforced"
+      },
+      "policyVersion": "Policy version {version}"
+    },
     "title": "Guardrails",
     "description": "Decide how the company's agents handle personal data and secrets.",
     "agent": {
@@ -6394,6 +6435,7 @@
       "companyMembers": "Company members",
       "companyPolicies": "Company policies",
       "companyGuardrails": "Guardrails",
+      "companyAudit": "Company audit log",
       "companyModels": "Models and LLM settings",
       "platformTenants": "Companies",
       "organizationCatalog": "Catalog policy"
@@ -7196,6 +7238,9 @@
       "title": "My Activity Log",
       "description": "Review changes, executions, failures, and denials tied to your account.",
       "adminTitle": "All Activity",
+      "companyTitle": "Company audit log",
+      "companyDescription": "Review activity and policy changes across this company.",
+      "companyDenied": "Only company administrators and auditors can view the company audit log.",
       "adminDescription": "Review audit events across every user in chronological order.",
       "loading": "Loading activity.",
       "refresh": "Refresh",
@@ -7238,6 +7283,7 @@
         "requestId": "Request",
         "runId": "Run",
         "traceId": "Trace",
+        "eventId": "Event ID",
         "reason": "Reason",
         "ip": "IP",
         "metadata": "Metadata",

@@ -26,7 +26,7 @@ from app.models import (
     OrganizationMember,
     TenantMember,
 )
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 from tests.authz.test_goal_rls_integration import _actor  # noqa: PLC2701
@@ -71,7 +71,7 @@ async def interrupted(lab: RlsLab, engine: AsyncEngine) -> tuple[OrgContext, UUI
         )
         db.add(room)
         await db.commit()
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db, OwnedExecutionRequest(room.id, agent, ctx, "chat", input_preview=None)
         )
         run = await db.get(ConversationRun, accepted.run_id)
@@ -140,7 +140,7 @@ async def test_approval_recording_and_resume_cannot_leave_a_phantom_request(
             async with tenant_session(
                 ctx, maker=async_sessionmaker(responder, expire_on_commit=False)
             ) as db:
-                accepted = await accept_owned_execution(
+                accepted = await admit_chat_execution(
                     db,
                     OwnedExecutionRequest(
                         room_id,

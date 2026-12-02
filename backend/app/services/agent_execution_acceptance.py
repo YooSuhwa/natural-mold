@@ -9,7 +9,8 @@ from __future__ import annotations
 import uuid
 from collections import deque
 from collections.abc import Mapping
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import JsonValue
@@ -26,6 +27,8 @@ from app.authz.organization_execution_gateway import (
     prepare_delivery_key,
 )
 from app.authz.organization_execution_proof import ExecutionTransactionProof
+from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
+from app.conversation_gate.policy import GateScope
 from app.feature_settings import child_instructions_allowed
 from app.models.agent import Agent
 from app.models.agent_api import AgentApiRun
@@ -245,9 +248,35 @@ def _participant_attribution(
     return attribute_child(root, agents[item.agent_id_snapshot])
 
 
+def _preview_value(request: OwnedExecutionRequest) -> tuple[GateScope, dict[str, object]]:
+    scope = GateScope.from_context(
+        request.context, request.conversation_id, "preview", request.source
+    )
+    return scope, {
+        "root_agent_id": str(request.root_agent_id),
+        "run_source": request.run_source,
+        "parent_run_id": str(request.parent_run_id) if request.parent_run_id else None,
+        "interrupt_id": request.interrupt_id,
+        "input_preview": request.input_preview,
+        "run_metadata": request.run_metadata,
+    }
+
+
+async def admit_chat_execution(
+    db: AsyncSession, request: OwnedExecutionRequest
+) -> OwnedExecutionAcceptance:
+    if request.source != "chat":
+        raise ExecutionOwnershipError("Expected a chat execution")
+    scope, body = _preview_value(request)
+    return await accept_owned_execution(db, request, admitted=admit_unenforced(scope, body))
+
+
 async def accept_owned_execution(
     db: AsyncSession,
     request: OwnedExecutionRequest,
+    *,
+    admitted: Admitted | None = None,
+    policy_version: str | None = None,
 ) -> OwnedExecutionAcceptance:
     """Accept one run, its full tree, and its business link under lifecycle locks.
 
@@ -255,6 +284,12 @@ async def accept_owned_execution(
     Conversation) is obtained before the envelope is validated or the run is
     created; every later lock follows the proof's cursor.
     """
+    # The business source distinguishes chat from Agent API. Both can have CHANNEL
+    # principal attribution; the latter continues through its own envelope contract.
+    if request.source in ("chat", "channel"):
+        request = replace(request, run_metadata=deepcopy(request.run_metadata))
+        scope, body = _preview_value(request)
+        require_admitted(admitted, scope, body, policy_version=policy_version)
     if request.store_private_command:
         await prepare_delivery_key(db, request.context)
     proof = await acquire_execution_proof(

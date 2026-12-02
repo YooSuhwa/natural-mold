@@ -1,4 +1,4 @@
-export type AuditScope = 'mine' | 'all'
+export type AuditScope = 'mine' | 'all' | { tenantId: string }
 
 export type AuditOutcome = 'success' | 'failure' | 'denied' | 'skipped' | string
 

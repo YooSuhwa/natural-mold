@@ -18,7 +18,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.authz.scoping import private_scope_predicate
 from app.conversation_runs import site
-from app.conversation_runs.inbox import AgentInput, InboxReceipt, post_to_inbox
+from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post
 from app.conversation_runs.jobs import enqueue_run
 from app.database import async_session, platform_sessions
 from app.exceptions import AppError
@@ -286,7 +286,7 @@ async def update_task(
                     f"{opened} tasks are unfinished, which is the limit. The follow-up was "
                     "not sent. Wait for results or cancel a task first."
                 )
-        receipt = await post_to_inbox(
+        receipt = await admit_inbox_post(
             db,
             AgentInput(
                 conversation_id=job.child_conversation_id,

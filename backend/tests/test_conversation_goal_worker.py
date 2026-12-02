@@ -20,7 +20,7 @@ from app.services import conversation_goal_service as goals
 from app.services import conversation_goal_worker as worker
 from app.services import conversation_run_queue_service as queue
 from app.services import conversation_run_service as runs
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
@@ -56,7 +56,7 @@ async def _seed(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
 
 
 async def _accept(db, conversation):
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation.id, conversation.agent_id, unit_context(TEST_USER_ID), "chat", "start"
@@ -278,7 +278,7 @@ async def test_approval_resume_inherits_the_automatic_tools_restriction(
     await db.commit()
     assert (goal.status, goal.blocked_reason) == ("blocked", "approval_pending")
     assert conversation.agent_id is not None
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation.id,

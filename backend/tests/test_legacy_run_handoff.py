@@ -16,7 +16,7 @@ from app.agent_runtime.streaming import format_sse
 from app.config import settings
 from app.conversation_runs import site
 from app.conversation_runs.commands import LEGACY_METADATA, store_fork, store_respond
-from app.conversation_runs.inbox import StartedInput, post_to_inbox
+from app.conversation_runs.inbox import StartedInput, admit_inbox_post
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.conversation_runs.site import RUN_JOB
 from app.jobs import registry
@@ -132,7 +132,7 @@ async def test_legacy_input_waiting_at_cutover_is_processed_by_the_worker(
             db, scope, run, params={"interrupt_id": interrupt_id, "response": decisions}
         )
     elif source == "chat":
-        await post_to_inbox(
+        await admit_inbox_post(
             db,
             StartedInput(
                 run=run,

@@ -18,7 +18,7 @@ from app.models.job import Job
 from app.models.organization import Tenant
 from app.security import cipher
 from app.services import conversation_run_service, trace_storage
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
 
@@ -56,7 +56,7 @@ async def companies(lab: RlsLab, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
 async def _accept_edit(
     db: AsyncSession, owner: GatewayGraph, conversation_id: UUID
 ) -> tuple[UUID, UUID, UUID]:
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation_id,

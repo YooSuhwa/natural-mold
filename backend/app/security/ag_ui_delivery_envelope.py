@@ -16,6 +16,8 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
+from app.conversation_gate.policy import GateScope
 from app.security import cipher, key_provider, tenant_keys
 
 
@@ -58,7 +60,7 @@ class InvalidDelivery(Exception):
 
 
 class _Envelope(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     binding: str
     payload: JsonValue
@@ -71,14 +73,45 @@ def _instance_delivery_key(key: cipher.CipherKey, binding: str) -> cipher.Cipher
     return cipher.CipherKey.from_hex(material.hex())
 
 
-async def seal_delivery(db: AsyncSession, identity: DeliveryIdentity, payload: object) -> str:
-    binding = _binding(identity)
+def _envelope(identity: DeliveryIdentity, payload: object) -> _Envelope:
     try:
-        envelope = _Envelope.model_validate({"binding": binding, "payload": payload})
-        plaintext = json.dumps(envelope.model_dump(), separators=(",", ":"), allow_nan=False)
+        return _Envelope.model_validate({"binding": _binding(identity), "payload": payload})
     except (ValueError, TypeError, RecursionError):
         raise InvalidDelivery("Invalid AG-UI delivery payload") from None
 
+
+def _scope(identity: DeliveryIdentity) -> GateScope:
+    return GateScope(
+        identity.tenant_id,
+        identity.org_id,
+        identity.user_id,
+        identity.conversation_id,
+        "delivery",
+        identity.source,
+    )
+
+
+async def admit_private_delivery(
+    db: AsyncSession, identity: DeliveryIdentity, payload: object
+) -> str:
+    envelope = _envelope(identity, payload)
+    admitted = admit_unenforced(_scope(identity), envelope.model_dump())
+    return await seal_delivery(db, identity, envelope.payload, admitted=admitted)
+
+
+async def seal_delivery(
+    db: AsyncSession,
+    identity: DeliveryIdentity,
+    payload: object,
+    *,
+    admitted: Admitted | None = None,
+    policy_version: str | None = None,
+) -> str:
+    envelope = _envelope(identity, payload)
+    body = envelope.model_dump()
+    require_admitted(admitted, _scope(identity), body, policy_version=policy_version)
+    binding = envelope.binding
+    plaintext = json.dumps(body, separators=(",", ":"), allow_nan=False)
     if settings.tenant_data_keys_enabled:
         key = await tenant_keys.ensure_active_key(db, identity.tenant_id)
         return cipher.encrypt_tenant(

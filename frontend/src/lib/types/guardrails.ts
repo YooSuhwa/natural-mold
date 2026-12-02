@@ -2,6 +2,30 @@
 import type { ToolApprovalRule } from './runtime-policy'
 
 export type GuardrailPolicyMode = 'off' | 'open' | 'default' | 'enforced'
+export type ConversationGateMode = 'off' | 'observe' | 'enforce'
+
+export interface ConversationGatePreferences {
+  web_mode: ConversationGateMode
+  prohibit_original: boolean
+  on_detection: 'redact' | 'block'
+  required_detector: 'common' | 'kr_model'
+}
+
+export type ConversationGateSurface =
+  | 'web_ingress'
+  | 'web_output'
+  | 'other_web'
+  | 'slack_dm'
+  | 'slack_channel'
+  | 'agent_api'
+
+export interface ConversationGateSettings {
+  configured: ConversationGatePreferences
+  effective: Record<ConversationGateSurface, ConversationGateMode | 'not_applied'>
+  policy_version: string
+  updated_at: string
+}
+
 export type GuardrailStage = 'input' | 'llm_send' | 'tool_args' | 'tool_result' | 'output'
 export type GuardrailAction =
   | 'block'

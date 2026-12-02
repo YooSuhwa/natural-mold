@@ -4353,6 +4353,47 @@
     }
   },
   "guardrails": {
+    "conversationGate": {
+      "title": "채팅 입력·출력 보호",
+      "description": "회사에서 사용할 보호 설정을 저장할 수 있습니다. 각 경로의 적용 여부는 아래 서버 적용 현황에서 확인하세요.",
+      "configured": "회사 설정",
+      "webMode": "웹 채팅 보호 모드",
+      "mode": {
+        "off": "사용 안 함",
+        "observe": "관찰",
+        "enforce": "강제 적용"
+      },
+      "onDetection": "개인정보를 감지했을 때",
+      "action": {
+        "redact": "해당 부분 삭제",
+        "block": "전체 차단"
+      },
+      "requiredDetector": "필수 검사기",
+      "detector": {
+        "common": "공통·한국어 규칙",
+        "kr_model": "한국어 모델 검사"
+      },
+      "prohibitOriginal": "원문 보관 금지",
+      "prohibitOriginalHint": "웹 채팅 보호 모드를 ‘강제 적용’으로 설정하면 선택할 수 있습니다.",
+      "save": "채팅 보호 설정 저장",
+      "saved": "채팅 보호 설정을 저장했습니다.",
+      "effective": "서버 적용 현황",
+      "surface": {
+        "web_ingress": "일반 웹 채팅 입력 저장",
+        "web_output": "일반 웹 채팅 답변·재생",
+        "other_web": "그 밖의 웹 경로",
+        "slack_dm": "Slack 개인 메시지",
+        "slack_channel": "Slack 공유 채널",
+        "agent_api": "외부 Agent API"
+      },
+      "status": {
+        "not_applied": "미적용 · 보호 경로 미연결",
+        "off": "꺼짐",
+        "observe": "관찰 중",
+        "enforce": "강제 적용 중"
+      },
+      "policyVersion": "정책 버전 {version}"
+    },
     "title": "가드레일",
     "description": "회사 에이전트가 개인정보·비밀값을 다루는 방식을 정합니다.",
     "agent": {
@@ -6394,6 +6435,7 @@
       "companyMembers": "회사 구성원",
       "companyPolicies": "회사 정책",
       "companyGuardrails": "가드레일",
+      "companyAudit": "회사 감사 기록",
       "companyModels": "모델과 LLM 설정",
       "platformTenants": "회사 목록",
       "organizationCatalog": "카탈로그 정책"
@@ -7196,6 +7238,9 @@
       "title": "내 활동 기록",
       "description": "내 계정으로 실행한 변경, 실행, 실패, 차단 기록을 확인합니다.",
       "adminTitle": "전체 활동 기록",
+      "companyTitle": "회사 감사 기록",
+      "companyDescription": "이 회사에서 수행한 작업과 정책 변경 이력을 확인하세요.",
+      "companyDenied": "회사 관리자와 감사자만 회사 감사 기록을 볼 수 있습니다.",
       "adminDescription": "모든 사용자의 audit event를 시간순으로 확인하고 운영 이슈를 추적합니다.",
       "loading": "활동 기록을 불러오는 중입니다.",
       "refresh": "새로고침",
@@ -7238,6 +7283,7 @@
         "requestId": "Request",
         "runId": "Run",
         "traceId": "Trace",
+        "eventId": "이벤트 ID",
         "reason": "사유",
         "ip": "IP",
         "metadata": "Metadata",

@@ -27,7 +27,7 @@ from app.services.ag_ui_queue_branch import (
     input_projection_version,
     pin_selected_queue_head,
 )
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.chat.image_description_admission import ADMISSION_KEY
 from app.services.conversation_run_queue_blocked import pause_blocked_queue
 from app.services.conversation_run_queue_mutations import (
@@ -198,7 +198,7 @@ async def claim_next_input(
         },
     )
     try:
-        accepted = await accept_owned_execution(db, request)
+        accepted = await admit_chat_execution(db, request)
     except AppError as exc:
         if not automatic or exc.status != 429:
             raise

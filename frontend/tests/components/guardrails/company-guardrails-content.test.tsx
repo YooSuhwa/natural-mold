@@ -3,12 +3,18 @@ import { toast } from 'sonner'
 import { CompanyGuardrailsContent } from '@/features/guardrails/components/company-guardrails-content'
 import { ApiError } from '@/lib/api/client'
 import { DEFAULT_TOOL_RISK } from '@/features/guardrails/lib/labels'
-import type { GuardrailRule, GuardrailTemplate } from '@/lib/types/guardrails'
+import type {
+  ConversationGateSettings,
+  GuardrailRule,
+  GuardrailTemplate,
+} from '@/lib/types/guardrails'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 import { orgApiMock } from '../organizations/org-admin-mocks'
 import { makeOverview, VERSION } from '../company-settings/company-mocks'
 
 const guardrailsApi = vi.hoisted(() => ({
+  getConversationGate: vi.fn(),
+  putConversationGate: vi.fn(),
   getPolicy: vi.fn(),
   putPolicy: vi.fn(),
   listTemplates: vi.fn(),
@@ -49,6 +55,24 @@ const DEFAULT_RULES = [
   rule('secrets'),
   rule('people', { action: 'pseudonymize', restore_for_tools: true }),
 ]
+const gateSettings: ConversationGateSettings = {
+  configured: {
+    web_mode: 'off',
+    on_detection: 'redact',
+    required_detector: 'common',
+    prohibit_original: false,
+  },
+  effective: {
+    web_ingress: 'not_applied',
+    web_output: 'not_applied',
+    other_web: 'not_applied',
+    slack_dm: 'not_applied',
+    slack_channel: 'not_applied',
+    agent_api: 'not_applied',
+  },
+  policy_version: 'gate-v1-sample',
+  updated_at: VERSION,
+}
 const policy = (overrides = {}) => ({
   mode: 'default',
   default_template: 'builtin:kr-default',
@@ -91,6 +115,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     vi.clearAllMocks()
     orgApiMock.meOrganizationsApi.list.mockResolvedValue([makeOrganization()])
     guardrailsApi.getPolicy.mockResolvedValue(policy())
+    guardrailsApi.getConversationGate.mockResolvedValue(gateSettings)
     guardrailsApi.listTemplates.mockResolvedValue([template()])
     toolPoliciesApi.list.mockResolvedValue({ policies: [] })
     toolPoliciesApi.targets.mockResolvedValue([])
@@ -109,6 +134,94 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
       saved: false,
       updated_at: VERSION,
     })
+  })
+
+  it('saves the desired protection without claiming a pending path is enforced', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    const saved: ConversationGateSettings = {
+      ...gateSettings,
+      configured: {
+        web_mode: 'enforce',
+        on_detection: 'block',
+        required_detector: 'kr_model',
+        prohibit_original: true,
+      },
+      updated_at: '2026-12-02T05:00:00Z',
+      policy_version: 'gate-v1-saved',
+    }
+    guardrailsApi.getConversationGate.mockResolvedValueOnce(gateSettings).mockResolvedValue(saved)
+    guardrailsApi.putConversationGate.mockResolvedValue(saved)
+    render(<CompanyGuardrailsContent />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '강제 적용', exact: true }))
+    await userEvent.click(screen.getByRole('button', { name: '한국어 모델 검사' }))
+    await userEvent.click(screen.getByRole('button', { name: '전체 차단' }))
+    await userEvent.click(screen.getByRole('switch', { name: '원문 보관 금지' }))
+    await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
+    expect(guardrailsApi.putConversationGate).toHaveBeenCalledWith(
+      'tenant-1',
+      saved.configured,
+      VERSION,
+    )
+    expect(await screen.findByText('정책 버전 gate-v1-saved')).toBeVisible()
+    expect(screen.getByRole('button', { name: '채팅 보호 설정 저장' })).toBeDisabled()
+    expect(screen.getAllByText('미적용 · 보호 경로 미연결')).toHaveLength(6)
+    expect(screen.getByText('외부 Agent API')).toBeVisible()
+  })
+
+  it.each([
+    ['관찰', 'observe'],
+    ['사용 안 함', 'off'],
+  ])(
+    'clears the original-storage prohibition when changing enforcement to %s',
+    async (label, mode) => {
+      orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+      guardrailsApi.getConversationGate.mockResolvedValue({
+        ...gateSettings,
+        configured: { ...gateSettings.configured, web_mode: 'enforce', prohibit_original: true },
+      })
+      guardrailsApi.putConversationGate.mockResolvedValue(gateSettings)
+      render(<CompanyGuardrailsContent />)
+
+      const toggle = await screen.findByRole('switch', { name: '원문 보관 금지' })
+      expect(toggle).toBeChecked()
+      const modes = screen.getByRole('group', { name: '웹 채팅 보호 모드' })
+      await userEvent.click(within(modes).getByRole('button', { name: label }))
+      expect(toggle).toHaveAttribute('aria-disabled', 'true')
+      await userEvent.click(toggle)
+      expect(toggle).not.toBeChecked()
+      expect(toggle).toHaveAccessibleDescription(
+        '웹 채팅 보호 모드를 ‘강제 적용’으로 설정하면 선택할 수 있습니다.',
+      )
+      await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
+      expect(guardrailsApi.putConversationGate).toHaveBeenCalledWith(
+        'tenant-1',
+        { ...gateSettings.configured, web_mode: mode, prohibit_original: false },
+        VERSION,
+      )
+    },
+  )
+
+  it('refreshes the company policy after a version conflict without repeating the write', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    guardrailsApi.getConversationGate.mockResolvedValueOnce(gateSettings).mockResolvedValue({
+      ...gateSettings,
+      updated_at: '2026-12-02T05:00:00Z',
+      configured: { ...gateSettings.configured, web_mode: 'observe' },
+      policy_version: 'gate-v1-updated',
+    })
+    guardrailsApi.putConversationGate.mockRejectedValue(new ApiError(409, 'stale_version', 'x'))
+    render(<CompanyGuardrailsContent />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '강제 적용', exact: true }))
+    await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
+    expect(await screen.findByText('정책 버전 gate-v1-updated')).toBeVisible()
+    expect(screen.getByRole('button', { name: '관찰', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(guardrailsApi.putConversationGate).toHaveBeenCalledTimes(1)
+    expect(toast.error).toHaveBeenCalled()
   })
 
   it('lets a company admin enforce the default and lock a rule', async () => {
@@ -172,6 +285,8 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     render(<CompanyGuardrailsContent />)
 
     expect(await screen.findByText(/회사 구성원은 정책을 볼 수만 있습니다/)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '강제 적용', exact: true })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '채팅 보호 설정 저장' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '강제' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '정책 저장' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '기본 조치 저장' })).not.toBeInTheDocument()

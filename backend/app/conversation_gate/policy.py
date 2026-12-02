@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Final, Literal
+from uuid import UUID
+
+from ko_pii.labels import ALL_LABELS
+from pydantic import ConfigDict, TypeAdapter
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.org_context import OrgContext
+from app.guardrails.policy import (
+    SETTINGS_KEY as COMPANY_GUARDRAILS_KEY,
+)
+from app.guardrails.policy import (
+    CompanyPolicy,
+    GuardrailPolicyError,
+    installation_policy,
+    policy_from_settings,
+    template_rules,
+)
+from app.guardrails.rules import RuleSet, Stage
+from app.models.organization import Tenant
+from app.schemas.conversation_gate import ConversationGateConfig, GateMode, configured_policy
+from app.services.tenants.versioning import etag
+
+LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v1"
+_GATE_REVISION: Final = "conversation-gate-v1"
+_INTEGRATED_PATHS: Final[frozenset[str]] = frozenset()
+_KNOWN_ENTITIES: Final = frozenset(ALL_LABELS) | {"JAILBREAK", "SECRET"}
+Purpose = Literal["inbox", "delivery", "preview"]
+Direction = Literal["ingress", "egress"]
+_MINIMUM_STAGES: Final[dict[Direction, frozenset[Stage]]] = {
+    "ingress": frozenset({"input", "llm_send"}),
+    "egress": frozenset({"output"}),
+}
+
+
+def product_path_integrated(path: str) -> bool:
+    """A capability of the deployed producer, separate from company configuration."""
+    return path in _INTEGRATED_PATHS
+
+
+@dataclass(frozen=True, slots=True)
+class GateScope:
+    tenant_id: UUID
+    org_id: UUID
+    user_id: UUID
+    conversation_id: UUID
+    purpose: Purpose
+    source: str
+    path: str = "unintegrated"
+
+    @classmethod
+    def from_context(
+        cls,
+        context: OrgContext,
+        conversation_id: UUID,
+        purpose: Purpose,
+        source: str,
+        *,
+        path: str = "unintegrated",
+    ) -> GateScope:
+        return cls(
+            context.tenant_id,
+            context.org_id,
+            context.user_id,
+            conversation_id,
+            purpose,
+            source,
+            path,
+        )
+
+
+def compatibility_version(tenant_id: UUID) -> str:
+    return hashlib.sha256(f"{_GATE_REVISION}/unintegrated/{tenant_id.hex}".encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class CompanyMinimum:
+    """Only detector packs, entity selectors and the strongest required action reach the pin."""
+
+    __pydantic_config__ = ConfigDict(extra="forbid")
+    direction: Direction
+    packs: tuple[str, ...]
+    entities: tuple[str, ...] | None
+    action: Literal["block", "redact"]
+
+
+def _minimums(company: CompanyPolicy, template: RuleSet | None) -> tuple[CompanyMinimum, ...]:
+    if not template or company.mode == "off":
+        return ()
+    minimums: list[CompanyMinimum] = []
+    for rule in template.rules:
+        if company.mode != "enforced" and rule.id not in company.locked_rules:
+            continue
+        if rule.action in ("warn", "approval"):
+            continue
+        for direction, stages in _MINIMUM_STAGES.items():
+            if not rule.stages.isdisjoint(stages):
+                unknown_entities = (
+                    rule.entities is not None and not rule.entities <= _KNOWN_ENTITIES
+                )
+                minimums.append(
+                    CompanyMinimum(
+                        direction,
+                        ("unverified",) if unknown_entities else tuple(sorted(rule.packs)),
+                        tuple(sorted(rule.entities))
+                        if rule.entities is not None and not unknown_entities
+                        else None,
+                        "block" if rule.action == "block" else "redact",
+                    )
+                )
+    return tuple(minimums)
+
+
+@dataclass(frozen=True, slots=True)
+class GatePolicy:
+    __pydantic_config__ = ConfigDict(extra="forbid")
+    tenant_id: UUID
+    mode: GateMode
+    action: Literal["redact", "block"] = "redact"
+    detector_version: str = LOCAL_DETECTOR_VERSION
+    configured_mode: GateMode = "off"
+    prohibit_original: bool = False
+    required_detector: Literal["common", "kr_model"] = "common"
+    tenant_etag: str = ""
+    template_ref: str | None = None
+    published_version: int | None = None
+    minimums: tuple[CompanyMinimum, ...] = ()
+
+    @property
+    def config(self) -> ConversationGateConfig:
+        return ConversationGateConfig(
+            web_mode=self.configured_mode,
+            prohibit_original=self.prohibit_original,
+            on_detection=self.action,
+            required_detector=self.required_detector,
+        )
+
+    def path_status(self, path: str) -> Literal["off", "observe", "enforce", "not_applied"]:
+        if path in {"web_ingress", "web_output"} and product_path_integrated(path):
+            return self.mode
+        return "not_applied"
+
+    @property
+    def version(self) -> str:
+        # The same company timestamp cannot authenticate a weaker reconstructed policy.
+        snapshot = _POLICY.dump_python(self, mode="json")
+        canonical = json.dumps([_GATE_REVISION, snapshot], sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
+    def to_snapshot(self) -> dict[str, object]:
+        return {**_POLICY.dump_python(self, mode="json"), "version": self.version}
+
+    @classmethod
+    def from_snapshot(cls, tenant_id: UUID, raw: object) -> GatePolicy:
+        from app.conversation_gate.decisions import GateReason, GateRejected
+
+        try:
+            if not isinstance(raw, Mapping):
+                raise ValueError
+            fields = dict(raw)
+            version = fields.pop("version")
+            policy = _POLICY.validate_json(json.dumps(fields), strict=True)
+        except (KeyError, ValueError, TypeError, RecursionError):
+            raise GateRejected(GateReason.STALE_POLICY) from None
+        if policy.tenant_id != tenant_id or policy.version != version:
+            raise GateRejected(GateReason.STALE_POLICY)
+        return policy
+
+
+_POLICY = TypeAdapter(GatePolicy)
+
+
+async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
+    """Read the current company pin without locking, committing, or starting a run."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    row = (
+        await db.execute(select(Tenant.settings, Tenant.updated_at).where(Tenant.id == tenant_id))
+    ).one_or_none()
+    if row is None:
+        raise GateRejected(GateReason.STALE_POLICY)
+    try:
+        config = configured_policy(row.settings)
+        company = policy_from_settings(row.settings)
+        if company is None:
+            if row.settings is not None and COMPANY_GUARDRAILS_KEY in row.settings:
+                raise GateRejected(GateReason.STALE_POLICY)
+            company = installation_policy()
+        template_ref = company.default_template
+        template = (
+            await template_rules(db, tenant_id, template_ref, refresh=True)
+            if template_ref
+            else None
+        )
+    except (
+        GuardrailPolicyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        KeyError,
+    ):
+        raise GateRejected(GateReason.STALE_POLICY) from None
+    if template is None and (template_ref is not None or company.mode == "enforced"):
+        raise GateRejected(GateReason.STALE_POLICY)
+    detector = (
+        LOCAL_DETECTOR_VERSION if config.required_detector == "common" else "kr_model-unverified"
+    )
+    return GatePolicy(
+        tenant_id=tenant_id,
+        mode=config.web_mode if product_path_integrated("web_ingress") else "off",
+        configured_mode=config.web_mode,
+        action=config.on_detection,
+        detector_version=detector,
+        prohibit_original=config.prohibit_original,
+        required_detector=config.required_detector,
+        tenant_etag=etag(row.updated_at),
+        template_ref=template_ref,
+        published_version=template.version if template else None,
+        minimums=_minimums(company, template),
+    )

@@ -21,7 +21,7 @@ from app.models.organization import OrganizationMember, TenantMember
 from app.models.user import User
 from app.services.ag_ui_legacy_child_authority import require_legacy_child_binding
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.feature_setting_helpers import enable_child_instructions
@@ -109,7 +109,7 @@ async def _historical_chat(
         }
     )
     await bind_request_authz(service(grants, mode="enforce" if separate_owners else "legacy"))
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(conversation.id, root.id, ctx, "chat", None)
     )
     run = await db.get(ConversationRun, accepted.run_id)
@@ -208,7 +208,7 @@ async def test_legacy_resume_rechecks_both_original_and_current_attribution(
 ) -> None:
     chat = await _historical_chat(db, monkeypatch)
     assert chat.run.agent_id is not None
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             chat.conversation.id,

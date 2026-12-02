@@ -98,7 +98,7 @@ def passed_gate(test_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     async def stop(*_: Any, **__: Any) -> Any:
         raise AppError(code="gate_passed", message="gate passed", status=418)
 
-    monkeypatch.setattr(ag_ui_accept_resume, "accept_owned_execution", stop)
+    monkeypatch.setattr(ag_ui_accept_resume, "admit_chat_execution", stop)
 
     def install(agent: Any) -> None:
         service = enforce(monkeypatch, *runnable(agent, account=CALLER))

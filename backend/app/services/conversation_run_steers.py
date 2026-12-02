@@ -350,7 +350,7 @@ async def submit_user_steer(
     context: OrgContext,
     payload: ConversationRunSteerCreate,
 ) -> ConversationRunSteerResponse:
-    from app.conversation_runs.inbox import UserSteer, post_to_inbox
+    from app.conversation_runs.inbox import UserSteer, admit_inbox_post
 
     resources = None
     if payload.resource_context:
@@ -360,7 +360,7 @@ async def submit_user_steer(
             )
         except ValidationError as exc:
             raise HTTPException(422, "Invalid resource context") from exc
-    posted = await post_to_inbox(
+    posted = await admit_inbox_post(
         db,
         UserSteer(
             conversation_id=conversation_id,

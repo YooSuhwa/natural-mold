@@ -3,6 +3,8 @@ import { tenantPath, tenantVersionHeader } from './tenant-admin'
 import type {
   AgentGuardrails,
   AgentGuardrailsUpdate,
+  ConversationGatePreferences,
+  ConversationGateSettings,
   GuardrailPolicy,
   GuardrailPolicyUpdate,
   GuardrailTemplate,
@@ -24,6 +26,14 @@ const templatePath = (tenantId: string, id: string, rest = '') =>
 
 /** Company guardrail policy and templates (guardrail-minimum-plan.md §3.4). */
 export const guardrailsApi = {
+  getConversationGate: (tenantId: string) =>
+    apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate')),
+  putConversationGate: (tenantId: string, data: ConversationGatePreferences, version: string) =>
+    apiFetch<ConversationGateSettings>(base(tenantId, '/conversation-gate'), {
+      method: 'PUT',
+      headers: tenantVersionHeader(version),
+      body: JSON.stringify(data),
+    }),
   getPolicy: (tenantId: string) => apiFetch<GuardrailPolicy>(base(tenantId)),
   putPolicy: (tenantId: string, data: GuardrailPolicyUpdate, version: string) =>
     apiFetch<GuardrailPolicy>(base(tenantId), {

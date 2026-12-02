@@ -23,7 +23,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.memory import AgentMemorySettings, UserMemorySettings
 from app.models.organization import Organization, OrganizationMember, Tenant, TenantMember
 from app.schemas.independent_chat_job import IndependentJobOut, IndependentJobsOut
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -80,7 +80,7 @@ async def job_request(db: AsyncSession, launch: AsyncMock) -> JobRequest:
     target.runtime_policy = {"version": 1}
     db.add(AgentMemorySettings(agent_id=target.id, memory_policy_override="off"))
     await db.commit()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -329,7 +329,7 @@ async def test_approval_resume_updates_result_link_without_creating_another_job(
         == "waiting_for_approval"
     )
 
-    resumed = await accept_owned_execution(
+    resumed = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=job.child_conversation_id,

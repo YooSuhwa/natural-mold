@@ -19,7 +19,7 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.memory import AgentMemorySettings
 from app.schemas.independent_chat_job import IndependentJobOut
 from app.services import chat_service
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from tests import test_conversation_child_tasks_router as child_routes
 from tests import test_independent_chat_jobs as independent_routes
@@ -59,7 +59,7 @@ async def resume_parent(db: AsyncSession, pair: Delegation) -> UUID:
     await db.commit()
     await transition_run(db, parent, "interrupted", interrupt_id="review-research-plan")
     await db.commit()
-    resumed = await accept_owned_execution(
+    resumed = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             pair.conversation_id,
@@ -199,7 +199,7 @@ async def test_wrong_or_cancelled_source_cannot_create_independent_work(
             db, parent.agent_id, "Other chat", context=delegation.context
         )
         await db.commit()
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation.id, parent.agent_id, delegation.context, "chat", "second"
@@ -251,7 +251,7 @@ async def test_changed_resumed_parent_cannot_authorize_original_source_card(
         # This valid same-chat run has no resume relationship to the original.
         await transition_run(db, run, "completed")
         await db.commit()
-        orphan = await accept_owned_execution(
+        orphan = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 delegation.conversation_id, run.agent_id, delegation.context, "chat", "new turn"
