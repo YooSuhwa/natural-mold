@@ -4458,6 +4458,8 @@
         "web_ingress": "일반 웹 채팅 텍스트 입력 저장",
         "web_output": "일반 웹 채팅 텍스트 답변·재생",
         "other_web": "그 밖의 웹 경로",
+        "room_ingress": "룸 입력 저장",
+        "room_output": "룸 멤버별 출력·재생",
         "slack_dm": "Slack 개인 메시지",
         "slack_channel": "Slack 공유 채널",
         "agent_api": "외부 Agent API"

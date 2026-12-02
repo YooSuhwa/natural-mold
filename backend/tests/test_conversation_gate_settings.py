@@ -58,7 +58,16 @@ async def test_members_read_gate_preferences_but_cannot_change_them(
     assert read.status_code == 200
     assert read.json()["configured"] == ConversationGateConfig().model_dump()
     assert read.json()["effective"] == dict.fromkeys(
-        ["web_ingress", "web_output", "other_web", "slack_dm", "slack_channel", "agent_api"],
+        [
+            "web_ingress",
+            "web_output",
+            "room_ingress",
+            "room_output",
+            "other_web",
+            "slack_dm",
+            "slack_channel",
+            "agent_api",
+        ],
         "not_applied",
     )
     denied = await client.put(GATE, json=PREFERENCES, headers={"If-Match": read.headers["etag"]})

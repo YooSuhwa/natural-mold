@@ -4458,6 +4458,8 @@
         "web_ingress": "Standard web chat text input storage",
         "web_output": "Standard web chat text output and replay",
         "other_web": "Other web surfaces",
+        "room_ingress": "Room input storage",
+        "room_output": "Room output and replay for each member",
         "slack_dm": "Slack direct messages",
         "slack_channel": "Slack shared channels",
         "agent_api": "External Agent API"

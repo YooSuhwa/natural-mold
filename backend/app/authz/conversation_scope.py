@@ -16,14 +16,19 @@ from app.authz.published_conversation import PublishedConversationContext
 from app.authz.scoping import private_scope_predicate, private_scoped
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import AppError
-from app.models.conversation import DEDICATED_CHAT_SOURCES, INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import (
+    DEDICATED_CHAT_SOURCES,
+    INDEPENDENT_JOB_SOURCE,
+    ROOM_SOURCE,
+    Conversation,
+)
 
 
 async def readable_conversation(
     db: AsyncSession, conversation: Conversation | None, context: OrgContext
 ) -> Conversation | None:
     """Check a background child's live delegation after its normal ownership lookup."""
-    if conversation is None:
+    if conversation is None or conversation.source == ROOM_SOURCE:
         return None
     if isinstance(context, PublishedConversationContext):
         return (
@@ -60,6 +65,8 @@ async def can_read_conversation_run_id(
     db: AsyncSession, conversation: Conversation, run_id: UUID | None, context: OrgContext
 ) -> bool:
     """Ordinary conversations allow legacy traces; child reads require a managed run ID."""
+    if conversation.source == ROOM_SOURCE:
+        return False
     if conversation.source != INDEPENDENT_JOB_SOURCE:
         return True
     if run_id is None:
@@ -89,7 +96,9 @@ def conversation_read_predicate(
         .where(
             Conversation.id == conversation_id,
             private_scope_predicate(Conversation, context),
-            Conversation.source.not_in(DEDICATED_CHAT_SOURCES | {INDEPENDENT_JOB_SOURCE}),
+            Conversation.source.not_in(
+                DEDICATED_CHAT_SOURCES | {INDEPENDENT_JOB_SOURCE, ROOM_SOURCE}
+            ),
         )
         .exists(),
     )
@@ -144,17 +153,18 @@ async def lock_private_conversation(
 ) -> Conversation:
     from app.authz.organization_execution_gateway import held_conversation
 
-    held = held_conversation(db, conversation_id)
-    if held is not None:
-        return held
-    await _require_current_actor(db, context)
-    row = await db.scalar(
-        select(Conversation)
-        .where(Conversation.id == conversation_id, private_scope_predicate(Conversation, context))
-        .with_for_update(of=Conversation)
-        .execution_options(populate_existing=True, autoflush=False)
-    )
+    row = held_conversation(db, conversation_id)
     if row is None:
+        await _require_current_actor(db, context)
+        row = await db.scalar(
+            select(Conversation)
+            .where(
+                Conversation.id == conversation_id, private_scope_predicate(Conversation, context)
+            )
+            .with_for_update(of=Conversation)
+            .execution_options(populate_existing=True, autoflush=False)
+        )
+    if row is None or row.source == ROOM_SOURCE:
         raise conversation_not_found()
     return row
 

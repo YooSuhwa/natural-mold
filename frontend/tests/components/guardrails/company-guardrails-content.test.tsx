@@ -70,6 +70,8 @@ const gateSettings: ConversationGateSettings = {
   effective: {
     web_ingress: 'not_applied',
     web_output: 'not_applied',
+    room_ingress: 'not_applied',
+    room_output: 'not_applied',
     other_web: 'not_applied',
     slack_dm: 'not_applied',
     slack_channel: 'not_applied',
@@ -173,7 +175,9 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     )
     expect(await screen.findByText('정책 버전 gate-v1-saved')).toBeVisible()
     expect(screen.getByRole('button', { name: '채팅 보호 설정 저장' })).toBeDisabled()
-    expect(screen.getAllByText('미적용 · 보호 경로 미연결')).toHaveLength(6)
+    expect(screen.getAllByText('미적용 · 보호 경로 미연결')).toHaveLength(8)
+    expect(screen.getByText('룸 입력 저장')).toBeVisible()
+    expect(screen.getByText('룸 멤버별 출력·재생')).toBeVisible()
     expect(screen.getByText('외부 Agent API')).toBeVisible()
   })
 

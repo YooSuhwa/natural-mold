@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 
 INDEPENDENT_JOB_SOURCE = "independent_job"
+ROOM_SOURCE = "room"
 SETTINGS_TEST_SOURCE = "settings_test"
 AGENT_BUILDER_SOURCE = "agent_builder"
 ASSISTANT_EDIT_SOURCE = "assistant_edit"

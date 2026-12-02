@@ -15,7 +15,12 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
-from app.models.conversation import DEDICATED_CHAT_SOURCES, INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import (
+    DEDICATED_CHAT_SOURCES,
+    INDEPENDENT_JOB_SOURCE,
+    ROOM_SOURCE,
+    Conversation,
+)
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.independent_job_runs import job_run_lineage
 
@@ -48,16 +53,19 @@ async def readable_approval(db: AsyncSession, context: OrgContext) -> ColumnElem
         .correlate(ApprovalRequest)
     )
     independent = source.where(Conversation.source == INDEPENDENT_JOB_SOURCE).exists()
-    panel = source.where(Conversation.source.in_(DEDICATED_CHAT_SOURCES)).exists()
+    # Personal approval rules cannot authorize an unbound room assignment.
+    personal = ~source.where(
+        Conversation.source.in_(DEDICATED_CHAT_SOURCES | {ROOM_SOURCE})
+    ).exists()
     if current_authz().enforces("agent"):
         try:
             confirmed = await authorized_independent_approval_ids(db, context, None)
         except AppError as exc:
             if exc.status < 500:
                 raise
-            return and_(~panel, ~independent)
-        return and_(~panel, or_(~independent, ApprovalRequest.id.in_(confirmed)))
-    return and_(~panel, or_(~independent, _has_visible_job(context)))
+            return and_(personal, ~independent)
+        return and_(personal, or_(~independent, ApprovalRequest.id.in_(confirmed)))
+    return and_(personal, or_(~independent, _has_visible_job(context)))
 
 
 async def authorized_independent_approval_ids(
@@ -105,7 +113,7 @@ async def independent_job_approval_is_current(
     source = await db.scalar(
         select(Conversation.source).where(Conversation.id == row.conversation_id)
     )
-    if source in DEDICATED_CHAT_SOURCES:
+    if source == ROOM_SOURCE or source in DEDICATED_CHAT_SOURCES:
         return False
     if source != INDEPENDENT_JOB_SOURCE:
         return source is not None

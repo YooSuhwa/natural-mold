@@ -17,8 +17,16 @@ PII_ENTITIES: Final = tuple(sorted({*ALL_LABELS, "SECRET"}))
 MAX_OBSERVED_COUNT: Final = 65_535
 RequiredDetector = Literal["common", "kr_model"]
 GatePath = Literal[
-    "web_ingress", "web_output", "other_web", "slack_dm", "slack_channel", "agent_api"
+    "web_ingress",
+    "web_output",
+    "room_ingress",
+    "room_output",
+    "other_web",
+    "slack_dm",
+    "slack_channel",
+    "agent_api",
 ]
+ROOM_GATE_PATHS: Final = frozenset({"room_ingress", "room_output"})
 PathStatus = Literal["not_applied", "pending", "paused", "off", "observe", "enforce"]
 
 
