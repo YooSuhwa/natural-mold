@@ -43,6 +43,15 @@ class GrantView(BaseModel):
     granted_at: datetime
 
 
+class RoomGrantResult(GrantView):
+    projection_status: Literal["pending", "confirmed"]
+
+
+class RoomGrantProjection(BaseModel):
+    grant_id: UUID
+    projection_status: Literal["pending", "confirmed", "denied"]
+
+
 class GrantList(BaseModel):
     items: list[GrantView]
 

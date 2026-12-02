@@ -28,6 +28,7 @@ __all__ = ["authz"]
         ("tool", "can_use", "consumer", 1),
     ],
 )
+@pytest.mark.usefixtures("room_share_sessions")
 async def test_share_revoke_and_transfer_revalidate_only_delegatable_targets(
     kind: str,
     visible: str,
@@ -65,8 +66,18 @@ async def test_share_revoke_and_transfer_revalidate_only_delegatable_targets(
         f"{path}/grants",
         json={"principal": {"type": "user", "id": str(OTHER_USER_ID)}, "level": level},
     )
-    assert created.status_code == 201, created.text
+    if kind == "room":
+        assert created.status_code == 202, created.text
+        assert created.json()["projection_status"] == "pending"
+    else:
+        assert created.status_code == 201, created.text
+        assert "projection_status" not in created.json()
     assert sessions == [TEST_TENANT_ID] * expected_sessions
+    listed = await client.get(f"{path}/grants")
+    assert listed.status_code == 200, listed.text
+    [item] = listed.json()["items"]
+    assert item["grant_id"] == created.json()["grant_id"]
+    assert "projection_status" not in item
 
     sessions.clear()
     revoked = await client.delete(f"/api/grants/{created.json()['grant_id']}")

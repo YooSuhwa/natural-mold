@@ -1,11 +1,15 @@
 """A Room membership period starts only after the user's current read permission is confirmed."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import anyio
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.client import CheckQuery, Consistency
 from app.authz.outbox import TupleOp, enqueue
 from app.authz.resource_lifecycle import on_resource_created
 from app.authz.room_membership import effective_room_role
@@ -17,7 +21,7 @@ from app.models.authz import ResourceGrant
 from app.models.organization_group import Group, GroupMember
 from app.models.room import Room
 from app.models.user import User
-from app.services.room_membership import room_people
+from app.services.room_membership import confirm_room_members, room_people
 from tests.authz.d04_support import OTHER_USER_ID, seed_scope
 from tests.authz.membership_sync_testkit import drain
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
@@ -26,6 +30,26 @@ from tests.rooms.member_period_fixture import Projection, confirm, periods, sour
 
 START = datetime(2030, 1, 1, tzinfo=UTC)
 MINUTE = timedelta(minutes=1)
+
+
+async def test_confirmation_timeout_releases_only_the_external_check(
+    db: AsyncSession, room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered = anyio.Event()
+
+    async def delayed_check(
+        self: Projection, queries: Sequence[CheckQuery], *, consistency: Consistency
+    ) -> tuple[bool, ...]:
+        entered.set()
+        await anyio.sleep(5)
+        return tuple(True for _ in queries)
+
+    monkeypatch.setattr(Projection, "batch_check", delayed_check)
+    authz = AuthzService(Projection(), mode="enforce")
+    deadline = anyio.current_time() + 0.3
+    assert not await confirm_room_members(db, room, authz, deadline=deadline)
+    assert entered.is_set()
+    assert await db.scalar(select(Room.id).where(Room.id == room.id)) == room.id
 
 
 @pytest.fixture

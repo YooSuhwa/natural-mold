@@ -17,6 +17,7 @@ COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/integration/test_room_member_confirmation_migration.py",
     "tests/integration/test_room_member_period_drain.py",
     "tests/integration/test_room_membership_projection_recovery.py",
+    "tests/integration/test_room_creation_confirmation_lock.py",
     "tests/integration/test_room_grant_exit_concurrency.py",
     "tests/integration/test_room_grant_period_concurrency.py",
     "tests/integration/test_room_sso_membership_rls.py",

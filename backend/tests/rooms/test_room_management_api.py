@@ -25,6 +25,7 @@ async def create_room(client: AsyncClient, member: AuthSession) -> str:
     result = await client.post(ROOMS, json={}, headers=member.headers())
     assert result.status_code == 201, result.text
     detail = result.json()
+    assert detail["projection_status"] == "confirmed"
     assert detail["owner_user_id"] == member.body["user"]["id"]
     assert detail["name"] is None and detail["purpose"] is None
     assert detail["response_mode"] == "mention_only"

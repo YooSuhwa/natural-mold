@@ -214,7 +214,12 @@ async def reconcile_room_members(
 
 
 async def confirm_room_members(
-    db: AsyncSession, room: Room, authz: AuthzDecisions, *, now: datetime | None = None
+    db: AsyncSession,
+    room: Room,
+    authz: AuthzDecisions,
+    *,
+    now: datetime | None = None,
+    deadline: float | None = None,
 ) -> bool:
     """Settle a dirty room after projection. False leaves it durably queued for retry."""
     await _lock_room(db, room)
@@ -229,7 +234,11 @@ async def confirm_room_members(
         ]
         try:
             viewed = await authz.permitted_principals(
-                principals, "can_view", f"room:{room.id}", consistency="HIGHER_CONSISTENCY"
+                principals,
+                "can_view",
+                f"room:{room.id}",
+                consistency="HIGHER_CONSISTENCY",
+                deadline=deadline,
             )
         except AuthzUnavailable:
             return False

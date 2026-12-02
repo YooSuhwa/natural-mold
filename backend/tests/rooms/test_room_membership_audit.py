@@ -91,6 +91,7 @@ def _terms(grant: str, member: UUID, source: str, role: str, reason: str) -> dic
 
 
 @pytest.mark.parametrize("source", ["direct", "group"])
+@pytest.mark.usefixtures("room_share_sessions")
 async def test_http_grant_retries_and_role_changes_record_one_room_action(
     db: AsyncSession, client: AsyncClient, room_id: UUID, source: str
 ) -> None:
@@ -99,14 +100,20 @@ async def test_http_grant_retries_and_role_changes_record_one_room_action(
     url = f"{base('room', room_id)}/grants"
     body = {"principal": {"type": kind, "id": str(member)}, "level": "member"}
     added = await client.post(url, json=body)
-    assert added.status_code == 201, added.text
+    assert added.status_code == 202, added.text
+    assert added.json()["projection_status"] == "pending"
     first = added.json()["grant_id"]
-    assert (await client.post(url, json=body)).status_code == 200
+    retry = await client.post(url, json=body)
+    assert retry.status_code == 202, retry.text
+    assert retry.json() == added.json()
     changed = await client.post(url, json={**body, "level": "editor"})
-    assert changed.status_code == 201, changed.text
+    assert changed.status_code == 202, changed.text
+    assert changed.json()["projection_status"] == "pending"
     current = changed.json()["grant_id"]
     assert current != first
-    assert (await client.post(url, json={**body, "level": "editor"})).status_code == 200
+    repeated = await client.post(url, json={**body, "level": "editor"})
+    assert repeated.status_code == 202, repeated.text
+    assert repeated.json() == changed.json()
     assert (await client.delete(f"/api/grants/{current}")).status_code == 204
     assert (await client.delete(f"/api/grants/{current}")).status_code == 404
 
@@ -187,6 +194,7 @@ async def test_room_grant_rollback_does_not_leave_a_success_audit(
 
 
 @pytest.mark.parametrize("who", ["self_revoke", "governance_revoke", "system_revoke"])
+@pytest.mark.usefixtures("room_share_sessions")
 async def test_revoke_reason_distinguishes_the_actual_actor(
     db: AsyncSession,
     client: AsyncClient,
@@ -199,7 +207,8 @@ async def test_revoke_reason_distinguishes_the_actual_actor(
         f"{base('room', room_id)}/grants",
         json={"principal": {"type": "user", "id": str(OTHER_USER_ID)}, "level": "member"},
     )
-    assert result.status_code == 201, result.text
+    assert result.status_code == 202, result.text
+    assert result.json()["projection_status"] == "pending"
     grant_id = result.json()["grant_id"]
     actor = None
     if who == "system_revoke":

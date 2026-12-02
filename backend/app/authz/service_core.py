@@ -12,7 +12,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
-from app.authz.client import CheckQuery, Consistency, ListQuery
+import anyio
+
+from app.authz.client import AuthzUnavailable, CheckQuery, Consistency, ListQuery
 from app.authz.principal import Principal
 from app.authz.revocation_overlay import RevocationOverlay
 from app.authz.service_types import (
@@ -115,12 +117,19 @@ class AuthzDecisions:
         obj: str,
         *,
         consistency: Consistency,
+        deadline: float | None = None,
     ) -> set[Principal]:
         """Check many people on one object in the client's bounded OpenFGA batches."""
         if not principals:
             return set()
         queries = [self._query(p, permission, obj) for p in principals]
-        decisions = await self._consulted().batch_check(queries, consistency=consistency)
+        timeout = None if deadline is None else max(0.0, deadline - anyio.current_time())
+        try:
+            # A receipt may time out the external service without cancelling a database transaction.
+            with anyio.fail_after(timeout):
+                decisions = await self._consulted().batch_check(queries, consistency=consistency)
+        except TimeoutError as error:
+            raise AuthzUnavailable("batch_check") from error
         permitted = set()
         for principal, allowed in zip(principals, decisions, strict=True):
             if allowed and not await self._revoked(principal, [obj]):

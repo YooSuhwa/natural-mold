@@ -246,6 +246,11 @@ def _sorted(items: Iterable[RelationTuple]) -> list[RelationTuple]:
     return sorted(items, key=lambda t: t.sort_key)
 
 
+def projection_sessions() -> Sessions:
+    """Post-commit outbox work uses a short-lived platform session on each attempt."""
+    return platform_sessions("authz.outbox_apply")
+
+
 async def apply_lifecycle(
     change: LifecycleChange,
     authz: AuthzDecisions,
@@ -257,5 +262,5 @@ async def apply_lifecycle(
     writer = writer or authz.tuple_writer
     if not change.outbox_ids or writer is None:
         return OutboxRun()
-    sessions = sessions or platform_sessions("authz.outbox_apply")
+    sessions = sessions or projection_sessions()
     return await apply_now(sessions, writer, change.outbox_ids, authz=authz)

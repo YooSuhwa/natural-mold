@@ -47,6 +47,10 @@ class RoomDetail(RoomSummary):
     permissions: list[str]
 
 
+class RoomCreateResult(RoomDetail):
+    projection_status: Literal["confirmed", "pending"]
+
+
 class RoomPage(BaseModel):
     items: list[RoomSummary]
     has_more: bool

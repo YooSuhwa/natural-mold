@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,7 @@ from tests.authz.e01_support import (
     make_admin,
     seed,
 )
+from tests.authz.f03_support import GraphFake
 from tests.authz.h01_support import PATH as ACCESS_REQUESTS
 from tests.authz.h01_support import acting_as, tuples
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID
@@ -46,6 +47,8 @@ from tests.conftest import TestSession
 from tests.rooms.member_period_fixture import Projection, source_changed
 
 __all__ = ["authz"]
+
+pytestmark = pytest.mark.usefixtures("room_share_sessions")
 
 
 async def _enable_rooms(db: AsyncSession, enabled: bool) -> None:
@@ -94,23 +97,46 @@ def _share(principal_type: str, principal: UUID, level: str = "member") -> dict[
     return {"principal": {"type": principal_type, "id": str(principal)}, "level": level}
 
 
+def _pending(response: Response) -> None:
+    assert response.status_code == 202, response.text
+    assert response.json()["projection_status"] == "pending"
+
+
 async def test_room_shares_survive_round_trip_and_can_be_revoked_individually(
-    client: AsyncClient, db: AsyncSession, room: Room, authz: AuthzSwitch
+    client: AsyncClient, db: AsyncSession, room: Room, authz: AuthzSwitch, test_app: FastAPI
 ) -> None:
-    authz.use(_permissions(room, "can_view", "can_share", "can_revoke"))
-    group = await add_group(db, members=(OTHER_USER_ID,))
+    await add_member(db, THIRD_USER_ID)
+    obj = f"room:{room.id}"
+    graph = GraphFake(
+        allowed=set(
+            _permissions(room, "can_view", "can_share", "can_revoke")
+            | tuples(OTHER_USER_ID, ("can_view", obj))
+            | tuples(THIRD_USER_ID, ("can_view", obj))
+        )
+    )
+    authz.use(client=graph)
+    group = await add_group(db, members=(THIRD_USER_ID,))
     path = base("room", room.id)
     deadline = (datetime.now(UTC) + timedelta(days=3)).replace(microsecond=0)
     body = {**_share("user", OTHER_USER_ID), "expires_at": deadline.isoformat()}
     created = await client.post(f"{path}/grants", json=body)
     assert created.status_code == 201, created.text
+    assert created.json()["projection_status"] == "confirmed"
     direct = created.json()["grant_id"]
+    with acting_as(test_app, OTHER_USER_ID):
+        detail = await client.get(f"/api/rooms/{room.id}")
+        assert detail.status_code == 200, detail.text
     repeat = await client.post(f"{path}/grants", json=body)
     assert repeat.status_code == 200, repeat.text
     assert repeat.json()["grant_id"] == direct
+    assert repeat.json()["projection_status"] == "confirmed"
     grouped = await client.post(f"{path}/grants", json=_share("group", group, "editor"))
     assert grouped.status_code == 201, grouped.text
+    assert grouped.json()["projection_status"] == "confirmed"
     group_grant = grouped.json()["grant_id"]
+    with acting_as(test_app, THIRD_USER_ID):
+        detail = await client.get(f"/api/rooms/{room.id}")
+        assert detail.status_code == 200, detail.text
 
     listed = await client.get(f"{path}/grants")
     assert listed.status_code == 200, listed.text
@@ -236,12 +262,14 @@ async def test_generic_sharing_stays_closed_in_single_user_modes(
     enabled: bool,
 ) -> None:
     allowed = _permissions(room, "can_view", "can_share", "can_revoke", "can_govern")
-    authz.use(allowed)
+    obj = f"room:{room.id}"
+    recipients = tuples(OTHER_USER_ID, ("can_view", obj))
+    authz.use(client=GraphFake(allowed=set(allowed | recipients)))
     path = base("room", room.id)
     shared = await client.post(f"{path}/grants", json=_share("user", OTHER_USER_ID))
     assert shared.status_code == 201, shared.text
+    assert shared.json()["projection_status"] == "confirmed"
     grant_id = shared.json()["grant_id"]
-    await _confirm_viewers(db, room, OTHER_USER_ID)
     service = authz.use(allowed, mode=mode)
     service.enforce_types = types
     if not enabled:
@@ -288,22 +316,24 @@ async def test_routine_disable_preserves_existing_access_management_without_broa
     await add_member(db, THIRD_USER_ID)
     path = base("room", room.id)
     target = await add_group(db)
-    authz.use(_permissions(room, "can_view", "can_share"))
+    obj = f"room:{room.id}"
+    allowed = _permissions(room, "can_view", "can_share") | tuples(OTHER_USER_ID, ("can_view", obj))
+    authz.use(client=GraphFake(allowed=set(allowed)))
     # A real, independently revocable grant stays available to each actor under test.
     group_body = _share("group", target)
     granted = await client.post(f"{path}/grants", json=group_body)
     assert granted.status_code == 201, granted.text
+    assert granted.json()["projection_status"] == "confirmed"
     group_grant = granted.json()["grant_id"]
     if role in ("member", "manager"):
         personal = await client.post(f"{path}/grants", json=_share("user", OTHER_USER_ID, role))
         assert personal.status_code == 201, personal.text
-        await _confirm_viewers(db, room, OTHER_USER_ID)
+        assert personal.json()["projection_status"] == "confirmed"
     elif role == "governor":
         await make_admin(db, OTHER_USER_ID)
     before = {row.id: row.relation for row in await grants(room.id, state="active")}
     await _enable_rooms(db, False)
     actor = TEST_USER_ID if role == "owner" else OTHER_USER_ID
-    obj = f"room:{room.id}"
     # Even stale broad OpenFGA allows cannot exceed this actor's effective database role.
     authz.use(
         tuples(actor, *((p, obj) for p in ("can_view", "can_share", "can_revoke", "can_govern")))
@@ -348,7 +378,7 @@ async def test_archived_room_access_list_exposes_only_revocation_for_the_owner(
     authz.use(_permissions(room, "can_view", "can_share", "can_revoke", "can_govern"))
     path = base("room", room.id)
     shared = await client.post(f"{path}/grants", json=_share("user", OTHER_USER_ID))
-    assert shared.status_code == 201, shared.text
+    _pending(shared)
     room.archived_at = datetime.now(UTC)
     await db.commit()
     acl = await client.get(f"{path}/access")
@@ -363,7 +393,7 @@ async def test_retained_room_allows_self_revoke_and_hides_foreign_room(
     path = base("room", room.id)
     authz.use(_permissions(room, "can_view", "can_share"))
     shared = await client.post(f"{path}/grants", json=_share("user", OTHER_USER_ID))
-    assert shared.status_code == 201, shared.text
+    _pending(shared)
     await _confirm_viewers(db, room, OTHER_USER_ID)
     foreign = await _new_room(db, OTHER_ORG_ID, FOREIGN_USER_ID)
     await _enable_rooms(db, False)
@@ -403,10 +433,20 @@ async def test_room_sharing_authorization_hides_unseen_rooms_and_fails_closed(
     hidden_single_user = await client.post(path, json=body)
     assert hidden_single_user.status_code == 404, hidden_single_user.text
     obj = f"room:{room.id}"
-    authz.use(tuples(OTHER_USER_ID, ("can_share", obj), ("can_view", obj)))
+    allowed = tuples(OTHER_USER_ID, ("can_share", obj), ("can_view", obj)) | _permissions(
+        room, "can_view"
+    )
+    authz.use(allowed)
+    direct_member = _share("user", TEST_USER_ID)
     with acting_as(test_app, OTHER_USER_ID):
-        invite = await client.post(path, json=_share("user", TEST_USER_ID))
-    assert invite.status_code == 201, invite.text
+        invite = await client.post(path, json=direct_member)
+        _pending(invite)
+        pending_retry = await client.post(path, json=direct_member)
+        _pending(pending_retry)
+        assert pending_retry.json()["grant_id"] == invite.json()["grant_id"]
+
+    unconfirmed_detail = await client.get(f"/api/rooms/{room.id}")
+    assert unconfirmed_detail.status_code == 404, unconfirmed_detail.text
     with acting_as(test_app, THIRD_USER_ID):
         hidden_revoke = await client.delete(f"/api/grants/{invite.json()['grant_id']}")
         absent_revoke = await client.delete(f"/api/grants/{uuid4()}")
@@ -416,6 +456,14 @@ async def test_room_sharing_authorization_hides_unseen_rooms_and_fails_closed(
     unconfirmed = await client.post(path, json=body)
     assert unconfirmed.status_code == 404, unconfirmed.text
     await _confirm_viewers(db, room, TEST_USER_ID)
+    authz.use(allowed)
+    with acting_as(test_app, OTHER_USER_ID):
+        confirmed_retry = await client.post(path, json=direct_member)
+    assert confirmed_retry.status_code == 200, confirmed_retry.text
+    assert confirmed_retry.json()["projection_status"] == "confirmed"
+    assert confirmed_retry.json()["grant_id"] == invite.json()["grant_id"]
+    confirmed_detail = await client.get(f"/api/rooms/{room.id}")
+    assert confirmed_detail.status_code == 200, confirmed_detail.text
     visible = await client.post(path, json=body)
     assert visible.status_code == 403, visible.text
     authz.use(client=Unavailable())
@@ -432,7 +480,7 @@ async def test_room_owner_transfer_removes_redundant_grant_and_can_retain_manage
     service.enforce_types = frozenset({"room", "agent"})
     path = base("room", room.id)
     shared = await client.post(f"{path}/grants", json=_share("user", OTHER_USER_ID, "member"))
-    assert shared.status_code == 201, shared.text
+    _pending(shared)
     body = {"new_owner_id": str(OTHER_USER_ID), "keep_manager": True}
     transferred = await client.post(f"{path}/transfer", json=body)
     assert transferred.status_code == 200, transferred.text
@@ -468,14 +516,14 @@ async def test_manager_can_share_a_room_but_cannot_transfer_its_owner(
     obj = f"room:{room.id}"
     authz.use(_permissions(room, "can_view", "can_share"))
     manager = await client.post(f"{path}/grants", json=_share("user", OTHER_USER_ID, "manager"))
-    assert manager.status_code == 201, manager.text
+    _pending(manager)
     await _confirm_viewers(db, room, OTHER_USER_ID)
 
     authz.use(tuples(OTHER_USER_ID, ("can_view", obj), ("can_share", obj)))
     with acting_as(test_app, OTHER_USER_ID):
         invite = await client.post(f"{path}/grants", json=_share("user", THIRD_USER_ID))
         transfer = await client.post(f"{path}/transfer", json={"new_owner_id": str(THIRD_USER_ID)})
-    assert invite.status_code == 201, invite.text
+    _pending(invite)
     assert transfer.status_code == 403, transfer.text
     await db.refresh(room)
     assert room.user_id == TEST_USER_ID

@@ -6,12 +6,16 @@ from uuid import UUID, uuid4, uuid5
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz import audit_actions
-from app.authz.denials import authz_unavailable
+from app.authz import audit_actions, room_share_confirmation
 from app.authz.execution_lock_cursor import ExecutionLockCursor
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_prefix import lock_execution_prefix, mark_org_writer
-from app.authz.resource_lifecycle import apply_lifecycle, on_resource_created, on_resource_deleted
+from app.authz.resource_lifecycle import (
+    apply_lifecycle,
+    on_resource_created,
+    on_resource_deleted,
+    projection_sessions,
+)
 from app.authz.room_access import (
     authorize_room,
     require_room_creation,
@@ -27,6 +31,7 @@ from app.models.room import Room
 from app.schemas.room import (
     RoomAgentOut,
     RoomAgentRole,
+    RoomCreateResult,
     RoomDetail,
     RoomGovernance,
     RoomLifecycle,
@@ -50,10 +55,6 @@ async def detail(
     permissions = await room_permissions(db, context, room, authz=authz)
     if "can_view" not in permissions:
         raise room_not_found()
-    return _detail_with_permissions(room, permissions)
-
-
-def _detail_with_permissions(room: Room, permissions: list[str]) -> RoomDetail:
     return RoomDetail.model_validate(
         {
             **RoomSummary.model_validate(room).model_dump(),
@@ -101,9 +102,51 @@ async def list_page(
     return RoomPage(items=items, has_more=len(rows) > limit, pinned=None if archived else pinned)
 
 
+def _creation_receipt(room: Room, context: OrgContext) -> RoomCreateResult:
+    # A retry may find a room whose name or other content has since changed.
+    # Until read authority is confirmed, acknowledge only the original creation.
+    return RoomCreateResult(
+        id=room.id,
+        owner_user_id=context.user_id,
+        created_at=room.created_at,
+        updated_at=room.created_at,
+        last_activity_at=room.created_at,
+        name=None,
+        purpose=None,
+        archived_at=None,
+        response_mode="mention_only",
+        permissions=[],
+        projection_status="pending",
+    )
+
+
+async def _creation_result(
+    db: AsyncSession, context: OrgContext, authz: AuthzService, receipt: RoomCreateResult
+) -> RoomCreateResult:
+    try:
+        if rooms_multiplayer(authz) and not await room_share_confirmation.confirm_room_owner(
+            projection_sessions(),
+            authz,
+            tenant_id=context.tenant_id,
+            org_id=context.org_id,
+            room_id=receipt.id,
+            user_id=context.user_id,
+        ):
+            return receipt
+        room = await authorize_room(db, context, receipt.id, authz=authz)
+        if room.user_id != context.user_id:
+            raise room_not_found()
+        view = await detail(db, context, room, authz)
+        return RoomCreateResult(**view.model_dump(), projection_status="confirmed")
+    except AppError as error:
+        if error.code != "authz_unavailable":
+            raise
+        return receipt
+
+
 async def create(
     db: AsyncSession, context: OrgContext, authz: AuthzService, request_id: UUID | None
-) -> tuple[RoomDetail, bool]:
+) -> tuple[RoomCreateResult, bool]:
     mark_org_writer(db)
     await lock_execution_prefix(db, ExecutionLockCursor(), context)
     await require_room_creation(db, context, authz=authz)
@@ -113,13 +156,14 @@ async def create(
         # response or delayed tuple projection must not create a second room.
         room_id = uuid5(context.org_id, f"room:{context.tenant_id}:{context.user_id}:{request_id}")
         previous = await db.scalar(
-            org_scoped(select(Room.id), Room, context).where(Room.id == room_id)
+            org_scoped(select(Room), Room, context).where(Room.id == room_id)
         )
         if previous is not None:
-            room = await authorize_room(db, context, room_id, authz=authz)
-            result = await detail(db, context, room, authz)
+            if previous.deleted_at is not None or previous.user_id != context.user_id:
+                raise room_not_found()
+            receipt = _creation_receipt(previous, context)
             await db.commit()
-            return result, False
+            return await _creation_result(db, context, authz, receipt), False
     room = Room(
         id=room_id, tenant_id=context.tenant_id, org_id=context.org_id, user_id=context.user_id
     )
@@ -128,19 +172,10 @@ async def create(
     await reconcile_room_members(db, room, authz=authz)
     change = await on_resource_created(db, room, mode=authz.mode)
     await record_room_event(db, room, context.user_id, audit_actions.ROOM_CREATE)
-    receipt = _detail_with_permissions(room, [])
+    receipt = _creation_receipt(room, context)
     await db.commit()
-    projection = await apply_lifecycle(change, authz)
-    try:
-        if rooms_multiplayer(authz) and (projection.failed or projection.deferred):
-            raise authz_unavailable()
-        return await detail(db, context, room, authz), True
-    except AppError as error:
-        if request_id is not None or error.code not in ("authz_unavailable", "ROOM_NOT_FOUND"):
-            raise
-        # An unkeyed client cannot safely repeat this write. Return only the
-        # committed creation fields, with no permissions asserted until GET succeeds.
-        return receipt, True
+    await apply_lifecycle(change, authz)
+    return await _creation_result(db, context, authz, receipt), True
 
 
 async def _room_for_change(

@@ -28,7 +28,6 @@ from tests.authz.e01_support import (
 from tests.authz.e02_support import MEMBERS, SCOPE, delete, remove, seed_admin
 from tests.authz.f03_support import GraphFake
 from tests.authz.h01_support import acting_as, tuples
-from tests.conftest import TestSession
 from tests.rooms.member_period_fixture import seed_confirmed_membership
 
 __all__ = ["authz"]
@@ -142,6 +141,7 @@ async def test_governors_transfer_shortcut_respects_current_room_rollout(
     assert await can_transfer_now() is False
 
 
+@pytest.mark.usefixtures("room_share_sessions")
 async def test_read_only_exit_moves_owned_rooms_and_revokes_held_access(
     client: AsyncClient,
     db: AsyncSession,
@@ -149,7 +149,6 @@ async def test_read_only_exit_moves_owned_rooms_and_revokes_held_access(
     authz: AuthzSwitch,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("app.database.async_session", TestSession)
     await seed_admin(db)
     tenant = await db.get(Tenant, SCOPE["tenant_id"])
     assert tenant is not None
@@ -173,6 +172,7 @@ async def test_read_only_exit_moves_owned_rooms_and_revokes_held_access(
         json={"principal": {"type": "user", "id": str(OTHER_USER_ID)}, "level": "member"},
     )
     assert share.status_code == 201, share.text
+    assert share.json()["projection_status"] == "confirmed"
     tenant.settings = with_feature(tenant.settings, PROJECTS_ROOMS, False)
     await db.commit()
     with acting_as(test_app, OTHER_USER_ID):

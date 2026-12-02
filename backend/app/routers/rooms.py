@@ -18,6 +18,7 @@ from app.schemas.room import (
     RoomAgentOut,
     RoomAgentUpdate,
     RoomCreate,
+    RoomCreateResult,
     RoomDetail,
     RoomGovernance,
     RoomLifecycle,
@@ -67,13 +68,22 @@ async def list_rooms(
     )
 
 
-@router.post("", status_code=201, responses={200: {"model": RoomDetail}})
+@router.post(
+    "",
+    status_code=201,
+    responses={200: {"model": RoomCreateResult}, 202: {"model": RoomCreateResult}},
+)
 @authz_policy(PRIVATE("rooms"))
 async def create_room(
     body: RoomCreate, response: Response, db: DB, context: Context, authz: Authz, _csrf: CSRF
-) -> RoomDetail:
+) -> RoomCreateResult:
     result, created = await rooms.create(db, context, authz, body.request_id)
-    response.status_code = 201 if created else 200
+    response.headers["Location"] = f"/api/rooms/{result.id}"
+    if result.projection_status == "pending":
+        response.status_code = 202
+        response.headers["Retry-After"] = "1"
+    elif not created:
+        response.status_code = 200
     return result
 
 

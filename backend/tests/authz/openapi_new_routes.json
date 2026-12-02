@@ -18882,11 +18882,98 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomGrantResult"
+                }
+              }
+            },
+            "description": "Existing grant confirmed"
+          },
           "201": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GrantView"
+                  "$ref": "#/components/schemas/RoomGrantResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomGrantResult"
+                }
+              }
+            },
+            "description": "Grant saved, confirmation pending"
+          },
+          "409": {
+            "description": "Grant projection denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Grant Room",
+        "tags": [
+          "sharing"
+        ]
+      }
+    },
+    "/api/resources/room/{resource_id}/grants/{grant_id}/projection": {
+      "get": {
+        "description": "Read the confirmation of the same grant version the share request saved.",
+        "operationId": "get_room_grant_projection_api_resources_room__resource_id__grants__grant_id__projection_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Grant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "granted_at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Granted At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomGrantProjection"
                 }
               }
             },
@@ -18903,7 +18990,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Grant Room",
+        "summary": "Get Room Grant Projection",
         "tags": [
           "sharing"
         ]
@@ -19699,7 +19786,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoomDetail"
+                  "$ref": "#/components/schemas/RoomCreateResult"
                 }
               }
             },
@@ -19709,11 +19796,21 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoomDetail"
+                  "$ref": "#/components/schemas/RoomCreateResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomCreateResult"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "422": {
             "content": {
@@ -56269,6 +56366,107 @@
       "title": "RoomCreate",
       "type": "object"
     },
+    "RoomCreateResult": {
+      "properties": {
+        "archived_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Archived At"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "last_activity_at": {
+          "format": "date-time",
+          "title": "Last Activity At",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "owner_user_id": {
+          "format": "uuid",
+          "title": "Owner User Id",
+          "type": "string"
+        },
+        "permissions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Permissions",
+          "type": "array"
+        },
+        "projection_status": {
+          "enum": [
+            "confirmed",
+            "pending"
+          ],
+          "title": "Projection Status",
+          "type": "string"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Purpose"
+        },
+        "response_mode": {
+          "enum": [
+            "mention_only",
+            "suggest"
+          ],
+          "title": "Response Mode",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "purpose",
+        "response_mode",
+        "created_at",
+        "updated_at",
+        "last_activity_at",
+        "archived_at",
+        "owner_user_id",
+        "permissions",
+        "projection_status"
+      ],
+      "title": "RoomCreateResult",
+      "type": "object"
+    },
     "RoomDetail": {
       "properties": {
         "archived_at": {
@@ -56394,6 +56592,101 @@
         "permissions"
       ],
       "title": "RoomGovernance",
+      "type": "object"
+    },
+    "RoomGrantProjection": {
+      "properties": {
+        "grant_id": {
+          "format": "uuid",
+          "title": "Grant Id",
+          "type": "string"
+        },
+        "projection_status": {
+          "enum": [
+            "pending",
+            "confirmed",
+            "denied"
+          ],
+          "title": "Projection Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grant_id",
+        "projection_status"
+      ],
+      "title": "RoomGrantProjection",
+      "type": "object"
+    },
+    "RoomGrantResult": {
+      "properties": {
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "grant_id": {
+          "format": "uuid",
+          "title": "Grant Id",
+          "type": "string"
+        },
+        "granted_at": {
+          "format": "date-time",
+          "title": "Granted At",
+          "type": "string"
+        },
+        "granted_by": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Granted By"
+        },
+        "level": {
+          "enum": [
+            "consumer",
+            "viewer",
+            "member",
+            "editor",
+            "manager"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "principal": {
+          "$ref": "#/components/schemas/PrincipalRef"
+        },
+        "projection_status": {
+          "enum": [
+            "pending",
+            "confirmed"
+          ],
+          "title": "Projection Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grant_id",
+        "principal",
+        "level",
+        "expires_at",
+        "granted_by",
+        "granted_at",
+        "projection_status"
+      ],
+      "title": "RoomGrantResult",
       "type": "object"
     },
     "RoomHumanOut": {
