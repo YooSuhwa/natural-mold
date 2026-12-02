@@ -1,0 +1,291 @@
+"""Rooms 3-0 review of conversation selectors in model tools, including implicit scopes.
+
+Run from the root with `python3 scripts/rooms_contract/entry_tools.py`. Entries describe
+required room behavior. Runtime enforcement and acceptance of the room path follow in 3-2.
+Remote MCP/registry and linked-workflow payloads are provider data. Their Moldy conversation
+binding comes from the server, never from a remote schema property with a similar name.
+Assistant write tools bind the dedicated editor session in build_write_tools; their cron
+tools also select a destination. Skill Builder operates in a skill-draft session namespace.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+APP = Path(__file__).resolve().parents[2] / "backend/app"
+
+
+class Entry(NamedTuple):
+    module: str
+    tool: str
+    selectors: tuple[str, ...] = ()
+
+
+REFERENCE = "conversation_reference/tools.py"
+MESSAGES = "conversation_messages/tools.py"
+ASYNC_TASKS = "async_tasks/tools.py"
+CRON = "agent_runtime/assistant/tools/write_tools/cron.py"
+SCHEDULE_READ = "agent_runtime/assistant/tools/read_tools.py"
+MEMORY = "agent_runtime/tools/memory.py"
+MEMO = "agent_runtime/tools/agent_memo.py"
+WORKFLOW = "workflows/chat_tool.py"
+QUESTIONS = "agent_runtime/tools/ask_user.py"
+SKILLS = "agent_runtime/skill_executor.py"
+FILES = "agent_runtime/filesystem_permission_middleware.py"
+CHILD = "agent_runtime/prepared_task_middleware.py"
+FS_RUNTIME = "agent_runtime/runtime_agent_builder.py"
+
+# Each reviewed entry has a destination contract. An empty selector tuple means the
+# originating run supplies the conversation, or the tool lists within that run's scope.
+REVIEW = {
+    "Exclude room origins and targets from personal history and delegation": {
+        Entry(REFERENCE, "search_conversations"),
+        Entry(REFERENCE, "read_conversation", ("conversation_id",)),
+        Entry(REFERENCE, "list_artifacts", ("conversation_id",)),
+        Entry(REFERENCE, "read_artifact", ("artifact_id",)),
+        Entry(MESSAGES, "send_to_conversation", ("conversation_id",)),
+        Entry(ASYNC_TASKS, "start_async_task"),
+        Entry(ASYNC_TASKS, "check_async_task", ("task_id",)),
+        Entry(ASYNC_TASKS, "update_async_task", ("task_id",)),
+        Entry(ASYNC_TASKS, "cancel_async_task", ("task_id",)),
+        Entry(ASYNC_TASKS, "list_async_tasks"),
+    },
+    "Reject a selected room conversation in the schedule service": {
+        Entry(CRON, "create_cron_schedule", ("target_conversation_id",)),
+        Entry(CRON, "update_cron_schedule", ("target_conversation_id",)),
+    },
+    "Keep internal conversation IDs out of serialized schedule results": {
+        Entry(SCHEDULE_READ, "list_cron_schedules"),
+        Entry(SCHEDULE_READ, "get_cron_schedule", ("schedule_id",)),
+    },
+    "Disable in room runs, including approval resumes": {
+        Entry(MEMORY, "propose_memory"),
+        Entry(MEMORY, "save_user_memory"),
+        Entry(MEMORY, "save_agent_memory"),
+        Entry(MEMORY, "search_memory"),
+        Entry(MEMO, "propose_agent_memo"),
+        Entry(WORKFLOW, "workflow_*"),
+    },
+    "Require the current assignment and requester for protected question and answer": {
+        Entry(QUESTIONS, "ask_user"),
+    },
+    "Keep off the initial text path; require assignment, file guards and checked output": {
+        Entry(SKILLS, "execute_in_skill", ("skill_directory",)),
+        Entry(FILES, "ls", ("path",)),
+        Entry(FILES, "read_file", ("file_path",)),
+        Entry(FILES, "write_file", ("file_path",)),
+        Entry(FILES, "edit_file", ("file_path",)),
+        Entry(FILES, "glob", ("path",)),
+        Entry(FILES, "grep", ("path",)),
+    },
+    "Keep off the initial text path; require parent and child authority and budget": {
+        Entry(CHILD, "task", ("subagent_type",)),
+    },
+    "Deny generic execution in the scoped filesystem": {Entry(FS_RUNTIME, "execute")},
+    "Keep the dedicated skill-draft sandbox namespace separate from conversations": {
+        Entry("agent_runtime/skill_builder/tools.py", "test_skill_draft"),
+    },
+}
+
+# Every registration in these families can implicitly use the server's current run.
+SCOPED_FAMILIES = {REFERENCE, MESSAGES, ASYNC_TASKS, MEMORY, MEMO, WORKFLOW, QUESTIONS, SKILLS}
+IDENTIFIER = re.compile(r"(?:conversation|thread|artifact|task)ids?$", re.IGNORECASE)
+CONVERSATION_KEY = re.compile(r"(?:conversation|thread)id$", re.IGNORECASE)
+Function = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _symbol(node: ast.AST | None) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return ""
+
+
+def _model_fields(
+    model: ast.ClassDef, schemas: dict[str, ast.ClassDef], seen: frozenset[str] = frozenset()
+) -> set[str]:
+    if model.name in seen:
+        return set()
+    lineage = seen | {model.name}
+    result: set[str] = set()
+    for base in model.bases:
+        if parent := schemas.get(_symbol(base)):
+            result.update(_model_fields(parent, schemas, lineage))
+    for field in model.body:
+        if not isinstance(field, ast.AnnAssign):
+            continue
+        names = {_symbol(field.target)}
+        if isinstance(field.value, ast.Call):
+            for kw in field.value.keywords:
+                if kw.arg in {"alias", "validation_alias"} and isinstance(kw.value, ast.Constant):
+                    names.add(str(kw.value.value))
+        result.update(names)
+        for annotation in ast.walk(field.annotation):
+            if child := schemas.get(_symbol(annotation)):
+                result.update(
+                    f"{name}.{sub}"
+                    for name in names
+                    for sub in _model_fields(child, schemas, lineage)
+                )
+    return result
+
+
+def _uses_conversation_key(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Also flag a new tool that selects a conversation via captured run state."""
+    for node in ast.walk(fn):
+        key = _symbol(node)
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
+            key = str(node.slice.value)
+        if (
+            isinstance(node, ast.Call)
+            and _symbol(node.func) == "get"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+        ):
+            key = str(node.args[0].value)
+        if CONVERSATION_KEY.search(key.replace("_", "")):
+            return True
+    return False
+
+
+def scan_module(module: str, source: str) -> set[Entry]:
+    tree = ast.parse(source)
+    nodes = list(ast.walk(tree))
+    aliases = {
+        alias.asname: alias.name
+        for n in nodes
+        if isinstance(n, ast.ImportFrom)
+        for alias in n.names
+        if alias.asname
+    }
+    functions = {n.name: n for n in nodes if isinstance(n, Function)}
+    constants: dict[str, str] = {}
+    schemas = {n.name: n for n in nodes if isinstance(n, ast.ClassDef)}
+    found: set[Entry] = set()
+    for item in tree.body:
+        if not isinstance(item, (ast.Assign, ast.AnnAssign)) or item.value is None:
+            continue
+        target = item.targets[0] if isinstance(item, ast.Assign) else item.target
+        key = _symbol(target)
+        if isinstance(item.value, ast.Constant) and isinstance(item.value.value, str):
+            constants[key] = item.value.value
+        if module == FILES and key == "_PATH_ARGUMENTS":
+            found.update(
+                Entry(module, tool, (field,))
+                for tool, field in ast.literal_eval(item.value).items()
+            )
+        if (
+            module == FS_RUNTIME
+            and key == "_MOLDY_FILESYSTEM_TOOL_NAMES"
+            and "execute" in ast.literal_eval(item.value)
+        ):
+            found.add(Entry(module, "execute"))
+
+    if module == CHILD and "TASK_TOOL_NAME" in constants:
+        # The installed TaskToolSchema defines the task selector read by the dispatcher.
+        for n in nodes:
+            if (
+                isinstance(n, ast.Attribute)
+                and _symbol(n.value) == "args"
+                and n.attr == "subagent_type"
+            ):
+                found.add(Entry(module, constants["TASK_TOOL_NAME"], (n.attr,)))
+
+    def record(callback: str, name: ast.expr | None, schema: ast.expr | None) -> None:
+        fn = functions.get(callback)
+        if fn is None:
+            return  # An adapter forwards to a callback supplied by its registration site.
+        tool = callback
+        if isinstance(name, ast.Constant) and isinstance(name.value, str):
+            tool = name.value
+        elif isinstance(name, ast.Call):
+            tool = (
+                constants.get("TOOL_PREFIX", "") + "*"
+                if module == WORKFLOW and _symbol(name.func) == "tool_name"
+                else ast.unparse(name)
+            )
+        elif name is not None:
+            tool = constants.get(_symbol(name), callback)
+        model = schemas.get(_symbol(schema))
+        if model is None:
+            fields = {arg.arg for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
+        else:
+            fields = _model_fields(model, schemas)
+        ids = {field for field in fields if IDENTIFIER.search(field.replace("_", ""))}
+        if module == SKILLS:
+            ids.update(field for field in fields if field == "skill_directory")
+        read_schedule = module == SCHEDULE_READ and tool in {
+            "get_cron_schedule",
+            "list_cron_schedules",
+        }
+        if read_schedule:
+            ids.update(field for field in fields if field == "schedule_id")
+        if ids or read_schedule or module in SCOPED_FAMILIES or _uses_conversation_key(fn):
+            found.add(Entry(module, tool, tuple(sorted(ids))))
+
+    for n in nodes:
+        if isinstance(n, Function):
+            for dec in n.decorator_list:
+                call = dec if isinstance(dec, ast.Call) else None
+                decorator = _symbol(call.func if call else dec)
+                if aliases.get(decorator, decorator) == "tool":
+                    opts = {kw.arg: kw.value for kw in call.keywords} if call else {}
+                    record(
+                        n.name,
+                        call.args[0] if call and call.args else None,
+                        opts.get("args_schema"),
+                    )
+        if not isinstance(n, ast.Call):
+            continue
+        symbol = _symbol(n.func)
+        factory = aliases.get(symbol, symbol)
+        if factory in {"from_function", "StructuredTool"}:
+            opts = {kw.arg: kw.value for kw in n.keywords}
+            fn = opts.get("coroutine") or opts.get("func") or (n.args[0] if n.args else None)
+            record(_symbol(fn), opts.get("name"), opts.get("args_schema"))
+        elif factory == "tool" and len(n.args) >= 3:
+            # The C1 and A3 factories wrap from_function(name, callback, model, ...).
+            name, fn, schema = n.args[:3]
+            record(_symbol(fn), name, schema)
+    return found
+
+
+def discover(root: Path = APP) -> set[Entry]:
+    result: set[Entry] = set()
+    for path in root.rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if not any(
+            token in source
+            for token in (
+                "from_function",
+                "StructuredTool",
+                "@tool",
+                ".tool",
+                "TASK_TOOL_NAME",
+                "_MOLDY_FILESYSTEM_TOOL_NAMES",
+            )
+        ):
+            continue
+        result.update(scan_module(path.relative_to(root).as_posix(), source))
+    return result
+
+
+def check(actual: set[Entry]) -> list[str]:
+    expected = set().union(*REVIEW.values())
+    return [
+        *(f"unreviewed: {e}" for e in sorted(actual - expected)),
+        *(f"missing or changed: {e}" for e in sorted(expected - actual)),
+    ]
+
+
+if __name__ == "__main__":
+    entries = discover()
+    issues = check(entries)
+    if issues:
+        sys.exit("\n".join(issues))
+    print(f"{len(entries)} conversation-related tool entries match their room contracts")

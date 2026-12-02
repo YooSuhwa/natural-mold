@@ -1,0 +1,17 @@
+# Room conversation HTTP entry review
+
+The checked-in table covers the methods registered on the backend, including development-only E2E helpers. `path.*`, `query.*` and `body.*` describe caller inputs. `related` marks a projection or operation addressed by another resource, a collection or a token. The test discovers typed inputs from the actual route schema, including nested aliases, and inspects plain mapping lookups in endpoint bodies. The AG-UI start/steer controls and the queued input editor put polymorphic references inside otherwise untyped envelopes. The table includes the conversation variant of those references as a separate input.
+
+| Expected Room behavior | Stage 3-2 acceptance condition |
+| --- | --- |
+| `deny-room-id` | A hidden Room conversation used through a private URL, as a source, or as a target returns 404, including for its internal owner. Reads, writes, model calls and jobs have no effect. The private message-history route covers the `view=export` query as well as ordinary reading. |
+| `deny-related-row` | A share token, job, upload, artifact, proposal or feedback row cannot authorize access to its underlying Room conversation or file. An operation that is ordinarily an idempotent no-op may retain that response while leaving the protected row untouched. |
+| `omit-room` | No Room rows, hidden conversation IDs, counts, search matches, activity timestamps, or content in a private collection, summary or export. |
+| `deny-filter-and-omit` | An explicitly supplied hidden conversation ID fails the private lookup. The unfiltered artifact library omits all private Room artifacts. |
+| `decider-list`, `decider-count` | Only the designated current decision maker sees a pending Room action, with current Room authority. A supplied parent filter scopes background tasks and cannot confer access. A Room link targets the authorized Room surface. |
+| `decider-bound-resume` | An authorized approval-inbox decision may record once. Resumption also requires the live assignment, membership, current turn, budget and authority. |
+| `recipient-projection` | The runs and notifications surfaces may return only the recipient-authorized Room link or summary. Their ordinary mutations remain scoped to that recipient. The hidden thread is never a navigation destination. |
+| `api-thread-only` | The deployment-key API resolves its own public thread/run identity. Its Dify-compatible `conversation_id` also identifies an API thread. A Room conversation ID cannot attach an external request to the Room. |
+| `separate-resource` | Builder, assistant, workflow and schedule operations remain tied to their own sessions/resources. A Room conversation cannot be selected, linked or exposed by resolving another resource. |
+
+The 3-0 HTTP test also uses a signed owner session, CSRF and a synthetic Room source in SQLite. It exercises all private GET routes addressed by a conversation ID alone, including the AG-UI read and stream preflights, plus export, share creation, AG-UI submission and feedback. Stage 3-2 adds actual Room membership and assignment fixtures, another same-company user, and the remaining secondary-resource and execution probes. An endpoint that accepts a private ID from a new opaque third-party envelope or uses a generic alias outside a conversation collection needs an explicit adapter here. Run the check from `backend` with `uv run pytest tests/rooms/test_entry_inventory.py`.
