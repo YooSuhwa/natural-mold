@@ -90,6 +90,7 @@ REGISTRY: Final[Mapping[str, Setting]] = {
     for item in (
         Setting(
             PROJECTS_ROOMS,
+            stop_flag="projects_rooms_enabled",
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
         ),

@@ -30,6 +30,13 @@ async def audit_grant(
     *,
     extra: AuditExtra = None,
 ) -> None:
+    if grant.resource_type == "room" and extra:
+        # Room mutations accept operation flags only, including on the generic audit.
+        extra = {
+            key: extra[key]
+            for key in ("self_revoke", "governance", "member_exit")
+            if type(extra.get(key)) is bool
+        }
     metadata: dict[str, object] = {
         **(extra or {}),
         "grant_id": str(grant.id),

@@ -64,6 +64,7 @@ def include_app_routers(app: FastAPI) -> None:
         platform_tenant_usage,
         resource_permissions,
         resource_shares,
+        rooms,
         shares,
         skill_builder,
         skill_builder_trigger,
@@ -170,6 +171,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(shares.router)
     app.include_router(resource_shares.router)
     app.include_router(resource_permissions.router)
+    app.include_router(rooms.router)
     app.include_router(access_requests.router)
     app.include_router(notifications.router)
     app.include_router(approvals.router)

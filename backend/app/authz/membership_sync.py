@@ -49,8 +49,10 @@ from app.authz.membership_projection import (
 from app.authz.outbox import OutboxRun, TupleOp, enqueue
 from app.authz.resource_lifecycle import LifecycleChange, apply_lifecycle
 from app.authz.revocations import ANY_SUBJECT, RevocationScope, record_revocation
+from app.authz.room_membership_sync import sync_room_membership_changes
 from app.authz.service_core import AuthzDecisions
 from app.authz.tuple_types import RelationTuple
+from app.database import identity_membership_tenant
 from app.models.organization import Organization
 
 SOURCE_TABLE = "membership"
@@ -183,7 +185,9 @@ class MembershipSync:
         """Read the subjects' tuples before the change (flushes pending rows)."""
         await db.flush()
         found = tuple(dict.fromkeys(subjects))
-        return cls(tenant_id, found, await project(db, found, now=now or datetime.now(UTC)))
+        async with identity_membership_tenant(db, tenant_id):
+            before = await project(db, found, now=now or datetime.now(UTC))
+        return cls(tenant_id, found, before)
 
     async def queue(
         self, db: AsyncSession, *, now: datetime | None = None, company_wide: bool = False
@@ -193,8 +197,10 @@ class MembershipSync:
         ``company_wide``: a company membership delete (suspension) marks every organization."""
         stamp = now or datetime.now(UTC)
         await db.flush()
-        after = await project(db, self.subjects, now=stamp)
-        ops = diff_ops(self.before.tuples, after.tuples)
+        async with identity_membership_tenant(db, self.tenant_id):
+            after = await project(db, self.subjects, now=stamp)
+            ops = diff_ops(self.before.tuples, after.tuples)
+            await sync_room_membership_changes(db, self.tenant_id, ops, now=stamp)
         deletes = [op for op in ops if op.op == "delete"]
         tenant_orgs = await _tenant_orgs(db, self.tenant_id, deletes, company_wide)
         markers, plain = plan_markers(deletes, self.before, tenant_orgs)

@@ -108,6 +108,25 @@ class AuthzDecisions:
         """Duplicates are merged; the client splits into 50-item correlated batches."""
         return await self._vetoed(p, await self._fga_batch(p, items, consistency))
 
+    async def permitted_principals(
+        self,
+        principals: Sequence[Principal],
+        permission: str,
+        obj: str,
+        *,
+        consistency: Consistency,
+    ) -> set[Principal]:
+        """Check many people on one object in the client's bounded OpenFGA batches."""
+        if not principals:
+            return set()
+        queries = [self._query(p, permission, obj) for p in principals]
+        decisions = await self._consulted().batch_check(queries, consistency=consistency)
+        permitted = set()
+        for principal, allowed in zip(principals, decisions, strict=True):
+            if allowed and not await self._revoked(principal, [obj]):
+                permitted.add(principal)
+        return permitted
+
     async def _fga_batch(
         self,
         p: Principal,

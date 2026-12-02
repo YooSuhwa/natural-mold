@@ -78,7 +78,11 @@ from app.rate_limit import limiter
 from app.runtime_lifecycle import lifespan_cleanup_boundary, shutdown_runtime_resources
 from app.scheduler import sweep_stale_conversation_runs
 from app.scheduler_runtime import scheduler_leadership_runtime
-from app.security.conversation_access_log import conversation_access_filter
+from app.security.conversation_access_log import (
+    conversation_access_filter,
+    room_rate_limit_filter,
+    room_response_headers,
+)
 from app.security.production_check import enforce_production_safety
 from app.security.rls_role_check import enforce_rls_role_safety
 from app.seed.bootstrap_from_env import bootstrap_system_credentials
@@ -244,6 +248,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
 
 def create_app() -> FastAPI:
     logging.getLogger("uvicorn.access").addFilter(conversation_access_filter)
+    logging.getLogger("slowapi").addFilter(room_rate_limit_filter)
     app = FastAPI(
         title="Moldy",
         description="AI Agent Builder API",
@@ -300,6 +305,7 @@ def create_app() -> FastAPI:
         request.state.request_id = request_id
         response = await call_next(request)
         response.headers["X-Request-Id"] = request_id
+        response.headers.update(room_response_headers(request.scope["path"]))
         return response
 
     from app.router_registry import include_app_routers

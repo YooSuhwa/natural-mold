@@ -2,17 +2,27 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Collection, Mapping
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.exceptions import AppError
 from app.routers.conversation_gate_http import AG_UI_SUBMIT
-from app.security.conversation_access_log import COMPANY_POLICY, COMPANY_PREVIEW, private_log_route
+from app.security.conversation_access_log import (
+    COMPANY_POLICY,
+    COMPANY_PREVIEW,
+    private_log_route,
+    room_log_route,
+    room_response_headers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +44,7 @@ _AG_UI_INPUT_FIELDS = frozenset(
 
 
 def _safe_validation_details(
-    exc: RequestValidationError, body_fields: frozenset[str], path_parameter: str
+    exc: RequestValidationError, declared: Mapping[str, Collection[str]]
 ) -> list[dict[str, object]]:
     # A union error can repeat the supplied discriminator in its message and context.
     # A nested location may also contain a submitted object key. Expose only the
@@ -42,16 +52,42 @@ def _safe_validation_details(
     fields: dict[tuple[str, ...], str] = {}
     for error in exc.errors():
         location = tuple(error.get("loc", ()))
-        if location == ("path", path_parameter):
-            field = location
-        elif len(location) >= 2 and location[0] == "body" and location[1] in body_fields:
-            field = location[:2]
-        else:
-            field = ("body",)
+        source = location[0] if location and location[0] in declared else "body"
+        field = (source,)
+        if len(location) >= 2 and location[1] in declared[source]:
+            field = (source, location[1])
         fields[field] = (
             "missing" if field == location and error.get("type") == "missing" else "invalid"
         )
     return [{"loc": list(field), "type": category} for field, category in fields.items()]
+
+
+def _room_validation_fields(route: APIRoute) -> dict[str, Collection[str]]:
+    # Use only names from the route definition. Extra body keys and nested
+    # locations originate in the request and must not be echoed in diagnostics.
+    def model_fields(annotation: object) -> Collection[str]:
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            return annotation.model_fields.keys()
+        return ()
+
+    body = route.body_field
+    query: set[str] = set()
+    for field in route.dependant.query_params:
+        query.update(model_fields(field.field_info.annotation) or (field.alias,))
+    return {
+        "body": model_fields(body.field_info.annotation) if body else (),
+        "path": route.param_convertors.keys(),
+        "query": query,
+    }
+
+
+def _internal_error_response(request: Request) -> JSONResponse:
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"code": "INTERNAL_ERROR", "message": "서버 오류가 발생했습니다"}},
+        # The outer server-error handler may respond before request middleware can.
+        headers=room_response_headers(request.scope["path"]),
+    )
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -122,15 +158,20 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
-        path = getattr(request.scope.get("route"), "path", None)
+        route = request.scope.get("route")
+        path = getattr(route, "path", "")
         if request.method == "POST" and path == AG_UI_SUBMIT:
-            details = _safe_validation_details(exc, _AG_UI_INPUT_FIELDS, "conversation_id")
+            details = _safe_validation_details(
+                exc, {"body": _AG_UI_INPUT_FIELDS, "path": {"conversation_id"}}
+            )
         elif path in (COMPANY_POLICY, COMPANY_PREVIEW):
             from app.schemas.conversation_gate import ConversationGateUpdate
 
             details = _safe_validation_details(
-                exc, frozenset(ConversationGateUpdate.model_fields), "tenant_id"
+                exc, {"body": ConversationGateUpdate.model_fields.keys(), "path": {"tenant_id"}}
             )
+        elif isinstance(route, APIRoute) and room_log_route(path) is not None:
+            details = _safe_validation_details(exc, _room_validation_fields(route))
         else:
             details = exc.errors()
             for error in details:
@@ -177,12 +218,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def generic_error_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled exception: %s", exc)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": {
-                    "code": "INTERNAL_ERROR",
-                    "message": "서버 오류가 발생했습니다",
-                }
-            },
-        )
+        return _internal_error_response(request)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+        template = getattr(request.scope.get("route"), "path", "")
+        if room_log_route(template) is None:
+            raise exc
+        # A SQL exception may carry search text and identifiers as bind parameters.
+        # Handle it before the server's catch-all also logs the full exception.
+        logger.error("Database error on %s (%s)", template, type(exc).__name__)
+        return _internal_error_response(request)

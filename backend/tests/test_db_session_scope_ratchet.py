@@ -37,6 +37,7 @@ PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDER
 PLATFORM_REASONS: dict[str, str] = {
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
+    "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",
     "scheduler.trigger_dispatch": "8.9 scheduler: resolve the trigger row's company",
     "scheduler.retention_gc": "8.9 scheduler: retention cleanup is platform",
     "scheduler.run_sweep": "8.9 scheduler: stale-run sweep is platform",

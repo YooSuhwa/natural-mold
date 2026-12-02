@@ -1,0 +1,255 @@
+"""Manage room lifecycle and publish the room's org/owner tuples in the same transaction."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4, uuid5
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz import audit_actions
+from app.authz.denials import authz_unavailable
+from app.authz.execution_lock_cursor import ExecutionLockCursor
+from app.authz.org_context import OrgContext
+from app.authz.organization_execution_prefix import lock_execution_prefix, mark_org_writer
+from app.authz.resource_lifecycle import apply_lifecycle, on_resource_created, on_resource_deleted
+from app.authz.room_access import (
+    authorize_room,
+    require_room_creation,
+    room_not_found,
+    room_permissions,
+    rooms_multiplayer,
+    visible_rooms,
+)
+from app.authz.scoping import org_scoped
+from app.authz.service import AuthzService
+from app.exceptions import AppError, ConflictError
+from app.models.room import Room
+from app.schemas.room import (
+    RoomAgentOut,
+    RoomAgentRole,
+    RoomDetail,
+    RoomGovernance,
+    RoomLifecycle,
+    RoomPage,
+    RoomResponseMode,
+    RoomSummary,
+)
+from app.services import rooms_participants
+from app.services.room_audit import record_room_event
+from app.services.room_membership import reconcile_room_members
+
+
+def require_writable(room: Room) -> None:
+    if room.archived_at is not None:
+        raise ConflictError("ROOM_ARCHIVED", "보관한 룸은 복원한 뒤 변경할 수 있습니다.")
+
+
+async def detail(
+    db: AsyncSession, context: OrgContext, room: Room, authz: AuthzService
+) -> RoomDetail:
+    permissions = await room_permissions(db, context, room, authz=authz)
+    if "can_view" not in permissions:
+        raise room_not_found()
+    return _detail_with_permissions(room, permissions)
+
+
+def _detail_with_permissions(room: Room, permissions: list[str]) -> RoomDetail:
+    return RoomDetail.model_validate(
+        {
+            **RoomSummary.model_validate(room).model_dump(),
+            "owner_user_id": room.user_id,
+            "permissions": permissions,
+        }
+    )
+
+
+async def list_page(
+    db: AsyncSession,
+    context: OrgContext,
+    authz: AuthzService,
+    *,
+    search: str | None,
+    archived: bool,
+    include_archived: bool,
+    offset: int,
+    limit: int,
+    include_room_id: UUID | None,
+) -> RoomPage:
+    rows = await visible_rooms(
+        db,
+        context,
+        search=search,
+        archived=archived,
+        include_archived=include_archived,
+        offset=offset,
+        limit=limit + 1,
+        authz=authz,
+    )
+    items = [RoomSummary.model_validate(room) for room in rows[:limit]]
+    pinned = next(
+        (item for item in items if item.id == include_room_id and item.archived_at is None), None
+    )
+    if include_room_id is not None and not archived and pinned is None:
+        try:
+            current = await authorize_room(db, context, include_room_id, authz=authz)
+        except AppError as error:
+            if error.status != 404:
+                raise
+        else:
+            if current.archived_at is None:
+                pinned = RoomSummary.model_validate(current)
+    return RoomPage(items=items, has_more=len(rows) > limit, pinned=None if archived else pinned)
+
+
+async def create(
+    db: AsyncSession, context: OrgContext, authz: AuthzService, request_id: UUID | None
+) -> tuple[RoomDetail, bool]:
+    mark_org_writer(db)
+    await lock_execution_prefix(db, ExecutionLockCursor(), context)
+    await require_room_creation(db, context, authz=authz)
+    room_id = uuid4()
+    if request_id is not None:
+        # Scope a retried creation to its original actor and organization. A lost
+        # response or delayed tuple projection must not create a second room.
+        room_id = uuid5(context.org_id, f"room:{context.tenant_id}:{context.user_id}:{request_id}")
+        previous = await db.scalar(
+            org_scoped(select(Room.id), Room, context).where(Room.id == room_id)
+        )
+        if previous is not None:
+            room = await authorize_room(db, context, room_id, authz=authz)
+            result = await detail(db, context, room, authz)
+            await db.commit()
+            return result, False
+    room = Room(
+        id=room_id, tenant_id=context.tenant_id, org_id=context.org_id, user_id=context.user_id
+    )
+    db.add(room)
+    await db.flush()
+    await reconcile_room_members(db, room, authz=authz)
+    change = await on_resource_created(db, room, mode=authz.mode)
+    await record_room_event(db, room, context.user_id, audit_actions.ROOM_CREATE)
+    receipt = _detail_with_permissions(room, [])
+    await db.commit()
+    projection = await apply_lifecycle(change, authz)
+    try:
+        if rooms_multiplayer(authz) and (projection.failed or projection.deferred):
+            raise authz_unavailable()
+        return await detail(db, context, room, authz), True
+    except AppError as error:
+        if request_id is not None or error.code not in ("authz_unavailable", "ROOM_NOT_FOUND"):
+            raise
+        # An unkeyed client cannot safely repeat this write. Return only the
+        # committed creation fields, with no permissions asserted until GET succeeds.
+        return receipt, True
+
+
+async def _room_for_change(
+    db: AsyncSession, context: OrgContext, authz: AuthzService, room_id: UUID, permission: str
+) -> Room:
+    # Membership changes and agent lifecycle writes acquire these parent locks first.
+    await lock_execution_prefix(db, ExecutionLockCursor(), context)
+    return await authorize_room(db, context, room_id, permission, for_update=True, authz=authz)
+
+
+async def update(
+    db: AsyncSession,
+    context: OrgContext,
+    authz: AuthzService,
+    room_id: UUID,
+    mode: RoomResponseMode,
+) -> RoomDetail:
+    room = await _room_for_change(db, context, authz, room_id, "can_edit_room")
+    require_writable(room)
+    if room.response_mode != mode:
+        room.response_mode = mode
+        room.updated_at = room.last_activity_at = datetime.now(UTC)
+        await record_room_event(
+            db, room, context.user_id, audit_actions.ROOM_UPDATE, {"response_mode": mode}
+        )
+    result = await detail(db, context, room, authz)
+    await db.commit()
+    return result
+
+
+async def governance(
+    db: AsyncSession, context: OrgContext, authz: AuthzService, room_id: UUID
+) -> RoomGovernance:
+    room = await authorize_room(db, context, room_id, "can_govern", access="read", authz=authz)
+    held = await room_permissions(db, context, room, authz=authz)
+    if "can_govern" not in held and "can_revoke" not in held:
+        raise room_not_found()
+    return RoomGovernance(
+        id=room.id,
+        archived_at=room.archived_at,
+        permissions=[
+            p for p in held if p in ("can_govern", "can_delete", "can_archive", "can_revoke")
+        ],
+    )
+
+
+async def set_archived(
+    db: AsyncSession, context: OrgContext, authz: AuthzService, room_id: UUID, *, archive: bool
+) -> RoomLifecycle:
+    room = await _room_for_change(db, context, authz, room_id, "can_archive")
+    if archive != (room.archived_at is not None):
+        now = datetime.now(UTC)
+        room.archived_at = now if archive else None
+        room.updated_at = room.last_activity_at = now
+        await record_room_event(
+            db,
+            room,
+            context.user_id,
+            audit_actions.ROOM_ARCHIVE if archive else audit_actions.ROOM_RESTORE,
+        )
+    result = RoomLifecycle.model_validate(room)
+    await db.commit()
+    return result
+
+
+async def delete(db: AsyncSession, context: OrgContext, authz: AuthzService, room_id: UUID) -> None:
+    mark_org_writer(db)
+    room = await _room_for_change(db, context, authz, room_id, "can_delete")
+    room.deleted_at = room.updated_at = datetime.now(UTC)
+    change = await on_resource_deleted(db, room, mode=authz.mode)
+    await db.flush()
+    await reconcile_room_members(db, room, authz=authz)
+    await record_room_event(db, room, context.user_id, audit_actions.ROOM_DELETE)
+    await db.commit()
+    await apply_lifecycle(change, authz)
+
+
+async def change_agent(
+    db: AsyncSession,
+    context: OrgContext,
+    authz: AuthzService,
+    room_id: UUID,
+    agent_id: UUID,
+    role: RoomAgentRole,
+    *,
+    invite: bool,
+) -> tuple[RoomAgentOut, bool]:
+    room = await _room_for_change(db, context, authz, room_id, "can_manage_agents")
+    require_writable(room)
+    mutate = rooms_participants.invite_agent if invite else rooms_participants.update_agent_role
+    member, changed = await mutate(db, context, room, authz, agent_id=agent_id, role=role)
+    if changed:
+        room.updated_at = room.last_activity_at = datetime.now(UTC)
+        action = audit_actions.ROOM_AGENT_INVITE if invite else audit_actions.ROOM_AGENT_ROLE_CHANGE
+        await record_room_event(
+            db, room, context.user_id, action, {"agent_id": str(agent_id), "role": role}
+        )
+    await db.commit()
+    return member, changed
+
+
+async def remove_agent(
+    db: AsyncSession, context: OrgContext, authz: AuthzService, room_id: UUID, agent_id: UUID
+) -> None:
+    room = await _room_for_change(db, context, authz, room_id, "can_manage_agents")
+    require_writable(room)
+    await rooms_participants.remove_agent(db, context, room, authz, agent_id=agent_id)
+    room.updated_at = room.last_activity_at = datetime.now(UTC)
+    await record_room_event(
+        db, room, context.user_id, audit_actions.ROOM_AGENT_REMOVE, {"agent_id": str(agent_id)}
+    )
+    await db.commit()

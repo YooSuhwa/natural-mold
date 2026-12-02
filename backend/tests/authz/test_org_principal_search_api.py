@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
@@ -81,7 +82,9 @@ async def test_thirty_per_minute_limit_is_per_user_not_shared_browser_ip(
     raw_client: AsyncClient,
     org_fixture: OrgFixture,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.WARNING, logger="slowapi")
     limiter.reset()
     monkeypatch.setattr(limiter, "enabled", True)
     path = f"/api/orgs/{org_fixture.first}/principals"
@@ -89,6 +92,9 @@ async def test_thirty_per_minute_limit_is_per_user_not_shared_browser_ip(
         results = [await raw_client.get(path, params={"q": "Builders"}) for _ in range(31)]
         assert [response.status_code for response in results[:30]] == [200] * 30
         assert results[30].status_code == 429
+        assert [record.getMessage() for record in caplog.records if record.name == "slowapi"] == [
+            "ratelimit 30 per 1 minute (-) exceeded at endpoint: /api/orgs/{org_id}/principals"
+        ]
         other = await register_session(
             raw_client, email="second-principal-search@example.com", name="Second"
         )

@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,7 +12,11 @@ from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
 from app.models.model import Model
 from app.models.user import User
+from tests.authz.d04_support import AuthzSwitch
+from tests.authz.d04_support import authz as room_authz
 from tests.conftest import TEST_USER_ID, TestSession
+
+__all__ = ["room_authz"]
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +29,50 @@ async def _ensure_test_user(db: AsyncSession) -> None:
 
 def _skill_md(name: str, description: str, body: str) -> str:
     return f'---\nname: {name}\ndescription: "{description}"\nversion: "1.0.0"\n---\n\n{body}\n'
+
+
+async def test_room_ownership_transfer_audits_only_the_committed_owner_change(
+    client: AsyncClient, db: AsyncSession, room_authz: AuthzSwitch
+) -> None:
+    from app.feature_settings import PROJECTS_ROOMS, with_feature
+    from app.models.organization import Tenant
+    from tests.authz.d04_support import OTHER_USER_ID, allow, seed_scope
+    from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+
+    await seed_scope(db)
+    tenant = await db.get(Tenant, TEST_TENANT_ID)
+    assert tenant is not None
+    tenant.settings = with_feature(tenant.settings, PROJECTS_ROOMS, True)
+    await db.commit()
+    room_authz.use(allow(("can_create_room", f"organization:{TEST_ORG_ID}")))
+    created = await client.post("/api/rooms", json={})
+    assert created.status_code == 201, created.text
+    room_id = created.json()["id"]
+    room_authz.use(allow(("can_view", f"room:{room_id}"), ("can_govern", f"room:{room_id}")))
+    url = f"/api/resources/room/{room_id}/transfer"
+    same = await client.post(url, json={"new_owner_id": str(TEST_USER_ID)})
+    assert same.status_code == 200, same.text
+    rejected = await client.post(
+        url, json={"new_owner_id": str(OTHER_USER_ID), "reason": "synthetic private message"}
+    )
+    assert rejected.status_code == 422
+    moved = await client.post(url, json={"new_owner_id": str(OTHER_USER_ID)})
+    assert moved.status_code == 200, moved.text
+    rows = await db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.target_id == room_id, AuditEvent.action == "room.ownership_transfer"
+        )
+    )
+    event = rows.one()
+    assert (event.org_id, event.tenant_id) == (TEST_ORG_ID, TEST_TENANT_ID)
+    assert (event.actor_type, event.actor_user_id) == ("user", TEST_USER_ID)
+    assert (event.target_type, event.outcome, event.reason_message) == ("room", "success", None)
+    assert event.event_metadata == {
+        "previous_owner_id": str(TEST_USER_ID),
+        "new_owner_id": str(OTHER_USER_ID),
+        "keep_manager": False,
+        "reason": "owner_transfer",
+    }
 
 
 @pytest.mark.asyncio

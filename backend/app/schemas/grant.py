@@ -7,8 +7,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 PrincipalType = Literal["user", "group", "organization"]
-ShareLevel = Literal["consumer", "viewer", "editor", "manager"]
-AccessLevel = Literal["consumer", "viewer", "editor", "manager", "owner", "governor"]
+ShareLevel = Literal["consumer", "viewer", "member", "editor", "manager"]
+AccessLevel = Literal["consumer", "viewer", "member", "editor", "manager", "owner", "governor"]
 AccessSource = Literal["owner", "direct", "group", "organization", "governance"]
 SharePermission = Literal["can_share", "can_revoke", "can_govern"]
 
@@ -30,7 +30,7 @@ class GrantCreate(BaseModel):
 
     principal: PrincipalRef
     level: ShareLevel
-    expires_at: datetime | None = None  # agents only (10.2)
+    expires_at: datetime | None = None  # agent consumer and room shares
     confirm_delegation: bool = False  # D17: delegated account resources acknowledged
 
 

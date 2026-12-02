@@ -19,7 +19,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.delegation_sweep import revalidate_grant, revalidate_object
+from app.authz.delegation_sweep import revalidate_object
 from app.authz.org_context import OrgContext
 from app.authz.policies import RES, authz_policy
 from app.authz.resource_lifecycle import apply_lifecycle
@@ -149,8 +149,8 @@ async def delete_grant(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> Response:
-    change = await revoke_share(db, authz, context, grant_id)
+    change, obj = await revoke_share(db, authz, context, grant_id)
     await db.commit()
     await apply_lifecycle(change, authz)
-    await revalidate_grant(authz, context.org_id, context.tenant_id, grant_id)  # 10.2 → 10.6
+    await revalidate_object(authz, context.org_id, context.tenant_id, obj, trigger="grant_revoke")
     return Response(status_code=204)

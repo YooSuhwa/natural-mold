@@ -1096,6 +1096,40 @@ def register_authz_jobs() -> None:
     logger.info("Scheduled authz jobs: %s", ", ".join(job_id for job_id, _ in planned) or "none")
 
 
+async def recover_owner_room_memberships() -> None:
+    from app.authz.room_access import rooms_multiplayer
+    from app.authz.room_membership_drain import drain_room_memberships
+    from app.authz.runtime import runtime_authz
+
+    authz = runtime_authz()
+    if not rooms_multiplayer(authz):
+        await drain_room_memberships(platform_sessions("rooms.membership_recovery"), authz)
+
+
+def register_room_membership_recovery_job() -> None:
+    """Recover pending local owner periods while shared room authorization is disabled."""
+    from app.authz.room_access import rooms_multiplayer
+    from app.authz.runtime import runtime_authz
+
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    job_id = LeaderSchedulerJobId.ROOM_MEMBERSHIP_RECOVERY
+    if rooms_multiplayer(runtime_authz()):
+        if scheduler.get_job(job_id) is not None:
+            scheduler.remove_job(job_id)
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=job_id,
+        args=[job_id],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
+
 # ---------------------------------------------------------------------------
 # E-08 retention sweep (plan 6.2, 10.7): body in ``app.services.retention.job``
 # ---------------------------------------------------------------------------

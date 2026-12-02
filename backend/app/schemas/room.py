@@ -1,0 +1,100 @@
+"""Room management shapes. User-authored room content has a separate admission path."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, ConfigDict
+
+from app.services.tenants.versioning import utc_timestamp
+
+RoomResponseMode = Literal["mention_only", "suggest"]
+RoomAgentRole = Literal["member", "researcher", "writer", "reviewer"]
+RoomMemberRole = Literal["owner", "manager", "editor", "member"]
+RoomMemberSource = Literal["owner", "direct", "group"]
+RoomTimestamp = Annotated[datetime, AfterValidator(utc_timestamp)]
+
+
+class RoomLifecycleCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RoomCreate(RoomLifecycleCommand):
+    request_id: UUID | None = None
+
+
+class RoomUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    response_mode: RoomResponseMode
+
+
+class RoomSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str | None
+    purpose: str | None
+    response_mode: RoomResponseMode
+    created_at: RoomTimestamp
+    updated_at: RoomTimestamp
+    last_activity_at: RoomTimestamp
+    archived_at: RoomTimestamp | None
+
+
+class RoomDetail(RoomSummary):
+    owner_user_id: UUID
+    permissions: list[str]
+
+
+class RoomPage(BaseModel):
+    items: list[RoomSummary]
+    has_more: bool
+    pinned: RoomSummary | None
+
+
+class RoomLifecycle(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    archived_at: RoomTimestamp | None
+
+
+class RoomGovernance(RoomLifecycle):
+    permissions: list[str]
+
+
+class RoomAgentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: RoomAgentRole
+
+
+class RoomAgentInvite(RoomAgentUpdate):
+    agent_id: UUID
+
+
+class RoomAgentCandidate(BaseModel):
+    agent_id: UUID
+    display_name: str
+
+
+class RoomAgentCandidates(BaseModel):
+    items: list[RoomAgentCandidate]
+
+
+class RoomAgentOut(RoomAgentCandidate):
+    role: RoomAgentRole
+    availability: Literal["available", "unavailable"]
+
+
+class RoomHumanOut(BaseModel):
+    user_id: UUID
+    display_name: str
+    role: RoomMemberRole
+    sources: list[RoomMemberSource]
+
+
+class RoomParticipants(BaseModel):
+    humans: list[RoomHumanOut]
+    agents: list[RoomAgentOut]

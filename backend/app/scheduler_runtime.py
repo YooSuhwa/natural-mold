@@ -33,6 +33,7 @@ from app.scheduler import (
     orphan_attachment_gc_run,
     poll_mcp_servers_health,
     recover_conversation_queue,
+    recover_owner_room_memberships,
     refresh_token_gc_run,
     register_approval_sweep_job,
     register_archive_expiry_job,
@@ -49,6 +50,7 @@ from app.scheduler import (
     register_orphan_attachment_gc_job,
     register_refresh_token_gc_job,
     register_retention_sweep_job,
+    register_room_membership_recovery_job,
     register_skill_draft_gc_job,
     register_skill_runtime_cleanup_job,
     register_workflow_chat_resume_job,
@@ -127,6 +129,8 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             | LeaderSchedulerJobId.AUTHZ_DELEGATION_VALIDATE
         ):
             await authz_job_run(job_id)
+        case LeaderSchedulerJobId.ROOM_MEMBERSHIP_RECOVERY:
+            await recover_owner_room_memberships()
         case LeaderSchedulerJobId.APPROVAL_SWEEP:
             await sweep_approvals()
         case LeaderSchedulerJobId.CHAT_NOTIFICATION_DRAIN:
@@ -242,6 +246,7 @@ def _register_leader_jobs() -> None:
     register_skill_runtime_cleanup_job()
     register_goal_sandbox_maintenance_job()
     register_authz_jobs()
+    register_room_membership_recovery_job()
     register_retention_sweep_job()
     register_archive_expiry_job()
     register_tenant_purge_job()

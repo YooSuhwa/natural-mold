@@ -21,6 +21,7 @@ from app.models.marketplace import MarketplaceItem
 from app.models.mcp_server import McpServer
 from app.models.organization import OrganizationMember, OrganizationRoleGrant
 from app.models.organization_group import GroupMember, OrgCapabilityGrant
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
 
@@ -37,8 +38,8 @@ ExitSettlement = Callable[[], Awaitable[None]]  # E-02 writes between the member
 def owner_queries(
     user_id: UUID, *, org_exit: bool = False
 ) -> tuple[tuple[str, Select[tuple[UUID]]], ...]:
-    """Account erasure counts every restricted owner FK. During organization exit,
-    archived agents and private runtime agents stay with the account."""
+    """Archived and private runtime agents stay with an account during organization
+    exit. Rooms require a new owner on both paths until soft deletion."""
     agents = select(Agent.id).where(Agent.user_id == user_id)
     if org_exit:
         agents = agents.where(
@@ -46,6 +47,7 @@ def owner_queries(
         )
     return (
         ("agent", agents),
+        ("room", select(Room.id).where(Room.user_id == user_id, Room.deleted_at.is_(None))),
         ("skill", select(Skill.id).where(Skill.user_id == user_id)),
         ("mcp_server", select(McpServer.id).where(McpServer.user_id == user_id)),
         ("tool", select(Tool.id).where(Tool.user_id == user_id)),

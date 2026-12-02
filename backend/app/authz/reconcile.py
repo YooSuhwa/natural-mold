@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import reconcile_holds as holds
 from app.authz import tuple_rows as rows
+from app.authz.config import AuthzSettings
 from app.authz.outbox import MAX_BATCH, TupleOp, enqueue, process_outbox, tuple_key
 from app.authz.reconcile_diff import (
     Key,
@@ -50,6 +51,8 @@ from app.authz.reconcile_diff import (
     scope_refs,
 )
 from app.authz.reconcile_holds import SOURCE_TABLE, Partition
+from app.authz.revocation_overlay import DbRevocationOverlay
+from app.authz.service import AuthzClient, AuthzService
 from app.authz.tuple_snapshot import PLATFORM, load_snapshot
 from app.authz.tuple_types import RelationTuple
 from app.authz.tuples import expected_tuples
@@ -163,10 +166,18 @@ async def _partition(
     return diff, len(want), len(have), ids
 
 
-async def _drain(sessions: Sessions, store: TupleStore, ids: list[UUID], now: datetime) -> int:
+async def _drain(
+    sessions: Sessions,
+    store: TupleStore,
+    ids: list[UUID],
+    now: datetime | None,
+    authz: AuthzService | None,
+) -> int:
     failed = 0
     for chunk in batched(ids, MAX_BATCH):
-        run = await process_outbox(sessions, store, ids=chunk, limit=len(chunk), now=now)
+        run = await process_outbox(
+            sessions, store, ids=chunk, limit=len(chunk), now=now, authz=authz
+        )
         failed += len(chunk) - len(run.processed)
     return failed
 
@@ -182,17 +193,17 @@ async def reconcile_store(
     job_id: UUID | None = None,
     now: datetime | None = None,
     progress: Progress | None = None,
+    authz: AuthzService | None = None,
 ) -> ReconcileReport:
     """One run; ``drain`` applies the queued rows before returning (``failed`` counts rest)."""
-    stamp = now or datetime.now(UTC)
     scope = (tenant_id, org_id)
     if mode != "repair":
-        return await _run(sessions, store, mode, scope, drain, job_id, stamp, progress)
+        return await _run(sessions, store, mode, scope, drain, job_id, now, progress, authz)
     async with sessions() as guard:  # held open for the run: the lock is transaction-scoped
         if not await _try_repair_lock(guard):
             logger.warning("authz_reconcile_skipped", extra={"reason": "repair_in_progress"})
             return ReconcileReport(scope="store", mode=mode, skipped=True)
-        return await _run(sessions, store, mode, scope, drain, job_id, stamp, progress)
+        return await _run(sessions, store, mode, scope, drain, job_id, now, progress, authz)
 
 
 async def _try_repair_lock(db: AsyncSession) -> bool:
@@ -210,9 +221,11 @@ async def _run(
     scope: tuple[UUID | None, UUID | None],
     drain: bool,
     job_id: UUID | None,
-    stamp: datetime,
+    now: datetime | None,
     progress: Progress | None,
+    authz: AuthzService | None,
 ) -> ReconcileReport:
+    stamp = now or datetime.now(UTC)
     started, job = stamp - holds.HOLD_MARGIN, job_id or uuid4()
     async with sessions() as db:
         parts = await holds.partitions(db, *scope)
@@ -226,7 +239,7 @@ async def _run(
             sessions, index, part, mode=mode, started=started, job_id=job, now=stamp
         )
         report, ids = report.add(diff, want, have), [*ids, *queued]
-    failed = await _drain(sessions, store, ids, stamp) if drain else 0
+    failed = await _drain(sessions, store, ids, now, authz) if drain else 0
     report = report.model_copy(update={"queued": len(ids), "outbox_ids": ids, "failed": failed})
     logger.info(
         "authz_reconcile_diff",
@@ -240,6 +253,11 @@ def reconcile_sessions(maker: Callable[[], AsyncSession] | None = None) -> Sessi
     if maker is None:
         return platform_sessions("authz.reconcile")
     return platform_sessions("authz.reconcile", maker=maker)
+
+
+def reconcile_authz(client: AuthzClient, config: AuthzSettings, sessions: Sessions) -> AuthzService:
+    """Check repaired permissions against this run's pinned model and committed revocations."""
+    return AuthzService.from_settings(client, config, overlay=DbRevocationOverlay(sessions))
 
 
 async def run_reconcile_job(

@@ -284,6 +284,34 @@ async def bind_identity(session: AsyncSession) -> None:
 
 
 @asynccontextmanager
+async def identity_membership_tenant(session: AsyncSession, tenant_id: UUID) -> AsyncIterator[None]:
+    """Project a verified directory mutation into its company's Rooms in the same transaction."""
+    original = session.info.get(SCOPE_INFO_KEY)
+    bound_tenant = session_tenant(session)
+    if bound_tenant is not None and bound_tenant != tenant_id:
+        raise SessionScopeError("membership projection requires the same company")
+    if original is None or original.get("app.scope") != "identity":
+        yield
+        return
+
+    # Directory writes (e.g. the new SSO identity) belong to the gateway scope.
+    await session.flush()
+    company = {"app.tenant_id": str(tenant_id)}
+    session.info[SCOPE_INFO_KEY] = company
+    try:
+        await _apply_now(session, company)
+        yield
+        await session.flush()
+    except BaseException:
+        session.info[SCOPE_INFO_KEY] = original
+        with suppress(SQLAlchemyError):  # an aborted transaction loses its local settings
+            await _apply_now(session, original)
+        raise
+    session.info[SCOPE_INFO_KEY] = original
+    await _apply_now(session, original)
+
+
+@asynccontextmanager
 async def identity_scope(session: AsyncSession, user_id: UUID | None = None) -> AsyncIterator[None]:
     """Pre-context lookups on an unbound session (token user, org context resolution).
 
