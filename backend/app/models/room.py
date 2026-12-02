@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     DateTime,
@@ -32,6 +33,13 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
         CheckConstraint("response_mode IN ('mention_only','suggest')", name="ck_rooms_response"),
         Index("ix_rooms_org_activity", "org_id", "last_activity_at", "id"),
         Index("ix_rooms_owner", "user_id", "org_id"),
+        Index(
+            "ix_rooms_membership_check",
+            "membership_check_at",
+            "id",
+            postgresql_where=text("membership_check_at IS NOT NULL"),
+            sqlite_where=text("membership_check_at IS NOT NULL"),
+        ),
     )
 
     user_id: Mapped[UUID | None] = mapped_column(
@@ -46,6 +54,7 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    membership_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class _RoomChild(Identity, RequiredOrgScope):
@@ -161,4 +170,9 @@ class RoomMemberPeriod(_RoomChild, Base):
     )
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Open periods expire at the last covered deadline even before the worker
+    # sets ended_at. An unbounded access path leaves valid_until NULL.
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Per-source authorization evidence and its expiry. SQL NULL means the
+    # period has no confirmation (legacy owner or an interval created at i70).
+    confirmed_sources: Mapped[dict[str, str | None] | None] = mapped_column(JSON(none_as_null=True))
