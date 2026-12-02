@@ -17,6 +17,7 @@ from app.models.marketplace import MarketplaceItem
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
 from app.models.model import Model
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.workflow import Workflow
@@ -29,6 +30,7 @@ _SCOPED = {
     "credential": Credential,
     "marketplace_item": MarketplaceItem,
     "workflow": Workflow,
+    "room": Room,
 }
 
 
@@ -117,7 +119,7 @@ async def resource_scope(
     if model is None:
         return None
     row = await db.get(model, resource_id)
-    if row is None:
+    if row is None or (isinstance(row, Room) and row.deleted_at is not None):
         return None
-    archived = isinstance(row, Agent) and row.archived_at is not None
+    archived = isinstance(row, (Agent, Room)) and row.archived_at is not None
     return ResourceScope(row.org_id, row.tenant_id, archived)

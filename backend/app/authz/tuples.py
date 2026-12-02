@@ -151,6 +151,8 @@ def _row_tuples(row: rows.Row, now: datetime) -> tuple[RelationTuple, ...]:
             return (RelationTuple(_ref("user", u), "member", _ref("group", g)),)
         case rows.CapabilityRow(org_id=o, capability=cap, principal_type=kind, principal_id=p):
             return (RelationTuple(_principal(kind, p, cap), cap, _ref("organization", o)),)
+        case rows.ResourceRow(deleted_at=deleted) if deleted is not None:
+            return ()
         case rows.ResourceRow(resource_type=kind, id=rid, org_id=o, owner_id=owner):
             found = _org_and_owner(kind, rid, o, owner, row.is_system)
             if kind == "agent" and o is not None:

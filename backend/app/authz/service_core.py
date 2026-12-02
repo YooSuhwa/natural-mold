@@ -69,9 +69,9 @@ class AuthzDecisions:
 
     def condition_context(self, p: Principal) -> dict[str, int | str]:
         """Injected into every query so conditional tuples are always evaluable."""
-        now = self._clock().astimezone(UTC).replace(microsecond=0, tzinfo=None)
+        now = self._clock().astimezone(UTC)
         return {
-            "current_time": f"{now.isoformat()}Z",
+            "current_time": now.isoformat().replace("+00:00", "Z"),
             "run_source": p.run_source,
             "user_ip": p.user_ip or "0.0.0.0",  # noqa: S104 - plan 7.3 sentinel, not a bind
         }

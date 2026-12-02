@@ -31,6 +31,7 @@ from app.models.organization import (
     TenantRoleGrant,
 )
 from app.models.organization_group import Group, GroupMember, OrgCapabilityGrant
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.workflow import Workflow
@@ -85,6 +86,13 @@ async def _resources(db: AsyncSession, tenant: Scope) -> tuple[rows.ResourceRow,
         Workflow.tenant_id,
         tenant,
         lambda i, o, u: rows.ResourceRow("workflow", i, o, u),
+    )
+    found += await _stream(
+        db,
+        select(Room.id, Room.org_id, Room.user_id, Room.archived_at, Room.deleted_at),
+        Room.tenant_id,
+        tenant,
+        lambda i, o, u, a, d: rows.ResourceRow("room", i, o, u, archived_at=a, deleted_at=d),
     )
     return tuple(found)
 
