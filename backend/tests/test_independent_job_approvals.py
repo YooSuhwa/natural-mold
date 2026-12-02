@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import recording, service
 from app.authz.org_context import OrgContext
+from app.exceptions import ConflictError
 from app.models.approval_request import ApprovalRequest
+from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.notification import Notification
@@ -42,6 +44,79 @@ async def pause_job(db: AsyncSession, child: ConversationRun, job: IndependentCh
     child.status, child.is_active, child.interrupt_id = "interrupted", False, "read-approval"
     job.pending_approval_run_id = child.id
     await db.commit()
+
+
+async def test_a_resumed_independent_job_derives_its_label_from_the_child_binding(
+    db: AsyncSession, delegation: Delegation
+) -> None:
+    _, _, child, job = delegation
+    await pause_job(db, child, job)
+    [first] = await service.record_pending(
+        db, child, [approval("first")], origin=service.RunOrigin(source="subagent")
+    )
+    resumed = ConversationRun(
+        conversation_id=child.conversation_id,
+        agent_id=child.agent_id,
+        user_id=child.user_id,
+        tenant_id=child.tenant_id,
+        org_id=child.org_id,
+        parent_run_id=child.id,
+        source="resume",
+        run_source="CHAT",
+        status="interrupted",
+    )
+    db.add(resumed)
+    await db.flush()
+    first.resumed_run_id = resumed.id
+    await db.flush()
+    [second] = await service.record_pending(
+        db, resumed, [approval("later")], origin=service.RunOrigin()
+    )
+    assert second.source == first.source == "subagent"
+
+
+@pytest.mark.parametrize(
+    "fault", ["unbound_run", "unbound_conversation", "wrong_parent", "chat_label"]
+)
+async def test_delegated_approval_requires_the_bound_run_and_parent(
+    db: AsyncSession, delegation: Delegation, fault: str
+) -> None:
+    _, parent, child, job = delegation
+    await pause_job(db, child, job)
+    origin = service.RunOrigin(source="subagent")
+    if fault == "unbound_run":
+        child = ConversationRun(
+            conversation_id=child.conversation_id,
+            agent_id=child.agent_id,
+            user_id=child.user_id,
+            tenant_id=child.tenant_id,
+            org_id=child.org_id,
+            source="start",
+            run_source="CHAT",
+            status="interrupted",
+        )
+        db.add(child)
+    elif fault == "unbound_conversation":
+        await db.delete(job)
+    elif fault == "wrong_parent":
+        # Point at a different private parent, retaining a valid child.
+        alternate = Conversation(
+            agent_id=parent.agent_id,
+            user_id=parent.user_id,
+            org_id=job.org_id,
+            tenant_id=job.tenant_id,
+            agent_name_snapshot="Parent",
+            last_activity_at=parent.created_at,
+        )
+        db.add(alternate)
+        await db.flush()
+        job.parent_conversation_id = alternate.id
+    else:
+        origin = service.RunOrigin(source="chat")
+    await db.flush()
+    with pytest.raises(ConflictError, match="execution source"):
+        await service.record_pending(db, child, [approval("refused")], origin=origin)
+    assert await db.scalar(select(ApprovalRequest.id)) is None
 
 
 async def test_live_hook_records_and_notifies_once_with_pinned_redaction(

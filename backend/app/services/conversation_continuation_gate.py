@@ -30,12 +30,13 @@ async def require_unprotected_resume(
     db: AsyncSession, conversation: Conversation, context: OrgContext, parent: ConversationRun
 ) -> bool:
     """The caller has authorized this exact parent. An inbox resume keeps its origin."""
+    path = await origin_run_path(db, parent)
     if conversation.source not in {"ui", "draft"}:
         return False
     admitted = admission_policy_for_run(parent.metadata_json, context.tenant_id)
     if admitted is not None and admitted.mode != "off":
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    if await origin_run_path(db, parent) != "chat":
+    if path != "chat":
         return False
     profile = await db.scalar(
         select(Agent.runtime_profile).where(Agent.id == conversation.agent_id)

@@ -1,12 +1,14 @@
-"""Workflow W0: the ``workflow`` run path across identity, authz, memory and attribution."""
+"""Execution source contracts across identity, authorization, memory and attribution."""
 
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import memory_paths
 from app.agent_runtime.identity import (
@@ -17,13 +19,23 @@ from app.agent_runtime.identity import (
     resolve_agent_run_identity,
 )
 from app.agent_runtime.memory_paths import MemoryPathAccess, memory_access
-from app.agent_runtime.subagents import _child_source
-from app.approvals import service as approvals
+from app.agent_runtime.runtime.memory_context import memory_write_policy_in
+from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.runtime_preparation_bindings import _runtime_preparation_bindings
+from app.agent_runtime.subagents import _child_source, build_subagents_config
 from app.authz.tuple_types import RUN_SOURCES
 from app.credentials.run_subject import subject_for_agent
 from app.models.agent import Agent
-from app.services.agent_invocation_service import _source_to_agent_run_source
+from app.services import chat_service
+from app.services.agent_invocation_service import (
+    AgentInvocationPrincipal,
+    InvocationSource,
+    _source_to_agent_run_source,
+    build_agent_config_for_loaded_agent,
+)
+from app.services.prepared_run_children import PreparedChildren, resolve_prepared_children
 from app.tenancy.attribution import attribute_child, attribute_run
+from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.unit_scope_fixture import unit_context
 
 OWNER, RUNNER = uuid.uuid4(), uuid.uuid4()
@@ -106,16 +118,108 @@ def test_attribution_bills_the_runner_as_a_person() -> None:
     )
 
 
-def test_entry_and_child_sources() -> None:
-    assert _source_to_agent_run_source("workflow") is AgentRunSource.WORKFLOW
-    assert _source_to_agent_run_source("trigger") is AgentRunSource.TRIGGER
-    cfg = SimpleNamespace(run_path="workflow")
-    assert _child_source(cast(Any, cfg), is_trigger_mode=True) is AgentRunSource.WORKFLOW
-    cfg.run_path = "trigger"
-    assert _child_source(cast(Any, cfg), is_trigger_mode=True) is AgentRunSource.TRIGGER
-    cfg.run_path = "chat"
-    assert _child_source(cast(Any, cfg), is_trigger_mode=False) is AgentRunSource.CHAT
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [("chat", "CHAT"), ("trigger", "TRIGGER"), ("workflow", "WORKFLOW"), ("api", "CHANNEL")],
+)
+def test_invocation_source_reaches_the_credential_principal(
+    source: InvocationSource, expected: str
+) -> None:
+    identity = _identity(AGENT_IDENTITY_FIXED, _source_to_agent_run_source(source))
+    subject = subject_for_agent(_agent(AGENT_IDENTITY_FIXED), unit_context(RUNNER), identity)
+    assert subject.principal.run_source == expected
+    assert subject.account_user_id == OWNER
 
 
-def test_approval_requests_from_a_workflow_run_say_so() -> None:
-    assert approvals._SOURCES["WORKFLOW"] == "workflow"
+def test_no_run_identity_still_means_a_fixed_trigger_owner() -> None:
+    subject = subject_for_agent(_agent(AGENT_IDENTITY_FIXED), unit_context(RUNNER), None)
+    assert subject.principal.run_source == "TRIGGER"
+    assert subject.account_user_id == OWNER
+
+
+@pytest.mark.parametrize("path", ["agent_builder", "assistant_edit", "workflow_editor"])
+async def test_a_dedicated_graph_without_children_needs_no_child_identity(
+    db: AsyncSession, path: str
+) -> None:
+    owner = await seed_graph(db)
+    agent = await chat_service.get_agent_with_tools(db, owner.agent_id, owner.context)
+    assert agent is not None
+    cfg = AgentConfig(
+        org_context=owner.context,
+        provider="openai",
+        model_name="test",
+        api_key=None,
+        base_url=None,
+        system_prompt="test",
+        tools_config=[],
+        thread_id=str(owner.conversation_ids[0]),
+        run_path=path,
+    )
+    assert await build_subagents_config(agent, db=db, parent_cfg=cfg, is_trigger_mode=False) == (
+        [],
+        {},
+    )
+    assert (
+        await resolve_prepared_children(
+            db,
+            agent,
+            cfg,
+            _runtime_preparation_bindings(),
+            is_trigger_mode=False,
+            write_policy=memory_write_policy_in,
+        )
+        == PreparedChildren()
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "trigger_mode", "expected"),
+    [
+        ("chat", False, AgentRunSource.CHAT),
+        ("chat", True, AgentRunSource.TRIGGER),
+        ("trigger", False, AgentRunSource.TRIGGER),
+        ("workflow", True, AgentRunSource.WORKFLOW),
+        ("api", False, AgentRunSource.CHANNEL),
+        ("api", True, AgentRunSource.CHANNEL),
+        ("channel", False, AgentRunSource.CHANNEL),
+        ("subagent", False, AgentRunSource.SUBAGENT),
+    ],
+)
+def test_child_preparation_keeps_the_parent_source(
+    path: str, trigger_mode: bool, expected: AgentRunSource
+) -> None:
+    cfg = SimpleNamespace(run_path=path)
+    assert _child_source(cast(Any, cfg), is_trigger_mode=trigger_mode) is expected
+
+
+@pytest.mark.parametrize("invalid", ["room", "CHAT", "", None])
+def test_unknown_values_cannot_produce_an_execution_or_credential_subject(
+    invalid: str | None,
+) -> None:
+    with pytest.raises(AgentIdentityError):
+        _source_to_agent_run_source(cast(Any, invalid))
+    for trigger_mode in (False, True):
+        with pytest.raises(AgentIdentityError):
+            _child_source(
+                cast(Any, SimpleNamespace(run_path=invalid)), is_trigger_mode=trigger_mode
+            )
+    with pytest.raises(AgentIdentityError):
+        _identity(AGENT_IDENTITY_FIXED, cast(Any, invalid))
+    malformed = replace(_identity(AGENT_IDENTITY_FIXED, AgentRunSource.CHAT), source=invalid)
+    with pytest.raises(AgentIdentityError):
+        subject_for_agent(_agent(AGENT_IDENTITY_FIXED), unit_context(RUNNER), malformed)
+
+
+async def test_unknown_invocation_refuses_to_prepare_an_agent(db: AsyncSession) -> None:
+    owner = await seed_graph(db)
+    agent = await chat_service.get_agent_with_tools(db, owner.agent_id, owner.context)
+    assert agent is not None
+    with pytest.raises(AgentIdentityError):
+        await build_agent_config_for_loaded_agent(
+            db,
+            agent,
+            context=owner.context,
+            thread_id=str(owner.conversation_ids[0]),
+            principal=AgentInvocationPrincipal(owner.context.user_id, owner.context.user_id),
+            source=cast(Any, "unknown"),
+        )

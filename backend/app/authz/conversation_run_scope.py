@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -13,9 +13,11 @@ from app.authz.organization_execution_gateway import acquire_execution_proof, lo
 from app.authz.organization_execution_proof import live_proof
 from app.authz.private_actor import require_private_actor
 from app.authz.run_agent_loader import run_agent_scope_predicate
-from app.authz.scoping import private_scope_predicate
+from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.exceptions import AppError
 from app.models.agent import Agent
+from app.models.agent_api import AgentApiRun
+from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 
@@ -73,6 +75,45 @@ def private_run_predicate(context: OrgContext) -> ColumnElement[bool]:
 def owned_run_predicate(context: OrgContext) -> ColumnElement[bool]:
     """Owner match for run rows read under their already scoped private Conversation."""
     return ConversationRun.user_id == context.user_id
+
+
+def origin_conversation_scope(run: ConversationRun) -> ColumnElement[bool]:
+    """An old run with neither scope id inherits the exact conversation it belongs to."""
+    scope = (
+        Conversation.user_id == run.user_id
+        if run.org_id is None and run.tenant_id is None
+        else same_private_scope(Conversation, run)
+    )
+    return and_(
+        Conversation.id == run.conversation_id, Conversation.agent_id == run.agent_id, scope
+    )
+
+
+def run_parent_conversation_scope() -> ColumnElement[bool]:
+    """Scope a candidate ancestor to the already bound conversation, including legacy rows."""
+    return and_(
+        ConversationRun.conversation_id == Conversation.id,
+        ConversationRun.agent_id == Conversation.agent_id,
+        or_(
+            same_private_scope(ConversationRun, Conversation),
+            and_(
+                ConversationRun.user_id == Conversation.user_id,
+                ConversationRun.org_id.is_(None),
+                ConversationRun.tenant_id.is_(None),
+            ),
+        ),
+    )
+
+
+def origin_envelope_scope(
+    envelope: type[AgentApiRun] | type[AgentTriggerRun],
+) -> ColumnElement[bool]:
+    """The business envelope inherits its organization from this exact conversation."""
+    return and_(
+        envelope.conversation_id == Conversation.id,
+        envelope.user_id == Conversation.user_id,
+        or_(envelope.tenant_id.is_(None), envelope.tenant_id == Conversation.tenant_id),
+    )
 
 
 def resume_parent_predicate(child: type[ConversationRun]) -> ColumnElement[bool]:

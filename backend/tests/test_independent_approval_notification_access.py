@@ -148,7 +148,10 @@ async def test_ordinary_approval_retains_its_target_even_with_a_delegated_source
     db: AsyncSession, delegation: Delegation, source: str
 ) -> None:
     context, parent, _, _ = delegation
-    row = await _approval(db, parent, source)
+    row = await _approval(db, parent, "chat")
+    # The notification reader also serves ordinary rows written by older producers.
+    row.source = source
+    await db.flush()
     (stored,) = await notify(
         db,
         kind="approval.requested",

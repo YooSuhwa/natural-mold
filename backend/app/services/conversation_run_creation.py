@@ -36,7 +36,12 @@ from app.conversation_runs.automatic import INBOX_SOURCE_KEY
 from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.exceptions import AppError, ConflictError
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
+from app.models.conversation_run import (
+    FEATURE_SNAPSHOT,
+    RUN_OPERATIONS,
+    ConversationRun,
+    RunOperation,
+)
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services.conversation_runtime_policy import (
     copy_snapshot_to_run,
@@ -56,7 +61,7 @@ def run_service_attr(name: str) -> Any:
     return getattr(conversation_run_service, name)
 
 
-RunSource = Literal["chat", "start", "edit", "regenerate", "resume"]
+RunSource = RunOperation
 RunStatus = Literal[
     "queued",
     "running",
@@ -199,6 +204,8 @@ async def create_run_from_locked_proof(
     conversation = proof.cursor.held_row(LockClass.CONVERSATION, conversation_id)
     if not isinstance(conversation, Conversation) or conversation.agent_id != agent_id:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    if source not in RUN_OPERATIONS:
+        raise ConflictError("UNSUPPORTED_RUN_SOURCE", "Unrecognized conversation run operation.")
     if conversation.source == INDEPENDENT_JOB_SOURCE:
         new_child = source in {"chat", "start"} and inserted_in_transaction(
             db, Conversation.__tablename__, conversation.id

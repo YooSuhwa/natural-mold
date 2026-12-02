@@ -61,10 +61,12 @@ async def resolve_prepared_children(
     """Resolve stored one-hop linked children under the held locks."""
 
     context = cfg.org_context
-    parent_identity = _parent_identity_from_config(cfg, is_trigger_mode=is_trigger_mode)
     out = PreparedChildren()
     parent_plan = cfg.access_plan  # F-06: the links the parent's run may bind
     links = parent_plan.sub_agent_links if parent_plan is not None else agent.sub_agent_links
+    if not links:
+        return out
+    parent_identity = _parent_identity_from_config(cfg, is_trigger_mode=is_trigger_mode)
     for link in links:
         child = link.sub_agent
         if child is None:

@@ -16,9 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.memory_paths import allowed_scopes_for, memory_access, origin_run_path
 from app.agent_runtime.runtime.memory_context import load_memory_context_in, memory_write_policy_in
 from app.agent_runtime.runtime_config import AgentConfig
+from app.exceptions import ConflictError
+from app.models.agent_api import AgentApiRun
+from app.models.agent_trigger_run import AgentTriggerRun
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.memory import UserMemorySettings
+from app.models.organization import Organization, Tenant
 from app.schemas.memory import MemoryRecordCreate
 from app.services import memory_service
 from app.services.memory_service import MemoryScope
@@ -156,7 +160,7 @@ async def test_write_policy_follows_the_path(
 def _run(
     conversation_id: uuid.UUID,
     agent_id: uuid.UUID,
-    run_source: str,
+    run_source: str | None,
     parent: ConversationRun | None = None,
 ) -> ConversationRun:
     return ConversationRun(
@@ -173,7 +177,7 @@ def _run(
     )
 
 
-@pytest.mark.parametrize("origin", ["TRIGGER", "API", "CHAT"])
+@pytest.mark.parametrize("origin", ["TRIGGER", "API", "CHAT", "CHANNEL", "WORKFLOW", "SUBAGENT"])
 @pytest.mark.asyncio
 async def test_a_resume_chain_keeps_its_origin_path(db: AsyncSession, origin: str) -> None:
     agent_id, conversation_id = await _seed_agent(db)
@@ -195,6 +199,131 @@ async def test_a_broken_chain_reads_as_no_personal_memory(db: AsyncSession) -> N
     orphan = _run(conversation_id, agent_id, "CHAT")
     orphan.parent_run_id = uuid.uuid4()  # the parent is gone
     assert await origin_run_path(db, orphan) == "channel"
+
+
+@pytest.mark.parametrize("legacy", ["parent", "child", "both"])
+async def test_runs_with_no_organization_inherit_the_same_conversation(
+    db: AsyncSession, legacy: str
+) -> None:
+    agent_id, conversation_id = await _seed_agent(db)
+    parent = _run(conversation_id, agent_id, None)
+    child = _run(conversation_id, agent_id, "CHAT", parent)
+    if legacy in {"parent", "both"}:
+        parent.org_id, parent.tenant_id = None, None
+    if legacy in {"child", "both"}:
+        child.org_id, child.tenant_id = None, None
+    db.add(parent)
+    await db.flush()
+    assert await origin_run_path(db, child) == "chat"
+
+
+@pytest.mark.parametrize("wrong_scope", ["parent", "child"])
+async def test_a_parent_pointer_for_the_same_user_cannot_cross_organizations(
+    db: AsyncSession, wrong_scope: str
+) -> None:
+    agent_id, conversation_id = await _seed_agent(db)
+    other = Organization(tenant_id=TEST_TENANT_ID, name="Other", slug="other")
+    db.add(other)
+    await db.flush()
+    parent = _run(conversation_id, agent_id, None)
+    child = _run(conversation_id, agent_id, "CHAT", parent)
+    misplaced = parent if wrong_scope == "parent" else child
+    misplaced.org_id = other.id
+    db.add(parent)
+    await db.flush()
+    assert await origin_run_path(db, child) == "channel"
+    if wrong_scope == "parent":
+        with pytest.raises(ConflictError, match="execution source"):
+            await origin_run_path(db, parent)
+
+
+@pytest.mark.parametrize("kind", ["api", "trigger"])
+@pytest.mark.parametrize("mismatch", ["tenant", "conversation"])
+async def test_a_misbound_legacy_envelope_refuses_both_external_and_chat_paths(
+    db: AsyncSession, kind: str, mismatch: str
+) -> None:
+    conversation = await seed_conversation(db)
+    assert conversation.agent_id is not None
+    run = _run(conversation.id, conversation.agent_id, None)
+    db.add(run)
+    await db.flush()
+    other = await seed_conversation(db)
+    other_tenant = Tenant(name="Other", slug="other", secrets_namespace="tenants/other")
+    db.add(other_tenant)
+    await db.flush()
+    if kind == "api":
+        envelope: AgentApiRun | AgentTriggerRun = AgentApiRun(
+            public_id="legacy", deployment_public_id_snapshot="legacy", mode="background"
+        )
+    else:
+        envelope = AgentTriggerRun(
+            agent_id=run.agent_id, trigger_name_snapshot="legacy", input_message="test"
+        )
+    envelope.user_id = run.user_id
+    envelope.conversation_run_id = run.id
+    envelope.conversation_id = other.id if mismatch == "conversation" else conversation.id
+    envelope.tenant_id = other_tenant.id if mismatch == "tenant" else conversation.tenant_id
+    db.add(envelope)
+    await db.flush()
+    with pytest.raises(ConflictError, match="execution source"):
+        await origin_run_path(db, run)
+
+
+@pytest.mark.parametrize("operation", ["chat", "start", "edit", "regenerate", "resume"])
+async def test_legacy_web_operations_with_null_attribution(
+    db: AsyncSession, operation: str
+) -> None:
+    conversation = await seed_conversation(db)
+    assert conversation.agent_id is not None
+    run = _run(conversation.id, conversation.agent_id, None)
+    run.source = operation
+    assert await origin_run_path(db, run) == "chat"
+
+
+@pytest.mark.parametrize(
+    ("operation", "source", "conversation_source"),
+    [
+        ("future", None, "ui"),
+        ("start", None, "room"),
+        ("start", "", "ui"),
+        ("start", "future", "ui"),
+    ],
+)
+async def test_unrecognized_provenance_never_grants_chat(
+    db: AsyncSession, operation: str, source: str | None, conversation_source: str
+) -> None:
+    conversation = await seed_conversation(db)
+    conversation.source = conversation_source
+    assert conversation.agent_id is not None
+    run = _run(conversation.id, conversation.agent_id, source)
+    run.source = operation
+    await db.flush()
+    with pytest.raises(ConflictError, match="execution source"):
+        await origin_run_path(db, run)
+
+
+async def test_ag_ui_refuses_unknown_provenance_before_accepting_or_dispatching_a_resume(
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation = await seed_conversation(db)
+    slot = await seed_native_interrupt(db, conversation, monkeypatch, auth_payload(1))
+    await db.execute(
+        update(ConversationRun)
+        .where(ConversationRun.conversation_id == conversation.id)
+        .values(run_source="FUTURE")
+    )
+    await db.commit()
+    answer = {"decisions": [{"type": "respond", "message": "retry", "attempt": 1}]}
+    wire = ag_ui_resume_input(conversation.id, answer, iid=slot)
+    response = await client.post(f"/api/conversations/{conversation.id}/ag-ui/runs", json=wire)
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "UNSUPPORTED_RUN_SOURCE"
+    assert (
+        await db.scalar(select(ConversationRun.id).where(ConversationRun.source == "resume"))
+        is None
+    )
 
 
 @pytest.mark.parametrize(

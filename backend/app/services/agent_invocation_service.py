@@ -16,6 +16,7 @@ from app.agent_runtime.credential_resolution import (
 from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import (
     AGENT_IDENTITY_FIXED,
+    AgentIdentityError,
     AgentRunSource,
     make_agent_runtime_name,
     resolve_agent_run_identity,
@@ -98,13 +99,11 @@ def _with_user_display_name_context(system_prompt: str, user: CurrentUser | None
 
 
 def _source_to_agent_run_source(source: InvocationSource) -> AgentRunSource:
-    if source == "trigger":
-        return AgentRunSource.TRIGGER
     if source == "api":
         return AgentRunSource.CHANNEL
-    if source == "workflow":
-        return AgentRunSource.WORKFLOW
-    return AgentRunSource.CHAT
+    if source in ("chat", "trigger", "workflow"):
+        return AgentRunSource(source)
+    raise AgentIdentityError("unsupported invocation source")
 
 
 async def resolve_fallback_chain(
@@ -191,6 +190,7 @@ async def build_agent_config_for_loaded_agent(
     include_subagents: bool = True,
 ) -> AgentConfig:
     """``include_subagents=False`` (prepared-lease adapters) skips legacy child compilation."""
+    run_source = _source_to_agent_run_source(source)
     agent = await runnable_agent(db, agent, context)  # F-03: no broken links (10.6)
     if agent.model is None:
         raise ValidationError("AGENT_MODEL_REQUIRED", "agent has no model bound")
@@ -205,7 +205,7 @@ async def build_agent_config_for_loaded_agent(
         agent_owner_user_id=agent.user_id,
         runtime_name=agent.runtime_name or make_agent_runtime_name(agent.id),
         identity_mode=agent.identity_mode,
-        source=_source_to_agent_run_source(source),
+        source=run_source,
         caller_user_id=principal.caller_user_id,
     )
     api_key = await resolve_llm_api_key_for_agent(
@@ -261,7 +261,7 @@ async def build_agent_config_for_loaded_agent(
         credential_subject_user_id=str(identity.credential_subject_user_id),
         identity_mode=identity.identity_mode,
         agent_runtime_name=identity.runtime_name,
-        run_path={"trigger": "trigger", "api": "api", "workflow": "workflow"}.get(source, "chat"),
+        run_path=source,
     )
     # The company guardrail policy at this run's start (guardrails/policy.py).
     cfg.guardrail_rules = await resolve_guardrails(

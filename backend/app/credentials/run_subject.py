@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, AgentRunIdentity
+from app.agent_runtime.identity import AGENT_IDENTITY_PER_USER, AgentRunIdentity, AgentRunSource
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal, RunSource
 from app.models.agent import Agent
@@ -52,7 +52,7 @@ def subject_for_agent(
         source: RunSource = "TRIGGER"
         account, caller, mode = agent.user_id, None, "fixed"
     else:
-        source = _SOURCES.get(str(identity.source), "CHAT")
+        source = _SOURCES[AgentRunSource.require(identity.source)]
         account, caller = identity.credential_subject_user_id, identity.caller_user_id
         mode = identity.identity_mode
     if mode == AGENT_IDENTITY_PER_USER and caller is not None:

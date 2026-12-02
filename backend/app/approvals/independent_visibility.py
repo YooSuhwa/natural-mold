@@ -9,6 +9,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.agent_runtime.memory_paths import unsupported_run_source
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.independent_job_history import job_history_candidates, readable_job_conversations
 from app.authz.org_context import OrgContext
@@ -18,11 +19,58 @@ from app.models.approval_request import ApprovalRequest
 from app.models.conversation import (
     DEDICATED_CHAT_SOURCES,
     INDEPENDENT_JOB_SOURCE,
+    PRIVATE_CHAT_SOURCES,
     ROOM_SOURCE,
     Conversation,
 )
+from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.independent_job_runs import job_run_lineage
+
+
+async def chat_approval_source(db: AsyncSession, run: ConversationRun) -> str:
+    """Derive the approval label for a CHAT run, including a bound independent child."""
+    if run.org_id is None or run.tenant_id is None:
+        raise unsupported_run_source()
+    context = OrgContext(user_id=run.user_id, org_id=run.org_id, tenant_id=run.tenant_id)
+    binding = (
+        await db.execute(
+            select(Conversation.source, IndependentChatJob.id)
+            .select_from(Conversation)
+            .outerjoin(
+                IndependentChatJob, IndependentChatJob.child_conversation_id == Conversation.id
+            )
+            .where(
+                Conversation.id == run.conversation_id,
+                private_scope_predicate(Conversation, context),
+            )
+        )
+    ).one_or_none()
+    if binding is None:
+        raise unsupported_run_source()
+    if binding.id is None and binding.source in PRIVATE_CHAT_SOURCES | {"ui", "draft", "side_chat"}:
+        return "chat"
+    if binding.source != INDEPENDENT_JOB_SOURCE or binding.id is None:
+        raise unsupported_run_source()
+
+    # The caller already holds RUN. Read the accepted parent delegation and the
+    # exact child's start/follow-up/resume lineage without acquiring a job lock.
+    candidates = (
+        job_history_candidates(context, current_authz())
+        .where(
+            IndependentChatJob.id == binding.id, IndependentChatJob.cancel_requested_at.is_(None)
+        )
+        .subquery()
+    )
+    lineage = job_run_lineage(context, [binding.id])
+    verified = await db.scalar(
+        select(lineage.c.run_id)
+        .join(candidates, candidates.c.job_id == lineage.c.job_id)
+        .where(lineage.c.run_id == run.id)
+    )
+    if verified is None:
+        raise unsupported_run_source()
+    return "subagent"
 
 
 def _has_visible_job(context: OrgContext) -> ColumnElement[bool]:

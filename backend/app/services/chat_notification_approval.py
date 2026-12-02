@@ -66,7 +66,7 @@ async def _recover_request(
         db,
         run,
         [service.PendingInterrupt(interrupt_id, match["payload"], match["namespace"])],
-        origin=service.RunOrigin(agent_name=name, source="chat"),
+        origin=service.RunOrigin(agent_name=name),
         secret_values=None,
     )
     if not rows:

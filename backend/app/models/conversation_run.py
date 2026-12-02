@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from sqlalchemy import (
     JSON,
@@ -30,6 +30,8 @@ RUN_TERMINAL_STATUSES = ("completed", "failed", "interrupted", "canceled", "stal
 RUN_STATUS_VALUES = RUN_ACTIVE_STATUSES + RUN_TERMINAL_STATUSES
 RUN_EVENT_ID_MAX_LENGTH = 255
 FEATURE_SNAPSHOT = "feature_settings"
+RunOperation = Literal["chat", "start", "edit", "regenerate", "resume"]
+RUN_OPERATIONS = frozenset(get_args(RunOperation))
 
 _RUNTIME_MATERIALIZATION_HEX_CHECK = (
     "runtime_materialization_sha256 IS NULL OR ("

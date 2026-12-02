@@ -62,9 +62,12 @@ def _parent_identity_from_config(
 
 def _child_source(cfg: AgentConfig, *, is_trigger_mode: bool) -> AgentRunSource:
     """A child keeps its root's source; a workflow step's children stay ``workflow``."""
-    if cfg.run_path == "workflow":
-        return AgentRunSource.WORKFLOW
-    return AgentRunSource.TRIGGER if is_trigger_mode else AgentRunSource.CHAT
+    if cfg.run_path == "api":
+        return AgentRunSource.CHANNEL
+    if cfg.run_path == "chat" and is_trigger_mode:
+        # Older trigger configs used the default chat path and set only invoke mode.
+        return AgentRunSource.TRIGGER
+    return AgentRunSource.require(cfg.run_path)
 
 
 def _subagent_description(agent: Agent) -> str:
@@ -107,9 +110,9 @@ async def build_subagents_config(
         db,
         AgentExecutionTarget(parent_agent.id, parent_cfg.org_context, run=True),
     )
-    parent_identity = _parent_identity_from_config(parent_cfg, is_trigger_mode=is_trigger_mode)
     if not snapshot.edges:
         return [], {}
+    parent_identity = _parent_identity_from_config(parent_cfg, is_trigger_mode=is_trigger_mode)
     loaded = await chat_service.get_run_agent_with_tools(
         db, parent_agent.id, parent_cfg.org_context
     )

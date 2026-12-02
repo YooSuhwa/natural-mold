@@ -74,6 +74,7 @@ def chat_config_resolver(
     """The chat/queue ``AgentConfig`` path, minus legacy child compilation."""
 
     async def resolve(db: AsyncSession, run: ConversationRun) -> AgentConfig:
+        origin = await origin_run_path(db, run)
         cfg = await resolve_agent_context(
             db,
             run.conversation_id,
@@ -85,7 +86,7 @@ def chat_config_resolver(
         from app.services.conversation_goal_worker import configure_goal_runtime
 
         await configure_goal_runtime(db, run, cfg)
-        cfg.run_path = await origin_run_path(db, run)  # plan 15 (5.2): a resume keeps its origin
+        cfg.run_path = origin
         configure_run_steering(run, cfg)
         return cfg
 

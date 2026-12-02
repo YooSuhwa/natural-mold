@@ -24,7 +24,9 @@ from typing import Any, Final
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.memory_paths import origin_run_path, unsupported_run_source
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD, redact_protocol_data
+from app.approvals.independent_visibility import chat_approval_source
 from app.approvals.recorded_interrupts import recorded_approval_displays
 from app.authz import registration
 from app.authz.audit_actions import (
@@ -37,19 +39,12 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import lock_query
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
-from app.models.approval_request import ApprovalRequest
+from app.models.approval_request import APPROVAL_SOURCES, ApprovalRequest
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services import audit_service
 
-# Run principal source (``ConversationRun.run_source``) → approval source (17.3 rows).
-_SOURCES: Final = {
-    "CHAT": "chat",
-    "TRIGGER": "trigger",
-    "API": "api",
-    "SUBAGENT": "subagent",
-    "WORKFLOW": "workflow",
-}
+_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(("registration",))
 _NOT_APPROVALS: Final = frozenset({"ask_user"})
 _REASONS: Final = {"expiry": "approval_expired", "emergency_stop": "emergency_stop"}
 
@@ -166,13 +161,21 @@ class RunOrigin:
     workflow_step_run_id: uuid.UUID | None = None
 
 
-async def _inherited(db: AsyncSession, run: ConversationRun) -> ApprovalRequest | None:
-    """The approval this run resumed: a later request in the chain keeps its origin."""
-    return (
-        await db.execute(
-            select(ApprovalRequest).where(ApprovalRequest.resumed_run_id == run.id).limit(1)
-        )
-    ).scalar_one_or_none()
+async def _inherited(db: AsyncSession, run: ConversationRun, source: str) -> ApprovalRequest | None:
+    """Every approval claimed by a resume must agree with the verified execution source."""
+    rows = list(
+        await db.scalars(select(ApprovalRequest).where(ApprovalRequest.resumed_run_id == run.id))
+    )
+    for row in rows:
+        if (row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id) != (
+            source,
+            run.conversation_id,
+            run.org_id,
+            run.tenant_id,
+            run.user_id,
+        ):
+            raise unsupported_run_source()
+    return rows[0] if rows else None
 
 
 async def record_pending(
@@ -196,14 +199,16 @@ async def record_pending(
     )
     if locked_run is None:
         return []
+    run = locked_run
     secrets = list(secret_values) if secret_values is not None else None
     displays = await recorded_approval_displays(db, run) if secrets is None else {}
-    parent = await _inherited(db, run) if run.parent_run_id is not None else None
-    source = (
-        (parent.source if parent is not None else None)
-        or origin.source
-        or _SOURCES.get(run.run_source or "", "chat")
-    )
+    path = await origin_run_path(db, run)
+    if path not in _TOOL_SOURCES:
+        raise unsupported_run_source()
+    source = await chat_approval_source(db, run) if path == "chat" else path
+    if origin.source is not None and origin.source != source:
+        raise unsupported_run_source()
+    parent = await _inherited(db, run, source) if run.parent_run_id is not None else None
     trigger_id = origin.trigger_id or (parent.trigger_id if parent else None)
     trigger_run_id = origin.trigger_run_id or (parent.trigger_run_id if parent else None)
     api_run_id = origin.api_run_id or (parent.api_run_id if parent else None)

@@ -304,13 +304,16 @@ async def accept_owned_execution(
     envelope = await _validated_envelope(db, request, proof)
     agents = {agent.id: agent for agent in executable.agents}
     attribution = attribute_run(request.source, request.context, agents[request.root_agent_id])
+    operation = request.run_source
+    if operation is None:
+        operation = "chat" if request.source == "chat" else "start"
     run = await create_run_from_locked_proof(
         db,
         proof,
         conversation_id=request.conversation_id,
         agent_id=request.root_agent_id,
         context=request.context,
-        source=request.run_source or ("chat" if request.source == "chat" else "start"),
+        source=operation,
         input_preview=request.input_preview,
         parent_run_id=request.parent_run_id,
         interrupt_id=request.interrupt_id,
