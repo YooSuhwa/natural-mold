@@ -60,11 +60,14 @@ async def test_authorized_dedicated_builder_files_stay_readable(
 ) -> None:
     monkeypatch.setattr(settings, "artifact_storage_dir", str(tmp_path / "objects"))
     await seed_builder(db)
-    created = await client.post("/api/builder", json={"user_request": "Build a test agent"})
+    created = await client.post(
+        "/api/builder",
+        json={"user_request": "Build a test agent", "client_request_id": str(uuid4())},
+    )
     assert created.status_code == 201
     session_id = created.json()["id"]
     bound = await client.put(f"/api/builder/{session_id}/conversation")
-    assert bound.status_code == 200
+    assert bound.status_code == 200, bound.text
     conversation = await db.get_one(Conversation, UUID(bound.json()["conversation_id"]))
     assert conversation.agent_id is not None
     artifact = await record(
