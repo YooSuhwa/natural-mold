@@ -35,6 +35,11 @@
     "rooms": "The common chat preset cannot authorize room writes by checking the independent-job exclusion. Use the Rooms command path."
   },
   {
+    "file": "frontend/src/components/sharing/resource-share-dialog.tsx",
+    "expression": "backend.surface === 'room' ? entry.source === 'owner' : entry.source !== 'governance',",
+    "rooms": "The room sharing picker excludes the owner and allows a direct grant alongside group access. The grant source does not authorize a hidden conversation."
+  },
+  {
     "file": "frontend/src/features/schedules/components/schedule-run-list.tsx",
     "expression": "{run.source === 'run_now' ? labels.runNow : labels.scheduled}",
     "rooms": "Schedule provenance ('scheduled' or 'run_now') describes a trigger occurrence. Room assignments keep their own execution and scheduling semantics."

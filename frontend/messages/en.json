@@ -1,4 +1,76 @@
 {
+  "roomsList": {
+    "projects": "Projects",
+    "room": "Room",
+    "untitled": "New room",
+    "search": "Search rooms",
+    "create": "Create room",
+    "active": "Active",
+    "archived": "Archived",
+    "disabled": "Projects is unavailable in this organization.",
+    "empty": "No active rooms.",
+    "emptyArchived": "No archived rooms.",
+    "emptySearch": "No rooms match your search.",
+    "previous": "Previous page",
+    "next": "Next page",
+    "lastActivity": "Last activity {date}",
+    "allRooms": "View all rooms",
+    "recentRooms": "Recent rooms",
+    "filterGroup": "Room status",
+    "loading": "Loading rooms."
+  },
+  "roomDetail": {
+    "back": "Back to rooms",
+    "unavailable": "This room is unavailable",
+    "governance": "Room administration",
+    "governanceDescription": "Manage ownership and the archive status of this room.",
+    "loading": "Loading room…",
+    "archive": "Archive room",
+    "restore": "Restore room",
+    "delete": "Delete room",
+    "archiveTitle": "Archive this room?",
+    "archiveDescription": "The room will be read-only until you restore it.",
+    "deleteTitle": "Delete this room?",
+    "deleteDescription": "Participants will lose access to the room and its shared resources.",
+    "confirmArchive": "Archive",
+    "restored": "Room restored.",
+    "archived": "Room archived.",
+    "deleted": "Room deleted.",
+    "archivedNotice": "This room is archived. Restore it to make changes.",
+    "actionFailed": "Couldn’t save your changes.",
+    "sections": "Room sections",
+    "overview": "Overview",
+    "participants": "Participants",
+    "files": "Files",
+    "purpose": "Room purpose",
+    "emptyPurpose": "No purpose has been added.",
+    "instructions": "Shared instructions",
+    "emptyInstructions": "Shared instructions are coming soon.",
+    "responseMode": "Agent response mode",
+    "modeDescription": "Choose how agents respond to requests in this room.",
+    "modes": {
+      "mention_only": "Only when mentioned",
+      "suggest": "Suggest an agent"
+    },
+    "modeUpdated": "Response mode updated.",
+    "people": "{count, plural, one {# person} other {# people}}",
+    "manageMembers": "Invite people and manage access",
+    "revokeAccess": "Revoke access",
+    "retainedNotice": "Rooms is turned off. Existing rooms are read-only.",
+    "archivedLabel": "This room is archived.",
+    "unknownMember": "Unnamed participant",
+    "roles": {
+      "owner": "Owner",
+      "manager": "Manager",
+      "editor": "Editor",
+      "member": "Member"
+    },
+    "sources": {
+      "direct": "Invited directly",
+      "group": "Group membership"
+    },
+    "emptyFiles": "Shared file storage is coming soon."
+  },
   "metadata": {
     "title": "Moldy - AI Agent Builder",
     "description": "Create, chat with, and schedule AI agents."
@@ -643,6 +715,7 @@
       "resources": {
         "empty": "This member owns no resources.",
         "applyAll": "New owner for every transfer",
+        "roomReference": "Room {id}",
         "resource": "Resource",
         "handling": "Handling",
         "type": {
@@ -651,6 +724,7 @@
           "tool": "Tool",
           "mcp_server": "MCP server",
           "credential": "Credential",
+          "room": "Room",
           "marketplace_item": "Marketplace item",
           "other": "Other"
         },
@@ -1333,6 +1407,7 @@
       "discardDraftsConfirm": "You have unsaved changes. Switching organization discards them. Switch anyway?"
     },
     "nav": {
+      "projects": "Projects",
       "home": "Home",
       "connectors": "Connectors",
       "tools": "Tools",
@@ -2509,6 +2584,7 @@
     },
     "title": "Share {name}",
     "description": "Share with people, groups, or the whole organization at the level you choose.",
+    "roomDescription": "Invite people or groups from your organization and choose their room roles.",
     "loading": "Loading access",
     "retry": "Try again",
     "readOnly": "You can see who has access but cannot share.",
@@ -2537,7 +2613,7 @@
       "level": "Access level",
       "levelHint": "Changing the level for the same recipient replaces the existing share.",
       "expiry": "Expires on (optional)",
-      "expiryHint": "Only run shares can expire. Leave empty for no expiry.",
+      "expiryHint": "Leave empty to share without an expiry date.",
       "submit": "Share",
       "sharing": "Sharing…"
     },
@@ -2549,6 +2625,7 @@
     "level": {
       "consumer": "Use",
       "consumerAgent": "Run",
+      "member": "Member",
       "viewer": "View",
       "editor": "Edit",
       "manager": "Manage",
@@ -2558,6 +2635,7 @@
     },
     "levelHelp": {
       "consumer": "Can only run or use it.",
+      "member": "Can participate in the room, post messages and request work.",
       "viewer": "Can view its settings.",
       "editor": "Can change its settings.",
       "manager": "Can edit and share it with others.",
@@ -2601,7 +2679,8 @@
       "groupMembers": "Group · {count, plural, one {# member} other {# members}}",
       "expires": "Until {date}",
       "revoke": "Revoke",
-      "revokeLabel": "Revoke access for {name}"
+      "revokeLabel": "Revoke access for {name}",
+      "changeRole": "Change role for {name}"
     },
     "source": {
       "governance": "Organization or company admin"
@@ -2613,7 +2692,8 @@
     },
     "toast": {
       "shared": "Shared with {name}.",
-      "revoked": "Revoked access for {name}."
+      "revoked": "Revoked access for {name}.",
+      "roleChanged": "Changed the room role for {name}."
     },
     "transfer": {
       "toggle": "Transfer ownership",
@@ -2633,6 +2713,7 @@
       },
       "submit": "Transfer ownership",
       "confirmTitle": "Transfer {resource} to {name}?",
+      "confirmRoomTitle": "Transfer ownership of this room to {name}?",
       "confirmDescription": "To undo, the new owner has to transfer it back.",
       "done": "Transferred ownership to {name}."
     },
@@ -2648,6 +2729,8 @@
       "permission_required": "You don't have permission.",
       "capability_required": "You can't share with the whole organization.",
       "transfer_name_conflict": "The new owner already has a resource with this name.",
+      "ROOM_SHARING_UNAVAILABLE": "Room sharing is unavailable under the current organization settings.",
+      "ROOM_READ_ONLY": "You can only revoke existing shares for this room right now.",
       "stale_version": "Someone changed this first. Try again.",
       "conflict": "Someone changed this first. Try again.",
       "authz_unavailable": "Try again in a moment.",
@@ -2656,9 +2739,9 @@
       "personal_account_shared": "Resources that carry a personal account credential can't be shared. Switch a tool or MCP server to per-user connections to share it.",
       "grantInvalid": {
         "default": "This recipient can't get this access.",
-        "archived": "Archived agents can't be shared or transferred.",
+        "archived": "Archived resources can't be shared or transferred.",
         "expired": "The expiry date must be in the future.",
-        "expires_at": "Only run shares can have an expiry date.",
+        "expires_at": "This access level can't have an expiry date.",
         "level": "This resource doesn't support that access level.",
         "owner": "The owner already has every permission.",
         "principal": "Choose an active member or group of this organization.",
@@ -4356,6 +4439,32 @@
       "saved": "Saved successfully.",
       "saveFailed": "Operation failed."
     }
+  },
+  "roomAgents": {
+    "title": "Agents",
+    "unavailable": "Unavailable",
+    "empty": "No agents have joined this room.",
+    "inviteTitle": "Invite an agent",
+    "invite": "Invite",
+    "search": "Search for an agent to invite",
+    "candidates": "Agents available to invite",
+    "loading": "Looking for agents…",
+    "noCandidates": "No agents are available to invite.",
+    "role": "Room role",
+    "agentRole": "Room role for {name}",
+    "roles": {
+      "member": "Member",
+      "researcher": "Researcher",
+      "writer": "Writer",
+      "reviewer": "Reviewer"
+    },
+    "removeAgent": "Remove {name} from this room",
+    "removeTitle": "Remove this agent from the room?",
+    "removeDescription": "{name} will leave this room.",
+    "remove": "Remove",
+    "inviteFailed": "Could not invite the agent. Try again.",
+    "updateFailed": "Could not change the role. Try again.",
+    "removeFailed": "Could not remove the agent. Try again."
   },
   "guardrails": {
     "conversationGate": {

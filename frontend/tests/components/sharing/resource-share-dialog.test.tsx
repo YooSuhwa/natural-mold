@@ -1,8 +1,11 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
+import { act } from '@testing-library/react'
 import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 import { toast } from 'sonner'
 import { ApiError } from '@/lib/api/errors'
 import { ResourceShareDialog } from '@/components/sharing/resource-share-dialog'
+import { grantQueryKeys } from '@/lib/query-keys/grants'
+import type { AccessList } from '@/lib/types/grant'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 import { orgApiMock } from '../organizations/org-admin-mocks'
 import { accessList, entry, grantsApiMock, trapConsole } from './sharing-mocks'
@@ -84,6 +87,78 @@ describe('ResourceShareDialog', () => {
     expect(screen.getByRole('note')).toHaveTextContent('비밀 값은 누구에게도 보이지 않아요')
   })
 
+  it('changes an existing room role atomically and preserves its expiry', async () => {
+    const invalidation = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    const existingExpiry = '2099-03-09T09:13:24.000Z'
+    const existing = {
+      type: 'group',
+      id: 'group-1',
+      display_name: 'Team',
+      member_count: 4,
+    } as const
+    const owner = { type: 'user', id: 'user-me', display_name: 'Me', member_count: null } as const
+    grantsApi.access.mockResolvedValue(
+      accessList({
+        items: [
+          entry({ principal: owner, source: 'owner', level: 'owner' }),
+          entry({
+            principal: existing,
+            grant_id: 'grant-team',
+            source: 'group',
+            level: 'editor',
+            expires_at: existingExpiry,
+            revocable: true,
+          }),
+        ],
+      }),
+    )
+    meOrganizationsApi.list.mockResolvedValue([
+      makeOrganization({ capabilities: ['cap_share_org_wide'] }),
+    ])
+    orgAdminApi.searchPrincipals.mockResolvedValue([
+      { ...existing, email: null },
+      { ...owner, email: null },
+      { type: 'org', id: 'org-1', display_name: 'Tenant', email: null, member_count: null },
+    ])
+    grantsApi.create.mockResolvedValue({})
+    renderDialog({ resourceType: 'room', resourceId: 'room-1' })
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAccessibleDescription(/같은 조직의 사용자나 그룹/)
+    const group = await screen.findByRole('group', { name: '권한 단계' })
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((input) => (input as HTMLInputElement).value),
+    ).toEqual(['member', 'editor', 'manager'])
+    const picker = screen.getByRole('combobox', { name: '공유할 사람 또는 그룹' })
+    await waitFor(() => expect(picker).toBeEnabled())
+    await userEvent.type(picker, 'Tea')
+    await screen.findByRole('option', { name: /Team/ })
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(orgAdminApi.searchPrincipals).toHaveBeenCalledWith(
+      'org-1',
+      'Tea',
+      ['user', 'group'],
+      'no-store',
+    )
+    await userEvent.keyboard('{Enter}')
+    expect(within(group).getByRole('radio', { name: '편집' })).toBeChecked()
+    expect(screen.getByLabelText('만료일 (선택)')).not.toHaveValue('')
+    await userEvent.click(within(group).getByRole('radio', { name: '멤버' }))
+    await userEvent.click(screen.getByRole('button', { name: '공유' }))
+    await waitFor(() =>
+      expect(grantsApi.create).toHaveBeenCalledWith('room', 'room-1', {
+        principal: { type: 'group', id: 'group-1' },
+        level: 'member',
+        expires_at: existingExpiry,
+        confirm_delegation: false,
+      }),
+    )
+    expect(grantsApi.revoke).not.toHaveBeenCalled()
+    await waitFor(() => expect(invalidation).toHaveBeenCalledWith({ queryKey: ['rooms'] }))
+    invalidation.mockRestore()
+  })
+
   it('adds a recipient with the chosen level and expiry through the keyboard', async () => {
     grantsApi.create.mockResolvedValue({})
     renderDialog()
@@ -106,6 +181,24 @@ describe('ResourceShareDialog', () => {
     expect(body.expires_at).toMatch(/^2099-01-31T|^2099-02-01T/)
     expect(toast.success).toHaveBeenCalledWith('Lee Park에게 공유했어요.')
     await waitFor(() => expect(grantsApi.access).toHaveBeenCalledTimes(2))
+  })
+
+  it('updates a user role directly in the room access list', async () => {
+    grantsApi.create.mockResolvedValue({})
+    renderDialog({ resourceType: 'room', resourceId: 'room-1' })
+    const control = await screen.findByRole('combobox', { name: 'Kim 역할 변경' })
+    await userEvent.click(control)
+    await userEvent.click(await screen.findByRole('option', { name: '관리' }))
+    await waitFor(() =>
+      expect(grantsApi.create).toHaveBeenCalledWith('room', 'room-1', {
+        principal: { type: 'user', id: 'user-kim' },
+        level: 'manager',
+        expires_at: null,
+        confirm_delegation: false,
+      }),
+    )
+    expect(orgAdminApi.searchPrincipals).not.toHaveBeenCalled()
+    expect(grantsApi.revoke).not.toHaveBeenCalled()
   })
 
   it('hides expiry for levels other than agent run', async () => {
@@ -175,6 +268,65 @@ describe('ResourceShareDialog', () => {
     expect(alert).toHaveTextContent('권한이 없어요.')
     await userEvent.click(within(alert).getByRole('button', { name: '다시 시도' }))
     await waitFor(() => expect(grantsApi.access).toHaveBeenCalledTimes(2))
+  })
+
+  it('removes room access details when the server denies an open dialog on refetch', async () => {
+    grantsApi.access
+      .mockResolvedValueOnce(accessList())
+      .mockRejectedValue(new ApiError(404, 'not_found', 'x'))
+    grantsApi.create.mockResolvedValue({})
+    renderDialog({ resourceType: 'room' })
+    expect(await screen.findByText('Team')).toBeVisible()
+    await pickRecipient('Lee Park')
+    await userEvent.click(screen.getByRole('button', { name: '공유' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('찾을 수 없어요.')
+    expect(screen.queryByText('Team')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it('checks a reopened room before rendering even when the previous ACL is retained and refreshing', async () => {
+    const client = new QueryClient()
+    const key = grantQueryKeys.access('room', 'room-1')
+    const background = Promise.withResolvers<AccessList>()
+    const reopened = Promise.withResolvers<AccessList>()
+    grantsApi.access
+      .mockResolvedValueOnce(accessList())
+      .mockReturnValueOnce(background.promise)
+      .mockReturnValueOnce(reopened.promise)
+    const dialog = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <ResourceShareDialog
+          open={open}
+          onOpenChange={vi.fn()}
+          resourceType="room"
+          resourceId="room-1"
+          resourceName="Room"
+        />
+      </QueryClientProvider>
+    )
+    const view = render(dialog(true))
+    expect(await screen.findByText('Team')).toBeVisible()
+    const [cached] = client.getQueryCache().findAll({ queryKey: key })
+    const observer = new QueryObserver(client, { queryKey: cached.queryKey, enabled: false })
+    const unsubscribe = observer.subscribe(() => {})
+    try {
+      void client.invalidateQueries({ queryKey: key })
+      await waitFor(() => expect(grantsApi.access).toHaveBeenCalledTimes(2))
+      expect(screen.getByText('Team')).toBeVisible()
+      view.rerender(dialog(false))
+      expect(client.getQueryData(cached.queryKey)).toEqual(accessList())
+      view.rerender(dialog(true))
+      expect(screen.queryByText('Team')).not.toBeInTheDocument()
+      await waitFor(() => expect(grantsApi.access).toHaveBeenCalledTimes(3))
+      await act(async () => background.resolve(accessList()))
+      expect(screen.queryByText('Team')).not.toBeInTheDocument()
+      await act(async () => reopened.reject(new ApiError(404, 'not_found', 'x')))
+      expect(await screen.findByRole('alert')).toHaveTextContent('찾을 수 없어요.')
+      expect(screen.queryByText('Team')).not.toBeInTheDocument()
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('requires acknowledging the owner account for shared-account tools', async () => {
@@ -257,29 +409,33 @@ describe('ResourceShareDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it('closes after a transfer without keeping manager access', async () => {
-    grantsApi.transfer.mockResolvedValue({})
-    const { onOpenChange } = renderDialog()
-    await userEvent.click(await screen.findByRole('button', { name: '소유권 이전' }))
-    const combobox = screen.getByRole('combobox', { name: '새 소유자' })
-    await waitFor(() => expect(combobox).toBeEnabled())
-    await userEvent.type(combobox, 'Lee')
-    await userEvent.click(await screen.findByRole('option', { name: /Lee Park/ }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /관리 권한 남기기/ }))
-    const buttons = screen.getAllByRole('button', { name: '소유권 이전' })
-    await userEvent.click(buttons[buttons.length - 1])
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: '소유권 이전' }),
-    )
-    await waitFor(() =>
-      expect(grantsApi.transfer).toHaveBeenCalledWith('agent', 'agent-1', {
-        new_owner_id: 'user-lee',
-        reason: null,
-        keep_manager: false,
-      }),
-    )
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-  })
+  it.each(['agent', 'room'] as const)(
+    'closes after transferring %s without keeping manager access',
+    async (resourceType) => {
+      grantsApi.transfer.mockResolvedValue({})
+      const { onOpenChange } = renderDialog({ resourceType })
+      await userEvent.click(await screen.findByRole('button', { name: '소유권 이전' }))
+      if (resourceType === 'room') expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+      const combobox = screen.getByRole('combobox', { name: '새 소유자' })
+      await waitFor(() => expect(combobox).toBeEnabled())
+      await userEvent.type(combobox, 'Lee')
+      await userEvent.click(await screen.findByRole('option', { name: /Lee Park/ }))
+      await userEvent.click(screen.getByRole('checkbox', { name: /관리 권한 남기기/ }))
+      const buttons = screen.getAllByRole('button', { name: '소유권 이전' })
+      await userEvent.click(buttons[buttons.length - 1])
+      await userEvent.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', { name: '소유권 이전' }),
+      )
+      await waitFor(() =>
+        expect(grantsApi.transfer).toHaveBeenCalledWith(resourceType, 'agent-1', {
+          new_owner_id: 'user-lee',
+          ...(resourceType === 'agent' && { reason: null }),
+          keep_manager: false,
+        }),
+      )
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    },
+  )
 
   it('lists the personal accounts behind personal_account_shared', async () => {
     grantsApi.create.mockRejectedValue(

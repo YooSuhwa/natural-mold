@@ -5,11 +5,13 @@ import { usePathname } from 'next/navigation'
 import { ChevronRightIcon, HomeIcon } from 'lucide-react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
+import { canonicalRoomId } from '@/features/rooms/room-id'
 import { useAgent } from '@/lib/hooks/use-agents'
 import { useConversationPages } from '@/lib/hooks/use-conversations'
 import { useMarketplaceItem } from '@/lib/hooks/use-marketplace'
 import { useWorkflow } from '@/lib/hooks/use-workflows'
 import { usePlatformTenant } from '@/lib/hooks/use-platform-tenants'
+import { useRoom } from '@/lib/hooks/use-rooms'
 import { useSkill } from '@/lib/hooks/use-skills'
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -27,6 +29,7 @@ const ROUTE_LABELS: Record<string, string> = {
   credentials: 'sidebar.nav.credentials',
   'mcp-servers': 'sidebar.nav.mcpServers',
   approvals: 'sidebar.nav.approvals',
+  projects: 'sidebar.nav.projects',
   workflows: 'sidebar.nav.workflows',
   runs: 'nav.workflowRuns',
   marketplace: 'sidebar.nav.marketplace',
@@ -85,6 +88,7 @@ type IdKind =
   | 'agent'
   | 'conversation'
   | 'marketplaceItem'
+  | 'room'
   | 'skill'
   | 'tenant'
   | 'workflow'
@@ -132,6 +136,12 @@ function MarketplaceItemName({ id, fallback }: { id: string; fallback: string })
   return <>{item?.name ?? fallback}</>
 }
 
+function RoomName({ id, fallback }: { id: string; fallback: string }) {
+  const { data: room } = useRoom(id)
+  const t = useTranslations('roomsList')
+  return <>{room ? (room.name ?? t('untitled')) : fallback}</>
+}
+
 function WorkflowName({ id, fallback }: { id: string; fallback: string }) {
   const { data: workflow } = useWorkflow(id)
   return <>{workflow?.name ?? fallback}</>
@@ -146,6 +156,7 @@ const FALLBACK_LABELS: Record<IdKind, string> = {
   agent: 'nav.agentDetail',
   conversation: 'nav.conversations',
   marketplaceItem: 'nav.marketplaceItem',
+  room: 'roomsList.room',
   skill: 'nav.skillDetail',
   tenant: 'nav.companyDetail',
   workflow: 'nav.workflowDetail',
@@ -176,6 +187,8 @@ function CrumbContent({ crumb, agentId }: { crumb: Crumb; agentId: string | null
       )
     case 'marketplaceItem':
       return <MarketplaceItemName id={id} fallback={fallback} />
+    case 'room':
+      return <RoomName id={id} fallback={fallback} />
     case 'skill':
       return <SkillName id={id} fallback={fallback} />
     case 'tenant':
@@ -204,6 +217,16 @@ export function BreadcrumbNav() {
     const segment = segments[i]
     const parent = i > 0 ? segments[i - 1] : ''
     const href = '/' + segments.slice(0, i + 1).join('/')
+    if (parent === 'projects') {
+      const roomId = canonicalRoomId(segment)
+      crumbs.push({
+        label: roomId ?? t('roomsList.room'),
+        href,
+        isLast: i === segments.length - 1,
+        idKind: roomId ? 'room' : null,
+      })
+      continue
+    }
     const isId = UUID_RE.test(segment)
 
     if (isId && parent === 'agents') agentId = segment

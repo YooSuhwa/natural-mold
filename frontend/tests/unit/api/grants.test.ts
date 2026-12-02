@@ -38,6 +38,15 @@ describe('grantsApi', () => {
       ['/api/grants/grant-1', { method: 'DELETE' }],
     ])
   })
+
+  it('checks room grants and access with the server even if the browser has cached an earlier reply', async () => {
+    await grantsApi.access('room', 'room-1')
+    await grantsApi.list('room', 'room-1')
+    expect(apiFetch.mock.calls).toEqual([
+      ['/api/resources/room/room-1/access', { cache: 'no-store' }],
+      ['/api/resources/room/room-1/grants', { cache: 'no-store' }],
+    ])
+  })
 })
 
 describe('AppError details', () => {

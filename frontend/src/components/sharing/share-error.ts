@@ -23,6 +23,8 @@ const SIMPLE_CODES = new Set([
   'stale_version',
   'conflict',
   'authz_unavailable',
+  'ROOM_SHARING_UNAVAILABLE',
+  'ROOM_READ_ONLY',
   'marketplace_acl_required',
   'personal_account_shared',
 ])

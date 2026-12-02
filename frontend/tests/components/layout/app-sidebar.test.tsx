@@ -156,6 +156,11 @@ vi.mock('@/components/layout/chat-navigator', () => ({
   ChatNavigator: () => <div data-testid="chat-navigator">에이전트</div>,
 }))
 
+vi.mock('@/components/layout/projects-nav', () => ({
+  useProjectsNav: () => ({}),
+  ProjectsNav: () => <nav aria-label="Projects" />,
+}))
+
 describe('AppSidebar', () => {
   beforeEach(() => {
     mockUseAgentSummaries.mockReturnValue({ data: undefined, isLoading: false })
@@ -305,6 +310,18 @@ describe('AppSidebar', () => {
     expect(navigator.compareDocumentPosition(templates) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+  })
+
+  it('places Projects between New Agent and the agent navigator', () => {
+    render(<AppSidebar />)
+    const newAgent = screen.getByRole('link', { name: '새 에이전트' })
+    const projects = screen.getByRole('navigation', { name: 'Projects' })
+    const agents = screen.getByTestId('chat-navigator')
+
+    expect(
+      newAgent.compareDocumentPosition(projects) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(projects.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('does not render legacy recent-agent skeletons in the shell', () => {

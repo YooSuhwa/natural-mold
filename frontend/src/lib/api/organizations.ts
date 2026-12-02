@@ -196,8 +196,16 @@ export const orgAdminApi = {
       body: JSON.stringify(data),
     }),
 
-  searchPrincipals: (orgId: string, q: string, types: readonly PrincipalSearchType[]) => {
+  searchPrincipals: (
+    orgId: string,
+    q: string,
+    types: readonly PrincipalSearchType[],
+    cache?: RequestCache,
+  ) => {
     const params = new URLSearchParams({ q, types: types.join(',') })
-    return apiFetch<PrincipalSearchView[]>(`${orgPath(orgId)}/principals?${params.toString()}`)
+    const path = `${orgPath(orgId)}/principals?${params.toString()}`
+    return cache
+      ? apiFetch<PrincipalSearchView[]>(path, { cache })
+      : apiFetch<PrincipalSearchView[]>(path)
   },
 }

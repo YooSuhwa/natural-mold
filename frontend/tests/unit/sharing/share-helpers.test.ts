@@ -38,6 +38,7 @@ describe('shareErrorMessage', () => {
     [new ApiError(409, 'transfer_blocked', 'x', {}), 'errors.transferBlocked'],
     [new ApiError(409, 'transfer_name_conflict', 'x'), 'errors.transfer_name_conflict'],
     [new ApiError(503, 'authz_unavailable', 'x'), 'errors.authz_unavailable'],
+    [new ApiError(403, 'ROOM_SHARING_UNAVAILABLE', 'x'), 'errors.ROOM_SHARING_UNAVAILABLE'],
     [new ApiError(409, 'personal_account_shared', 'x', {}), 'errors.personal_account_shared'],
     [new Error('boom'), 'errors.generic'],
   ])('maps %o', (error, key) => {

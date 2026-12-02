@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl'
 
 import { PrincipalPicker, principalKey } from '@/components/sharing/principal-picker'
+import { RoomGovernanceTransfer } from '@/components/sharing/room-governance-transfer'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,6 +32,7 @@ interface ResourcesStepProps {
   onApplyOwner: (owner: { id: string; displayName: string }) => void
   /** S17: transfer one resource right away through the E-01 transfer API. */
   onTransferNow: (resource: ActionableResource) => void
+  onRoomTransferred: () => void
 }
 
 export function RemovalResourcesStep({
@@ -40,6 +42,7 @@ export function RemovalResourcesStep({
   onChoose,
   onApplyOwner,
   onTransferNow,
+  onRoomTransferred,
 }: ResourcesStepProps) {
   const t = useTranslations('orgAdmin.memberRemoval.resources')
   const excludeKeys = new Set([principalKey('user', leaverId)])
@@ -69,10 +72,11 @@ export function RemovalResourcesStep({
         <TableBody>
           {rows.map((row) => {
             const key = rowKey(row.resource)
+            const name = row.resource.name ?? t('roomReference', { id: row.resource.resource_id })
             return (
               <TableRow key={key}>
                 <TableCell className="align-top">
-                  <span className="block text-sm">{row.resource.name}</span>
+                  <span className="block text-sm">{name}</span>
                   <span className="block text-xs text-muted-foreground">
                     {t(`type.${typeKey(row.resource.resource_type)}`)}
                   </span>
@@ -80,10 +84,12 @@ export function RemovalResourcesStep({
                 <TableCell className="align-top">
                   <RowHandling
                     row={row}
+                    name={name}
                     choice={choices.get(key) ?? defaultChoice(row)}
                     excludeKeys={excludeKeys}
                     onChoose={(choice) => onChoose(key, choice)}
                     onTransferNow={onTransferNow}
+                    onRoomTransferred={onRoomTransferred}
                   />
                 </TableCell>
               </TableRow>
@@ -95,7 +101,15 @@ export function RemovalResourcesStep({
   )
 }
 
-const KNOWN_TYPES = ['agent', 'skill', 'tool', 'mcp_server', 'credential', 'marketplace_item']
+const KNOWN_TYPES = [
+  'agent',
+  'skill',
+  'tool',
+  'mcp_server',
+  'credential',
+  'room',
+  'marketplace_item',
+]
 
 function typeKey(type: string): string {
   return KNOWN_TYPES.includes(type) ? type : 'other'
@@ -103,20 +117,23 @@ function typeKey(type: string): string {
 
 function RowHandling({
   row,
+  name,
   choice,
   excludeKeys,
   onChoose,
   onTransferNow,
+  onRoomTransferred,
 }: {
   row: RemovalRow
+  name: string
   choice: RowChoice
   excludeKeys: ReadonlySet<string>
   onChoose: (choice: RowChoice) => void
   onTransferNow: (resource: ActionableResource) => void
+  onRoomTransferred: () => void
 }) {
   const t = useTranslations('orgAdmin.memberRemoval.resources')
   const tBlocker = useTranslations('orgAdmin.memberRemoval.blocker')
-  const name = row.resource.name
 
   if (row.kind === 'archived') {
     return <Badge variant="outline">{t('archived')}</Badge>
@@ -184,16 +201,23 @@ function RowHandling({
       )}
       {/* S17 shortcut only when the caller can govern it; else the removal moves it. */}
       {row.canTransfer && row.resource.can_transfer_now ? (
-        <Button
-          type="button"
-          variant="link"
-          size="sm"
-          className="h-auto px-0"
-          aria-label={t('transferNowFor', { name })}
-          onClick={() => onTransferNow(row.resource)}
-        >
-          {t('transferNow')}
-        </Button>
+        row.resource.resource_type === 'room' ? (
+          <RoomGovernanceTransfer
+            roomId={row.resource.resource_id}
+            onTransferred={onRoomTransferred}
+          />
+        ) : (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0"
+            aria-label={t('transferNowFor', { name })}
+            onClick={() => onTransferNow(row.resource)}
+          >
+            {t('transferNow')}
+          </Button>
+        )
       ) : row.canTransfer && choice.action === 'transfer' ? (
         <p className="text-xs text-muted-foreground">{t('transferNowUnavailable')}</p>
       ) : null}

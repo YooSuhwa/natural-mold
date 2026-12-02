@@ -151,6 +151,7 @@ function WizardBody({
                 onChoose={choose}
                 onApplyOwner={applyOwner}
                 onTransferNow={setTransferring}
+                onRoomTransferred={() => void preview.refetch()}
               />
             ) : step === 2 ? (
               <RemovalEffectsStep preview={preview.data} />
@@ -192,7 +193,9 @@ function WizardBody({
           onOpenChange={(open) => (open ? undefined : setTransferring(null))}
           resourceType={transferring.resource_type}
           resourceId={transferring.resource_id}
-          resourceName={transferring.name}
+          resourceName={
+            transferring.name ?? t('resources.roomReference', { id: transferring.resource_id })
+          }
           ownerId={member.userId}
           isOwner={false}
           onTransferred={() => void preview.refetch()}

@@ -23,6 +23,7 @@ import {
 } from '@/components/layout/app-sidebar-collapsible-nav-item'
 import { ChatNavigator } from '@/components/layout/chat-navigator'
 import { OrganizationSwitcher } from '@/components/layout/organization-switcher'
+import { ProjectsNav, useProjectsNav } from '@/components/layout/projects-nav'
 import { SidebarBrandHeader } from '@/components/layout/sidebar-brand-header'
 import { SidebarUtilityFooter } from '@/components/layout/sidebar-utility-footer'
 import {
@@ -48,6 +49,7 @@ export function AppSidebar() {
 
   const [featuresExpanded, setFeaturesExpanded] = useAtom(featuresExpandedAtom)
   const pendingApprovals = usePendingApprovalCount().data?.count ?? 0
+  const projects = useProjectsNav(pathname)
 
   const buildItems = [
     { label: t('nav.templates'), href: '/agents/new/template', icon: LayoutTemplateIcon, badge: 0 },
@@ -100,6 +102,7 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
+        {projects && <ProjectsNav {...projects} />}
         <SidebarSeparator />
         <ChatNavigator />
 

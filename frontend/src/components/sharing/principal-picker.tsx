@@ -30,6 +30,7 @@ interface PrincipalPickerProps {
   excludeKeys?: ReadonlySet<string>
   label: string
   disabled?: boolean
+  freshSearch?: boolean
   onPick: (subject: ShareSubject) => void
 }
 
@@ -39,6 +40,7 @@ export function PrincipalPicker({
   excludeKeys,
   label,
   disabled,
+  freshSearch = false,
   onPick,
 }: PrincipalPickerProps) {
   const t = useTranslations('sharing.picker')
@@ -53,9 +55,16 @@ export function PrincipalPicker({
     return () => clearTimeout(timer)
   }, [query])
 
-  const search = usePrincipalSearch(activeOrganization?.id, debounced, types)
-  const results = (search.data ?? []).filter(
-    (view) => !excludeKeys?.has(principalKey(view.type, view.id)),
+  const search = usePrincipalSearch(
+    activeOrganization?.id,
+    debounced,
+    types,
+    freshSearch ? listId : undefined,
+  )
+  const data =
+    freshSearch && (!search.isFetchedAfterMount || search.isError) ? undefined : search.data
+  const results = (data ?? []).filter(
+    (view) => types.includes(view.type) && !excludeKeys?.has(principalKey(view.type, view.id)),
   )
   const tooShort = query.trim().length < 2
   const open = !tooShort && debounced === query && results.length > 0

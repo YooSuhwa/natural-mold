@@ -12,6 +12,7 @@ const EXIT_TYPES: readonly ExitResourceType[] = [
   'tool',
   'mcp_server',
   'credential',
+  'room',
 ]
 
 /** `blocked_by` keys that block a transfer (E-01 `transfer_blocked` details). */
@@ -61,7 +62,7 @@ function blockerKind(key: string): BlockerKind {
  * cannot carry (another user's trigger, deployment, key) block the resource entirely.
  */
 export function classify(resource: OwnedResource): RemovalRow {
-  if (resource.archived) return { kind: 'archived', resource }
+  if (resource.archived && resource.resource_type === 'agent') return { kind: 'archived', resource }
   if (!isExitType(resource.resource_type)) return { kind: 'unsupported', resource }
   const details = resource.blocked_by ?? {}
   const transferKeys = Object.keys(details).filter(

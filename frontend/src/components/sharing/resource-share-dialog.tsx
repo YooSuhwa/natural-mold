@@ -21,6 +21,7 @@ interface ShareDialogFrameProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   resourceName: string
+  room?: boolean
   /** Rendered once the dialog is open, so the backend only fetches while visible. */
   children: ReactNode
 }
@@ -30,6 +31,7 @@ export function ShareDialogFrame({
   open,
   onOpenChange,
   resourceName,
+  room = false,
   children,
 }: ShareDialogFrameProps) {
   const t = useTranslations('sharing')
@@ -39,7 +41,7 @@ export function ShareDialogFrame({
       <DialogShell.Header
         icon={<UsersIcon className="size-5" />}
         title={t('title', { name: resourceName })}
-        description={t('description')}
+        description={room ? t('roomDescription') : t('description')}
       />
       {open ? children : null}
     </DialogShell>
@@ -70,7 +72,9 @@ export function ShareDialogContent({
   const owner = entries.find((entry) => entry.source === 'owner')
   const excludeKeys = new Set(
     entries
-      .filter((entry) => entry.source !== 'governance')
+      .filter((entry) =>
+        backend.surface === 'room' ? entry.source === 'owner' : entry.source !== 'governance',
+      )
       .map((entry) => principalKey(entry.principal.type, entry.principal.id)),
   )
 
@@ -158,8 +162,17 @@ export interface ResourceShareDialogProps {
 /** Share any agent, skill, tool, MCP server or credential (plan 13.3, E-01 API). */
 export function ResourceShareDialog({ open, onOpenChange, ...body }: ResourceShareDialogProps) {
   return (
-    <ShareDialogFrame open={open} onOpenChange={onOpenChange} resourceName={body.resourceName}>
-      <ResourceShareBody {...body} onClose={() => onOpenChange(false)} />
+    <ShareDialogFrame
+      open={open}
+      onOpenChange={onOpenChange}
+      resourceName={body.resourceName}
+      room={body.resourceType === 'room'}
+    >
+      <ResourceShareBody
+        key={body.resourceType === 'room' ? body.resourceId : undefined}
+        {...body}
+        onClose={() => onOpenChange(false)}
+      />
     </ShareDialogFrame>
   )
 }
