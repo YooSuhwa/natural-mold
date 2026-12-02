@@ -376,6 +376,54 @@ describe('durable official chat history', () => {
     )
   }
 
+  it.each(['recover', 'revoke'] as const)(
+    'clears protected history during a failed check and reauthorizes by GET to %s',
+    async (outcome) => {
+      useCheckpointClock()
+      let current: () => Response = () => Response.json(savedChat('previous'))
+      const calls = intercept(() => current())
+      const view = mountChat()
+      try {
+        await advance(0)
+        const thread = view.result.current.runtime.thread
+        expect(thread.getState().messages.at(-1)?.id).toBe('previous')
+        current = () => snapshotError(503, 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
+        act(() => {
+          window.dispatchEvent(new Event('online'))
+        })
+        await advance(0)
+        expect(view.session.getSnapshot()).toMatchObject({
+          readPaused: true,
+          readDenied: false,
+          snapshot: null,
+        })
+        expect(thread.getState().messages).toEqual([])
+        await advance(199)
+        expectOnlySelectedReads(calls, 2)
+        await advance(1)
+        expectOnlySelectedReads(calls, 3)
+        expect(thread.getState().messages).toEqual([])
+        current =
+          outcome === 'revoke'
+            ? () => snapshotError(404, 'NOT_FOUND')
+            : () => Response.json(savedChat('authorized', { outputPolicyVersion: 'c'.repeat(64) }))
+        await advance(400)
+        expectOnlySelectedReads(calls, 4)
+        expect(view.session.getSnapshot()).toMatchObject({
+          readPaused: false,
+          readDenied: outcome === 'revoke',
+        })
+        expect(thread.getState().messages.map(({ id }) => id)).toEqual(
+          outcome === 'revoke' ? [] : ['question', 'authorized'],
+        )
+        await advance(10_000)
+        expectOnlySelectedReads(calls, 4)
+      } finally {
+        view.unmount()
+      }
+    },
+  )
+
   it('retires a stale approval on conflict and imports the newly confirmed selection', async () => {
     useCheckpointClock()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')

@@ -16,7 +16,7 @@ from app.agent_runtime.ag_ui_v1_outcomes import PUBLIC_RUN_ERROR_CODES
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.ingress import inspect_text
+from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_gate.snapshot_children import project_snapshot_children
 from app.models.conversation_run import RUN_STATUS_VALUES
@@ -37,13 +37,10 @@ _LINK_IDS = {
     "ui_message_id",
     "run_id",
     "physical_run_id",
-    "checkpoint_id",
-    "parent_checkpoint_id",
     "parent_message_id",
 }
 _SNAPSHOT_IDS = {
     "thread_id",
-    "checkpoint_id",
     "run_id",
     "selected_physical_run_id",
     "latest_physical_run_id",
@@ -141,14 +138,17 @@ class _HistoryProjection:
         policy: GatePolicy,
         verified_server_ids: Collection[str],
         verified_input_ids: Collection[str] = (),
+        verified_checkpoint_ids: Collection[str] = (),
     ) -> None:
         self.policy = policy
         self.verified_input_ids = frozenset(verified_input_ids)
+        self.verified_checkpoint_ids = frozenset(verified_checkpoint_ids)
         self.verified_server_ids = frozenset(verified_server_ids)
-        self.checked: set[tuple[str, Literal[True, "runtime", "server"]]] = set()
+        self.withheld_checkpoints: set[str] = set()
+        self.checked: set[tuple[str, Literal[True, "runtime", "server", "scoped"]]] = set()
 
     async def _identifier(
-        self, value: str | None, kind: Literal[True, "runtime", "server"]
+        self, value: str | None, kind: Literal[True, "runtime", "server", "scoped"]
     ) -> None:
         if value is None or (value, kind) in self.checked:
             return
@@ -162,16 +162,41 @@ class _HistoryProjection:
     ) -> None:
         for value in values:
             if server and value in self.verified_server_ids:
-                await self._identifier(value, "server")
+                await self._identifier(value, "scoped")
             else:
                 await self._identifier(value, "runtime" if runtime else True)
 
     async def user_identifier(self, value: str | None) -> None:
         await self._identifier(value, "server" if value in self.verified_input_ids else True)
 
+    async def checkpoint(self, value: str | None) -> str | None:
+        if value is None or value in self.withheld_checkpoints:
+            return None
+        try:
+            await self._identifier(
+                value, "server" if value in self.verified_checkpoint_ids else "runtime"
+            )
+        except GateRejected as failure:
+            # Checkpoint navigation is optional. A scoped branch can contain a
+            # server-generated ID whose digits the current policy cannot publish.
+            if (
+                failure.reason != GateReason.POLICY_BLOCKED
+                or value not in self.verified_checkpoint_ids
+                or is_private_egress_identifier(value)
+            ):
+                raise
+            self.withheld_checkpoints.add(value)
+            return None
+        return value
+
+    async def sibling_checkpoints(self, values: list[str]) -> list[str]:
+        # The picker uses the original positions of the parallel sibling lists.
+        checked = [await self.checkpoint(value) for value in values]
+        return [] if None in checked else values
+
     async def ui_identifier(self, value: UUID, *, derived: set[UUID], runtime: bool) -> None:
         if value in derived:
-            await self._identifier(str(value), "server")
+            await self._identifier(str(value), "scoped")
         else:
             await self.identifiers(str(value), runtime=runtime)
 
@@ -214,12 +239,9 @@ class _HistoryProjection:
                 continue
             if linked_rows is not None and str(row.id) not in linked_rows:
                 continue
-            await self.identifiers(
-                row.branch_checkpoint_id,
-                *row.sibling_checkpoint_ids,
-                runtime=True,
-                server=True,
-            )
+            checkpoint = await self.checkpoint(row.branch_checkpoint_id)
+            siblings = await self.sibling_checkpoints(row.sibling_checkpoint_ids)
+            keep_branch_positions = len(siblings) == len(row.sibling_checkpoint_ids)
             if row.role == "user":
                 await self.user_identifier(row.runtime_message_id)
             else:
@@ -244,11 +266,11 @@ class _HistoryProjection:
                     runtime_message_id=row.runtime_message_id,
                     created_at=row.created_at,
                     parent_id=row.parent_id,
-                    siblings=row.siblings,
-                    branch_index=row.branch_index,
-                    branch_total=row.branch_total,
-                    branch_checkpoint_id=row.branch_checkpoint_id,
-                    sibling_checkpoint_ids=row.sibling_checkpoint_ids,
+                    siblings=row.siblings if keep_branch_positions else [],
+                    branch_index=row.branch_index if keep_branch_positions else None,
+                    branch_total=row.branch_total if keep_branch_positions else None,
+                    branch_checkpoint_id=checkpoint,
+                    sibling_checkpoint_ids=siblings,
                     is_steer=row.is_steer,
                     is_inbox_input=row.is_inbox_input,
                     feedback=MessageFeedbackBrief(rating=row.feedback.rating)
@@ -259,7 +281,7 @@ class _HistoryProjection:
                     else None,
                 )
             )
-        await self.identifiers(envelope.active_checkpoint_id, runtime=True, server=True)
+        active_checkpoint = await self.checkpoint(envelope.active_checkpoint_id)
         if envelope.active_tip_message_id:
             await self.ui_identifier(envelope.active_tip_message_id, derived=derived, runtime=True)
         for run in (envelope.latest_run, envelope.active_run):
@@ -284,7 +306,7 @@ class _HistoryProjection:
             if envelope.conversation_source in ("ui", "draft")
             else None,
             active_tip_message_id=envelope.active_tip_message_id,
-            active_checkpoint_id=envelope.active_checkpoint_id,
+            active_checkpoint_id=active_checkpoint,
             total_estimated_cost=envelope.total_estimated_cost
             if math.isfinite(envelope.total_estimated_cost)
             else 0,
@@ -299,12 +321,17 @@ class _HistoryProjection:
     ) -> AgUiSnapshot:
         ids = snapshot.model_dump(include=_SNAPSHOT_IDS)
         await self.identifiers(snapshot.run_id, snapshot.active_run_id)
+        if base_checkpoint and await self.checkpoint(base_checkpoint) is None:
+            from app.services.ag_ui_read_target import snapshot_required
+
+            # A delta would echo this anchor. A fresh full snapshot has no base.
+            raise snapshot_required()
         await self.identifiers(
-            base_checkpoint or None,
             *(value for key, value in ids.items() if key not in {"run_id", "active_run_id"}),
             runtime=True,
             server=True,
         )
+        ids["checkpoint_id"] = await self.checkpoint(snapshot.checkpoint_id)
         unfinished = set(unfinished_run_ids)
         unfinished.update(
             ref for ref in (snapshot.physical_run_id, snapshot.failed_physical_run_id) if ref
@@ -454,20 +481,17 @@ class _HistoryProjection:
                     await self.ui_identifier(ui_id, derived={ui_id}, runtime=True)
                 else:
                     await self.identifiers(link.ui_message_id, runtime=True)
-            await self.identifiers(
-                link.physical_run_id,
-                link.checkpoint_id,
-                link.parent_checkpoint_id,
-                *link.sibling_checkpoint_ids,
-                runtime=True,
-                server=True,
-            )
+            await self.identifiers(link.physical_run_id, runtime=True, server=True)
             links.append(
                 AgUiSnapshotMessageLink.model_validate(
                     {
                         **refs,
                         "created_at": link.created_at,
-                        "sibling_checkpoint_ids": link.sibling_checkpoint_ids,
+                        "checkpoint_id": await self.checkpoint(link.checkpoint_id),
+                        "parent_checkpoint_id": await self.checkpoint(link.parent_checkpoint_id),
+                        "sibling_checkpoint_ids": await self.sibling_checkpoints(
+                            link.sibling_checkpoint_ids
+                        ),
                     }
                 )
             )
@@ -516,6 +540,7 @@ async def protect_snapshot(
     authorized_children: Collection[tuple[str, str]] = (),
     verified_server_ids: Collection[str] = (),
     verified_input_ids: Collection[str] = (),
+    verified_checkpoint_ids: Collection[str] = (),
     base_checkpoint: str | None = None,
     secret_values: Collection[str] | None = None,
 ) -> AgUiSnapshot:
@@ -523,7 +548,10 @@ async def protect_snapshot(
         return snapshot
     with _read_secrets(secret_values):
         await inspect_text(policy, "", direction="egress")
-        return await _HistoryProjection(policy, verified_server_ids, verified_input_ids).snapshot(
+        projection = _HistoryProjection(
+            policy, verified_server_ids, verified_input_ids, verified_checkpoint_ids
+        )
+        return await projection.snapshot(
             snapshot, unfinished_run_ids, authorized_children, base_checkpoint
         )
 
@@ -534,12 +562,14 @@ async def protect_transcript(
     *,
     verified_server_ids: Collection[str] = (),
     verified_input_ids: Collection[str] = (),
+    verified_checkpoint_ids: Collection[str] = (),
     secret_values: Collection[str] | None = None,
 ) -> MessagesEnvelope:
     if policy.mode == "off":
         return envelope
     with _read_secrets(secret_values):
         await inspect_text(policy, "", direction="egress")
-        return await _HistoryProjection(policy, verified_server_ids, verified_input_ids).display(
-            envelope
+        projection = _HistoryProjection(
+            policy, verified_server_ids, verified_input_ids, verified_checkpoint_ids
         )
+        return await projection.display(envelope)

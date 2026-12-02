@@ -26,9 +26,10 @@ from app.authz.conversation_input_scope import input_bound_to_run, owned_input_p
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.korean_detector import is_legacy_detector_pin
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
-from app.conversation_runs.site import CHAT_JOBS, GATED_RUN_JOB, RUN_JOB
+from app.conversation_runs.site import CHAT_JOBS, GATED_RUN_JOB, LEGACY_GATED_RUN_JOB, RUN_JOB
 from app.guardrails.pinning import (
     ADMISSION_METADATA_KEY,
     restore_admission_policy,
@@ -80,6 +81,11 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
     )
 
 
+def protected_job_type(detector_version: str | None) -> str:
+    # Keep the immutable mapping for existing jobs and their idempotent re-enqueue.
+    return LEGACY_GATED_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_RUN_JOB
+
+
 def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | None) -> str:
     if row.queued_ref is not None and (input_id is None or row.queued_ref != str(input_id)):
         raise GateRejected(GateReason.INVALID_ADMISSION)
@@ -101,7 +107,7 @@ def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | N
     run_policy = GatePolicy.from_snapshot(tenant_id, row.run_pin) if row.has_run_pin else None
     if policy != run_policy or (policy is not None and input_id is None):
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    return GATED_RUN_JOB if policy is not None else RUN_JOB
+    return protected_job_type(policy.detector_version) if policy is not None else RUN_JOB
 
 
 async def enqueue_run(
@@ -181,14 +187,17 @@ async def _state(
         row = (await db.execute(query)).one_or_none()
     if row is None:
         return None
-    if row.is_active:
-        try:
+    try:
+        if row.is_active:
             expected_type = _bound_job_type(row, context.tenant_id, input_id)
-        except GateRejected:
-            return None
-    else:
-        # Terminal jobs may reconcile after queue retention removed their input.
-        expected_type = GATED_RUN_JOB if row.has_run_pin else RUN_JOB
+        elif row.has_run_pin:
+            # Queue retention can remove the input after completion. The run keeps its pin.
+            policy = GatePolicy.from_snapshot(context.tenant_id, row.run_pin)
+            expected_type = protected_job_type(policy.detector_version)
+        else:
+            expected_type = RUN_JOB
+    except GateRejected:
+        return None
     if expected_type != context.type:
         return None
     return (row.status, bool(row.is_active), row.beat, row.source)

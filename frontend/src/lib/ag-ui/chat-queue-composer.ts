@@ -11,7 +11,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { reportClientWarning } from '@/lib/logging/client-logger'
-import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import type { AgUiChatActions } from './chat-action-context'
 
 const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
@@ -104,8 +104,7 @@ export function useAgUiQueueComposer(
         await composer.clearAttachments()
       } catch (error) {
         if (!controller.signal.aborted) {
-          const gate =
-            error instanceof Error && 'code' in error && conversationGateFailure(error.code)
+          const gate = conversationGateFailureFromError(error)
           if (gate) {
             retry.current = null
             toast.error(gateNotice(gate.notice))

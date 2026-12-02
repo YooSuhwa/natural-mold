@@ -15,6 +15,10 @@ import {
   confirmName,
 } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { csrfStore } from '@/lib/auth/csrf'
+import {
+  queuedInput,
+  queueList,
+} from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
 import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
@@ -97,7 +101,7 @@ it.each([
     } finally {
       release.resolve()
     }
-    expect(await screen.findByText(question)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(question)).toBeVisible())
     expect(document.body).not.toHaveTextContent(raw)
   },
 )
@@ -133,6 +137,31 @@ it('shows a fixed retryable privacy notice when a required check rejects the sen
     ),
   )
   expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+})
+
+it('withholds a new chat during a privacy check outage and reopens it when history is authorized', async () => {
+  const api = installChatApi()
+  const fetchFixture = globalThis.fetch
+  let available = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!available && url.pathname.endsWith('/ag-ui/snapshot')) {
+      return Response.json(
+        { error: { code: 'CONVERSATION_GATE_TIMEOUT', message: 'synthetic-private-marker' } },
+        { status: 503 },
+      )
+    }
+    return fetchFixture(input, init)
+  })
+  openChat()
+  expect(await screen.findByText(/대화를 안전하게 표시할 수 있는지/)).toBeVisible()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByText('이 대화를 열 수 없어요.')).toBeNull()
+  expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+  available = true
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(/대화를 안전하게 표시할 수 있는지/)).toBeNull()
+  expect(api.commands).toHaveLength(0)
 })
 
 it('shows the stale notice for an empty transcript only when its failed run is selected', async () => {
@@ -173,13 +202,21 @@ it.each([
   const api = installChatApi()
   const fetchFixture = globalThis.fetch
   const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  const protectedFailure = code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE'
   let selectedRun = failedRun
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchFixture(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (protectedFailure && url.pathname.endsWith('/run-inputs'))
+      return Response.json(
+        queueList([
+          queuedInput({ conversation_id: threadId, run_id: failedRun, status: 'claimed' }),
+        ]),
+      )
     if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
     return Response.json({
       ...(await response.json()),
+      ...(protectedFailure && { outputPolicyVersion: 'c'.repeat(64) }),
       runId: failedRun,
       runStatus: 'failed',
       errorCode: code,
@@ -191,6 +228,8 @@ it.each([
 
   const first = openChat()
   expect(await screen.findByText(notice)).toBeVisible()
+  if (protectedFailure)
+    expect(await screen.findByRole('button', { name: '다시 시도' })).toBeEnabled()
   expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
   first.unmount()
 

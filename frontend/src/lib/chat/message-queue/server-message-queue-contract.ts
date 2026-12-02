@@ -79,6 +79,7 @@ export interface ServerMessageQueueController {
   move(inputId: string, placement: Parameters<ExternalThreadQueueAdapter['move']>[1]): Promise<void>
   remove(inputId: string): Promise<void>
   refresh(): Promise<void>
+  recordAcceptance(requestId: string, receipt: QueueRunStartAcceptance): void
   reconcileRequest(requestId: string): Promise<ConversationRunInput | null>
   resume(): Promise<void>
   dismissRejectedSubmission(): void

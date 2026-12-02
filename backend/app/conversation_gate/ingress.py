@@ -19,7 +19,7 @@ from app.agent_runtime.offload_protocol_string_projection import contains_intern
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate import policy as policies
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.korean_detector import required_findings
+from app.conversation_gate.korean_detector import required_findings, uses_contextual_name_rules
 from app.conversation_gate.policy import LOCAL_DETECTOR_PACKS, Direction, GatePolicy, GateScope
 from app.exceptions import AppError
 from app.guardrails.actions import apply
@@ -28,7 +28,7 @@ from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
 from app.schemas.conversation_gate import MAX_OBSERVED_COUNT, PII_ENTITIES
 from app.services.ag_ui_request_digest import ag_ui_request_digest
-from app.services.ag_ui_start_input import start_message_id, web_request_id
+from app.services.ag_ui_start_input import retry_request_id, start_message_id, web_request_id
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _PROOF_KEY: Final = secrets.token_bytes(32)
@@ -201,6 +201,18 @@ def _runtime_postal_collision(text: str, finding: Finding) -> bool:
     return _canonical_runtime_uuid(candidate)
 
 
+def _scoped_uuid_numeric_collision(text: str, finding: Finding) -> bool:
+    # The caller proved this entire UUID against the authorized record. Schift
+    # can label digits on either side of its fixed group separators as private.
+    # Keep findings for other entities, arbitrary client IDs and company minimums.
+    return (
+        finding.pack == "kr_model"
+        and finding.entity in {"ACCOUNT", "PHONE", "POSTAL_CODE"}
+        and re.fullmatch(r"[0-9]{1,8}(?:-[0-9]{1,12}){1,4}", text[finding.start : finding.end])
+        is not None
+    )
+
+
 def is_private_egress_identifier(value: str) -> bool:
     return (
         contains_internal_offload_marker(value)
@@ -212,7 +224,7 @@ async def inspect_with_observations(
     policy: GatePolicy,
     text: str,
     *,
-    identifier: bool | Literal["runtime", "server"] = False,
+    identifier: bool | Literal["runtime", "server", "scoped"] = False,
     direction: Direction = "ingress",
 ) -> tuple[str, tuple[tuple[str, int], ...]]:
     if policy.mode == "off":
@@ -244,10 +256,20 @@ async def inspect_with_observations(
                 for finding in found
             ):
                 raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
+            contextual_names = not identifier and uses_contextual_name_rules(
+                policy.detector_version
+            )
+            # Independent evidence for the same name anywhere in the complete message
+            # also protects an ambiguous occurrence, regardless of detection order.
+            corroborated_names = {
+                text[f.start : f.end]
+                for f in found
+                if f.entity == "PERSON" and not f.possible_attributive_verb
+            }
             overrides = dict(policy.entity_actions)
             redactions: list[Finding] = []
             observed: set[tuple[str, int, int]] = set()
-            server_bound = identifier == "server" and _canonical_runtime_uuid(text)
+            server_bound = identifier in ("server", "scoped") and _canonical_runtime_uuid(text)
             for finding in found:
                 required = [
                     rule.action
@@ -261,11 +283,22 @@ async def inspect_with_observations(
                 # local postal span. Company minimums always take precedence.
                 if not required and (
                     finding.pack not in active_packs
+                    or (
+                        contextual_names
+                        and finding.possible_attributive_verb
+                        and text[finding.start : finding.end] not in corroborated_names
+                    )
                     or (identifier == "runtime" and _runtime_postal_collision(text, finding))
                     or (
                         server_bound
                         and finding.pack == "kr"
                         and finding.entity in ("POSTAL_CODE", "PHONE", "BUSINESS_REG")
+                    )
+                    or (
+                        server_bound
+                        and identifier == "scoped"
+                        and overrides.get(finding.entity, policy.action) != "block"
+                        and _scoped_uuid_numeric_collision(text, finding)
                     )
                 ):
                     continue
@@ -299,7 +332,7 @@ async def inspect_text(
     policy: GatePolicy,
     text: str,
     *,
-    identifier: bool | Literal["runtime", "server"] = False,
+    identifier: bool | Literal["runtime", "server", "scoped"] = False,
     direction: Direction = "ingress",
 ) -> str:
     safe, _ = await inspect_with_observations(
@@ -350,6 +383,7 @@ async def admit(
     value: dict[str, JsonValue],
     *,
     public_ids: tuple[str, str] | None = None,
+    retry_input_id: UUID | None = None,
 ) -> tuple[dict[str, JsonValue], Admitted]:
     """Inspect one complete ordinary text post, before any execution lock is acquired."""
     if scope.tenant_id != policy.tenant_id:
@@ -378,8 +412,12 @@ async def admit(
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
             if public_ids is not None:
                 run_id, public_message_id = public_ids
+                request_id = (
+                    retry_request_id(retry_input_id) if retry_input_id else web_request_id(run_id)
+                )
                 if (
-                    post.client_request_id != web_request_id(run_id)
+                    post.client_request_id != request_id
+                    or (retry_input_id is not None and public_message_id != str(retry_input_id))
                     or message.id
                     != start_message_id(
                         scope.conversation_id, run_id, public_message_id, protected=True
@@ -388,7 +426,8 @@ async def admit(
                 ):
                     raise GateRejected(GateReason.INVALID_ADMISSION)
                 await inspect_public_run_id(policy, run_id)
-                identifiers = (public_message_id, post.checkpoint_id)
+                # The retry source is the scoped database ID on the original command receipt.
+                identifiers = (None if retry_input_id else public_message_id, post.checkpoint_id)
             else:
                 identifiers = (post.client_request_id, post.checkpoint_id, message.id)
             for identifier in identifiers:

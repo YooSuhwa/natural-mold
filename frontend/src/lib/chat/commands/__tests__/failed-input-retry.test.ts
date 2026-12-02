@@ -8,7 +8,7 @@ function runInput(overrides: Partial<ConversationRunInput> = {}): ConversationRu
     conversation_id: 'conversation-1',
     run_id: 'run-failed',
     client_request_id: 'request-original',
-    source: 'user',
+    source: 'chat',
     status: 'claimed',
     priority: 0,
     position: 1,

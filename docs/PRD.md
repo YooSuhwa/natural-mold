@@ -1,6 +1,6 @@
 # Moldy PRD
 
-<!-- project-current-source: migration=i68_conversation_gate; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-02 -->
+<!-- project-current-source: migration=i69_tenant_role_audit_scope; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-02 -->
 
 > Last updated: 2026-09-10
 > Version: v0.7

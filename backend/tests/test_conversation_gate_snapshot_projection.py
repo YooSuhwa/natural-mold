@@ -407,7 +407,7 @@ async def test_server_id_must_be_bound_to_the_appropriate_field() -> None:
     snapshot = AgUiSnapshot(thread_id=_public_id(0), checkpoint_id=value)
     policy = GatePolicy(tenant_id=uuid4(), mode="enforce")
     assert (
-        await protect_snapshot(snapshot, policy, verified_server_ids={value})
+        await protect_snapshot(snapshot, policy, verified_checkpoint_ids={value})
     ).checkpoint_id == value
     with pytest.raises(GateRejected) as no_provenance:
         await protect_snapshot(snapshot, policy)
@@ -422,7 +422,7 @@ async def test_server_id_must_be_bound_to_the_appropriate_field() -> None:
                 }
             ),
             policy,
-            verified_server_ids={value},
+            verified_checkpoint_ids={value},
         )
     assert client_field.value.reason == GateReason.POLICY_BLOCKED
 

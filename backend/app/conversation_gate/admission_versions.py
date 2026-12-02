@@ -9,7 +9,11 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_proof import live_proof
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import Admitted
-from app.conversation_gate.korean_detector import pinned_detector_version
+from app.conversation_gate.korean_detector import (
+    legacy_pin_matches_current_origin,
+    pinned_detector_version,
+)
+from app.conversation_gate.policy import GatePolicy
 from app.guardrails.templates import parse_ref
 from app.models.guardrail_template import GuardrailTemplate
 from app.models.organization import Tenant
@@ -46,11 +50,7 @@ async def recheck_web_versions(
         or policy.tenant_etag != tenant_version
     ):
         raise GateRejected(GateReason.STALE_POLICY)
-    if (
-        policy.required_detector == "kr_model"
-        and await pinned_detector_version(db, lock=True) != policy.detector_version
-    ):
-        raise GateRejected(GateReason.STALE_POLICY)
+    await recheck_detector_version(db, policy)
     ref = parse_ref(policy.template_ref) if policy.template_ref else None
     if ref and ref[0] == "company":
         template_version = await db.scalar(
@@ -64,3 +64,15 @@ async def recheck_web_versions(
         )
         if template_version is None or template_version != policy.published_version:
             raise GateRejected(GateReason.STALE_POLICY)
+
+
+async def recheck_detector_version(
+    db: AsyncSession, policy: GatePolicy, *, historical: bool = False
+) -> None:
+    if policy.required_detector != "kr_model":
+        return
+    current = await pinned_detector_version(db, lock=True)
+    if current != policy.detector_version and not (
+        historical and legacy_pin_matches_current_origin(policy.detector_version, current)
+    ):
+        raise GateRejected(GateReason.STALE_POLICY)

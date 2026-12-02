@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.models import validate_middleware_model_routes
 from app.authz.org_context import OrgContext
+from app.conversation_gate.admission_versions import recheck_detector_version
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import admit
 from app.conversation_runs.inbox import (
@@ -38,7 +39,12 @@ from app.services.ag_ui_commands import (
     load_run_binding,
 )
 from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
-from app.services.ag_ui_start_input import OMITTED_MEDIA_SUFFIX, parse_start_input, web_request_id
+from app.services.ag_ui_start_input import (
+    OMITTED_MEDIA_SUFFIX,
+    parse_start_input,
+    retry_request_id,
+    web_request_id,
+)
 from app.services.ag_ui_web_gate import CheckedPost, WebIntake, recheck_web_intake
 from app.services.chat_resource_context_integration import (
     QueuedResourceContextInput,
@@ -169,21 +175,38 @@ async def accept_start(
         )
 
     if intake is not None:
-        recheck_web_intake(db, intake, conversation, cfg.runtime_profile)
+        recheck_web_intake(
+            db, intake, conversation, cfg.runtime_profile, inspected=checked is not None
+        )
     payload = checked.post.input_payload if checked is not None else parsed.input_payload
     attachments = parsed.attachment_ids
     request_id = web_request_id(run_input.run_id)
     if parsed.retry_input_id is not None:
-        from app.services.ag_ui_retry import load_retry_start
+        from app.services.ag_ui_retry import load_retry_start, recheck_protected_retry
 
-        payload, attachments = await load_retry_start(
-            db,
-            context=context,
-            conversation=conversation,
-            input_id=parsed.retry_input_id,
-            public_run_id=admission.public_run_id,
-        )
-        request_id = f"agui-retry:{parsed.retry_input_id.hex}"
+        if checked is not None:
+            if (
+                checked.retry_source is None
+                or checked.retry_source.input_id != parsed.retry_input_id
+            ):
+                raise GateRejected(GateReason.INVALID_ADMISSION)
+            await recheck_protected_retry(
+                db, context, conversation.id, agent_id, checked.retry_source
+            )
+            if intake is not None and intake.policy.mode == "off":
+                # The historical input keeps its original execution/output protections.
+                if checked.proof.policy is None or checked.proof.policy.mode == "off":
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
+                await recheck_detector_version(db, checked.proof.policy, historical=True)
+        else:
+            payload, attachments = await load_retry_start(
+                db,
+                context=context,
+                conversation=conversation,
+                input_id=parsed.retry_input_id,
+                public_run_id=admission.public_run_id,
+            )
+        request_id = retry_request_id(parsed.retry_input_id)
     # The receipt targets an immutable input ID. Queue edits may change the text,
     # but must never replace its graph message or manufacture an omitted-media note.
     input_id, omitted_media = _queued_message_identity(payload)
@@ -218,7 +241,7 @@ async def accept_start(
         else:
             raise GateRejected(GateReason.INVALID_ADMISSION)
         enqueued = await post_to_inbox(
-            db, post, admitted=proof, policy_version=intake.policy.version
+            db, post, admitted=proof, policy_version=proof.policy_version
         )
     if not enqueued.created:
         # A matching AG-UI retry returned its original receipt before reaching this point.

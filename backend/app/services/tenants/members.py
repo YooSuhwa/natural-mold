@@ -208,6 +208,8 @@ async def _commit_member_change(
         context.tenant.updated_at = bump_timestamp(context.tenant.updated_at)
         await audit_service.record_event(
             command.db,
+            tenant_id=command.tenant_id,
+            company_only=True,
             actor_type="user",
             actor_user_id=command.actor.id,
             actor_email_snapshot=command.actor.email,

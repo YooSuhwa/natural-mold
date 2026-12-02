@@ -4,6 +4,7 @@ import type { AppendMessage, AttachmentAdapter } from '@assistant-ui/react'
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 
 import { ApiError } from '@/lib/api/errors'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { ConversationRunInput } from '@/lib/api/conversation-run-inputs'
 import { withResourceContextRunInput } from '@/lib/chat/context/resource-context-payload'
 import { shouldRouteComposerToServerQueue } from '@/lib/chat/message-queue/server-message-queue'
@@ -16,6 +17,7 @@ import { useIndependentJobCancelChoice } from '@/components/chat/independent-job
 import type { AgUiChatActions } from './chat-action-context'
 import { findChatMessageLink, type ChatMessageIdentity } from './chat-message-identity'
 import type { MoldyAgUiAgent } from './moldy-agent'
+import { newWebCommandId } from './web-command-id'
 
 interface ChatActionOptions {
   agent: Pick<MoldyAgUiAgent, 'readSnapshot' | 'submitQueuedInput' | 'retryFailedInput'>
@@ -28,12 +30,6 @@ interface ChatActionOptions {
   queueEnabled?: boolean
   outputPolicyVersion?: string | null
   conversationCommandsEnabled?: boolean
-}
-
-function newProtectedQueueRequestId(): string {
-  // Public command IDs are opaque. Encode the UUID's ten digits with ten distinct
-  // letters outside a–f so generated values cannot resemble a phone or postal code.
-  return crypto.randomUUID().replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)])
 }
 
 function queuedDraft(message: AppendMessage, requestId: string) {
@@ -117,7 +113,7 @@ export function useAgUiChatActions({
   const { controller: messageQueue, snapshot } = useServerMessageQueue({
     conversationId,
     outputPolicyVersion: outputPolicyVersion ?? undefined,
-    createRequestId: outputPolicyVersion ? newProtectedQueueRequestId : undefined,
+    createRequestId: newWebCommandId,
     submit,
     onClaimedRun: followClaim,
     resolveRequestInputId,
@@ -136,11 +132,7 @@ export function useAgUiChatActions({
       }
       const previous = scope.draftRequests.get(message)
       const id =
-        previous?.steer === steer
-          ? previous.id
-          : outputPolicyVersion && !steer
-            ? newProtectedQueueRequestId()
-            : crypto.randomUUID()
+        previous?.steer === steer ? previous.id : steer ? crypto.randomUUID() : newWebCommandId()
       scope.draftRequests.set(message, { steer, id })
       const signal = mounted.current.lifetime.signal
       if (steer) await messageQueue.steer(message, id)
@@ -148,7 +140,7 @@ export function useAgUiChatActions({
       await waitForChatQueueReceipt(messageQueue, id, signal)
       scope.draftRequests.delete(message)
     },
-    [messageQueue, outputPolicyVersion, queueEnabled, scope],
+    [messageQueue, queueEnabled, scope],
   )
 
   const retryFailedInput = useCallback(
@@ -156,35 +148,35 @@ export function useAgUiChatActions({
       if (mounted.current?.scope !== scope || scope.retrying.has(input.id)) return
       if (
         input.conversation_id !== conversationId ||
+        input.source !== 'chat' ||
         !input.run_id ||
         (input.status !== 'failed' && input.status !== 'claimed')
       ) {
         throw new Error('The failed input does not belong to this conversation.')
       }
       // If both the receipt and reconciliation GET were lost, reuse the original command ID.
-      const requestId = scope.retryRequests.get(input.id) ?? crypto.randomUUID()
+      const requestId = scope.retryRequests.get(input.id) ?? newWebCommandId()
       scope.retryRequests.set(input.id, requestId)
       scope.retrying.add(input.id)
       try {
-        let runId: string | null | undefined
         try {
           const accepted = await agent.retryFailedInput(input.id, requestId)
-          runId = accepted.runId
+          if (mounted.current?.scope !== scope) return
+          messageQueue.recordAcceptance(requestId, accepted)
         } catch (error) {
           if (mounted.current?.scope !== scope) return
+          if (error instanceof ApiError && conversationGateFailure(error.code)) throw error
           const reconciled = await messageQueue.reconcileRequest(requestId)
           if (!reconciled) throw error
-          runId = reconciled.run_id
         }
         if (mounted.current?.scope !== scope) return
         scope.retryRequests.delete(input.id)
-        if (runId) followClaim(runId)
         await messageQueue.refresh()
       } finally {
         scope.retrying.delete(input.id)
       }
     },
-    [scope, conversationId, agent, messageQueue, followClaim],
+    [scope, conversationId, agent, messageQueue],
   )
 
   const resolveMessageId = useCallback(

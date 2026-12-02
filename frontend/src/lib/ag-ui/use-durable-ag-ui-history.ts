@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { AssistantRuntime } from '@assistant-ui/react'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api/errors'
@@ -46,11 +46,17 @@ export function useDurableAgUiHistory({
     () => false,
   )
   const settled = useRef(onSettled)
+  const currentReadOnly = useRef(readOnly)
+  const readOnlyChanged = useRef<(() => void) | null>(null)
   const refresh = useRef<(() => void) | null>(null)
   const previousServerRun = useRef(serverActiveRunId)
   useEffect(() => {
     settled.current = onSettled
   }, [onSettled])
+  useLayoutEffect(() => {
+    currentReadOnly.current = readOnly
+    readOnlyChanged.current?.()
+  }, [readOnly])
 
   useEffect(() => {
     let mounted = true
@@ -61,7 +67,7 @@ export function useDurableAgUiHistory({
     let attaching = false
     let displayedRunId: string | null = null
     let refreshRejected = false
-    let denialCleared = false
+    let historyCleared = false
     let lastReset = session.getSnapshot().reconcileSequence
     let lastTerminal = session.getSnapshot().terminalSequence
     let notifiedTerminal = lastTerminal
@@ -132,6 +138,7 @@ export function useDurableAgUiHistory({
           return
         }
         refreshRejected = false
+        retryDelay = 200
         // A permission check can return the same pause. Preserve the user's local approval draft.
         if (
           !recheckAccess ||
@@ -157,6 +164,10 @@ export function useDurableAgUiHistory({
           error instanceof SupersededHistoryRead
         )
           return
+        if (session.getSnapshot().readPaused) {
+          retry()
+          return
+        }
         if (
           error instanceof ApiError &&
           error.status >= 400 &&
@@ -193,7 +204,7 @@ export function useDurableAgUiHistory({
       if (!mounted) return
       attaching = false
       const state = session.getSnapshot()
-      if (!state.readDenied && state.attachBlockedRunId !== publicRunId) {
+      if (!state.readDenied && !state.readPaused && state.attachBlockedRunId !== publicRunId) {
         if (sequence === state.terminalSequence) retry()
         else {
           needsRead = true
@@ -208,7 +219,7 @@ export function useDurableAgUiHistory({
       const native = thread.getState()
       // The snapshot parser only grants this marker to a current interrupt whose child and run match.
       return (
-        !readOnly &&
+        !currentReadOnly.current &&
         document.visibilityState === 'visible' &&
         !state.readDenied &&
         !state.activeRunId &&
@@ -239,20 +250,23 @@ export function useDurableAgUiHistory({
       watchLegacyApproval()
       const state = session.getSnapshot()
       const native = thread.getState()
-      if (state.readDenied && !denialCleared) {
+      if ((state.readDenied || state.readPaused) && !historyCleared) {
         if (agent.isRunning) agent.abortRun()
         if (native.isRunning) return
-        denialCleared = true
+        historyCleared = true
         wasRunning = false
         displayedRunId = null
+        completedTurn = undefined
+        thread.unstable_notifySessionReset()
+        thread.import({ headId: null, messages: [] })
+      }
+      if (state.readDenied) {
         needsRead = false
         clearTimeout(timer)
         timer = undefined
-        thread.unstable_notifySessionReset()
-        thread.import({ headId: null, messages: [] })
         return
       }
-      if (!state.readDenied) denialCleared = false
+      if (!state.readPaused) historyCleared = false
       if (state.reconcileSequence !== lastReset) {
         lastReset = state.reconcileSequence
         completedTurn = undefined
@@ -273,12 +287,17 @@ export function useDurableAgUiHistory({
         needsRead = true
       }
       if (native.isLoading || attaching || read || timer !== undefined) return
+      if (state.readPaused && document.visibilityState === 'hidden') return
+      if (state.readPaused && !needsRead) {
+        retry()
+        return
+      }
       if (needsRead) {
         void importCurrentBranch()
         return
       }
       if (
-        !readOnly &&
+        !currentReadOnly.current &&
         !state.readDenied &&
         !refreshRejected &&
         state.activeRunId !== state.attachBlockedRunId &&
@@ -337,10 +356,16 @@ export function useDurableAgUiHistory({
       session.invalidateHistoryRead()
       if (!thread.getState().isLoading) requestFreshHistory()
     }
-    if (readOnly && agent.isRunning) {
-      agent.abortRun()
-      needsRead = true
+    // The authorized display resolves the composer's read-only state. Keep its in-flight
+    // history import alive when the display arrives or is temporarily withdrawn.
+    readOnlyChanged.current = () => {
+      if (currentReadOnly.current && agent.isRunning) {
+        agent.abortRun()
+        needsRead = true
+      }
+      schedule()
     }
+    readOnlyChanged.current()
     const offSession = session.subscribe(schedule)
     const offLocalInput = agent.bindLocalInput({
       policyVersion: () =>
@@ -386,6 +411,7 @@ export function useDurableAgUiHistory({
     schedule()
     return () => {
       mounted = false
+      readOnlyChanged.current = null
       refresh.current = null
       readScope.abort()
       clearTimeout(timer)
@@ -401,7 +427,7 @@ export function useDurableAgUiHistory({
       window.removeEventListener('focus', visible)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [session, thread, agent, conversationId, readOnly, waitForInputReceipt])
+  }, [session, thread, agent, conversationId, waitForInputReceipt])
 
   useEffect(() => {
     if (serverActiveRunId === previousServerRun.current) return

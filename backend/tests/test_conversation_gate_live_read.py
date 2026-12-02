@@ -57,6 +57,7 @@ async def test_prepared_root_frame_obeys_publication_or_revocation(
 
     end = await anext(iterator)
     assert isinstance(end, bytes) and expected_code.encode() in end and b"TEXT_MESSAGE" not in end
+    assert b'"readInterrupted":true' in end
     with pytest.raises(StopAsyncIteration):
         await anext(iterator)
     if change == "publish":

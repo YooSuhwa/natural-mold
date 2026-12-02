@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
-import { once } from 'node:events'
 
+import { withDetector } from './detector-proxy.mjs'
 import { dbProof } from './db-proof.mjs'
-import { openChat, publishPolicy, request } from './fault-support.mjs'
+import { openChat, publishPolicy } from './fault-support.mjs'
 
 const companySettings = '/settings/company/guardrails'
-const operatorSettings = '/api/guardrail-model-settings'
 const webInput = '일반 웹 채팅 텍스트 입력 저장'
 const webOutput = '일반 웹 채팅 텍스트 답변·재생'
 const unavailable = '필수 한국어 검사기를 사용할 수 없어 처리를 보류합니다.'
@@ -38,53 +36,6 @@ async function entity(ctx, name, action) {
 async function status(ctx, surface, text) {
   await ctx.expect(ctx.page.locator('dt').filter({hasText: surface}).locator('..').locator('dd'))
     .toContainText(text, {timeout})
-}
-
-// A real installation-local Schift endpoint can be supplied for outage/recovery testing.
-// The same company policy and detector URL remain published across all three reads.
-async function withDetector(ctx, url, test) {
-  const upstream = new URL(url)
-  assert.equal(upstream.protocol, 'http:')
-  assert.equal(upstream.hostname, '127.0.0.1')
-  assert.equal(upstream.pathname, '/')
-  let available = true
-  const server = createServer(async (req, res) => {
-    if (!available || !['/healthz', '/detect'].includes(req.url)) {
-      res.writeHead(503).end()
-      return
-    }
-    try {
-      const chunks = []
-      for await (const chunk of req) chunks.push(chunk)
-      const result = await fetch(new URL(req.url, upstream), {
-        method: req.method,
-        headers: {
-          'content-type': 'application/json',
-          'accept-encoding': 'identity',
-          ...(req.headers['x-moldy-required-detector']
-            ? {'X-Moldy-Required-Detector': req.headers['x-moldy-required-detector']} : {}),
-        },
-        body: req.method === 'POST' ? Buffer.concat(chunks) : undefined,
-        signal: AbortSignal.timeout(10_000),
-      })
-      res.writeHead(result.status, {'content-type': 'application/json'}).end(await result.text())
-    } catch {
-      res.writeHead(503).end()
-    }
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  try {
-    const saved = await request(ctx, 'PUT', operatorSettings, {
-      enabled: true, url: 'http://127.0.0.1:' + server.address().port, credential_id: null,
-    })
-    assert.equal(saved.status(), 200)
-    return await test(value => { available = value })
-  } finally {
-    await request(ctx, 'DELETE', operatorSettings)
-    server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
-  }
 }
 
 async function checkReadiness(ctx, path) {

@@ -604,17 +604,14 @@ async def load_ag_ui_snapshot(
         )
         if policy is not None and policy.mode != "off":
             # Only fields known to originate in these scoped records can use server UUID rules.
-            verified_ids = {
-                str(conversation.id),
-                *map(str, accepted),
-                *history.lineage_checkpoint_ids,
-            }
+            verified_ids = {str(conversation.id), *map(str, accepted)}
+            verified_checkpoints = set(history.lineage_checkpoint_ids)
             if conversation.agent_id is not None:
                 verified_ids.add(str(conversation.agent_id))
             for run in accepted.values():
                 verified_ids.update(str(item) for item in (run.agent_id, run.parent_run_id) if item)
             for ref in history.messages:
-                verified_ids.update(ref.sibling_checkpoint_ids)
+                verified_checkpoints.update(ref.sibling_checkpoint_ids)
             if target and target.input_id:
                 verified_ids.add(str(target.input_id))
             snapshot = await protect_snapshot(
@@ -625,6 +622,7 @@ async def load_ag_ui_snapshot(
                 },
                 base_checkpoint=after_checkpoint,
                 verified_server_ids=verified_ids,
+                verified_checkpoint_ids=verified_checkpoints,
                 secret_values=secrets,
                 verified_input_ids={
                     str(recovered.input_id)

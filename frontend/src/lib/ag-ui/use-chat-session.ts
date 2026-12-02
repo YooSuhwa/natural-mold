@@ -13,7 +13,10 @@ interface ChatSessionOptions {
   readonly serverMessages: readonly Message[]
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
-  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
+  readonly onHistoryDisplay?: (
+    conversationId: string,
+    display: MessagesEnvelope | null | undefined,
+  ) => void
 }
 
 function createChatConnection(initial: ChatSessionOptions) {
@@ -49,7 +52,8 @@ function createChatConnection(initial: ChatSessionOptions) {
     readHistoryPage: initial.onHistoryDisplay
       ? (before, signal, isCurrent) => agent.readHistoryPage(before, signal, isCurrent)
       : undefined,
-    onSnapshot: (snapshot) => current.onHistoryDisplay?.(conversationId, snapshot.display ?? null),
+    onSnapshot: (snapshot) =>
+      current.onHistoryDisplay?.(conversationId, snapshot ? (snapshot.display ?? null) : undefined),
     getServerMessages: () => current.serverMessages,
   })
   return {

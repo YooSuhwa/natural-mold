@@ -132,15 +132,20 @@ async def record_event(
     metadata: dict[str, Any] | None = None,
     tenant_id: uuid.UUID | None = None,
     org_id: uuid.UUID | None = None,
+    company_only: bool = False,
 ) -> AuditEvent:
-    tenant_id, org_id = await event_org_scope(
-        db,
-        tenant_id=tenant_id or session_tenant(db),
-        org_id=org_id,
-        target_type=target_type,
-        target_id=target_id,
-        metadata=metadata,
-    )
+    if company_only:
+        if tenant_id is None or org_id is not None:
+            raise ValueError("company-only audit requires a company and no organization")
+    else:
+        tenant_id, org_id = await event_org_scope(
+            db,
+            tenant_id=tenant_id or session_tenant(db),
+            org_id=org_id,
+            target_type=target_type,
+            target_id=target_id,
+            metadata=metadata,
+        )
     row = AuditEvent(
         tenant_id=tenant_id,
         org_id=org_id,

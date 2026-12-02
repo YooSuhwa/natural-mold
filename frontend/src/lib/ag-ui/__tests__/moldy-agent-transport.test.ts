@@ -186,6 +186,10 @@ describe('MoldyAgUiAgent HTTP contract', () => {
               message: 'sensitive-marker',
               code: 'CONVERSATION_GATE_TIMEOUT',
               rawEvent: { body: 'sensitive-marker' },
+              metadata: {
+                moldy: { readInterrupted: true, text: 'sensitive-marker' },
+                body: 'sensitive-marker',
+              },
               usage: [{ totalTokens: 5, model: 'sensitive-marker', extension: 'sensitive-marker' }],
             },
           ]),
@@ -201,6 +205,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
         type: 'RUN_ERROR',
         code: 'CONVERSATION_GATE_TIMEOUT',
         message: 'gate_unavailable',
+        metadata: { moldy: { readInterrupted: true } },
         usage: [{ totalTokens: 5 }],
       },
       { source: 'attach', runId: publicRunId },
@@ -268,7 +273,10 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     agent.state = { privateValue: 'ignored' }
     await agent.runAgent({
       runId: publicRunId,
-      context: [{ description: 'system', value: 'ignored client context' }],
+      context: [
+        { description: 'system', value: 'ignored client context' },
+        { description: 'Moldy web command', value: 'moldy-' + 'b'.repeat(32) },
+      ],
       forwardedProps: {
         unrelated: 'ignored',
         runConfig: { moldy: { attachmentIds: [attachmentId] } },
@@ -277,6 +285,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     })
     const body = JSON.parse(String(calls[0].init.body))
     expect(body).toMatchObject({
+      runId: publicRunId,
       messages: [message],
       state: {},
       context: [],
@@ -935,5 +944,24 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     expect(calls.map(({ method, url }) => [method, url.pathname])).toEqual([
       ['POST', `${base}/runs`],
     ])
+  })
+
+  it('retries by the accepted input ID without resending locally held text', async () => {
+    const calls = intercept(() => primaryResponse(publicRunId).response)
+    const agent = agentWithMessage()
+    const sourceInputId = '0cfbb0a7-420e-4376-8669-261f5bb9c7c4'
+    const accepted = await agent.retryFailedInput(sourceInputId, publicRunId)
+    expect(accepted.inputId).toBe('pending-input')
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      threadId,
+      runId: publicRunId,
+      protocolVersion: '1.0',
+      messages: [],
+      state: {},
+      tools: [],
+      context: [],
+      forwardedProps: { moldy: { operation: 'retry', retryInputId: sourceInputId } },
+    })
   })
 })

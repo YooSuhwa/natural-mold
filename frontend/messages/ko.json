@@ -2971,6 +2971,7 @@
     },
     "page": {
       "historyUnavailable": "이 대화를 열 수 없어요.",
+      "historyReadPaused": "대화를 안전하게 표시할 수 있는지 다시 확인하고 있어요. 확인되면 자동으로 열려요.",
       "loadOlderHistory": "이전 메시지 불러오기",
       "loadingOlderHistory": "이전 메시지를 불러오는 중",
       "olderHistoryFailed": "이전 메시지를 불러오지 못했어요. 다시 시도해 주세요.",

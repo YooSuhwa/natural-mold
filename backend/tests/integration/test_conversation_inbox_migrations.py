@@ -1,31 +1,24 @@
 """Existing companies keep their opt-ins across the three inbox migrations on PostgreSQL."""
 
-import asyncio
 from uuid import uuid4
 
 import pytest
 from alembic.config import Config
 from sqlalchemy import MetaData, create_engine, insert, inspect, select, text, update
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session
 
 from alembic import command
 from app.config import settings
-from app.models.conversation import Conversation
-from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.organization import Tenant
-from app.schemas.independent_chat_job import IndependentJobCreate
-from app.services.independent_jobs import accept_independent_job
-from tests.authz.i06_rls_lab import BACKEND, RlsLab, async_url, rls_lab
-from tests.feature_setting_helpers import company_allows_independent_work
-from tests.integration.test_independent_chat_job_idempotency import _accepted_parent
+from tests.authz.head_template_database import alembic_config
+from tests.authz.i06_rls_lab import RlsLab, async_url, rls_lab
+from tests.integration.test_independent_chat_job_storage import _seed as seed_handoffs
 
 pytestmark = pytest.mark.integration
 
 
 def migration_config(lab: RlsLab) -> Config:
-    cfg = Config(str(BACKEND / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
-    cfg.attributes["database_url"] = async_url(lab.admin_url)
+    cfg = alembic_config(lab.admin_url)
     command.downgrade(cfg, "i61_steer_attachments")
     # Exercise this part of the upgrade as an ordinary table owner, subject to FORCE RLS.
     # The throwaway role already has DML grants, but no superuser or BYPASSRLS privilege.
@@ -142,10 +135,8 @@ def test_a_default_keeps_the_work_only_for_companies_that_used_it(
     notices, tasks = "chat.work_notifications", "agents.async_subagents"
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
-    company_allows_independent_work(monkeypatch)
     with rls_lab() as lab:
-        asyncio.run(seed_old_job(lab))  # at head: one company has independent work stored
-        cfg = migration_config(lab)
+        cfg = seed_legacy_work(lab)
         with lab.admin.connect() as db:
             used = db.scalar(text("select tenant_id from independent_chat_jobs limit 1"))
         assert used is not None
@@ -173,49 +164,72 @@ def test_a_default_keeps_the_work_only_for_companies_that_used_it(
         assert after[unused] == {"features": {"other": True}}
 
 
-async def seed_old_job(lab: RlsLab) -> None:
-    engine = create_async_engine(async_url(lab.admin_url))
-    try:
-        sessions = async_sessionmaker(engine, expire_on_commit=False)
-        ctx, parent_id, run_id, child_id = await _accepted_parent(sessions)
-        async with sessions() as db:
-            parent = await db.get(Conversation, parent_id)
-            assert parent is not None
-            await accept_independent_job(
-                db,
-                parent,
-                run_id,
-                IndependentJobCreate(
-                    request_id=uuid4(), target_id=child_id, instruction="User task"
-                ),
-                ctx,
-            )
-            db.add(
-                ConversationRunSteer(
-                    conversation_id=parent_id,
-                    run_id=run_id,
-                    user_id=ctx.user_id,
-                    org_id=ctx.org_id,
-                    tenant_id=ctx.tenant_id,
-                    client_request_id=uuid4(),
-                    sequence=1,
-                    text="User steer",
+def seed_legacy_work(lab: RlsLab) -> Config:
+    command.downgrade(alembic_config(lab.admin_url), "i67_workflow_edit_conversation")
+    with Session(lab.admin) as db, db.begin():
+        seed_handoffs(db, lab.tenant_a)
+
+    # The legacy inbox has no admission columns. Write its claimed inputs at i61,
+    # where they belong, before exercising the historical round trip.
+    cfg = migration_config(lab)
+    catalog = MetaData()
+    with lab.admin.begin() as db:
+        catalog.reflect(
+            db,
+            only=("independent_chat_jobs", "conversation_run_inputs", "conversation_run_steers"),
+            resolve_fks=False,
+        )
+        jobs = db.execute(select(catalog.tables["independent_chat_jobs"])).mappings().all()
+        for job in jobs:
+            db.execute(
+                catalog.tables["conversation_run_inputs"]
+                .insert()
+                .values(
+                    id=uuid4(),
+                    conversation_id=job["child_conversation_id"],
+                    agent_id=job["child_agent_id"],
+                    user_id=job["user_id"],
+                    run_id=job["child_run_id"],
+                    client_request_id=str(job["id"]),
+                    source="chat",
+                    status="claimed",
+                    priority=0,
+                    position=1,
+                    revision=1,
+                    input_payload={"messages": [{"role": "user", "content": "User task"}]},
+                    attachment_ids=[],
+                    claimed_at=job["created_at"],
+                    created_at=job["created_at"],
+                    updated_at=job["created_at"],
                 )
             )
-            await db.commit()
-    finally:
-        await engine.dispose()
+        parent = jobs[0]
+        db.execute(
+            catalog.tables["conversation_run_steers"]
+            .insert()
+            .values(
+                id=uuid4(),
+                conversation_id=parent["parent_conversation_id"],
+                run_id=parent["parent_run_id"],
+                user_id=parent["user_id"],
+                org_id=parent["org_id"],
+                tenant_id=parent["tenant_id"],
+                client_request_id=uuid4(),
+                sequence=1,
+                text="User steer",
+                created_at=parent["created_at"],
+            )
+        )
+    return cfg
 
 
 def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A user-started independent job, its input, and a user steer work on i57.
+    # User-started independent jobs, their inputs, and a user steer work on i57.
     # Substituting new delivery/ownership data on those same rows must prevent its loss.
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
-    company_allows_independent_work(monkeypatch)
     with rls_lab() as lab:
-        asyncio.run(seed_old_job(lab))
-        cfg = migration_config(lab)
+        cfg = seed_legacy_work(lab)
         with lab.admin.begin() as db:
             db.exec_driver_sql("UPDATE conversation_run_steers SET attachment_ids = '[\"upload\"]'")
         with pytest.raises(RuntimeError, match="instructions carry attachments or references"):
@@ -249,10 +263,13 @@ def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch
             resolve_fks=False,
         )
 
-        def saved_rows() -> dict[str, dict[str, object]]:
+        def saved_rows() -> dict[str, list[dict[str, object]]]:
             with lab.admin.connect() as db:
                 return {
-                    name: dict(db.execute(select(table)).mappings().one())
+                    name: [
+                        dict(row)
+                        for row in db.execute(select(table).order_by(table.c.id)).mappings()
+                    ]
                     for name, table in catalog.tables.items()
                 }
 
@@ -292,7 +309,7 @@ def test_inbox_downgrade_preserves_accepted_work(monkeypatch: pytest.MonkeyPatch
                     db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one()
                     == "i60_conversation_message_replies"
                 )
-                assert db.scalar(select(table.c[column])) == new_value
+                assert set(db.scalars(select(table.c[column]))) == {new_value}
                 db.execute(update(table).values({column: previous}))
 
         command.downgrade(cfg, "i57_guardrail_warning_history")

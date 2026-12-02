@@ -117,6 +117,8 @@ async def record_tenant_acceptance(mutation: OrgMutationRequest, facts: TenantJo
     for action, target_type, target_id in events:
         await audit_service.record_event(
             mutation.db,
+            tenant_id=invitation.tenant_id,
+            company_only=True,
             actor_type="user",
             actor_user_id=user.id,
             actor_email_snapshot=user.email,

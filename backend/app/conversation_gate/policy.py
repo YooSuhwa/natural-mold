@@ -41,7 +41,8 @@ from app.schemas.conversation_gate import (
 )
 from app.services.tenants.versioning import etag
 
-LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v1"
+LEGACY_LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v1"
+LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v2"
 LOCAL_DETECTOR_PACKS: Final = ("common", "kr")
 _GATE_REVISION: Final = "conversation-gate-v1"
 _READ_KEY: Final = secrets.token_bytes(32)
@@ -201,7 +202,10 @@ class GatePolicy:
         return packs
 
     def supports_inspection(self, direction: Direction) -> bool:
-        if self.required_detector == "common" and self.detector_version != LOCAL_DETECTOR_VERSION:
+        if self.required_detector == "common" and self.detector_version not in {
+            LOCAL_DETECTOR_VERSION,
+            LEGACY_LOCAL_DETECTOR_VERSION,
+        }:
             return False
         supported = self.active_detector_packs() | {"jailbreak"}
         return all(

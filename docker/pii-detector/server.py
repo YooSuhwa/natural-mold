@@ -13,8 +13,9 @@ conversation gate. An unmapped entity makes that inspection unavailable.
 
 PII_DETECTOR_API_KEY, when set, is required as a bearer token. Compose leaves it unset: the
 service publishes no host port and the skill sandboxes cannot reach the Compose network.
-Without the pinned checkpoint the service stays up and answers 503 ``model_missing``, so the
-backend uses its rules pack and the rest of the stack starts normally.
+Without the pinned checkpoint the service stays up and answers 503 ``model_missing``.
+Optional guardrails can still use their rules pack. Protected web paths that require
+this detector pause until the pinned model is available.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Literal
 
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -44,6 +46,9 @@ WORKERS = int(os.environ.get("PII_DETECTOR_WORKERS", "2"))
 MAX_BODY_BYTES = 1 << 20
 MAX_TEXTS = 64
 QUEUE_TIMEOUT_SECONDS = 10.0
+# Leave most of the two-second mandatory inspection budget for inference and transport.
+REQUIRED_QUEUE_TIMEOUT_SECONDS = 0.5
+REQUIRED_QUEUE_CAPACITY = 4 * WORKERS
 MODEL_NAME = f"{REPO_ID}@{REVISION[:8]}"
 
 # schift labels -> the ko-pii label names the backend packs use (app/guardrails/detectors.py).
@@ -81,7 +86,22 @@ IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 schift = importlib.import_module("schift_ko_pii.detect")
 
 _slots = threading.BoundedSemaphore(WORKERS)
+_required_waiters = threading.BoundedSemaphore(REQUIRED_QUEUE_CAPACITY)
 _ready = threading.Event()
+
+
+def _acquire_slot(*, required: bool) -> Literal["queue_full", "queue_timeout"] | None:
+    """Acquire one inference slot, or report why it could not be reserved."""
+    if not required:
+        return None if _slots.acquire(timeout=QUEUE_TIMEOUT_SECONDS) else "queue_timeout"
+    if _slots.acquire(blocking=False):
+        return None
+    if not _required_waiters.acquire(blocking=False):
+        return "queue_full"
+    try:
+        return None if _slots.acquire(timeout=REQUIRED_QUEUE_TIMEOUT_SECONDS) else "queue_timeout"
+    finally:
+        _required_waiters.release()
 
 
 def _entity(result: dict, required: bool) -> str:
@@ -165,7 +185,9 @@ class Handler(BaseHTTPRequestHandler):
         if not _ready.is_set():
             self._send(503, {"error": "model_missing"})
             return
-        if not _slots.acquire(timeout=0 if required_model is not None else QUEUE_TIMEOUT_SECONDS):
+        capacity_error = _acquire_slot(required=required_model is not None)
+        if capacity_error:
+            self.log_message("inference unavailable: %s", capacity_error)
             self._send(503, {"error": "busy"})
             return
         try:

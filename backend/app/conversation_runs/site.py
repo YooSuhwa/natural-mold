@@ -4,7 +4,7 @@
 A run goes to a worker only while a worker that takes its job type is alive (chat runs
 ``conversation.run``, trigger firings ``trigger.run``, Agent API runs ``agent_api.run``);
 otherwise it runs in the process that accepted it. Agent-started background tasks and
-protected chat jobs (``conversation.run@v2``) keep their worker assignment when the last
+versioned protected chat jobs keep their worker assignment when the last
 compatible worker goes away.
 """
 
@@ -31,8 +31,9 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 RUN_JOB: Final = "conversation.run"
-GATED_RUN_JOB: Final = "conversation.run@v2"
-CHAT_JOBS: Final = (RUN_JOB, GATED_RUN_JOB)
+LEGACY_GATED_RUN_JOB: Final = "conversation.run@v2"
+GATED_RUN_JOB: Final = "conversation.run@v3"
+CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
 # What a run worker serves. Other workers never take these: agent runs have their own
@@ -117,7 +118,10 @@ async def require_gate_capable_workers(platform: Callable[[], Any]) -> None:
             fleet = await _live_worker_types(db)
     except SQLAlchemyError:
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE) from None
-    if any(RUN_JOB in types and GATED_RUN_JOB not in types for types in fleet):
+    if any(
+        GATED_RUN_JOB not in types and (RUN_JOB in types or LEGACY_GATED_RUN_JOB in types)
+        for types in fleet
+    ):
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 
 
@@ -198,7 +202,9 @@ async def runs_held_by_workers(
     for job_type, key, resource, leased in rows:
         run_key = key if job_type in CHAT_JOBS else resource
         if run_key and (
-            job_type == GATED_RUN_JOB or leased or await run_worker_alive(platform, job_type)
+            job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB)
+            or leased
+            or await run_worker_alive(platform, job_type)
         ):
             held.add(uuid.UUID(run_key))
         elif run_key and job_type == RUN_JOB:

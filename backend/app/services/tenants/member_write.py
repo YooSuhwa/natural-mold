@@ -12,7 +12,7 @@ from app.authz.org_control import OrgControlActor
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
 from app.models.organization import Tenant, TenantMember, TenantRoleGrant
 from app.services.tenants.versioning import require_current_version
-from app.tenancy.context import ensure_tenant_active
+from app.tenancy.context import ensure_tenant_active, resolve_tenant_context
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +50,7 @@ async def lock_tenant_member_write(
     order) before the children: company role/status changes record a revocation marker in
     each organization (8.6, ``membership_sync``)."""
     db = command.db
+    await resolve_tenant_context(db, command.actor, command.tenant_id)
     with db.no_autoflush:
         orgs = None if lock_organizations else ()
         locked = await lock_tenant_org_write(db, command.tenant_id, orgs)

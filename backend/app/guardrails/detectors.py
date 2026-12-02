@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
+from ko_pii.core.types import DetectionResult
 from ko_pii.detect import detect_all
 
 from app.marketplace.secret_scan import SECRET_CONTENT_PATTERNS
@@ -32,6 +33,7 @@ class Finding:
     end: int
     score: float
     pack: str
+    possible_attributive_verb: bool = field(default=False, compare=False, repr=False)
 
 
 class DetectorPack(Protocol):
@@ -49,6 +51,31 @@ _COMMON_LABELS = frozenset({"EMAIL", "CARD", "IP"})
 # Same pattern as Presidio's KrRrnRecognizer: date-shaped front, gender digit 1-4, no checksum.
 _RRN_PATTERN = re.compile(r"(?<!\d)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])-?[1-4]\d{6}(?!\d)")
 
+# ko-pii 1.15.2 strips 는 as a topic particle before checking the verb ending
+# 드리는. Confirm the verb reading from the original object + predicate + noun.
+_ACCUSATIVE_END = re.compile(r"(?:[가-힣]|\[[가-힣]{1,16}\])[을를][ \t]+\Z")
+_HONORIFIC_STEM = re.compile(r"[가-힣]?[아어여와워해줘봐]드리")
+_ATTRIBUTIVE_NOUN = re.compile(
+    r"는[ \t]+(?:[A-Za-z가-힣]{1,16}[ \t]+){0,2}[가-힣]{1,16}(?:예요|이에요|입니다|이다)(?!\w)"
+)
+
+
+def _possible_attributive_verb(text: str, result: DetectionResult) -> bool:
+    if result.label != "PERSON" or not _HONORIFIC_STEM.fullmatch(text, result.start, result.end):
+        return False
+    evidence = result.evidence
+    # Field labels, titles, learned names and unfamiliar evidence retain the finding.
+    return bool(
+        "pos:particle(는)" in evidence
+        and all(
+            signal in {"pos:particle(는)", "origin:korean", "pos:deterministic_pii_nearby"}
+            or signal.startswith(("pos:surname(", "pos:name_likelihood("))
+            for signal in evidence
+        )
+        and _ACCUSATIVE_END.search(text, max(0, result.start - 32), result.start)
+        and _ATTRIBUTIVE_NOUN.match(text, result.end)
+    )
+
 
 def _ko_pii(
     text: str,
@@ -58,7 +85,14 @@ def _ko_pii(
     exclude: Iterable[str] | None = None,
 ) -> list[Finding]:
     return [
-        Finding(d.label, d.start, d.end, float(d.confidence), pack)
+        Finding(
+            d.label,
+            d.start,
+            d.end,
+            float(d.confidence),
+            pack,
+            possible_attributive_verb=_possible_attributive_verb(text, d),
+        )
         for d in detect_all(text, include=include, exclude=exclude)
     ]
 

@@ -20,3 +20,7 @@ export function conversationGateFailure(code: unknown) {
   }
   return { code, notice: notices[code as keyof typeof notices] }
 }
+
+export function conversationGateFailureFromError(error: unknown) {
+  return error instanceof Error && 'code' in error ? conversationGateFailure(error.code) : undefined
+}

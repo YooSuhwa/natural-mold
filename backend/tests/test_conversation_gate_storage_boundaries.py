@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -91,7 +91,7 @@ async def test_inbox_rejects_missing_changed_or_retargeted_input(db: AsyncSessio
 
 async def test_checked_text_pin_belongs_to_the_first_queue_write(db: AsyncSession) -> None:
     ctx = unit_context(TEST_USER_ID)
-    message_id = uuid4()
+    message_id = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
     text = "contact me at synthetic@example.com"
     post = UserMessage(
         await seed_conversation_with_agent(),

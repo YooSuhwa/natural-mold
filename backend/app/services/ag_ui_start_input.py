@@ -58,6 +58,11 @@ def web_request_id(public_run_id: str) -> str:
     return "agui:" + hashlib.sha256(public_run_id.encode()).hexdigest()
 
 
+def retry_request_id(source_input_id: UUID) -> str:
+    """All fresh attempts to retry the same failed turn share one queue key."""
+    return f"agui-retry:{source_input_id.hex}"
+
+
 def start_message_id(
     conversation_id: UUID, public_run_id: str, public_message_id: str, *, protected: bool = False
 ) -> str:

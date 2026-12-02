@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url'
 const script = fileURLToPath(new URL('./db_proof.py', import.meta.url))
 const python = path.resolve(path.dirname(script), '../../backend/.venv/bin/python')
 
-/** A single read-only snapshot of the browser's disposable verify-moldy database. */
-export function dbProof(state, conversationId, markers = []) {
-  const input = {
+const options = { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }
+
+function proofInput(state, conversationId, markers) {
+  return JSON.stringify({
     pgData: state.PG_DATA,
     runDir: state.RUN_DIR,
     port: Number(state.PG_PORT),
@@ -17,14 +18,11 @@ export function dbProof(state, conversationId, markers = []) {
     database: state.PG_DATABASE,
     conversationId,
     markers,
-  }
-  const result = JSON.parse(
-    execFileSync(python, [script], {
-      input: JSON.stringify(input),
-      encoding: 'utf8',
-      maxBuffer: 4 * 1024 * 1024,
-    }),
-  )
+  })
+}
+
+function withFixtureCalls(state, output) {
+  const result = JSON.parse(output)
   const logs = path.join(state.RUN_DIR, 'logs')
   const files = readdirSync(logs).filter((name) => /^(backend|worker[^/]*)\.log$/.test(name))
   result.fixtureCallsByProcess = Object.fromEntries(files.map(name => {
@@ -33,4 +31,23 @@ export function dbProof(state, conversationId, markers = []) {
   }))
   result.fixtureCalls = Object.values(result.fixtureCallsByProcess).reduce((total, n) => total + n, 0)
   return result
+}
+
+/** A single read-only snapshot of the browser's disposable verify-moldy database. */
+export function dbProof(state, conversationId, markers = []) {
+  const input = proofInput(state, conversationId, markers)
+  return withFixtureCalls(state, execFileSync(python, [script], { ...options, input }))
+}
+
+/** Let the browser's local detector relay serve the app while Python inspects PostgreSQL. */
+export async function dbProofAsync(state, conversationId, markers = []) {
+  const input = proofInput(state, conversationId, markers)
+  const output = await new Promise((resolve, reject) => {
+    const child = execFile(python, [script], options, (error, stdout) => {
+      if (error) reject(error)
+      else resolve(stdout)
+    })
+    child.stdin.end(input)
+  })
+  return withFixtureCalls(state, output)
 }

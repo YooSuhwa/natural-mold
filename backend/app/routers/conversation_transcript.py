@@ -66,16 +66,18 @@ async def list_messages(
                 verified_ids.update(
                     str(item) for item in (run.id, run.agent_id, run.parent_run_id) if item
                 )
-        if history.active_checkpoint_id:
-            verified_ids.add(history.active_checkpoint_id)
+        verified_checkpoints = (
+            {history.active_checkpoint_id} if history.active_checkpoint_id else set()
+        )
         for row in history.messages:
             if row.branch_checkpoint_id:
-                verified_ids.add(row.branch_checkpoint_id)
-            verified_ids.update(row.sibling_checkpoint_ids)
+                verified_checkpoints.add(row.branch_checkpoint_id)
+            verified_checkpoints.update(row.sibling_checkpoint_ids)
         history = await protect_transcript(
             history,
             policy,
             verified_server_ids=verified_ids,
+            verified_checkpoint_ids=verified_checkpoints,
             secret_values=await collect_conversation_secret_values(db, conv, context),
             verified_input_ids=await verified_transcript_input_ids(
                 db, conv.id, context, history.messages

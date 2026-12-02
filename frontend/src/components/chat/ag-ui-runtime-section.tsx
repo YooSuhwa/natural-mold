@@ -15,6 +15,7 @@ import { useAgUiRuntime, type AgUiInterrupt } from '@assistant-ui/react-ag-ui'
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
+import { webComposerContext } from '@/lib/ag-ui/web-command-id'
 import { currentAgUiApprovalKey } from '@/lib/ag-ui/approval-admission'
 import { AgUiActivityProvider } from '@/lib/ag-ui/activity-context'
 import { MOLDY_AG_UI_DATA_UI } from '@/lib/ag-ui/activity-data-ui'
@@ -33,6 +34,7 @@ import { useDurableAgUiHistory } from '@/lib/ag-ui/use-durable-ag-ui-history'
 import { ALL_DATA_UI } from '@/lib/chat/data-ui'
 import { blocksInputRetry } from '@/lib/chat-runs/recovery-error'
 import { conversationKeys } from '@/lib/hooks/use-conversations'
+import { withholdConversationTitle } from '@/lib/hooks/use-conversation-title'
 import { terminalRunNotice } from '@/lib/chat/run-terminal-notice'
 import { AgUiSubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
@@ -52,7 +54,10 @@ interface AgUiRuntimeSectionProps {
   readonly feedbackAdapter?: FeedbackAdapter
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
-  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
+  readonly onHistoryDisplay?: (
+    conversationId: string,
+    display: MessagesEnvelope | null | undefined,
+  ) => void
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly serverActiveRunId?: string | null
@@ -80,7 +85,12 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const queryClient = useQueryClient()
   const previousPolicy = useRef<string | null | undefined>(undefined)
   const policyVersion = state.snapshot ? (state.snapshot.outputPolicyVersion ?? null) : undefined
+  const historyWithheld = state.readPaused || state.readDenied
   useLayoutEffect(() => {
+    if (historyWithheld) {
+      previousPolicy.current = 'withheld'
+      return withholdConversationTitle(queryClient, agentId, conversationId)
+    }
     if (policyVersion === undefined || previousPolicy.current === policyVersion) return
     const firstRead = previousPolicy.current === undefined
     previousPolicy.current = policyVersion
@@ -92,7 +102,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       conversationKeys.globalPagesRoot,
     ])
       void queryClient.resetQueries({ queryKey })
-  }, [conversationId, agentId, policyVersion, queryClient])
+  }, [conversationId, agentId, policyVersion, historyWithheld, queryClient])
   const adapters = useMemo(
     () => ({
       history: session.history,
@@ -104,6 +114,10 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   )
   const runtime = useAgUiRuntime({
     agent,
+    getRunContext:
+      !threadProps.chatPreset || threadProps.chatPreset === 'conversation'
+        ? webComposerContext
+        : undefined,
     onError: (error) => {
       const gate = 'code' in error && conversationGateFailure(error.code)
       if (gate) toast.error(gateNotice(gate.notice))
@@ -209,6 +223,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     return (
       <p role="alert" className="p-4 text-sm text-muted-foreground">
         {t('historyUnavailable')}
+      </p>
+    )
+  }
+  if (state.readPaused) {
+    return (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        {t('historyReadPaused')}
       </p>
     )
   }

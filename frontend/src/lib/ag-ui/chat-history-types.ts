@@ -2,6 +2,7 @@ import { isInboxAuthor, isSteerAuthor } from '@/lib/chat/inbox-message'
 import type { Interrupt, Message } from '@ag-ui/core'
 import { ActivitySnapshotEventSchema, InterruptSchema, MessageSchema } from '@ag-ui/core/schemas'
 import { z } from 'zod'
+import { ApiError } from '@/lib/api/errors'
 import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
 import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
@@ -492,6 +493,11 @@ const standardErrors = new Set([
 ])
 
 /** Official AG-UI schemas accept extension fields. Only the Moldy public contract enters the SDK. */
+export function requireSameHistoryPolicy(previous: WireChatSnapshot, next: WireChatSnapshot) {
+  if (previous.outputPolicyVersion !== next.outputPolicyVersion)
+    throw new ApiError(409, 'AG_UI_SNAPSHOT_REQUIRED', 'The chat disclosure policy changed.')
+}
+
 export function parseWireChatSnapshot(raw: unknown, expectedThreadId: string): WireChatSnapshot {
   const parsed = envelope.safeParse(raw)
   if (!parsed.success || parsed.data.threadId !== expectedThreadId) {

@@ -9,6 +9,7 @@ import type {
 import { editableInputFromMessage, queueItemFromInput } from './queue-message-projection'
 import type {
   QueueOperationState,
+  QueueRunStartAcceptance,
   ServerMessageQueueController,
   ServerMessageQueueOptions,
   ServerMessageQueueSnapshot,
@@ -74,6 +75,9 @@ export function createServerMessageQueue(
     lastOperation = operation
     emit()
   }
+  const recordAcceptance = (requestId: string, receipt: QueueRunStartAcceptance) => {
+    setOperation(claimedRuns.recordAccepted(receipt, requestId))
+  }
   const failUnknownInput = (inputId: string): void => {
     setOperation({ kind: 'failed', requestId: inputId, message: `Unknown queue item ${inputId}` })
   }
@@ -125,7 +129,7 @@ export function createServerMessageQueue(
     try {
       const accepted = await callbacks.submit(message, { strategy, requestId })
       rejectedSubmission = null
-      setOperation(claimedRuns.recordAccepted(accepted, requestId))
+      recordAcceptance(requestId, accepted)
       try {
         await readList()
       } catch (error) {
@@ -247,6 +251,7 @@ export function createServerMessageQueue(
         emit()
       }
     },
+    recordAcceptance,
     reconcileRequest: async (requestId) => {
       setOperation({ kind: 'reconciling', requestId })
       return readList()

@@ -4,6 +4,7 @@ import type { RunActivity } from '@/lib/chat/activity-types'
 import { selectDeepAgentsState, type DeepAgentsStateSnapshot } from '@/lib/chat/deepagents-state'
 import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode, type RecoveryErrorCode } from '@/lib/chat-runs/recovery-error'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { Message as MoldyMessage } from '@/lib/types'
 import { anySignal, withOrgScopeSignal } from '@/lib/org-scope/org-scope-signal'
 import { restoreAgUiNativeActivities } from './activity-native-restore'
@@ -37,6 +38,7 @@ export interface AgUiChatSessionState {
   readonly activeRunId: string | null
   readonly physicalRunId: string | null
   readonly readDenied: boolean
+  readonly readPaused: boolean
   readonly reconcileSequence: number
   readonly attachBlockedRunId: string | null
   readonly terminalSequence: number
@@ -65,7 +67,7 @@ interface SessionOptions {
     afterCheckpointId: string,
     signal: AbortSignal,
   ) => Promise<unknown>
-  readonly onSnapshot?: (snapshot: WireChatSnapshot) => void
+  readonly onSnapshot?: (snapshot: WireChatSnapshot | null) => void
 }
 
 const initialState = (): AgUiChatSessionState => ({
@@ -84,6 +86,7 @@ const initialState = (): AgUiChatSessionState => ({
   activeRunId: null,
   physicalRunId: null,
   readDenied: false,
+  readPaused: false,
   reconcileSequence: 0,
   attachBlockedRunId: null,
   terminalSequence: 0,
@@ -116,6 +119,13 @@ export class SupersededHistoryRead extends DOMException {
 
 const CHECKPOINT_RETRY_DELAYS = [200, 400, 800] as const
 
+function historyFailure(error: unknown) {
+  if (!(error instanceof ApiError)) return
+  if (error.status === 401 || error.status === 403 || error.status === 404) return 'denied'
+  const gate = conversationGateFailure(error.code)
+  if (gate) return error.status === 503 && gate.notice === 'gate_unavailable' ? 'paused' : 'denied'
+}
+
 function waitForCheckpointRead(delay: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve()
   return new Promise((resolve) => {
@@ -144,6 +154,7 @@ export function createAgUiChatSession({
   let state = initialState()
   let disposed = false
   let lastResetRunId: string | null = null
+  let lastResetPolicy: string | undefined
   let locallyAcceptedId: string | null = null
   let readGeneration = 0
   let retryWait: AbortController | null = null
@@ -183,16 +194,23 @@ export function createAgUiChatSession({
     readAccess = new AbortController()
   }
 
-  function revokeRead() {
+  function withholdHistory(reason: 'paused' | 'denied') {
     locallyAcceptedId = null
-    cancelHistoryReads()
     resetEventOwners()
     publish({
       ...initialState(),
-      readDenied: true,
+      readDenied: reason === 'denied',
+      readPaused: reason === 'paused',
+      attachBlockedRunId: reason === 'paused' ? state.attachBlockedRunId : null,
       terminalSequence: state.terminalSequence,
       reconcileSequence: state.reconcileSequence,
     })
+    onSnapshot?.(null)
+  }
+
+  function discardStaleSelection(error: unknown) {
+    if (state.snapshot && error instanceof ApiError && error.code === 'AG_UI_SNAPSHOT_REQUIRED')
+      withholdHistory('paused')
   }
 
   async function readSelectedSnapshot(signal: AbortSignal, isCurrent: () => boolean) {
@@ -210,8 +228,8 @@ export function createAgUiChatSession({
         )
           throw error
         // The authorized selection changed while the server assembled this GET.
-        // Retire its approval evidence without scheduling a separate history read.
-        if (state.interrupts.length) publish({ interrupts: [] })
+        // Conceal the obsolete projection while this GET retries the authorized selection.
+        if (state.snapshot) withholdHistory('paused')
         const delay = CHECKPOINT_RETRY_DELAYS[attempt]
         if (delay === undefined) throw error
         const waiting = new AbortController()
@@ -258,6 +276,8 @@ export function createAgUiChatSession({
           if (olderCursor && olderCursor !== state.olderCursor) throw new SupersededHistoryRead()
           const page = await readHistoryPage(olderCursor ?? null, readSignal, isCurrent)
           if (!isCurrent()) throw new SupersededHistoryRead()
+          if (previous && previous.outputPolicyVersion !== page.snapshot.outputPolicyVersion)
+            withholdHistory('paused')
           snapshot =
             previous && olderCursor
               ? prependHistoryPage(previous, page, olderCursor, state.olderTipMessageId)
@@ -277,7 +297,9 @@ export function createAgUiChatSession({
             paging = older
           }
         } catch (error) {
-          if (!isCurrent() || error instanceof SupersededHistoryRead) throw error
+          if (!isCurrent() || error instanceof SupersededHistoryRead || historyFailure(error))
+            throw error
+          discardStaleSelection(error)
           snapshot = undefined
           paging = undefined
           // A changed branch or upgraded server can require the full authorized transcript.
@@ -290,7 +312,8 @@ export function createAgUiChatSession({
           snapshot = appendAgUiTurn(delta, previous, turnRunId, getServerMessages())
           paging = state
         } catch (error) {
-          if (!isCurrent()) throw error
+          if (!isCurrent() || historyFailure(error)) throw error
+          discardStaleSelection(error)
           // The selected branch or worker state changed. Read the authoritative history.
         }
       }
@@ -298,8 +321,9 @@ export function createAgUiChatSession({
       readSignal.throwIfAborted()
       if (!isCurrent()) throw new SupersededHistoryRead()
       if (snapshot.threadId !== conversationId) throw new Error('Chat history thread mismatch.')
-      const policyChanged =
-        previous && previous.outputPolicyVersion !== snapshot.outputPolicyVersion
+      const policyChanged = previous
+        ? previous.outputPolicyVersion !== snapshot.outputPolicyVersion
+        : lastResetRunId !== null && lastResetPolicy !== snapshot.outputPolicyVersion
       if (policyChanged) lastResetRunId = null
       const repository = buildAgUiChatRepository(
         snapshot,
@@ -335,6 +359,7 @@ export function createAgUiChatSession({
             ? state.followupRunId
             : null,
         readDenied: false,
+        readPaused: false,
         attachBlockedRunId:
           !policyChanged && snapshot.activeRunId === state.attachBlockedRunId
             ? state.attachBlockedRunId
@@ -371,17 +396,16 @@ export function createAgUiChatSession({
       onSnapshot?.(snapshot)
       return repository
     } catch (error) {
-      if (orgSignal?.aborted && !disposed && !state.readDenied) revokeRead()
+      if (orgSignal?.aborted && !disposed && !state.readDenied) {
+        cancelHistoryReads()
+        withholdHistory('denied')
+      }
       readSignal.throwIfAborted()
       if (!isCurrent()) throw new SupersededHistoryRead()
-      if (
-        error instanceof ApiError &&
-        (error.status === 401 ||
-          error.status === 403 ||
-          error.status === 404 ||
-          error.code.startsWith('CONVERSATION_GATE_'))
-      ) {
-        revokeRead()
+      const failure = historyFailure(error)
+      if (failure) {
+        cancelHistoryReads()
+        withholdHistory(failure)
       }
       throw error
     }
@@ -396,6 +420,7 @@ export function createAgUiChatSession({
         try {
           return { ...(await refreshRepository({ initial: true })), unstable_resume: false }
         } catch (error) {
+          if (state.readPaused && !disposed) return { messages: [], unstable_resume: false }
           // The SDK will import this result and reports every rejection as a load failure.
           // If the branch changed during its first GET, finish loading the current branch.
           if (!(error instanceof SupersededHistoryRead) || disposed || state.readDenied) throw error
@@ -415,7 +440,7 @@ export function createAgUiChatSession({
     runId: string
     physicalRunId: string | null
   }) {
-    if (disposed || state.readDenied) return
+    if (disposed || state.readDenied || state.readPaused) return
     invalidateHistoryRead()
     locallyAcceptedId = runId
     if (!physicalRunId) return
@@ -445,6 +470,7 @@ export function createAgUiChatSession({
     if (
       disposed ||
       state.readDenied ||
+      state.readPaused ||
       state.activeRunId !== runId ||
       state.physicalRunId ||
       !physicalRunId
@@ -574,7 +600,7 @@ export function createAgUiChatSession({
     event: unknown,
     { source, runId: readerRunId }: { source: 'run' | 'attach'; runId?: string },
   ) {
-    if (disposed || state.readDenied || !record(event)) return
+    if (disposed || state.readDenied || state.readPaused || !record(event)) return
     if (event.threadId !== undefined && event.threadId !== conversationId) return
     // Content, activities and RUN_ERROR do not have a runId of their own.
     // Ignore buffered events from a reader displaced by another command/branch.
@@ -595,18 +621,35 @@ export function createAgUiChatSession({
     // The command POST streams from the same authorized reader as a later GET.
     if (event.type === 'RUN_ERROR') {
       if (event.code === 'AG_UI_READ_DENIED') {
-        revokeRead()
+        cancelHistoryReads()
+        withholdHistory('denied')
+        return
+      }
+      if (
+        record(event.metadata) &&
+        record(event.metadata.moldy) &&
+        event.metadata.moldy.readInterrupted === true &&
+        conversationGateFailure(event.code)
+      ) {
+        cancelHistoryReads()
+        withholdHistory(
+          conversationGateFailure(event.code)?.notice === 'gate_unavailable' ? 'paused' : 'denied',
+        )
         return
       }
       if (event.code === 'AG_UI_SNAPSHOT_REQUIRED') {
         const runId = state.activeRunId
         if (!runId) return
-        invalidateHistoryRead()
-        if (lastResetRunId === runId) publish({ attachBlockedRunId: runId })
-        else {
-          lastResetRunId = runId
-          publish({ reconcileSequence: state.reconcileSequence + 1 })
-        }
+        cancelHistoryReads()
+        const repeated = lastResetRunId === runId
+        lastResetPolicy = state.snapshot?.outputPolicyVersion
+        lastResetRunId = runId
+        withholdHistory('paused')
+        publish(
+          repeated
+            ? { attachBlockedRunId: runId }
+            : { reconcileSequence: state.reconcileSequence + 1 },
+        )
         return
       }
     }

@@ -22,7 +22,7 @@ from app.marketplace.redaction import prepare_secret_values
 
 # This optimization is specific to the local ko-pii and common rule signatures.
 # A new detector revision must establish its own streaming boundary.
-_STREAMING_REVISION = "ko-pii-1.15.2+common-kr-v1"
+_STREAMING_REVISIONS = {"ko-pii-1.15.2+common-kr-v1", "ko-pii-1.15.2+common-kr-v2"}
 # The protocol projector can reserialize an entire JSON container at its closing
 # bracket. A Markdown label like [안내] cannot start an array of JSON values.
 _POSSIBLE_JSON = re.compile(r'\s*(?:\{|\[\s*(?:\Z|[\[{"\]ntfIN0-9-]))')
@@ -142,7 +142,7 @@ async def checked_prefix(policy: GatePolicy, raw: str, released: str, *, final: 
     end = len(raw)
     if not final:
         if (
-            policy.detector_version != _STREAMING_REVISION
+            policy.detector_version not in _STREAMING_REVISIONS
             or policy.required_detector != "common"
             or policy.output_hold == "complete"
             or policy.mode == "enforce"

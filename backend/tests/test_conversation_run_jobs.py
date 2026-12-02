@@ -147,8 +147,13 @@ async def test_the_switch_does_nothing_without_a_live_run_worker(
     assert await site.runs_on_worker(sessions) is True
 
 
+@pytest.mark.parametrize(
+    "old_types",
+    [(site.RUN_JOB,), (site.RUN_JOB, site.LEGACY_GATED_RUN_JOB), (site.LEGACY_GATED_RUN_JOB,)],
+)
 async def test_gate_admission_checks_every_live_chat_worker_without_caching(
     db: AsyncSession,
+    old_types: tuple[str, ...],
 ) -> None:
     sessions = conversation_run_queue_worker._session_factory()  # noqa: SLF001
     await site.require_gate_capable_workers(sessions)
@@ -157,7 +162,7 @@ async def test_gate_admission_checks_every_live_chat_worker_without_caching(
     await site.require_gate_capable_workers(sessions)
 
     # A late old worker must block even if the last admission just passed.
-    await _run_worker("old")._beat_worker()
+    await Worker(worker_id="old", maker=TestSession, types=old_types)._beat_worker()
     with pytest.raises(GateRejected) as refused:
         await site.require_gate_capable_workers(sessions)
     assert refused.value.reason == GateReason.WORKER_INCOMPATIBLE

@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import re
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import LEGACY_LOCAL_DETECTOR_VERSION, LOCAL_DETECTOR_VERSION
 from app.database import guardrail_metadata_session
 from app.guardrails.detectors import Finding, rrn_fallback
 from app.guardrails.model_settings import (
@@ -34,7 +36,8 @@ from app.outbound.transport import PinnedBackend, system_resolver
 # The bundled service verifies every file for this revision on startup (model_files.py).
 MODEL_ID: Final = "schift-io/schift-ko-pii-v7@9d9bc145"
 NOT_AVAILABLE: Final = "kr_model-unavailable"
-_PREFIX = "ko-pii-1.15.2+schift-v7-9d9bc145/v1:"
+_LEGACY_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v1"
+_STRICT_BUNDLE = "ko-pii-1.15.2+schift-v7-9d9bc145/v2"
 _COMPOSE_ORIGIN = "http://pii-detector:8095"
 _LOCAL_NETWORKS = tuple(
     ipaddress.ip_network(cidr)
@@ -80,9 +83,34 @@ class _SidecarNetwork(PinnedBackend):
         return local
 
 
-def _version(enabled: bool, url: str) -> str:
+def is_legacy_detector_pin(version: str | None) -> bool:
+    """Only these two historical pin formats can be executed by a v2 run worker."""
+    if version == LEGACY_LOCAL_DETECTOR_VERSION:
+        return True
+    bundle, _, origin_digest = (version or "").partition(":")
+    return (
+        bundle == _LEGACY_STRICT_BUNDLE and re.fullmatch("[0-9a-f]{64}", origin_digest) is not None
+    )
+
+
+def legacy_pin_matches_current_origin(historical: str, current: str) -> bool:
+    """The v1 and v2 rule bundles use the same pinned Schift model at its exact local origin."""
+    bundle, _, digest = historical.partition(":")
+    return (
+        bundle == _LEGACY_STRICT_BUNDLE
+        and is_legacy_detector_pin(historical)
+        and current == f"{_STRICT_BUNDLE}:{digest}"
+    )
+
+
+def uses_contextual_name_rules(version: str) -> bool:
+    """The local heuristic is part of both common-only and Schift-assisted pins."""
+    return version == LOCAL_DETECTOR_VERSION or version.startswith(_STRICT_BUNDLE + ":")
+
+
+def _version(enabled: bool, url: str, *, bundle: str = _STRICT_BUNDLE) -> str:
     origin = _origin(url) if enabled else None
-    return _PREFIX + hashlib.sha256(origin.encode()).hexdigest() if origin else NOT_AVAILABLE
+    return f"{bundle}:{hashlib.sha256(origin.encode()).hexdigest()}" if origin else NOT_AVAILABLE
 
 
 async def _read_version(db: AsyncSession) -> str:
@@ -170,7 +198,8 @@ async def _response(
 
 async def required_findings(text: str, version: str) -> list[Finding]:
     """Confirm readiness before releasing text and require complete, typed results."""
-    if not version.startswith(_PREFIX):
+    bundle = version.partition(":")[0]
+    if bundle not in {_STRICT_BUNDLE, _LEGACY_STRICT_BUNDLE}:
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
     try:
         data = json.dumps({"texts": [text]}, ensure_ascii=False, separators=(",", ":")).encode()
@@ -180,7 +209,7 @@ async def required_findings(text: str, version: str) -> list[Finding]:
         async with asyncio.timeout(timeout):
             service = await current_service()
             origin = _origin(service.url)
-            if not origin or version != _version(service.enabled, service.url):
+            if not origin or version != _version(service.enabled, service.url, bundle=bundle):
                 raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
             headers = {"Accept-Encoding": "identity"}
             async with outbound_http_client(

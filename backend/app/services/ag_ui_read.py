@@ -325,7 +325,12 @@ def _sse(frame: CommittedFrame) -> bytes:
 
 
 def _end_read(code: str) -> bytes:
-    payload = {"type": "RUN_ERROR", "code": code, "message": "Reload the authorized chat snapshot."}
+    payload = {
+        "type": "RUN_ERROR",
+        "code": code,
+        "message": "Reload the authorized chat snapshot.",
+        "metadata": {"moldy": {"readInterrupted": True}},
+    }
     return b"data: " + orjson.dumps(payload) + b"\n\n"
 
 

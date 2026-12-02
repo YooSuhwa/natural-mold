@@ -74,6 +74,11 @@ async def test_default_signup_joins_default_org_and_bootstraps_first_administrat
         ).all()
     )
     targets = {row.action: row.target_id for row in grant_events}
+    assert all(row.tenant_id == organization.tenant_id for row in grant_events)
+    assert {row.action: row.org_id for row in grant_events} == {
+        "org.role_grant": organization.id,
+        "tenant.role_grant": None,
+    }
     assert targets == {
         "org.role_grant": str(organization.id),
         "tenant.role_grant": str(organization.tenant_id),

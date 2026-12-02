@@ -29,8 +29,18 @@ from app.error_codes import conversation_not_found
 from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.services.ag_ui_commands import has_command_receipt
+from app.services.ag_ui_retry import (
+    CheckedRetrySource,
+    historical_retry_policy,
+    read_protected_retry,
+)
 from app.services.ag_ui_start_effects import authorize_start_attachments
-from app.services.ag_ui_start_input import parse_start_input, start_message_id, web_request_id
+from app.services.ag_ui_start_input import (
+    parse_start_input,
+    retry_request_id,
+    start_message_id,
+    web_request_id,
+)
 from app.services.agent_lifecycle_locks import read_agent_tree
 from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
 
@@ -40,12 +50,19 @@ class WebIntake:
     agent_id: UUID
     scope: GateScope
     policy: GatePolicy
+    historical_policy: GatePolicy | None
+
+    @property
+    def inspection_policy(self) -> GatePolicy:
+        return self.historical_policy or self.policy
 
 
 @dataclass(frozen=True, slots=True)
 class CheckedPost:
     post: UserMessage
     proof: Admitted
+    retry_source: CheckedRetrySource | None = None
+    prohibit_original: bool = False
 
 
 async def prepare_web_intake(
@@ -71,15 +88,21 @@ async def prepare_web_intake(
     if await has_command_receipt(db, context, conversation.id, run_input.run_id):
         return None, True
     scope = GateScope.from_context(context, conversation.id, "inbox", "chat", path="web_ingress")
-    return WebIntake(
-        agent_id, scope, await current_web_ingress_policy(db, context.tenant_id)
-    ), False
+    policy = await current_web_ingress_policy(db, context.tenant_id)
+    historical = None
+    if policy.mode == "off" and operation == "retry":
+        parsed = parse_start_input(run_input, conversation.id)
+        if parsed.retry_input_id is not None:
+            historical = await historical_retry_policy(
+                db, context, conversation.id, parsed.retry_input_id
+            )
+    return WebIntake(agent_id, scope, policy, historical), False
 
 
 async def check_new_web_post(
     db: AsyncSession, intake: WebIntake, context: OrgContext, run_input: RunAgentInput
 ) -> CheckedPost | None:
-    policy = intake.policy
+    policy = intake.inspection_policy
     if policy.mode == "off":
         return None
     # Only permission results obtained under the eventual execution lock may authorize a write.
@@ -89,36 +112,56 @@ async def check_new_web_post(
             tree, context, shared=await authorize_shared_tree(tree, context)
         )
         await require_agent_run(context, intake.agent_id)
+    parsed = parse_start_input(run_input, intake.scope.conversation_id, protected=True)
     if not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
-    parsed = parse_start_input(run_input, intake.scope.conversation_id, protected=True)
     if parsed.attachment_ids:
         await authorize_start_attachments(
             db, context, intake.scope.conversation_id, parsed.attachment_ids, lock=False
         )
-    last = run_input.messages[-1] if run_input.messages else None
-    if (
-        parsed.operation != "send"
-        or parsed.attachment_ids
-        or "resource_context" in parsed.input_payload
-        or not isinstance(last, WireUserMessage)
-        or len(last.id) > 200
-        or (
-            isinstance(last.content, list)
-            and any(not isinstance(p, TextPart) for p in last.content)
+    retry_source = None
+    prohibit_original = policy.prohibit_original
+    input_payload = parsed.input_payload
+    request_id = web_request_id(run_input.run_id)
+    if parsed.retry_input_id is not None:
+        input_payload, retry_source, previous = await read_protected_retry(
+            db,
+            context,
+            intake.scope.conversation_id,
+            intake.agent_id,
+            parsed.retry_input_id,
+            run_input.run_id,
         )
-    ):
-        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if intake.historical_policy is not None and policy.version != previous.version:
+            raise GateRejected(GateReason.STALE_POLICY)
+        prohibit_original = prohibit_original or previous.prohibit_original
+        public_message_id = str(parsed.retry_input_id)
+        request_id = retry_request_id(parsed.retry_input_id)
+    else:
+        last = run_input.messages[-1] if run_input.messages else None
+        if (
+            parsed.operation != "send"
+            or parsed.attachment_ids
+            or "resource_context" in input_payload
+            or not isinstance(last, WireUserMessage)
+            or len(last.id) > 200
+            or (
+                isinstance(last.content, list)
+                and any(not isinstance(p, TextPart) for p in last.content)
+            )
+        ):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        public_message_id = last.id
     post = UserMessage(
         conversation_id=intake.scope.conversation_id,
         context=context,
-        client_request_id=web_request_id(run_input.run_id),
-        input_payload=parsed.input_payload,
+        client_request_id=request_id,
+        input_payload=input_payload,
         attachment_ids=[],
         priority=100 if parsed.strategy == "interrupt" else 0,
         input_id=UUID(
             start_message_id(
-                intake.scope.conversation_id, run_input.run_id, last.id, protected=True
+                intake.scope.conversation_id, run_input.run_id, public_message_id, protected=True
             )
         ),
     )
@@ -127,15 +170,26 @@ async def check_new_web_post(
     await db.rollback()
     await site.require_gate_capable_workers(queue_sessions())
     scope, value = inbox_gate_value(post)
-    protected, proof = await admit(policy, scope, value, public_ids=(run_input.run_id, last.id))
+    protected, proof = await admit(
+        policy,
+        scope,
+        value,
+        public_ids=(run_input.run_id, public_message_id),
+        retry_input_id=parsed.retry_input_id,
+    )
     payload = protected["input_payload"]
     if not isinstance(payload, dict):
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    return CheckedPost(replace(post, input_payload=payload), proof)
+    return CheckedPost(replace(post, input_payload=payload), proof, retry_source, prohibit_original)
 
 
 def recheck_web_intake(
-    db: AsyncSession, intake: WebIntake, conversation: Conversation, runtime_profile: str
+    db: AsyncSession,
+    intake: WebIntake,
+    conversation: Conversation,
+    runtime_profile: str,
+    *,
+    inspected: bool,
 ) -> None:
     """The execution proof holds the tenant, agent and conversation until commit."""
     if (
@@ -143,7 +197,7 @@ def recheck_web_intake(
         or web_input_path(conversation.source, runtime_profile) != intake.scope.path
     ):
         raise GateRejected(GateReason.STALE_POLICY)
-    if intake.policy.mode != "off" and not settings.conversation_gate_web_enabled:
+    if inspected and not settings.conversation_gate_web_enabled:
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
     published, tenant_version = locked_web_publication(db, intake.scope.tenant_id)
     if (intake.policy.mode != "off") != published or tenant_version != intake.policy.tenant_etag:
@@ -157,5 +211,7 @@ async def record_web_refusal(
     current = await require_private_conversation(db, intake.scope.conversation_id, context)
     if current.agent_id != intake.agent_id:
         raise conversation_not_found()
-    await record_decision(db, intake.scope, policy_version=intake.policy.version, reason=reason)
+    await record_decision(
+        db, intake.scope, policy_version=intake.inspection_policy.version, reason=reason
+    )
     await db.commit()

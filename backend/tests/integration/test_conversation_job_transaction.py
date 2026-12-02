@@ -8,7 +8,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.policy import (
+    LEGACY_LOCAL_DETECTOR_VERSION,
+    LOCAL_DETECTOR_VERSION,
+    GatePolicy,
+)
 from app.conversation_runs import jobs as run_jobs
 from app.conversation_runs import site
 from app.conversation_runs.jobs import enqueue_run
@@ -29,7 +33,16 @@ from tests.integration.test_conversation_queue_concurrency import (
 pytestmark = pytest.mark.integration
 
 
-async def test_worker_checks_its_job_version_against_the_run_pin() -> None:
+@pytest.mark.parametrize(
+    ("detector", "expected_job"),
+    [
+        (LOCAL_DETECTOR_VERSION, site.GATED_RUN_JOB),
+        (LEGACY_LOCAL_DETECTOR_VERSION, site.LEGACY_GATED_RUN_JOB),
+    ],
+)
+async def test_worker_checks_its_job_version_against_the_run_pin(
+    detector: str, expected_job: str
+) -> None:
     sessions, engine = _postgres_session_factory()
     try:
         user, _, conversation = await _seed_conversation(sessions)
@@ -41,7 +54,10 @@ async def test_worker_checks_its_job_version_against_the_run_pin() -> None:
             queued = await db.get(ConversationRunInput, input_id)
             assert queued
             policy = GatePolicy(
-                tenant_id=scope.tenant_id, mode="enforce", configured_mode="enforce"
+                tenant_id=scope.tenant_id,
+                mode="enforce",
+                configured_mode="enforce",
+                detector_version=detector,
             )
             queued.admission_policy_snapshot = policy.to_snapshot()
             queued.admission_policy_version = policy.version
@@ -53,8 +69,9 @@ async def test_worker_checks_its_job_version_against_the_run_pin() -> None:
             assert claimed
             run = claimed.run
             job = await enqueue_run(db, scope, run_id=run.id, input_id=input_id)
-            assert job.type == site.GATED_RUN_JOB
-            job.state, job.attempts, job.locked_by = "running", 1, "v2"
+            assert job.type == expected_job
+            assert (await enqueue_run(db, scope, run_id=run.id, input_id=input_id)).id == job.id
+            job.state, job.attempts, job.locked_by = "running", 1, "compatible"
             await db.commit()
             context = JobContext(
                 job.id,
@@ -68,6 +85,14 @@ async def test_worker_checks_its_job_version_against_the_run_pin() -> None:
                 AsyncMock(),
             )
             assert await run_jobs._state(context, run.id, input_id)
+            other_job = (
+                site.LEGACY_GATED_RUN_JOB
+                if expected_job == site.GATED_RUN_JOB
+                else site.GATED_RUN_JOB
+            )
+            job.type = context.type = other_job
+            await db.commit()
+            assert await run_jobs._state(context, run.id, input_id) is None
             # Even a malformed legacy job cannot launch a protected run.
             job.type = site.RUN_JOB
             await db.commit()

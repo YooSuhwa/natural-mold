@@ -4,32 +4,14 @@ import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { dbProof } from './db-proof.mjs'
-import { publishPolicy, request } from './fault-support.mjs'
+import { newMember, publishPolicy, request } from './fault-support.mjs'
 
 const fixtureStart = 'Gate stream started.'
 const fixtureEnd = 'Gate stream complete.'
 const inputEmail = 'reader.input@example.invalid'
 const outputEmail = 'fixture.output@example.invalid'
 
-async function newMember(admin, browser, org) {
-  const email = `reader-${randomUUID()}@moldy.dev`
-  const invitation = await admin.api.post(`/api/orgs/${org.id}/invitations`, { email, role: 'member' })
-  const context = await browser.newContext({ baseURL: admin.appUrl, locale: 'ko-KR' })
-  try {
-    const registered = await context.request.post(`${admin.apiUrl}/api/auth/register`, {
-      data: { email, password: `Verify-${randomUUID()}!`, name: 'Reader verification', invitation_token: invitation.token },
-    })
-    assert.equal(registered.status(), 201, 'register the conversation owner in the test organization')
-    const { user, csrf_token: csrfToken } = await registered.json()
-    await context.addInitScript(() => sessionStorage.setItem('moldy.onboarding_dismissed', '1'))
-    return { context, user, csrfToken, page: await context.newPage() }
-  } catch (error) {
-    await context.close()
-    throw error
-  }
-}
-
-async function createChat(admin, owner, label) {
+export async function createChat(admin, owner, label, message = `E2E_CONVERSATION_GATE ${label} ${inputEmail}`) {
   const post = async (path, data) => {
     const res = await owner.context.request.post(admin.apiUrl + path, {
       headers: { 'X-CSRF-Token': owner.csrfToken }, data,
@@ -48,7 +30,7 @@ async function createChat(admin, owner, label) {
     .toBeVisible({ timeout: 90000 })
   const composer = owner.page.locator('textarea[data-moldy-composer-input="true"]').last()
   await admin.expect(composer).toBeEnabled({ timeout: 60000 })
-  await composer.fill(`E2E_CONVERSATION_GATE ${label} ${inputEmail}`)
+  await composer.fill(message)
   const runPath = `/api/conversations/${chat.id}/ag-ui/runs`
   const [response] = await Promise.all([
     owner.page.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === runPath,

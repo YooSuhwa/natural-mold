@@ -195,6 +195,7 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
         "inputs": [
             {
                 "id": r["id"],
+                "runId": r["run_id"],
                 "status": r["status"],
                 "inspection": r["admission_inspection_status"],
                 "policyVersion": r["admission_policy_version"],
@@ -204,6 +205,7 @@ def inspect(spec: dict[str, Any]) -> dict[str, Any]:
         ],
         "receipts": [
             {
+                "publicRunId": r["public_run_id"],
                 "inputId": r["input_id"],
                 "runId": r["run_id"],
                 "digestVersion": r["request_digest_version"],

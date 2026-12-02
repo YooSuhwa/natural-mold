@@ -107,6 +107,31 @@ async def test_model_only_span_is_protected_in_each_direction(
     assert NAME not in version and TEST_TOKEN not in version
 
 
+async def test_legacy_assisted_pin_keeps_its_local_rules_and_sidecar_origin(
+    db: AsyncSession, wire: InstallWire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = {"model": korean_detector.MODEL_ID, "results": [[]]}
+    seen = wire(lambda _: httpx.Response(200, json=result))
+    digest = "d4f02b9e51ca97eff306bf73691bc991c495272167f603d6fae75bf690ab271b"
+    legacy_pin = f"ko-pii-1.15.2+schift-v7-9d9bc145/v1:{digest}"
+    new_pin = await korean_detector.pinned_detector_version(db)
+    await db.rollback()
+    assert new_pin == f"ko-pii-1.15.2+schift-v7-9d9bc145/v2:{digest}"
+    assert not korean_detector.uses_contextual_name_rules(legacy_pin)
+    assert korean_detector.uses_contextual_name_rules(new_pin)
+    assert await korean_detector.required_detector_ready(legacy_pin)
+    assert await korean_detector.required_detector_ready(new_pin)
+    assert [r.url.path for r in seen] == ["/healthz", "/detect", "/healthz", "/detect"]
+
+    seen.clear()
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "http://127.0.0.1:8102")
+    for pin in (legacy_pin, new_pin):
+        with pytest.raises(GateRejected) as rejected:
+            await korean_detector.required_findings(TEXT, pin)
+        assert rejected.value.reason is GateReason.DETECTOR_UNAVAILABLE
+    assert seen == []
+
+
 async def test_company_block_applies_to_additional_kr_rule_even_when_healthy_model_misses(
     db: AsyncSession, wire: InstallWire, monkeypatch: pytest.MonkeyPatch
 ) -> None:

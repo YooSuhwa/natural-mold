@@ -102,8 +102,14 @@ describe('AG-UI history session', () => {
     const protectedPage = page('first', null, 'second')
     protectedPage.snapshot.outputPolicyVersion = 'b'.repeat(64)
     readHistoryPage.mockResolvedValueOnce(protectedPage)
-    readSnapshot.mockResolvedValueOnce(snapshot({ outputPolicyVersion: 'b'.repeat(64) }))
-    await session.refreshRepository({ olderCursor: 'second' })
+    const next = deferred<WireChatSnapshot>()
+    readSnapshot.mockReturnValueOnce(next.promise)
+    const reloading = session.refreshRepository({ olderCursor: 'second' })
+    await vi.waitFor(() =>
+      expect(session.getSnapshot()).toMatchObject({ readPaused: true, snapshot: null }),
+    )
+    next.resolve(snapshot({ outputPolicyVersion: 'b'.repeat(64) }))
+    await reloading
     expect(readSnapshot).toHaveBeenCalledOnce()
     expect(session.getSnapshot().snapshot?.messages).toEqual([])
     session.dispose()
@@ -435,7 +441,10 @@ describe('AG-UI history session', () => {
     expect(session.getSnapshot()).toMatchObject({
       reconcileSequence: 1,
       attachBlockedRunId: 'active',
+      snapshot: null,
+      readPaused: true,
     })
+    await session.refreshRepository()
     session.onRunAccepted({ runId: 'next', physicalRunId: physical })
     expect(session.getSnapshot().attachBlockedRunId).toBeNull()
     session.dispose()
@@ -525,6 +534,31 @@ describe('AG-UI history session', () => {
     })
     session.dispose()
   })
+
+  it.each([true, false])(
+    'keeps a failed worker distinct from an interrupted reader (%s)',
+    async (reader) => {
+      const session = sessionFor(async () =>
+        snapshot({ activeRunId: 'active', physicalRunId: physical }),
+      )
+      await session.history.load()
+      session.onPublicEvent(
+        {
+          type: EventType.RUN_ERROR,
+          code: 'CONVERSATION_GATE_TIMEOUT',
+          ...(reader && { metadata: { moldy: { readInterrupted: true } } }),
+        },
+        { source: 'attach', runId: 'active' },
+      )
+      expect(session.getSnapshot()).toMatchObject({
+        readPaused: reader,
+        readDenied: false,
+        failedPhysicalRunId: reader ? null : physical,
+        terminalSequence: reader ? 0 : 1,
+      })
+      session.dispose()
+    },
+  )
 
   it('lets a pre-command GET finish without overwriting the newly accepted run', async () => {
     const old = deferred<WireChatSnapshot>()

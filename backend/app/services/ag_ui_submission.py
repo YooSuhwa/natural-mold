@@ -7,7 +7,7 @@ import re
 import unicodedata
 
 from ag_ui.core import RunAgentInput
-from fastapi import Request
+from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_scope import require_private_conversation
@@ -17,9 +17,9 @@ from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.dependencies import CurrentUser
-from app.exceptions import ValidationError
+from app.exceptions import AppError, ValidationError
 from app.models.conversation import Conversation
-from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve
+from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve, has_command_receipt
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start import accept_start, wake_queued_start
 from app.services.ag_ui_web_gate import check_new_web_post, prepare_web_intake, record_web_refusal
@@ -73,20 +73,26 @@ async def submit_ag_ui_run(
             ) or await runs_on_worker(queue_sessions())
             await prepare_delivery_key(db, context)
         web_intake, replay_only = await prepare_web_intake(db, context, conversation, run_input)
-        checked = (
-            await check_new_web_post(db, web_intake, context, run_input) if web_intake else None
-        )
+        checked = None
+        if web_intake is not None:
+            try:
+                checked = await check_new_web_post(db, web_intake, context, run_input)
+            except (AppError, HTTPException):
+                if not isinstance(controls, dict) or controls.get("operation") != "retry":
+                    raise
+                # Another client may have committed this retry and advanced the latest run
+                # during the detached check. Only the original, authorized receipt can win.
+                await db.rollback()
+                if not await has_command_receipt(db, context, conversation_id, run_input.run_id):
+                    raise
+                replay_only = True
         admission = await find_or_reserve(
             db,
             context,
             conversation_id,
             run_input.run_id,
             digest,
-            prohibit_original=bool(
-                web_intake
-                and web_intake.policy.mode != "off"
-                and web_intake.policy.prohibit_original
-            ),
+            prohibit_original=bool(checked and checked.prohibit_original),
             replay_only=replay_only,
         )
         binding = admission.existing

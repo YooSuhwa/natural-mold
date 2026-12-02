@@ -8,6 +8,7 @@ import {
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { TokenUsageSchema } from '@ag-ui/core/schemas'
 import { catchError, defer, EMPTY, map, switchMap } from 'rxjs'
+import { z } from 'zod'
 import { apiFetchResponse } from '@/lib/api/client'
 import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
 import { ApiError, readApiErrorBody } from '@/lib/api/errors'
@@ -29,11 +30,13 @@ import {
 import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
 import { parseHistoryPage } from './chat-history-page'
 import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
+import { composerCommandId } from './web-command-id'
 import { readAcceptance, type MoldyAgUiAcceptance } from './moldy-agent-receipt'
 
 export type { MoldyAgUiAcceptance }
 
 const gateUsage = TokenUsageSchema.omit({ model: true, provider: true }).strip().array()
+const interruptedRead = z.object({ moldy: z.object({ readInterrupted: z.literal(true) }) })
 
 export interface MoldyAgUiAgentOptions {
   readonly gateNotice?: (notice: ConversationGateNotice) => string
@@ -90,6 +93,7 @@ type RuntimeParameters = Parameters<HttpAgent['runAgent']>[0]
 export class MoldyAgUiAgent extends HttpAgent {
   private session: ConversationSession
   private reader?: Reader
+  private webCommandId?: string
 
   constructor(options: MoldyAgUiAgentOptions) {
     const path = '/api/conversations/' + encodeURIComponent(options.conversationId) + '/ag-ui'
@@ -281,6 +285,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         input,
         session.options.conversationId,
         session.options.workflowDraftRevision?.(),
+        this.webCommandId,
       ),
       { maxEntries: this.maxEnforcedEntries },
     )
@@ -366,10 +371,12 @@ export class MoldyAgUiAgent extends HttpAgent {
           throw new Error('Chat stream belongs to another run.')
         }
         const usage = 'usage' in event && gateUsage.safeParse(event.usage)
+        const read = 'metadata' in event && interruptedRead.safeParse(event.metadata)
         return {
           type: event.type,
           code: gate.code,
           message: this.session.options.gateNotice?.(gate.notice) ?? gate.code,
+          ...(read && read.success && { metadata: read.data }),
           ...(usage && usage.success && { usage: usage.data }),
           ...(typeof event.timestamp === 'number' && { timestamp: event.timestamp }),
         }
@@ -485,12 +492,18 @@ export class MoldyAgUiAgent extends HttpAgent {
     const initialRunId = parameters?.resume?.length
       ? undefined
       : initialChatRunId(this.session.options.conversationId, parameters?.forwardedProps)
+    this.webCommandId =
+      parameters?.resume?.length || initialRunId
+        ? undefined
+        : composerCommandId(parameters?.context)
+    const commandId = initialRunId ?? this.webCommandId
     try {
       return await super.runAgent(
-        initialRunId ? { ...parameters, runId: initialRunId } : parameters,
+        commandId ? { ...parameters, runId: commandId } : parameters,
         subscriber,
       )
     } finally {
+      this.webCommandId = undefined
       this.finishReader()
     }
   }

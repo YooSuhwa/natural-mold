@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Final, Never
 from urllib.parse import SplitResult, unquote, urlsplit
 
 INVENTORY_PATH: Final = PurePosixPath("docs/document-inventory.yaml")
@@ -70,7 +70,7 @@ class DocsConsistencyError(RuntimeError):
         return "\n".join(shown) + suffix
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> Never:
     raise DocsConsistencyError((message,))
 
 

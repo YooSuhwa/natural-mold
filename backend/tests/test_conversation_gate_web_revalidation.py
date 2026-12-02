@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -203,6 +204,41 @@ async def test_rollout_pause_recovers_committed_binding_and_defers_new_sends(
     assert (await db.scalars(select(AgUiCommandReceipt.public_run_id))).all() == [command["runId"]]
     assert len((await db.scalars(select(ConversationRunInput.id))).all()) == 1
     detector.assert_not_awaited()
+
+
+async def test_command_replay_after_detector_upgrade_keeps_the_committed_input(
+    db: AsyncSession, client: AsyncClient, draft: Conversation, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.conversation_gate import policy as gate_policy
+
+    await _publish_policy(db, ConversationGateConfig(web_mode="enforce", prohibit_original=True))
+    phrase = "일상을 도와드리는 비서예요"
+    command = ag_ui_run_input(
+        draft.id,
+        runId="across-detector-upgrade",
+        messages=[{"id": "ordinary-message", "role": "user", "content": phrase}],
+    )
+    current = await read_admission_policy(db, TEST_TENANT_ID)
+    old = replace(current, detector_version="ko-pii-1.15.2+common-kr-v1")
+    assert old.version != current.version
+    await db.commit()
+    url = _endpoint(draft.id)
+    with monkeypatch.context() as previous_binary:
+        previous_binary.setattr(gate_policy, "_resolve_policy", AsyncMock(return_value=old))
+        first = await client.post(url, json=command)
+    assert first.status_code == 200, first.text
+
+    second = await client.post(url, json=command)
+    assert second.status_code == 200, second.text
+    assert second.headers["X-Moldy-Message-Id"] == first.headers["X-Moldy-Message-Id"]
+    (queued,) = (await db.scalars(select(ConversationRunInput))).all()
+    assert queued.admission_policy_version == old.version
+    assert queued.input_payload["messages"] == [
+        {"id": str(queued.id), "role": "user", "content": "일상을 [이름]는 비서예요"}
+    ]
+    (receipt,) = (await db.scalars(select(AgUiCommandReceipt))).all()
+    assert receipt.input_id == queued.id
+    assert receipt.request_digest_version.startswith("tenant-hmac-v1:")
 
 
 async def test_unpublished_web_send_accepts_existing_company_with_unreadable_guardrail_settings(

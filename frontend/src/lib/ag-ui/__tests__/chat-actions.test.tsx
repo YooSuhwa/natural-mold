@@ -122,7 +122,7 @@ describe('AG-UI chat actions', () => {
     })
     await act(() => result.current.actions.queueDraft(draft, false))
     const firstId: string = agent.submitQueuedInput.mock.calls[0][2]
-    expect(firstId).toMatch(/^[a-p]{8}(?:-[a-p]{4}){3}-[a-p]{12}$/)
+    expect(firstId).toMatch(/^moldy-[bcdfghjklmnpqrtv]{32}$/)
     expect(agent.submitQueuedInput.mock.calls[1][0].id).toBe(firstId)
     expect(agent.submitQueuedInput.mock.calls[1][2]).toBe(firstId)
   })
@@ -249,5 +249,58 @@ describe('AG-UI chat actions', () => {
       [input.id, request],
     ])
     expect(options.onClaimedRun).toHaveBeenCalledExactlyOnceWith('retry-run')
+  })
+
+  it('retries a rejected protected input by its stored ID with the same public command', async () => {
+    const input = queuedInput({ status: 'failed', run_id: 'failed-run' })
+    const { result } = renderHook(() =>
+      useAgUiChatActions({ ...options, outputPolicyVersion: 'protected-policy' }),
+    )
+    const rejected = new ApiError(503, 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE', 'unavailable')
+    agent.retryFailedInput.mockRejectedValueOnce(rejected)
+    await act(async () => {
+      await expect(result.current.retryFailedInput(input)).rejects.toBe(rejected)
+    })
+    expect(agent.readSnapshot).not.toHaveBeenCalled()
+    const requestId = agent.retryFailedInput.mock.calls[0][1]
+    expect(requestId).toMatch(/^moldy-[bcdfghjklmnpqrtv]{32}$/)
+    agent.retryFailedInput.mockResolvedValueOnce({ inputId: 'new-input', runId: 'new-run' })
+    await act(() =>
+      Promise.all([result.current.retryFailedInput(input), result.current.retryFailedInput(input)]),
+    )
+    expect(agent.retryFailedInput.mock.calls).toEqual([
+      [input.id, requestId],
+      [input.id, requestId],
+    ])
+    expect(options.onClaimedRun).toHaveBeenCalledExactlyOnceWith('new-run')
+  })
+
+  it('keeps a pending retry receipt across a failed refresh and follows only its claimed row', async () => {
+    const input = queuedInput({ status: 'failed', run_id: 'failed-run' })
+    const { result } = renderHook(() => useAgUiChatActions(options))
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1))
+    mocks.list.mockRejectedValueOnce(new TypeError('temporarily offline'))
+    agent.retryFailedInput.mockResolvedValueOnce({
+      inputId: 'stored-retry',
+      inputStatus: 'pending',
+    })
+    await act(() => result.current.retryFailedInput(input))
+    const requestId = agent.retryFailedInput.mock.calls[0][1]
+    expect(result.current.messageQueue.getSnapshot().lastOperation).toEqual({
+      kind: 'queued',
+      requestId,
+      inputId: 'stored-retry',
+    })
+
+    const claim = { status: 'claimed', claimed_at: '2026-11-26T01:00:00Z' } as const
+    mocks.list.mockResolvedValueOnce(
+      queueList([
+        queuedInput({ ...claim, id: 'other-input', run_id: 'other-run' }),
+        queuedInput({ ...claim, id: 'stored-retry', run_id: 'retry-run' }),
+      ]),
+    )
+    await act(() => result.current.messageQueue.refresh())
+    expect(options.onClaimedRun).toHaveBeenCalledExactlyOnceWith('retry-run')
+    expect(agent.retryFailedInput).toHaveBeenCalledTimes(1)
   })
 })

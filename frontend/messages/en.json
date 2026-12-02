@@ -2971,6 +2971,7 @@
     },
     "page": {
       "historyUnavailable": "This chat is unavailable.",
+      "historyReadPaused": "We’re checking whether it’s safe to display this chat. It will reopen automatically once the check succeeds.",
       "loadOlderHistory": "Load older messages",
       "loadingOlderHistory": "Loading older messages",
       "olderHistoryFailed": "Could not load older messages. Try again.",

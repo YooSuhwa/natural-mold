@@ -1,5 +1,9 @@
 import type { Message } from '@/lib/types'
-import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
+import {
+  parseWireChatSnapshot,
+  requireSameHistoryPolicy,
+  type WireChatSnapshot,
+} from './chat-history-types'
 
 export function canAppendAgUiTurn(snapshot: WireChatSnapshot): boolean {
   return (
@@ -34,6 +38,7 @@ export function appendAgUiTurn(
     throw new Error('AG-UI turn history base mismatch')
 
   const turn = parseWireChatSnapshot(raw.turn, previous.threadId)
+  requireSameHistoryPolicy(previous, turn)
   const nextDisplay = turn.display
   const oldDisplay = previous.display
   const [input, reply] = turn.messages
@@ -41,7 +46,6 @@ export function appendAgUiTurn(
   const replyLink = turn.messageLinks.find((link) => link.messageId === reply?.id)
   const oldIds = new Set(previous.messageLinks.map((link) => link.messageId))
   if (
-    turn.outputPolicyVersion !== previous.outputPolicyVersion ||
     !canAppendAgUiTurn(turn) ||
     turn.messages.length !== 2 ||
     input?.role !== 'user' ||
