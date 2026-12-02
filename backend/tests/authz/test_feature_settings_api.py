@@ -12,6 +12,7 @@ from app.feature_settings import (
     CHAT_RUNNING_ENTER,
     CHAT_STEER,
     CHAT_WORKSPACE,
+    PROJECTS_ROOMS,
     WORKSPACE_IDLE_SECONDS,
 )
 from app.models.organization import Organization, Tenant
@@ -69,6 +70,24 @@ async def test_a_member_sees_that_the_company_has_it_off(client: AsyncClient) ->
         "allowed_above": True,
     }
     assert response.json()["history"] == []
+
+
+async def test_room_visibility_follows_the_company_setting_in_the_user_session(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    async def room_enabled() -> bool:
+        response = await client.get(MINE)
+        assert response.status_code == 200
+        item = next(row for row in response.json()["settings"] if row["key"] == PROJECTS_ROOMS)
+        return item["value"]
+
+    assert await room_enabled() is False
+    assert (await _put(client, COMPANY, True, PROJECTS_ROOMS)).status_code == 403
+    await make_admin(db)
+    assert (await _put(client, COMPANY, True, PROJECTS_ROOMS)).status_code == 200
+    assert await room_enabled() is True
+    assert (await _put(client, COMPANY, False, PROJECTS_ROOMS)).status_code == 200
+    assert await room_enabled() is False
 
 
 async def test_a_foreign_company_is_404_and_a_member_cannot_change(client: AsyncClient) -> None:

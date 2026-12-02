@@ -8814,6 +8814,12 @@
       "not_better": "측정 결과 재사용이 시간과 비용에서 더 낫지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요."
     },
     "features": {
+      "projects": {
+        "rooms": {
+          "label": "프로젝트 룸",
+          "description": "Projects에서 업무별 룸을 만들고 참여자와 에이전트를 관리합니다."
+        }
+      },
       "chat": {
         "steer": {
           "label": "진행 중인 작업에 지시 추가",

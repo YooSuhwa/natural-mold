@@ -62,6 +62,7 @@ class Setting:
 
 
 CHAT_STEER: Final = "chat.steer"
+PROJECTS_ROOMS: Final = "projects.rooms"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
 CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
 CHAT_GOALS: Final = "chat.goals"
@@ -87,6 +88,11 @@ CONVERSATION_MESSAGES_RECEIVE: Final = "chat.conversation_messages.receive"
 REGISTRY: Final[Mapping[str, Setting]] = {
     item.key: item
     for item in (
+        Setting(
+            PROJECTS_ROOMS,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": False},
+        ),
         Setting(
             CHAT_STEER,
             layers=("company", "organization"),

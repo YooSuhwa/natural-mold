@@ -8814,6 +8814,12 @@
       "not_better": "The measurement did not show reuse doing better on time and cost, so every skill runs in a new workspace on every call."
     },
     "features": {
+      "projects": {
+        "rooms": {
+          "label": "Project rooms",
+          "description": "Create rooms for your work and manage their members and agents in Projects."
+        }
+      },
       "chat": {
         "steer": {
           "label": "Add instructions to running work",

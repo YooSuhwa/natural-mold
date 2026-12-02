@@ -9,6 +9,7 @@ import { type SettingBlock, settingBlock } from '../lib/setting-block'
 
 /** Feature keys the screens have copy for; an unknown key is shown by its key. */
 export const KNOWN_FEATURES = new Set([
+  'projects.rooms',
   'chat.steer',
   'chat.past_conversations',
   'chat.goals',
