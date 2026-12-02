@@ -21,6 +21,7 @@ from app.authz.conversation_steer_scope import steer_queue_input_scope
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs.sources import AGENT_SOURCES, USER_STEER
 from app.exceptions import AppError, ConflictError
 from app.feature_settings import (
@@ -33,6 +34,7 @@ from app.feature_settings import (
     load_stored,
     numeric_limit,
 )
+from app.guardrails.pinning import admission_policy_for_run
 from app.models.conversation import Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt, GoalTransitionIntent
 from app.models.conversation_run import RUN_TERMINAL_STATUSES, ConversationRun
@@ -84,6 +86,12 @@ async def _followup_refused(
     if await followup_spend(db, goal) >= limits.cost_usd:
         return "cost_limit"
     return None
+
+
+def _protected_goal_turn(run: ConversationRun, conversation: Conversation) -> bool:
+    # A goal continuation constructs new input from the separately stored title and criteria.
+    policy = admission_policy_for_run(run.metadata_json, conversation.tenant_id)
+    return policy is not None and policy.mode != "off"
 
 
 @dataclass(frozen=True)
@@ -397,7 +405,7 @@ async def _resume_work(
             raise _conflict("followup_limit")
         return
     latest_owner_run = await db.scalar(
-        select(ConversationRun.id)
+        select(ConversationRun)
         .where(
             ConversationRun.conversation_id == conversation.id,
             same_private_scope(ConversationRun, conversation),
@@ -411,8 +419,10 @@ async def _resume_work(
     )
     if latest_owner_run is None:
         raise _conflict("goal_run_ineligible")
-    if last.goal_version != goal.version or last.run_id != latest_owner_run:
-        last = GoalAttempt(goal_id=goal.id, goal_version=goal.version, run_id=latest_owner_run)
+    if _protected_goal_turn(latest_owner_run, conversation):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if last.goal_version != goal.version or last.run_id != latest_owner_run.id:
+        last = GoalAttempt(goal_id=goal.id, goal_version=goal.version, run_id=latest_owner_run.id)
         db.add(last)
     last.steer_seq = goal.latest_steer_seq
     last.requires_fresh_run = True
@@ -729,6 +739,9 @@ async def evaluate_goal_attempt(
     if attempt is None or attempt.status not in {"pending", "followup_reserved"}:
         return None
     if attempt.status == "followup_reserved":
+        if _protected_goal_turn(run, conversation):
+            await block_goal(db, goal, "policy_blocked", attempt=attempt)
+            return None
         return goal, attempt
 
     marks = await _watermarks(db, conversation.id, goal.baseline_steer_seq)
@@ -796,6 +809,8 @@ async def evaluate_goal_attempt(
         reason = "manual_review"
     elif goal.no_progress_count >= limits.no_progress:
         reason = "no_progress"
+    elif _protected_goal_turn(run, conversation):
+        reason = "policy_blocked"
     elif refused := await _followup_refused(db, goal, limits):
         reason = refused
     else:

@@ -153,13 +153,13 @@ def _unstarted_independent_handoff() -> ColumnElement[bool]:
 
 
 def _worker_job_for_run() -> ColumnElement[bool]:
-    from app.conversation_runs.site import RUN_JOB
+    from app.conversation_runs.site import CHAT_JOBS
 
     run = ConversationRun
     return (
         select(Job.id)
         .where(
-            Job.type == RUN_JOB,
+            Job.type.in_(CHAT_JOBS),
             Job.tenant_id == run.tenant_id,
             Job.org_id == run.org_id,
             func.replace(Job.idempotency_key, "-", "")

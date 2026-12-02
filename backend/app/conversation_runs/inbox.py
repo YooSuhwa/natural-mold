@@ -20,8 +20,9 @@ the input it leaves commit together.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final, Literal
 
@@ -34,6 +35,8 @@ from app.authz.conversation_scope import load_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
+from app.conversation_gate.policy import GateScope
 from app.conversation_runs.labels import render
 from app.conversation_runs.sources import (
     AGENT_SOURCES,
@@ -41,8 +44,10 @@ from app.conversation_runs.sources import (
     SUBAGENT_RESULT,
     USER_STEER,
     AgentSource,
+    WebInputPath,
 )
 from app.exceptions import AppError
+from app.guardrails.pinning import pin_admission_guardrails
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -91,6 +96,7 @@ class UserMessage:
     checkpoint_id: str | None = None
     priority: int = 0
     input_id: uuid.UUID | None = None
+    gate_path: WebInputPath = "web_ingress"
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +151,61 @@ class AgentInput:
     details: Mapping[str, str] = field(default_factory=dict)  # see ``labels.render``
 
 
+type InboxPost = UserMessage | UserSteer | StartedInput | AgentInput
+
+
+def _sender_binding(sender: InputSender | None) -> dict[str, JsonValue] | None:
+    if sender is None:
+        return None
+    return {key: str(value) if value is not None else None for key, value in asdict(sender).items()}
+
+
+def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
+    """Bind every writable field and the destination; keep ORM state out of the proof."""
+    if isinstance(post, UserMessage):
+        source, target = "chat", post.conversation_id
+        body: dict[str, JsonValue] = {
+            "client_request_id": post.client_request_id,
+            "input_payload": post.input_payload,
+            "attachment_ids": [str(item) for item in post.attachment_ids],
+            "checkpoint_id": post.checkpoint_id,
+            "priority": post.priority,
+            "input_id": str(post.input_id) if post.input_id is not None else None,
+        }
+    elif isinstance(post, StartedInput):
+        source, target = post.source, post.run.conversation_id
+        body = {
+            "client_request_id": post.client_request_id,
+            "input_payload": post.input_payload,
+            "attachment_ids": [str(item) for item in post.attachment_ids],
+            "run_id": str(post.run.id),
+            "checkpoint_id": post.checkpoint_id,
+            "sender": _sender_binding(post.sender),
+        }
+    elif isinstance(post, UserSteer):
+        source, target = USER_STEER, post.conversation_id
+        body = {
+            "client_request_id": str(post.client_request_id),
+            "run_id": str(post.run_id),
+            "text": post.text,
+            "queue_if_completed": post.queue_if_completed,
+            "check_current_policy": post.check_current_policy,
+            "attachment_ids": [str(item) for item in post.attachment_ids],
+            "resources": post.resources.model_dump(mode="json") if post.resources else None,
+            "queued_extras": asdict(post.queued_extras) if post.queued_extras else None,
+        }
+    else:
+        source, target = post.source, post.conversation_id
+        body = {
+            "text": post.text,
+            "delivery_key": post.delivery_key,
+            "sender": _sender_binding(post.sender),
+            "details": dict(post.details),
+        }
+    path = post.gate_path if isinstance(post, UserMessage) else "unintegrated"
+    return GateScope.from_context(post.context, target, "inbox", source, path=path), body
+
+
 @dataclass(frozen=True, slots=True)
 class InboxReceipt:
     placement: Placement
@@ -172,14 +233,43 @@ def delivery_id(source: str, delivery_key: str) -> uuid.UUID:
     return uuid.uuid5(_DELIVERY, f"{source}:{delivery_key}")
 
 
+async def admit_inbox_post(db: AsyncSession, post: InboxPost) -> InboxReceipt:
+    scope, body = inbox_gate_value(post)
+    return await post_to_inbox(db, post, admitted=admit_unenforced(scope, body))
+
+
 async def post_to_inbox(
-    db: AsyncSession, post: UserMessage | UserSteer | StartedInput | AgentInput
+    db: AsyncSession,
+    post: InboxPost,
+    *,
+    admitted: Admitted | None = None,
+    policy_version: str | None = None,
 ) -> InboxReceipt:
     """Record ``post`` for its conversation. The caller commits, then dispatches.
 
     After the commit a ``next_run`` receipt needs ``dispatch_next_for_conversation`` (the
     queue recovery also finds it); the other placements need nothing.
     """
+    # The caller can still mutate nested JSON while an ownership lookup is awaiting I/O.
+    if isinstance(post, AgentInput):
+        post = replace(post, details=dict(post.details))
+    elif isinstance(post, StartedInput):
+        post = replace(
+            post,
+            input_payload=deepcopy(post.input_payload),
+            attachment_ids=list(post.attachment_ids),
+        )
+    else:
+        post = deepcopy(post)
+    scope, body = inbox_gate_value(post)
+    verified = require_admitted(admitted, scope, body, policy_version=policy_version)
+    receipt = await _record_post(db, post, verified)
+    if receipt.created and receipt.input is not None:
+        pin_admission_guardrails(receipt.input, verified)
+    return receipt
+
+
+async def _record_post(db: AsyncSession, post: InboxPost, admitted: Admitted) -> InboxReceipt:
     if isinstance(post, UserMessage):
         stored = await enqueue_input_with_result(
             db,
@@ -192,6 +282,7 @@ async def post_to_inbox(
             checkpoint_id=post.checkpoint_id,
             priority=post.priority,
             input_id=post.input_id,
+            web_admission=admitted,
         )
         return InboxReceipt("next_run", stored.created, input=stored.input)
     if isinstance(post, StartedInput):
@@ -370,7 +461,11 @@ class InboxItem:
 
 
 async def list_inbox(
-    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    context: OrgContext,
+    *,
+    input_text: Callable[[dict[str, JsonValue]], str | None] = input_preview,
 ) -> list[InboxItem]:
     """What waits in the conversation, in the order it will be taken.
 
@@ -456,7 +551,7 @@ async def list_inbox(
                 ),
                 status=queued.status,
                 placement="next_run",
-                text=input_preview(queued.input_payload),
+                text=input_text(queued.input_payload),
                 run_id=None,
                 sender_conversation_id=queued.sender_conversation_id,
                 sender_run_id=queued.sender_run_id,

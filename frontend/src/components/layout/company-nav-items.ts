@@ -1,5 +1,6 @@
 import {
   BuildingIcon,
+  ClipboardListIcon,
   ScaleIcon,
   ServerCogIcon,
   ShieldCheckIcon,
@@ -38,12 +39,18 @@ export function companyNavItems(
     icon: ShieldCheckIcon,
   }
   if (access === 'member') return [policies, guardrails]
-  if (access === 'auditor') return [overview, policies, guardrails]
+  const audit: SidebarNavItemConfig = {
+    href: '/settings/company/audit',
+    label: t('nav.companyAudit'),
+    icon: ClipboardListIcon,
+  }
+  if (access === 'auditor') return [overview, policies, guardrails, audit]
   return [
     overview,
     { href: '/settings/company/members', label: t('nav.companyMembers'), icon: UserCogIcon },
     policies,
     guardrails,
+    audit,
     { href: '/settings/company/models', label: t('nav.companyModels'), icon: ServerCogIcon },
     { href: '/settings/company/sso', label: t('nav.companySso'), icon: ShieldIcon },
   ]

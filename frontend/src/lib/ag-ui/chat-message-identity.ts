@@ -5,6 +5,18 @@ import type { AgUiMessageLink } from './chat-history-types'
 
 export type ChatMessageIdentity = Pick<ThreadMessage, 'id' | 'metadata'>
 
+/** A saved or acknowledged user message carries the server's policy, including an explicit off. */
+export function mayDisplayUserInput(
+  message: Pick<ThreadMessage, 'role' | 'metadata'>,
+  policyVersion?: string | null,
+) {
+  if (policyVersion === undefined || message.role !== 'user') return true
+  const checked = message.metadata?.custom?.moldyOutputPolicyVersion
+  return policyVersion === null
+    ? checked === null || typeof checked === 'string'
+    : checked === policyVersion
+}
+
 /** The SDK can assign the reply a local ID before it receives the model's text message ID. */
 export function wireChatMessageId(message: ChatMessageIdentity): string {
   const namespace = message.metadata?.custom?.agui

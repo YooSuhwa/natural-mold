@@ -15,6 +15,7 @@ export function failedInputRetryAction(
   const input = inputs.find(
     (candidate) =>
       candidate.run_id === failedRunId &&
+      candidate.source === 'chat' &&
       (candidate.status === 'claimed' || candidate.status === 'failed'),
   )
   if (!input) return undefined
@@ -27,7 +28,12 @@ export function failedInputRetryAction(
       }
       if (submitted) return
       submitted = true
-      await retry(input)
+      try {
+        await retry(input)
+      } catch (error) {
+        submitted = false
+        throw error
+      }
     },
   }
 }
@@ -42,7 +48,16 @@ export function useFailedInputRetryAction(
     async (input: ConversationRunInput) => {
       if (!retry) return
       setSubmittedInputIds((current) => new Set(current).add(input.id))
-      await retry(input)
+      try {
+        await retry(input)
+      } catch (error) {
+        setSubmittedInputIds((current) => {
+          const remaining = new Set(current)
+          remaining.delete(input.id)
+          return remaining
+        })
+        throw error
+      }
     },
     [retry],
   )

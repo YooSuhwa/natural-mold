@@ -283,7 +283,7 @@ async def test_restarted_scheduler_continues_past_an_unavailable_child_checkpoin
     from app.models.notification import Notification
     from app.services.agent_execution_acceptance import (
         OwnedExecutionRequest,
-        accept_owned_execution,
+        admit_chat_execution,
     )
     from tests.sqlite_test_engine import TestSession
 
@@ -299,7 +299,7 @@ async def test_restarted_scheduler_continues_past_an_unavailable_child_checkpoin
     )
     db.add(second_conversation)
     await db.flush()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             second_conversation.id,

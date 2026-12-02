@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AgUiChatActionContext, type AgUiChatActions } from '@/lib/ag-ui/chat-action-context'
 import { agUiAttachmentAdapter } from '@/lib/ag-ui/chat-attachment-adapter'
+import { webComposerContext } from '@/lib/ag-ui/web-command-id'
 import * as uploads from '@/lib/api/uploads'
 import { moldyAttachmentAdapter } from '@/lib/chat/attachment-adapter'
 import * as clientLogger from '@/lib/logging/client-logger'
@@ -45,7 +46,11 @@ function setupComposer(shouldQueue: boolean) {
     )
   }
   function Chat() {
-    const runtime = useAgUiRuntime({ agent, adapters: { attachments: actions.attachmentAdapter } })
+    const runtime = useAgUiRuntime({
+      agent,
+      getRunContext: webComposerContext,
+      adapters: { attachments: actions.attachmentAdapter },
+    })
     return (
       <AssistantRuntimeProvider runtime={runtime}>
         <ChatConversationContext.Provider value={conversationId}>
@@ -74,6 +79,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('normal AG-UI chat composer', () => {
+  it('allocates one public identity for an ordinary turn even before a policy is known', async () => {
+    const { user, fetch } = setupComposer(false)
+    await user.type(screen.getByRole('textbox'), 'hello{Enter}')
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    const command = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+    expect(command.runId).toMatch(/^moldy-[bcdfghjklmnpqrtv]{32}$/)
+    expect(command.messages).toEqual([{ role: 'user', id: command.runId, content: 'hello' }])
+    expect(command.context).toEqual([])
+  })
+
   it('sends a file-only draft through the official runtime using the confirmed upload ID', async () => {
     const upload = vi.spyOn(uploads, 'uploadFile').mockResolvedValue(uploaded)
     const { user, fetch, actions } = setupComposer(false)

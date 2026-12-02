@@ -9,6 +9,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.conversation_gate.admission_versions import locked_web_publication, recheck_web_versions
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import Admitted
+from app.conversation_gate.policy import product_path_integrated
+from app.conversation_runs.sources import web_input_path
+from app.models.agent import Agent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
@@ -97,6 +103,7 @@ async def enqueue_input_with_result(
     sender: InputSender | None = None,
     delivery_key: str | None = None,
     job_child: bool = False,
+    web_admission: Admitted | None = None,
 ) -> EnqueuedConversationInput:
     """Persist an idempotent input without allocating an active run.
 
@@ -111,6 +118,21 @@ async def enqueue_input_with_result(
         conversation_id=conversation_id,
         context=context,
     )
+    if web_admission is not None:
+        profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == agent_id))
+        if profile is None:
+            raise GateRejected(GateReason.STALE_POLICY)
+        actual_path = web_input_path(conversation.source, profile)
+        published, tenant_version = locked_web_publication(db, context.tenant_id)
+        available = product_path_integrated("web_ingress")
+        if (available or published) and actual_path != web_admission.scope.path:
+            raise GateRejected(GateReason.STALE_POLICY)
+        if actual_path == "web_ingress":
+            if published and not available:
+                raise GateRejected(GateReason.ROLLOUT_PAUSED)
+            await recheck_web_versions(
+                db, web_admission, tenant_version=tenant_version, published=published
+            )
     if conversation.source == INDEPENDENT_JOB_SOURCE and not job_child:
         raise _conflict("Independent job conversations accept only approval resumes")
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))

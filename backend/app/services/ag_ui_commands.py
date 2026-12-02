@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import hmac
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -17,6 +17,7 @@ from app.authz.conversation_scope import can_read_conversation_run_id, load_priv
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import ExecutionTransactionProof, live_proof
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError, ConflictError, ValidationError
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt as Receipt
@@ -24,6 +25,7 @@ from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services.ag_ui_canceled_claims import canceled_claim_identities, canceled_input_candidates
+from app.services.ag_ui_request_digest import SHA256_VERSION, receipt_digests
 from app.services.chat.chat_execution_preparation import require_executable_conversation
 from app.services.conversation_run_service import get_run_for_user
 
@@ -51,6 +53,7 @@ class CommandAdmission:
     existing: AgUiRunBinding | None
     context: OrgContext = field(repr=False)
     proof: ExecutionTransactionProof = field(repr=False)
+    request_digest_version: str = SHA256_VERSION
 
 
 def _bindings(
@@ -233,18 +236,41 @@ async def load_public_run_id(
     return (await load_public_run_ids(db, context, conversation_id, (run_id,))).get(run_id)
 
 
+async def has_command_receipt(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, public_run_id: str
+) -> bool:
+    """A scope-bound retry hint. Only locked admission may return the existing binding."""
+    return bool(
+        await db.scalar(
+            select(
+                select(Receipt.public_run_id)
+                .where(
+                    Receipt.conversation_id == conversation_id,
+                    Receipt.public_run_id == public_run_id,
+                    private_scope_predicate(Receipt, context),
+                )
+                .exists()
+            ).execution_options(autoflush=False)
+        )
+    )
+
+
 async def find_or_reserve(
     db: AsyncSession,
     context: OrgContext,
     conversation_id: UUID,
     public_run_id: str,
     request_digest: str,
+    *,
+    prohibit_original: bool = False,
+    replay_only: bool = False,
 ) -> CommandAdmission:
     """Hold the normal execution locks until acceptance and binding commit together."""
     if not 1 <= len(public_run_id) <= 200 or "\x00" in public_run_id:
         raise ValidationError("AG_UI_INVALID_RUN_ID", "Invalid public run identifier")
-    if re.fullmatch("[0-9a-f]{64}", request_digest) is None:
-        raise ValueError("Expected a SHA-256 request digest")
+    digests = receipt_digests(
+        context.tenant_id, request_digest, prohibit_original=prohibit_original
+    )
     agent_id = await require_executable_conversation(db, conversation_id, context)
     await require_agent_run(context, agent_id)
     proof = live_proof(db)
@@ -254,20 +280,27 @@ async def find_or_reserve(
     if conversation is None:
         raise conversation_not_found()
     existing = None
-    stored_digest = await db.scalar(
-        select(Receipt.request_digest).where(
-            Receipt.conversation_id == conversation_id,
-            Receipt.public_run_id == public_run_id,
-            private_scope_predicate(Receipt, context),
+    stored = (
+        await db.execute(
+            select(Receipt.request_digest_version, Receipt.request_digest).where(
+                Receipt.conversation_id == conversation_id,
+                Receipt.public_run_id == public_run_id,
+                private_scope_predicate(Receipt, context),
+            )
         )
-    )
-    if stored_digest is not None:
+    ).one_or_none()
+    if stored is not None:
         existing = await _binding(db, context, conversation, public_run_id)
         if existing is None:
             raise conversation_not_found()
-        if stored_digest != request_digest:
+        version, digest = digests.select(stored.request_digest_version)
+        if not hmac.compare_digest(stored.request_digest, digest):
             raise ConflictError("AG_UI_RUN_ID_CONFLICT", "The run ID belongs to another request")
     else:
+        if replay_only:
+            # The caller skipped inspection because this request was already accepted.
+            raise GateRejected(GateReason.STALE_POLICY)
+        version, digest = digests.select(None)
         await refuse_run(db, tenant_id=context.tenant_id, agent_id=agent_id)
         # Existing clients bookmarked physical UUIDs before public run IDs existed.
         try:
@@ -283,7 +316,7 @@ async def find_or_reserve(
             ):
                 raise ConflictError("AG_UI_RUN_ID_CONFLICT", "The run ID is already in use")
     return CommandAdmission(
-        conversation_id, public_run_id, request_digest, existing, context, proof
+        conversation_id, public_run_id, digest, existing, context, proof, version
     )
 
 
@@ -359,6 +392,7 @@ async def bind_command(
             conversation_id=conversation.id,
             public_run_id=admission.public_run_id,
             request_digest=admission.request_digest,
+            request_digest_version=admission.request_digest_version,
             run_id=run_id,
             input_id=input_id,
             projection_version=PROJECTION_VERSION,

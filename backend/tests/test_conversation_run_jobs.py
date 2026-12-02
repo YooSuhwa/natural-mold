@@ -16,10 +16,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import _settings_from_env_file, settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import RUN_JOB
 from app.conversation_runs.status import conversation_status
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.jobs import registry, service
 from app.jobs.worker import Worker
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt
@@ -142,6 +145,136 @@ async def test_the_switch_does_nothing_without_a_live_run_worker(
 
     await _alive(_run_worker("alive"))
     assert await site.runs_on_worker(sessions) is True
+
+
+@pytest.mark.parametrize(
+    "old_types",
+    [(site.RUN_JOB,), (site.RUN_JOB, site.LEGACY_GATED_RUN_JOB), (site.LEGACY_GATED_RUN_JOB,)],
+)
+async def test_gate_admission_checks_every_live_chat_worker_without_caching(
+    db: AsyncSession,
+    old_types: tuple[str, ...],
+) -> None:
+    sessions = conversation_run_queue_worker._session_factory()  # noqa: SLF001
+    await site.require_gate_capable_workers(sessions)
+    await Worker(worker_id="general", maker=TestSession)._beat_worker()
+    await Worker(worker_id="new", maker=TestSession, types=site.CHAT_JOBS)._beat_worker()
+    await site.require_gate_capable_workers(sessions)
+
+    # A late old worker must block even if the last admission just passed.
+    await Worker(worker_id="old", maker=TestSession, types=old_types)._beat_worker()
+    with pytest.raises(GateRejected) as refused:
+        await site.require_gate_capable_workers(sessions)
+    assert refused.value.reason == GateReason.WORKER_INCOMPATIBLE
+    assert refused.value.status == 503
+    gone = await db.get(JobWorker, "old")
+    assert gone
+    gone.heartbeat_at = service.now() - timedelta(minutes=1)
+    await db.commit()
+    await site.require_gate_capable_workers(sessions)
+
+
+async def _protected_input(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
+    conversation_id, input_id = await _queued(db)
+    row = await db.get(ConversationRunInput, input_id)
+    assert row
+    policy = GatePolicy(tenant_id=OWNER.tenant_id, mode="enforce", configured_mode="enforce")
+    row.admission_policy_snapshot = policy.to_snapshot()
+    row.admission_policy_version = policy.version
+    row.admission_inspection_status = "complete"
+    row.admission_detector_version = policy.detector_version
+    await db.commit()
+    return conversation_id, input_id
+
+
+@pytest.mark.parametrize("altered", ["removed", "other_version", "off"])
+async def test_job_issuance_rejects_an_input_and_run_with_different_pins(
+    db: AsyncSession, altered: str
+) -> None:
+    conversation_id, input_id = await _protected_input(db)
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=conversation_id, context=OWNER
+    )
+    assert claimed and claimed.run.metadata_json
+    run = claimed.run
+    metadata = dict(run.metadata_json or {})
+    if altered == "removed":
+        del metadata[ADMISSION_METADATA_KEY]
+    else:
+        changed = GatePolicy(
+            tenant_id=OWNER.tenant_id,
+            mode="off" if altered == "off" else "enforce",
+            configured_mode="enforce",
+            action="block",
+        )
+        metadata[ADMISSION_METADATA_KEY] = changed.to_snapshot()
+    run.metadata_json = metadata
+    with pytest.raises(GateRejected) as error:
+        await enqueue_run(db, OWNER, run_id=run.id, input_id=input_id)
+    assert error.value.reason == GateReason.INVALID_ADMISSION
+    assert await db.scalar(select(Job.id).where(Job.resource_id == str(run.id))) is None
+
+
+async def test_off_input_uses_the_legacy_job_only_when_the_run_has_no_gate_marker(
+    db: AsyncSession,
+) -> None:
+    conversation_id, input_id = await _queued(db)
+    queued = await db.get(ConversationRunInput, input_id)
+    assert queued
+    off = GatePolicy(tenant_id=OWNER.tenant_id, mode="off")
+    queued.admission_policy_snapshot = off.to_snapshot()
+    queued.admission_policy_version = off.version
+    queued.admission_inspection_status = "not_required"
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=conversation_id, context=OWNER
+    )
+    assert claimed
+    run = claimed.run
+    job = await enqueue_run(db, OWNER, run_id=run.id, input_id=input_id)
+    assert job.type == site.RUN_JOB
+    run.metadata_json = {**(run.metadata_json or {}), ADMISSION_METADATA_KEY: None}
+    with pytest.raises(GateRejected):
+        await enqueue_run(db, OWNER, run_id=run.id, input_id=input_id)
+
+
+async def test_protected_job_waits_for_a_compatible_worker_on_rollback(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conversation_id, input_id = await _protected_input(db)
+    claimed = await conversation_run_queue_service.claim_next_input(
+        db, conversation_id=conversation_id, context=OWNER
+    )
+    assert claimed
+    run = claimed.run
+    job = await enqueue_run(db, OWNER, run_id=run.id, input_id=input_id)
+    retried = await enqueue_run(db, OWNER, run_id=run.id, input_id=input_id)
+    assert retried.id == job.id and job.type == site.GATED_RUN_JOB
+    await db.commit()
+
+    monkeypatch.setattr(settings, "chat_run_execution", "api")
+    assert await _run_worker().run_once() == 0
+    # Switching the execution site back to the API cannot reclaim this pending job.
+    assert await conversation_run_queue_worker.recover_conversation_queue() == 0
+    assert not conversation_run_worker.get_run_task_registry().active_run_ids()
+    claim = await service.claim(db, worker_id="upgraded", types=site.CHAT_JOBS, lease={})
+    assert claim and claim.job_id == job.id and claim.type == site.GATED_RUN_JOB
+
+
+async def test_old_worker_arriving_after_protected_admission_cannot_receive_the_run(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation_id, input_id = await _protected_input(db)
+    monkeypatch.setattr(settings, "chat_run_execution", "worker")
+    launch = AsyncMock()
+    monkeypatch.setattr(conversation_run_queue_worker, "launch_claimed_input", launch)
+    await _alive(_run_worker("legacy"))
+
+    claimed = await conversation_run_queue_worker.dispatch_next_for_conversation(conversation_id)
+
+    assert claimed and claimed.id == input_id
+    launch.assert_awaited_once_with(input_id)
+    assert await db.scalar(select(Job.id).where(Job.resource_id == str(claimed.run_id))) is None
 
 
 async def test_a_handed_run_is_started_and_finished_by_the_worker_only(

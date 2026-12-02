@@ -26,7 +26,7 @@ from app.models.resource_policy import ResourcePolicy
 from app.services.ag_ui_legacy_child_authority import require_legacy_child_binding
 from app.services.ag_ui_legacy_child_binding import LegacyChildBinding
 from app.services.ag_ui_pending_checkpoint import read_pending_checkpoint
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import seed_graph
@@ -65,7 +65,7 @@ async def builtin_child(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> De
     await bind_request_authz(service(grants))
     chat = await db.get(Conversation, graph.conversation_ids[0])
     assert chat
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(chat.id, root, actor, "chat", None)
     )
     run = await db.get(ConversationRun, accepted.run_id)
@@ -206,7 +206,7 @@ async def test_default_child_rechecks_origin_policy_and_requires_a_unique_produc
     db: AsyncSession, builtin_child: DefaultChild
 ) -> None:
     case = builtin_child
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             case.chat.id,

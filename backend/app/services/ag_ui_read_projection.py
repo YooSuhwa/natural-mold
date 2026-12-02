@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 import orjson
-from ag_ui.core import BaseEvent
+from ag_ui.core import BaseEvent, SubagentErrorEvent, SubagentFinishedEvent
 
 from app.agent_runtime.ag_ui_v1 import AgUiV1Projector, ProjectionChildStateUnknown
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.publication import RecipientPublication
 from app.models.conversation_run import RUN_TERMINAL_STATUSES
 from app.services.ag_ui_journal import JournalPage
 from app.services.ag_ui_read_cursor import CursorKind, CursorPosition, frame_cursor, matches_source
@@ -76,6 +78,15 @@ class CommittedProjection:
         )
         self.prefix_digest = hashlib.sha256()
         self.frame_count = 0
+        policy = target.output_policy
+        self._publication = (
+            RecipientPublication(
+                policy, physical_id=target.scope.physical_run_id, public_id=target.public_id
+            )
+            if policy is not None and policy.mode != "off"
+            else None
+        )
+        self._policy_snapshot = policy.to_snapshot() if self._publication and policy else None
         self._started = False
         self._terminal = False
         self._terminal_witness: str | None = None
@@ -107,19 +118,47 @@ class CommittedProjection:
         )
         return CommittedFrame(cursor, payload, ordinal, index, kind, source, self.generation, proof)
 
-    def _frames(
-        self, events: Iterable[BaseEvent], kind: CursorKind, ordinal: int, source: str
+    async def _frames(
+        self,
+        events: Sequence[BaseEvent],
+        kind: CursorKind,
+        ordinal: int,
+        source: str,
+        *,
+        checked_row: bool = False,
+        discard_pending: bool = False,
     ) -> list[CommittedFrame]:
-        return [
-            self._frame(
-                evt.model_dump(by_alias=True, mode="json", exclude_none=True),
-                kind,
-                ordinal,
-                index,
-                source,
+        frames: list[CommittedFrame] = []
+        # Closing a child first yields its synthesized text end, then its outcome.
+        # A failed or suspended child cannot attest that the last message completed.
+        incomplete_children = (
+            {
+                event.subagent_run_id
+                for event in events
+                if isinstance(event, SubagentErrorEvent)
+                or isinstance(event, SubagentFinishedEvent)
+                and event.outcome is not None
+                and event.outcome.type == "suspended"
+            }
+            if self._publication is not None
+            else set()
+        )
+        for event in events:
+            payload = event.model_dump(by_alias=True, mode="json", exclude_none=True)
+            if self._publication is None:
+                frames.append(self._frame(payload, kind, ordinal, len(frames), source))
+                continue
+            visible = await self._publication.publish(
+                payload,
+                checked_row=checked_row,
+                discard_pending=discard_pending
+                or payload.get("subagentRunId") in incomplete_children,
             )
-            for index, evt in enumerate(events)
-        ]
+            # An independent pending child may have expired while inspecting this frame.
+            self._publication.check_pending()
+            for item in visible:
+                frames.append(self._frame(item, kind, ordinal, len(frames), source))
+        return frames
 
     def _ended_before_start(self, ordinal: int, source: str) -> FrameBatch:
         self._terminal = True
@@ -136,7 +175,7 @@ class CommittedProjection:
         )
         return FrameBatch([frame], False, True)
 
-    def fold(
+    async def fold(
         self,
         target: ReadTarget,
         page: JournalPage | None,
@@ -149,6 +188,19 @@ class CommittedProjection:
             if target.input_status not in {"canceled", "failed"}:
                 return FrameBatch([], False, False)
             return self._ended_before_start(1, str(target.input_id))
+
+        if self._publication:
+            self._publication.check_pending()
+            if target.run.tenant_id != self._publication.policy.tenant_id:
+                raise GateRejected(GateReason.STALE_POLICY)
+        pin = None
+        if self._policy_snapshot is not None:
+            guardrails = (target.run.metadata_json or {}).get("guardrails")
+            if (
+                isinstance(guardrails, dict)
+                and guardrails.get("conversation_gate") == self._policy_snapshot
+            ):
+                pin = self._policy_snapshot["version"]
 
         if page is None or page.gap:
             raise snapshot_required()
@@ -166,13 +218,21 @@ class CommittedProjection:
         frames: list[CommittedFrame] = []
         if not self._started:
             self._started = True
-            frames.extend(self._frames(self._projector.start(), "head", 0, "start"))
+            frames.extend(await self._frames(self._projector.start(), "head", 0, "start"))
 
         for entry in page.entries:
             if entry.ordinal != self.source_ordinal + 1:
                 raise snapshot_required()
             output = [frame for event in entry.events for frame in self._projector.project(event)]
-            frames.extend(self._frames(output, "event", entry.ordinal, entry.source_id))
+            frames.extend(
+                await self._frames(
+                    output,
+                    "event",
+                    entry.ordinal,
+                    entry.source_id,
+                    checked_row=pin is not None and entry.conversation_gate_version == pin,
+                )
+            )
             self.source_ordinal = entry.ordinal
             if entry.terminal_status is not None:
                 self._terminal_witness = entry.terminal_status
@@ -208,6 +268,14 @@ class CommittedProjection:
                 )
             except ProjectionChildStateUnknown:
                 raise snapshot_required() from None
-            frames.extend(self._frames(final, "terminal", self.source_ordinal + 1, "finish"))
+            frames.extend(
+                await self._frames(
+                    final,
+                    "terminal",
+                    self.source_ordinal + 1,
+                    "finish",
+                    discard_pending=target.run.status != "completed",
+                )
+            )
             self._terminal = True
         return FrameBatch(frames, page.has_more, terminal)

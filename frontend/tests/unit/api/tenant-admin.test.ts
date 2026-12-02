@@ -24,12 +24,14 @@ describe('companyNavItems', () => {
       '/settings/company',
       '/settings/company/policies',
       '/settings/company/guardrails',
+      '/settings/company/audit',
     ])
     expect(hrefs('admin')).toEqual([
       '/settings/company',
       '/settings/company/members',
       '/settings/company/policies',
       '/settings/company/guardrails',
+      '/settings/company/audit',
       '/settings/company/models',
       '/settings/company/sso',
     ])

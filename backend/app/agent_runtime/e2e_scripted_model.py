@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -34,6 +35,8 @@ from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     runtime_filesystem_policy_message,
 )
 from app.agent_runtime.e2e_runtime_todo_policy_script import runtime_todo_policy_message
+
+logger = logging.getLogger(__name__)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
     "E2E_DOCX": {
@@ -84,6 +87,25 @@ SLOW_STREAM_PARTS = (
     "navigation.",
 )
 VISUAL_SLOW_STREAM_MARKER = "E2E_VISUAL_SLOW_STREAM"
+CONVERSATION_GATE_MARKER = "E2E_CONVERSATION_GATE"
+CHAT_REFUSAL_MARKER = "E2E_CHAT_SAFETY_REFUSAL"
+CONVERSATION_GATE_PARTS = (
+    "Gate stream started. " + "This sentence is safe to display. " * 16,
+    "Contact: fixture.",
+    "output@",
+    "example.invalid. ",
+    "The last part is safe. " * 16,
+    "Gate stream complete.",
+)
+CONVERSATION_GATE_MARKDOWN_PARTS = (
+    "## 요약:\n\n" + "I/O and build_version. 설명을 계속합니다. " * 16,
+    "다음 설명입니다. " * 24,
+    "\n\nContact: fixture.",
+    "output@",
+    "example.invalid. ",
+    "The last part is safe. " * 16,
+    "End of the report.",
+)
 VISUAL_SLOW_STREAM_PARTS = (
     "E2E visual ",
     "stream ",
@@ -828,6 +850,12 @@ def workflow_edit_args(payload_text: str) -> dict[str, Any]:
     }
 
 
+def _conversation_gate_parts(prompt: str) -> tuple[str, ...]:
+    if "E2E_CONVERSATION_GATE_MARKDOWN" in prompt:
+        return CONVERSATION_GATE_MARKDOWN_PARTS
+    return CONVERSATION_GATE_PARTS
+
+
 class E2EScriptedChatModel(BaseChatModel):
     """Deterministic dev-only model for document artifact E2E tests."""
 
@@ -881,6 +909,20 @@ class E2EScriptedChatModel(BaseChatModel):
         run_manager: CallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        if any(
+            isinstance(message, HumanMessage) and CHAT_REFUSAL_MARKER in _message_text(message)
+            for message in messages
+        ):
+            logger.info("E2E chat safety refusal")
+            return ChatResult(
+                generations=[
+                    ChatGeneration(
+                        message=AIMessage(
+                            content="", response_metadata={"finish_reason": "content_filter"}
+                        )
+                    )
+                ]
+            )
         skill_eval_response = _skill_eval_arm_response(messages)
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
@@ -1009,12 +1051,31 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
+        if "E2E_GATE_MEMORY_CONTEXT" in human_text:
+            note_present = any(
+                message.type == "system"
+                and "Use concise sentences. Contact [이메일]." in _message_text(message)
+                for message in messages
+            )
+            message = AIMessage(
+                content="Operating note available." if note_present else "Operating note missing.",
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if SLOW_STREAM_MARKER in human_text:
             message = AIMessage(content="".join(SLOW_STREAM_PARTS))
             return ChatResult(generations=[ChatGeneration(message=message)])
         if VISUAL_SLOW_STREAM_MARKER in human_text:
             message = AIMessage(
                 content="".join(VISUAL_SLOW_STREAM_PARTS),
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
+        if CONVERSATION_GATE_MARKER in human_text:
+            logger.info("E2E conversation gate model invocation")
+            parts = _conversation_gate_parts(human_text)
+            message = AIMessage(
+                content="".join(parts),
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
@@ -1237,12 +1298,25 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return
 
+        if CONVERSATION_GATE_MARKER in human_text:
+            logger.info("E2E conversation gate model invocation")
+            for i, part in enumerate(_conversation_gate_parts(human_text)):
+                # Leave time after the safe prefix for a second reader to attach and change policy.
+                if self.slow_stream_delay_seconds > 0:
+                    time.sleep(self.slow_stream_delay_seconds * (6 if i == 1 else 1))
+                yield ChatGenerationChunk(message=AIMessageChunk(content=part))
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content="", usage_metadata=TOKEN_USAGE_METADATA.copy())
+            )
+            return
+
         result = self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
         message = result.generations[0].message
         usage_metadata = getattr(message, "usage_metadata", None)
         yield ChatGenerationChunk(
             message=AIMessageChunk(
                 content=message.content,
+                response_metadata=message.response_metadata,
                 tool_calls=list(getattr(message, "tool_calls", []) or []),
                 usage_metadata=usage_metadata,
             )

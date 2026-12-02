@@ -14,7 +14,6 @@ from alembic import command
 from app.config import settings
 from app.database import tenant_session
 from app.models import Conversation, ConversationRun
-from app.models.ag_ui_command_receipt import AgUiCommandReceipt
 from app.models.conversation_run import utc_now_naive
 from tests.authz.i06_rls_lab import BACKEND, RlsLab, async_url, rls_lab
 from tests.authz.test_ag_ui_command_receipt_integration import Actor, actor
@@ -113,8 +112,9 @@ async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UU
             input_payload={"messages": [{"role": "user", "content": "hello"}]},
         )
     )
-    db.add(
-        AgUiCommandReceipt(
+    receipts = await deployed_table(db, "ag_ui_command_receipts")
+    await db.execute(
+        receipts.insert().values(
             input_id=input_id,
             conversation_id=owner.conversation,
             user_id=owner.context.user_id,
@@ -123,6 +123,7 @@ async def persist_input(db: AsyncSession, owner: Actor, *, selected: bool) -> UU
             public_run_id=_PUBLIC,
             request_digest=_DIGEST,
             projection_version="1",
+            created_at=now,
         )
     )
     if selected:
@@ -142,8 +143,16 @@ async def assert_retained(db: AsyncSession, owner: Actor, input_id: UUID, status
         )
     )
     assert checkpoint == _SELECTED
-    receipt = await db.get(AgUiCommandReceipt, (owner.conversation, _PUBLIC))
-    assert receipt and (receipt.input_id, receipt.request_digest) == (input_id, _DIGEST)
+    receipts = await deployed_table(db, "ag_ui_command_receipts")
+    receipt = (
+        await db.execute(
+            sa.select(receipts).where(
+                receipts.c.conversation_id == owner.conversation,
+                receipts.c.public_run_id == _PUBLIC,
+            )
+        )
+    ).one()
+    assert (receipt.input_id, receipt.request_digest) == (input_id, _DIGEST)
     assert receipt.run_id is None and receipt.projection_version == "1"
     queue = await deployed_table(db, "conversation_run_inputs")
     input_row = (await db.execute(sa.select(queue).where(queue.c.id == input_id))).one()

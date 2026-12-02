@@ -109,28 +109,23 @@ async def read_transcript(
         ):
             export_title = conv.title
 
-    if tree is None:
-        return MessagesEnvelope(
-            export_title=export_title,
-            conversation_source=conv.source,
-            messages=messages,
-            active_run=active_run_response,
-            latest_run=latest_run_response,
-            total_estimated_cost=total_cost,
-        )
-
     active_tip: uuid.UUID | None = None
-    if tree.active_tip_message_id:
+    if tree is not None and tree.active_tip_message_id:
         from app.agent_runtime.message_utils import parse_msg_id
 
         active_tip = parse_msg_id(tree.active_tip_message_id, conversation_id, 0)
-    return MessagesEnvelope(
+    result = MessagesEnvelope(
         export_title=export_title,
         conversation_source=conv.source,
         messages=messages,
         active_run=active_run_response,
         latest_run=latest_run_response,
         active_tip_message_id=active_tip,
-        active_checkpoint_id=conv.active_branch_checkpoint_id or tree.active_checkpoint_id,
+        active_checkpoint_id=(conv.active_branch_checkpoint_id or tree.active_checkpoint_id)
+        if tree is not None
+        else None,
         total_estimated_cost=total_cost,
     )
+    if latest_run is not None and latest_run.status != "completed":
+        result.withhold_unfinished_output()
+    return result

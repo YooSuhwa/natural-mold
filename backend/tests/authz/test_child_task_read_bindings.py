@@ -18,7 +18,7 @@ from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization, OrganizationMember, TenantMember
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.child_task_read_bindings import (
     readable_child_task_bindings,
     readable_child_task_visibility,
@@ -245,7 +245,7 @@ async def test_resumed_task_requires_both_admitted_identities(
             .values(status="interrupted", is_active=False, interrupt_id=interrupt_id)
         )
         await db.commit()
-        resumed = await accept_owned_execution(
+        resumed = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 bound.id,

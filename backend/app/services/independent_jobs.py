@@ -20,7 +20,7 @@ from app.authz.independent_job_authority import (
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
-from app.conversation_runs.inbox import StartedInput, post_to_inbox
+from app.conversation_runs.inbox import StartedInput, admit_inbox_post
 from app.error_codes import conversation_not_found, resume_not_found
 from app.exceptions import AppError
 from app.feature_settings import (
@@ -38,7 +38,7 @@ from app.schemas.independent_chat_job import (
     IndependentTargetOut,
 )
 from app.services import chat_service, conversation_run_service
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_queue_persistence import InputSender
 from app.services.independent_job_runs import (
     can_read_independent_child_conversation,
@@ -180,7 +180,7 @@ async def _accept_authorized_job(
         source="independent_job",
     )
     job_id = uuid4()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=child.id,
@@ -217,7 +217,7 @@ async def _accept_authorized_job(
         result_owed=started_by is not None,
     )
     db.add(job)
-    stored = await post_to_inbox(
+    stored = await admit_inbox_post(
         db,
         StartedInput(
             run=child_run,

@@ -23,7 +23,7 @@ from app.models.conversation_child_task import ConversationChildInstruction
 from app.models.conversation_run import ConversationRun
 from app.schemas.conversation_child_task import ChildInstructionCreate
 from app.services import child_tasks_api as api
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_run_state import transition_run
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.feature_setting_helpers import enable_child_instructions
@@ -68,7 +68,7 @@ async def _accept(
         parent_run_id=parent_run_id,
         interrupt_id="approval" if parent_run_id else None,
     )
-    accepted = await accept_owned_execution(db, request)
+    accepted = await admit_chat_execution(db, request)
     run = await db.get(ConversationRun, accepted.run_id)
     assert run is not None
     await transition_run(db, run, "running")

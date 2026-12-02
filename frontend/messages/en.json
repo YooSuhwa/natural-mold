@@ -2971,6 +2971,7 @@
     },
     "page": {
       "historyUnavailable": "This chat is unavailable.",
+      "historyReadPaused": "We’re checking whether it’s safe to display this chat. It will reopen automatically once the check succeeds.",
       "loadOlderHistory": "Load older messages",
       "loadingOlderHistory": "Loading older messages",
       "olderHistoryFailed": "Could not load older messages. Try again.",
@@ -2988,6 +2989,10 @@
       "partialOutputLoading": "Loading the response…",
       "partialOutputUnavailable": "The saved response for this run is unavailable.",
       "recovery": {
+        "gate_blocked": "The privacy policy prevents this message from being processed.",
+        "gate_unsupported": "This message includes an item that cannot be checked for personal information. Remove it and try again.",
+        "gate_limit": "This message exceeds the privacy check limit. Shorten it and try again.",
+        "gate_unavailable": "The privacy check could not finish. Please try again later.",
         "recovery_disabled": "The run stopped because automatic recovery is turned off.",
         "recovery_tool_not_allowed": "The run stopped because this tool cannot be used during automatic recovery.",
         "tool_result_unavailable": "The run stopped because its saved tool result is unavailable.",
@@ -4353,6 +4358,120 @@
     }
   },
   "guardrails": {
+    "conversationGate": {
+      "title": "Chat input and output protection",
+      "description": "When protection is on, standard web chats accept text only. Messages with attachments or resource references are rejected. Enforcement mode or mandatory company rules can also restrict tool calls, structured responses, and automatic summaries.",
+      "configured": "Company settings",
+      "webMode": "Web chat protection mode",
+      "mode": {
+        "off": "Off",
+        "observe": "Observe",
+        "enforce": "Enforce"
+      },
+      "onDetection": "When personal data is detected",
+      "action": {
+        "redact": "Redact the match",
+        "block": "Block the request or response"
+      },
+      "outputHold": "When to display replies",
+      "hold": {
+        "progressive": "Show inspected sections as they are ready",
+        "complete": "Show after inspecting the entire reply"
+      },
+      "entityActions": "Handling by personal data type",
+      "entityHint": "Observe mode records detection counts. Enforce mode uses the action selected for each type. Mandatory company rules take precedence in both modes.",
+      "entitySelect": "Personal data type",
+      "entityAction": "Action for this type",
+      "inherit": "Use the default action",
+      "observeEntity": "Observe only",
+      "noOverrides": "All types use the default action.",
+      "observationRetentionHint": "Change types set to “Observe only” before prohibiting storage of originals.",
+      "detectorPaused": "Processing is paused because the required Korean detector is unavailable.",
+      "outputPaused": "Reply display paused",
+      "entity": {
+        "ACCOUNT": "Bank account",
+        "ADDRESS": "Address",
+        "AGE": "Age",
+        "BUSINESS_REG": "Business registration number",
+        "CARD": "Payment card",
+        "CORP_REG": "Corporate registration number",
+        "COURT_CASE": "Court case number",
+        "DOC_ID": "Document ID",
+        "DRIVER_LICENSE": "Driver’s license",
+        "DT_BIRTH": "Date of birth",
+        "EDI_DRUG": "Drug code",
+        "EDUCATION": "Education",
+        "EMAIL": "Email",
+        "EMPLOYEE_ID": "Employee ID",
+        "FAX": "Fax number",
+        "FRN": "Foreign resident number",
+        "HEIGHT": "Height",
+        "IP": "IP address",
+        "MAJOR": "Academic major",
+        "MEDICAL_INSURANCE": "Health insurance number",
+        "NATIONALITY": "Nationality",
+        "PASSPORT": "Passport number",
+        "PERSON": "Name",
+        "PETITION_ID": "Petition ID",
+        "PHONE": "Phone number",
+        "PNU": "Parcel number",
+        "POSITION": "Position",
+        "POSTAL_CODE": "Postal code",
+        "PRESCRIPTION_ID": "Prescription ID",
+        "RRN": "Resident registration number",
+        "URL": "Web address",
+        "VEHICLE": "Vehicle registration",
+        "WEIGHT": "Weight",
+        "SECRET": "Secret"
+      },
+      "preview": {
+        "run": "Compare policies with a sample",
+        "sample": "Synthetic sample",
+        "results": "Sample results by path",
+        "path": "Path",
+        "before": "Current policy",
+        "after": "Draft policy",
+        "impact": "Inputs already admitted run under their admission policy. Replayed replies follow the current display policy.",
+        "decision": {
+          "allowed": "Allowed",
+          "observed": "Observed",
+          "redacted": "Redacted",
+          "blocked": "Blocked",
+          "paused": "Inspection paused",
+          "not_applied": "Not applied"
+        }
+      },
+      "requiredDetector": "Required detector",
+      "detector": {
+        "common": "Common and Korean rules",
+        "kr_model": "Installation-local Korean model"
+      },
+      "prohibitOriginal": "Prohibit storage of original content",
+      "prohibitOriginalHint": "Select Enforce as the web chat protection mode to enable this option.",
+      "publish": "Apply saved settings",
+      "save": "Save chat protection settings",
+      "saved": "Chat protection settings saved.",
+      "conflict": "Another administrator changed the company settings. Your draft is still visible here. Load the latest settings before editing again.",
+      "reload": "Discard draft and load latest settings",
+      "effective": "Server status",
+      "surface": {
+        "web_ingress": "Standard web chat text input storage",
+        "web_output": "Standard web chat text output and replay",
+        "other_web": "Other web surfaces",
+        "slack_dm": "Slack direct messages",
+        "slack_channel": "Slack shared channels",
+        "agent_api": "External Agent API"
+      },
+      "status": {
+        "pending": "Waiting for a company admin to apply settings",
+        "paused": "New submissions paused",
+        "not_applied": "Not applied · path not connected",
+        "off": "Off",
+        "observe": "Observing",
+        "enforce": "Enforced"
+      },
+      "policyVersion": "Policy version {version}"
+    },
     "title": "Guardrails",
     "description": "Decide how the company's agents handle personal data and secrets.",
     "agent": {
@@ -4641,6 +4760,8 @@
     "errors": {
       "GUARDRAIL_DEFAULT_TEMPLATE_REQUIRED": "Company default and Enforced need a default template.",
       "GUARDRAIL_TEMPLATE_UNUSABLE": "The chosen template cannot be used. Check that it is published.",
+      "CONVERSATION_GATE_WORKER_INCOMPATIBLE": "Worker compatibility could not be verified. Ask the operator to check the version and connection of every chat worker, then apply these settings again.",
+      "CONVERSATION_GATE_ROLLOUT_PAUSED": "The operator has paused new requests. Apply these settings again after intake resumes.",
       "GUARDRAIL_LOCKED_RULE_UNKNOWN": "A locked rule is not in the default template.",
       "GUARDRAIL_RULES_INVALID": "The rule settings are not valid.",
       "GUARDRAIL_TEMPLATE_ARCHIVED": "An archived template cannot be changed.",
@@ -4657,7 +4778,7 @@
   },
   "guardrailModel": {
     "title": "Guardrail model",
-    "description": "Set the model service the guardrails use to find Korean personal data (names, addresses and more). When it is off or does not answer, the rules (ko-pii) check instead; the check is never skipped.",
+    "description": "Configure the model that guardrails use to detect Korean personal data such as names and addresses.",
     "loading": "Loading…",
     "operatorOnly": {
       "title": "Operators only",
@@ -4673,7 +4794,15 @@
     },
     "enabled": {
       "label": "Use the model",
-      "description": "When off, only the rules (ko-pii) check."
+      "description": "Guardrails that use the model optionally run the ko-pii rules when the model is off."
+    },
+    "readiness": {
+      "title": "Required Korean checks for web chat",
+      "ready": "The required detector is responding.",
+      "paused": "Companies that require Korean checks pause web chat intake, reply display and replay.",
+      "checking": "Checking the detector with the current settings.",
+      "unknown": "Detector status is unavailable.",
+      "details": "Required model {model} · Input admission time limit {budget} ms"
     },
     "url": {
       "label": "Service address",
@@ -6394,6 +6523,7 @@
       "companyMembers": "Company members",
       "companyPolicies": "Company policies",
       "companyGuardrails": "Guardrails",
+      "companyAudit": "Company audit log",
       "companyModels": "Models and LLM settings",
       "platformTenants": "Companies",
       "organizationCatalog": "Catalog policy"
@@ -7196,6 +7326,9 @@
       "title": "My Activity Log",
       "description": "Review changes, executions, failures, and denials tied to your account.",
       "adminTitle": "All Activity",
+      "companyTitle": "Company audit log",
+      "companyDescription": "Review activity and policy changes across this company.",
+      "companyDenied": "Only company administrators and auditors can view the company audit log.",
       "adminDescription": "Review audit events across every user in chronological order.",
       "loading": "Loading activity.",
       "refresh": "Refresh",
@@ -7238,6 +7371,15 @@
         "requestId": "Request",
         "runId": "Run",
         "traceId": "Trace",
+        "eventId": "Event ID",
+        "gateDecision": "Admission decision",
+        "gateDecisionLabel": {
+          "allowed": "Allowed",
+          "redacted": "Redacted"
+        },
+        "policyVersion": "Chat protection policy version",
+        "observations": "Observed personal data",
+        "observationCount": "{count, plural, one {# match} other {# matches}}",
         "reason": "Reason",
         "ip": "IP",
         "metadata": "Metadata",

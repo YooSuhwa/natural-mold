@@ -9,7 +9,12 @@ import {
   historyItemAt,
   stepHistoryIndex,
 } from '@/lib/chat/composer-history'
-import { AgUiInboxMessageContext, wireChatMessageId } from '@/lib/ag-ui/chat-message-identity'
+import { AgUiChatActionContext } from '@/lib/ag-ui/chat-action-context'
+import {
+  AgUiInboxMessageContext,
+  mayDisplayUserInput,
+  wireChatMessageId,
+} from '@/lib/ag-ui/chat-message-identity'
 import { focusTextareaAtEnd } from './composer-focus'
 
 // useAuiState(useSyncExternalStore, Object.is)는 selector가 매 snapshot 새
@@ -34,10 +39,15 @@ export function useComposerHistory(conversationId: string | null): {
 } {
   const aui = useAui()
   const liveInboxIds = useContext(AgUiInboxMessageContext)
+  const policyVersion = useContext(AgUiChatActionContext)?.outputPolicyVersion
   const historySig = useAuiState((state) =>
     collectUserHistory(
-      liveInboxIds.size && Array.isArray(state.thread.messages)
-        ? state.thread.messages.filter((message) => !liveInboxIds.has(wireChatMessageId(message)))
+      (policyVersion !== undefined || liveInboxIds.size) && Array.isArray(state.thread.messages)
+        ? state.thread.messages.filter(
+            (message) =>
+              mayDisplayUserInput(message, policyVersion) &&
+              !liveInboxIds.has(wireChatMessageId(message)),
+          )
         : state.thread.messages,
     ).join(HISTORY_SEP),
   )
@@ -53,7 +63,7 @@ export function useComposerHistory(conversationId: string | null): {
     indexRef.current = -1
     draftRef.current = ''
     lastAppliedRef.current = null
-  }, [conversationId])
+  }, [conversationId, policyVersion])
 
   // 사용자가 항목을 편집(또는 전송으로 비워짐)하면 탐색 이탈 — readline 단순형.
   useEffect(() => {

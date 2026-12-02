@@ -75,6 +75,7 @@ from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import tool_node_names
 from app.agent_runtime.tool_access_policy import ToolOrigin
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.guardrails.run import guard_for
 from app.tenancy.checkpoint_audit import run_configurable
 
@@ -106,6 +107,9 @@ async def materialize_prepared_lease(
             run_id=str(binding.run_id),
             child_node_names=inputs.checkpoint_child_nodes,
             delta_channels=inputs.delta_channels,
+        )
+        saver = protect_checkpointer(
+            saver, inputs.conversation_gate, thread_id=inputs.thread_id, run_id=str(binding.run_id)
         )
         backend = LeaseSnapshotBackend(
             inputs.snapshot_catalog,
@@ -161,6 +165,7 @@ async def materialize_prepared_lease(
             "system_prompt": inputs.system_prompt,
             "catalog": catalog,
             "memory": inputs.memory,
+            "conversation_gate": inputs.conversation_gate,
         }
         child_common = {**common, "parent_middleware": inputs.custom_middleware}
         # Tool risk shapes the tool surface, so the probe applies it too; the guardrail
@@ -255,6 +260,8 @@ async def materialize_prepared_lease(
             tool_risk=tool_risk,
             **root_common,
         )
+        if isinstance(saver, ProtectedCheckpointSaver):
+            saver.bind_graph(root, memory_sources=inputs.memory)
         trace("compile_root")
         if tool_node_names(root) != surfaces[ROOT_PATH] or any(
             runnable_tool_names(runnable) != surfaces[child_id]

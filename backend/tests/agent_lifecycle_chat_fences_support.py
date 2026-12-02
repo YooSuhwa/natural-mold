@@ -32,7 +32,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     db: AsyncSession,
 ) -> None:
     root, child, conversation = await _seed_execution_tree(db)
-    parent = await agent_execution_owner.accept_owned_execution(
+    parent = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -49,7 +49,7 @@ async def assert_owned_chat_acceptance_preserves_resume_contract_and_participant
     parent_run.interrupt_id = "interrupt-1"
     await db.flush()
 
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accepted = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -89,7 +89,7 @@ async def assert_workerless_recovery_finalizer_remains_available_after_archive(
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accepted = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation_id,

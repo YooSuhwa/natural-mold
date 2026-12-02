@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import bind_request_authz, require_agent_run
@@ -20,6 +20,7 @@ from app.schemas.conversation_run_input import (
     ConversationRunInputResponse,
 )
 from app.services import conversation_run_queue_service
+from app.services.conversation_gate_queue_display import visible_queue_inputs
 from app.services.conversation_run_queue_promotion import apply_pending_input, promote_pending_input
 from app.services.conversation_run_queue_worker import dispatch_next_for_conversation
 
@@ -58,19 +59,23 @@ async def _executable_conversation(
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def list_conversation_run_inputs(
     conversation_id: uuid.UUID,
+    response: Response,
+    input_id: uuid.UUID | None = None,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ) -> ConversationRunInputListResponse:
+    response.headers["Cache-Control"] = "no-store"
     conversation = await require_private_conversation(db, conversation_id, context)
     items = await conversation_run_queue_service.list_inputs(
         db,
         conversation_id=conversation_id,
         context=context,
+        input_id=input_id,
     )
     return ConversationRunInputListResponse(
         queue_paused=conversation.queue_paused,
-        items=[ConversationRunInputResponse.model_validate(item) for item in items],
+        items=await visible_queue_inputs(db, context, conversation_id, items),
     )
 
 
@@ -97,7 +102,7 @@ async def edit_conversation_run_input(
         input_payload=payload.input,
     )
     await db.commit()
-    return ConversationRunInputResponse.model_validate(item)
+    return (await visible_queue_inputs(db, context, conversation_id, [item]))[0]
 
 
 @router.delete(
@@ -123,7 +128,7 @@ async def delete_conversation_run_input(
         expected_revision=expected_revision,
     )
     await db.commit()
-    return ConversationRunInputResponse.model_validate(item)
+    return (await visible_queue_inputs(db, context, conversation_id, [item]))[0]
 
 
 @router.post(
@@ -152,7 +157,7 @@ async def promote_conversation_run_input(
             run_id=payload.target_run_id,
         )
         await db.commit()
-        return ConversationRunInputResponse.model_validate(item)
+        return (await visible_queue_inputs(db, context, conversation_id, [item]))[0]
     promoted = await promote_pending_input(
         db,
         conversation_id=conversation_id,
@@ -168,7 +173,7 @@ async def promote_conversation_run_input(
     else:
         await dispatch_next_for_conversation(conversation_id)
     await db.refresh(promoted.input)
-    return ConversationRunInputResponse.model_validate(promoted.input)
+    return (await visible_queue_inputs(db, context, conversation_id, [promoted.input]))[0]
 
 
 @router.post(
@@ -193,7 +198,7 @@ async def reorder_conversation_run_inputs(
         expected_revisions=payload.expected_revisions,
     )
     await db.commit()
-    return [ConversationRunInputResponse.model_validate(item) for item in items]
+    return await visible_queue_inputs(db, context, conversation_id, items)
 
 
 @router.post(
@@ -226,5 +231,5 @@ async def resume_conversation_run_inputs(
     )
     return ConversationRunInputListResponse(
         queue_paused=conversation.queue_paused,
-        items=[ConversationRunInputResponse.model_validate(item) for item in items],
+        items=await visible_queue_inputs(db, context, conversation_id, items),
     )

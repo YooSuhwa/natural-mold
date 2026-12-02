@@ -1,9 +1,11 @@
 'use client'
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { useTranslations } from 'next-intl'
+import { toast } from 'sonner'
 import type { PartialModelOutput } from '@/lib/chat/partial-model-output'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
-import { reportClientWarning } from '@/lib/logging/client-logger'
+import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 
 type RetryAction = ChatCommandActions['retryLastFailedInput']
 
@@ -80,6 +82,7 @@ export function FailedMessageRetryButton({
   readonly messageId: string | undefined
 }) {
   const resolution = useFailedMessageRetryAction(messageId)
+  const t = useTranslations('chat.page')
   const submittingRef = useRef(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const retryAction = resolution.kind === 'available' ? resolution.retryAction : undefined
@@ -90,12 +93,13 @@ export function FailedMessageRetryButton({
     try {
       await retryAction.execute(retryAction.failedInputId)
     } catch (error) {
-      reportClientWarning('FailedMessageRetryButton', 'failed message retry was rejected', error)
+      const gate = conversationGateFailureFromError(error)
+      toast.error(gate ? t(`recovery.${gate.notice}`) : t('runFailed'))
     } finally {
       submittingRef.current = false
       setIsSubmitting(false)
     }
-  }, [retryAction])
+  }, [retryAction, t])
 
   if (!retryAction) return null
   return (

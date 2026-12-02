@@ -24,7 +24,7 @@ from app.services.ag_ui_snapshot_decision_ledger import (
     ConsumedApprovalDecision,
     load_consumed_approval_decisions,
 )
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.unit_scope_fixture import unit_context
 from tests.test_conversation_run_message_links import _seed_conversation
 
@@ -72,7 +72,7 @@ async def _accepted(
     db: AsyncSession, conversation: Conversation, context: OrgContext, parent: UUID | None
 ) -> ConversationRun:
     assert conversation.agent_id is not None
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation.id,

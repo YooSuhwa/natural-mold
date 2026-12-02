@@ -186,7 +186,7 @@ def classify_refusal(error: BaseException | None) -> Refusal | None:
 def refusal_notice(refusal: Refusal) -> str:
     detail = f" (분류: {refusal.category})" if refusal.category else ""
     return (
-        f"모델 제공사의 정책에 따라 이 요청에는 답변하지 않았습니다{detail}. "
+        f"모델의 안전 정책에 따라 이 요청에는 답변하지 않았습니다{detail}. "
         "같은 요청을 다시 보내도 결과가 달라지지 않을 수 있으니 요청 내용을 바꿔서 다시 "
         "시도해 주세요."
     )
@@ -196,15 +196,16 @@ class ProviderRefusalMiddleware(AgentMiddleware):
     """Raise ``ModelRefusalError`` for a response the provider filtered without an error."""
 
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
-        return _raise_if_filtered(handler(request))
+        return raise_if_filtered(handler(request))
 
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
     ) -> Any:
-        return _raise_if_filtered(await handler(request))
+        return raise_if_filtered(await handler(request))
 
 
-def _raise_if_filtered(response: Any) -> Any:
+def raise_if_filtered[T](response: T) -> T:
+    """Recognize a provider's refusal before its response metadata is projected."""
     result = getattr(getattr(response, "model_response", response), "result", None)
     for message in result if isinstance(result, list) else [response]:
         if not isinstance(message, AIMessage):

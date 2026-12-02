@@ -1,0 +1,398 @@
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from uuid import UUID
+
+import pytest
+
+from app.agent_runtime.langgraph_event_projection import project_stable_event
+from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
+from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
+from app.agent_runtime.recovery_stream import recovery_output_started, state_output_proof
+from app.agent_runtime.run_secrets import reset_run_secrets, set_run_secrets
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.native_fields import protect_native_fields
+from app.conversation_gate.policy import CompanyMinimum, GatePolicy
+from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
+from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
+
+pytestmark = pytest.mark.asyncio
+
+_RUN = "c867444c-f21a-43cc-bfac-eb074a8bf208"
+_POLICY = GatePolicy(tenant_id=UUID("438dcd27-a632-4821-af05-c62d3a080843"), mode="enforce")
+_CONTACT = "sample@invalid.test"
+
+
+def _event(method: str, data: object) -> StoredProtocolEvent:
+    return stored_protocol_event(method=method, data=data, seq=3, run_id=_RUN, thread_id="thread")
+
+
+@pytest.mark.parametrize("method", ["values", "updates"])
+async def test_state_reassembles_block_text_before_egress_and_retains_message_ids(
+    method: str,
+) -> None:
+    state = {
+        "messages": [
+            {"id": "input-id", "type": "human", "content": "A question."},
+            {
+                "id": "assistant-id",
+                "type": "ai",
+                "content": [
+                    {"type": "text", "text": "Contact sample@"},
+                    {"type": "text", "text": "invalid.test privately."},
+                ],
+                "response_metadata": {"raw": "provider-side-copy"},
+            },
+        ],
+        "files": {"private-name": {"content": "a file body"}},
+    }
+    event = _event(method, state if method == "values" else {"node": "model", "values": state})
+
+    (result,) = await protect_native_fields(event, _POLICY)
+
+    encoded = json.dumps(result["data"])
+    assert all(
+        text in encoded for text in ("input-id", "assistant-id", "A question.", "privately.")
+    )
+    assert all(
+        text not in encoded
+        for text in ("sample@", "invalid.test", "provider-side-copy", "private-name", "a file body")
+    )
+    assert recovery_output_started(result)
+    assert result["seq"] == event["seq"]
+
+
+@pytest.mark.parametrize("method", ["values", "updates"])
+async def test_state_does_not_publish_an_incomplete_assistant_chunk(method: str) -> None:
+    fragment = "Contact sample@"
+    state = {"messages": [{"id": "answer", "type": "AIMessageChunk", "content": fragment}]}
+    event = _event(method, state if method == "values" else {"node": "model", "values": state})
+
+    with pytest.raises(GateRejected) as exc:
+        await protect_native_fields(event, _POLICY)
+
+    assert exc.value.reason == GateReason.UNSUPPORTED_FIELD
+    assert fragment not in str(exc.value)
+
+
+async def test_state_tool_receipt_keeps_recovery_identity_without_argument_or_result() -> None:
+    call = {"id": "call-reader", "name": "search", "args": {"query": _CONTACT}}
+    state = _event(
+        "values",
+        {
+            "messages": [
+                {"id": "user-a", "type": "human", "content": "Find the sample."},
+                {
+                    "id": "assistant-a",
+                    "type": "ai",
+                    "content": [{"type": "tool_call", **call}],
+                    "tool_calls": [call],
+                },
+                {"id": "tool-a", "type": "tool", "content": _CONTACT, "tool_call_id": call["id"]},
+            ]
+        },
+    )
+
+    (projected,) = await protect_native_fields(state, _POLICY)
+
+    call_ids: set[str] = set()
+    assert not state_output_proof(projected["data"], call_ids)
+    assert call_ids == {call["id"]}
+    assert _CONTACT not in json.dumps(projected)
+
+
+@pytest.mark.parametrize(
+    ("blocks", "bound_values", "private"),
+    [
+        (["Report cedar-", "monthstone."], ["cedar-monthstone"], "cedar-monthstone"),
+        (["Report pass", "word=sample-secret."], [], "sample-secret"),
+    ],
+)
+async def test_state_reapplies_existing_redaction_when_blocks_form_a_protected_value(
+    blocks: list[str], bound_values: list[str], private: str
+) -> None:
+    event = _event(
+        "values",
+        {
+            "messages": [
+                {
+                    "id": "assistant",
+                    "type": "ai",
+                    "content": [{"type": "text", "text": block} for block in blocks],
+                }
+            ],
+        },
+    )
+    token = set_run_secrets(bound_values)
+    try:
+        wire = project_stable_event(event, next_seq=event["seq"]).wire_event
+        (result,) = await protect_native_fields(wire, _POLICY)
+    finally:
+        reset_run_secrets(token)
+
+    body = result["data"]["messages"][0]["content"]
+    assert body.startswith("Report ")
+    assert REDACTED_SENSITIVE_FIELD in body
+    assert private not in body
+
+
+async def test_fallback_updates_preserve_model_state_and_withhold_dynamic_node_names() -> None:
+    fallback = _event(
+        "updates",
+        {
+            "before_model": None,
+            _CONTACT: {
+                "messages": [{"id": "assistant", "type": "ai", "content": f"Owner {_CONTACT}."}]
+            },
+        },
+    )
+    (result,) = await protect_native_fields(fallback, _POLICY)
+    assert recovery_output_started(result)
+    encoded = json.dumps(result["data"])
+    assert "assistant" in encoded and "Owner" in encoded
+    assert _CONTACT not in encoded
+
+
+@pytest.mark.parametrize("method", ["values", "updates"])
+async def test_state_checks_mandatory_block_before_masking_a_known_value(method: str) -> None:
+    source = {"messages": [{"type": "ai", "content": ["Contact sample@", "invalid.test."]}]}
+    data = {"values": source} if method == "updates" else source
+    minimum = CompanyMinimum("egress", ("common",), ("EMAIL",), "block")
+    policy = replace(_POLICY, mode="observe", minimums=(minimum,))
+    token = set_run_secrets({_CONTACT})
+    try:
+        with pytest.raises(GateRejected) as exc:
+            await protect_native_fields(_event(method, data), policy)
+    finally:
+        reset_run_secrets(token)
+    assert exc.value.reason == GateReason.POLICY_BLOCKED
+    assert _CONTACT not in str(exc.value)
+
+
+async def test_state_holds_sensitive_identity_and_masks_split_internal_path() -> None:
+    turn = {"id": "private-source-id", "type": "ai", "content": ["/large_tool_", "results/file"]}
+    state = _event("values", {"messages": [turn]})
+    token = set_run_secrets({"private-source-id"})
+    try:
+        with pytest.raises(GateRejected) as exc:
+            await protect_native_fields(state, _POLICY)
+        assert exc.value.reason is GateReason.POLICY_BLOCKED
+    finally:
+        reset_run_secrets(token)
+    (result,) = await protect_native_fields(state, _POLICY)
+    content = result["data"]["messages"][0]["content"]
+    assert content == "internal_reference_redacted"
+
+
+async def test_human_steer_in_state_keeps_prior_turn_recovery_evidence() -> None:
+    event = _event(
+        "values",
+        {
+            "messages": [
+                {"type": "human", "id": "question", "content": "Start."},
+                {"type": "ai", "id": "answer", "content": "Published output."},
+                {
+                    "type": "human",
+                    "id": "steer",
+                    "content": "Give more detail.",
+                    "response_metadata": {STEER_INPUT_MARKER: True, "private_debug": _CONTACT},
+                },
+            ]
+        },
+    )
+    (result,) = await protect_native_fields(event, _POLICY)
+    assert recovery_output_started(result)
+    assert _CONTACT not in json.dumps(result)
+
+
+@pytest.mark.parametrize("phase", ["tool-started", "tool-finished"])
+async def test_tool_phases_keep_call_identity_and_withhold_unclassified_body(phase: str) -> None:
+    data = {
+        "event": phase,
+        "tool_call_id": "call-a",
+        "name": "lookup",
+        "args": {"query": "tool input body"},
+        "result": {"output": "tool output body"},
+        "content": "native tool result body",
+        "private_extension": "tool-private-extension",
+    }
+    (projected,) = await protect_native_fields(_event("tools", data), _POLICY)
+
+    assert projected["data"]["event"] == phase
+    assert projected["data"]["tool_call_id"] == "call-a"
+    if phase == "tool-finished":
+        assert projected["data"]["content"] == ""
+    assert all(
+        text not in json.dumps(projected)
+        for text in (
+            "tool input body",
+            "tool output body",
+            "native tool result body",
+            "tool-private-extension",
+        )
+    )
+
+
+def _usage(**extra: object) -> StoredProtocolEvent:
+    return _event(
+        "custom",
+        {
+            "name": "usage",
+            "payload": {
+                "run_id": _RUN,
+                "assistant_msg_id": "assistant-a",
+                "prompt_tokens": 11,
+                "completion_tokens": 5,
+                "cache_read_tokens": 3,
+                "cache_creation_tokens": 1,
+                "ttft_ms": 18.5,
+                "generation_ms": 100.0,
+                "tokens_per_second": 61.35,
+                "estimated_cost": 0.004,
+                **extra,
+            },
+        },
+    )
+
+
+async def test_failed_native_tool_keeps_status_without_error_body() -> None:
+    event = _event(
+        "tools",
+        {
+            "event": "tool-finished",
+            "tool_call_id": "call-a",
+            "output": {"tool_call_id": "call-a", "status": "error", "content": _CONTACT},
+        },
+    )
+    (result,) = await protect_native_fields(event, _POLICY)
+    assert result["data"]["status"] == "error"
+    assert _CONTACT not in json.dumps(result)
+
+
+async def test_usage_keeps_attributed_counts_cost_and_timing_without_free_metadata() -> None:
+    (result,) = await protect_native_fields(_usage(debug=_CONTACT), _POLICY)
+    assert result["data"] == _usage()["data"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("prompt_tokens", True),
+        ("cache_read_tokens", -1),
+        ("completion_tokens", "2"),
+        ("ttft_ms", float("nan")),
+        ("estimated_cost", float("inf")),
+        ("run_id", "a-different-run"),
+        ("assistant_msg_id", _CONTACT),
+    ],
+)
+async def test_invalid_usage_cannot_become_a_persisted_numeric_receipt(
+    field: str, value: object
+) -> None:
+    with pytest.raises(GateRejected):
+        await protect_native_fields(_usage(**{field: value}), _POLICY)
+
+
+@pytest.mark.parametrize("method", ["lifecycle", "error"])
+async def test_failed_run_retains_fixed_reason_without_echoing_provider_error(method: str) -> None:
+    error = {"message": f"provider failed for {_CONTACT}", "code": GateReason.TIMEOUT.value}
+    data = {"event": "failed", "error": error} if method == "lifecycle" else error
+    (result,) = await protect_native_fields(_event(method, data), _POLICY)
+
+    body = result["data"]["error"] if method == "lifecycle" else result["data"]
+    assert body["code"] == GateReason.TIMEOUT.value
+    assert "provider failed" not in body["message"]
+    assert _CONTACT not in json.dumps(result)
+
+
+@pytest.mark.parametrize("method", ["metadata", "checkpoints", "tasks"])
+async def test_optional_diagnostics_withhold_state_and_dynamic_keys(method: str) -> None:
+    event = _event(method, {"metadata": {_CONTACT: "private detail"}, "state": _CONTACT})
+    result = await protect_native_fields(event, _POLICY)
+    serialized = json.dumps(result)
+    assert _CONTACT not in serialized
+    assert "private detail" not in serialized
+
+
+async def test_unsupported_custom_has_fixed_body_free_failure() -> None:
+    with pytest.raises(GateRejected) as exc:
+        await protect_native_fields(
+            _event("custom", {"name": "unreviewed", "payload": {"comment": _CONTACT}}), _POLICY
+        )
+    assert exc.value.reason == GateReason.UNSUPPORTED_FIELD
+    assert _CONTACT not in str(exc.value)
+
+
+async def test_required_detector_failure_never_releases_state_text() -> None:
+    event = _event("values", {"messages": [{"id": "a", "type": "ai", "content": _CONTACT}]})
+    with pytest.raises(GateRejected) as exc:
+        await protect_native_fields(event, replace(_POLICY, required_detector="kr_model"))
+    assert exc.value.reason == GateReason.DETECTOR_UNAVAILABLE
+    assert _CONTACT not in str(exc.value)
+
+
+async def test_block_action_classifies_complete_state_before_returning_earlier_message() -> None:
+    event = _event(
+        "values",
+        {
+            "messages": [
+                {"id": "user-safe", "type": "human", "content": "A question."},
+                {
+                    "id": "assistant-answer",
+                    "type": "ai",
+                    "content": [
+                        {"type": "text", "text": "Contact sample"},
+                        {"type": "text", "text": "@invalid.test."},
+                    ],
+                },
+            ]
+        },
+    )
+    with pytest.raises(GateRejected) as exc:
+        await protect_native_fields(event, replace(_POLICY, action="block"))
+    assert exc.value.reason == GateReason.POLICY_BLOCKED
+
+
+async def test_state_text_blocks_share_one_byte_limit() -> None:
+    half = "가" * (MAX_QUEUE_INPUT_BYTES // 6 + 1)
+    event = _event(
+        "values",
+        {
+            "messages": [
+                {
+                    "id": "assistant",
+                    "type": "ai",
+                    "content": [{"type": "text", "text": half}] * 2,
+                }
+            ]
+        },
+    )
+    with pytest.raises(GateRejected) as exc:
+        await protect_native_fields(event, _POLICY)
+    assert exc.value.reason == GateReason.LIMIT_EXCEEDED
+
+
+@pytest.mark.parametrize("method", ["values", "updates"])
+async def test_tool_history_uses_the_runtime_uuid_rule_only_for_the_result_message(
+    method: str,
+) -> None:
+    # A six-digit local postal candidate straddles the UUID separator. It is accepted
+    # only on the graph-generated message field; it cannot authorize a public call ID.
+    ident = "82e5f813-c579-409d-b322-edef0a98dd7c"
+    message = {"type": "tool", "id": ident, "tool_call_id": "call-reader", "content": _CONTACT}
+
+    def event(msg: dict[str, str]) -> StoredProtocolEvent:
+        state = {"messages": [msg]}
+        return _event(method, state if method == "values" else {"node": "model", "values": state})
+
+    (projected,) = await protect_native_fields(event(message), _POLICY)
+    assert ident in json.dumps(projected) and _CONTACT not in json.dumps(projected)
+    for invalid in (
+        {**message, "tool_call_id": ident},
+        {**message, "type": "human"},
+        {**message, "id": _CONTACT},
+    ):
+        with pytest.raises(GateRejected) as rejected:
+            await protect_native_fields(event(invalid), _POLICY)
+        assert rejected.value.reason == GateReason.POLICY_BLOCKED

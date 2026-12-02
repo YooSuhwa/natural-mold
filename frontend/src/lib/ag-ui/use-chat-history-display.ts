@@ -9,10 +9,10 @@ export function useChatHistoryDisplay(conversationId: string | null) {
   const [result, setResult] = useState<{
     conversationId: string
     generation: number
-    display: MessagesEnvelope | null
+    display: MessagesEnvelope | null | undefined
   }>()
   const onHistoryDisplay = useCallback(
-    (id: string, display: MessagesEnvelope | null) => {
+    (id: string, display: MessagesEnvelope | null | undefined) => {
       if (id !== conversationId || !isOrgScopeCurrent({ generation })) return
       setResult((previous) =>
         previous?.conversationId === id &&

@@ -21,6 +21,7 @@ from app.database import tenant_session
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.message_event import MessageEvent
+from app.observability.conversation_privacy import private_chat_diagnostics
 from app.security.key_provider import get_keys
 from app.services import conversation_stream_service
 from app.services.ag_ui_commands import load_public_run_id
@@ -61,6 +62,9 @@ async def load_prepared_run_displays(
     secrets: Collection[str],
 ) -> dict[UUID, SnapshotRunReplay]:
     """Only reuse a display when the current run, trace, and redaction policy match."""
+    targets = {
+        ident: target for ident, target in targets.items() if not target.scope.output_policy_version
+    }
     if not targets:
         return {}
     result = {}
@@ -120,6 +124,8 @@ async def prepare_run_display(
     if not targets:
         return
     target = targets[run_id]
+    if target.scope.output_policy_version:
+        return
     trace = (
         await db.execute(
             select(MessageEvent.id, MessageEvent.updated_at).where(
@@ -203,4 +209,8 @@ async def prepare_run_display_best_effort(
                 await prepare_run_display(db, conversation_id, run_id, context)
                 await db.commit()
     except Exception:
-        logger.warning("Could not prepare AG-UI display for run %s", run_id, exc_info=True)
+        logger.warning(
+            "Could not prepare AG-UI display for run %s",
+            run_id,
+            exc_info=not private_chat_diagnostics(),
+        )

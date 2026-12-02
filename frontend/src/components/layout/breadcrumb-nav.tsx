@@ -61,6 +61,7 @@ const SCOPED_LABELS: Record<string, string> = {
   'company/members': 'appSettings.nav.companyMembers',
   'company/policies': 'appSettings.nav.companyPolicies',
   'company/guardrails': 'appSettings.nav.companyGuardrails',
+  'company/audit': 'appSettings.nav.companyAudit',
   'company/models': 'appSettings.nav.companyModels',
   'company/sso': 'appSettings.nav.companySso',
   'organization/members': 'appSettings.nav.organizationMembers',

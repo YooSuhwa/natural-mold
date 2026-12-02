@@ -28,7 +28,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
-from app.conversation_runs.inbox import AgentInput, InboxReceipt, post_to_inbox
+from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post
 from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.database import async_session, platform_session, tenant_session
 from app.exceptions import AppError
@@ -176,7 +176,7 @@ async def deliver_result(
         if follow_up:
             details["superseded"] = "yes"
         try:
-            receipt = await post_to_inbox(
+            receipt = await admit_inbox_post(
                 db,
                 AgentInput(
                     conversation_id=job.parent_conversation_id,

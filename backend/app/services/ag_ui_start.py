@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from uuid import UUID
 
 from ag_ui.core import RunAgentInput
@@ -11,7 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime.models import validate_middleware_model_routes
 from app.authz.org_context import OrgContext
-from app.conversation_runs.inbox import UserMessage, post_to_inbox
+from app.conversation_gate.admission_versions import recheck_detector_version
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import admit
+from app.conversation_runs.inbox import (
+    UserMessage,
+    admit_inbox_post,
+    inbox_gate_value,
+    post_to_inbox,
+)
+from app.conversation_runs.sources import web_input_path
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found
 from app.models.conversation import (
@@ -31,7 +39,13 @@ from app.services.ag_ui_commands import (
     load_run_binding,
 )
 from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
-from app.services.ag_ui_start_input import OMITTED_MEDIA_SUFFIX, parse_start_input
+from app.services.ag_ui_start_input import (
+    OMITTED_MEDIA_SUFFIX,
+    parse_start_input,
+    retry_request_id,
+    web_request_id,
+)
+from app.services.ag_ui_web_gate import CheckedPost, WebIntake, recheck_web_intake
 from app.services.chat_resource_context_integration import (
     QueuedResourceContextInput,
     freeze_queued_resource_context_payload,
@@ -65,6 +79,8 @@ async def accept_start(
     request: Request,
     run_input: RunAgentInput,
     admission: CommandAdmission,
+    intake: WebIntake | None = None,
+    checked: CheckedPost | None = None,
 ) -> AgUiRunBinding:
     """Bind the validated command and work to the caller's open admission transaction."""
     if (
@@ -158,19 +174,39 @@ async def accept_start(
             attachment_ids=parsed.attachment_ids,
         )
 
-    payload, attachments = parsed.input_payload, parsed.attachment_ids
-    request_id = "agui:" + hashlib.sha256(run_input.run_id.encode()).hexdigest()
-    if parsed.retry_input_id is not None:
-        from app.services.ag_ui_retry import load_retry_start
-
-        payload, attachments = await load_retry_start(
-            db,
-            context=context,
-            conversation=conversation,
-            input_id=parsed.retry_input_id,
-            public_run_id=admission.public_run_id,
+    if intake is not None:
+        recheck_web_intake(
+            db, intake, conversation, cfg.runtime_profile, inspected=checked is not None
         )
-        request_id = f"agui-retry:{parsed.retry_input_id.hex}"
+    payload = checked.post.input_payload if checked is not None else parsed.input_payload
+    attachments = parsed.attachment_ids
+    request_id = web_request_id(run_input.run_id)
+    if parsed.retry_input_id is not None:
+        from app.services.ag_ui_retry import load_retry_start, recheck_protected_retry
+
+        if checked is not None:
+            if (
+                checked.retry_source is None
+                or checked.retry_source.input_id != parsed.retry_input_id
+            ):
+                raise GateRejected(GateReason.INVALID_ADMISSION)
+            await recheck_protected_retry(
+                db, context, conversation.id, agent_id, checked.retry_source
+            )
+            if intake is not None and intake.policy.mode == "off":
+                # The historical input keeps its original execution/output protections.
+                if checked.proof.policy is None or checked.proof.policy.mode == "off":
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
+                await recheck_detector_version(db, checked.proof.policy, historical=True)
+        else:
+            payload, attachments = await load_retry_start(
+                db,
+                context=context,
+                conversation=conversation,
+                input_id=parsed.retry_input_id,
+                public_run_id=admission.public_run_id,
+            )
+        request_id = retry_request_id(parsed.retry_input_id)
     # The receipt targets an immutable input ID. Queue edits may change the text,
     # but must never replace its graph message or manufacture an omitted-media note.
     input_id, omitted_media = _queued_message_identity(payload)
@@ -184,18 +220,29 @@ async def accept_start(
         ResourceContextScope(context, agent_id, conversation.id),
         QueuedResourceContextInput(conversation.id, request_id, payload),
     )
-    enqueued = await post_to_inbox(
-        db,
-        UserMessage(
-            conversation_id=conversation.id,
-            context=context,
-            client_request_id=request_id,
-            input_payload=frozen,
-            attachment_ids=attachments,
-            priority=100 if parsed.strategy == "interrupt" else 0,
-            input_id=input_id,
-        ),
+    post = UserMessage(
+        conversation_id=conversation.id,
+        context=context,
+        client_request_id=request_id,
+        input_payload=frozen,
+        attachment_ids=attachments,
+        priority=100 if parsed.strategy == "interrupt" else 0,
+        input_id=input_id,
+        gate_path=web_input_path(conversation.source, cfg.runtime_profile),
     )
+    if intake is None:
+        enqueued = await admit_inbox_post(db, post)
+    else:
+        if checked is not None:
+            proof = checked.proof
+        elif intake.policy.mode == "off":
+            scope, value = inbox_gate_value(post)
+            _, proof = await admit(intake.policy, scope, value)
+        else:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        enqueued = await post_to_inbox(
+            db, post, admitted=proof, policy_version=proof.policy_version
+        )
     if not enqueued.created:
         # A matching AG-UI retry returned its original receipt before reaching this point.
         # A legacy queue entry or a retry already submitted under a different public run
@@ -207,6 +254,7 @@ async def accept_start(
         user=user,
         conversation=conversation,
         request=request,
+        admitted=checked.proof if checked else None,
         message_preview=input_preview(payload),
         attachment_ids=attachments,
         source="ag_ui",
@@ -215,7 +263,12 @@ async def accept_start(
     )
     if parsed.strategy == "interrupt":
         active = await interrupt_active_for_input(
-            db, conversation_id=conversation.id, context=context, user=user, request=request
+            db,
+            conversation_id=conversation.id,
+            context=context,
+            user=user,
+            request=request,
+            admitted=checked.proof if checked else None,
         )
         if active is not None:
             request.state.ag_ui_predecessor_id = active.id

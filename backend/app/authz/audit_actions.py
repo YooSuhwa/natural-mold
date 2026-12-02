@@ -77,6 +77,7 @@ POLICY_RETENTION_UPDATE: Final = "policy.retention_update"
 POLICY_MODEL_REFUSAL_RETRY_UPDATE: Final = "policy.model_refusal_retry_update"
 # A company or organization turned a registered feature on or off (``app.feature_settings``).
 FEATURE_SETTING_UPDATE: Final = "feature.setting_update"
+CONVERSATION_GATE_POLICY_UPDATE: Final = "conversation_gate.policy_update"
 # H-06 usage limits (14.1 "정책·한도"): any tier's limit or the member default changed.
 POLICY_LIMITS_UPDATE: Final = "policy.limits_update"
 RETENTION_PURGE: Final = "retention.purge"

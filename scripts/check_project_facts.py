@@ -263,12 +263,17 @@ def validate_indexes(
     rows = ADR_ROW.findall(_text(texts, "docs/design-docs/index.md"))
     if len(dict(rows)) != len(rows) or dict(rows) != expected_adrs:
         raise RuntimeError("ADR index must exactly link every tracked ADR file once")
+    inventory = _text(texts, "docs/document-inventory.yaml")
+    html_plans = {
+        PurePosixPath(path)
+        for path in re.findall(r"^  - path: (docs/exec-plans/[^\n]+\.html)$", inventory, re.M)
+    }
     plan_candidates = [
         path
         for path in tracked
         if len(path.parts) >= 3
         and path.parts[:2] == ("docs", "exec-plans")
-        and path.suffix == ".md"
+        and (path.suffix == ".md" or path in html_plans)
         and path != PurePosixPath("docs/exec-plans/index.md")
     ]
     plans = [
@@ -410,6 +415,7 @@ def _tracked_texts(root: Path) -> tuple[dict[PurePosixPath, str], frozenset[Pure
         for path in (
             *CURRENT_CONTRACT_SURFACES,
             "docs/e2e-coverage.md",
+            "docs/document-inventory.yaml",
             PROFILE_E2E_SPEC,
             "backend/pyproject.toml",
             "backend/uv.lock",

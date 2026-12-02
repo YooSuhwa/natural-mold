@@ -19,7 +19,7 @@ from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
 from app.models.mcp_app_invocation import McpAppInvocationBinding
 from app.services.ag_ui_commands import load_snapshot_bound_runs
-from app.services.ag_ui_read_target import ReadTarget, cursor_scope_for
+from app.services.ag_ui_read_target import ReadTarget, cursor_scope_for, resolve_web_read_policy
 from app.services.child_tasks_api import allow_legacy_child_details
 
 _BATCH_SIZE = 128
@@ -84,6 +84,7 @@ async def load_completed_root_targets(
         await allow_legacy_child_details(db, conversation, context), _EMPTY, _EMPTY
     )
     targets = {}
+    web_conversation, output_policy = await resolve_web_read_policy(db, conversation, context)
     for page in batched(candidates, _BATCH_SIZE):
         artifacts = await db.scalars(
             select(ConversationArtifact.assistant_msg_id).where(
@@ -121,6 +122,7 @@ async def load_completed_root_targets(
                 _EMPTY,
                 None,
                 (),
+                output_policy=output_policy,
             )
             targets[row.id] = ReadTarget(
                 public_id=receipt.public_run_id,
@@ -134,5 +136,7 @@ async def load_completed_root_targets(
                 scope=scope,
                 visibility=visibility,
                 artifacts=_EMPTY,
+                output_policy=output_policy,
+                web_conversation=web_conversation,
             )
     return targets

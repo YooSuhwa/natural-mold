@@ -139,3 +139,25 @@ def test_swapping_two_historical_issuers_invalidates_the_reader_cursor() -> None
     )
     with pytest.raises(cursors.InvalidReadCursor):
         cursors.parse_cursor(cursor, replacement)
+
+
+def test_detector_revision_requires_new_snapshot_for_the_same_web_run() -> None:
+    from app.agent_runtime.ag_ui_visibility import ChildVisibility
+    from app.conversation_gate.policy import GatePolicy
+    from app.models.conversation import Conversation
+    from app.services.ag_ui_read_target import cursor_scope_for
+
+    room, run = Conversation(id=uuid4()), uuid4()
+    visibility = ChildVisibility(False, frozenset(), frozenset())
+    current = GatePolicy(uuid4(), "enforce")
+    legacy = replace(current, detector_version="ko-pii-1.15.2+common-kr-v1")
+    scopes = [
+        cursor_scope_for(
+            room, "public", run, "1", None, visibility, frozenset(), None, (), output_policy=policy
+        )
+        for policy in (legacy, current)
+    ]
+    token = committed(scopes[0])
+    assert cursors.parse_cursor(token, scopes[0]).frame == 13
+    with pytest.raises(cursors.InvalidReadCursor):
+        cursors.parse_cursor(token, scopes[1])

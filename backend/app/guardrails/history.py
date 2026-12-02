@@ -41,7 +41,7 @@ BLOCKED_RESULT = "moldy_guardrail_blocked_result"
 BLOCKED_ARGS = "moldy_guardrail_blocked_args"
 REFUSED_INPUTS = "moldy_model_refused_inputs"
 BLOCKED_INPUT_TEXT = "[가드레일 입력 정책에 따라 제외됨]"
-REFUSED_INPUT_TEXT = "[모델 제공사가 답변을 거부한 요청이라 제외됨]"
+REFUSED_INPUT_TEXT = "[모델의 안전 정책으로 제외된 요청]"
 PLACEHOLDER = "[가드레일 정책에 따라 제외됨]"
 _SKIPPED_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 

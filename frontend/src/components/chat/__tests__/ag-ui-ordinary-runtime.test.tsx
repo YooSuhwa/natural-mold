@@ -14,6 +14,11 @@ import {
   confirmName,
 } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { csrfStore } from '@/lib/auth/csrf'
+import {
+  queuedInput,
+  queueList,
+} from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
+import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
 function openChat() {
@@ -47,6 +52,134 @@ afterEach(() => {
   csrfStore.clear()
 })
 
+it.each([
+  { initial: false, accepted: false },
+  { initial: true, accepted: true },
+  { initial: false, accepted: true },
+])(
+  'waits for server-approved user text with initial policy $initial and admission policy $accepted',
+  async ({ initial, accepted }) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    const version = 'c'.repeat(64)
+    let published = initial
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await fetchFixture(input, init)
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+        .pathname
+      if (path.endsWith('/ag-ui/snapshot') && published)
+        return Response.json({ ...(await response.json()), outputPolicyVersion: version })
+      if (path.endsWith('/ag-ui/runs') && accepted)
+        response.headers.set('X-Moldy-Output-Policy-Version', version)
+      return response
+    })
+    const release = Promise.withResolvers<void>()
+    const originalRun = MoldyAgUiAgent.prototype.runAgent
+    const run = vi.spyOn(MoldyAgUiAgent.prototype, 'runAgent').mockImplementation(async function (
+      this: MoldyAgUiAgent,
+      ...args
+    ) {
+      // Hold the transport before it gets a chance to clear the SDK's synchronous append.
+      await release.promise
+      return originalRun.apply(this, args)
+    })
+    const user = userEvent.setup()
+    const raw = 'synthetic-optimistic@example.test'
+    openChat()
+    await user.type(await screen.findByRole('textbox'), raw)
+    await waitFor(() => expect(screen.getByRole('button', { name: '전송' })).toBeEnabled())
+    published = accepted
+    await user.keyboard('{Enter}')
+    try {
+      await waitFor(() => expect(run).toHaveBeenCalledOnce())
+      expect(document.querySelector('[data-moldy-message-role="user"]')).toBeNull()
+      expect(document.body).not.toHaveTextContent(raw)
+      await user.keyboard('{ArrowUp}')
+      expect(screen.getByRole('textbox')).not.toHaveValue(raw)
+    } finally {
+      release.resolve()
+    }
+    await waitFor(() => expect(screen.getByText(question)).toBeVisible())
+    expect(document.body).not.toHaveTextContent(raw)
+  },
+)
+
+it.each([
+  {
+    status: 422,
+    code: 'CONVERSATION_GATE_POLICY_BLOCKED',
+    notice: '개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.',
+  },
+  {
+    status: 503,
+    code: 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+    notice: '개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  },
+])(
+  'keeps an inline privacy notice for a rejected send ($status) until acceptance',
+  async ({ status, code, notice }) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    let reject = true
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+      if (reject && url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
+        return Response.json(
+          {
+            error: {
+              code,
+              message: 'synthetic-private-marker',
+            },
+          },
+          { status },
+        )
+      }
+      return fetchFixture(input, init)
+    })
+    const user = userEvent.setup()
+    openChat()
+    const composer = await screen.findByRole('textbox')
+    await waitFor(() => expect(composer).toBeEnabled())
+    await user.type(composer, question + '{Enter}')
+    expect(await screen.findByText(notice)).toHaveAttribute('role', 'status')
+    expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+    reject = false
+    await user.clear(composer)
+    await user.type(composer, '안녕')
+    expect(screen.getByText(notice)).toBeVisible()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText(answer)).toBeVisible()
+    expect(screen.queryByText(notice)).toBeNull()
+  },
+)
+
+it('withholds a new chat during a privacy check outage and reopens it when history is authorized', async () => {
+  const api = installChatApi()
+  const fetchFixture = globalThis.fetch
+  let available = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (!available && url.pathname.endsWith('/ag-ui/snapshot')) {
+      return Response.json(
+        { error: { code: 'CONVERSATION_GATE_TIMEOUT', message: 'synthetic-private-marker' } },
+        { status: 503 },
+      )
+    }
+    return fetchFixture(input, init)
+  })
+  openChat()
+  expect(await screen.findByText(/대화를 안전하게 표시할 수 있는지/)).toBeVisible()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByText('이 대화를 열 수 없어요.')).toBeNull()
+  expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+  available = true
+  await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
+  expect(screen.queryByText(/대화를 안전하게 표시할 수 있는지/)).toBeNull()
+  expect(api.commands).toHaveLength(0)
+})
+
 it('shows the stale notice for an empty transcript only when its failed run is selected', async () => {
   installChatApi()
   const fetchFixture = globalThis.fetch
@@ -78,20 +211,32 @@ it('shows the stale notice for an empty transcript only when its failed run is s
   expect(screen.getByText('대화를 시작하세요')).toBeVisible()
 })
 
-it('shows the provider refusal notice only on the selected failed run', async () => {
+it.each([
+  ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
+  ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
+  ['CONVERSATION_GATE_POLICY_BLOCKED', /개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요/],
+] as const)('shows the %s notice only on the selected failed run', async (code, notice) => {
   const api = installChatApi()
   const fetchFixture = globalThis.fetch
   const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
+  const protectedFailure = code.startsWith('CONVERSATION_GATE_')
   let selectedRun = failedRun
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetchFixture(input, init)
     const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (protectedFailure && url.pathname.endsWith('/run-inputs'))
+      return Response.json(
+        queueList([
+          queuedInput({ conversation_id: threadId, run_id: failedRun, status: 'claimed' }),
+        ]),
+      )
     if (!url.pathname.endsWith('/ag-ui/snapshot')) return response
     return Response.json({
       ...(await response.json()),
+      ...(protectedFailure && { outputPolicyVersion: 'c'.repeat(64) }),
       runId: failedRun,
       runStatus: 'failed',
-      errorCode: 'model_refused',
+      errorCode: code,
       failedPhysicalRunId: failedRun,
       latestPhysicalRunId: failedRun,
       selectedPhysicalRunId: selectedRun,
@@ -99,8 +244,12 @@ it('shows the provider refusal notice only on the selected failed run', async ()
   })
 
   const first = openChat()
-  const notice = /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/
-  expect(await screen.findByText(notice)).toBeVisible()
+  const failureMessages = await screen.findAllByText(notice)
+  expect(failureMessages[0]).toBeVisible()
+  if (code === 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
+    expect(await screen.findByRole('button', { name: '다시 시도' })).toBeEnabled()
+  if (code === 'CONVERSATION_GATE_POLICY_BLOCKED')
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
   expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
   first.unmount()
 
@@ -109,7 +258,7 @@ it('shows the provider refusal notice only on the selected failed run', async ()
   openChat()
   await waitFor(() => expect(api.snapshotReads.mock.calls.length).toBeGreaterThan(reads))
   await waitFor(() => expect(screen.getByRole('textbox')).toBeEnabled())
-  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  expect(screen.queryAllByText(notice)).toHaveLength(0)
 })
 
 it('sends once, reopens the pending approval by GET, then resumes the current interrupt from the chat card', async () => {

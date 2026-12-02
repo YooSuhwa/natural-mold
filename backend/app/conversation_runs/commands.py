@@ -37,8 +37,8 @@ from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.security.ag_ui_delivery_envelope import (
     DeliveryIdentity,
     InvalidDelivery,
+    admit_private_delivery,
     open_delivery,
-    seal_delivery,
 )
 
 COMMAND_SOURCES: Final = ("edit", "regenerate", "resume")
@@ -99,7 +99,7 @@ async def store_command(
 
     if not is_command(run.source) or (run.source == "resume") != (run.parent_run_id is not None):
         raise ValueError("only an edit, a regeneration or a resume is stored as a command")
-    sealed = await seal_delivery(
+    sealed = await admit_private_delivery(
         db,
         _identity(
             context,
@@ -111,9 +111,9 @@ async def store_command(
         ),
         payload,
     )
-    from app.conversation_runs.inbox import StartedInput, post_to_inbox
+    from app.conversation_runs.inbox import StartedInput, admit_inbox_post
 
-    stored = await post_to_inbox(
+    stored = await admit_inbox_post(
         db,
         StartedInput(
             run=run,

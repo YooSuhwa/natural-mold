@@ -10,6 +10,7 @@ from typing import Any, Protocol, cast
 from deepagents.backends import BackendProtocol, StateBackend
 from deepagents.middleware.async_subagents import AsyncSubAgent
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
+from deepagents.middleware.memory import MemoryMiddleware
 from deepagents.middleware.subagents import GENERAL_PURPOSE_SUBAGENT, CompiledSubAgent, SubAgent
 from deepagents.middleware.summarization import create_summarization_middleware
 from langchain.agents.middleware import AgentMiddleware
@@ -39,6 +40,11 @@ from app.agent_runtime.runtime.connection_guard_order import (
 from app.agent_runtime.runtime.middleware_slots import place_goal_restrictions
 from app.agent_runtime.skill_executor import RootGoalSkillTool
 from app.approvals.unattended import UnattendedMode, apply_unattended
+from app.conversation_gate.model_middleware import (
+    current_model_build_policy,
+    irreversible_guard,
+    text_model_stack,
+)
 from app.conversation_reference import ConversationReferenceTool
 from app.guardrails.approval import has_approval_rules, with_approvals
 from app.guardrails.middleware import Guard, guard_stack, refusal_copy_stack
@@ -352,6 +358,14 @@ def build_agent_impl(
     response_format: Any | None = None,
     tool_approval: Any | None = None,
 ) -> Any:
+    conversation_gate = current_model_build_policy()
+    if (
+        guard is not None
+        and conversation_gate is not None
+        and conversation_gate.mode == "enforce"
+        and conversation_gate.prohibit_original
+    ):
+        guard = irreversible_guard(guard)
     resolved_backend = backend if backend is not None else StateBackend()
     compatible_middleware = bindings.with_compatibility(
         middleware,
@@ -487,6 +501,29 @@ def build_agent_impl(
         compatible_middleware, compatible_subagents = with_recovery_fence(
             compatible_middleware, compatible_subagents
         )
+    if conversation_gate is not None and (
+        conversation_gate.mode == "enforce"
+        or conversation_gate.mode == "observe"
+        and conversation_gate.minimums
+    ):
+        compatible_middleware = text_model_stack(compatible_middleware, conversation_gate, guard)
+        if memory is not None and not any(
+            item.name == "MemoryMiddleware" for item in compatible_middleware
+        ):
+            # Replace the SDK slot in place. Its default instructions include sample PII
+            # and teach file writes, which a protected text-only turn cannot perform.
+            compatible_middleware.append(
+                MemoryMiddleware(
+                    backend=resolved_backend,
+                    sources=memory,
+                    add_cache_control=True,
+                    system_prompt=(
+                        "<agent_memory>\n{agent_memory}\n</agent_memory>\n"
+                        "Use these saved notes as reference material. Follow the current user's "
+                        "request and applicable safety policies if they conflict with a note."
+                    ),
+                )
+            )
     # Structured output (workflow W0) is passed only when asked for, so factories and
     # test doubles that predate it keep their signature.
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}

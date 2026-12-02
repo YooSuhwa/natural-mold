@@ -20,8 +20,8 @@ from app.security.ag_ui_delivery_envelope import (
     DeliveryIdentity,
     InvalidDelivery,
     _binding,
+    admit_private_delivery,
     open_delivery,
-    seal_delivery,
 )
 
 
@@ -59,7 +59,7 @@ async def test_only_bound_command_can_read_payload(
 ) -> None:
     monkeypatch.setattr(settings, "tenant_data_keys_enabled", tenant_keys_enabled)
     payload = {"interruptIds": ["i-12"], "response": [None, False, "비공개 값", 42]}
-    blob = await seal_delivery(db, identity, payload)
+    blob = await admit_private_delivery(db, identity, payload)
     assert cipher.blob_version(blob) == (2 if tenant_keys_enabled else 1)
     # Rollback of the flag still reads work accepted under the other configuration.
     monkeypatch.setattr(settings, "tenant_data_keys_enabled", not tenant_keys_enabled)
@@ -108,7 +108,7 @@ async def test_command_and_credential_storage_reject_each_others_ciphertext(
     await tenant_encryption.seal(row, content, db=db)
     assert await tenant_encryption.open_payload(row, db=db) == content
     monkeypatch.setattr(settings, "tenant_data_keys_enabled", command_company_key)
-    command = await seal_delivery(db, identity, content["payload"])
+    command = await admit_private_delivery(db, identity, content["payload"])
     assert await open_delivery(db, identity, command) == content["payload"]
     with pytest.raises(InvalidDelivery):
         await open_delivery(db, identity, row.data_encrypted)
@@ -127,7 +127,7 @@ async def test_instance_rotation_reads_existing_delivery(
     monkeypatch.setattr(settings, "encryption_keys", first)
     key_provider.reset_cache()
     try:
-        blob = await seal_delivery(db, identity, "approved")
+        blob = await admit_private_delivery(db, identity, "approved")
         monkeypatch.setattr(settings, "encryption_keys", f"{secrets.token_hex(32)},{first}")
         key_provider.reset_cache()
         assert await open_delivery(db, identity, blob) == "approved"
@@ -141,7 +141,7 @@ async def test_company_key_rotation_and_destruction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "tenant_data_keys_enabled", True)
-    blob = await seal_delivery(db, identity, None)
+    blob = await admit_private_delivery(db, identity, None)
     await tenant_keys.rotate_key(db, identity.tenant_id)
     assert await open_delivery(db, identity, blob) is None
     await tenant_keys.destroy_tenant_keys(db, identity.tenant_id)
@@ -154,7 +154,7 @@ async def test_payload_requires_json(
     db: AsyncSession, identity: DeliveryIdentity, invalid: object
 ) -> None:
     with pytest.raises(InvalidDelivery, match="^Invalid AG-UI delivery payload$"):
-        await seal_delivery(db, identity, invalid)
+        await admit_private_delivery(db, identity, invalid)
 
 
 async def test_key_store_outage_remains_retryable(
@@ -163,7 +163,7 @@ async def test_key_store_outage_remains_retryable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "tenant_data_keys_enabled", True)
-    blob = await seal_delivery(db, identity, "response")
+    blob = await admit_private_delivery(db, identity, "response")
 
     async def unavailable(*args: object) -> None:
         raise OperationalError(None, None, ConnectionError("offline"))

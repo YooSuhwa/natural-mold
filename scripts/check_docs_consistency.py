@@ -5,7 +5,7 @@
 # ─── How to run ───
 # cd backend && uv run python ../scripts/check_docs_consistency.py
 # allow: SIZE_OK — the stdlib-only repository gate is intentionally self-contained.
-"""Validate the tracked Markdown inventory, navigation indexes, and local links."""
+"""Validate tracked Markdown, registered HTML execution plans, and their navigation."""
 
 from __future__ import annotations
 
@@ -16,8 +16,9 @@ import sys
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Final, Never
 from urllib.parse import SplitResult, unquote, urlsplit
 
 INVENTORY_PATH: Final = PurePosixPath("docs/document-inventory.yaml")
@@ -69,25 +70,27 @@ class DocsConsistencyError(RuntimeError):
         return "\n".join(shown) + suffix
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> Never:
     raise DocsConsistencyError((message,))
 
 
-def _tracked_markdown(root: Path) -> tuple[PurePosixPath, ...]:
+def _tracked_documents(root: Path, entries: tuple[DocumentEntry, ...]) -> tuple[PurePosixPath, ...]:
+    registered = {entry.path for entry in entries}
     try:
         result = subprocess.run(  # noqa: S603 -- fixed /usr/bin/git, no user-controlled argv
-            [GIT, "ls-files", "-z", "--", "*.md", "*.mdx"],
+            [GIT, "ls-files", "-z", "--", "*.md", "*.mdx", "docs/exec-plans/*/*.html"],
             cwd=root,
             check=True,
             capture_output=True,
         )
     except (OSError, subprocess.CalledProcessError):
-        _fail("unable to enumerate tracked Markdown documents")
+        _fail("unable to enumerate tracked documents")
     try:
         values = result.stdout.decode("utf-8").split("\0")
     except UnicodeDecodeError:
-        _fail("tracked Markdown paths must be UTF-8")
-    return tuple(PurePosixPath(value) for value in values if value)
+        _fail("tracked document paths must be UTF-8")
+    paths = (PurePosixPath(value) for value in values if value)
+    return tuple(path for path in paths if path.suffix != ".html" or path in registered)
 
 
 def _parse_inventory(text: str) -> tuple[DocumentEntry, ...]:
@@ -142,8 +145,16 @@ def _validate_inventory(
         _fail(f"duplicate inventory path: {duplicates[0]}")
     for entry in entries:
         value = str(entry.path)
-        if entry.path.suffix not in {".md", ".mdx"}:
-            _fail(f"inventory path must end in .md or .mdx: {value}")
+        if entry.path.suffix == ".html":
+            plan_dir = entry.path.parent
+            if (
+                plan_dir.parent != PurePosixPath("docs/exec-plans")
+                or plan_dir.name not in {"active", "completed"}
+                or entry.index != f"{plan_dir.name}-plan"
+            ):
+                _fail(f"HTML inventory entry must be an indexed execution plan: {value}")
+        elif entry.path.suffix not in {".md", ".mdx"}:
+            _fail(f"inventory path must end in .md or .mdx or be an HTML execution plan: {value}")
         if (
             entry.path.is_absolute()
             or "\\" in value
@@ -273,12 +284,32 @@ def _validated_destination(source: PurePosixPath, destination: str) -> tuple[Spl
     return split, decoded_path, decoded_fragment
 
 
+class PlanLinks(HTMLParser):
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.destinations: list[str] = []
+        self.anchors: set[str] = set()
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if value and name == "id":
+                self.anchors.add(value)
+            if value and ((tag == "a" and name == "href") or name == "src"):
+                self.destinations.append(value)
+
+
 def _validate_links(
     root: Path, texts: dict[PurePosixPath, str], tracked: frozenset[PurePosixPath]
 ) -> None:
+    html = {path: PlanLinks(text) for path, text in texts.items() if path.suffix == ".html"}
     for source, text in texts.items():
-        for raw in LINK.findall(_without_code(text)):
-            destination = _link_destination(raw)
+        if source in html:
+            destinations = html[source].destinations
+        else:
+            destinations = [_link_destination(raw) for raw in LINK.findall(_without_code(text))]
+        for destination in destinations:
             split, _decoded_path, _decoded_fragment = _validated_destination(source, destination)
             # Root-relative links are product routes or historical local-path citations,
             # rather than portable repository-document links.
@@ -299,7 +330,8 @@ def _validate_links(
                     if target not in tracked:
                         _fail(f"fragment target is not tracked Markdown: {source} -> {target}")
                     target_text = absolute.read_text(encoding="utf-8")
-                if fragment not in _heading_anchors(target_text):
+                anchors = html[target].anchors if target in html else _heading_anchors(target_text)
+                if fragment not in anchors:
                     _fail(f"fragment does not exist: {source} -> {target}#{fragment}")
 
 
@@ -394,7 +426,7 @@ def inspect_documentation(root: Path) -> DocumentationSummary:
     except (OSError, UnicodeDecodeError):
         _fail(f"missing or invalid inventory: {INVENTORY_PATH}")
     entries = _parse_inventory(inventory_text)
-    tracked = _tracked_markdown(root)
+    tracked = _tracked_documents(root, entries)
     _validate_inventory(entries, tracked)
     texts = _read_documents(root, tracked)
     _validate_links(root, texts, frozenset(tracked))

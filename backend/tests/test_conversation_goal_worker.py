@@ -10,17 +10,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.database import SessionTenant
 from app.exceptions import ForbiddenError
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.conversation import Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.schemas.conversation_goal import GoalActionRequest
 from app.services import conversation_goal_service as goals
 from app.services import conversation_goal_worker as worker
 from app.services import conversation_run_queue_service as queue
 from app.services import conversation_run_service as runs
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.integration._seed import seed_conversation_with_agent
@@ -56,7 +60,7 @@ async def _seed(db: AsyncSession, monkeypatch: pytest.MonkeyPatch):
 
 
 async def _accept(db, conversation):
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation.id, conversation.agent_id, unit_context(TEST_USER_ID), "chat", "start"
@@ -66,6 +70,30 @@ async def _accept(db, conversation):
     assert run is not None
     await db.commit()
     return run
+
+
+async def test_checked_turn_keeps_goal_continuation_out_of_the_legacy_queue(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation, goal = await _seed(db, monkeypatch)
+    run = await _accept(db, conversation)
+    policy = GatePolicy(conversation.tenant_id, mode="enforce", prohibit_original=True)
+    run.metadata_json = {**(run.metadata_json or {}), ADMISSION_METADATA_KEY: policy.to_snapshot()}
+    await runs.transition_run(db, run, "running", worker_instance_id="goal-worker")
+    await runs.transition_run(db, run, "completed")
+    await db.commit()
+
+    await worker.reconcile_goal_run(db, run.id, conversation.id)
+    await db.commit()
+    assert goal.status == "blocked" and goal.blocked_reason == "policy_blocked"
+    assert goal.auto_followups == 0
+    with pytest.raises(GateRejected) as denied:
+        await goals.apply_goal_action(
+            db, conversation, GoalActionRequest(action="resume", expected_revision=goal.revision)
+        )
+    assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
+    await db.rollback()
+    assert await db.scalar(select(ConversationRunInput.id)) is None
 
 
 @pytest.mark.asyncio
@@ -278,7 +306,7 @@ async def test_approval_resume_inherits_the_automatic_tools_restriction(
     await db.commit()
     assert (goal.status, goal.blocked_reason) == ("blocked", "approval_pending")
     assert conversation.agent_id is not None
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation.id,

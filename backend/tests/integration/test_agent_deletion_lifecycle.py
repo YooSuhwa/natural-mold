@@ -16,7 +16,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.models.user import User
 from app.services import agent_service
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.agent_lifecycle_locks import acquire_agent_lifecycle_locks
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.integration.test_conversation_run_delete_races import (
@@ -146,7 +146,7 @@ async def test_agent_archive_first_fences_owned_execution_then_returns_archived(
         async def create() -> None:
             attempted.set()
             with pytest.raises(AppError) as raised:
-                await accept_owned_execution(
+                await admit_chat_execution(
                     create_db,
                     OwnedExecutionRequest(
                         conversation_id=graph.conversation_id,

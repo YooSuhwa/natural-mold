@@ -26,7 +26,7 @@ from app.models import (
 from app.schemas.conversation_goal import GoalWriteRequest
 from app.services import conversation_goal_service as goals
 from app.services import conversation_goal_worker as worker
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.artifacts.recorder import ArtifactDeltaRecorder, ArtifactRuntimeContext
 from app.services.conversation_goal_evidence import inspect_goal_evidence
 from app.services.conversation_run_queue_mutations import require_queue_executable
@@ -77,7 +77,7 @@ async def _terminal_run(
         await db.flush()
         goal = await goals.save_goal(db, conversation, _target(0, "report.txt"))
         await db.commit()
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation.id,

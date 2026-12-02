@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from deepagents import create_deep_agent
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +32,8 @@ from app.agent_runtime.e2e_scripted_model import (
     ASK_USER_FRUIT_TOOL_CALL_ID,
     CHAT_RICH_OUTPUT_CONTENT,
     CHAT_RICH_OUTPUT_PROMPT,
+    CONVERSATION_GATE_MARKER,
+    CONVERSATION_GATE_PARTS,
     DAILY_GREETING_CONTENT,
     DAILY_GREETING_MARKER,
     HITL_APPROVAL_MARKER,
@@ -412,6 +415,32 @@ def test_e2e_scripted_model_streams_visual_slow_marker_in_chunks() -> None:
     assert len([chunk for chunk in chunks if chunk.content]) >= 20
     assert "E2E visual stream fixture is still running" in content
     assert content.endswith("fixture complete.")
+
+
+async def test_conversation_gate_script_exercises_provider_chunk_and_usage_boundaries(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    graph = create_deep_agent(model=model)
+    with caplog.at_level("INFO", logger="app.agent_runtime.e2e_scripted_model"):
+        stream = await graph.astream_events(
+            {"messages": [HumanMessage(content=CONVERSATION_GATE_MARKER)]}, version="v3"
+        )
+        events = [
+            event["params"]["data"][0] async for event in stream if event["method"] == "messages"
+        ]
+    parts = [
+        event["delta"]["text"]
+        for event in events
+        if event["event"] == "content-block-delta" and event["delta"]["type"] == "text-delta"
+    ]
+    assert parts == list(CONVERSATION_GATE_PARTS)
+    assert all("fixture.output@example.invalid" not in part for part in parts)
+    assert "fixture.output@example.invalid" in "".join(parts)
+    assert [event["usage"] for event in events if event["event"] == "message-finish"] == [
+        {"input_tokens": 30, "output_tokens": 12, "total_tokens": 42}
+    ]
+    assert caplog.messages.count("E2E conversation gate model invocation") == 1
 
 
 def test_e2e_scripted_model_streams_slow_final_after_tool_result_marker() -> None:

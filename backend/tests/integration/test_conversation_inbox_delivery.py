@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
-from app.conversation_runs.inbox import AgentInput, InboxReceipt, list_inbox, post_to_inbox
+from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post, list_inbox
 from app.database import tenant_session
 from app.models.conversation_run_input import ConversationRunInput
 from app.services.conversation_run_queue_persistence import InputSender
@@ -51,10 +51,10 @@ async def test_concurrent_agent_input_has_one_visible_receipt(
                 blocker = await first.scalar(text("SELECT pg_backend_pid()"))
                 waiter = await second.scalar(text("SELECT pg_backend_pid()"))
                 assert blocker and waiter and blocker != waiter
-                original = await post_to_inbox(first, post)
+                original = await admit_inbox_post(first, post)
 
                 async def compete() -> InboxReceipt:
-                    receipt = await post_to_inbox(second, post)
+                    receipt = await admit_inbox_post(second, post)
                     await second.commit()
                     return receipt
 
@@ -75,7 +75,7 @@ async def test_concurrent_agent_input_has_one_visible_receipt(
                 with pytest.raises(HTTPException, match="not found"):
                     await list_inbox(denied, target, outsider.context)
                 with pytest.raises(HTTPException) as refused:
-                    await post_to_inbox(denied, replace(post, context=outsider.context))
+                    await admit_inbox_post(denied, replace(post, context=outsider.context))
                 assert refused.value.status_code == 404
         finally:
             await app.dispose()

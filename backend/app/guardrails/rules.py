@@ -31,6 +31,10 @@ ACTION_STRENGTH: dict[Action, int] = {
 PACK_FAMILIES: dict[str, frozenset[str]] = {"kr_model": frozenset({"kr_model", "kr"})}
 
 
+def matches_pack(packs: tuple[str, ...], pack: str) -> bool:
+    return pack in packs or any(pack in PACK_FAMILIES.get(name, ()) for name in packs)
+
+
 @dataclass(frozen=True, slots=True)
 class Rule:
     id: str
@@ -51,7 +55,7 @@ class Rule:
             return False
         if self.entities is not None and entity not in self.entities:
             return False
-        return any(pack in PACK_FAMILIES.get(name, frozenset({name})) for name in self.packs)
+        return matches_pack(self.packs, pack)
 
 
 @dataclass(frozen=True, slots=True)

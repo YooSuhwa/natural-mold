@@ -6,12 +6,20 @@ import {
   type AgentSubscriber,
 } from '@ag-ui/client'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
-import { catchError, defer, EMPTY, switchMap, tap } from 'rxjs'
+import { TokenUsageSchema } from '@ag-ui/core/schemas'
+import { catchError, defer, EMPTY, map, switchMap } from 'rxjs'
+import { z } from 'zod'
 import { apiFetchResponse } from '@/lib/api/client'
-import { throwApiError } from '@/lib/api/errors'
+import { conversationRunInputsApi } from '@/lib/api/conversation-run-inputs'
+import { ApiError, readApiErrorBody } from '@/lib/api/errors'
+import {
+  conversationGateFailure,
+  type ConversationGateNotice,
+} from '@/lib/chat-runs/conversation-gate-error'
 import { announceIfAgentNotReady } from '@/lib/chat/agent-not-ready-signal'
 import type { ResourceContextReference } from '@/lib/chat/context/resource-context'
 import type { QueueRunStartAcceptance } from '@/lib/chat/message-queue/server-message-queue-contract'
+import { queueInputText } from '@/lib/chat/message-queue/queue-message-projection'
 import {
   anySignal,
   currentOrgScope,
@@ -22,11 +30,16 @@ import {
 import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
 import { parseHistoryPage } from './chat-history-page'
 import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
+import { composerCommandId } from './web-command-id'
 import { readAcceptance, type MoldyAgUiAcceptance } from './moldy-agent-receipt'
 
 export type { MoldyAgUiAcceptance }
 
+const gateUsage = TokenUsageSchema.omit({ model: true, provider: true }).strip().array()
+const interruptedRead = z.object({ moldy: z.object({ readInterrupted: z.literal(true) }) })
+
 export interface MoldyAgUiAgentOptions {
+  readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
   readonly conversationId: string
   readonly onBeforeSubmit?: () => void
@@ -47,6 +60,15 @@ interface ConversationSession {
   selection: string | null | undefined
   generation: number
   pendingPrimary?: Reader
+  localInput?: {
+    policyVersion: () => string | null | undefined
+    replace: (
+      id: string,
+      text: string,
+      outputPolicyVersion?: string | null,
+      attachmentIds?: readonly string[],
+    ) => void
+  }
 }
 
 interface Reader {
@@ -55,6 +77,7 @@ interface Reader {
   readonly signal: AbortSignal
   claimRead?: AbortController
   terminal?: boolean
+  displayRead?: AbortController
 }
 
 interface QueuedMessage {
@@ -70,6 +93,7 @@ type RuntimeParameters = Parameters<HttpAgent['runAgent']>[0]
 export class MoldyAgUiAgent extends HttpAgent {
   private session: ConversationSession
   private reader?: Reader
+  private webCommandId?: string
 
   constructor(options: MoldyAgUiAgentOptions) {
     const path = '/api/conversations/' + encodeURIComponent(options.conversationId) + '/ag-ui'
@@ -96,6 +120,13 @@ export class MoldyAgUiAgent extends HttpAgent {
     const copy = super.clone() as MoldyAgUiAgent
     copy.session = this.session
     return copy
+  }
+
+  bindLocalInput(display: NonNullable<ConversationSession['localInput']>) {
+    this.session.localInput = display
+    return () => {
+      if (this.session.localInput === display) this.session.localInput = undefined
+    }
   }
 
   private scopeSignal(input?: AbortSignal | null) {
@@ -127,7 +158,21 @@ export class MoldyAgUiAgent extends HttpAgent {
     }
     if (!response.ok) {
       await announceIfAgentNotReady(response, { conversationId: options.conversationId })
-      await throwApiError(response, 'UNKNOWN_ERROR')
+      const { code, message, details } = await readApiErrorBody(response, {
+        fallbackCode: 'UNKNOWN_ERROR',
+      })
+      const gate = conversationGateFailure(code)
+      if (gate) {
+        throw new ApiError(
+          response.status,
+          gate.code,
+          options.gateNotice?.(gate.notice) ?? gate.code,
+          {
+            retryable: details?.retryable === true,
+          },
+        )
+      }
+      throw new ApiError(response.status, code, message, details)
     }
     return response
   }
@@ -209,6 +254,30 @@ export class MoldyAgUiAgent extends HttpAgent {
     return page
   }
 
+  private async replaceAcceptedInput(localId: string, headers: Headers) {
+    const { session, reader } = this
+    const display = session.localInput
+    const policyVersion = headers.get('X-Moldy-Output-Policy-Version')
+    if (!display || (!policyVersion && display.policyVersion() === undefined)) return
+    if (policyVersion) display.replace(localId, '')
+    const inputId = headers.get('X-Moldy-Input-Id')
+    if (!reader || !inputId) return
+
+    reader.displayRead = new AbortController()
+    const signal = anySignal([reader.signal, reader.displayRead.signal])
+    try {
+      const row = await conversationRunInputsApi.readAccepted(
+        session.options.conversationId,
+        inputId,
+        signal,
+      )
+      if (row && !signal.aborted && session.localInput === display)
+        display.replace(localId, queueInputText(row), policyVersion, row.attachment_ids)
+    } catch {
+      // Recover through the authorized history snapshot when the scoped queue read is unavailable.
+    }
+  }
+
   private async submit(input: RunAgentInput, signal: AbortSignal, activate: boolean) {
     const session = this.session
     const command = enforceOutgoingInput(
@@ -216,6 +285,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         input,
         session.options.conversationId,
         session.options.workflowDraftRevision?.(),
+        this.webCommandId,
       ),
       { maxEntries: this.maxEnforcedEntries },
     )
@@ -223,12 +293,25 @@ export class MoldyAgUiAgent extends HttpAgent {
     submissionScope?.throwIfAborted()
     signal.throwIfAborted()
     if (activate) session.options.onBeforeSubmit?.()
-    const response = await this.request(session.path + '/runs', {
-      method: 'POST',
-      headers: { Accept: 'text/event-stream' },
-      body: JSON.stringify(command),
-      signal,
-    })
+    const localInputId =
+      activate && !command.resume && !command.forwardedProps?.moldy?.operation
+        ? input.messages.at(-1)?.id
+        : undefined
+    const display = session.localInput
+    if (localInputId && display?.policyVersion()) display.replace(localInputId, '')
+    let response: Response
+    try {
+      response = await this.request(session.path + '/runs', {
+        method: 'POST',
+        headers: { Accept: 'text/event-stream' },
+        body: JSON.stringify(command),
+        signal,
+      })
+    } catch (error) {
+      if (localInputId && error instanceof ApiError && conversationGateFailure(error.code))
+        display?.replace(localInputId, '')
+      throw error
+    }
     try {
       if (
         response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !==
@@ -237,6 +320,8 @@ export class MoldyAgUiAgent extends HttpAgent {
         throw new Error('Chat command did not return an event stream.')
       }
       const receipt = readAcceptance(response.headers, command.runId)
+      // The queue read runs independently so it cannot delay the first assistant frame.
+      if (localInputId) void this.replaceAcceptedInput(localInputId, response.headers)
       if (activate || receipt.physicalRunId !== null) {
         session.selection = receipt.publicRunId
         session.pendingPrimary = activate && !receipt.physicalRunId ? this.reader : undefined
@@ -260,7 +345,7 @@ export class MoldyAgUiAgent extends HttpAgent {
         if (error instanceof TypeError) reader.signal.throwIfAborted()
         throw error
       }),
-      tap((event) => {
+      map((event) => {
         if (event.type === 'RUN_STARTED' || event.type === 'RUN_FINISHED') {
           if (
             !('threadId' in event) ||
@@ -274,6 +359,26 @@ export class MoldyAgUiAgent extends HttpAgent {
         if (event.type === 'RUN_FINISHED' || event.type === 'RUN_ERROR') {
           reader.terminal = true
           reader.claimRead?.abort()
+          if (event.type === 'RUN_ERROR') reader.displayRead?.abort()
+        }
+        if (event.type !== 'RUN_ERROR' || !('code' in event)) return event
+        const gate = conversationGateFailure(event.code)
+        if (!gate) return event
+        if (
+          ('runId' in event && event.runId !== reader.runId) ||
+          ('threadId' in event && event.threadId !== conversationId)
+        ) {
+          throw new Error('Chat stream belongs to another run.')
+        }
+        const usage = 'usage' in event && gateUsage.safeParse(event.usage)
+        const read = 'metadata' in event && interruptedRead.safeParse(event.metadata)
+        return {
+          type: event.type,
+          code: gate.code,
+          message: this.session.options.gateNotice?.(gate.notice) ?? gate.code,
+          ...(read && read.success && { metadata: read.data }),
+          ...(usage && usage.success && { usage: usage.data }),
+          ...(typeof event.timestamp === 'number' && { timestamp: event.timestamp }),
         }
       }),
     )
@@ -377,6 +482,8 @@ export class MoldyAgUiAgent extends HttpAgent {
   private finishReader() {
     if (this.session.pendingPrimary === this.reader) this.session.pendingPrimary = undefined
     this.reader?.claimRead?.abort()
+    // A fast successful run can finish while the authorized input read is still in flight.
+    if (!this.reader?.terminal) this.reader?.displayRead?.abort()
     this.reader = undefined
   }
 
@@ -385,12 +492,18 @@ export class MoldyAgUiAgent extends HttpAgent {
     const initialRunId = parameters?.resume?.length
       ? undefined
       : initialChatRunId(this.session.options.conversationId, parameters?.forwardedProps)
+    this.webCommandId =
+      parameters?.resume?.length || initialRunId
+        ? undefined
+        : composerCommandId(parameters?.context)
+    const commandId = initialRunId ?? this.webCommandId
     try {
       return await super.runAgent(
-        initialRunId ? { ...parameters, runId: initialRunId } : parameters,
+        commandId ? { ...parameters, runId: commandId } : parameters,
         subscriber,
       )
     } finally {
+      this.webCommandId = undefined
       this.finishReader()
     }
   }

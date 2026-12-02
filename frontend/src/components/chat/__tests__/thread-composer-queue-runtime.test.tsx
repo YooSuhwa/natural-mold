@@ -95,6 +95,7 @@ const promotedController: ServerMessageQueueController = {
   move: vi.fn(),
   remove: vi.fn(),
   refresh: vi.fn(),
+  recordAcceptance: vi.fn(),
   reconcileRequest: vi.fn(),
   resume: vi.fn(),
   dismissRejectedSubmission: vi.fn(),

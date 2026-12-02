@@ -18,12 +18,13 @@ from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import resolve_conversation_actor
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
-from app.conversation_runs.jobs import enqueue_run
-from app.conversation_runs.site import runs_on_worker, serving_runs
+from app.conversation_runs.jobs import enqueue_run, protected_job_type
+from app.conversation_runs.site import CHAT_JOBS, RUN_JOB, runs_on_worker, serving_runs
 from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.database import SessionTenant, platform_session, platform_sessions, tenant_session
 from app.database import async_session as database_session
 from app.exceptions import AppError
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -94,7 +95,8 @@ async def dispatch_next_for_conversation(
         return None
     owner_id = scope.user_id
     assert owner_id is not None  # noqa: S101 - conversations always have an owner
-    handed = await runs_on_worker(_session_factory())
+    platform = _session_factory()
+    worker_available = {name: await runs_on_worker(platform, name) for name in CHAT_JOBS}
     async with _company_session(scope) as db:
         try:
             context = await resolve_conversation_actor(db, conversation_id, owner_id)
@@ -122,6 +124,11 @@ async def dispatch_next_for_conversation(
             await db.commit()
             return None
         input_id = claimed.input.id
+        protected = ADMISSION_METADATA_KEY in (claimed.run.metadata_json or {})
+        job_type = (
+            protected_job_type(claimed.input.admission_detector_version) if protected else RUN_JOB
+        )
+        handed = worker_available[job_type]
         # Only an agent-started task can receive a parent instruction.
         handed = handed or claimed.input.source == PARENT_INSTRUCTION
         if handed:

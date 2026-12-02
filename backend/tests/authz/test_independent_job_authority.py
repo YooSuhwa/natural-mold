@@ -25,7 +25,7 @@ from app.models.emergency_stop import EmergencyStop
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.memory import AgentMemorySettings, UserMemorySettings
 from app.models.organization import OrganizationMember
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.unit_scope_fixture import unit_context
 from tests.test_agent_lifecycle_run_ownership import (
     _seed_execution_tree,
@@ -54,7 +54,7 @@ async def delegation(
         ),
         context,
     )
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(origin.id, root.id, context, "chat", None)
     )
     await db.commit()
@@ -70,7 +70,7 @@ async def delegation(
     )
     db.add(destination)
     await db.flush()
-    execution = await accept_owned_execution(
+    execution = await admit_chat_execution(
         db,
         OwnedExecutionRequest(destination.id, child.id, context, "chat", None, run_source="start"),
     )
@@ -321,7 +321,7 @@ async def test_shared_child_memory_uses_the_chat_callers_settings(
         "_current",
         AuthzService(FakeAuthz(grants), mode="enforce", enforce_types=frozenset({"agent"})),
     )
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(conversation.id, root.id, context, "chat", None)
     )
     await db.commit()

@@ -31,6 +31,7 @@ class CursorScope:
     projection_version: str
     branch_key: str | None
     visibility_key: str = ""
+    output_policy_version: str | None = None
     fingerprint: bytes = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -42,6 +43,9 @@ class CursorScope:
             self.branch_key,
             self.visibility_key,
         )
+        # Off and pre-rollout cursors retain their original authenticated layout.
+        if self.output_policy_version is not None:
+            fields += (self.output_policy_version,)
         encoded = json.dumps(fields, separators=(",", ":")).encode("ascii")
         object.__setattr__(self, "fingerprint", hashlib.sha256(encoded).digest())
 

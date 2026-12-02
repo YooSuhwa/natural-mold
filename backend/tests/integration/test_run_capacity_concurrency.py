@@ -7,7 +7,7 @@ from sqlalchemy import select, text, update
 
 from app.exceptions import AppError
 from app.models.organization import Tenant
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.tenancy.limit_capacity import active_run_count
 from tests.authz.unit_scope_fixture import TEST_TENANT_ID, unit_context
 from tests.integration.test_approval_recording_order import wait_for_pg_block
@@ -42,8 +42,8 @@ async def test_competing_admission_observes_the_first_transaction_outcome(commit
                 first_pid = await first.scalar(text("SELECT pg_backend_pid()"))
                 second_pid = await second.scalar(text("SELECT pg_backend_pid()"))
                 assert first_pid is not None and second_pid is not None
-                await accept_owned_execution(first, requests[0])
-                contender = asyncio.create_task(accept_owned_execution(second, requests[1]))
+                await admit_chat_execution(first, requests[0])
+                contender = asyncio.create_task(admit_chat_execution(second, requests[1]))
                 try:
                     await wait_for_pg_block(probe, second_pid, first_pid, contender.done)
                     if commit:

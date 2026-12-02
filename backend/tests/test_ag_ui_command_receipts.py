@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.org_context import OrgContext
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.database import Base
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ConflictError
@@ -23,6 +24,8 @@ from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.organization import OrganizationMember
 from app.models.user import User
+from app.security import key_provider
+from app.security.cipher import CipherKey
 from app.services import ag_ui_commands as commands
 from app.services import conversation_run_queue_service as queue
 from app.services.conversation_run_cancellation_recovery import (
@@ -77,6 +80,32 @@ async def _enqueue_turn(db: AsyncSession, conversation_id: UUID) -> Conversation
     )
 
 
+async def test_retry_hint_is_scoped_and_never_authorizes_a_new_reservation(
+    db: AsyncSession,
+) -> None:
+    conversation_id, _ = await seed_artifact_conversation()
+    assert not await commands.has_command_receipt(db, OWNER, conversation_id, PUBLIC_ID)
+    admission = await commands.find_or_reserve(db, OWNER, conversation_id, PUBLIC_ID, DIGEST)
+    queued = await _enqueue_turn(db, conversation_id)
+    await commands.bind_command(db, admission, input_id=queued.id)
+    await db.commit()
+
+    assert await commands.has_command_receipt(db, OWNER, conversation_id, PUBLIC_ID)
+    other = OrgContext(OWNER.org_id, OWNER.tenant_id, uuid4())
+    assert not await commands.has_command_receipt(db, other, conversation_id, PUBLIC_ID)
+    receipt = await db.get(AgUiCommandReceipt, (conversation_id, PUBLIC_ID))
+    assert receipt is not None
+    await db.delete(receipt)
+    await db.commit()
+
+    with pytest.raises(GateRejected) as lost:
+        await commands.find_or_reserve(
+            db, OWNER, conversation_id, PUBLIC_ID, DIGEST, replay_only=True
+        )
+    assert lost.value.reason == GateReason.STALE_POLICY
+    assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 0
+
+
 async def test_retry_reuses_pinned_receipt_and_conflicts_on_changed_input(db: AsyncSession) -> None:
     conversation_id, agent_id = await seed_artifact_conversation()
     first = await commands.find_or_reserve(db, OWNER, conversation_id, PUBLIC_ID, DIGEST)
@@ -97,6 +126,47 @@ async def test_retry_reuses_pinned_receipt_and_conflicts_on_changed_input(db: As
             db, OWNER, conversation_id, PUBLIC_ID, sha256(b"turn two").hexdigest()
         )
     assert (changed.value.status, changed.value.code) == (409, "AG_UI_RUN_ID_CONFLICT")
+    assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 1
+    assert await db.scalar(select(func.count()).select_from(ConversationRun)) == 1
+
+
+@pytest.mark.parametrize("protected", [False, True], ids=["legacy", "no-original"])
+async def test_replay_uses_receipt_version_after_policy_and_key_rotation(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, protected: bool
+) -> None:
+    old = CipherKey.from_hex("0a" * 32)
+    new = CipherKey.from_hex("0b" * 32)
+    monkeypatch.setattr(key_provider, "get_keys", lambda: [old])
+    conversation_id, agent_id = await seed_artifact_conversation()
+    first = await commands.find_or_reserve(
+        db, OWNER, conversation_id, PUBLIC_ID, DIGEST, prohibit_original=protected
+    )
+    run = await _run(db, conversation_id, agent_id, OWNER)
+    binding = await commands.bind_command(db, first, run_id=run.id)
+    await db.commit()
+    row = await db.get(AgUiCommandReceipt, (conversation_id, PUBLIC_ID))
+    assert row is not None
+    expected = f"tenant-hmac-v1:{old.key_id}" if protected else "sha256-v1"
+    assert row.request_digest_version == expected
+    assert (row.request_digest != DIGEST) == protected
+
+    monkeypatch.setattr(key_provider, "get_keys", lambda: [new, old])
+    retry = await commands.find_or_reserve(
+        db, OWNER, conversation_id, PUBLIC_ID, DIGEST, prohibit_original=not protected
+    )
+    assert retry.existing == binding
+    assert retry.request_digest_version == expected
+    with pytest.raises(ConflictError) as conflict:
+        await commands.find_or_reserve(db, OWNER, conversation_id, PUBLIC_ID, "1" * 64)
+    assert conflict.value.code == "AG_UI_RUN_ID_CONFLICT"
+    monkeypatch.setattr(key_provider, "get_keys", lambda: [new])
+    if protected:
+        with pytest.raises(AppError) as unavailable:
+            await commands.find_or_reserve(db, OWNER, conversation_id, PUBLIC_ID, DIGEST)
+        assert (unavailable.value.status, unavailable.value.code) == (
+            503,
+            "CONVERSATION_GATE_DIGEST_KEY_UNAVAILABLE",
+        )
     assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 1
     assert await db.scalar(select(func.count()).select_from(ConversationRun)) == 1
 
@@ -352,8 +422,9 @@ async def test_bind_verifies_target_conversation_and_owner(db: AsyncSession, rea
     assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 0
 
 
+@pytest.mark.parametrize("replay_only", [True, False])
 async def test_retry_and_mapping_require_current_private_conversation_access(
-    db: AsyncSession,
+    db: AsyncSession, replay_only: bool
 ) -> None:
     conversation_id, agent_id = await seed_artifact_conversation()
     other = await ensure_unit_scope(
@@ -373,7 +444,9 @@ async def test_retry_and_mapping_require_current_private_conversation_access(
         assert await commands.load_public_run_id(db, context, conversation_id, run.id) is None
         assert await commands.load_public_run_ids(db, context, conversation_id, [run.id]) == {}
         with pytest.raises(AppError) as denied:
-            await commands.find_or_reserve(db, context, conversation_id, PUBLIC_ID, DIGEST)
+            await commands.find_or_reserve(
+                db, context, conversation_id, PUBLIC_ID, DIGEST, replay_only=replay_only
+            )
         assert denied.value.status == 404
 
 

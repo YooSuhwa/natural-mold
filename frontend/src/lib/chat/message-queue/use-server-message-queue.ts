@@ -21,6 +21,7 @@ type UseServerMessageQueueOptions = Pick<
   readonly createRequestId?: () => string
   readonly pollIntervalMs?: number
   readonly enabled?: boolean
+  readonly outputPolicyVersion?: string
 }
 
 function randomRequestId(): string {
@@ -40,6 +41,7 @@ export function useServerMessageQueue({
   createRequestId = randomRequestId,
   pollIntervalMs = CLAIM_POLL_INTERVAL_MS,
   enabled = true,
+  outputPolicyVersion,
 }: UseServerMessageQueueOptions) {
   const controller = useMemo(
     () =>
@@ -50,10 +52,19 @@ export function useServerMessageQueue({
         onClaimedRun: ignoreClaimedRun,
         createRequestId: randomRequestId,
       }),
-    [conversationId],
+    // A policy change retires cached rows and pending reads together.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conversationId, outputPolicyVersion],
   )
   useLayoutEffect(() => {
     controller.updateCallbacks({ submit, onClaimedRun, createRequestId, resolveRequestInputId })
+    return () => {
+      controller.updateCallbacks({
+        submit: uninitializedSubmit,
+        onClaimedRun: ignoreClaimedRun,
+        createRequestId,
+      })
+    }
   }, [controller, createRequestId, onClaimedRun, submit, resolveRequestInputId])
   const snapshot = useSyncExternalStore(
     controller.subscribe,

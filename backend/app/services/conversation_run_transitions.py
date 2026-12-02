@@ -29,6 +29,7 @@ from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
+from app.observability.conversation_privacy import private_chat_diagnostics
 from app.services import conversation_run_service
 from app.services.conversation_run_fence import (
     RunFence,
@@ -85,6 +86,7 @@ async def _transition(
     error_message: str | None = None,
     cancellation_ack_worker_id: str | None = None,
     allow_workerless_cancellation_ack: bool = False,
+    require_unstarted: bool = False,
     run_metrics: RunMetricsAccumulator,
     model_name: str,
     terminal_event_for_status: Callable[[TerminalRunState], dict[str, Any]] | None = None,
@@ -114,6 +116,8 @@ async def _transition(
             run = await session.get(ConversationRun, run_id, with_for_update=True)
             if run is not None and run.owner_generation > 0:
                 raise RunOwnershipLost("Missing terminal ownership")
+        if require_unstarted and (run is None or run.status != "queued" or run.worker_instance_id):
+            raise RunOwnershipLost("Run already claimed")
         if run is None:
             return None, status
         effective_status = _effective_terminal_status(
@@ -179,10 +183,11 @@ async def _transition(
             await session.commit()
         except ValueError:
             await session.rollback()
-            logger.exception(
+            logger.error(
                 "invalid conversation run transition run_id=%s status=%s",
                 run_id,
                 effective_status,
+                exc_info=not private_chat_diagnostics(),
             )
             raise
         return run, effective_status

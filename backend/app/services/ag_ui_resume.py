@@ -23,6 +23,7 @@ from app.services import conversation_run_service
 from app.services.ag_ui_pending_checkpoint import PendingCheckpoint, read_pending_checkpoint
 from app.services.ag_ui_pending_child_authority import require_pending_child_authority
 from app.services.ag_ui_resume_decisions import checkpoint_response
+from app.services.conversation_continuation_gate import require_unprotected_resume
 from app.services.conversation_resume_decisions import INVALID, STALE
 from app.services.conversation_resume_types import (
     ResumePayload,
@@ -191,6 +192,7 @@ async def verify_ag_ui_resume(
     )
     if parent is None:
         raise _stale()
+    await require_unprotected_resume(db, conversation, context, parent)
     checkpoint = await read_pending_checkpoint(
         db, conversation=conversation, context=context, parent_run=parent
     )

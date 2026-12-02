@@ -14,9 +14,11 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
 from app.config import settings
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs import automatic as inbox_runs
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
+from app.guardrails.pinning import ADMISSION_METADATA_KEY, queue_admission_policy
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
@@ -27,7 +29,7 @@ from app.services.ag_ui_queue_branch import (
     input_projection_version,
     pin_selected_queue_head,
 )
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.chat.image_description_admission import ADMISSION_KEY
 from app.services.conversation_run_queue_blocked import pause_blocked_queue
 from app.services.conversation_run_queue_mutations import (
@@ -139,6 +141,16 @@ async def claim_next_input(
         return None
     if queued.agent_id is None or queued.agent_id != agent_id:
         raise queue_input_not_found()
+    try:
+        gate = await queue_admission_policy(
+            db, queued, context, conversation_source=conversation.source
+        )
+    except GateRejected:
+        # Keep an unchecked legacy row out of execution after protection is activated.
+        conversation.queue_paused = True
+        conversation.queue_paused_at = utc_now_naive()
+        await db.flush()
+        return None
     interrupted = await conversation_run_service.get_latest_interrupted_run(
         db,
         conversation_id=conversation_id,
@@ -198,7 +210,7 @@ async def claim_next_input(
         },
     )
     try:
-        accepted = await accept_owned_execution(db, request)
+        accepted = await admit_chat_execution(db, request)
     except AppError as exc:
         if not automatic or exc.status != 429:
             raise
@@ -215,6 +227,11 @@ async def claim_next_input(
     run = await db.get(ConversationRun, accepted.run_id)
     if run is None:
         raise RuntimeError("accepted conversation run was not persisted")
+    if gate is not None:
+        run.metadata_json = {
+            **(run.metadata_json or {}),
+            ADMISSION_METADATA_KEY: gate.to_snapshot(),
+        }
     if automatic:
         from app.services.conversation_goal_worker import INPUT_KEY
 

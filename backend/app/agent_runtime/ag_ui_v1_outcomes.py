@@ -19,10 +19,12 @@ from app.agent_runtime.protocol_events import (
     protocol_interrupts_from_event,
 )
 from app.agent_runtime.run_error_codes import DENIAL_RUN_ERROR_CODES
+from app.conversation_gate.decisions import GateReason
 
 # Only stable application codes can cross the public boundary. Provider/graph errors can
 # contain request bodies, credentials and locations even when they look like short codes.
-_PUBLIC_ERRORS = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
+PUBLIC_RUN_ERROR_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
+    *(reason.value for reason in GateReason),
     "run_failed",
     "runtime_error",
     "stream_error",
@@ -218,7 +220,7 @@ def run_terminal_event(
     elif status in {"interrupted", "failed", "stale"}:
         if status == "interrupted":
             code = "pending_input_unavailable"
-        elif error_code is not None and error_code in _PUBLIC_ERRORS:
+        elif error_code is not None and error_code in PUBLIC_RUN_ERROR_CODES:
             code = error_code
         else:
             code = "worker_lost" if status == "stale" else "run_failed"

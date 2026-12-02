@@ -12,6 +12,7 @@ from langchain_core.messages.utils import convert_to_messages
 from langgraph.channels.delta import DeltaChannel
 from langgraph.graph.message import _messages_delta_reducer  # noqa: PLC2701
 
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.services.thread_branch_service import without_trailing_assistant_messages
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
@@ -50,14 +51,21 @@ async def selected_branch_head(
     expected: str | None,
     *,
     tenant_id: UUID,
+    protected_producers: frozenset[str] = frozenset(),
 ) -> str:
     # Finish the generator before asking for delta history: a Postgres iterator
     # holds its connection. Keep just the root ancestry, never subgraph states.
     parents: dict[str, str | None] = {}
     invalid: set[str] = set()
+    protected: set[str] = set()
     async for row in saver.alist({"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}):
         cid = _root_id(row.config, thread_id)
         if cid is not None:
+            producer = row.metadata.get("moldy_run_id")
+            if protected_producers and (
+                not isinstance(producer, str) or producer in protected_producers
+            ):
+                protected.add(cid)
             if (
                 row.metadata.get(CHECKPOINT_TENANT_KEY) not in (None, str(tenant_id))
                 or row.checkpoint.get("id") != cid
@@ -83,6 +91,8 @@ async def selected_branch_head(
                 or (target is not None and target not in chain)
             ):
                 raise _conflict()
+            if protected.intersection(chain):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
             return leaf
     raise _conflict()
 
@@ -151,9 +161,16 @@ async def load_fork_checkpoint(
     target: str,
     expected: str | None,
     operation: ForkOperation,
+    protected_producers: frozenset[str] = frozenset(),
 ) -> tuple[str, list[BaseMessage]]:
     head = await selected_branch_head(
-        saver, thread_id, selected, target, expected, tenant_id=tenant_id
+        saver,
+        thread_id,
+        selected,
+        target,
+        expected,
+        tenant_id=tenant_id,
+        protected_producers=protected_producers,
     )
     messages = await _load_checkpoint_messages(saver, thread_id, tenant_id, target)
     pending_calls: set[str] = set()

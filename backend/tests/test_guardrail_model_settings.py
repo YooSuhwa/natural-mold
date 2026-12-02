@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.platform_scope import PlatformScope
 from app.config import settings
+from app.conversation_gate import korean_detector
+from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.credentials.creation import CredentialCreation
 from app.guardrails import model_pack, model_settings
 from app.guardrails.model_pack import MODEL_PACK, detect_texts
@@ -135,6 +137,42 @@ async def test_switching_off_runs_the_rules_pack_even_with_a_service(
     assert resp.status_code == 200
     assert seen == []
     assert findings and {f.pack for f in findings} == {"kr"}
+
+
+async def test_required_web_detector_readiness_uses_the_committed_setting_and_recovers(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    endpoint = f"{BASE}/conversation-readiness"
+    monkeypatch.setattr(settings, "guardrail_pii_model_url", "")
+    disabled = await client.get(endpoint)
+    assert disabled.status_code == 200
+    assert disabled.json() == {
+        "status": "paused",
+        "required_model": korean_detector.MODEL_ID,
+        "admission_budget_ms": round(INSPECTION_TIMEOUT_SECONDS * 1000),
+    }
+    assert disabled.headers["cache-control"] == "no-store"
+
+    available = False
+
+    def strict_sidecar(request: httpx.Request) -> httpx.Response:
+        if not available:
+            raise httpx.ConnectError("offline", request=request)
+        if request.url.path == "/healthz":
+            return httpx.Response(200, json={"model": korean_detector.MODEL_ID})
+        assert request.headers["X-Moldy-Required-Detector"] == korean_detector.MODEL_ID
+        return httpx.Response(200, json={"model": korean_detector.MODEL_ID, "results": [[]]})
+
+    def strict_client(**_: object) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(strict_sidecar))
+
+    monkeypatch.setattr(korean_detector, "guardrail_metadata_session", TestSession)
+    monkeypatch.setattr(korean_detector, "outbound_http_client", strict_client)
+    saved = await client.put(BASE, json={"enabled": True, "url": ENV_URL})
+    assert saved.status_code == 200
+    assert (await client.get(endpoint)).json()["status"] == "paused"
+    available = True
+    assert (await client.get(endpoint)).json()["status"] == "ready"
 
 
 async def test_a_bearer_credential_is_sent_to_the_service(
@@ -320,6 +358,7 @@ async def non_super_client():
 async def test_operator_only(non_super_client: AsyncClient) -> None:
     calls = [
         non_super_client.get(BASE),
+        non_super_client.get(f"{BASE}/conversation-readiness"),
         non_super_client.put(BASE, json={"enabled": False, "url": ""}),
         non_super_client.delete(BASE),
         non_super_client.post(f"{BASE}/test", json={"url": ENV_URL}),

@@ -7,13 +7,17 @@ import uuid
 from dataclasses import asdict, dataclass
 
 import orjson
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_v1 import AG_UI_PROJECTION_VERSION, ChildVisibility
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.authz.org_context import OrgContext
+from app.conversation_gate.policy import GatePolicy, current_web_output_policy
+from app.conversation_runs.sources import web_input_path
 from app.error_codes import resume_not_found
 from app.exceptions import ConflictError
+from app.models.agent import Agent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_attachment_access import readable_artifact_versions
@@ -46,6 +50,34 @@ class ReadTarget:
     widget_bindings: frozenset[tuple[str, str]] = frozenset()
     delegated: bool = False
     tool_continuations: tuple[ToolContinuation, ...] = ()
+    output_policy: GatePolicy | None = None
+    web_conversation: bool = False
+
+
+async def resolve_web_read_policy(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> tuple[bool, GatePolicy | None]:
+    """Distinguish an unpublished web chat from a path outside the rollout."""
+    if conversation.source not in {"ui", "draft"}:
+        return False, None
+    if conversation.tenant_id != context.tenant_id or conversation.org_id != context.org_id:
+        raise resume_not_found()
+    # The owner retains history after their agent is purged. Enforce current
+    # disclosure policy when the original profile can no longer be recovered.
+    if conversation.agent_id is not None:
+        profile = await db.scalar(
+            select(Agent.runtime_profile).where(Agent.id == conversation.agent_id)
+        )
+        if profile is not None and web_input_path(conversation.source, profile) != "web_ingress":
+            return False, None
+    return True, await current_web_output_policy(db, context.tenant_id)
+
+
+async def conversation_output_policy(
+    db: AsyncSession, conversation: Conversation, context: OrgContext
+) -> GatePolicy | None:
+    _, policy = await resolve_web_read_policy(db, conversation, context)
+    return policy
 
 
 def cursor_scope_for(
@@ -59,6 +91,7 @@ def cursor_scope_for(
     parent_id: str | None,
     tool_continuations: tuple[ToolContinuation, ...],
     widget_bindings: frozenset[tuple[str, str]] = frozenset(),
+    output_policy: GatePolicy | None = None,
 ) -> CursorScope:
     branch = orjson.dumps([start_checkpoint, conversation.active_branch_checkpoint_id])
     grants = [
@@ -82,6 +115,11 @@ def cursor_scope_for(
         projection_version=version,
         branch_key=hashlib.sha256(branch).hexdigest(),
         visibility_key=hashlib.sha256(access).hexdigest(),
+        output_policy_version=(
+            output_policy.version
+            if output_policy is not None and output_policy.mode != "off"
+            else None
+        ),
     )
 
 
@@ -157,6 +195,7 @@ async def resolve_read_target(
                 checkpoint_id=checkpoint_id,
                 cache=continuation_cache,
             )
+    web_conversation, output_policy = await resolve_web_read_policy(db, conversation, context)
     return ReadTarget(
         public_id=public_id,
         run=run,
@@ -177,7 +216,10 @@ async def resolve_read_target(
             parent_id,
             tool_continuations,
             widget_bindings,
+            output_policy,
         ),
+        output_policy=output_policy,
+        web_conversation=web_conversation,
         widget_bindings=widget_bindings,
         artifacts=artifacts,
         delegated=conversation.source == INDEPENDENT_JOB_SOURCE,

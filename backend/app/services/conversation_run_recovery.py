@@ -21,6 +21,7 @@ from app.authz.conversation_scope import resolve_conversation_actor
 from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.timing import takeover_before
 from app.config import settings
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
@@ -197,12 +198,19 @@ async def _recover(
         except (AppError, HTTPException, ValueError):
             await _stop(db, run, "recovery_authority_revoked", authorized=False)
             return False
-        pinned = await guardrails_for_takeover(db, run, tenant_id=row.tenant_id)
+        try:
+            pinned = await guardrails_for_takeover(db, run, tenant_id=row.tenant_id)
+        except GateRejected:
+            pinned = None
         if pinned is None:
             await _stop(db, run, "recovery_policy_changed")
             return False
         cfg = replace(
-            cfg, guardrail_rules=pinned.rules, guardrail_resolved=True, tool_risk=pinned.tool_risk
+            cfg,
+            guardrail_rules=pinned.rules,
+            guardrail_resolved=True,
+            tool_risk=pinned.tool_risk,
+            conversation_gate=pinned.conversation_gate,
         )
         configure_run_steering(run, cfg)
         if (run.metadata_json or {}).get(ATTACHMENT_LOADER) == 1:

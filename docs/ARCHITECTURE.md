@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i67_workflow_edit_conversation; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-01 -->
+<!-- project-current-source: migration=i69_tenant_role_audit_scope; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-02 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents>=0.7.43,<0.8` (lock: 0.7.43) |
-| Database | PostgreSQL 16, Alembic head `i67_workflow_edit_conversation` |
+| Database | PostgreSQL 16, Alembic head `i69_tenant_role_audit_scope` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -226,7 +226,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i67_workflow_edit_conversation`. The ORM groups tables as follows:
+Alembic head is `i69_tenant_role_audit_scope`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -334,7 +334,7 @@ The API accepts input and delivers results; a run can execute in a separate job 
 three job types, one job per run or firing: `conversation.run` (chat runs), `trigger.run`
 (scheduled and "run now" trigger firings) and `agent_api.run` (blocking and streaming Agent API calls).
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run` and has its
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,trigger.run,agent_api.run` and has its
 own concurrency (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker takes none of these
 types, so workflow and memory jobs keep their slots. The decision is made per job type:
 work is handed over only while a worker that takes its type is alive, otherwise it

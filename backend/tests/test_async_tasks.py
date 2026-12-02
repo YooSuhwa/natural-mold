@@ -50,7 +50,7 @@ from app.models.model import Model
 from app.services import conversation_run_queue_service
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
-    accept_owned_execution,
+    admit_chat_execution,
 )
 from app.services.conversation_agent_context import async_subagent_targets
 from app.services.conversation_run_state import request_cancel_run, transition_run
@@ -99,7 +99,7 @@ def background_work_on(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
 
 async def _parent_run(db: AsyncSession, conversation: Conversation) -> ConversationRun:
     assert conversation.agent_id is not None
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,

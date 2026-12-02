@@ -13,8 +13,11 @@ from app.authz.conversation_steer_scope import steer_owned_by
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
+from app.conversation_gate.decisions import record_admitted_action
+from app.conversation_gate.ingress import Admitted
 from app.dependencies import CurrentUser
 from app.guardrails.detectors import mask_secret_spans
+from app.guardrails.pinning import queue_admission_policy
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.schemas.chat_resource_context import INTERNAL_RESOURCE_CONTEXT_KEY
@@ -26,6 +29,7 @@ from app.services.conversation_run_queue_mutations import (
     lock_owned_conversation,
     queue_input_not_found,
     require_queue_executable,
+    require_unprotected_input,
 )
 from app.services.conversation_run_queue_payload import refused_payload
 from app.services.steer_inputs import SteerExtras
@@ -50,6 +54,7 @@ async def interrupt_active_for_input(
     context: OrgContext,
     user: CurrentUser,
     request: Request,
+    admitted: Admitted | None = None,
 ) -> ConversationRun | None:
     """Request cancellation of the predecessor within the new input's transaction."""
     active = await conversation_run_service.get_active_run(
@@ -62,14 +67,19 @@ async def interrupt_active_for_input(
     )
     if active is not None:
         await conversation_run_service.request_cancel_run(db, active, reason="steer")
-        await record_conversation_run_audit(
-            db,
-            action="conversation.run_steer_request",
-            run=active,
-            user=user,
-            request=request,
-            status="canceling",
-        )
+        if admitted is not None:
+            await record_admitted_action(
+                db, admitted, "conversation.run_steer_request", run_id=active.id
+            )
+        else:
+            await record_conversation_run_audit(
+                db,
+                action="conversation.run_steer_request",
+                run=active,
+                user=user,
+                request=request,
+                status="canceling",
+            )
     return active
 
 
@@ -83,7 +93,7 @@ async def apply_pending_input(
     run_id: uuid.UUID,
 ) -> ConversationRunInput:
     """Transfer an ordinary queue item to the selected run in its admission transaction."""
-    from app.conversation_runs.inbox import UserSteer, post_to_inbox
+    from app.conversation_runs.inbox import UserSteer, admit_inbox_post
     from app.models.conversation_run_steer import ConversationRunSteer
     from app.services.conversation_run_steers import lock_steer_conversation
 
@@ -114,6 +124,7 @@ async def apply_pending_input(
             return queued
     if queued.status != "pending" or queued.revision != expected_revision:
         raise _conflict("The queued input has changed")
+    await require_unprotected_input(db, queued, context)
     messages = queued.input_payload.get("messages")
     if (
         queued.source != "chat"
@@ -140,7 +151,7 @@ async def apply_pending_input(
         if queued.attachment_ids or frozen is not None
         else None
     )
-    await post_to_inbox(
+    await admit_inbox_post(
         db,
         UserSteer(
             conversation_id=conversation_id,
@@ -225,6 +236,9 @@ async def promote_pending_input(
     if interrupted is not None:
         raise _conflict("Resolve the pending approval before steering")
 
+    if active is not None:
+        # Do not interrupt working execution for a legacy input held by policy rollout.
+        await queue_admission_policy(db, queued, context, conversation_source=conversation.source)
     queued.priority = _INTERRUPT_PRIORITY
     queued.revision += 1
     if active is not None:

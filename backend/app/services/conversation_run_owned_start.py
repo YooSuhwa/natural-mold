@@ -25,7 +25,9 @@ from app.chat_recovery.identity import (
     recovery_runtime_digest,
 )
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.dependencies import CurrentUser
+from app.observability.conversation_privacy import conversation_trace_scope
 from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
 from app.services import prepared_conversation_start as prepared_start
 from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
@@ -127,8 +129,14 @@ async def prepare_owned_start(
         cfg.runtime_profile,
         resume=moldy_source == "resume",
     )
+    if cfg.conversation_gate is not None and cfg.conversation_gate != pinned.conversation_gate:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     cfg = dataclasses.replace(
-        cfg, guardrail_rules=pinned.rules, guardrail_resolved=True, tool_risk=pinned.tool_risk
+        cfg,
+        guardrail_rules=pinned.rules,
+        guardrail_resolved=True,
+        tool_risk=pinned.tool_risk,
+        conversation_gate=pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None,
     )
     transition = _transition_to_running
     if isinstance(cfg, AssistantGraphConfig | BuilderGraphConfig | WorkflowEditGraphConfig):
@@ -153,11 +161,12 @@ async def prepare_owned_start(
             ),
         )
 
-    start = await prepared_start.start_owned_run(
-        target,
-        prepared_start.OwnedRunInputs(cfg, user, input_payload, executor_fn, config_transform),
-        worker_instance_id=worker_instance_id,
-        started_at=started_at,
-        transition=transition,
-    )
+    with conversation_trace_scope(cfg, source=moldy_source):
+        start = await prepared_start.start_owned_run(
+            target,
+            prepared_start.OwnedRunInputs(cfg, user, input_payload, executor_fn, config_transform),
+            worker_instance_id=worker_instance_id,
+            started_at=started_at,
+            transition=transition,
+        )
     return start, start.cfg or cfg, input_payload

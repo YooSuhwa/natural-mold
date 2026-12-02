@@ -74,6 +74,7 @@ export function moldyCommandInput(
   input: RunAgentInput,
   conversationId: string,
   workflowRevision?: number,
+  webCommandId?: string,
 ): RunAgentInput {
   if (input.threadId !== conversationId) throw new Error('Chat thread changed during submission.')
   const command: RunAgentInput = {
@@ -104,7 +105,10 @@ export function moldyCommandInput(
     const delta = input.messages.at(-1)
     if (!delta) throw new Error('A new chat command requires a message.')
     const message = normalizeDelta(delta, options)
-    if (initialChatRunId(conversationId, input.forwardedProps) === input.runId) {
+    if (
+      (!options.operation && webCommandId === input.runId) ||
+      initialChatRunId(conversationId, input.forwardedProps) === input.runId
+    ) {
       message.id = input.runId
     }
     command.messages = [message]

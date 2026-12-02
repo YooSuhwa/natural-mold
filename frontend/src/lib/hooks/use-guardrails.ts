@@ -13,6 +13,7 @@ import { tenantAdminKeys } from '@/lib/query-keys/tenant-admin'
 import { toolApprovalQueryKeys } from '@/lib/query-keys/tool-approval'
 import type {
   AgentGuardrailsUpdate,
+  ConversationGatePreferences,
   GuardrailPolicyUpdate,
   GuardrailTemplateCreate,
   GuardrailTemplateUpdate,
@@ -20,6 +21,36 @@ import type {
   ToolPolicyUpdate,
 } from '@/lib/types/guardrails'
 import { useTenantMutation } from './use-tenant-admin'
+
+export function useConversationGateSettings(tenantId: string) {
+  return useQuery({
+    queryKey: tenantAdminKeys.conversationGate(tenantId),
+    queryFn: () => guardrailsApi.getConversationGate(tenantId),
+    retry: false,
+    refetchInterval: (query) => {
+      const paths = query.state.data?.effective
+      const active = [paths?.web_ingress, paths?.web_output].some(
+        (status) => status === 'observe' || status === 'enforce' || status === 'paused',
+      )
+      return active ? 30_000 : false
+    },
+  })
+}
+
+export function usePreviewConversationGate(tenantId: string) {
+  return useMutation({
+    mutationFn: (draft: ConversationGatePreferences) =>
+      guardrailsApi.previewConversationGate(tenantId, draft),
+  })
+}
+
+export function useUpdateConversationGateSettings(tenantId: string) {
+  return useTenantMutation(
+    tenantId,
+    ({ data, version }: { data: ConversationGatePreferences; version: string }) =>
+      guardrailsApi.putConversationGate(tenantId, data, version),
+  )
+}
 
 /** Company members read the policy; template edits are for company admins. */
 export function useGuardrailPolicy(tenantId: string) {

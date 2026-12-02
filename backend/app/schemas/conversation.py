@@ -265,6 +265,16 @@ class MessagesEnvelope(BaseModel):
     adapter expectations.
     """
 
+    # The personal export omits run details but still needs the completion verdict.
+    _unfinished_turn: bool = PrivateAttr(default=False)
+
+    @property
+    def unfinished_turn(self) -> bool:
+        return self._unfinished_turn
+
+    def withhold_unfinished_output(self) -> None:
+        self._unfinished_turn = True
+
     export_title: str | None = None
     conversation_source: str | None = None
     messages: list[MessageResponse]

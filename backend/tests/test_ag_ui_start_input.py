@@ -18,6 +18,49 @@ from app.services.ag_ui_start_input import parse_start_input, start_message_id
 CONVERSATION = UUID("eab59499-db09-4502-b8d0-fa89ab349801")
 
 
+async def test_protected_generated_message_id_survives_full_model_identifier_check() -> None:
+    from langchain_core.messages import HumanMessage
+
+    from app.conversation_gate.model_messages import safe_message
+    from app.conversation_gate.policy import GatePolicy
+    from app.guardrails.detectors import detect
+
+    run_id, local_id = "message-run", "input187"
+    wire = request([{"role": "user", "id": local_id, "content": "hello"}], runId=run_id)
+    # This ordinary command previously derived a UUID containing a Korean telephone number.
+    legacy = start_message_id(CONVERSATION, run_id, local_id)
+    assert legacy == "edacfecc-c032-5e02-8338-0245fa1912c7"
+    assert any(f.entity == "PHONE" for f in detect(legacy, ["common", "kr"]))
+    derived = start_message_id(CONVERSATION, run_id, local_id, protected=True)
+    assert UUID(derived).version == 5 and derived != legacy
+    assert parse_start_input(wire, CONVERSATION, protected=True).input_payload == {
+        "messages": [{"role": "user", "content": "hello", "id": derived}]
+    }
+    policy = GatePolicy(uuid4(), "enforce")
+    safe = await safe_message(
+        policy, HumanMessage(content="hello", id=derived), direction="ingress"
+    )
+    assert safe.id == derived
+    assert wire.run_id == run_id and wire.messages[0].id == local_id
+
+
+def test_protected_generation_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.conversation_gate import runtime_ids
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    calls: list[UUID] = []
+
+    def reject(candidate: UUID) -> bool:
+        calls.append(candidate)
+        return False
+
+    monkeypatch.setattr(runtime_ids, "unambiguous_uuid", reject)
+    with pytest.raises(GateRejected) as failure:
+        start_message_id(CONVERSATION, "run", "message", protected=True)
+    assert failure.value.reason == GateReason.LIMIT_EXCEEDED
+    assert len(set(calls)) == 256
+
+
 def request(
     messages: list[dict[str, Any]],
     controls: dict[str, Any] | None = None,

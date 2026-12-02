@@ -126,7 +126,7 @@ async def test_archived_agent_denies_worker_registration_before_executor(
     conversation_id = await seed_conversation_with_agent()
     conversation = await db.get(Conversation, conversation_id)
     assert conversation is not None and conversation.agent_id is not None
-    run = await agent_execution_owner.accept_owned_execution(
+    run = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,
@@ -174,7 +174,7 @@ async def test_owned_resume_rejects_legacy_shape_unless_explicitly_allowed(
     root_id, owner_id, conversation_id = root.id, root.user_id, conversation.id
 
     with pytest.raises(HTTPException) as rejected:
-        await agent_execution_owner.accept_owned_execution(
+        await agent_execution_owner.admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=conversation_id,
@@ -189,7 +189,7 @@ async def test_owned_resume_rejects_legacy_shape_unless_explicitly_allowed(
     assert rejected.value.status_code == 409
     await db.rollback()
 
-    accepted = await agent_execution_owner.accept_owned_execution(
+    accepted = await agent_execution_owner.admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation_id,

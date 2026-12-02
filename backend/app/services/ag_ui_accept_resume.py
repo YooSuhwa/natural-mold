@@ -20,7 +20,7 @@ from app.services.ag_ui_commands import (
 )
 from app.services.ag_ui_deferred_delivery import seal_ag_ui_delivery
 from app.services.ag_ui_resume import claim_verified_resume, verify_ag_ui_resume
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.conversation_resume_types import (
     resume_decision_metadata,
@@ -51,7 +51,7 @@ async def accept_resume(
     )
     parent = verified.parent_run
     interrupt_id = resume_run_interrupt_id(verified.resume, parent.interrupt_id)
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             conversation_id=conversation.id,

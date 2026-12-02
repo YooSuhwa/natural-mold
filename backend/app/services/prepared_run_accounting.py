@@ -23,6 +23,7 @@ from typing import Any
 from app.agent_runtime.agent_stream_hooks import _hook_ctx_for_agent, _hook_result_from_usage
 from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.observability.conversation_privacy import private_chat_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,10 @@ async def book_prepared_usage(
         else:
             await hooks.run_post(ctx, result)
     except Exception:  # noqa: BLE001 - booking must never fail the run
-        logger.warning("prepared run usage booking failed run_id=%s", binding.run_id, exc_info=True)
+        logger.warning(
+            "prepared run usage booking failed run_id=%s",
+            binding.run_id,
+            exc_info=not private_chat_diagnostics(),
+        )
         return False
     return True

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,11 +49,13 @@ class SnapshotRunReplay:
     cursor: str | None = None
     complete: bool = False
     tool_continuations: tuple[ToolContinuation, ...] = ()
+    input_id: UUID | None = None
 
     @classmethod
     def from_target(cls, target: ReadTarget) -> SnapshotRunReplay:
         return cls(
             visibility=target.visibility,
+            input_id=target.input_id,
             scope=target.scope,
             tool_continuations=target.tool_continuations,
         )
@@ -206,7 +209,7 @@ async def replay_snapshot_run(
             else CurrentReadInterrupts()
         )
         try:
-            batch = projection.fold(current, page, pending)
+            batch = await projection.fold(current, page, pending)
         except ConflictError as exc:
             if exc.code != "AG_UI_SNAPSHOT_REQUIRED":
                 raise

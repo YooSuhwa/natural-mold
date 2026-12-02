@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.agent_runtime.message_utils import content_to_text
 from app.authz.conversation_input_scope import conversation_input_parent
@@ -16,6 +18,9 @@ from app.authz.org_context import OrgContext
 from app.authz.scoping import private_parent_scoped
 from app.chat_recovery.model_attempts import AttemptStop
 from app.chat_recovery.receipts import blocking_receipt_code
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
+from app.guardrails.pinning import admission_policy_for_input
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, WORKFLOW_EDIT_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
@@ -23,11 +28,13 @@ from app.schemas.chat_resource_context import PUBLIC_RESOURCE_CONTEXT_KEY
 from app.schemas.conversation_graph_input import OMITTED_MEDIA_KEY
 from app.services.ag_ui_queue_branch import bound_ag_ui_input
 from app.services.ag_ui_queue_edit import validate_ag_ui_queue_delivery
+from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start_input import start_message_id, validate_chat_text
 from app.services.chat_resource_context_payload import public_resource_context_from_payload
 from app.services.conversation_run_queue_mutations import (
     queue_input_not_found,
     require_queue_executable,
+    require_unprotected_input,
 )
 from app.services.conversation_run_queue_payload import validate_queue_input_payload
 from app.services.partial_model_output import PARTIAL_OUTPUT_KEY, PARTIAL_STREAM_ERROR
@@ -48,7 +55,7 @@ def _retry_conflict() -> HTTPException:
 
 
 def _retry_payload(
-    queued: ConversationRunInput, public_run_id: str, *, omitted: bool
+    queued: ConversationRunInput, public_run_id: str, *, omitted: bool, protected: bool = False
 ) -> tuple[dict[str, JsonValue], list[UUID]]:
     stored = queued.input_payload
     if not isinstance(stored, dict):
@@ -82,7 +89,9 @@ def _retry_payload(
     payload: dict[str, JsonValue] = {
         "messages": [
             {
-                "id": start_message_id(queued.conversation_id, public_run_id, message_id),
+                "id": start_message_id(
+                    queued.conversation_id, public_run_id, message_id, protected=protected
+                ),
                 "role": "user",
                 "content": text,
                 **({"additional_kwargs": {OMITTED_MEDIA_KEY: True}} if omitted else {}),
@@ -96,23 +105,21 @@ def _retry_payload(
     return validate_queue_input_payload(payload), uploads
 
 
-async def load_retry_start(
+async def _eligible_retry_input(
     db: AsyncSession,
     *,
     context: OrgContext,
-    conversation: Conversation,
+    conversation_id: UUID,
+    agent_id: UUID,
     input_id: UUID,
-    public_run_id: str,
-) -> tuple[dict[str, JsonValue], list[UUID]]:
-    """Resolve the UI's most recent failed turn under the admission transaction."""
-    agent_id = await require_queue_executable(db, conversation.id, context)
-    if conversation.source == INDEPENDENT_JOB_SOURCE:
-        raise _retry_conflict()
+    require_receipt: bool = False,
+    recheck: bool = False,
+) -> ConversationRunInput:
     # The input must still belong to the latest run visible in this conversation.
     # Read identity and retry markers before loading any private input or tool result.
     latest_run = (
         select(ConversationRun.id)
-        .where(ConversationRun.conversation_id == conversation.id, private_run_predicate(context))
+        .where(ConversationRun.conversation_id == conversation_id, private_run_predicate(context))
         .order_by(ConversationRun.created_at.desc(), ConversationRun.id.desc())
         .limit(1)
         .correlate(None)
@@ -134,7 +141,7 @@ async def load_retry_start(
                 .join(ConversationRun, ConversationRun.id == ConversationRunInput.run_id)
                 .where(
                     ConversationRunInput.id == input_id,
-                    ConversationRunInput.conversation_id == conversation.id,
+                    ConversationRunInput.conversation_id == conversation_id,
                     ConversationRunInput.agent_id == agent_id,
                     ConversationRun.id == latest_run,
                     owned_run_predicate(context),
@@ -167,24 +174,58 @@ async def load_retry_start(
         or await blocking_receipt_code(db, run_id) == "recovery_effect_unconfirmed"
     ):
         raise _retry_conflict()
+    statement = select(ConversationRunInput).where(
+        ConversationRunInput.id == input_id,
+        ConversationRunInput.run_id == run_id,
+        ConversationRunInput.source == "chat",
+        bound_ag_ui_input(context, conversation_id, input_id)
+        if require_receipt
+        else or_(
+            ConversationRunInput.checkpoint_id.is_(None),
+            bound_ag_ui_input(context, conversation_id, input_id),
+        ),
+        ConversationRunInput.status.in_(("claimed", "failed")),
+    )
+    if recheck:
+        statement = statement.options(
+            load_only(
+                ConversationRunInput.run_id,
+                ConversationRunInput.revision,
+                ConversationRunInput.input_payload,
+                ConversationRunInput.attachment_ids,
+                ConversationRunInput.admission_policy_version,
+                ConversationRunInput.admission_inspection_status,
+                ConversationRunInput.admission_detector_version,
+                raiseload=True,
+            )
+        )
     queued = await db.scalar(
-        private_parent_scoped(
-            select(ConversationRunInput).where(
-                ConversationRunInput.id == input_id,
-                ConversationRunInput.run_id == run_id,
-                ConversationRunInput.source == "chat",
-                or_(
-                    ConversationRunInput.checkpoint_id.is_(None),
-                    bound_ag_ui_input(context, conversation.id, input_id),
-                ),
-                ConversationRunInput.status.in_(("claimed", "failed")),
-            ),
-            conversation_input_parent(),
-            context,
+        private_parent_scoped(statement, conversation_input_parent(), context).execution_options(
+            populate_existing=True
         )
     )
     if queued is None:
         raise _retry_conflict()
+    return queued
+
+
+async def load_retry_start(
+    db: AsyncSession,
+    *,
+    context: OrgContext,
+    conversation: Conversation,
+    input_id: UUID,
+    public_run_id: str,
+) -> tuple[dict[str, JsonValue], list[UUID]]:
+    """Resolve the UI's most recent failed turn under the admission transaction."""
+    agent_id = await require_queue_executable(db, conversation.id, context)
+    if conversation.source == INDEPENDENT_JOB_SOURCE:
+        raise _retry_conflict()
+    queued = await _eligible_retry_input(
+        db, context=context, conversation_id=conversation.id, agent_id=agent_id, input_id=input_id
+    )
+    # A retry is a fresh turn; compatibility admission cannot inherit the first turn's pin.
+    await require_unprotected_input(db, queued, context)
     omitted = await validate_ag_ui_queue_delivery(
         db, context, queued, conversation_source=conversation.source
     )
@@ -199,3 +240,106 @@ async def load_retry_start(
             raise stale_draft(workflow.draft_revision)
         payload["workflow_revision"] = revision
     return payload, uploads
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedRetrySource:
+    input_id: UUID
+    digest: str
+
+    @classmethod
+    def from_input(cls, row: ConversationRunInput) -> CheckedRetrySource:
+        digest = ag_ui_request_digest(
+            [
+                str(row.run_id),
+                row.revision,
+                row.admission_policy_version,
+                row.admission_inspection_status,
+                row.admission_detector_version,
+                row.input_payload,
+                row.attachment_ids,
+            ]
+        )
+        return cls(row.id, digest)
+
+
+async def historical_retry_policy(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, input_id: UUID
+) -> GatePolicy | None:
+    """Identify a governed copy when company intake has stopped, without loading its body."""
+    statement = private_parent_scoped(
+        select(ConversationRunInput)
+        .where(
+            ConversationRunInput.id == input_id,
+            ConversationRunInput.conversation_id == conversation_id,
+            ConversationRunInput.admission_inspection_status == "complete",
+            bound_ag_ui_input(context, conversation_id, input_id),
+        )
+        .options(
+            load_only(
+                ConversationRunInput.user_id,
+                ConversationRunInput.admission_policy_version,
+                ConversationRunInput.admission_inspection_status,
+                ConversationRunInput.admission_detector_version,
+                ConversationRunInput.admission_policy_snapshot,
+                raiseload=True,
+            )
+        ),
+        conversation_input_parent(),
+        context,
+    )
+    row = await db.scalar(statement.execution_options(populate_existing=True))
+    return admission_policy_for_input(row, context) if row is not None else None
+
+
+async def read_protected_retry(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    agent_id: UUID,
+    input_id: UUID,
+    public_run_id: str,
+) -> tuple[dict[str, JsonValue], CheckedRetrySource, GatePolicy]:
+    """Read a receipt-bound text input and validate its original policy before reinspection."""
+    queued = await _eligible_retry_input(
+        db,
+        context=context,
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+        input_id=input_id,
+        require_receipt=True,
+    )
+    prior = admission_policy_for_input(queued, context)
+    if prior is None:
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    if (
+        not isinstance(queued.input_payload, dict)
+        or set(queued.input_payload) != {"messages"}
+        or queued.attachment_ids
+    ):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if await validate_ag_ui_queue_delivery(db, context, queued):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    payload, _ = _retry_payload(queued, public_run_id, omitted=False, protected=True)
+    return payload, CheckedRetrySource.from_input(queued), prior
+
+
+async def recheck_protected_retry(
+    db: AsyncSession,
+    context: OrgContext,
+    conversation_id: UUID,
+    agent_id: UUID,
+    source: CheckedRetrySource,
+) -> None:
+    """The execution prefix now holds the owner, agent and conversation until commit."""
+    queued = await _eligible_retry_input(
+        db,
+        context=context,
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+        input_id=source.input_id,
+        require_receipt=True,
+        recheck=True,
+    )
+    if CheckedRetrySource.from_input(queued) != source:
+        raise _retry_conflict()

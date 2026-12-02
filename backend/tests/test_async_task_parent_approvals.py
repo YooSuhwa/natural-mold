@@ -25,7 +25,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
-    accept_owned_execution,
+    admit_chat_execution,
 )
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
@@ -74,7 +74,7 @@ def resumes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[uuid.UUID, list[str]]
     async def respond(db: AsyncSession, *, row: ApprovalRequest, decisions: Any, **_: Any) -> None:
         assert row.conversation_id is not None and row.agent_id is not None
         assert row.run_id is not None and row.interrupt_id is not None
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=row.conversation_id,

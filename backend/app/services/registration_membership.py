@@ -86,8 +86,15 @@ async def enroll_default_organization(
     bump_version(org)
     await sync.queue(db)  # 7.2.1 "구성원 추가": member/role tuples without the nightly reconcile
     for action, target_type, target_id, details in events:
+        company_action = action in (
+            audit_actions.TENANT_MEMBER_ADD,
+            audit_actions.TENANT_ROLE_GRANT,
+        )
         await audit_service.record_event(
             db,
+            tenant_id=company.id,
+            org_id=None if company_action else org.id,
+            company_only=company_action,
             actor_type="user",
             actor_user_id=user.id,
             actor_email_snapshot=user.email,

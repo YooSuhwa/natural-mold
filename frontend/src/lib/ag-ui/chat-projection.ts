@@ -7,6 +7,7 @@ import {
   type ThreadMessage,
 } from '@assistant-ui/react'
 import { resolveDataUI } from '@/lib/chat/data-ui-registry'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { Message as MoldyMessage } from '@/lib/types'
 import { parseTimestamp } from '@/lib/utils/format-relative-time'
 import { approvalDecisionsForMessage, indexApprovalDecisions } from './approval-decisions'
@@ -167,6 +168,7 @@ function restoredRoot(
   selectedCheckpoint: string | null,
   row?: MoldyMessage,
   approvals?: ReturnType<typeof approvalDecisionsForMessage>,
+  outputPolicyVersion?: string,
 ): ThreadMessage {
   const [like] = fromAgUiMessages([record.message, ...extra], {
     showThinking: false,
@@ -185,6 +187,9 @@ function restoredRoot(
     : (row?.branch_index ?? checkpoints?.indexOf(checkpointId ?? '') ?? -1)
   const custom = {
     ...like.metadata?.custom,
+    ...(record.message.role === 'user' && {
+      moldyOutputPolicyVersion: outputPolicyVersion ?? null,
+    }),
     ...(record.message.role === 'user' && isSteerAuthor(record.message.name) && { isSteer: true }),
     ...(record.message.role === 'user' &&
       isInboxAuthor(record.message.name) && { isInboxInput: true }),
@@ -296,6 +301,7 @@ export function buildAgUiChatRepository(
             snapshot.checkpointId,
             row?.role === record.message.role ? row : undefined,
             approvals,
+            snapshot.outputPolicyVersion,
           ),
         )
       }
@@ -339,6 +345,7 @@ export function buildAgUiChatRepository(
   if (
     failed &&
     failed === snapshot.latestPhysicalRunId &&
+    (!snapshot.selectedPhysicalRunId || snapshot.selectedPhysicalRunId === failed) &&
     snapshot.runStatus === 'failed' &&
     snapshot.errorCode !== 'model_refused' &&
     !snapshot.activeRunId &&
@@ -346,6 +353,7 @@ export function buildAgUiChatRepository(
   ) {
     const id = `moldy-failed-${failed}`
     if (!visibleIds.has(id)) {
+      const gateNotice = conversationGateFailure(snapshot.errorCode)?.notice
       messages.push({
         parentId: headId,
         message: fromThreadMessageLike(
@@ -353,7 +361,7 @@ export function buildAgUiChatRepository(
             id,
             role: 'assistant',
             content: [],
-            metadata: { custom: { terminalNotice: 'failed' } },
+            metadata: { custom: { terminalNotice: 'failed', gateNotice } },
           },
           id,
           { type: 'incomplete', reason: 'error' },

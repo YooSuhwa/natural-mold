@@ -19,12 +19,15 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 
 from app.agent_runtime import checkpointer
 from app.agent_runtime.agent_stream_runner import execute_agent_stream
 from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.exceptions import NotFoundError
-from app.services import conversation_run_worker, prepared_run_adapter
+from app.models.organization import Tenant
+from app.services import conversation_run_delivery, conversation_run_worker, prepared_run_adapter
 from app.services.tenants.organization_archive_terminalizer import ARCHIVE_MESSAGE, ARCHIVE_REASON
 from app.services.thread_branch_service import build_fork_overwrite_input
 from tests.authz import prepared_entry_testkit as ekit
@@ -184,6 +187,45 @@ async def test_native_chat_materialization_transaction_gaps(
     assert (row.error_code, row.error_message) in codes
     assert (row.runtime_materialized_at is not None) is (gap == "activation_failed")
     assert kit.SENDS == [] and get_prepared_run_registry().state(row.id) is None
+
+
+async def test_chat_audit_holds_a_shared_company_key_before_the_run_fence(
+    task10_lane: Lane, tmp_path: Path
+) -> None:
+    harness = await _chat(task10_lane, tmp_path, [AIMessage("done")])
+    gate = Gate()
+    fence = conversation_run_delivery.lock_current_output
+
+    async def pause_before_fence(*args: Any, **kwargs: Any) -> Any:
+        if not gate.entered.is_set():
+            gate.entered.set()
+            await gate.release.wait()
+        return await fence(*args, **kwargs)
+
+    task10_lane.monkeypatch.setattr(
+        conversation_run_delivery, "lock_current_output", pause_before_fence
+    )
+    run = _start(harness)
+    try:
+        await gate.wait_entered()
+        tenant_id = harness.seeded.graph.context.tenant_id
+        company = select(Tenant.id).where(Tenant.id == tenant_id)
+        async with task10_lane.sessions() as observer:
+            # Other audit writers may share the key. An archive must wait before its org lock.
+            assert (
+                await observer.scalar(
+                    company.with_for_update(read=True, key_share=True, nowait=True)
+                )
+                == tenant_id
+            )
+            with pytest.raises(DBAPIError) as conflict:
+                await observer.scalar(company.with_for_update(nowait=True))
+            assert getattr(conflict.value.orig, "sqlstate", None) == "55P03"
+    finally:
+        gate.release.set()
+        row = await finish(run)
+    _prepared(harness, row)
+    task10_lane.track(row.id, leased=True)
 
 
 async def test_native_chat_checkpoint_lineage_is_exact(task10_lane: Lane, tmp_path: Path) -> None:

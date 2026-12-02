@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from functools import partial
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_agent_checks import require_agent_run
@@ -16,6 +17,9 @@ from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.policies import PRIVATE, RES, authz_policy
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.metadata import VisibleTitles
+from app.conversation_gate.snapshot import protect_run_metadata
 from app.dependencies import (
     CurrentUser,
     get_current_user,
@@ -40,20 +44,39 @@ from app.schemas.conversation import (
 from app.schemas.conversation_run import ConversationRunResponse
 from app.schemas.conversation_scope import ConversationMutation
 from app.services import agent_access_views, chat_service, conversation_run_service
+from app.services.ag_ui_read_target import conversation_output_policy
 from app.services.agent_image_paths import build_agent_image_url
+from app.services.chat.conversations import owned_agent_profile
 from app.services.conversation_audit_service import record_conversation_audit
 from app.services.retention.conversations import remove_conversation_files
 
 router = APIRouter(tags=["conversations"])
 
 
-def _conversation_with_agent_response(
+async def _mutation_response(
+    db: AsyncSession, row: Conversation, context: OrgContext
+) -> ConversationResponse:
+    # The mutation already committed. Omit its optional title if the reader's
+    # current detector is unavailable, so clients can acknowledge the write once.
+    response = ConversationResponse.model_validate(row)
+    try:
+        titles = await VisibleTitles.for_conversation(db, row, context)
+        title = await titles.title(row.title)
+        await titles.confirm(db, context)
+    except GateRejected:
+        title = None
+    return response.model_copy(update={"title": title})
+
+
+async def _conversation_with_agent_response(
     conversation: Conversation,
+    titles: VisibleTitles,
     active_run: ConversationRunResponse | None = None,
 ) -> ConversationWithAgentResponse:
     agent = conversation.agent
     base = ConversationResponse.model_validate(conversation).model_dump()
-    base["active_run"] = active_run
+    base["title"] = await titles.title(conversation.title)
+    base["active_run"] = protect_run_metadata(active_run) if titles.policy else active_run
     return ConversationWithAgentResponse(
         **base,
         agent=None
@@ -90,11 +113,17 @@ async def _conversation_responses_with_active_runs(
     db: AsyncSession,
     items: list[Conversation],
     context: OrgContext,
+    titles: VisibleTitles,
 ) -> list[ConversationResponse]:
     active_runs = await _active_runs_by_conversation(db, items, context)
     return [
         ConversationResponse.model_validate(item).model_copy(
-            update={"active_run": active_runs.get(item.id)}
+            update={
+                "title": await titles.title(item.title),
+                "active_run": protect_run_metadata(active_runs.get(item.id))
+                if titles.policy
+                else active_runs.get(item.id),
+            }
         )
         for item in items
     ]
@@ -106,6 +135,7 @@ async def _conversation_responses_with_active_runs(
 )
 @authz_policy(PRIVATE("conversations"))
 async def list_global_conversations_page(
+    response: Response,
     limit: int = Query(30, ge=1, le=100),
     cursor: str | None = Query(None),
     q: str | None = Query(None, max_length=100),
@@ -114,10 +144,12 @@ async def list_global_conversations_page(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
+    titles = await VisibleTitles.for_list(db, context)
     try:
-        items, next_cursor, has_more = await chat_service.list_global_conversations_page(
-            db,
-            context,
+        items, next_cursor, has_more = await titles.page(
+            partial(chat_service.list_global_conversations_page, db, context),
+            scope="global",
             limit=limit,
             cursor=cursor,
             q=q,
@@ -126,14 +158,19 @@ async def list_global_conversations_page(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid cursor") from exc
     active_runs = await _active_runs_by_conversation(db, items, context)
-    return ConversationWithAgentListEnvelope(
+    result = ConversationWithAgentListEnvelope(
         items=[
-            _conversation_with_agent_response(item, active_run=active_runs.get(item.id))
+            await _conversation_with_agent_response(
+                item, titles, active_run=active_runs.get(item.id)
+            )
             for item in items
         ],
         next_cursor=next_cursor,
         has_more=has_more,
     )
+
+    await titles.confirm(db, context)
+    return result
 
 
 @router.get(
@@ -142,10 +179,12 @@ async def list_global_conversations_page(
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def get_conversation_detail(
+    response: Response,
     conversation_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     conv = await chat_service.get_owned_ui_conversation_with_agent(db, conversation_id, context)
     if not conv:
         raise conversation_not_found()
@@ -155,7 +194,10 @@ async def get_conversation_detail(
         db, conv, active_run.id, context
     ):
         active_run = None
-    return _conversation_with_agent_response(conv, active_run=active_run)
+    titles = await VisibleTitles.for_conversation(db, conv, context)
+    result = await _conversation_with_agent_response(conv, titles, active_run=active_run)
+    await titles.confirm(db, context)
+    return result
 
 
 @router.get(
@@ -164,6 +206,7 @@ async def get_conversation_detail(
 )
 @authz_policy(PRIVATE("conversations"))
 async def list_conversations_page(
+    response: Response,
     agent_id: uuid.UUID,
     limit: int = Query(30, ge=1, le=100),
     cursor: str | None = Query(None),
@@ -173,13 +216,15 @@ async def list_conversations_page(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ):
-    if not await chat_service.is_agent_owned_by_user(db, agent_id, context):
+    response.headers["Cache-Control"] = "private, no-store"
+    profile = await owned_agent_profile(db, agent_id, context)
+    if profile is None:
         raise agent_not_found()
+    titles = await VisibleTitles.for_list(db, context, profile=profile)
     try:
-        items, next_cursor, has_more = await chat_service.list_conversations_page(
-            db,
-            agent_id,
-            context=context,
+        items, next_cursor, has_more = await titles.page(
+            partial(chat_service.list_conversations_page, db, agent_id, context=context),
+            scope="agent",
             limit=limit,
             cursor=cursor,
             q=q,
@@ -187,11 +232,14 @@ async def list_conversations_page(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid cursor") from exc
-    return ConversationListEnvelope(
-        items=await _conversation_responses_with_active_runs(db, items, context),
+    result = ConversationListEnvelope(
+        items=await _conversation_responses_with_active_runs(db, items, context, titles),
         next_cursor=next_cursor,
         has_more=has_more,
     )
+
+    await titles.confirm(db, context)
+    return result
 
 
 @router.get(
@@ -200,16 +248,21 @@ async def list_conversations_page(
 )
 @authz_policy(PRIVATE("conversations"))
 async def list_conversations(
+    response: Response,
     agent_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     agent = await chat_service.get_run_agent_with_tools(db, agent_id, context)
     if not agent:
         raise agent_not_found()
     items = await chat_service.list_conversations(db, agent_id, context)
-    return await _conversation_responses_with_active_runs(db, items, context)
+    titles = await VisibleTitles.for_list(db, context, profile=agent.runtime_profile)
+    responses = await _conversation_responses_with_active_runs(db, items, context, titles)
+    await titles.confirm(db, context)
+    return responses
 
 
 @router.post(
@@ -233,6 +286,7 @@ async def create_conversation(
         raise agent_not_found()
     await require_agent_run(context, agent_id, authz=authz)  # legacy gate above: in scope
     conv = await chat_service.create_conversation(db, agent_id, data.title, context=context)
+    titles = VisibleTitles(await conversation_output_policy(db, conv, context))
     await record_conversation_audit(
         db,
         user=user,
@@ -240,10 +294,10 @@ async def create_conversation(
         action="conversation.create",
         conversation_id=conv.id,
         agent_id=agent_id,
-        title=conv.title,
+        title=None if titles.policy else conv.title,
     )
     await db.commit()
-    return conv
+    return await _mutation_response(db, conv, context)
 
 
 @router.post(
@@ -341,6 +395,7 @@ async def update_conversation(
     updated = await chat_service.update_conversation(
         db, ConversationMutation(conv.id, context, data)
     )
+    titles = VisibleTitles(await conversation_output_policy(db, updated, context))
     await record_conversation_audit(
         db,
         user=user,
@@ -348,11 +403,11 @@ async def update_conversation(
         action="conversation.update",
         conversation_id=updated.id,
         agent_id=updated.agent_id,
-        title=updated.title,
+        title=None if titles.policy else updated.title,
         metadata={"changed_fields": sorted(data.model_fields_set)},
     )
     await db.commit()
-    return updated
+    return await _mutation_response(db, updated, context)
 
 
 @router.post(
@@ -370,6 +425,7 @@ async def mark_conversation_read(
     context: OrgContext = Depends(get_org_context),
 ):
     updated = await chat_service.mark_conversation_read(db, conv.id, context)
+    titles = VisibleTitles(await conversation_output_policy(db, updated, context))
     await record_conversation_audit(
         db,
         user=user,
@@ -377,10 +433,10 @@ async def mark_conversation_read(
         action="conversation.mark_read",
         conversation_id=updated.id,
         agent_id=updated.agent_id,
-        title=updated.title,
+        title=None if titles.policy else updated.title,
     )
     await db.commit()
-    return updated
+    return await _mutation_response(db, updated, context)
 
 
 @router.delete("/api/conversations/{conversation_id}", status_code=204)
@@ -398,6 +454,7 @@ async def delete_conversation(
     conv = await lock_private_conversation(db, conversation_id, context)
     if only_if_draft and conv.source != "draft":
         return
+    titles = VisibleTitles(await conversation_output_policy(db, conv, context))
     await record_conversation_audit(
         db,
         user=user,
@@ -405,7 +462,7 @@ async def delete_conversation(
         action="conversation.delete",
         conversation_id=conv.id,
         agent_id=conv.agent_id,
-        title=conv.title,
+        title=None if titles.policy else conv.title,
     )
     deleted = await chat_service.delete_conversation(db, conv, context)
     await db.commit()

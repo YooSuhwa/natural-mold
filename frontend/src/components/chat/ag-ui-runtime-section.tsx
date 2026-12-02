@@ -1,9 +1,23 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import type { AttachmentAdapter, DictationAdapter, FeedbackAdapter } from '@assistant-ui/react'
 import { useAgUiRuntime, type AgUiInterrupt } from '@assistant-ui/react-ag-ui'
 import { useTranslations } from 'next-intl'
+import {
+  conversationGateFailure,
+  type ConversationGateNotice,
+} from '@/lib/chat-runs/conversation-gate-error'
+import { webComposerContext } from '@/lib/ag-ui/web-command-id'
 import { currentAgUiApprovalKey } from '@/lib/ag-ui/approval-admission'
 import { AgUiActivityProvider } from '@/lib/ag-ui/activity-context'
 import { MOLDY_AG_UI_DATA_UI } from '@/lib/ag-ui/activity-data-ui'
@@ -21,6 +35,8 @@ import { useCanceledRunSummary } from '@/lib/ag-ui/use-canceled-run-summary'
 import { useDurableAgUiHistory } from '@/lib/ag-ui/use-durable-ag-ui-history'
 import { ALL_DATA_UI } from '@/lib/chat/data-ui'
 import { blocksInputRetry } from '@/lib/chat-runs/recovery-error'
+import { conversationKeys } from '@/lib/hooks/use-conversations'
+import { withholdConversationTitle } from '@/lib/hooks/use-conversation-title'
 import { terminalRunNotice } from '@/lib/chat/run-terminal-notice'
 import { AgUiSubagentRuntimeProvider } from '@/lib/chat/langgraph-runtime/subagent-runtime'
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
@@ -40,7 +56,10 @@ interface AgUiRuntimeSectionProps {
   readonly feedbackAdapter?: FeedbackAdapter
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
-  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
+  readonly onHistoryDisplay?: (
+    conversationId: string,
+    display: MessagesEnvelope | null | undefined,
+  ) => void
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly serverActiveRunId?: string | null
@@ -58,12 +77,42 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const isDedicated = !supportsConversationCommands(threadProps.chatPreset)
   const t = useTranslations('chat.page')
   const tReconnect = useTranslations('chat.reconnect')
-  const { agent, session } = useChatSession(props)
+  const gateNotice = useTranslations('chat.page.recovery')
+  const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
+  const { agent, session } = useChatSession({
+    ...props,
+    gateNotice,
+    onNewMessageAccepted: () => {
+      setSubmissionNotice(undefined)
+      props.onNewMessageAccepted?.()
+    },
+  })
   const readSnapshot = useCallback(
     (signal?: AbortSignal) => agent.readSnapshot({ signal }),
     [agent],
   )
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot)
+  const queryClient = useQueryClient()
+  const previousPolicy = useRef<string | null | undefined>(undefined)
+  const policyVersion = state.snapshot ? (state.snapshot.outputPolicyVersion ?? null) : undefined
+  const historyWithheld = state.readPaused || state.readDenied
+  useLayoutEffect(() => {
+    if (historyWithheld) {
+      previousPolicy.current = 'withheld'
+      return withholdConversationTitle(queryClient, agentId, conversationId)
+    }
+    if (policyVersion === undefined || previousPolicy.current === policyVersion) return
+    const firstRead = previousPolicy.current === undefined
+    previousPolicy.current = policyVersion
+    if (firstRead && policyVersion === null) return
+    // Inactive navigation pages can still be used as synchronous title fallbacks on this tab.
+    for (const queryKey of [
+      ['conversations', conversationId],
+      conversationKeys.list(agentId),
+      conversationKeys.globalPagesRoot,
+    ])
+      void queryClient.resetQueries({ queryKey })
+  }, [conversationId, agentId, policyVersion, historyWithheld, queryClient])
   const adapters = useMemo(
     () => ({
       history: session.history,
@@ -75,6 +124,14 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   )
   const runtime = useAgUiRuntime({
     agent,
+    getRunContext:
+      !threadProps.chatPreset || threadProps.chatPreset === 'conversation'
+        ? webComposerContext
+        : undefined,
+    onError: (error) => {
+      const gate = 'code' in error && conversationGateFailure(error.code)
+      if (gate) setSubmissionNotice(gate.notice)
+    },
     adapters,
     resumeTranscript: 'appended',
     showThinking: false,
@@ -93,6 +150,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     conversationId,
     agent,
     readOnly: threadProps.readOnlyConversation,
+    waitForInputReceipt: !isDedicated,
     onSettled,
     serverActiveRunId: state.snapshot?.display
       ? claimedRunId
@@ -100,11 +158,16 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   })
   const loadOlderHistory = useCallback(
     async (all = false) => {
-      const olderCursor = session.getSnapshot().olderCursor
+      const { olderCursor, snapshot } = session.getSnapshot()
       if (!olderCursor || runtime.thread.getState().isRunning || agent.isRunning) return false
       try {
         const repo = await session.refreshRepository({ olderCursor: all ? undefined : olderCursor })
         if (runtime.thread.getState().isRunning || agent.isRunning) return false
+        if (
+          snapshot &&
+          snapshot.outputPolicyVersion !== session.getSnapshot().snapshot?.outputPolicyVersion
+        )
+          runtime.thread.unstable_notifySessionReset()
         runtime.thread.import(repo)
         return true
       } catch {
@@ -127,6 +190,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     conversationCommandsEnabled: !isDedicated,
     queueEnabled:
       !isDedicated && !threadProps.readOnlyConversation && props.enableMessageQueue !== false,
+    outputPolicyVersion: policyVersion ?? (isDedicated ? undefined : null),
     onClaimedRun: setClaimedRunId,
   })
   const getReadyBatchKey = useCallback(
@@ -138,6 +202,10 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   )
   const hitl = useAgUiHitlActions({ runtime, conversationId, agentId, getReadyBatchKey })
   const activityRunId = state.physicalRunId ?? state.lastTerminalPhysicalRunId
+  const protectedSnapshot = Boolean(state.snapshot?.outputPolicyVersion)
+  const latestRun = protectedSnapshot
+    ? (state.snapshot?.display?.latest_run ?? null)
+    : props.serverLatestRun
   const activities = useMemo(
     () =>
       activityRunId
@@ -152,10 +220,15 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   useMoldyAgUiActivityEffects(conversationId, state.activities, {
     runId: activityRunId,
     liveActivityIds: state.liveActivityIds,
-    serverMessages: state.snapshot && !state.readDenied ? serverMessages : undefined,
+    serverMessages:
+      state.snapshot && !state.readDenied
+        ? protectedSnapshot
+          ? state.snapshot.display?.messages
+          : serverMessages
+        : undefined,
   })
 
-  const canceledSummary = useCanceledRunSummary(conversationId, state, props.serverLatestRun)
+  const canceledSummary = useCanceledRunSummary(conversationId, state, latestRun)
   if (state.readDenied) {
     return (
       <p role="alert" className="p-4 text-sm text-muted-foreground">
@@ -163,18 +236,28 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       </p>
     )
   }
+  if (state.readPaused) {
+    return (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        {t('historyReadPaused')}
+      </p>
+    )
+  }
 
-  const fallbackNotice = props.serverLatestRun && terminalRunNotice(props.serverLatestRun)
+  const fallbackNotice = latestRun && terminalRunNotice(latestRun)
   const currentFailure = state.failedPhysicalRunId ?? undefined
   const matchingNotice = fallbackNotice?.id === currentFailure ? fallbackNotice : null
   const failureReason = state.recoveryError ?? matchingNotice?.recoveryError
   const selectedRun = state.snapshot?.selectedPhysicalRunId
-  const isModelRefused =
+  const selectedFailureNotice =
     !!currentFailure &&
     currentFailure === activityRunId &&
     (!selectedRun || currentFailure === selectedRun) &&
     !state.activeRunId &&
-    failureReason === 'model_refused'
+    (failureReason === 'model_refused' || failureReason?.startsWith('gate_'))
+      ? failureReason
+      : undefined
+  const visibleFailureNotice = submissionNotice ?? selectedFailureNotice
   const isStale =
     !!currentFailure &&
     currentFailure === activityRunId &&
@@ -190,7 +273,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         enableAttachments: Boolean(adapters.attachments),
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
-        emptyContent: isStale || isModelRefused ? false : threadProps.emptyContent,
+        emptyContent: isStale || visibleFailureNotice ? false : threadProps.emptyContent,
         threadHeader: (
           <>
             {threadProps.threadHeader}
@@ -199,9 +282,9 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
                 {tReconnect('stale')}
               </p>
             )}
-            {isModelRefused && (
+            {visibleFailureNotice && (
               <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
-                {t('recovery.model_refused')}
+                {gateNotice(visibleFailureNotice)}
               </p>
             )}
             {!isDedicated && !threadProps.readOnlyConversation && (
@@ -219,8 +302,8 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
         approvalRunId:
           !threadProps.readOnlyConversation &&
           !(
-            props.serverLatestRun?.steer_enabled === false &&
-            props.serverLatestRun.id === state.snapshot?.physicalInterruptRunId
+            latestRun?.steer_enabled === false &&
+            latestRun.id === state.snapshot?.physicalInterruptRunId
           ) &&
           currentAgUiApprovalKey(conversationId, state, state.interrupts)
             ? state.snapshot?.physicalInterruptRunId

@@ -3,6 +3,10 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { useAgUiRuntime, type UseAgUiRuntimeOptions } from '@assistant-ui/react-ag-ui'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dispatchMoldyBranchSwitched } from '@/lib/chat/branch-switch-events'
+import {
+  queuedInput,
+  queueList,
+} from '@/lib/chat/message-queue/__tests__/server-message-queue-test-fixtures'
 import { currentAgUiApprovalKey } from '../approval-admission'
 import { useChatSession } from '../use-chat-session'
 import { useDurableAgUiHistory } from '../use-durable-ag-ui-history'
@@ -228,9 +232,132 @@ afterEach(() => {
 })
 
 describe('durable official chat history', () => {
+  it.each([
+    { known: true, enforcing: true },
+    { known: false, enforcing: true },
+    { known: false, enforcing: false },
+  ])(
+    'restores the authorized queue row during a live turn (known: $known, enforcing: $enforcing)',
+    async ({ known, enforcing }) => {
+      const version = 'b'.repeat(64)
+      const secret = 'synthetic@example.test'
+      let submitted!: ReturnType<typeof openSubmission>
+      let accept!: () => void
+      let showAccepted!: () => void
+      const requests = intercept((call) => {
+        if (call.url.pathname.endsWith('/snapshot'))
+          return Response.json(savedChat('initial', known ? { outputPolicyVersion: version } : {}))
+        if (call.url.pathname.endsWith('/runs') && call.method === 'POST') {
+          submitted = openSubmission(call)
+          if (enforcing) submitted.response.headers.set('X-Moldy-Output-Policy-Version', version)
+          submitted.response.headers.set('X-Moldy-Input-Id', physicalRunId)
+          return new Promise<Response>((resolve) => {
+            accept = () => resolve(submitted.response)
+          })
+        }
+        if (
+          call.url.pathname.endsWith('/run-inputs') &&
+          call.url.searchParams.get('input_id') === physicalRunId
+        )
+          return new Promise<Response>((resolve) => {
+            showAccepted = () =>
+              resolve(
+                Response.json(
+                  queueList([
+                    queuedInput({
+                      id: physicalRunId,
+                      conversation_id: conversationId,
+                      input_payload: { messages: [{ role: 'user', content: '[EMAIL]' }] },
+                    }),
+                  ]),
+                ),
+              )
+          })
+        throw new Error('Unexpected request')
+      })
+      const view = mountChat()
+      const thread = view.result.current.runtime.thread
+      try {
+        await waitFor(() => expect(thread.getState().messages).toHaveLength(2))
+        act(() => {
+          void thread.append({
+            role: 'user',
+            content: [{ type: 'text', text: secret }],
+            metadata: { custom: { quote: secret } },
+          })
+        })
+        await waitFor(() => expect(accept).toBeTypeOf('function'))
+        expect(requests.find((entry) => entry.method === 'POST')?.body).toContain(secret)
+        if (known) expect(JSON.stringify(thread.export())).not.toContain(secret)
+        await act(async () => {
+          accept()
+        })
+        await waitFor(() =>
+          expect(JSON.stringify(thread.getState().messages)).toContain('새 응답 작성 중'),
+        )
+        if (enforcing) expect(JSON.stringify(thread.export())).not.toContain(secret)
+        await act(async () => {
+          showAccepted()
+        })
+        await waitFor(() => expect(JSON.stringify(thread.getState().messages)).toContain('[EMAIL]'))
+        const accepted = thread
+          .getState()
+          .messages.find(
+            (message) =>
+              message.role === 'user' &&
+              message.content.some((part) => part.type === 'text' && part.text === '[EMAIL]'),
+          )
+        expect(accepted?.metadata.custom.moldyOutputPolicyVersion).toBe(enforcing ? version : null)
+        expect(thread.getState().isRunning).toBe(true)
+        expect(thread.getState().messages[0].id).toBe('question')
+        expect(JSON.stringify(thread.export())).not.toContain(secret)
+      } finally {
+        if (submitted)
+          await act(async () => {
+            submitted.close(true)
+          })
+        view.unmount()
+      }
+    },
+  )
+
   function useCheckpointClock() {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   }
+
+  it('resets the SDK tool tracker before importing a terminal snapshot from a newer policy', async () => {
+    const version = 'd'.repeat(64)
+    let submitted: ReturnType<typeof openSubmission> | undefined
+    intercept((call) => {
+      if (call.method === 'POST') {
+        submitted = openSubmission(call)
+        return submitted.response
+      }
+      return Response.json(
+        submitted
+          ? { ...submitted.snapshot(), outputPolicyVersion: version }
+          : savedChat('initial'),
+      )
+    })
+    const view = mountChat()
+    const thread = view.result.current.runtime.thread
+    try {
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('initial'))
+      const reset = vi.spyOn(thread, 'unstable_notifySessionReset')
+      const restore = vi.spyOn(thread, 'import')
+      act(() => {
+        void thread.append('Safe follow-up')
+      })
+      await waitFor(() => expect(submitted).toBeDefined())
+      expect(reset).not.toHaveBeenCalled()
+      await act(async () => submitted?.close(true))
+      await waitFor(() => expect(thread.getState().messages.at(-1)?.id).toBe('saved-turn'))
+      expect(reset).toHaveBeenCalledOnce()
+      expect(reset).toHaveBeenCalledBefore(restore)
+    } finally {
+      view.unmount()
+    }
+  })
 
   function snapshotError(status = 409, code = 'AG_UI_SNAPSHOT_REQUIRED') {
     return Response.json(
@@ -248,6 +375,54 @@ describe('durable official chat history', () => {
       ]),
     )
   }
+
+  it.each(['recover', 'revoke'] as const)(
+    'clears protected history during a failed check and reauthorizes by GET to %s',
+    async (outcome) => {
+      useCheckpointClock()
+      let current: () => Response = () => Response.json(savedChat('previous'))
+      const calls = intercept(() => current())
+      const view = mountChat()
+      try {
+        await advance(0)
+        const thread = view.result.current.runtime.thread
+        expect(thread.getState().messages.at(-1)?.id).toBe('previous')
+        current = () => snapshotError(503, 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE')
+        act(() => {
+          window.dispatchEvent(new Event('online'))
+        })
+        await advance(0)
+        expect(view.session.getSnapshot()).toMatchObject({
+          readPaused: true,
+          readDenied: false,
+          snapshot: null,
+        })
+        expect(thread.getState().messages).toEqual([])
+        await advance(199)
+        expectOnlySelectedReads(calls, 2)
+        await advance(1)
+        expectOnlySelectedReads(calls, 3)
+        expect(thread.getState().messages).toEqual([])
+        current =
+          outcome === 'revoke'
+            ? () => snapshotError(404, 'NOT_FOUND')
+            : () => Response.json(savedChat('authorized', { outputPolicyVersion: 'c'.repeat(64) }))
+        await advance(400)
+        expectOnlySelectedReads(calls, 4)
+        expect(view.session.getSnapshot()).toMatchObject({
+          readPaused: false,
+          readDenied: outcome === 'revoke',
+        })
+        expect(thread.getState().messages.map(({ id }) => id)).toEqual(
+          outcome === 'revoke' ? [] : ['question', 'authorized'],
+        )
+        await advance(10_000)
+        expectOnlySelectedReads(calls, 4)
+      } finally {
+        view.unmount()
+      }
+    },
+  )
 
   it('retires a stale approval on conflict and imports the newly confirmed selection', async () => {
     useCheckpointClock()

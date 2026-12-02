@@ -97,6 +97,7 @@ _SEPARATE_FIELDS = frozenset(
         "tool_grants",
         "secret_values",
         "guardrail_rules",
+        "conversation_gate",
         "tool_risk",
         # LangGraph selects and independently validates the new cursor. Memory is
         # rebuilt against the same run id and pinned at the materialization boundary.
@@ -168,7 +169,7 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         "runtime_policy": [cfg.runtime_policy.source, cfg.runtime_policy.canonical_json],
         "tool_grants": sorted(cfg.tool_grants),
         "redaction_values": sorted(cfg.secret_values),
-        "guardrails": _snapshot(cfg.guardrail_rules, cfg.tool_risk),
+        "guardrails": _snapshot(cfg.guardrail_rules, cfg.tool_risk, cfg.conversation_gate),
     }
     # Eligibility above excludes fallback chains and custom middleware. Pin
     # whether this root provider requires a durable send budget. A policy

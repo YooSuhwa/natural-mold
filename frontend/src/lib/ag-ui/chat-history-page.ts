@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
+import {
+  parseWireChatSnapshot,
+  requireSameHistoryPolicy,
+  type WireChatSnapshot,
+} from './chat-history-types'
 
 const historyPage = z.object({
   history: z.unknown(),
@@ -28,6 +32,7 @@ export function prependHistoryPage(
   expectedTip: string | null,
 ): WireChatSnapshot {
   const history = older.snapshot
+  requireSameHistoryPolicy(current, history)
   const olderIds = new Set(history.messageLinks.map((link) => link.messageId))
   if (
     older.before !== before ||

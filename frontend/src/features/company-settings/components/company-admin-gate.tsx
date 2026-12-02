@@ -60,7 +60,7 @@ function GateBody({
   const overview = useTenantOverview(tenantId)
 
   if (overview.isLoading) return <Skeleton className="h-32 w-full" data-testid="company-loading" />
-  if (!overview.data) {
+  if (overview.isError || !overview.data) {
     return <ApiErrorState error={overview.error} onRetry={() => void overview.refetch()} />
   }
   const isAdmin = overview.data.access === 'admin'

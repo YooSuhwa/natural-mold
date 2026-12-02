@@ -25,7 +25,7 @@ from app.services.ag_ui_read_pending import CurrentReadInterrupts
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot
 from app.services.ag_ui_snapshot_history import SnapshotHistory, SnapshotMessageRef
 from app.services.ag_ui_snapshot_managed_children import restore_managed_children
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.tools.keys import DELEGATION_TOOL
 from tests.authz.test_child_task_authorization import ChildCase
 from tests.authz.test_child_task_authorization import child_case as child_case
@@ -212,7 +212,7 @@ async def test_resumed_approval_belongs_to_current_run_and_the_original_parent_c
     case = pending_child
     original = case.run
     assert original.agent_id is not None
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             case.conversation.id,

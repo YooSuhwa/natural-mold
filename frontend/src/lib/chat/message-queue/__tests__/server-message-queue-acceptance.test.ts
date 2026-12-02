@@ -1,5 +1,7 @@
 import type { AppendMessage } from '@assistant-ui/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/errors'
+import { waitForChatQueueReceipt } from '@/lib/ag-ui/chat-queue-receipt'
 
 import {
   createServerMessageQueue,
@@ -63,6 +65,28 @@ describe('createServerMessageQueue acceptance', () => {
       expect.objectContaining({ id: 'input-1', prompt: 'queued' }),
     ])
     expect(queue.getSnapshot().lastOperation).toMatchObject({ kind: 'queued', inputId: 'input-1' })
+  })
+
+  it('keeps only the gate refusal code after a rejected busy send', async () => {
+    const code = 'CONVERSATION_GATE_POLICY_BLOCKED'
+    submit.mockRejectedValue(new ApiError(422, code, 'sensitive-marker'))
+    const queue = createServerMessageQueue({
+      conversationId: 'conversation-1',
+      api,
+      submit,
+      createRequestId: () => 'request-1',
+      onClaimedRun,
+    })
+    await queue.enqueue(message('sensitive-marker'))
+    await expect(
+      waitForChatQueueReceipt(queue, 'request-1', new AbortController().signal),
+    ).rejects.toMatchObject({ code })
+    expect(queue.getSnapshot()).toMatchObject({
+      lastOperation: { kind: 'failed', message: code },
+      rejectedSubmission: null,
+    })
+    expect(JSON.stringify(queue.getSnapshot())).not.toContain('sensitive-marker')
+    expect(api.list).not.toHaveBeenCalled()
   })
 
   it('surfaces rejection without an optimistic queued or applied item', async () => {

@@ -19,7 +19,7 @@ from app.config import settings
 from app.conversation_reference import queries
 from app.conversation_reference.queries import ReferenceScope
 from app.conversation_runs.automatic import INBOX_SOURCE_KEY
-from app.conversation_runs.inbox import AgentInput, InboxReceipt, post_to_inbox
+from app.conversation_runs.inbox import AgentInput, InboxReceipt, admit_inbox_post
 from app.conversation_runs.sources import CONVERSATION_MESSAGE
 from app.database import async_session, platform_session, tenant_session
 from app.dependencies import CurrentUser
@@ -193,7 +193,7 @@ async def send(
         select(queries.visible_title(scope.context)).where(Conversation.id == scope.conversation_id)
     )
     try:
-        receipt = await post_to_inbox(
+        receipt = await admit_inbox_post(
             db,
             AgentInput(
                 conversation_id=target_id,
@@ -334,7 +334,7 @@ async def send_reply(
         return None
     text, status = answer
     try:
-        receipt = await post_to_inbox(
+        receipt = await admit_inbox_post(
             db,
             AgentInput(
                 conversation_id=row.sender_conversation_id,

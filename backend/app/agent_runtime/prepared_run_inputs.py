@@ -37,6 +37,7 @@ from app.agent_runtime.runtime_config import PreparedRunLease
 from app.agent_runtime.runtime_snapshot_catalog import RuntimeSnapshotCatalog
 from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.config import settings
+from app.conversation_gate.policy import GatePolicy
 from app.guardrails.events import RunScope
 from app.guardrails.rules import RuleSet
 from app.guardrails.tool_risk import ToolRiskPolicy
@@ -142,6 +143,7 @@ class PreparationInputs:
     guardrails: PreparedGuardrails | None = None
     # Transient preparation resources closed before the marker is written.
     transient_closers: tuple[Closer, ...] = ()
+    conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     private_summary_history: bool = field(default=False, kw_only=True)
     independent_job: bool = field(default=False, kw_only=True)
 

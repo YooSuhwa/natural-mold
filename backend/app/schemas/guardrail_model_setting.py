@@ -41,3 +41,11 @@ class GuardrailModelProbeOut(BaseModel):
     latency_ms: int | None = None
     model: str | None = None
     findings: int | None = None
+
+
+class RequiredDetectorReadiness(BaseModel):
+    """Readiness for companies that require the Korean detector in web conversations."""
+
+    status: Literal["ready", "paused"]
+    required_model: str
+    admission_budget_ms: int

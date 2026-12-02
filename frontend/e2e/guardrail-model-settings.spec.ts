@@ -22,11 +22,17 @@ async function csrfHeaders(request: APIRequestContext): Promise<Record<string, s
 
 function startFakeDetector(): Promise<Server> {
   const server = createServer((req, res) => {
+    const requiredModel = 'schift-io/schift-ko-pii-v7@9d9bc145'
+    if (req.method === 'GET' && req.url === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ model: requiredModel }))
+      return
+    }
     if (req.method === 'POST' && req.url === '/detect') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
         JSON.stringify({
-          model: 'fake-detector@e2e',
+          model: req.headers['x-moldy-required-detector'] ? requiredModel : 'fake-detector@e2e',
           results: [[{ entity: 'PERSON', start: 4, end: 7, score: 0.99 }]],
         }),
       )
@@ -91,6 +97,11 @@ test.describe('Guardrail model settings (super_user)', () => {
           timeout: 15_000,
         })
         .toMatchObject({ source: 'saved', enabled, url: detectorUrl })
+      const readiness = page.getByTestId('guardrail-model-readiness')
+      await expect(readiness).toHaveAttribute('data-status', enabled ? 'ready' : 'paused', {
+        timeout: 15_000,
+      })
+      await expect(readiness).toContainText('schift-io/schift-ko-pii-v7@9d9bc145')
     }
 
     // Reset: the environment applies again.

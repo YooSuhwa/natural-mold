@@ -24,7 +24,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization, OrganizationMember, TenantMember
 from app.models.resource_policy import ResourcePolicy
 from app.models.user import User
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from tests.authz.authz_service_testkit import RecordingClient, service
 from tests.authz.execution_gateway_testkit import GatewayGraph, seed_graph
 from tests.feature_setting_helpers import enable_child_instructions
@@ -60,7 +60,7 @@ async def child_case(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> Child
         )
     )
     await db.commit()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db, OwnedExecutionRequest(graph.conversation_ids[0], parent.id, ctx, "chat", None)
     )
     run = await db.get(ConversationRun, accepted.run_id)
@@ -362,7 +362,7 @@ async def test_resume_checks_both_original_and_current_pins(
     assert runtime is not None
     runtime.status, runtime.is_active, runtime.interrupt_id = "interrupted", False, "approval"
     await db.commit()
-    resumed = await accept_owned_execution(
+    resumed = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             graph.conversation_ids[0],

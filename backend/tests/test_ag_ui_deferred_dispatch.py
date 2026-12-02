@@ -25,7 +25,7 @@ from app.services import ag_ui_deferred_delivery as delivery
 from app.services import conversation_run_queue_worker as queue
 from app.services import conversation_run_service as runs
 from app.services import conversation_run_worker as worker
-from app.services.agent_execution_owner import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from tests.ag_ui_deferred_testkit import seed_deferred, stage_receipt
 from tests.authz.org_context_fixture import org_fixture as org_fixture
 from tests.authz.private_scope_fixture import PrivateScopes
@@ -227,7 +227,7 @@ async def test_independent_resume_rechecks_delegation_before_opening_the_private
     await runs.transition_run(db, initial, "running", worker_instance_id="delegated")
     await runs.transition_run(db, initial, "interrupted", interrupt_id="review")
     await db.commit()
-    accepted = await accept_owned_execution(
+    accepted = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             job.child_conversation_id,

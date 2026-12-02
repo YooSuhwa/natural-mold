@@ -11,6 +11,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import { reportClientWarning } from '@/lib/logging/client-logger'
+import { conversationGateFailureFromError } from '@/lib/chat-runs/conversation-gate-error'
 import type { AgUiChatActions } from './chat-action-context'
 
 const isComplete = (attachment: Attachment): attachment is CompleteAttachment =>
@@ -36,6 +37,7 @@ export function useAgUiQueueComposer(
 ) {
   const aui = useAui()
   const t = useTranslations('chat.queue')
+  const gateNotice = useTranslations('chat.page.recovery')
   const active = useRef<AbortController | null>(null)
   const retry = useRef<{ draft: Draft; message: AppendMessage; steer: boolean } | null>(null)
   const [sending, setSending] = useState<{ conversationId: string | null } | null>(null)
@@ -102,8 +104,14 @@ export function useAgUiQueueComposer(
         await composer.clearAttachments()
       } catch (error) {
         if (!controller.signal.aborted) {
-          reportClientWarning('AgUiQueueComposer', 'Could not confirm the queued message', error)
-          toast.error(t('failed'))
+          const gate = conversationGateFailureFromError(error)
+          if (gate) {
+            retry.current = null
+            toast.error(gateNotice(gate.notice))
+          } else {
+            reportClientWarning('AgUiQueueComposer', 'Could not confirm the queued message', error)
+            toast.error(t('failed'))
+          }
         }
       } finally {
         if (active.current === controller) {
@@ -112,7 +120,7 @@ export function useAgUiQueueComposer(
         }
       }
     },
-    [actions, aui, clearResourceContext, conversationId, t],
+    [actions, aui, clearResourceContext, conversationId, gateNotice, t],
   )
 
   return { sendQueued, isSubmitting: sending !== null && sending.conversationId === conversationId }

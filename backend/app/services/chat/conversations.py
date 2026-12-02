@@ -125,16 +125,22 @@ async def list_conversations(
     return list(result.scalars().all())
 
 
-async def is_agent_owned_by_user(
+async def owned_agent_profile(
     db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
-) -> bool:
+) -> str | None:
     await require_private_actor(db, context)
     result = await db.execute(
-        select(Agent.id)
+        select(Agent.runtime_profile)
         .where(Agent.id == agent_id, private_scope_predicate(Agent, context))
         .limit(1)
     )
-    return result.scalar_one_or_none() is not None
+    return result.scalar_one_or_none()
+
+
+async def is_agent_owned_by_user(
+    db: AsyncSession, agent_id: uuid.UUID, context: OrgContext
+) -> bool:
+    return await owned_agent_profile(db, agent_id, context) is not None
 
 
 async def gc_orphan_draft_conversations(db: AsyncSession, cleanup: DraftConversationCleanup) -> int:

@@ -65,6 +65,16 @@ async function parseList(response: Promise<unknown>): Promise<ConversationRunInp
 export const conversationRunInputsApi = {
   list: (conversationId: string): Promise<ConversationRunInputList> =>
     parseList(apiFetch<unknown>(conversationQueuePath(conversationId))),
+  async readAccepted(conversationId: string, inputId: string, signal: AbortSignal) {
+    const query = new URLSearchParams({ input_id: inputId })
+    const list = await parseList(
+      apiFetch<unknown>(conversationQueuePath(conversationId) + '?' + query, {
+        signal,
+        cache: 'no-store',
+      }),
+    )
+    return list.items.find((row) => row.id === inputId && row.conversation_id === conversationId)
+  },
   edit: (
     conversationId: string,
     inputId: string,

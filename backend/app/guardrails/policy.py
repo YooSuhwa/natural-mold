@@ -112,7 +112,9 @@ def installation_policy() -> CompanyPolicy:
     return CompanyPolicy("default", f"{BUILTIN_PREFIX}{name}")
 
 
-async def template_rules(db: AsyncSession, tenant_id: uuid.UUID, ref: str) -> RuleSet | None:
+async def template_rules(
+    db: AsyncSession, tenant_id: uuid.UUID, ref: str, *, refresh: bool = False
+) -> RuleSet | None:
     """The rules a reference points at now: a built-in, or a company template's latest version."""
     parsed = parse_ref(ref)
     if parsed is None:
@@ -122,7 +124,7 @@ async def template_rules(db: AsyncSession, tenant_id: uuid.UUID, ref: str) -> Ru
         found = builtin(key)
         # Named by its reference, like a company template, so runs and records say which.
         return replace(found, template=ref) if found else None
-    template = await db.get(GuardrailTemplate, uuid.UUID(key))
+    template = await db.get(GuardrailTemplate, uuid.UUID(key), populate_existing=refresh)
     if (
         template is None
         or template.tenant_id != tenant_id

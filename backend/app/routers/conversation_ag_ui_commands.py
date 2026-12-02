@@ -21,11 +21,16 @@ from app.dependencies import (
     owned_conversation,
     verify_csrf,
 )
+from app.routers.conversation_gate_http import (
+    AG_UI_SUBMIT,
+    BoundedConversationJsonRoute,
+    ConversationErrorResponse,
+)
 from app.services.ag_ui_control_commands import submit_control_command
 from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
 
-router = APIRouter(tags=["conversations"])
+router = APIRouter(tags=["conversations"], route_class=BoundedConversationJsonRoute)
 
 
 async def ag_ui_run_response(
@@ -37,9 +42,14 @@ async def ag_ui_run_response(
 
 
 @router.post(
-    "/api/conversations/{conversation_id}/ag-ui/runs",
+    AG_UI_SUBMIT,
     response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    responses={
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        413: {"model": ConversationErrorResponse, "description": "Request body limit exceeded"},
+        422: {"model": ConversationErrorResponse, "description": "Invalid input or policy refusal"},
+        503: {"model": ConversationErrorResponse, "description": "Required check incomplete"},
+    },
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def post_ag_ui_run(
@@ -71,7 +81,9 @@ async def post_ag_ui_run(
     controls = props.get("moldy") if isinstance(props, dict) else None
     operation = controls.get("operation", "send") if isinstance(controls, dict) else "send"
     if not run_input.resume and operation in ("send", "edit") and isinstance(last, UserMessage):
-        response.headers["X-Moldy-Message-Id"] = start_message_id(
-            conversation_id, run_input.run_id, last.id
+        response.headers["X-Moldy-Message-Id"] = (
+            str(binding.input_id)
+            if operation == "send" and binding.input_id is not None
+            else start_message_id(conversation_id, run_input.run_id, last.id)
         )
     return response

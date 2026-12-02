@@ -23,7 +23,7 @@ from app.config import settings
 from app.database import tenant_session
 from app.dependencies import CurrentUser
 from app.services import chat_service, memory_embedder, memory_index, memory_recall
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.prepared_run_adapter import (
     PreparedRunRequest,
     PreparedRunResolver,
@@ -88,7 +88,7 @@ async def verify_ordinary_preparation(
     """An ordinary prepared conversation using the same target must contact both services."""
     async with tenant_session(context, maker=sessions) as db:
         chat = await chat_service.create_conversation(db, target_agent_id, context=context)
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=chat.id,

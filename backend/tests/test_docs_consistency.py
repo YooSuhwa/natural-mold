@@ -124,7 +124,11 @@ def test_actual_repository_is_consistent() -> None:
         .split("\0")
     )
     tracked_paths = tuple(path for path in tracked if path)
-    assert summary.document_count == len(tracked_paths)
+    index_text = (SCRIPT_PATH.parents[1] / "docs/exec-plans/index.md").read_text(encoding="utf-8")
+    html_plans = re.findall(
+        r"^\s*- \[[^\]]+\]\((?:active|completed)/[^)]+\.html\)", index_text, re.M
+    )
+    assert summary.document_count == len(tracked_paths) + len(html_plans)
     assert summary.adr_count == sum(bool(ADR_PATH.fullmatch(path)) for path in tracked_paths)
 
 
@@ -149,6 +153,38 @@ def test_complete_fixture_accepts_external_mailto_and_code_links(
 
     # Then only tracked documentation participates in the summary.
     assert summary.document_count == 12
+
+
+def test_registered_html_plan_requires_tracking_and_valid_navigation(
+    fixture_repository: Path,
+) -> None:
+    checker = _load_checker()
+    relative = "docs/exec-plans/active/plan.html"
+    plan = fixture_repository / relative
+    plan.write_text('<h1 id="plan">Plan</h1><a href="#plan">Start</a>', encoding="utf-8")
+    entries = [*_base_entries(), (relative, "active-plan", "active", "active-plan")]
+    (fixture_repository / "docs/document-inventory.yaml").write_text(
+        _inventory(sorted(entries)), encoding="utf-8"
+    )
+    index = fixture_repository / "docs/exec-plans/index.md"
+    index.write_text(
+        index.read_text(encoding="utf-8").replace(
+            "## Active\n", "## Active\n\n- [Plan](active/plan.html#plan)\n"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(checker.DocsConsistencyError, match="untracked document"):
+        checker.inspect_documentation(fixture_repository)
+    subprocess.run(["/usr/bin/git", "add", "--", relative], cwd=fixture_repository, check=True)
+    assert checker.inspect_documentation(fixture_repository).document_count == 13
+    plan.write_text('<h1 id="plan">Plan</h1><a href="#missing">Start</a>', encoding="utf-8")
+    with pytest.raises(checker.DocsConsistencyError, match="fragment does not exist"):
+        checker.inspect_documentation(fixture_repository)
+    plan.write_text(
+        '<h1 id="plan">Plan</h1><a href="file:///local.html">Draft</a>', encoding="utf-8"
+    )
+    with pytest.raises(checker.DocsConsistencyError, match="unsupported link scheme"):
+        checker.inspect_documentation(fixture_repository)
 
 
 def test_four_character_fence_does_not_close_on_inner_three_character_fence(

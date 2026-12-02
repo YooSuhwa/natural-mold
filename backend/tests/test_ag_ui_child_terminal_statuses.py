@@ -17,7 +17,7 @@ from app.models.conversation import Conversation
 from app.models.conversation_child_task import ConversationChildTask
 from app.models.conversation_run import ConversationRun
 from app.services.ag_ui_child_terminal_statuses import proven_child_terminal_statuses
-from app.services.agent_execution_acceptance import OwnedExecutionRequest, accept_owned_execution
+from app.services.agent_execution_acceptance import OwnedExecutionRequest, admit_chat_execution
 from app.services.child_task_read_bindings import readable_child_task_visibility
 from app.services.conversation_run_state import transition_run
 from tests.authz.test_child_task_authorization import ChildCase
@@ -175,7 +175,7 @@ async def test_terminal_outcome_after_parent_cutoff_does_not_change_replay(
 async def test_same_binding_from_a_later_resume_does_not_close_a_historical_sibling(
     db: AsyncSession, siblings: Siblings, child_case: ChildCase
 ) -> None:
-    resumed = await accept_owned_execution(
+    resumed = await admit_chat_execution(
         db,
         OwnedExecutionRequest(
             siblings.conversation.id,

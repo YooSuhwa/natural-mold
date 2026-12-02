@@ -43,3 +43,9 @@ export interface GuardrailModelProbeOut {
   model: string | null
   findings: number | null
 }
+
+export interface RequiredDetectorReadiness {
+  status: 'ready' | 'paused'
+  required_model: string
+  admission_budget_ms: number
+}

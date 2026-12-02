@@ -22,6 +22,7 @@ from collections.abc import Mapping
 from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RUN_ERROR_CODE
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
+from app.conversation_gate.decisions import GateRejected
 
 PREPARED_START_FAILED = "prepared_run_start_failed"
 DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
@@ -35,6 +36,36 @@ DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
 _INHERITED = frozenset(DENIAL_RUN_ERROR_CODES.values())
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}(:[A-Za-z0-9_]{1,64})?")
 _MAX_CHAIN = 8
+_PROTECTED_RUN_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
+    REFUSAL_RUN_ERROR_CODE,
+    PartialModelStreamError.code,
+    "recovery_output_started",
+    "recovery_policy_changed",
+    "recovery_checkpoint_unavailable",
+    "recovery_steer_unconfirmed",
+    "recovery_model_attempt_limit",
+    "recovery_model_attempt_unproven",
+    "recovery_tool_not_allowed",
+    "recovery_effect_unconfirmed",
+    "tool_call_in_progress",
+    "tool_receipt_conflict",
+    "tool_result_unavailable",
+}
+
+
+class _ProtectedStreamError(Exception):
+    def __init__(self, code: str | None) -> None:
+        super().__init__("응답 생성 중 오류가 발생했습니다.")
+        self.code = code
+
+
+def protected_stream_error(error: Exception) -> Exception:
+    """Return a body-free failure for a protected run, without retaining its traceback."""
+    for item in _chain(error):
+        if isinstance(item, GateRejected):
+            return GateRejected(item.reason)
+    code = run_error_code(error, "")
+    return _ProtectedStreamError(code if code in _PROTECTED_RUN_CODES else None)
 
 
 def _code(error: BaseException) -> str | None:
@@ -79,6 +110,10 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     from app.chat_recovery.receipts import ToolRecoveryBlocked
 
     for item in _chain(error):
+        if isinstance(item, GateRejected):
+            return item.reason.value
+        if isinstance(item, _ProtectedStreamError):
+            return item.code or default
         if isinstance(item, RecoveryOutputStarted):
             return "recovery_output_started"
         if isinstance(
@@ -113,5 +148,6 @@ __all__ = [
     "denial_error_code",
     "inherited_envelope_code",
     "prestart_error_code",
+    "protected_stream_error",
     "run_error_code",
 ]

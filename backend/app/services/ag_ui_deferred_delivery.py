@@ -31,8 +31,8 @@ from app.models.user import User
 from app.security.ag_ui_delivery_envelope import (
     DeliveryIdentity,
     InvalidDelivery,
+    admit_private_delivery,
     open_delivery,
-    seal_delivery,
 )
 from app.services import chat_service
 from app.services import conversation_run_queue_worker as queue_worker
@@ -90,7 +90,7 @@ async def seal_ag_ui_delivery(
         parent_run_id,
         checkpoint_id,
     )
-    return await seal_delivery(db, identity, payload)
+    return await admit_private_delivery(db, identity, payload)
 
 
 @dataclass(slots=True)

@@ -18,12 +18,37 @@ vi.mock('@/lib/api/conversation-run-inputs', () => ({
 }))
 
 import { useServerMessageQueue, useWatchForQueueArrivals } from '../use-server-message-queue'
+import { queuedInput, queueList } from './server-message-queue-test-fixtures'
 
 describe('useServerMessageQueue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.accepting.mockReturnValue(false)
     mocks.list.mockResolvedValue({ queue_paused: false, items: [] })
+  })
+
+  it('ignores a delayed queue read made before the active output policy changed', async () => {
+    const old = Promise.withResolvers<ReturnType<typeof queueList>>()
+    mocks.list
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(queueList([queuedInput({ id: 'new' })]))
+    const view = renderHook(
+      (version: string) =>
+        useServerMessageQueue({
+          conversationId: 'conversation-1',
+          outputPolicyVersion: version,
+          submit: vi.fn(),
+          onClaimedRun: vi.fn(),
+        }),
+      { initialProps: 'old-policy' },
+    )
+    view.rerender('new-policy')
+    await waitFor(() => expect(view.result.current.snapshot.items[0]?.id).toBe('new'))
+    await act(async () => {
+      old.resolve(queueList([queuedInput({ id: 'old' })]))
+    })
+    expect(view.result.current.snapshot.items.map((row) => row.id)).toEqual(['new'])
+    view.unmount()
   })
 
   it('discovers agent inputs in an empty visible queue only while the installation accepts them', async () => {

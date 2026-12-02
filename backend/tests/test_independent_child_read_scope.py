@@ -364,7 +364,7 @@ async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
     from app.services import independent_jobs
     from app.services.agent_execution_acceptance import (
         OwnedExecutionRequest,
-        accept_owned_execution,
+        admit_chat_execution,
     )
     from tests.authz.unit_scope_fixture import ensure_unit_scope
 
@@ -405,7 +405,7 @@ async def test_shared_fixed_parent_requires_current_delegation_on_child_history(
     monkeypatch.setattr(settings, "independent_chat_jobs_enabled", True)
     company_allows_independent_work(monkeypatch)
     monkeypatch.setattr(settings, "chat_work_notifications_enabled", True)
-    accepted_parent = await accept_owned_execution(
+    accepted_parent = await admit_chat_execution(
         db, OwnedExecutionRequest(origin.id, parent.id, context, "chat", None)
     )
     await db.commit()

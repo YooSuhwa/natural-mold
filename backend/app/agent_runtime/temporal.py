@@ -172,8 +172,8 @@ def build_temporal_context_prompt(
         "반드시 위 기준으로 해석하세요.\n"
         "- 날씨, 뉴스, 일정, 예약처럼 날짜가 중요한 외부 조회 전에는 "
         "필요하면 resolve_relative_date 도구로 ISO 날짜 범위를 확인하세요.\n"
-        "- 분 단위의 정확한 현재 시각, 마감, 예약 가능 여부처럼 시간 정밀도가 "
-        "중요한 작업은 current_datetime 도구로 확인하세요."
+        "- 현재 시각(분 단위), 마감, 예약 가능 여부가 중요하면 "
+        "current_datetime 도구로 확인하세요."
     )
 
 

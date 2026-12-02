@@ -180,7 +180,7 @@ async def test_a_task_waiting_for_approval_frees_its_turn_and_resumes_in_line(
     from app.models.conversation_run import ConversationRun
     from app.services.agent_execution_acceptance import (
         OwnedExecutionRequest,
-        accept_owned_execution,
+        admit_chat_execution,
     )
     from app.services.conversation_run_state import transition_run
 
@@ -201,7 +201,7 @@ async def test_a_task_waiting_for_approval_frees_its_turn_and_resumes_in_line(
     async with tenant_session(ctx, maker=family.sessions) as db:
         run = await db.get(ConversationRun, waiting)
         assert run and run.agent_id
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(
                 conversation_id=run.conversation_id,
@@ -324,7 +324,7 @@ async def test_cancel_parent_with_children_while_a_completed_child_delivers(fami
     from app.routers.conversation_run_cancel import cancel_owned_conversation_run
     from app.services.agent_execution_acceptance import (
         OwnedExecutionRequest,
-        accept_owned_execution,
+        admit_chat_execution,
     )
     from app.services.conversation_run_state import transition_run
     from app.services.conversation_run_steers import lock_steer_conversation
@@ -333,7 +333,7 @@ async def test_cancel_parent_with_children_while_a_completed_child_delivers(fami
     async with tenant_session(ctx, maker=family.sessions) as courier:
         room = await courier.get(Conversation, family.scope.conversation_id)
         assert room and room.agent_id
-        accepted = await accept_owned_execution(
+        accepted = await admit_chat_execution(
             courier,
             OwnedExecutionRequest(
                 conversation_id=room.id,

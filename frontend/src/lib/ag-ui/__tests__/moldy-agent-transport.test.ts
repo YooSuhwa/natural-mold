@@ -128,6 +128,91 @@ afterEach(() => {
 })
 
 describe('MoldyAgUiAgent HTTP contract', () => {
+  it.each([
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', 'CONVERSATION_GATE_POLICY_BLOCKED', 'gate_blocked'],
+    [
+      503,
+      'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+      'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+      'gate_unavailable',
+    ],
+    [422, 'CONVERSATION_GATE_sensitive-marker', 'CONVERSATION_GATE_UNKNOWN', 'gate_blocked'],
+  ] as const)(
+    'passes only the fixed %s gate rejection to the SDK',
+    async (status, code, publicCode, notice) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      intercept(() =>
+        Response.json(
+          {
+            error: {
+              code,
+              message: 'sensitive-marker',
+              details: { retryable: status === 503, input: 'sensitive-marker' },
+            },
+          },
+          { status },
+        ),
+      )
+      const onAccepted = vi.fn()
+      const agent = new MoldyAgUiAgent({
+        conversationId: threadId,
+        gateNotice: (key) => key,
+        onAccepted,
+      })
+      agent.messages = [message]
+      try {
+        await expect(agent.runAgent({ runId: publicRunId })).rejects.toMatchObject({
+          status,
+          code: publicCode,
+          message: notice,
+          details: { retryable: status === 503 },
+        })
+        expect(JSON.stringify(logged.mock.calls)).not.toContain('sensitive-marker')
+        expect(onAccepted).not.toHaveBeenCalled()
+      } finally {
+        logged.mockRestore()
+      }
+    },
+  )
+
+  it('projects gate RUN_ERROR to its public code and notice on reconnect', async () => {
+    const observer = vi.fn()
+    intercept(({ url }) =>
+      url.pathname === base + '/snapshot'
+        ? Response.json(snapshot(publicRunId))
+        : stream([
+            {
+              type: 'RUN_ERROR',
+              message: 'sensitive-marker',
+              code: 'CONVERSATION_GATE_TIMEOUT',
+              rawEvent: { body: 'sensitive-marker' },
+              metadata: {
+                moldy: { readInterrupted: true, text: 'sensitive-marker' },
+                body: 'sensitive-marker',
+              },
+              usage: [{ totalTokens: 5, model: 'sensitive-marker', extension: 'sensitive-marker' }],
+            },
+          ]),
+    )
+    const agent = new MoldyAgUiAgent({
+      conversationId: threadId,
+      gateNotice: (key) => key,
+      onPublicEvent: observer,
+    })
+    await agent.connectAgent({ runId: publicRunId }).catch(() => undefined)
+    expect(observer).toHaveBeenCalledWith(
+      {
+        type: 'RUN_ERROR',
+        code: 'CONVERSATION_GATE_TIMEOUT',
+        message: 'gate_unavailable',
+        metadata: { moldy: { readInterrupted: true } },
+        usage: [{ totalTokens: 5 }],
+      },
+      { source: 'attach', runId: publicRunId },
+    )
+    expect(JSON.stringify(observer.mock.calls)).not.toContain('sensitive-marker')
+  })
+
   it('reuses the first skill builder run and message across two browser sessions', async () => {
     const initialRunId = `skill-builder-initial:${threadId}`
     const calls = intercept(() => stream(answer(initialRunId), initialRunId))
@@ -188,7 +273,10 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     agent.state = { privateValue: 'ignored' }
     await agent.runAgent({
       runId: publicRunId,
-      context: [{ description: 'system', value: 'ignored client context' }],
+      context: [
+        { description: 'system', value: 'ignored client context' },
+        { description: 'Moldy web command', value: 'moldy-' + 'b'.repeat(32) },
+      ],
       forwardedProps: {
         unrelated: 'ignored',
         runConfig: { moldy: { attachmentIds: [attachmentId] } },
@@ -197,6 +285,7 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     })
     const body = JSON.parse(String(calls[0].init.body))
     expect(body).toMatchObject({
+      runId: publicRunId,
       messages: [message],
       state: {},
       context: [],
@@ -855,5 +944,24 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     expect(calls.map(({ method, url }) => [method, url.pathname])).toEqual([
       ['POST', `${base}/runs`],
     ])
+  })
+
+  it('retries by the accepted input ID without resending locally held text', async () => {
+    const calls = intercept(() => primaryResponse(publicRunId).response)
+    const agent = agentWithMessage()
+    const sourceInputId = '0cfbb0a7-420e-4376-8669-261f5bb9c7c4'
+    const accepted = await agent.retryFailedInput(sourceInputId, publicRunId)
+    expect(accepted.inputId).toBe('pending-input')
+    expect(calls).toHaveLength(1)
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      threadId,
+      runId: publicRunId,
+      protocolVersion: '1.0',
+      messages: [],
+      state: {},
+      tools: [],
+      context: [],
+      forwardedProps: { moldy: { operation: 'retry', retryInputId: sourceInputId } },
+    })
   })
 })

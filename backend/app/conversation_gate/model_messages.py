@@ -1,0 +1,192 @@
+"""Canonical text messages shared by the protected model and checkpoint writers."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, cast
+from uuid import UUID
+
+from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages.ai import UsageMetadata
+
+from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
+from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.history_ids import checked_history_input_id
+from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
+from app.conversation_gate.message_usage import checked_usage_fields
+from app.conversation_gate.policy import Direction, GatePolicy
+from app.conversation_gate.stream_text import checked_message_text
+from app.guardrails.history import BLOCKED_INPUTS, BLOCKED_SLOTS, REFUSED_INPUTS
+from app.schemas.conversation_graph_input import (
+    CHECKPOINT_BLOCK_MARKER,
+    CHECKPOINT_TOOL_BLOCK_MARKER,
+    INBOX_AUTHOR,
+    INBOX_INPUT_MARKER,
+    OMITTED_MEDIA_KEY,
+    STEER_INPUT_MARKER,
+)
+from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
+
+
+def message_text(message: BaseMessage) -> str:
+    if isinstance(message.content, str):
+        if len(message.content) > MAX_QUEUE_INPUT_BYTES:
+            raise GateRejected(GateReason.LIMIT_EXCEEDED)
+        return message.content
+    parts: list[str] = []
+    size = 0
+    for block in message.content:
+        if isinstance(block, str):
+            parts.append(block)
+        elif (
+            isinstance(block, dict)
+            and block.get("type") in ("text", "output_text")
+            and isinstance(block.get("text"), str)
+        ):
+            parts.append(block["text"])
+        else:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        size += len(parts[-1])
+        if size > MAX_QUEUE_INPUT_BYTES:
+            raise GateRejected(GateReason.LIMIT_EXCEEDED)
+    # Offsets in each provider block do not constrain where an entity can start or end.
+    return "".join(parts)
+
+
+async def _refusal_metadata(
+    policy: GatePolicy, message: BaseMessage, direction: Direction
+) -> dict[str, Any]:
+    """Keep refusal references so previously refused content stays hidden in future history."""
+    metadata = message.response_metadata
+    safe: dict[str, Any] = {}
+    for key in (BLOCKED_INPUTS, REFUSED_INPUTS):
+        if key not in metadata:
+            continue
+        refs = metadata[key]
+        if not isinstance(refs, list):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        for ref in refs:
+            if isinstance(ref, str):
+                if is_private_egress_identifier(ref):
+                    raise GateRejected(GateReason.POLICY_BLOCKED)
+                await checked_history_input_id(policy, ref, direction=direction)
+            elif type(ref) is not int or ref < 0:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        safe[key] = list(refs)
+    if "moldy_recovery_input_run" in metadata:
+        if not isinstance(message, HumanMessage):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        marker = metadata["moldy_recovery_input_run"]
+        if marker != "existing-message":
+            try:
+                if not isinstance(marker, str) or str(UUID(marker)) != marker:
+                    raise ValueError
+            except ValueError:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
+        if is_private_egress_identifier(marker):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+        safe["moldy_recovery_input_run"] = marker
+    if INBOX_INPUT_MARKER in metadata:
+        if metadata[INBOX_INPUT_MARKER] is not True or not isinstance(message, HumanMessage):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        safe[INBOX_INPUT_MARKER] = True
+    if BLOCKED_SLOTS in metadata:
+        slots = metadata[BLOCKED_SLOTS]
+        if not isinstance(slots, list):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        safe[BLOCKED_SLOTS] = []
+        for ref in slots:
+            if (
+                not isinstance(ref, dict)
+                or not isinstance(ref.get("id"), str)
+                or ref.get("kind") not in ("content", "block")
+                or not isinstance(ref.get("key"), list)
+                or not all(type(p) is int or p == "text" for p in ref["key"])
+                or "digest" in ref
+                and (
+                    not isinstance(ref["digest"], str)
+                    or not re.fullmatch(r"[0-9a-f]{16}", ref["digest"])
+                )
+            ):
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            if is_private_egress_identifier(ref["id"]) or (
+                "digest" in ref and is_private_egress_identifier(ref["digest"])
+            ):
+                raise GateRejected(GateReason.POLICY_BLOCKED)
+            ident = await checked_history_input_id(policy, ref["id"], direction=direction)
+            # Canonical messages have a single text field. Also retain the digest for legacy
+            # block-shaped history originally checkpointed before this policy was enabled.
+            whole = {"id": ident, "kind": "content", "key": []}
+            if whole not in safe[BLOCKED_SLOTS]:
+                safe[BLOCKED_SLOTS].append(whole)
+            if "digest" in ref:
+                await inspect_text(policy, ref["digest"], identifier=True, direction=direction)
+                safe[BLOCKED_SLOTS].append(
+                    {
+                        "id": ident,
+                        "kind": ref["kind"],
+                        "key": list(ref["key"]),
+                        "digest": ref["digest"],
+                    }
+                )
+    return safe
+
+
+async def safe_message(
+    policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
+) -> AnyMessage:
+    if type(message) not in (AIMessage, HumanMessage, SystemMessage):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if (
+        {CHECKPOINT_BLOCK_MARKER, CHECKPOINT_TOOL_BLOCK_MARKER, STEER_INPUT_MARKER}.intersection(
+            message.response_metadata
+        )
+        or {ATTACHMENT_REFS_KEY, OMITTED_MEDIA_KEY}.intersection(message.additional_kwargs)
+        or message.additional_kwargs.get("tool_calls")
+        or message.additional_kwargs.get("function_call")
+        or isinstance(message, AIMessage)
+        and (message.tool_calls or message.invalid_tool_calls)
+    ):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    text = await checked_message_text(policy, message_text(message), direction=direction)
+    ident = message.id
+    if ident is not None:
+        if is_private_egress_identifier(ident):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+        if isinstance(message, HumanMessage):
+            await checked_history_input_id(policy, ident, direction=direction)
+        else:
+            await inspect_text(
+                policy,
+                ident,
+                identifier="runtime" if isinstance(message, AIMessage) else True,
+                direction=direction,
+            )
+    metadata = await _refusal_metadata(policy, message, direction) if server_metadata else {}
+    if isinstance(message, AIMessage):
+        fields = await checked_usage_fields(
+            policy,
+            {
+                "usage_metadata": message.usage_metadata,
+                "response_metadata": message.response_metadata,
+            },
+        )
+        usage = fields.get("usage_metadata")
+        if usage is not None:
+            reported_total = (message.usage_metadata or {}).get("total_tokens")
+            usage["total_tokens"] = (
+                reported_total
+                if type(reported_total) is int and 0 <= reported_total < 1 << 53
+                else usage["input_tokens"] + usage["output_tokens"]
+            )
+        return AIMessage(
+            id=ident,
+            content=text,
+            response_metadata={**metadata, **fields.get("response_metadata", {})},
+            usage_metadata=cast(UsageMetadata | None, usage),
+        )
+    if isinstance(message, SystemMessage):
+        return SystemMessage(id=ident, content=text, response_metadata=metadata)
+    name = message.name if message.name in (INBOX_AUTHOR, RECALL_MESSAGE_NAME) else None
+    return HumanMessage(id=ident, content=text, name=name, response_metadata=metadata)

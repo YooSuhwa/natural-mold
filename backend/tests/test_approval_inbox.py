@@ -248,7 +248,7 @@ async def test_old_request_cannot_answer_a_new_run_with_the_same_interrupt(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["resume_conversation", "accept_owned_execution"])
+@pytest.mark.parametrize("boundary", ["resume_conversation", "admit_chat_execution"])
 async def test_changing_the_parent_after_review_does_not_retarget_admission(
     client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:

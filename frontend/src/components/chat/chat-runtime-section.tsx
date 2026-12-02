@@ -45,7 +45,10 @@ export interface ChatRuntimeSectionProps {
   readonly onRuntimeStatusChange: (status: ConversationRuntimeStatus) => void
   readonly onBeforeNewMessage?: () => void
   readonly onNewMessageAccepted?: () => void
-  readonly onHistoryDisplay?: (conversationId: string, display: MessagesEnvelope | null) => void
+  readonly onHistoryDisplay?: (
+    conversationId: string,
+    display: MessagesEnvelope | null | undefined,
+  ) => void
   readonly onStreamEnd: (didMutate: boolean) => void
   readonly user?: User | null
   readonly commandActions?: ChatCommandActions
