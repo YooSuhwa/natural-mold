@@ -9,6 +9,9 @@ from typing import Final
 # backend/. The ordinary registry contract compares this tuple with the files on disk.
 COMPANY_ADMINISTRATION_MODULES: Final[tuple[str, ...]] = (
     "tests/authz/test_ag_ui_command_receipt_integration.py",
+    "tests/authz/test_conversation_gate_postgres_replay.py",
+    "tests/integration/test_conversation_gate_detector_setting.py",
+    "tests/integration/test_conversation_gate_migration.py",
     "tests/authz/test_ag_ui_journal_integration.py",
     "tests/authz/test_ag_ui_read_access_integration.py",
     "tests/test_ag_ui_read_consumed_legacy.py",

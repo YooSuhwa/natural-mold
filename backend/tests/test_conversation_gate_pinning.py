@@ -13,13 +13,46 @@ from app.guardrails.pinning import (
     guardrails_for_takeover,
     pin_admission_guardrails,
     pin_run_guardrails,
+    queue_admission_policy,
 )
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
 from app.models.organization import Tenant
+from app.schemas.conversation_gate import WEB_PUBLISHED_KEY
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
 from tests.test_guardrail_policy import _agent, _new_run, _run
+
+
+async def test_unpublished_template_does_not_hold_an_old_queue_input(db: AsyncSession) -> None:
+    context = unit_context(TEST_USER_ID)
+    agent_id = await _agent(db)
+    conversation_id, _ = await _run(db, agent_id)
+    queued = ConversationRunInput(
+        conversation_id=conversation_id,
+        agent_id=agent_id,
+        user_id=context.user_id,
+        source="chat",
+        client_request_id="before-publication",
+        status="pending",
+        position=1,
+        input_payload={},
+    )
+    db.add(queued)
+    tenant = await db.get(Tenant, context.tenant_id)
+    assert tenant is not None
+    tenant.settings = {
+        "guardrails": {"mode": "enforced", "default_template": f"company:{uuid4()}"},
+        "conversation_gate": {"web_mode": "enforce"},
+        WEB_PUBLISHED_KEY: False,
+    }
+    await db.commit()
+    assert await queue_admission_policy(db, queued, context, conversation_source="ui") is None
+    tenant.settings = {**tenant.settings, WEB_PUBLISHED_KEY: True}
+    await db.commit()
+    with pytest.raises(GateRejected) as denied:
+        await queue_admission_policy(db, queued, context, conversation_source="ui")
+    assert denied.value.reason == GateReason.STALE_POLICY
 
 
 async def test_input_pin_uses_the_admission_transaction_and_rejects_replacement(
@@ -142,3 +175,36 @@ async def test_resume_and_worker_takeover_restore_the_admitted_company_policy(
     assert restored is not None and restored.conversation_gate == initial
     fresh = await pin(await _new_run(db, conversation, agent), changed, resume=False)
     assert fresh.conversation_gate == changed
+
+
+async def test_resume_does_not_inherit_a_newer_sibling_turns_admission(db: AsyncSession) -> None:
+    context = unit_context(TEST_USER_ID)
+    agent = await _agent(db)
+    conversation, unprotected_parent = await _run(db, agent)
+    sibling = await _new_run(db, conversation, agent)
+    protected = GatePolicy(context.tenant_id, mode="enforce", configured_mode="enforce")
+    await pin_run_guardrails(
+        db,
+        run_id=sibling,
+        conversation_id=conversation,
+        context=context,
+        agent_id=agent,
+        runtime_profile="standard",
+        resume=False,
+        admission_policy=protected,
+    )
+    resume_id = await _new_run(db, conversation, agent)
+    run = await db.get(ConversationRun, resume_id)
+    assert run is not None
+    run.parent_run_id = unprotected_parent
+    await db.commit()
+    restored = await pin_run_guardrails(
+        db,
+        run_id=resume_id,
+        conversation_id=conversation,
+        context=context,
+        agent_id=agent,
+        runtime_profile="standard",
+        resume=True,
+    )
+    assert restored.conversation_gate is None

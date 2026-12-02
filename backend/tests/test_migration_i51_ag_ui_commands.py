@@ -24,8 +24,6 @@ def test_receipt_targets_survive_individual_deletion_and_follow_conversation() -
     assert guard and guard.down_revision == "i51_ag_ui_commands"
     assert revision and revision.down_revision == "i50_chat_model_attempts"
     migration = revision.module
-    table = AgUiCommandReceipt.__table__
-    assert isinstance(table, sa.Table)
     user, tenant, org, thread, run, queued, spare = [uuid4() for _ in range(7)]
     engine = sa.create_engine("sqlite://")
     with engine.connect() as db:
@@ -62,34 +60,52 @@ def test_receipt_targets_survive_individual_deletion_and_follow_conversation() -
 
         with Operations.context(MigrationContext.configure(db)):
             migration.upgrade()
-            assert {c["name"]: c["nullable"] for c in sa.inspect(db).get_columns(table.name)} == {
-                c.name: c.nullable for c in table.c
+            table = sa.Table("ag_ui_command_receipts", sa.MetaData(), autoload_with=db)
+            assert {column.name: column.nullable for column in table.columns} == {
+                "conversation_id": False,
+                "public_run_id": False,
+                "user_id": False,
+                "tenant_id": False,
+                "org_id": False,
+                "request_digest": False,
+                "projection_version": False,
+                "checkpoint_id": True,
+                "parent_public_run_id": True,
+                "run_id": True,
+                "input_id": True,
+                "delivery_encrypted": True,
+                "created_at": False,
             }
             insert = table.insert().values(
-                user_id=user,
-                tenant_id=tenant,
-                org_id=org,
-                conversation_id=thread,
+                user_id=user.hex,
+                tenant_id=tenant.hex,
+                org_id=org.hex,
+                conversation_id=thread.hex,
                 request_digest="1" * 64,
+                created_at=sa.func.current_timestamp(),
             )
             db.execute(
-                insert.values(public_run_id="run/?#", run_id=run, delivery_encrypted="sealed")
+                insert.values(public_run_id="run/?#", run_id=run.hex, delivery_encrypted="sealed")
             )
-            db.execute(insert.values(public_run_id="queue", input_id=queued))
+            db.execute(insert.values(public_run_id="queue", input_id=queued.hex))
             db.commit()
             guard.module.upgrade()
             guard.module.downgrade()
             assert db.scalar(sa.select(sa.func.count()).select_from(table)) == 2
             for invalid in (
                 {"public_run_id": "no-target"},
-                {"public_run_id": "two-targets", "run_id": spare, "input_id": queued},
-                {"public_run_id": "", "run_id": spare},
-                {"public_run_id": "x" * 201, "run_id": spare},
-                {"public_run_id": "digest", "run_id": spare, "request_digest": "x"},
-                {"public_run_id": "another", "run_id": run},
-                {"public_run_id": "another", "input_id": queued},
-                {"public_run_id": "run/?#", "run_id": spare},
-                {"public_run_id": "queue-payload", "input_id": uuid4(), "delivery_encrypted": "x"},
+                {"public_run_id": "two-targets", "run_id": spare.hex, "input_id": queued.hex},
+                {"public_run_id": "", "run_id": spare.hex},
+                {"public_run_id": "x" * 201, "run_id": spare.hex},
+                {"public_run_id": "digest", "run_id": spare.hex, "request_digest": "x"},
+                {"public_run_id": "another", "run_id": run.hex},
+                {"public_run_id": "another", "input_id": queued.hex},
+                {"public_run_id": "run/?#", "run_id": spare.hex},
+                {
+                    "public_run_id": "queue-payload",
+                    "input_id": uuid4().hex,
+                    "delivery_encrypted": "x",
+                },
             ):
                 with pytest.raises(IntegrityError):
                     db.execute(insert.values(**invalid))

@@ -7,9 +7,14 @@ from uuid import UUID
 
 import anyio
 from sqlalchemy import event, text
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import URL, Connection
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase, Session, SessionTransaction
 
 from app.config import settings
@@ -34,6 +39,7 @@ _pool_kwargs: dict[str, int] = (
 )
 engine = create_async_engine(settings.database_url, echo=False, pool_pre_ping=True, **_pool_kwargs)
 async_session = async_sessionmaker(engine, class_=ShieldedAsyncSession, expire_on_commit=False)
+_guardrail_metadata_engines: dict[URL, AsyncEngine] = {}
 
 
 class Base(DeclarativeBase):
@@ -128,6 +134,21 @@ def platform_session[S](reason: str, *, maker: Callable[[], S]) -> S: ...
 def platform_session(reason: str, *, maker: Callable[[], object] | None = None) -> object:
     """Trusted infrastructure scope; reasons are pinned by the B-13 ratchet test."""
     return _scoped((maker or async_session)(), {"app.scope": "platform"}, reason)
+
+
+def guardrail_metadata_session(source: AsyncSession | None = None) -> ShieldedAsyncSession:
+    """Reserve one app-role connection for platform metadata while tenant transactions are open."""
+    url = engine.url if source is None else source.get_bind().engine.url
+    if url.get_backend_name() != "postgresql":
+        return platform_session("guardrail.model_settings")
+    reader = _guardrail_metadata_engines.get(url)
+    if reader is None:
+        reader = create_async_engine(url, pool_size=1, max_overflow=0, pool_pre_ping=True)
+        _guardrail_metadata_engines[url] = reader
+    return platform_session(
+        "guardrail.model_settings",
+        maker=lambda: ShieldedAsyncSession(reader, expire_on_commit=False),
+    )
 
 
 @overload
@@ -331,6 +352,9 @@ async def close_session_shielded(session: AsyncSession) -> None:
 async def shutdown_database() -> None:
     """Dispose the application engine after all DB-backed owners stop."""
     await engine.dispose()
+    for metadata_engine in _guardrail_metadata_engines.values():
+        await metadata_engine.dispose()
+    _guardrail_metadata_engines.clear()
 
 
 def is_postgres(db: AsyncSession) -> bool:

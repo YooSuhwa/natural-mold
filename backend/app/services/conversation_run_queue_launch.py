@@ -15,11 +15,17 @@ from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs import commands
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_held_by_workers
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
+from app.guardrails.pinning import (
+    ADMISSION_METADATA_KEY,
+    admission_policy_for_run,
+    queue_admission_policy,
+)
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
@@ -145,12 +151,15 @@ async def _launch_claimed_input(
         command = None
         config_transform = None
         # A run accepted through the legacy SSE routes is executed as those routes do.
-        legacy = commands.is_legacy(
-            await db.scalar(
-                select(ConversationRun.metadata_json).where(ConversationRun.id == run.id)
-            )
+        run_metadata = await db.scalar(
+            select(ConversationRun.metadata_json).where(ConversationRun.id == run.id)
         )
+        legacy = commands.is_legacy(run_metadata)
+        protected = ADMISSION_METADATA_KEY in (run_metadata or {})
         try:
+            gate = await queue_admission_policy(db, queued, context, conversation_source=source)
+            if gate != admission_policy_for_run(run_metadata, context.tenant_id):
+                raise GateRejected(GateReason.INVALID_ADMISSION)
             if commands.is_command(queued.source):
                 command = await commands.load_command(db, context, queued, run.id)
             else:
@@ -171,6 +180,10 @@ async def _launch_claimed_input(
                 **({"include_subagents": False} if restricted else {}),
             )
             cfg = resolved
+            if gate is not None:
+                if resolved.runtime_profile != "standard" or resolved.run_path != "chat":
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
+                cfg.conversation_gate = gate
             if command is not None:
                 conversation = await require_private_conversation(
                     db, queued.conversation_id, context
@@ -184,8 +197,12 @@ async def _launch_claimed_input(
                 )
                 if config_transform is not None:
                     cfg = config_transform(resolved)
+        except GateRejected as exc:
+            error_code = exc.code
         except (AppError, HTTPException, ValueError) as exc:
-            logger.warning("queued input rehydration failed input_id=%s", input_id, exc_info=True)
+            logger.warning(
+                "queued input rehydration failed input_id=%s", input_id, exc_info=not protected
+            )
             if isinstance(exc, commands.CommandUnavailable):
                 error_code = "run_command_unavailable"
             elif isinstance(exc, AppError) and exc.code in {
@@ -208,7 +225,9 @@ async def _launch_claimed_input(
                 )
             except HTTPException:
                 logger.warning(
-                    "queued resource context unavailable input_id=%s", input_id, exc_info=True
+                    "queued resource context unavailable input_id=%s",
+                    input_id,
+                    exc_info=not protected,
                 )
                 error_code = "queue_resource_context_unavailable"
         attachment_ids = (

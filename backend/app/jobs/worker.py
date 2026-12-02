@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.conversation_runs.site import RUN_JOB, RUN_JOBS, serve_runs, stop_serving
+from app.conversation_runs.site import CHAT_JOBS, RUN_JOBS, serve_runs, stop_serving
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service, wake
 from app.jobs.context import JobContext
@@ -219,7 +219,7 @@ class Worker:
         def watch_deadline(deadline: float) -> None:
             nonlocal expiry
             context.lease_deadline = deadline
-            if claim.type == RUN_JOB:
+            if claim.type in CHAT_JOBS:
                 if expiry is not None:
                     expiry.cancel()
                 expiry = loop.call_at(deadline, context.lease_lost.set)

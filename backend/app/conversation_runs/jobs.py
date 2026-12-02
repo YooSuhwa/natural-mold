@@ -1,4 +1,4 @@
-"""The ``conversation.run`` job: a worker holds one accepted run until it has ended.
+"""A chat worker holds one accepted run until it has ended.
 
 The job carries references only (the run, and the queued input it was claimed from). The
 worker rebuilds everything else through the same reauthorizing launch the API uses, so a
@@ -19,14 +19,20 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Row, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_input_scope import input_bound_to_run, owned_input_predicate
 from app.authz.org_context import OrgContext
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
-from app.conversation_runs.site import RUN_JOB
+from app.conversation_runs.site import CHAT_JOBS, GATED_RUN_JOB, RUN_JOB
+from app.guardrails.pinning import (
+    ADMISSION_METADATA_KEY,
+    restore_admission_policy,
+)
 from app.jobs import registry, service
 from app.jobs.context import JobContext
 from app.jobs.registry import JobFailed
@@ -40,6 +46,62 @@ _START_TRIES: Final = 3
 # A takeover that did not happen (not stale enough for its owner check, not enrolled, or
 # refused) is not asked again every second.
 _TAKEOVER_SECONDS: Final = 15.0
+
+
+def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
+    run = ConversationRun
+    queued = ConversationRunInput
+    return (
+        select(
+            run.status,
+            run.is_active,
+            run.source,
+            run.metadata_json["queue_input_id"].as_string().label("queued_ref"),
+            run.metadata_json[ADMISSION_METADATA_KEY].label("run_pin"),
+            # Both supported databases distinguish an absent key from JSON null with ->.
+            run.metadata_json.op("->")(ADMISSION_METADATA_KEY).is_not(None).label("has_run_pin"),
+            func.coalesce(run.heartbeat_at, run.started_at, run.created_at).label("beat"),
+            queued.id.label("input_id"),
+            queued.status.label("input_status"),
+            (run.agent_id == queued.agent_id).label("agent_matches"),
+            queued.admission_policy_snapshot,
+            queued.admission_policy_version,
+            queued.admission_detector_version,
+            queued.admission_inspection_status,
+        )
+        .select_from(run)
+        .outerjoin(queued, input_bound_to_run())
+        .where(
+            run.id == run_id,
+            run.user_id == context.user_id,
+            run.org_id == context.org_id,
+            run.tenant_id == context.tenant_id,
+        )
+    )
+
+
+def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | None) -> str:
+    if row.queued_ref is not None and (input_id is None or row.queued_ref != str(input_id)):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    if input_id is not None and (
+        row.input_id != input_id
+        or not row.agent_matches
+        or (row.is_active and row.input_status != "claimed")
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    policy = restore_admission_policy(
+        tenant_id,
+        version=row.admission_policy_version,
+        inspection=row.admission_inspection_status,
+        detector=row.admission_detector_version,
+        snapshot=row.admission_policy_snapshot,
+    )
+    if policy is not None and policy.mode == "off":
+        policy = None
+    run_policy = GatePolicy.from_snapshot(tenant_id, row.run_pin) if row.has_run_pin else None
+    if policy != run_policy or (policy is not None and input_id is None):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return GATED_RUN_JOB if policy is not None else RUN_JOB
 
 
 async def enqueue_run(
@@ -56,6 +118,8 @@ async def enqueue_run(
     """
     from app.async_tasks import slots
 
+    binding = (await db.execute(_run_binding(context, run_id))).one()
+    job_type = _bound_job_type(binding, context.tenant_id, input_id)
     payload = {"run_id": str(run_id)}
     if input_id is not None:
         payload["input_id"] = str(input_id)
@@ -63,7 +127,7 @@ async def enqueue_run(
         db,
         context,
         service.EnqueueRequest(
-            RUN_JOB,
+            job_type,
             payload,
             resource_id=str(run_id),
             idempotency_key=str(run_id),
@@ -99,40 +163,35 @@ async def _state(
     run_id: uuid.UUID,
     input_id: uuid.UUID | None,
 ) -> tuple[str, bool, datetime, str] | None:
-    run = ConversationRun
-    query = select(
-        run.status,
-        run.is_active,
-        func.coalesce(run.heartbeat_at, run.started_at, run.created_at),
-        run.source,
-    ).where(
-        run.id == run_id,
-        run.user_id == context.actor_id,
-        run.org_id == context.org_id,
-        run.tenant_id == context.tenant_id,
+    if context.type not in CHAT_JOBS or context.actor_id is None:
+        return None
+    owner = OrgContext(user_id=context.actor_id, tenant_id=context.tenant_id, org_id=context.org_id)
+    query = _run_binding(owner, run_id).where(
         select(Job.id)
         .where(
             Job.id == context.job_id,
-            Job.type == RUN_JOB,
+            Job.type == context.type,
             Job.idempotency_key == str(run_id),
             Job.state == "running",
             Job.attempts == context.attempt,
         )
         .exists(),
     )
-    if input_id is not None:
-        bound_input = (
-            select(ConversationRunInput.id)
-            .where(
-                ConversationRunInput.id == input_id,
-                input_bound_to_run(),
-            )
-            .exists()
-        )
-        query = query.where(or_(run.is_active.is_(False), bound_input))
     async with context.session() as db:
         row = (await db.execute(query)).one_or_none()
-    return None if row is None else (row[0], bool(row[1]), row[2], row[3])
+    if row is None:
+        return None
+    if row.is_active:
+        try:
+            expected_type = _bound_job_type(row, context.tenant_id, input_id)
+        except GateRejected:
+            return None
+    else:
+        # Terminal jobs may reconcile after queue retention removed their input.
+        expected_type = GATED_RUN_JOB if row.has_run_pin else RUN_JOB
+    if expected_type != context.type:
+        return None
+    return (row.status, bool(row.is_active), row.beat, row.source)
 
 
 async def _start(run_id: uuid.UUID, input_id: uuid.UUID | None) -> None:
@@ -245,12 +304,13 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
 
 
 def register_jobs() -> None:
-    if registry.get(RUN_JOB) is None:
-        registry.register(
-            registry.JobType(
-                RUN_JOB,
-                run_job,
-                lease_seconds=settings.chat_run_job_lease_seconds,
-                max_attempts=settings.chat_run_recovery_max_attempts + 1,
+    for name in CHAT_JOBS:
+        if registry.get(name) is None:
+            registry.register(
+                registry.JobType(
+                    name,
+                    run_job,
+                    lease_seconds=settings.chat_run_job_lease_seconds,
+                    max_attempts=settings.chat_run_recovery_max_attempts + 1,
+                )
             )
-        )

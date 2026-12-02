@@ -17,6 +17,7 @@ from app.approvals.recording import claim_resume
 from app.approvals.service import ApprovalStale
 from app.authz.conversation_scope import require_conversation_agent_id
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import prepare_delivery_key
 from app.conversation_runs.commands import store_respond
 from app.conversation_runs.jobs import enqueue_stored_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
@@ -27,6 +28,7 @@ from app.schemas.conversation_resume import InputRespondParams
 from app.services import chat_service, conversation_run_service, conversation_run_worker
 from app.services.agent_execution_owner import OwnedExecutionRequest, admit_chat_execution
 from app.services.conversation_audit_service import record_conversation_audit
+from app.services.conversation_continuation_gate import require_unprotected_resume
 from app.services.conversation_pending_interrupts import (
     interrupts_from_tasks,
     load_pending_interrupt_tasks,
@@ -129,6 +131,7 @@ async def resume_conversation(
             message="Resume run requires an interrupted parent run",
         )
 
+    web_resume = await require_unprotected_resume(db, conversation, context, parent_run)
     tasks = await load_pending_interrupt_tasks(db, conversation, user_id=user.id, context=context)
     pending_interrupts = interrupts_from_tasks(tasks)
     validation_error = validate_resume_payload(resume, pending_interrupts)
@@ -150,7 +153,9 @@ async def resume_conversation(
     run_interrupt_id = resume_run_interrupt_id(resume, parent_run.interrupt_id)
 
     try:
-        await chat_service.prepare_resumed_conversation(db, conversation.id, context, resume)
+        await chat_service.prepare_resumed_conversation(
+            db, conversation.id, context, resume, commit_policy_snapshot=not web_resume
+        )
     except ConflictError as exc:
         raise ResumeRefused(
             code=exc.code,
@@ -190,6 +195,13 @@ async def resume_conversation(
     )
 
     try:
+        # Consent and runtime hydration have committed in separate transactions. Recheck
+        # the current policy under the same execution lock that will write the private answer.
+        if web_resume:
+            if handed:
+                await prepare_delivery_key(db, context)
+            await chat_service.require_executable_conversation(db, conversation.id, context)
+            await require_unprotected_resume(db, conversation, context, parent_run)
         accepted = await admit_chat_execution(
             db,
             OwnedExecutionRequest(

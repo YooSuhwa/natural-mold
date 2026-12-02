@@ -10,12 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.policy import product_path_integrated
-from app.conversation_runs.sources import WebInputPath, web_input_path
+from app.conversation_gate.ingress import Admitted
+from app.conversation_gate.policy import current_web_ingress_policy, product_path_integrated
+from app.conversation_runs.sources import web_input_path
 from app.models.agent import Agent
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.organization import Tenant
+from app.schemas.conversation_gate import WEB_PUBLISHED_KEY
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services.ag_ui_queue_branch import bound_ag_ui_input
 from app.services.conversation_run_queue_mutations import (
@@ -101,7 +104,7 @@ async def enqueue_input_with_result(
     sender: InputSender | None = None,
     delivery_key: str | None = None,
     job_child: bool = False,
-    web_path: WebInputPath | None = None,
+    web_admission: Admitted | None = None,
 ) -> EnqueuedConversationInput:
     """Persist an idempotent input without allocating an active run.
 
@@ -116,10 +119,37 @@ async def enqueue_input_with_result(
         conversation_id=conversation_id,
         context=context,
     )
-    if web_path is not None and product_path_integrated("web_ingress"):
-        profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == agent_id))
-        if profile is None or web_input_path(conversation.source, profile) != web_path:
+    if web_admission is not None:
+        registration = (
+            await db.execute(
+                select(Agent.runtime_profile, Tenant.settings)
+                .select_from(Agent)
+                .join(Tenant, Tenant.id == context.tenant_id)
+                .where(Agent.id == agent_id)
+            )
+        ).one_or_none()
+        if registration is None:
             raise GateRejected(GateReason.STALE_POLICY)
+        actual_path = web_input_path(conversation.source, registration.runtime_profile)
+        if not isinstance(registration.settings, dict):
+            raise GateRejected(GateReason.STALE_POLICY)
+        published = registration.settings.get(WEB_PUBLISHED_KEY, False)
+        if type(published) is not bool:
+            raise GateRejected(GateReason.STALE_POLICY)
+        available = product_path_integrated("web_ingress")
+        if (available or published) and actual_path != web_admission.scope.path:
+            raise GateRejected(GateReason.STALE_POLICY)
+        if actual_path == "web_ingress" and published:
+            if not available:
+                raise GateRejected(GateReason.ROLLOUT_PAUSED)
+            # A caller-supplied policy, even when it produced a correctly bound
+            # proof, cannot weaken the company's policy at this first write.
+            current = await current_web_ingress_policy(db, context.tenant_id)
+            if (
+                web_admission.inspection_status != "complete"
+                or web_admission.policy_version != current.version
+            ):
+                raise GateRejected(GateReason.STALE_POLICY)
     if conversation.source == INDEPENDENT_JOB_SOURCE and not job_child:
         raise _conflict("Independent job conversations accept only approval resumes")
     await ensure_conversation_runtime_policy(db, ConversationPolicyTarget(conversation.id, context))

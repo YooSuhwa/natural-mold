@@ -102,6 +102,7 @@ function ConversationGateForm({
   const update = useUpdateConversationGateSettings(tenantId)
   const [draft, setDraft] = useState(settings.configured)
   const disabled = !isAdmin || update.isPending
+  const pendingPublication = settings.effective.web_ingress === 'pending'
   const dirty =
     draft.web_mode !== settings.configured.web_mode ||
     draft.on_detection !== settings.configured.on_detection ||
@@ -164,8 +165,11 @@ function ConversationGateForm({
           />
         </FormFieldShell>
         {isAdmin ? (
-          <Button disabled={!dirty || update.isPending} onClick={() => void save()}>
-            {t('save')}
+          <Button
+            disabled={(!dirty && !pendingPublication) || update.isPending}
+            onClick={() => void save()}
+          >
+            {pendingPublication && !dirty ? t('publish') : t('save')}
           </Button>
         ) : null}
       </div>

@@ -154,7 +154,7 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     render(<CompanyGuardrailsContent />)
 
     await userEvent.click(await screen.findByRole('button', { name: '강제 적용', exact: true }))
-    await userEvent.click(screen.getByRole('button', { name: '한국어 모델 검사' }))
+    await userEvent.click(screen.getByRole('button', { name: '설치 내부의 한국어 모델로 검사' }))
     await userEvent.click(screen.getByRole('button', { name: '전체 차단' }))
     await userEvent.click(screen.getByRole('switch', { name: '원문 보관 금지' }))
     await userEvent.click(screen.getByRole('button', { name: '채팅 보호 설정 저장' }))
@@ -167,6 +167,77 @@ describe('CompanyGuardrailsContent (회사 가드레일)', () => {
     expect(screen.getByRole('button', { name: '채팅 보호 설정 저장' })).toBeDisabled()
     expect(screen.getAllByText('미적용 · 보호 경로 미연결')).toHaveLength(6)
     expect(screen.getByText('외부 Agent API')).toBeVisible()
+  })
+
+  it('lets an admin publish saved settings with the current version and no edits', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    const pending: ConversationGateSettings = {
+      ...gateSettings,
+      configured: { ...gateSettings.configured, web_mode: 'enforce', prohibit_original: true },
+      effective: { ...gateSettings.effective, web_ingress: 'pending', web_output: 'pending' },
+    }
+    const published: ConversationGateSettings = {
+      ...pending,
+      effective: { ...pending.effective, web_ingress: 'enforce', web_output: 'enforce' },
+      updated_at: '2026-12-02T05:00:00Z',
+    }
+    guardrailsApi.getConversationGate.mockResolvedValueOnce(pending).mockResolvedValue(published)
+    guardrailsApi.putConversationGate.mockResolvedValue(published)
+    render(<CompanyGuardrailsContent />)
+
+    const publish = await screen.findByRole('button', { name: '저장한 설정 적용' })
+    expect(publish).toBeEnabled()
+    expect(screen.getByText(/파일 첨부와 자료 인용은 접수되지 않습니다/)).toBeVisible()
+    expect(screen.getAllByText('회사 관리자의 적용 대기 중')).toHaveLength(2)
+    await userEvent.click(publish)
+    expect(guardrailsApi.putConversationGate).toHaveBeenCalledWith(
+      'tenant-1',
+      pending.configured,
+      VERSION,
+    )
+    expect(await screen.findAllByText('강제 적용 중')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '채팅 보호 설정 저장' })).toBeDisabled()
+  })
+
+  it('keeps saved settings pending when worker readiness prevents publication', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('admin'))
+    guardrailsApi.getConversationGate.mockResolvedValue({
+      ...gateSettings,
+      configured: { ...gateSettings.configured, web_mode: 'enforce' },
+      effective: { ...gateSettings.effective, web_ingress: 'pending', web_output: 'pending' },
+    } satisfies ConversationGateSettings)
+    guardrailsApi.putConversationGate.mockRejectedValue(
+      new ApiError(503, 'CONVERSATION_GATE_WORKER_INCOMPATIBLE', 'worker unavailable'),
+    )
+    render(<CompanyGuardrailsContent />)
+
+    const publish = await screen.findByRole('button', { name: '저장한 설정 적용' })
+    await userEvent.click(publish)
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '채팅 워커의 호환성을 확인할 수 없어 설정을 적용하지 못했습니다. 운영자가 모든 채팅 워커의 버전과 연결 상태를 확인한 뒤 다시 적용해 주세요.',
+      ),
+    )
+    expect(screen.getAllByText('회사 관리자의 적용 대기 중')).toHaveLength(2)
+    expect(screen.queryByText('강제 적용 중')).not.toBeInTheDocument()
+    expect(publish).toBeEnabled()
+  })
+
+  it('shows members when new requests are paused while protected output is still enforced', async () => {
+    orgApiMock.tenantsApi.overview.mockResolvedValue(makeOverview('member'))
+    guardrailsApi.getConversationGate.mockResolvedValue({
+      ...gateSettings,
+      configured: { ...gateSettings.configured, web_mode: 'enforce', prohibit_original: true },
+      effective: { ...gateSettings.effective, web_ingress: 'paused', web_output: 'enforce' },
+    } satisfies ConversationGateSettings)
+    render(<CompanyGuardrailsContent />)
+
+    const ingress = await screen.findByText('일반 웹 채팅 텍스트 입력 저장')
+    expect(ingress.nextElementSibling).toHaveTextContent('신규 접수 일시 중지')
+    const output = screen.getByText('일반 웹 채팅 텍스트 답변·재생')
+    expect(output.nextElementSibling).toHaveTextContent('강제 적용 중')
+    expect(screen.queryByRole('button', { name: '저장한 설정 적용' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '채팅 보호 설정 저장' })).not.toBeInTheDocument()
   })
 
   it.each([

@@ -345,6 +345,7 @@ def build_preparation_inputs(
         else (),
     )
     return PreparationInputs(
+        conversation_gate=cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
         private_summary_history=isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat",
         independent_job=cfg.independent_job,
         thread_id=cfg.thread_id,

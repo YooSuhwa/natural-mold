@@ -325,7 +325,7 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,trigger.run,agent_api.run
 
 # Frontend (http://localhost:3000), in another terminal
 cd frontend

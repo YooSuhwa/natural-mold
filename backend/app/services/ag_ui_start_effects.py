@@ -13,6 +13,8 @@ from app.authz.conversation_run_scope import RunExecutionTarget, lock_executable
 from app.authz.conversation_scope import require_conversation_agent_id, require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.run_decisions import fresh_run_decision_scope
+from app.conversation_gate.decisions import record_admitted_action
+from app.conversation_gate.ingress import Admitted
 from app.dependencies import CurrentUser
 from app.error_codes import conversation_not_found, file_not_found
 from app.models.conversation import Conversation
@@ -33,6 +35,7 @@ async def authorize_start_attachments(
     attachment_ids: list[UUID],
     *,
     require_linked: bool = False,
+    lock: bool = True,
 ) -> None:
     """Reserve every upload for this transaction before authorizing any admission effect."""
     if not attachment_ids:
@@ -42,7 +45,7 @@ async def authorize_start_attachments(
     binding = MessageAttachment.conversation_id == conversation_id
     if not require_linked:
         binding = or_(binding, MessageAttachment.conversation_id.is_(None))
-    authorized = await db.scalars(
+    query = (
         select(MessageAttachment.id)
         .where(
             MessageAttachment.id.in_(expected),
@@ -50,10 +53,11 @@ async def authorize_start_attachments(
             binding,
         )
         .order_by(MessageAttachment.id)
-        .with_for_update(of=MessageAttachment)
         .execution_options(autoflush=False)
     )
-    if set(authorized) != expected:
+    if lock:
+        query = query.with_for_update(of=MessageAttachment)
+    if set(await db.scalars(query)) != expected:
         raise file_not_found()
 
 
@@ -69,6 +73,7 @@ async def apply_start_effects(
     source: str,
     cfg: AgentConfig,
     queued_input: ConversationRunInput | None = None,
+    admitted: Admitted | None = None,
     run_id: UUID | None = None,
 ) -> None:
     if conversation.source == "draft":
@@ -80,19 +85,22 @@ async def apply_start_effects(
             db, ConversationAutoTitle(conversation.id, context, message_preview)
         )
     await chat_service.touch_conversation(db, conversation.id, context)
-    await record_conversation_audit(
-        db,
-        user=user,
-        request=request,
-        action="conversation.message_send",
-        conversation_id=conversation.id,
-        agent_id=require_conversation_agent_id(conversation),
-        metadata={
-            "content_length": len(message_preview or ""),
-            "attachment_count": len(attachment_ids),
-            "source": source,
-        },
-    )
+    if admitted is not None:
+        await record_admitted_action(db, admitted, "conversation.message_send")
+    else:
+        await record_conversation_audit(
+            db,
+            user=user,
+            request=request,
+            action="conversation.message_send",
+            conversation_id=conversation.id,
+            agent_id=require_conversation_agent_id(conversation),
+            metadata={
+                "content_length": len(message_preview or ""),
+                "attachment_count": len(attachment_ids),
+                "source": source,
+            },
+        )
     if not attachment_ids:
         return
     await chat_service.link_attachments_to_conversation(

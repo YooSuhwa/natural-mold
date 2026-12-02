@@ -334,7 +334,7 @@ The API accepts input and delivers results; a run can execute in a separate job 
 three job types, one job per run or firing: `conversation.run` (chat runs), `trigger.run`
 (scheduled and "run now" trigger firings) and `agent_api.run` (blocking and streaming Agent API calls).
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run` and has its
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,trigger.run,agent_api.run` and has its
 own concurrency (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker takes none of these
 types, so workflow and memory jobs keep their slots. The decision is made per job type:
 work is handed over only while a worker that takes its type is alive, otherwise it

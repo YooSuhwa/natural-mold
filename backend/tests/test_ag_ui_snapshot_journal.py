@@ -119,7 +119,7 @@ async def test_legacy_chat_reopens_with_exact_terminal_cursor(
     pos = parse_cursor(first.cursor, target.scope)
     assert (pos.kind, pos.ordinal) == ("terminal", 3)
     page = await read_journal_page(db, conversation=chat, physical_run_id=run.id)
-    live = CommittedProjection(target, ()).fold(target, page, CurrentReadInterrupts())
+    live = await CommittedProjection(target, ()).fold(target, page, CurrentReadInterrupts())
     terminal = live.frames[-1]
     assert record is not None and terminal.generation == str(record.id)
     assert terminal.source_id == "finish" and terminal.event["type"] == "RUN_FINISHED"

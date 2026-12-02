@@ -1,3 +1,5 @@
+import { conversationGateFailure, type ConversationGateNotice } from './conversation-gate-error'
+
 const recoveryErrorCodes = [
   'recovery_effect_unconfirmed',
   'recovery_steer_unconfirmed',
@@ -18,10 +20,10 @@ const recoveryErrorCodes = [
   'model_refused',
 ] as const
 
-export type RecoveryErrorCode = (typeof recoveryErrorCodes)[number]
+export type RecoveryErrorCode = (typeof recoveryErrorCodes)[number] | ConversationGateNotice
 
 export function recoveryErrorCode(value: unknown): RecoveryErrorCode | undefined {
-  return recoveryErrorCodes.find((code) => code === value)
+  return conversationGateFailure(value)?.notice ?? recoveryErrorCodes.find((code) => code === value)
 }
 
 /** Require review before replaying input with prior effects, output, or an exhausted send budget. */

@@ -3,9 +3,9 @@
 ``chat_run_execution`` is the operator's one switch for every path that has been moved.
 A run goes to a worker only while a worker that takes its job type is alive (chat runs
 ``conversation.run``, trigger firings ``trigger.run``, Agent API runs ``agent_api.run``);
-otherwise it runs in the process that accepted it, as before. Once a run has a job it
-stays with the workers while its type is served. Background tasks started by an agent
-require a worker for their whole lifetime, including after the last worker goes away.
+otherwise it runs in the process that accepted it. Agent-started background tasks and
+protected chat jobs (``conversation.run@v2``) keep their worker assignment when the last
+compatible worker goes away.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from datetime import timedelta
 from typing import Any, Final
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -30,11 +31,13 @@ from app.models.independent_chat_job import IndependentChatJob
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 RUN_JOB: Final = "conversation.run"
+GATED_RUN_JOB: Final = "conversation.run@v2"
+CHAT_JOBS: Final = (RUN_JOB, GATED_RUN_JOB)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
 # What a run worker serves. Other workers never take these: agent runs have their own
 # workers and concurrency budget.
-RUN_JOBS: Final = (RUN_JOB, TRIGGER_JOB, API_JOB)
+RUN_JOBS: Final = (*CHAT_JOBS, TRIGGER_JOB, API_JOB)
 # A worker beats once per poll; this many misses and it is treated as gone.
 _ALIVE: Final = timedelta(seconds=30)
 _CACHE_SECONDS: Final = 5.0
@@ -93,12 +96,29 @@ def forget_workers() -> None:
 
 async def worker_alive(db: AsyncSession, job_type: str = RUN_JOB) -> bool:
     """A worker that takes ``job_type`` has reported recently (platform session)."""
+    return any(job_type in types for types in await _live_worker_types(db))
+
+
+async def _live_worker_types(db: AsyncSession) -> list[list[str]]:
     rows = await db.scalars(
         select(JobWorker.job_types).where(
             JobWorker.heartbeat_at >= service.queue_clock(db, offset=-_ALIVE)
         )
     )
-    return any(job_type in types for types in rows)
+    return list(rows)
+
+
+async def require_gate_capable_workers(platform: Callable[[], Any]) -> None:
+    """Check the fleet anew before enabling or admitting a protected web turn."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    try:
+        async with platform() as db:
+            fleet = await _live_worker_types(db)
+    except SQLAlchemyError:
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE) from None
+    if any(RUN_JOB in types and GATED_RUN_JOB not in types for types in fleet):
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 
 
 async def run_worker_alive(platform: Callable[[], Any], job_type: str = RUN_JOB) -> bool:
@@ -108,9 +128,11 @@ async def run_worker_alive(platform: Callable[[], Any], job_type: str = RUN_JOB)
     if seen is not None and time.monotonic() - seen[0] < _CACHE_SECONDS:
         return seen[1]
     async with platform() as db:
-        alive = await worker_alive(db, job_type)
-    _seen[job_type] = (time.monotonic(), alive)
-    return alive
+        fleet = await _live_worker_types(db)
+    checked = time.monotonic()
+    for name in CHAT_JOBS if job_type in CHAT_JOBS else (job_type,):
+        _seen[name] = (checked, any(name in types for types in fleet))
+    return _seen[job_type][1]
 
 
 async def runs_on_worker(platform: Callable[[], Any], job_type: str = RUN_JOB) -> bool:
@@ -145,10 +167,10 @@ async def runs_held_by_workers(
 
     A run with an unfinished job is theirs while a worker holds the job's lease or a worker
     for its job type is alive to take it. A job nobody can take (the last such worker is
-    gone) holds nothing: the run goes back to the process that accepted it, or to the
-    stale sweep. A chat run's job is keyed by the run; a blocking Agent API run's job
-    names the run as its resource. An agent-started background task waits for a worker
-    even when the last worker is gone.
+    gone) usually returns its run to the accepting process or the stale sweep. Protected
+    chat jobs and agent-started background tasks wait for a compatible worker even during
+    an outage. Chat jobs are keyed by run ID. A blocking Agent API job names its run as
+    its resource.
     """
     if not run_ids:
         return set()
@@ -163,7 +185,7 @@ async def runs_held_by_workers(
             ).where(
                 Job.state.notin_(TERMINAL_STATES),
                 or_(
-                    and_(Job.type == RUN_JOB, Job.idempotency_key.in_(keys)),
+                    and_(Job.type.in_(CHAT_JOBS), Job.idempotency_key.in_(keys)),
                     and_(Job.type == API_JOB, Job.resource_id.in_(keys)),
                 ),
             )
@@ -174,8 +196,10 @@ async def runs_held_by_workers(
     held: set[uuid.UUID] = set()
     without_worker: list[uuid.UUID] = []
     for job_type, key, resource, leased in rows:
-        run_key = key if job_type == RUN_JOB else resource
-        if run_key and (leased or await run_worker_alive(platform, job_type)):
+        run_key = key if job_type in CHAT_JOBS else resource
+        if run_key and (
+            job_type == GATED_RUN_JOB or leased or await run_worker_alive(platform, job_type)
+        ):
             held.add(uuid.UUID(run_key))
         elif run_key and job_type == RUN_JOB:
             without_worker.append(uuid.UUID(run_key))

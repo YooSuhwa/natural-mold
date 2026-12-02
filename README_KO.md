@@ -245,7 +245,7 @@ uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # 런 워커, 새 터미널에서 저장소 루트 기준
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,trigger.run,agent_api.run
 
 # 프론트엔드 (http://localhost:3000), 다른 터미널에서
 cd frontend

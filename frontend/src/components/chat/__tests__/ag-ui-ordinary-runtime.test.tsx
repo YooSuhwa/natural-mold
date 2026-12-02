@@ -1,4 +1,5 @@
 import * as navigation from 'next/navigation'
+import { toast } from 'sonner'
 import { cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
@@ -14,6 +15,7 @@ import {
   confirmName,
 } from '../../../../tests/ag-ui/ordinary-chat-api'
 import { csrfStore } from '@/lib/auth/csrf'
+import { MoldyAgUiAgent } from '@/lib/ag-ui/moldy-agent'
 import { AgUiRuntimeSection } from '../ag-ui-runtime-section'
 
 function openChat() {
@@ -47,6 +49,91 @@ afterEach(() => {
   csrfStore.clear()
 })
 
+it.each([true, false])(
+  'checks the published policy before the SDK renders user input (protected: %s)',
+  async (protectedInput) => {
+    csrfStore.set('synthetic-csrf')
+    installChatApi({ textOnly: true })
+    const fetchFixture = globalThis.fetch
+    const version = 'c'.repeat(64)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await fetchFixture(input, init)
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+        .pathname
+      if (!protectedInput) return response
+      if (path.endsWith('/ag-ui/snapshot'))
+        return Response.json({ ...(await response.json()), outputPolicyVersion: version })
+      if (path.endsWith('/ag-ui/runs'))
+        response.headers.set('X-Moldy-Output-Policy-Version', version)
+      return response
+    })
+    const release = Promise.withResolvers<void>()
+    const originalRun = MoldyAgUiAgent.prototype.runAgent
+    const run = vi.spyOn(MoldyAgUiAgent.prototype, 'runAgent').mockImplementation(async function (
+      this: MoldyAgUiAgent,
+      ...args
+    ) {
+      // Hold the transport before it gets a chance to clear the SDK's synchronous append.
+      await release.promise
+      return originalRun.apply(this, args)
+    })
+    const user = userEvent.setup()
+    const raw = 'synthetic-optimistic@example.test'
+    openChat()
+    await user.type(await screen.findByRole('textbox'), raw)
+    await waitFor(() => expect(screen.getByRole('button', { name: '전송' })).toBeEnabled())
+    await user.keyboard('{Enter}')
+    try {
+      await waitFor(() => expect(run).toHaveBeenCalledOnce())
+      if (protectedInput) {
+        expect(document.querySelector('[data-moldy-message-role="user"]')).toBeNull()
+        expect(document.body).not.toHaveTextContent(raw)
+        await user.keyboard('{ArrowUp}')
+        expect(screen.getByRole('textbox')).not.toHaveValue(raw)
+      } else {
+        expect(await screen.findByText(raw)).toBeVisible()
+      }
+    } finally {
+      release.resolve()
+    }
+    expect(await screen.findByText(question)).toBeVisible()
+    expect(document.body).not.toHaveTextContent(raw)
+  },
+)
+
+it('shows a fixed retryable privacy notice when a required check rejects the send', async () => {
+  csrfStore.set('synthetic-csrf')
+  installChatApi()
+  const fetchFixture = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
+    if (url.pathname.endsWith('/ag-ui/runs') && init?.method === 'POST') {
+      return Response.json(
+        {
+          error: {
+            code: 'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+            message: 'synthetic-private-marker',
+          },
+        },
+        { status: 503 },
+      )
+    }
+    return fetchFixture(input, init)
+  })
+  const notify = vi.spyOn(toast, 'error')
+  const user = userEvent.setup()
+  openChat()
+  const composer = await screen.findByRole('textbox')
+  await waitFor(() => expect(composer).toBeEnabled())
+  await user.type(composer, question + '{Enter}')
+  await waitFor(() =>
+    expect(notify).toHaveBeenCalledWith(
+      '개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.',
+    ),
+  )
+  expect(document.body).not.toHaveTextContent('synthetic-private-marker')
+})
+
 it('shows the stale notice for an empty transcript only when its failed run is selected', async () => {
   installChatApi()
   const fetchFixture = globalThis.fetch
@@ -78,7 +165,10 @@ it('shows the stale notice for an empty transcript only when its failed run is s
   expect(screen.getByText('대화를 시작하세요')).toBeVisible()
 })
 
-it('shows the provider refusal notice only on the selected failed run', async () => {
+it.each([
+  ['model_refused', /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/],
+  ['CONVERSATION_GATE_DETECTOR_UNAVAILABLE', /개인정보 보호 검사를 완료하지 못했어요/],
+] as const)('shows the %s notice only on the selected failed run', async (code, notice) => {
   const api = installChatApi()
   const fetchFixture = globalThis.fetch
   const failedRun = '2ec90d68-a572-4fc9-afb6-e683652a0f17'
@@ -91,7 +181,7 @@ it('shows the provider refusal notice only on the selected failed run', async ()
       ...(await response.json()),
       runId: failedRun,
       runStatus: 'failed',
-      errorCode: 'model_refused',
+      errorCode: code,
       failedPhysicalRunId: failedRun,
       latestPhysicalRunId: failedRun,
       selectedPhysicalRunId: selectedRun,
@@ -99,7 +189,6 @@ it('shows the provider refusal notice only on the selected failed run', async ()
   })
 
   const first = openChat()
-  const notice = /모델 제공사의 정책에 따라 이 요청에는 답변하지 않았어요/
   expect(await screen.findByText(notice)).toBeVisible()
   expect(screen.queryByText('대화를 시작하세요')).not.toBeInTheDocument()
   first.unmount()

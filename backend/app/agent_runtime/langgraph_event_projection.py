@@ -24,12 +24,10 @@ class StableEventProjection:
     persistable_event: dict[str, Any]
 
 
-def project_stable_event(event: StoredProtocolEvent, *, next_seq: int) -> StableEventProjection:
-    """Project one normalized record to stable live and persisted contracts."""
-
+def project_wire_event(event: StoredProtocolEvent, *, next_seq: int) -> StoredProtocolEvent:
     sequenced = resequence_protocol_event(event, seq=next_seq) if event["seq"] < next_seq else event
     projected_data = project_offload_egress_data(sequenced["data"])
-    wire_event: StoredProtocolEvent = {
+    return {
         **sequenced,
         "data": redact_protocol_data(
             sequenced["method"],
@@ -37,6 +35,12 @@ def project_stable_event(event: StoredProtocolEvent, *, next_seq: int) -> Stable
             redact_memory=False,
         ),
     }
+
+
+def project_stable_event(event: StoredProtocolEvent, *, next_seq: int) -> StableEventProjection:
+    """Project one normalized record to stable live and persisted contracts."""
+
+    wire_event = project_wire_event(event, next_seq=next_seq)
     return StableEventProjection(
         wire_event=wire_event,
         persistable_event=persistable_wire_protocol_event(wire_event),

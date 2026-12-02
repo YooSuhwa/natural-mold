@@ -20,7 +20,10 @@ CALLERS = {
         "security/ag_ui_delivery_envelope:admit_private_delivery",
         "services/agent_execution_acceptance:admit_chat_execution",
     },
-    "post_to_inbox": {"conversation_runs/inbox:admit_inbox_post"},
+    "post_to_inbox": {
+        "conversation_runs/inbox:admit_inbox_post",
+        "services/ag_ui_start:accept_start",
+    },
     "admit_inbox_post": {
         "async_tasks/results:deliver_result",
         "async_tasks/service:update_task",
@@ -84,6 +87,8 @@ FIRST_WRITERS = {
     "admit_steer": {"conversation_runs/inbox:_record_post"},
     "admit_agent_steer": {"conversation_runs/inbox:_post_agent_input"},
     "input_payload=": {
+        # The queue reader assigns the protected payload to a detached response DTO.
+        "services/conversation_gate_queue_display:visible_queue_inputs",
         "conversation_runs/commands:discard_command",
         "services/conversation_run_delivery:_forget_refused_input",
         "services/conversation_run_queue_mutations:edit_pending_input",

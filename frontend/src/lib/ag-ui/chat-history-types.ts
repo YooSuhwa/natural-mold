@@ -4,6 +4,7 @@ import { ActivitySnapshotEventSchema, InterruptSchema, MessageSchema } from '@ag
 import { z } from 'zod'
 import { parsePartialModelOutput, type PartialModelOutput } from '@/lib/chat/partial-model-output'
 import { recoveryErrorCode } from '@/lib/chat-runs/recovery-error'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 import type { AgUiHistoryChild } from './chat-history-children'
 import type { MessagesEnvelope } from '@/lib/types'
 
@@ -101,6 +102,10 @@ const envelope = z.object({
   threadId: id,
   protocolVersion: z.literal('1.0'),
   projectionVersion: z.literal('1'),
+  outputPolicyVersion: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   checkpointId: nullableId,
   activeTipMessageId: nullableId,
   activeRunId: nullableId,
@@ -517,7 +522,9 @@ export function parseWireChatSnapshot(raw: unknown, expectedThreadId: string): W
     ...snapshot,
     errorCode: standardErrors.has(snapshot.errorCode ?? '')
       ? snapshot.errorCode
-      : (recoveryErrorCode(snapshot.errorCode) ?? null),
+      : (conversationGateFailure(snapshot.errorCode)?.code ??
+        recoveryErrorCode(snapshot.errorCode) ??
+        null),
     state: { todos: snapshot.todos },
     subagents: children.map((actor) =>
       actor.legacyInterruptAccess && !legacyOwners.has(actor.subagentRunId)

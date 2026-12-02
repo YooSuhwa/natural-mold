@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from app.hooks.base import CustomHook, HookContext, HookResult
+from app.observability.conversation_privacy import private_chat_diagnostics
 from app.services.spend_writer import SpendEntry, spend_queue
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ class SpendHook(CustomHook):
                 "spend hook failed to enqueue entry (kind=%s req=%s)",
                 ctx.kind,
                 ctx.request_id,
-                exc_info=True,
+                exc_info=not private_chat_diagnostics(),
             )
 
     # Failure path is intentionally ignored — failed calls don't book spend

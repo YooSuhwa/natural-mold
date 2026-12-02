@@ -22,7 +22,7 @@ def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _label(value: Any) -> str | None:
+def model_usage_label(value: Any) -> str | None:
     if isinstance(value, str) and _MODEL_LABEL.fullmatch(value) and "://" not in value:
         return value
     return None
@@ -71,7 +71,10 @@ class _Call:
         )
 
 
-def _message_sample(data: Mapping[str, Any], metadata: Mapping[str, Any]) -> TokenUsage | None:
+def message_usage_sample(
+    data: Mapping[str, Any], metadata: Mapping[str, Any]
+) -> tuple[TokenUsage, Mapping[str, Any]] | None:
+    """Select the measured counts and the provider snapshot those counts came from."""
     # A provider can leave zero placeholders in the chunk and report actual
     # totals in its sibling stream metadata. A usable direct snapshot wins.
     zero_sample = None
@@ -112,8 +115,8 @@ def _message_sample(data: Mapping[str, Any], metadata: Mapping[str, Any]) -> Tok
         if sample is None or sample.input_tokens is None or sample.output_tokens is None:
             continue
         if sample.input_tokens or sample.output_tokens:
-            return sample
-        zero_sample = sample
+            return sample, usage
+        zero_sample = (sample, usage)
     return zero_sample
 
 
@@ -156,21 +159,22 @@ class RunUsage:
         metadata = _mapping(data.get("metadata"))
         response = _mapping(data.get("response_metadata"))
         call.provider = (
-            _label(response.get("model_provider") or metadata.get("model_provider"))
-            or _label(metadata.get("provider"))
+            model_usage_label(response.get("model_provider") or metadata.get("model_provider"))
+            or model_usage_label(metadata.get("provider"))
             or call.provider
-            or _label(metadata.get("ls_provider"))
+            or model_usage_label(metadata.get("ls_provider"))
         )
         call.model = (
-            _label(
+            model_usage_label(
                 response.get("model_name") or response.get("model") or metadata.get("model_name")
             )
-            or _label(metadata.get("model"))
+            or model_usage_label(metadata.get("model"))
             or call.model
-            or _label(metadata.get("ls_model_name"))
+            or model_usage_label(metadata.get("ls_model_name"))
         )
-        sample = _message_sample(data, metadata)
-        if sample is not None:
+        measured = message_usage_sample(data, metadata)
+        if measured is not None:
+            sample, _ = measured
             call.sample(sample)
             if event_id:
                 # collect_protocol_usage_event uses id/assistant_msg_id for the
@@ -205,11 +209,12 @@ class RunUsage:
             }
             metadata = _mapping(message.get("metadata"))
             if usage_mapping(message) or usage_mapping(metadata):
-                sample = _message_sample(message, metadata)
+                measured = message_usage_sample(message, metadata)
                 # The writer skips all-zero placeholders and selects the last
                 # nonzero metered message. Unrecognized samples prove nothing.
-                if sample is None:
+                if measured is None:
                     return
+                sample, _ = measured
                 if not (sample.input_tokens or sample.output_tokens):
                     continue
                 if assistant and public:

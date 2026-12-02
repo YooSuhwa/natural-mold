@@ -16,13 +16,16 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.ingress import inspect_public_run_id
+from app.conversation_gate.policy import current_web_output_policy
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.jobs import wake
 from app.models.conversation import Conversation
 from app.services import conversation_stream_service
 from app.services.ag_ui_journal import JournalPage, read_journal_page
-from app.services.ag_ui_read_access import require_read_conversation
+from app.services.ag_ui_read_access import require_read_conversation, require_read_run
 from app.services.ag_ui_read_cursor import CursorPosition, InvalidReadCursor, parse_cursor
 from app.services.ag_ui_read_pending import CurrentReadInterrupts, current_read_interrupts
 from app.services.ag_ui_read_projection import CommittedFrame, CommittedProjection, FrameBatch
@@ -50,6 +53,8 @@ class _Reader:
         self.checked_at = 0.0
         self.pending = CurrentReadInterrupts()
         self.trace_status: str | None = None
+        self.start_position: CursorPosition | None = None
+        self.branch_checkpoint: str | None = None
 
     async def _can_continue(
         self, db: AsyncSession, conversation: Conversation, target: ReadTarget
@@ -62,6 +67,7 @@ class _Reader:
             previous.run.id != target.run.id
             or previous.public_id != target.public_id
             or previous.version != target.version
+            or previous.scope.output_policy_version != target.scope.output_policy_version
             or previous.parent_public_id != target.parent_public_id
             or not set(previous.tool_continuations) <= set(target.tool_continuations)
             or (before.allow_legacy_details and not after.allow_legacy_details)
@@ -119,7 +125,7 @@ class _Reader:
             else:
                 page = JournalPage(old.generation, (), True, False, None)
             # The terminal is emitted only after the real current tail is read.
-            batch = fresh.fold(target, replace(page, has_more=True), CurrentReadInterrupts())
+            batch = await fresh.fold(target, replace(page, has_more=True), CurrentReadInterrupts())
             for frame in batch.frames:
                 if compared < old.frame_count:
                     compared += 1
@@ -135,14 +141,14 @@ class _Reader:
         self.projection = fresh
         return extra
 
-    async def check_delivery(self, frame: CommittedFrame) -> None:
+    async def check_delivery(self, frame: CommittedFrame | None = None) -> None:
         # ASGI's send can block for a slow reader after a batch is prepared.
-        kind = frame.event["type"]
         protected_frame = (
-            "subagentRunId" in frame.event
-            or kind.startswith(("TOOL_", "SUBAGENT_", "ACTIVITY_", "STATE_"))
+            frame is None
+            or "subagentRunId" in frame.event
+            or frame.event["type"].startswith(("TOOL_", "SUBAGENT_", "ACTIVITY_", "STATE_"))
             or frame.kind == "terminal"
-            or (self.target is not None and self.target.delegated)
+            or (self.target is not None and (self.target.delegated or self.target.web_conversation))
         )
         if not protected_frame and time.monotonic() - self.checked_at < 1:
             return
@@ -156,6 +162,25 @@ class _Reader:
                 context=source.context,
                 conversation_id=source.conversation_id,
             )
+            # Root text from an unpublished chat cannot depend on a child, a
+            # widget or an artifact grant. Recheck its owner, run and publication
+            # without rebuilding all the unrelated visibility sets for each token.
+            if (
+                frame is not None
+                and frame.event["type"].startswith("TEXT_MESSAGE_")
+                and "subagentRunId" not in frame.event
+                and self.target is not None
+                and self.target.web_conversation
+                and self.target.output_policy is None
+                and self.target.run is not None
+                and conversation.source in {"ui", "draft"}
+                and conversation.active_branch_checkpoint_id == self.branch_checkpoint
+                and await current_web_output_policy(db, source.context.tenant_id) is None
+            ):
+                await require_read_run(
+                    db, conversation=conversation, context=source.context, run_id=self.target.run.id
+                )
+                return
             current = await resolve_read_target(
                 db,
                 conversation,
@@ -163,14 +188,32 @@ class _Reader:
                 source.public_id,
                 continuation_cache=self.continuation_cache,
             )
+            if (
+                frame is None
+                and self.target is not None
+                and self.target.run is None
+                and current.run is not None
+                and current.input_id is not None
+                and self.target.input_id == current.input_id
+                and self.projection is not None
+                and self.projection.frame_count == 0
+                and self.target.scope.branch_key == current.scope.branch_key
+                and self.target.scope.output_policy_version == current.scope.output_policy_version
+            ):
+                # A worker claimed the same queue entry during HTTP preflight.
+                # No SDK frame exists yet; the next poll opens its physical run.
+                return
             if self.target is None or (
                 current.scope != self.target.scope
-                and not await self._can_continue(db, conversation, current)
+                and (
+                    current.scope.output_policy_version is not None
+                    or not await self._can_continue(db, conversation, current)
+                )
             ):
                 raise snapshot_required()
             # Another tab can consume an approval after the final batch is projected.
             if (
-                frame.kind == "terminal"
+                (frame is None or frame.kind == "terminal")
                 and current.run is not None
                 and current.run.status == "interrupted"
                 and await current_read_interrupts(db, conversation, source.context, current)
@@ -179,7 +222,7 @@ class _Reader:
                 raise snapshot_required()
             self.checked_at = time.monotonic()
 
-    async def poll(self) -> FrameBatch:
+    async def poll(self, *, after: str | None = None) -> FrameBatch:
         source = self.source
         async with tenant_session(
             source.context, maker=conversation_stream_service.async_session
@@ -197,7 +240,18 @@ class _Reader:
                 source.public_id,
                 continuation_cache=self.continuation_cache,
             )
+            if after is not None:
+                # Validate the old scope before reading its first source row.
+                try:
+                    self.start_position = parse_cursor(after, target.scope)
+                except InvalidReadCursor as exc:
+                    raise snapshot_required() from exc
             extra: list[CommittedFrame] = []
+            if (
+                self.target is not None
+                and self.target.scope.output_policy_version != target.scope.output_policy_version
+            ):
+                raise snapshot_required()
             initial = self.projection is None or (
                 self.target is not None and self.target.run is None and target.run is not None
             )
@@ -212,6 +266,7 @@ class _Reader:
             if self.projection is None:
                 raise snapshot_required()
             self.target = target
+            self.branch_checkpoint = conversation.active_branch_checkpoint_id
             page = None
             pending = CurrentReadInterrupts()
             if target.run is not None:
@@ -229,7 +284,7 @@ class _Reader:
                     )
             self.trace_status = page.trace_status if page else None
             self.pending = pending
-            batch = self.projection.fold(target, page, pending)
+            batch = await self.projection.fold(target, page, pending)
             self.checked_at = time.monotonic()
             return FrameBatch(extra + batch.frames, batch.more, batch.terminal) if extra else batch
 
@@ -264,14 +319,6 @@ class _Reader:
                         return
                 await woken.wait(min(remaining, wake.poll_seconds(interval, 1.0)))
 
-    def parse(self, token: str) -> CursorPosition:
-        if self.target is None:
-            raise snapshot_required()
-        try:
-            return parse_cursor(token, self.target.scope)
-        except InvalidReadCursor as exc:
-            raise snapshot_required() from exc
-
 
 def _sse(frame: CommittedFrame) -> bytes:
     return b"id: " + frame.id.encode("ascii") + b"\ndata: " + orjson.dumps(frame.event) + b"\n\n"
@@ -296,6 +343,8 @@ def _headers(target: ReadTarget) -> dict[str, str]:
         headers["X-Run-Id"] = target.public_id
     if target.run is not None:
         headers["X-Moldy-Run-Id"] = str(target.run.id)
+    if target.scope.output_policy_version is not None:
+        headers["X-Moldy-Output-Policy-Version"] = target.scope.output_policy_version
     if target.input_id is not None:
         headers["X-Moldy-Input-Id"] = str(target.input_id)
     if target.input_status is not None:
@@ -325,11 +374,11 @@ async def _stream(reader: _Reader, batch: FrameBatch) -> AsyncIterator[bytes]:
                 return
             batch = await reader.poll()
         except (HTTPException, AppError) as exc:
-            code = (
-                "AG_UI_SNAPSHOT_REQUIRED"
-                if isinstance(exc, AppError) and exc.code == "AG_UI_SNAPSHOT_REQUIRED"
-                else "AG_UI_READ_DENIED"
-            )
+            code = "AG_UI_READ_DENIED"
+            if isinstance(exc, GateRejected) or (
+                isinstance(exc, AppError) and exc.code == "AG_UI_SNAPSHOT_REQUIRED"
+            ):
+                code = exc.code
             yield _end_read(code)
             return
         delay = 0.10 if batch.frames else min(1.0, delay * 1.5)
@@ -345,11 +394,11 @@ async def ag_ui_run_response(
 ) -> StreamingResponse:
     reader = _Reader(ReadRequest(request, context, conversation_id, public_run_id))
     # Preflight scope before response.start so an inaccessible resource is a real 404.
-    first = await reader.poll()
-    if after is not None:
+    first = await reader.poll(after=after)
+    if reader.start_position is not None:
         # The normal SDK starts a new lifecycle verifier per connection; never feed
         # it a suffix that begins in the middle of a message or tool invocation.
-        cursor = reader.parse(after)
+        cursor = reader.start_position
         current = first
         while not any(frame.matches(cursor) for frame in current.frames):
             if not current.more:
@@ -359,9 +408,16 @@ async def ag_ui_run_response(
         # verifier with a newly authorized full stream and RUN_STARTED.
         if current is not first:
             reader = _Reader(reader.source)
-            first = await reader.poll()
+            first = await reader.poll(after=after)
     if reader.target is None:
         raise snapshot_required()
+    if reader.target.web_conversation:
+        policy = reader.target.output_policy
+        if policy is not None and (
+            reader.target.run is None or public_run_id != str(reader.target.run.id)
+        ):
+            await inspect_public_run_id(policy, public_run_id, direction="egress")
+        await reader.check_delivery()
     return StreamingResponse(
         _stream(reader, first), media_type="text/event-stream", headers=_headers(reader.target)
     )
@@ -377,8 +433,8 @@ async def read_frame_page(
     limit: int,
 ) -> dict[str, Any]:
     reader = _Reader(ReadRequest(request, context, conversation_id, public_run_id))
-    batch = await reader.poll()
-    position = reader.parse(after) if after is not None else None
+    batch = await reader.poll(after=after)
+    position = reader.start_position
     found = position is None
     frames: list[dict[str, Any]] = []
     while True:
@@ -390,6 +446,7 @@ async def read_frame_page(
                     raise snapshot_required()
                 continue
             if len(frames) == limit:
+                await reader.check_delivery()
                 return {
                     "frames": frames,
                     "cursor": frames[-1]["id"],
@@ -400,6 +457,7 @@ async def read_frame_page(
         if not batch.more:
             if not found:
                 raise snapshot_required()
+            await reader.check_delivery()
             return {
                 "frames": frames,
                 "cursor": frames[-1]["id"] if frames else after,

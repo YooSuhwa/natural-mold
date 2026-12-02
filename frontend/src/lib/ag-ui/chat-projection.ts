@@ -167,6 +167,7 @@ function restoredRoot(
   selectedCheckpoint: string | null,
   row?: MoldyMessage,
   approvals?: ReturnType<typeof approvalDecisionsForMessage>,
+  outputPolicyVersion?: string,
 ): ThreadMessage {
   const [like] = fromAgUiMessages([record.message, ...extra], {
     showThinking: false,
@@ -185,6 +186,8 @@ function restoredRoot(
     : (row?.branch_index ?? checkpoints?.indexOf(checkpointId ?? '') ?? -1)
   const custom = {
     ...like.metadata?.custom,
+    ...(record.message.role === 'user' &&
+      outputPolicyVersion && { moldyOutputPolicyVersion: outputPolicyVersion }),
     ...(record.message.role === 'user' && isSteerAuthor(record.message.name) && { isSteer: true }),
     ...(record.message.role === 'user' &&
       isInboxAuthor(record.message.name) && { isInboxInput: true }),
@@ -296,6 +299,7 @@ export function buildAgUiChatRepository(
             snapshot.checkpointId,
             row?.role === record.message.role ? row : undefined,
             approvals,
+            snapshot.outputPolicyVersion,
           ),
         )
       }

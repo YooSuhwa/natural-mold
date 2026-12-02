@@ -20,7 +20,7 @@ the input it leaves commit together.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -263,13 +263,13 @@ async def post_to_inbox(
         post = deepcopy(post)
     scope, body = inbox_gate_value(post)
     verified = require_admitted(admitted, scope, body, policy_version=policy_version)
-    receipt = await _record_post(db, post)
+    receipt = await _record_post(db, post, verified)
     if receipt.created and receipt.input is not None:
         pin_admission_guardrails(receipt.input, verified)
     return receipt
 
 
-async def _record_post(db: AsyncSession, post: InboxPost) -> InboxReceipt:
+async def _record_post(db: AsyncSession, post: InboxPost, admitted: Admitted) -> InboxReceipt:
     if isinstance(post, UserMessage):
         stored = await enqueue_input_with_result(
             db,
@@ -282,7 +282,7 @@ async def _record_post(db: AsyncSession, post: InboxPost) -> InboxReceipt:
             checkpoint_id=post.checkpoint_id,
             priority=post.priority,
             input_id=post.input_id,
-            web_path=post.gate_path,
+            web_admission=admitted,
         )
         return InboxReceipt("next_run", stored.created, input=stored.input)
     if isinstance(post, StartedInput):
@@ -461,7 +461,11 @@ class InboxItem:
 
 
 async def list_inbox(
-    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    context: OrgContext,
+    *,
+    input_text: Callable[[dict[str, JsonValue]], str | None] = input_preview,
 ) -> list[InboxItem]:
     """What waits in the conversation, in the order it will be taken.
 
@@ -547,7 +551,7 @@ async def list_inbox(
                 ),
                 status=queued.status,
                 placement="next_run",
-                text=input_preview(queued.input_payload),
+                text=input_text(queued.input_payload),
                 run_id=None,
                 sender_conversation_id=queued.sender_conversation_id,
                 sender_run_id=queued.sender_run_id,

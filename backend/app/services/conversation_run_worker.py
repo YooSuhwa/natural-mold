@@ -19,6 +19,7 @@ from app.agent_runtime import event_names
 from app.agent_runtime.checkpointer import get_checkpointer
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD
+from app.agent_runtime.run_error_codes import protected_stream_error
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_baseline import (
     baseline_completed_tool_call_source_identities,
@@ -46,6 +47,10 @@ from app.exceptions import AppError
 from app.marketplace.redaction import replace_secret_values
 from app.models.conversation import INDEPENDENT_JOB_SOURCE
 from app.models.conversation_run import ConversationRun
+from app.observability.conversation_privacy import (
+    private_chat_diagnostics,
+    protect_chat_observability,
+)
 from app.services import conversation_run_service, thread_branch_service
 from app.services import conversation_stream_service as stream_service
 from app.services.conversation_audit_service import record_conversation_run_audit
@@ -65,7 +70,7 @@ from app.services.conversation_run_delivery import (
     _trace_status_for_run,
 )
 from app.services.conversation_run_execution import AgentStreamExecutor, _run_conversation
-from app.services.conversation_run_fence import RunFence, lock_run_fence
+from app.services.conversation_run_fence import RunFence, RunOwnershipLost, lock_run_fence
 from app.services.conversation_run_interrupts import (
     has_interrupt_events,
     interrupt_id_from_events,
@@ -152,7 +157,7 @@ async def _prepare_run_metrics(
         logger.warning(
             "run metrics checkpoint baseline unavailable conversation_id=%s",
             conversation_id,
-            exc_info=True,
+            exc_info=not private_chat_diagnostics(),
         )
         return RunMetricsAccumulator(
             started_at=started_at,
@@ -211,12 +216,12 @@ async def start_conversation_run(
         from app.services.conversation_goal_worker import configure_goal_runtime
 
         await configure_goal_runtime(session, run, cfg)
-        registry = registry or get_run_task_registry()
+        task_registry = registry or get_run_task_registry()
         if recovery_fence is not None:
             if (
                 recovery_fence.run_id != run_id
                 or recovery_fence.conversation_id != conversation_id
-                or recovery_fence.worker_instance_id != registry.worker_instance_id
+                or recovery_fence.worker_instance_id != task_registry.worker_instance_id
             ):
                 raise conversation_not_found()
             await lock_run_fence(session, recovery_fence)
@@ -225,24 +230,36 @@ async def start_conversation_run(
         )
         if recovery_fence is not None:
             ctx.broker.owner_generation = recovery_fence.generation
-        task = asyncio.create_task(
-            _run_conversation(
-                run_id=run_id,
-                conversation_id=conversation_id,
-                cfg=cfg,
-                user=user,
-                input_payload=input_payload,
-                moldy_source=moldy_source,
-                executor_fn=executor_fn,
-                ctx=ctx,
-                registry=registry,
-                attachment_ids=attachment_ids,
-                config_transform=config_transform,
-                recovery_fence=recovery_fence,
-            ),
-            name=f"conversation-run-{run_id}",
-        )
-        registry.start(run_id, task)
+
+        async def run_owned_task() -> None:
+            try:
+                await _run_conversation(
+                    run_id=run_id,
+                    conversation_id=conversation_id,
+                    cfg=cfg,
+                    user=user,
+                    input_payload=input_payload,
+                    moldy_source=moldy_source,
+                    executor_fn=executor_fn,
+                    ctx=ctx,
+                    registry=task_registry,
+                    attachment_ids=attachment_ids,
+                    config_transform=config_transform,
+                    recovery_fence=recovery_fence,
+                )
+                return
+            except RunOwnershipLost:
+                raise
+            except Exception as exc:
+                if not protect_chat_observability(cfg, source=moldy_source):
+                    raise
+                # Teardown itself can fail after closing the trace scope. The registry
+                # logs uncaught task errors, including their exception chain.
+                safe = protected_stream_error(exc)
+            raise safe
+
+        task = asyncio.create_task(run_owned_task(), name=f"conversation-run-{run_id}")
+        task_registry.start(run_id, task)
     return ctx
 
 

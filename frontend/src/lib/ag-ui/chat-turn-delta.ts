@@ -41,6 +41,7 @@ export function appendAgUiTurn(
   const replyLink = turn.messageLinks.find((link) => link.messageId === reply?.id)
   const oldIds = new Set(previous.messageLinks.map((link) => link.messageId))
   if (
+    turn.outputPolicyVersion !== previous.outputPolicyVersion ||
     !canAppendAgUiTurn(turn) ||
     turn.messages.length !== 2 ||
     input?.role !== 'user' ||
@@ -80,7 +81,9 @@ export function appendAgUiTurn(
     display: {
       ...nextDisplay,
       messages: [
-        ...oldDisplay.messages.map((row) => currentRows.get(row.id) ?? row),
+        ...(previous.outputPolicyVersion
+          ? oldDisplay.messages
+          : oldDisplay.messages.map((row) => currentRows.get(row.id) ?? row)),
         ...nextDisplay.messages,
       ],
       total_estimated_cost:

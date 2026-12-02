@@ -100,6 +100,11 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
         )
         self._resolver = resolver or system_resolver
 
+    async def _addresses(self, host: str, port: int) -> list[str]:
+        if private_allowed(host):
+            return [host]
+        return await public_addresses(normalize_host(host), port, self._resolver)
+
     async def connect_tcp(
         self,
         host: str,
@@ -107,10 +112,8 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
         timeout: float | None = None,  # noqa: ASYNC109 — httpcore backend interface
         **kwargs: Any,
     ) -> httpcore.AsyncNetworkStream:
-        if private_allowed(host):
-            return await self._inner.connect_tcp(host, port, timeout, **kwargs)
         last: Exception | None = None
-        for address in await public_addresses(normalize_host(host), port, self._resolver):
+        for address in await self._addresses(host, port):
             try:
                 return await self._inner.connect_tcp(address, port, timeout, **kwargs)
             except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:

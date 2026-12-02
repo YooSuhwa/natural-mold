@@ -28,6 +28,7 @@ from app.services.chat_resource_context_payload import public_resource_context_f
 from app.services.conversation_run_queue_mutations import (
     queue_input_not_found,
     require_queue_executable,
+    require_unprotected_input,
 )
 from app.services.conversation_run_queue_payload import validate_queue_input_payload
 from app.services.partial_model_output import PARTIAL_OUTPUT_KEY, PARTIAL_STREAM_ERROR
@@ -185,6 +186,8 @@ async def load_retry_start(
     )
     if queued is None:
         raise _retry_conflict()
+    # A retry is a fresh turn; compatibility admission cannot inherit the first turn's pin.
+    await require_unprotected_input(db, queued, context)
     omitted = await validate_ag_ui_queue_delivery(
         db, context, queued, conversation_source=conversation.source
     )

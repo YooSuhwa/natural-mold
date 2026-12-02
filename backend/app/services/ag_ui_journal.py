@@ -16,6 +16,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
+from app.conversation_gate import JOURNAL_POLICY_VERSION
 from app.models.conversation import Conversation
 from app.models.conversation_history import ConversationHistoryEvent, ConversationHistoryManifest
 from app.models.conversation_run import RUN_TERMINAL_STATUSES
@@ -41,6 +42,7 @@ class JournalEntry:
     events: tuple[StoredProtocolEvent, ...]
     legacy_users: tuple[dict[str, Any], ...] = ()
     terminal_status: str | None = None
+    conversation_gate_version: str | None = None
 
 
 EntryProjector = Callable[
@@ -78,6 +80,7 @@ def _entry(
     if not isinstance(source_id, str) or not source_id:
         source_id = f"{record.assistant_msg_id}:{ordinal}"
     terminal = None
+    storage_version = None
     if "event" in raw and "method" not in raw:
         # Older emitters stored root SSE, without v3's first-class namespace.
         # Never relabel a child or another conversation's output as root text.
@@ -146,6 +149,15 @@ def _entry(
             return None
         if not events:
             return None
+        version = raw.get(JOURNAL_POLICY_VERSION)
+        if (
+            isinstance(version, str)
+            and raw.keys() >= StoredProtocolEvent.__required_keys__
+            and type(raw["seq"]) is int
+            and raw["run_id"] == record.assistant_msg_id
+            and raw["thread_id"] == str(record.conversation_id)
+        ):
+            storage_version = version
         for event in events:
             payload = event["data"]
             if (
@@ -173,6 +185,7 @@ def _entry(
         events,
         tuple(users),
         terminal if isinstance(terminal, str) and terminal in RUN_TERMINAL_STATUSES else None,
+        storage_version,
     )
 
 

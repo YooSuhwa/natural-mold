@@ -331,6 +331,29 @@ export function useDurableAgUiHistory({
       needsRead = true
     }
     const offSession = session.subscribe(schedule)
+    const offLocalInput = agent.bindLocalInput({
+      protected: () => Boolean(session.getSnapshot().snapshot?.outputPolicyVersion),
+      replace(id, text, outputPolicyVersion) {
+        const repository = thread.export()
+        const index = repository.messages.findIndex((item) => item.message.id === id)
+        const item = repository.messages[index]
+        if (!item || item.message.role !== 'user') return
+        const { message } = item
+        const messages = [...repository.messages]
+        messages[index] = {
+          ...item,
+          message: {
+            ...message,
+            content: [{ type: 'text', text }],
+            attachments: [],
+            metadata: {
+              custom: outputPolicyVersion ? { moldyOutputPolicyVersion: outputPolicyVersion } : {},
+            },
+          },
+        }
+        thread.import({ ...repository, messages })
+      },
+    })
     const offThread = thread.subscribe(threadChanged)
     // A lost response can finalize HttpAgent after the last observable assistant-ui state update.
     const agentEvents = agent.subscribe({ onRunFinalized: schedule })
@@ -348,6 +371,7 @@ export function useDurableAgUiHistory({
       clearTimeout(timer)
       clearTimeout(accessTimer)
       offSession()
+      offLocalInput()
       offThread()
       agentEvents.unsubscribe()
       window.removeEventListener(MOLDY_BRANCH_SWITCHED_EVENT, branchChanged)

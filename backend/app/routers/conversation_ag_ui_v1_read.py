@@ -20,7 +20,7 @@ from app.services.ag_ui_history_pages import history_page
 from app.services.ag_ui_read import ag_ui_run_response, read_frame_page
 from app.services.ag_ui_read_access import require_read_conversation, require_read_run
 from app.services.ag_ui_read_target import resolve_read_target
-from app.services.ag_ui_snapshot import load_ag_ui_snapshot
+from app.services.ag_ui_snapshot import load_ag_ui_snapshot, require_snapshot_policy
 
 _SSE_RESPONSE: dict[int | str, dict[str, Any]] = {
     200: {"description": "Committed AG-UI lifecycle", "content": {"text/event-stream": {}}}
@@ -53,6 +53,7 @@ async def read_snapshot(
         conversation = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
         )
+        selected = conversation.active_branch_checkpoint_id
         target = (
             await resolve_read_target(db, conversation, context, public_id) if public_id else None
         )
@@ -65,8 +66,15 @@ async def read_snapshot(
             include_display=display,
         )
         # A large history may outlive the incoming credential.
-        await require_read_conversation(
+        current = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
+        )
+        await require_snapshot_policy(
+            db,
+            current,
+            context,
+            version=snapshot.output_policy_version,
+            selected_checkpoint=selected,
         )
         return snapshot
 
@@ -86,10 +94,18 @@ async def read_history_page(
         conversation = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
         )
+        selected = conversation.active_branch_checkpoint_id
         snapshot = await load_ag_ui_snapshot(db, conversation, context, include_display=True)
         page = history_page(snapshot, before=before, turns=turns)
-        await require_read_conversation(
+        current = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
+        )
+        await require_snapshot_policy(
+            db,
+            current,
+            context,
+            version=snapshot.output_policy_version,
+            selected_checkpoint=selected,
         )
         return page
 
@@ -109,6 +125,7 @@ async def read_turn_delta(
         conversation = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
         )
+        selected = conversation.active_branch_checkpoint_id
         turn = await load_ag_ui_snapshot(
             db,
             conversation,
@@ -117,8 +134,11 @@ async def read_turn_delta(
             include_display=True,
             after_checkpoint=after_checkpoint,
         )
-        await require_read_conversation(
+        current = await require_read_conversation(
             db, request=request, context=context, conversation_id=conversation_id
+        )
+        await require_snapshot_policy(
+            db, current, context, version=turn.output_policy_version, selected_checkpoint=selected
         )
         return AgUiTurnDelta(after_checkpoint_id=after_checkpoint, turn=turn)
 

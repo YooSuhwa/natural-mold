@@ -14,17 +14,23 @@ from typing import Any
 from app.agent_runtime.goal_sandbox_scope import goal_sandbox_scope
 from app.agent_runtime.journal_continuity import committed_journal_scope
 from app.agent_runtime.openai_prompt_cache import conversation_prompt_cache
-from app.agent_runtime.run_error_codes import run_error_code
+from app.agent_runtime.run_error_codes import protected_stream_error, run_error_code
 from app.agent_runtime.run_metrics import RunMetricsAccumulator
 from app.agent_runtime.run_metrics_types import TerminalRunState
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_error_messages import public_stream_error_message
+from app.agent_runtime.streaming import StreamErrorRecord
 from app.approvals.recording import record_interrupted_run_best_effort
 from app.approvals.waiters import persist_completed_outputs, settle_best_effort
 from app.authz.worker_conversation_scope import WorkerConversationTarget
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
+from app.observability.conversation_privacy import (
+    conversation_trace_scope,
+    protect_chat_observability,
+)
 from app.services import conversation_stream_service as stream_service
 from app.services.ag_ui_fork_branch import tracks_fork_branch
 from app.services.ag_ui_start_effects import materialize_builder_attachments
@@ -100,6 +106,7 @@ async def _run_conversation(
     # 다시 finalize 하지 않기 위함.
     finalize_needed = recovery_fence is not None
     workerless_cancel_before_start = False
+    rejected_before_start = False
     has_goal_attempt = False
     executor_exhausted_normally = False
     refused_input = RefusedTurnInputs()
@@ -110,6 +117,7 @@ async def _run_conversation(
         trace_sink=ctx.trace_sink,
     )
     run_audit = partial(_record_run_audit, user=user, tenant=cfg.org_context)
+    protected = protect_chat_observability(cfg, source=moldy_source)
     start: prepared_start.PreparedRunStart | None = None
     # All child graph tasks inherit the claimed generation. Every exit unwinds the scope.
     owner_context = contextlib.ExitStack()
@@ -131,6 +139,7 @@ async def _run_conversation(
             started_at=metrics_started_at,
             recovery_fence=recovery_fence,
         )
+        protected = protect_chat_observability(cfg, source=moldy_source)
         run, started = start.run, start.started
         if started and run is not None and run.owner_generation > 0:
             fence = fence_for_run(run)
@@ -157,6 +166,7 @@ async def _run_conversation(
                 )
                 finalize_needed = False
             return
+        owner_context.enter_context(conversation_trace_scope(cfg, source=moldy_source))
         if cfg.runtime_profile == "skill_builder" and attachment_ids:
             async with _tenant_session(cfg.org_context) as session:
                 await materialize_builder_attachments(
@@ -220,15 +230,13 @@ async def _run_conversation(
 
         if ctx.has_stream_error():
             final_status = "failed"
-            # 스트림 도중 실패는 예외로 전파되지 않고 error_sink에 기록된다
-            # (streaming.py에서 public_stream_error_message로 1차 블록리스트 마스킹).
-            # run에 주입된 credential 값 기반 마스킹을 한 번 더 적용해 채팅 에러
-            # 버블이 폴백 대신 구체적 원인을 안전하게 보이게 한다(G2 retry).
-            # _run_metadata는 failed일 때만 이를 노출한다.
-            error_code = run_error_code(ctx.error_sink[0].error, "stream_error")
-            error_message = _redact_run_error_message(
-                ctx.error_sink[0].message or "", cfg.secret_values
-            )
+            if protected:
+                for index, record in enumerate(ctx.error_sink):
+                    safe = protected_stream_error(record.error)
+                    ctx.error_sink[index] = StreamErrorRecord(safe, str(safe))
+            record = ctx.error_sink[0]
+            error_code = run_error_code(record.error, "stream_error")
+            error_message = _redact_run_error_message(record.message or "", cfg.secret_values)
         elif worker_attr("has_interrupt_events")(ctx.trace_sink):
             final_status = "interrupted"
             interrupt_id = worker_attr("interrupt_id_from_events")(ctx.trace_sink)
@@ -248,23 +256,25 @@ async def _run_conversation(
             await _publish_message_end(ctx, status="canceled")
     except Exception as exc:
         registry.mark_finishing(run_id)  # the body ended: a later stop must not tear this
-        # A failed prepared start left the row queued; finalize fails it (I15).
-        finalize_needed = finalize_needed or isinstance(exc, prepared_start.PreparedStartError)
         final_status = "failed"
-        failure = exc
-        error_code = run_error_code(exc, "runtime_error")  # shared code table (M2)
-        # 스트림 바깥 예외(credential 해석/checkpointer/DB 등)는 어떤 마스킹도
-        # 거치지 않았다. public_stream_error_message(블록리스트) + 값 기반
-        # (cfg.secret_values) 2단 마스킹으로 주입된 credential 값 노출을 막는다.
-        # 단 파일경로/DB호스트 등 내부 토폴로지는 이 2단으로 가려지지 않으므로
-        # runtime_error의 error_message는 채팅 버블에 노출하지 않는다(_run_metadata가
-        # stream_error만 노출). 마스킹된 상세는 GET /runs/{id} 운영 경로에만 남고,
-        # 원본 예외는 서버 로그(logger.exception)에만 남는다.
-        error_message = _redact_run_error_message(
-            public_stream_error_message(exc), cfg.secret_values
+        if isinstance(exc, GateRejected):
+            protected = True
+        failure = protected_stream_error(exc) if protected else exc
+        rejected_before_start = (
+            start is None and fence is None and isinstance(failure, GateRejected)
         )
-        logger.exception("conversation run worker failed run_id=%s", run_id)
-        await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
+        finalize_needed = (
+            finalize_needed
+            or rejected_before_start
+            or isinstance(exc, prepared_start.PreparedStartError)
+        )
+        error_code = run_error_code(failure, "runtime_error")
+        error_message = _redact_run_error_message(
+            public_stream_error_message(failure), cfg.secret_values
+        )
+        logger.error("conversation run worker failed run_id=%s", run_id, exc_info=not protected)
+        if not rejected_before_start:
+            await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
     finally:
         registry.mark_finishing(run_id)
         # An activated lease the stream never claimed is closed (idempotent).
@@ -278,7 +288,9 @@ async def _run_conversation(
             except Exception:
                 # A failed poll must not skip closing the broker and the owner context.
                 # The terminal transaction rechecks ownership under its row lock.
-                logger.exception("run heartbeat ended unexpectedly run_id=%s", run_id)
+                logger.error(
+                    "run heartbeat ended unexpectedly run_id=%s", run_id, exc_info=not protected
+                )
 
         if executor_exhausted_normally:
             terminal_delivery.remove_staged_terminal_from_trace()
@@ -301,7 +313,11 @@ async def _run_conversation(
             except RunOwnershipLost:
                 raise
             except Exception:
-                logger.exception("conversation run trace finalization failed run_id=%s", run_id)
+                logger.error(
+                    "conversation run trace finalization failed run_id=%s",
+                    run_id,
+                    exc_info=not protected,
+                )
 
         terminal_status_committed = False
 
@@ -316,6 +332,7 @@ async def _run_conversation(
                 final_run, effective_status = await worker_attr("_transition")(
                     run_id,
                     final_status,
+                    **({"require_unstarted": True} if rejected_before_start else {}),
                     error_code=error_code,
                     error_message=error_message,
                     interrupt_id=interrupt_id,
@@ -381,9 +398,13 @@ async def _run_conversation(
             except RunOwnershipLost:
                 raise
             except Exception:
-                if fence is not None:
+                if fence is not None or rejected_before_start:
                     raise
-                logger.exception("conversation run status finalization failed run_id=%s", run_id)
+                logger.error(
+                    "conversation run status finalization failed run_id=%s",
+                    run_id,
+                    exc_info=not protected,
+                )
                 return final_status
             return effective_status
 
@@ -393,8 +414,13 @@ async def _run_conversation(
                 # Interrupted runs still commit before trace finalization so resume can
                 # find the parent. Other runs keep trace first; a late cancellation is
                 # reconciled inside the subsequent locked transition before queue dispatch.
-                if fence is not None or final_status == "interrupted":
+                commit_first = (
+                    fence is not None or final_status == "interrupted" or rejected_before_start
+                )
+                if commit_first:
                     effective_status = await _finalize_run_status()
+                    if rejected_before_start and terminal_status_committed:
+                        await _publish_error(ctx, "에이전트 실행 중 오류가 발생했습니다.")
                     if effective_status == "interrupted":
                         # The approval inbox's row for each approval interrupt (17.2).
                         await record_interrupted_run_best_effort(
@@ -403,7 +429,7 @@ async def _run_conversation(
 
                 await _finalize_trace_for_status(effective_status)
 
-                if fence is None and final_status != "interrupted":
+                if not commit_first:
                     effective_status = await _finalize_run_status()
                 if (
                     terminal_status_committed
@@ -434,7 +460,9 @@ async def _run_conversation(
                             refused_input.steer_message_ids,
                         )
                     except Exception:
-                        logger.exception("refused input cleanup failed run_id=%s", run_id)
+                        logger.error(
+                            "refused input cleanup failed run_id=%s", run_id, exc_info=not protected
+                        )
 
                 if attachment_ids:
                     # M1 — stamp this send's uploads with the user message id the read
@@ -450,18 +478,25 @@ async def _run_conversation(
                             attachment_ids,
                         )
                     except Exception:
-                        logger.exception("attachment message_id backfill failed run_id=%s", run_id)
+                        logger.error(
+                            "attachment message_id backfill failed run_id=%s",
+                            run_id,
+                            exc_info=not protected,
+                        )
 
         except RunOwnershipLost:
             # The replacement owns terminal decisions, approvals, artifacts and the queue.
+            failure = None
             finalize_needed = False
         except Exception:
             # A recovery sweep can retry after a failed ownership or terminal transaction.
             # The local worker must not schedule further work on that assumption.
-            if fence is None:
+            if fence is None and not rejected_before_start:
                 raise
             finalize_needed = False
-            logger.exception("fenced chat finalization deferred run_id=%s", run_id)
+            logger.error(
+                "fenced chat finalization deferred run_id=%s", run_id, exc_info=not protected
+            )
         finally:
             owner_context.close()
 
@@ -485,7 +520,9 @@ async def _run_conversation(
                 try:
                     await reconcile_committed_goal(run_id, conversation_id, cfg.org_context)
                 except Exception:
-                    logger.exception("goal decision pending recovery run_id=%s", run_id)
+                    logger.error(
+                        "goal decision pending recovery run_id=%s", run_id, exc_info=not protected
+                    )
             from app.conversation_messages.service import reply_after_run
 
             # A request another conversation sent, handled by this run, is answered once.

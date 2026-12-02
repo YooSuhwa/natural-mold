@@ -26,7 +26,14 @@ interface ChatActionOptions {
   onClaimedRun: (physicalRunId: string) => void
   runtimeIsRunning?: boolean
   queueEnabled?: boolean
+  outputPolicyVersion?: string
   conversationCommandsEnabled?: boolean
+}
+
+function newProtectedQueueRequestId(): string {
+  // Public command IDs are opaque. Encode the UUID's ten digits with ten distinct
+  // letters outside a–f so generated values cannot resemble a phone or postal code.
+  return crypto.randomUUID().replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)])
 }
 
 function queuedDraft(message: AppendMessage, requestId: string) {
@@ -54,6 +61,7 @@ export function useAgUiChatActions({
   runtimeIsRunning = false,
   conversationCommandsEnabled = true,
   queueEnabled = conversationCommandsEnabled,
+  outputPolicyVersion,
 }: ChatActionOptions) {
   const { mutateAsync: cancelRun } = useCancelConversationRun(conversationId)
   const chooseCancelScope = useIndependentJobCancelChoice(conversationId)
@@ -108,6 +116,8 @@ export function useAgUiChatActions({
   )
   const { controller: messageQueue, snapshot } = useServerMessageQueue({
     conversationId,
+    outputPolicyVersion,
+    createRequestId: outputPolicyVersion ? newProtectedQueueRequestId : undefined,
     submit,
     onClaimedRun: followClaim,
     resolveRequestInputId,
@@ -125,7 +135,12 @@ export function useAgUiChatActions({
         throw new Error('A chat input is still awaiting confirmation.')
       }
       const previous = scope.draftRequests.get(message)
-      const id = previous?.steer === steer ? previous.id : crypto.randomUUID()
+      const id =
+        previous?.steer === steer
+          ? previous.id
+          : outputPolicyVersion && !steer
+            ? newProtectedQueueRequestId()
+            : crypto.randomUUID()
       scope.draftRequests.set(message, { steer, id })
       const signal = mounted.current.lifetime.signal
       if (steer) await messageQueue.steer(message, id)
@@ -133,7 +148,7 @@ export function useAgUiChatActions({
       await waitForChatQueueReceipt(messageQueue, id, signal)
       scope.draftRequests.delete(message)
     },
-    [messageQueue, queueEnabled, scope],
+    [messageQueue, outputPolicyVersion, queueEnabled, scope],
   )
 
   const retryFailedInput = useCallback(
@@ -255,6 +270,7 @@ export function useAgUiChatActions({
     )
   const actions = useMemo<AgUiChatActions>(
     () => ({
+      outputPolicyVersion,
       attachmentAdapter,
       queueDraft,
       getBranchRunConfig,
@@ -264,6 +280,7 @@ export function useAgUiChatActions({
       canStopActiveRun: Boolean(activeRunId || activePhysicalRunId),
     }),
     [
+      outputPolicyVersion,
       attachmentAdapter,
       queueDraft,
       getBranchRunConfig,

@@ -285,6 +285,7 @@ def create_app() -> FastAPI:
             "X-Conversation-Id",
             "X-Stream-Protocol",
             "X-Moldy-Run-Id",
+            "X-Moldy-Output-Policy-Version",
             "X-Moldy-Message-Id",
             "X-Moldy-Input-Id",
             "X-Moldy-Input-Status",

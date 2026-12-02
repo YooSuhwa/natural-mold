@@ -182,6 +182,9 @@ class PreparedRunResolver:
             runtime_profile=cfg.runtime_profile,
         )
         cfg.guardrail_rules, cfg.tool_risk = pinned.rules, pinned.tool_risk
+        cfg.conversation_gate = (
+            pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None
+        )
         cfg.guardrail_resolved = True
         rules = effective_rules(cfg)
         if has_approval_rules(rules):
@@ -262,6 +265,11 @@ class PreparedRunResolver:
                     "agent_updated_at": agent.updated_at.isoformat() if agent.updated_at else "",
                     "runtime_policy_hash": cfg.runtime_policy.policy_hash,
                     **guardrail_versions(rules, cfg.tool_risk),
+                    **(
+                        {"conversation_gate": cfg.conversation_gate.version}
+                        if cfg.conversation_gate
+                        else {}
+                    ),
                     **resolved.versions,
                 },
                 run_id=str(run.id),

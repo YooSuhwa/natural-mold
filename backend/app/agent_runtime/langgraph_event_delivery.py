@@ -4,23 +4,35 @@ import asyncio
 import logging
 import math
 import time
+from collections.abc import AsyncIterator
+from uuid import uuid4
 
 from app.agent_runtime.event_broker import BrokeredEvent, EventBroker
 from app.agent_runtime.journal_continuity import trim_journal_retry_buffer
 from app.agent_runtime.langgraph_event_projection import (
     annotate_session_consent_eligibility,
-    project_stable_event,
+    project_wire_event,
 )
+from app.agent_runtime.langgraph_message_identity import collect_root_ai_message_id
 from app.agent_runtime.protocol_events import (
     StoredProtocolEvent,
     canonical_input_requested_events,
     format_protocol_sse,
     protocol_event_cursor,
+    resequence_protocol_event,
     to_protocol_wire_event,
 )
-from app.agent_runtime.recovery_stream import RecoveryStreamCursor, state_output_proof
+from app.agent_runtime.protocol_persistence import persistable_wire_protocol_event
+from app.agent_runtime.recovery_stream import (
+    RecoveryStreamCursor,
+    state_fingerprint,
+    state_output_proof,
+)
 from app.agent_runtime.streaming import PersistCallback
 from app.chat_recovery.fence import current_run_fence
+from app.conversation_gate import JOURNAL_POLICY_VERSION
+from app.conversation_gate.native_delivery import NativeOutputGate
+from app.conversation_gate.policy import GatePolicy
 
 logger = logging.getLogger(__name__)
 _FLUSH_BATCH_SIZE = 32
@@ -49,14 +61,27 @@ class ProtocolEventDelivery:
         session_consent_tools: list[str] | None = None,
         continuation: RecoveryStreamCursor | None = None,
         journal_interval: float | None = None,
+        output_policy: GatePolicy | None = None,
+        thread_id: str | None = None,
+        msg_id_sink: list[str] | None = None,
     ) -> None:
         self.run_id = run_id
+        self._msg_id_sink = msg_id_sink
+        self._output_gate = None
+        self._policy_version = None
+        if output_policy is not None and output_policy.mode != "off":
+            if thread_id is None:
+                raise ValueError("Protected output requires a conversation identity")
+            self._output_gate = NativeOutputGate(output_policy, run_id=run_id, thread_id=thread_id)
+            self._policy_version = output_policy.version
         self.trace_sink = trace_sink
         self.broker = broker
         self.persist_callback = persist_callback
         self.session_consent_tools = session_consent_tools
         self.max_emitted_seq = continuation.last_seq if continuation else -1
         self._cursor_ids = set(continuation.event_ids) if continuation else None
+        if self._output_gate is not None and self._cursor_ids is None:
+            self._cursor_ids = set()
         self._durable_callback = None
         if current_run_fence() is not None:
             if persist_callback is None:
@@ -143,7 +168,52 @@ class ProtocolEventDelivery:
         self._persist_task = asyncio.create_task(self._persist_chunk(events))
         self._persist_task.add_done_callback(self._flush_done)
 
+    def read_events[T](self, source: AsyncIterator[T]) -> AsyncIterator[T]:
+        if self._output_gate is None:
+            return source
+        return self._output_gate.read_events(source)
+
+    async def _checked_events(self, event: StoredProtocolEvent) -> list[StoredProtocolEvent]:
+        next_seq = self.max_emitted_seq + 1
+        if self._output_gate is not None and event["method"] in (
+            "messages",
+            "values",
+            "updates",
+            "lifecycle",
+        ):
+            # Redacting individual fragments can hide a longer credential or offload path
+            # from the complete-message check. These channels join original text in RAM,
+            # apply the existing redaction to that text, then run the pinned PII inspection.
+            checked = await self._output_gate.project(event)
+            return [project_wire_event(safe, next_seq=next_seq) for safe in checked]
+        wire_event = project_wire_event(event, next_seq=next_seq)
+        return (
+            [wire_event]
+            if self._output_gate is None
+            else await self._output_gate.project(wire_event)
+        )
+
+    async def is_replayed_state(
+        self, event: StoredProtocolEvent, fingerprint: bytes | None
+    ) -> bool:
+        # Recovery compares the same compacted, checked view as the journal.
+        checked = await self._checked_events(event)
+        return (
+            len(checked) == 1
+            and state_fingerprint(persistable_wire_protocol_event(checked[0])["data"])
+            == fingerprint
+        )
+
     async def emit(self, event: StoredProtocolEvent) -> str:
+        return "".join([chunk async for chunk in self.emit_chunks(event)])
+
+    async def emit_chunks(self, event: StoredProtocolEvent) -> AsyncIterator[str]:
+        for wire_event in await self._checked_events(event):
+            if wire_event["seq"] <= self.max_emitted_seq:
+                wire_event = resequence_protocol_event(wire_event, seq=self.max_emitted_seq + 1)
+            yield await self._emit_wire(wire_event)
+
+    async def _emit_wire(self, wire_event: StoredProtocolEvent) -> str:
         if (
             self._journal_interval is not None
             and not self._closing
@@ -161,9 +231,12 @@ class ProtocolEventDelivery:
                 self._schedule_persist_flush()
         if self._journal_interval is not None and self._closing:
             raise RuntimeError("The event journal is closed")
-        projected = project_stable_event(event, next_seq=self.max_emitted_seq + 1)
-        wire_event: StoredProtocolEvent = projected.wire_event
-        persistable = dict(projected.persistable_event)
+        persistable = persistable_wire_protocol_event(wire_event)
+        # Only the physical run writer may attest to a checked storage projection.
+        if self._policy_version is None:
+            persistable.pop(JOURNAL_POLICY_VERSION, None)
+        else:
+            persistable[JOURNAL_POLICY_VERSION] = self._policy_version
         if self._cursor_ids is not None:
             # Upstream stream IDs (including fallback seq-based IDs) can start
             # again at zero after a process restart. A reused cursor would
@@ -171,6 +244,8 @@ class ProtocolEventDelivery:
             cursor = protocol_event_cursor(wire_event)
             if cursor in self._cursor_ids:
                 cursor = f"{self.run_id}:continued:{wire_event['seq']}"
+                while cursor in self._cursor_ids:
+                    cursor = str(uuid4())
                 wire_event = {**wire_event, "id": cursor, "upstream_event_id": cursor}
                 persistable.update(id=cursor, upstream_event_id=cursor)
             self._cursor_ids.add(cursor)
@@ -189,6 +264,8 @@ class ProtocolEventDelivery:
         if wire_event["method"] == "input.requested":
             self.input_requested_emitted = True
 
+        if self._output_gate is not None:
+            collect_root_ai_message_id(wire_event, self._msg_id_sink)
         self.emitted.append(wire_event)
         if self.trace_sink is not None:
             self.trace_sink.append(persistable)
@@ -214,6 +291,8 @@ class ProtocolEventDelivery:
     async def close(self) -> None:
         """Join partial flushes, retry the remainder once, then close the broker."""
 
+        if self._output_gate is not None:
+            self._output_gate.discard()
         self._closing = True
         if self._journal_timer is not None:
             self._journal_timer.cancel()

@@ -7416,6 +7416,23 @@
               "title": "Conversation Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "input_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Input Id"
+            }
           }
         ],
         "responses": {
@@ -30963,6 +30980,17 @@
           "title": "Messages",
           "type": "array"
         },
+        "outputPolicyVersion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Outputpolicyversion"
+        },
         "partialOutput": {
           "anyOf": [
             {
@@ -37139,6 +37167,8 @@
           "additionalProperties": {
             "enum": [
               "not_applied",
+              "pending",
+              "paused",
               "off",
               "observe",
               "enforce"

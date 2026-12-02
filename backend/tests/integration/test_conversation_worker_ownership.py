@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 
+from app.conversation_runs.site import CHAT_JOBS
 from app.jobs import service
 from app.models.job import Job
 from tests.authz.unit_scope_fixture import unit_context
@@ -70,12 +71,12 @@ async def test_reclaimed_lease_rejects_the_previous_attempt_even_for_the_same_wo
         await engine.dispose()
 
 
+@pytest.mark.parametrize("run_job", CHAT_JOBS)
 async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, run_job: str
 ) -> None:
     from dataclasses import replace
 
-    from app.conversation_runs.site import RUN_JOB
     from app.jobs import registry
     from app.jobs.context import JobContext
     from app.jobs.worker import Worker
@@ -83,8 +84,8 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
     sessions, engine = _postgres_session_factory()
     try:
         user, _, _ = await _seed_conversation(sessions)
-        worker = Worker(worker_id="blocked-heartbeat", maker=sessions, types=(RUN_JOB,))
-        job_type = registry.get(RUN_JOB)
+        worker = Worker(worker_id="blocked-heartbeat", maker=sessions, types=(run_job,))
+        job_type = registry.get(run_job)
         assert job_type
         active, lost = asyncio.Event(), asyncio.Event()
 
@@ -95,11 +96,11 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
             return {"lease_lost": True}
 
         monkeypatch.setitem(
-            registry._TYPES, RUN_JOB, replace(job_type, handler=running, lease_seconds=3)
+            registry._TYPES, run_job, replace(job_type, handler=running, lease_seconds=3)
         )
         async with sessions() as db:
             job = await service.enqueue(
-                db, unit_context(user), service.EnqueueRequest(RUN_JOB, {}), actor_id=user
+                db, unit_context(user), service.EnqueueRequest(run_job, {}), actor_id=user
             )
             job.state, job.attempts, job.locked_by = "running", 1, worker.worker_id
             until = service.now() + timedelta(seconds=3)
@@ -109,7 +110,7 @@ async def test_a_blocked_database_heartbeat_cannot_extend_a_chat_lease_in_memory
                 job.tenant_id,
                 job.org_id,
                 user,
-                RUN_JOB,
+                run_job,
                 1,
                 asyncio.get_running_loop().time() + 3,
             )

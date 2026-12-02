@@ -128,6 +128,86 @@ afterEach(() => {
 })
 
 describe('MoldyAgUiAgent HTTP contract', () => {
+  it.each([
+    [422, 'CONVERSATION_GATE_POLICY_BLOCKED', 'CONVERSATION_GATE_POLICY_BLOCKED', 'gate_blocked'],
+    [
+      503,
+      'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+      'CONVERSATION_GATE_DETECTOR_UNAVAILABLE',
+      'gate_unavailable',
+    ],
+    [422, 'CONVERSATION_GATE_sensitive-marker', 'CONVERSATION_GATE_UNKNOWN', 'gate_blocked'],
+  ] as const)(
+    'passes only the fixed %s gate rejection to the SDK',
+    async (status, code, publicCode, notice) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      intercept(() =>
+        Response.json(
+          {
+            error: {
+              code,
+              message: 'sensitive-marker',
+              details: { retryable: status === 503, input: 'sensitive-marker' },
+            },
+          },
+          { status },
+        ),
+      )
+      const onAccepted = vi.fn()
+      const agent = new MoldyAgUiAgent({
+        conversationId: threadId,
+        gateNotice: (key) => key,
+        onAccepted,
+      })
+      agent.messages = [message]
+      try {
+        await expect(agent.runAgent({ runId: publicRunId })).rejects.toMatchObject({
+          status,
+          code: publicCode,
+          message: notice,
+          details: { retryable: status === 503 },
+        })
+        expect(JSON.stringify(logged.mock.calls)).not.toContain('sensitive-marker')
+        expect(onAccepted).not.toHaveBeenCalled()
+      } finally {
+        logged.mockRestore()
+      }
+    },
+  )
+
+  it('projects gate RUN_ERROR to its public code and notice on reconnect', async () => {
+    const observer = vi.fn()
+    intercept(({ url }) =>
+      url.pathname === base + '/snapshot'
+        ? Response.json(snapshot(publicRunId))
+        : stream([
+            {
+              type: 'RUN_ERROR',
+              message: 'sensitive-marker',
+              code: 'CONVERSATION_GATE_TIMEOUT',
+              rawEvent: { body: 'sensitive-marker' },
+              usage: [{ totalTokens: 5, model: 'sensitive-marker', extension: 'sensitive-marker' }],
+            },
+          ]),
+    )
+    const agent = new MoldyAgUiAgent({
+      conversationId: threadId,
+      gateNotice: (key) => key,
+      onPublicEvent: observer,
+    })
+    await agent.connectAgent({ runId: publicRunId }).catch(() => undefined)
+    expect(observer).toHaveBeenCalledWith(
+      {
+        type: 'RUN_ERROR',
+        code: 'CONVERSATION_GATE_TIMEOUT',
+        message: 'gate_unavailable',
+        usage: [{ totalTokens: 5 }],
+      },
+      { source: 'attach', runId: publicRunId },
+    )
+    expect(JSON.stringify(observer.mock.calls)).not.toContain('sensitive-marker')
+  })
+
   it('reuses the first skill builder run and message across two browser sessions', async () => {
     const initialRunId = `skill-builder-initial:${threadId}`
     const calls = intercept(() => stream(answer(initialRunId), initialRunId))

@@ -298,9 +298,12 @@ export function createAgUiChatSession({
       readSignal.throwIfAborted()
       if (!isCurrent()) throw new SupersededHistoryRead()
       if (snapshot.threadId !== conversationId) throw new Error('Chat history thread mismatch.')
+      const policyChanged =
+        previous && previous.outputPolicyVersion !== snapshot.outputPolicyVersion
+      if (policyChanged) lastResetRunId = null
       const repository = buildAgUiChatRepository(
         snapshot,
-        snapshot.display?.messages ?? getServerMessages(),
+        snapshot.display?.messages ?? (snapshot.outputPolicyVersion ? [] : getServerMessages()),
       )
       const activities = snapshot.activities
       const failedId = snapshot.failedPhysicalRunId ?? null
@@ -333,7 +336,9 @@ export function createAgUiChatSession({
             : null,
         readDenied: false,
         attachBlockedRunId:
-          snapshot.activeRunId === state.attachBlockedRunId ? state.attachBlockedRunId : null,
+          !policyChanged && snapshot.activeRunId === state.attachBlockedRunId
+            ? state.attachBlockedRunId
+            : null,
         activities,
         nativeActivities: restoreAgUiNativeActivities(snapshot),
         liveInboxIds: new Set(
@@ -371,7 +376,10 @@ export function createAgUiChatSession({
       if (!isCurrent()) throw new SupersededHistoryRead()
       if (
         error instanceof ApiError &&
-        (error.status === 401 || error.status === 403 || error.status === 404)
+        (error.status === 401 ||
+          error.status === 403 ||
+          error.status === 404 ||
+          error.code.startsWith('CONVERSATION_GATE_'))
       ) {
         revokeRead()
       }

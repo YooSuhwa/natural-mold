@@ -30,6 +30,7 @@ export function prependHistoryPage(
   const history = older.snapshot
   const olderIds = new Set(history.messageLinks.map((link) => link.messageId))
   if (
+    current.outputPolicyVersion !== history.outputPolicyVersion ||
     older.before !== before ||
     !expectedTip ||
     history.activeTipMessageId !== expectedTip ||

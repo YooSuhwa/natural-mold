@@ -56,6 +56,8 @@ from app.agent_runtime.runtime_preparation_support import (
 )
 from app.agent_runtime.tool_factory import create_builtin_tool
 from app.config import settings
+from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
+from app.conversation_gate.model_middleware import chat_model_build
 from app.database import tenant_session
 from app.guardrails.events import RunScope, parse_uuid
 from app.guardrails.run import effective_rules, guard_for
@@ -366,14 +368,25 @@ async def _prepare_agent(
         and not is_trigger_mode
         else nullcontext()
     )
-    with archive_scope:
+    saver = protect_checkpointer(
+        _fenced_saver(),
+        cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
+        thread_id=cfg.thread_id,
+        run_id=run_id,
+    )
+    model_gate = (
+        cfg.conversation_gate
+        if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
+        else None
+    )
+    with archive_scope, chat_model_build(model_gate):
         agent = runtime_attr("build_agent")(
             components.model,
             components.tools,
             components.system_prompt,
             middleware=middleware or None,
             interrupt_on=components.interrupt_on,
-            checkpointer=_fenced_saver(),
+            checkpointer=saver,
             backend=components.backend,
             skills=components.skills_sources,
             memory=components.memory_sources,
@@ -387,6 +400,10 @@ async def _prepare_agent(
             **_structured_output_kwargs(cfg),
             **_tool_approval_kwargs(cfg),
         )
+    if isinstance(saver, ProtectedCheckpointSaver):
+        saver.bind_graph(agent)
+        # Start each step after its checkpoint becomes eligible for task writes.
+        agent = agent.bind(durability="sync")
     timings["build_agent_ms"] = int((time.perf_counter() - build_started) * 1000)
     last_mark = time.perf_counter()
 

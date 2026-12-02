@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.org_context import OrgContext
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.database import Base
 from app.dependencies import CurrentUser
 from app.exceptions import AppError, ConflictError
@@ -77,6 +78,32 @@ async def _enqueue_turn(db: AsyncSession, conversation_id: UUID) -> Conversation
         checkpoint_id=None,
         priority=0,
     )
+
+
+async def test_retry_hint_is_scoped_and_never_authorizes_a_new_reservation(
+    db: AsyncSession,
+) -> None:
+    conversation_id, _ = await seed_artifact_conversation()
+    assert not await commands.has_command_receipt(db, OWNER, conversation_id, PUBLIC_ID)
+    admission = await commands.find_or_reserve(db, OWNER, conversation_id, PUBLIC_ID, DIGEST)
+    queued = await _enqueue_turn(db, conversation_id)
+    await commands.bind_command(db, admission, input_id=queued.id)
+    await db.commit()
+
+    assert await commands.has_command_receipt(db, OWNER, conversation_id, PUBLIC_ID)
+    other = OrgContext(OWNER.org_id, OWNER.tenant_id, uuid4())
+    assert not await commands.has_command_receipt(db, other, conversation_id, PUBLIC_ID)
+    receipt = await db.get(AgUiCommandReceipt, (conversation_id, PUBLIC_ID))
+    assert receipt is not None
+    await db.delete(receipt)
+    await db.commit()
+
+    with pytest.raises(GateRejected) as lost:
+        await commands.find_or_reserve(
+            db, OWNER, conversation_id, PUBLIC_ID, DIGEST, replay_only=True
+        )
+    assert lost.value.reason == GateReason.STALE_POLICY
+    assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 0
 
 
 async def test_retry_reuses_pinned_receipt_and_conflicts_on_changed_input(db: AsyncSession) -> None:
@@ -395,8 +422,9 @@ async def test_bind_verifies_target_conversation_and_owner(db: AsyncSession, rea
     assert await db.scalar(select(func.count()).select_from(AgUiCommandReceipt)) == 0
 
 
+@pytest.mark.parametrize("replay_only", [True, False])
 async def test_retry_and_mapping_require_current_private_conversation_access(
-    db: AsyncSession,
+    db: AsyncSession, replay_only: bool
 ) -> None:
     conversation_id, agent_id = await seed_artifact_conversation()
     other = await ensure_unit_scope(
@@ -416,7 +444,9 @@ async def test_retry_and_mapping_require_current_private_conversation_access(
         assert await commands.load_public_run_id(db, context, conversation_id, run.id) is None
         assert await commands.load_public_run_ids(db, context, conversation_id, [run.id]) == {}
         with pytest.raises(AppError) as denied:
-            await commands.find_or_reserve(db, context, conversation_id, PUBLIC_ID, DIGEST)
+            await commands.find_or_reserve(
+                db, context, conversation_id, PUBLIC_ID, DIGEST, replay_only=replay_only
+            )
         assert denied.value.status == 404
 
 

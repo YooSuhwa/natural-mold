@@ -3,16 +3,20 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
+from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import read_admission_policy
 from app.models.organization import OrganizationRoleGrant, Tenant, TenantRoleGrant
 from app.schemas.conversation_gate import ConversationGateConfig
+from app.services import conversation_gate_admin
 from tests.authz.d04_support import seed_scope
 from tests.authz.e09_support import MEMBER, TENANT, acting_as, actions, make_admin
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+from tests.sqlite_test_engine import TestSession
 
 POLICY = f"{TENANT}/guardrails"
 GATE = f"{POLICY}/conversation-gate"
@@ -185,3 +189,59 @@ async def test_company_gate_settings_only_report_registered_field_names(
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert {"loc": ["body", "web_mode"], "type": "invalid"} in response.json()["error"]["details"]
     assert "private" not in response.text
+
+
+async def test_publication_and_operational_pause_preserve_the_read_policy(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    preferences = {**PREFERENCES, "required_detector": "common"}
+
+    async def save() -> Response:
+        read = await client.get(GATE)
+        return await client.put(GATE, json=preferences, headers={"If-Match": read.headers["etag"]})
+
+    draft = await save()
+    assert draft.status_code == 200
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+    pending = (await client.get(GATE)).json()
+    assert pending["effective"]["web_ingress"] == pending["effective"]["web_output"] == "pending"
+    monkeypatch.setattr(conversation_gate_admin, "queue_sessions", lambda: TestSession)
+    published = await save()
+    assert published.status_code == 200, published.text
+    active = published.json()
+    assert active["effective"]["web_ingress"] == active["effective"]["web_output"] == "enforce"
+    assert active["effective"]["agent_api"] == "not_applied"
+    assert active["policy_version"] != pending["policy_version"]
+
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", False)
+    paused = (await client.get(GATE)).json()
+    assert paused["effective"]["web_ingress"] == "paused"
+    assert paused["effective"]["web_output"] == "enforce"
+    assert paused["policy_version"] == active["policy_version"]
+    rejected = await save()
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == GateReason.ROLLOUT_PAUSED
+    assert (await client.get(GATE)).json() == paused
+
+
+async def test_incompatible_worker_leaves_policy_and_audit_untouched(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_admin(db)
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+    original = await client.get(GATE)
+
+    async def incompatible(_platform: object) -> None:
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
+
+    monkeypatch.setattr(conversation_gate_admin, "require_gate_capable_workers", incompatible)
+    result = await client.put(
+        GATE, json=PREFERENCES, headers={"If-Match": original.headers["etag"]}
+    )
+    assert result.status_code == 503
+    assert result.json()["error"]["code"] == GateReason.WORKER_INCOMPATIBLE
+    assert (await client.get(GATE)).json() == original.json()
+    assert not [
+        e for e in await actions(TEST_TENANT_ID) if e.action == CONVERSATION_GATE_POLICY_UPDATE
+    ]

@@ -7,14 +7,18 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
-from app.conversation_gate.policy import read_admission_policy
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import product_path_integrated, read_admission_policy
+from app.conversation_runs.site import require_gate_capable_workers
 from app.schemas.conversation_gate import (
     SETTINGS_KEY,
+    WEB_PUBLISHED_KEY,
     ConversationGateSettingsOut,
     ConversationGateUpdate,
     GatePath,
 )
 from app.services import audit_service
+from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
 from app.services.tenants.versioning import bump_timestamp, require_current_version
 from app.tenancy.admin_context import (
     TenantAdminContext,
@@ -44,7 +48,16 @@ async def update(
     )
     tenant = fresh.tenant
     require_current_version(tenant.updated_at, expected_version)
-    tenant.settings = {**tenant.settings, SETTINGS_KEY: changes.model_dump(mode="json")}
+    publish = changes.web_mode != "off" and product_path_integrated("web_ingress")
+    if publish:
+        await require_gate_capable_workers(queue_sessions())
+    elif changes.web_mode != "off" and tenant.settings.get(WEB_PUBLISHED_KEY):
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    tenant.settings = {
+        **tenant.settings,
+        SETTINGS_KEY: changes.model_dump(mode="json"),
+        WEB_PUBLISHED_KEY: publish,
+    }
     tenant.updated_at = bump_timestamp(tenant.updated_at)
     await db.flush()
     result = await view(db, tenant.id)

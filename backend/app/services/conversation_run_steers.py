@@ -35,8 +35,10 @@ from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_scope_predicate
 from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, fence_for_run
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs.sources import INBOX_DELIVERY, PARENT_INSTRUCTION, USER_STEER
 from app.feature_settings import CHAT_STEER, effective_setting
+from app.guardrails.pinning import admission_policy_for_run
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
@@ -75,6 +77,13 @@ def _not_found() -> HTTPException:
 
 def _conflict(code: str) -> HTTPException:
     return HTTPException(status_code=409, detail={"code": code})
+
+
+def _require_steer_admission(run: ConversationRun, context: OrgContext) -> None:
+    # An unchecked steer cannot enter a run whose ordinary web turn was inspected.
+    policy = admission_policy_for_run(run.metadata_json, context.tenant_id)
+    if policy is not None and policy.mode != "off":
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
 
 async def lock_steer_conversation(
@@ -409,6 +418,7 @@ async def admit_steer(
     run = await _lock_target_run(db, conversation_id, run_id, agent_id, context)
     if run is None:
         raise _not_found()
+    _require_steer_admission(run, context)
 
     existing = await db.scalar(
         select(ConversationRunSteer).where(
@@ -550,6 +560,7 @@ async def admit_agent_steer(
         await _require_chat_origin(db, run, context)
     except HTTPException:
         return None
+    _require_steer_admission(run, context)
     last_sequence = await db.scalar(
         select(func.max(ConversationRunSteer.sequence)).where(
             ConversationRunSteer.conversation_id == conversation.id

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_scope import can_read_conversation_run_id
+from app.authz.conversation_scope import can_read_conversation_run_id, require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
+from app.conversation_gate.metadata import visible_run_metadata
 from app.dependencies import (
     CurrentUser,
     OwnedConversation,
@@ -32,12 +33,14 @@ router = APIRouter(tags=["conversations"])
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def get_active_conversation_run(
+    response: Response,
     conversation_id: uuid.UUID,
     conversation: OwnedConversation,
     db: AsyncSession = Depends(get_db),
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     run = await conversation_run_service.get_active_run(
         db,
         conversation_id=conversation_id,
@@ -45,7 +48,9 @@ async def get_active_conversation_run(
     )
     if run is None or not await can_read_conversation_run_id(db, conversation, run.id, context):
         return None
-    return ConversationRunHistoryResponse.model_validate(run)
+    return await visible_run_metadata(
+        db, conversation, context, ConversationRunHistoryResponse.model_validate(run)
+    )
 
 
 @router.post(
@@ -72,7 +77,10 @@ async def cancel_conversation_run(
         request=request,
         cancel_independent_jobs=cancel_independent_jobs,
     )
-    return ConversationRunResponse.model_validate(result.run)
+    conversation = await require_private_conversation(db, conversation_id, context)
+    return await visible_run_metadata(
+        db, conversation, context, ConversationRunResponse.model_validate(result.run)
+    )
 
 
 @router.get(
@@ -82,6 +90,7 @@ async def cancel_conversation_run(
 )
 @authz_policy(PRIVATE("conversations", param="conversation_id"))
 async def get_conversation_run(
+    response: Response,
     conversation_id: uuid.UUID,
     run_id: uuid.UUID,
     conversation: OwnedConversation,
@@ -89,6 +98,7 @@ async def get_conversation_run(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     if not await can_read_conversation_run_id(db, conversation, run_id, context):
         raise resume_not_found()
     run = await conversation_run_service.get_run_for_user(
@@ -99,4 +109,6 @@ async def get_conversation_run(
     )
     if run is None:
         raise resume_not_found()
-    return ConversationRunHistoryResponse.model_validate(run)
+    return await visible_run_metadata(
+        db, conversation, context, ConversationRunHistoryResponse.model_validate(run)
+    )

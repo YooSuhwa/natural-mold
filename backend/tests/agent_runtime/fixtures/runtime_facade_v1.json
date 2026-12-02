@@ -671,6 +671,12 @@
           "default": "value:bool",
           "kind": "keyword_only",
           "name": "conversation_messages"
+        },
+        {
+          "annotation": "GatePolicy | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "conversation_gate"
         }
       ],
       "return": "None"

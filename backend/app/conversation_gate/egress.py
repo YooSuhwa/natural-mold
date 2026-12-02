@@ -15,6 +15,7 @@ from app.error_codes import resume_not_found
 
 if TYPE_CHECKING:
     from app.agent_runtime.memory_paths import RunPath
+    from app.agent_runtime.runtime_config import AgentConfig
     from app.authz.org_context import OrgContext
     from app.models.conversation_run import ConversationRun
     from app.services.ag_ui_read_target import ReadTarget
@@ -50,9 +51,20 @@ class _CompleteMessage(_OutputFields):
     usage_metadata: _Usage | None = None
 
 
-def protects_storage_path(run_path: RunPath) -> bool:
+def protects_storage_path(run_path: str) -> bool:
     """Use the authenticated entry's runtime path, including on resume."""
     return run_path in ("chat", "channel")
+
+
+def execution_output_policy(cfg: AgentConfig, moldy_source: str) -> GatePolicy | None:
+    if moldy_source == "api" or not protects_storage_path(cfg.run_path):
+        return None
+    policy = cfg.conversation_gate
+    if policy is None or policy.mode == "off":
+        return None
+    if cfg.org_context.tenant_id != policy.tenant_id:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return policy
 
 
 async def _complete_message(

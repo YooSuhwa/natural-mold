@@ -2988,6 +2988,10 @@
       "partialOutputLoading": "응답을 읽고 있어요.",
       "partialOutputUnavailable": "이 실행에서 저장된 응답을 읽을 수 없어요.",
       "recovery": {
+        "gate_blocked": "개인정보 보호 정책에 따라 이 메시지를 처리할 수 없어요.",
+        "gate_unsupported": "이 메시지에는 개인정보 검사를 지원하지 않는 항목이 있어요. 해당 항목을 빼고 다시 보내 주세요.",
+        "gate_limit": "메시지가 개인정보 검사 한도를 넘었어요. 내용을 줄여 다시 보내 주세요.",
+        "gate_unavailable": "개인정보 보호 검사를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.",
         "recovery_disabled": "자동 복구가 꺼져 있어 실행을 멈췄어요.",
         "recovery_tool_not_allowed": "이 도구는 자동 복구 중에 실행할 수 없어 작업을 멈췄어요.",
         "tool_result_unavailable": "저장된 도구 결과를 읽을 수 없어 실행을 멈췄어요.",
@@ -4355,7 +4359,7 @@
   "guardrails": {
     "conversationGate": {
       "title": "채팅 입력·출력 보호",
-      "description": "회사에서 사용할 보호 설정을 저장할 수 있습니다. 각 경로의 적용 여부는 아래 서버 적용 현황에서 확인하세요.",
+      "description": "보호를 켜면 일반 웹 채팅에는 텍스트만 보낼 수 있습니다. 파일 첨부와 자료 인용은 접수되지 않습니다. 강제 적용 모드나 회사의 필수 규칙에 따라 도구 호출, 구조화된 답변, 자동 요약도 제한됩니다.",
       "configured": "회사 설정",
       "webMode": "웹 채팅 보호 모드",
       "mode": {
@@ -4371,22 +4375,25 @@
       "requiredDetector": "필수 검사기",
       "detector": {
         "common": "공통·한국어 규칙",
-        "kr_model": "한국어 모델 검사"
+        "kr_model": "설치 내부의 한국어 모델로 검사"
       },
       "prohibitOriginal": "원문 보관 금지",
       "prohibitOriginalHint": "웹 채팅 보호 모드를 ‘강제 적용’으로 설정하면 선택할 수 있습니다.",
+      "publish": "저장한 설정 적용",
       "save": "채팅 보호 설정 저장",
       "saved": "채팅 보호 설정을 저장했습니다.",
       "effective": "서버 적용 현황",
       "surface": {
-        "web_ingress": "일반 웹 채팅 입력 저장",
-        "web_output": "일반 웹 채팅 답변·재생",
+        "web_ingress": "일반 웹 채팅 텍스트 입력 저장",
+        "web_output": "일반 웹 채팅 텍스트 답변·재생",
         "other_web": "그 밖의 웹 경로",
         "slack_dm": "Slack 개인 메시지",
         "slack_channel": "Slack 공유 채널",
         "agent_api": "외부 Agent API"
       },
       "status": {
+        "pending": "회사 관리자의 적용 대기 중",
+        "paused": "신규 접수 일시 중지",
         "not_applied": "미적용 · 보호 경로 미연결",
         "off": "꺼짐",
         "observe": "관찰 중",
@@ -4681,6 +4688,8 @@
     },
     "errors": {
       "GUARDRAIL_DEFAULT_TEMPLATE_REQUIRED": "회사 기본과 강제 방식에는 기본 템플릿이 필요합니다.",
+      "CONVERSATION_GATE_WORKER_INCOMPATIBLE": "채팅 워커의 호환성을 확인할 수 없어 설정을 적용하지 못했습니다. 운영자가 모든 채팅 워커의 버전과 연결 상태를 확인한 뒤 다시 적용해 주세요.",
+      "CONVERSATION_GATE_ROLLOUT_PAUSED": "운영자가 신규 접수를 일시 중지했습니다. 접수를 재개한 뒤 설정을 다시 적용해 주세요.",
       "GUARDRAIL_TEMPLATE_UNUSABLE": "고른 템플릿을 쓸 수 없습니다. 게시된 템플릿인지 확인해 주세요.",
       "GUARDRAIL_LOCKED_RULE_UNKNOWN": "잠근 규칙이 기본 템플릿에 없습니다.",
       "GUARDRAIL_RULES_INVALID": "규칙 설정이 올바르지 않습니다.",

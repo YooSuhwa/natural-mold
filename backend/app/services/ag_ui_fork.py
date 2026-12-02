@@ -38,6 +38,7 @@ from app.services.chat_resource_context_integration import (
     reauthorize_resource_context_payload,
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
+from app.services.conversation_continuation_gate import protected_fork_producers
 
 
 def _input_kwargs(message: dict[str, JsonValue]) -> dict[str, bool]:
@@ -85,6 +86,9 @@ async def accept_fork(
     from app.services.ag_ui_start_effects import apply_start_effects, authorize_start_attachments
 
     agent_id = require_conversation_agent_id(conversation)
+    protected_producers = await protected_fork_producers(
+        db, conversation, context, cfg.runtime_profile
+    )
     preview = _user_delta(input_payload, operation)
     if operation == "regenerate" and (attachment_ids or "resource_context" in input_payload):
         raise HTTPException(status_code=422, detail="Regeneration accepts no new input")
@@ -98,6 +102,7 @@ async def accept_fork(
         target=checkpoint_id,
         expected=expected_head,
         operation=operation,
+        protected_producers=protected_producers,
     )
     frozen = await freeze_resource_context_payload(
         db, ResourceContextScope(context, agent_id, conversation.id), input_payload

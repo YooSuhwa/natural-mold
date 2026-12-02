@@ -8,6 +8,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.conversation_run_input import ConversationRunInput
@@ -132,6 +134,21 @@ async def _load(db: AsyncSession, case: RetryCase) -> None:
         input_id=case.queued.id,
         public_run_id="retry",
     )
+
+
+async def test_failed_checked_input_cannot_retry_under_compatibility_admission(
+    db: AsyncSession, retry_case: RetryCase
+) -> None:
+    policy = GatePolicy(retry_case.conversation.tenant_id, mode="enforce", prohibit_original=True)
+    queued = retry_case.queued
+    queued.admission_policy_snapshot = policy.to_snapshot()
+    queued.admission_policy_version = policy.version
+    queued.admission_inspection_status = "complete"
+    queued.admission_detector_version = policy.detector_version
+    await db.commit()
+    with pytest.raises(GateRejected) as denied:
+        await _load(db, retry_case)
+    assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
 
 
 @pytest.mark.parametrize(

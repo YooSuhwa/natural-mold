@@ -22,7 +22,12 @@ from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import Admitted, validate_proof
-from app.conversation_gate.policy import GatePolicy, compatibility_version
+from app.conversation_gate.policy import (
+    GatePolicy,
+    compatibility_version,
+    current_web_ingress_policy,
+)
+from app.conversation_runs.sources import web_input_path
 from app.guardrails.policy import disabled_tools, resolve, resolve_tool_risk
 from app.guardrails.rules import RuleSet
 from app.guardrails.templates import rules_to_json, snapshot_from_json
@@ -34,10 +39,12 @@ from app.guardrails.tool_risk import (
     policy_from_actions,
     tool_policies_from_json,
 )
+from app.models.agent import Agent
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 
 RUN_METADATA_KEY: Final = "guardrails"
+ADMISSION_METADATA_KEY: Final = "conversation_gate_admission"
 _RECENT_RUNS: Final = 20
 
 
@@ -70,26 +77,67 @@ def admission_policy_for_input(row: ConversationRunInput, context: OrgContext) -
     """Restore an owned queued input's original policy, including after a company update."""
     if row.user_id != context.user_id:
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    if row.admission_policy_snapshot is None:
-        pin = (
-            row.admission_policy_version,
-            row.admission_inspection_status,
-            row.admission_detector_version,
-        )
+    return restore_admission_policy(
+        context.tenant_id,
+        version=row.admission_policy_version,
+        inspection=row.admission_inspection_status,
+        detector=row.admission_detector_version,
+        snapshot=row.admission_policy_snapshot,
+    )
+
+
+def restore_admission_policy(
+    tenant_id: uuid.UUID,
+    *,
+    version: str | None,
+    inspection: str | None,
+    detector: str | None,
+    snapshot: dict[str, object] | None,
+) -> GatePolicy | None:
+    """Validate the admission fields of an input that is already scoped to its owner."""
+    if snapshot is None:
+        pin = (version, inspection, detector)
         if pin == (None, None, None) or pin == (
-            compatibility_version(context.tenant_id),
+            compatibility_version(tenant_id),
             "not_required",
             None,
         ):
             return None
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    policy = GatePolicy.from_snapshot(context.tenant_id, row.admission_policy_snapshot)
-    if policy.version != row.admission_policy_version or (
-        row.admission_inspection_status == "complete"
-        and policy.detector_version != row.admission_detector_version
-    ):
+    policy = GatePolicy.from_snapshot(tenant_id, snapshot)
+    expected_inspection = (
+        ("not_required", None) if policy.mode == "off" else ("complete", policy.detector_version)
+    )
+    if policy.version != version or expected_inspection != (inspection, detector):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return policy
+
+
+def admission_policy_for_run(
+    metadata: dict[str, Any] | None, tenant_id: uuid.UUID
+) -> GatePolicy | None:
+    if metadata is None or ADMISSION_METADATA_KEY not in metadata:
+        return None
+    return GatePolicy.from_snapshot(tenant_id, metadata[ADMISSION_METADATA_KEY])
+
+
+async def queue_admission_policy(
+    db: AsyncSession, row: ConversationRunInput, context: OrgContext, *, conversation_source: str
+) -> GatePolicy | None:
+    """Restore the checked turn or hold an unchecked one accepted before publication."""
+    admitted = admission_policy_for_input(row, context)
+    if admitted is not None and admitted.mode != "off":
+        return admitted
+    if row.source == "chat" and conversation_source in {"draft", "ui"}:
+        profile = await db.scalar(select(Agent.runtime_profile).where(Agent.id == row.agent_id))
+        if profile is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        if (
+            web_input_path(conversation_source, profile) == "web_ingress"
+            and (await current_web_ingress_policy(db, context.tenant_id)).mode != "off"
+        ):
+            raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    return None
 
 
 def _snapshot(
@@ -158,8 +206,32 @@ def _with_off(pinned: PinnedGuardrails, off: frozenset[str]) -> PinnedGuardrails
 
 
 async def _latest_pinned(
-    db: AsyncSession, run_id: uuid.UUID, conversation_id: uuid.UUID, context: OrgContext
+    db: AsyncSession,
+    run_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    context: OrgContext,
+    parent_run_id: uuid.UUID | None,
 ) -> dict[str, Any] | None:
+    parent_gate = None
+    parent_record = None
+    if parent_run_id is not None:
+        parent = await db.scalar(
+            select(ConversationRun).where(
+                ConversationRun.id == parent_run_id,
+                ConversationRun.conversation_id == conversation_id,
+                private_run_predicate(context),
+            )
+        )
+        if parent is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        record = (parent.metadata_json or {}).get(RUN_METADATA_KEY)
+        if isinstance(record, dict):
+            parent_record = record
+            parent_gate = _verified_run_guardrails(
+                parent, record, context.tenant_id
+            ).conversation_gate
+        elif admission_policy_for_run(parent.metadata_json, context.tenant_id) is not None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
     runs = await db.scalars(
         select(ConversationRun)
         .where(
@@ -173,8 +245,15 @@ async def _latest_pinned(
     for run in runs:
         record = (run.metadata_json or {}).get(RUN_METADATA_KEY)
         if isinstance(record, dict):
+            if parent_run_id is not None:
+                # Keep the historical company-rule and tool-policy selection, but
+                # inherit only the verified parent's conversation admission.
+                record = dict(record)
+                record.pop("conversation_gate", None)
+                if parent_gate is not None:
+                    record["conversation_gate"] = parent_gate.to_snapshot()
             return record
-    return None
+    return parent_record
 
 
 async def pin_run_guardrails(
@@ -190,17 +269,35 @@ async def pin_run_guardrails(
 ) -> PinnedGuardrails:
     if admission_policy is not None and admission_policy.tenant_id != context.tenant_id:
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    record = await _latest_pinned(db, run_id, conversation_id, context) if resume else None
+    run = await db.scalar(
+        select(ConversationRun).where(
+            ConversationRun.id == run_id,
+            ConversationRun.conversation_id == conversation_id,
+            private_run_predicate(context),
+        )
+    )
+    admitted = admission_policy_for_run(run.metadata_json, context.tenant_id) if run else None
+    if admitted is not None and admission_policy is not None and admitted != admission_policy:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    record = (
+        await _latest_pinned(
+            db, run_id, conversation_id, context, run.parent_run_id if run else None
+        )
+        if resume
+        else None
+    )
     reused = record is not None
     if record is None:
         record = _snapshot(
             await resolve(db, context.tenant_id, agent_id, runtime_profile),
             await resolve_tool_risk(db, context.tenant_id, runtime_profile),
-            admission_policy,
+            admitted or admission_policy,
         )
-    run = await db.scalar(
-        select(ConversationRun).where(ConversationRun.id == run_id, private_run_predicate(context))
-    )
+    elif (
+        admitted is not None
+        and _from_snapshot(record, context.tenant_id).conversation_gate != admitted
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if run is not None:
         run.metadata_json = {**(run.metadata_json or {}), RUN_METADATA_KEY: record}
         await db.commit()
@@ -217,7 +314,18 @@ async def guardrails_for_takeover(
     record = (run.metadata_json or {}).get(RUN_METADATA_KEY)
     if not isinstance(record, dict):
         return None
-    return _with_off(_from_snapshot(record, tenant_id), await disabled_tools(db, tenant_id))
+    pinned = _verified_run_guardrails(run, record, tenant_id)
+    return _with_off(pinned, await disabled_tools(db, tenant_id))
+
+
+def _verified_run_guardrails(
+    run: ConversationRun, record: dict[str, Any], tenant_id: uuid.UUID
+) -> PinnedGuardrails:
+    pinned = _from_snapshot(record, tenant_id)
+    admitted = admission_policy_for_run(run.metadata_json, tenant_id)
+    if admitted is not None and pinned.conversation_gate != admitted:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    return pinned
 
 
 async def run_guardrails(
@@ -235,7 +343,9 @@ async def run_guardrails(
     """
     record = (run.metadata_json or {}).get(RUN_METADATA_KEY)
     if isinstance(record, dict):
-        return _from_snapshot(record, tenant_id)
+        return _verified_run_guardrails(run, record, tenant_id)
+    if admission_policy_for_run(run.metadata_json, tenant_id) is not None:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     return PinnedGuardrails(
         await resolve(db, tenant_id, agent_id, runtime_profile),
         await resolve_tool_risk(db, tenant_id, runtime_profile),

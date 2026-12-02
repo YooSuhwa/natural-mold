@@ -4,6 +4,7 @@ import { ApiError } from '@/lib/api/errors'
 import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signal'
 import { createAgUiChatSession } from '../chat-history'
 import { parseWireChatSnapshot, type WireChatSnapshot } from '../chat-history-types'
+import { appendAgUiTurn } from '../chat-turn-delta'
 
 const threadId = '9a28c114-5ba9-4208-b511-a191e59ee1f4'
 const physical = '3d32c52f-8020-4e32-a0ba-dd86e469a46a'
@@ -97,6 +98,15 @@ describe('AG-UI history session', () => {
       'third',
     ])
     expect(session.getSnapshot().olderCursor).toBe('second')
+    // A policy change between pages invalidates even a matching branch and message ID.
+    const protectedPage = page('first', null, 'second')
+    protectedPage.snapshot.outputPolicyVersion = 'b'.repeat(64)
+    readHistoryPage.mockResolvedValueOnce(protectedPage)
+    readSnapshot.mockResolvedValueOnce(snapshot({ outputPolicyVersion: 'b'.repeat(64) }))
+    await session.refreshRepository({ olderCursor: 'second' })
+    expect(readSnapshot).toHaveBeenCalledOnce()
+    expect(session.getSnapshot().snapshot?.messages).toEqual([])
+    session.dispose()
   })
 
   it('appends a committed turn to the loaded branch and falls back on a stale base', async () => {
@@ -148,6 +158,16 @@ describe('AG-UI history session', () => {
       latestPhysicalRunId: physical,
       cursor: 'committed-cursor',
     }
+    const protectedTurn = { ...turn, outputPolicyVersion: 'a'.repeat(64) }
+    const delta = { afterCheckpointId: 'before', turn: protectedTurn }
+    expect(() => appendAgUiTurn(delta, initial, runId, [])).toThrow()
+    const protectedBase = { ...initial, outputPolicyVersion: protectedTurn.outputPolicyVersion }
+    const previousRow = initial.display?.messages[0]
+    if (!previousRow) throw new Error('Missing fixture row')
+    const staleRow = { ...previousRow, content: 'unverified sidecar text' }
+    const appended = appendAgUiTurn(delta, protectedBase, runId, [staleRow])
+    expect(appended.display?.messages[0]).toEqual(initial.display?.messages[0])
+    expect(() => appendAgUiTurn({ ...delta, turn }, protectedBase, runId, [])).toThrow()
     const readSnapshot = vi.fn().mockResolvedValue(initial)
     const readTurnDelta = vi
       .fn()
@@ -418,6 +438,27 @@ describe('AG-UI history session', () => {
     })
     session.onRunAccepted({ runId: 'next', physicalRunId: physical })
     expect(session.getSnapshot().attachBlockedRunId).toBeNull()
+    session.dispose()
+  })
+
+  it('reattaches the same run after each new disclosure policy has been confirmed', async () => {
+    let version = 'a'.repeat(64)
+    const session = sessionFor(async () =>
+      snapshot({ activeRunId: 'active', physicalRunId: physical, outputPolicyVersion: version }),
+    )
+    await session.history.load()
+    for (const [index, next] of ['b', 'c'].entries()) {
+      session.onPublicEvent(
+        { type: EventType.RUN_ERROR, code: 'AG_UI_SNAPSHOT_REQUIRED', threadId, runId: 'active' },
+        { source: 'attach' },
+      )
+      expect(session.getSnapshot()).toMatchObject({
+        reconcileSequence: index + 1,
+        attachBlockedRunId: null,
+      })
+      version = next.repeat(64)
+      await session.refreshRepository()
+    }
     session.dispose()
   })
 

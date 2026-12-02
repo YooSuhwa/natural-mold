@@ -31,15 +31,19 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection, Mapping
+from dataclasses import replace
 from typing import Any
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent
 from app.agent_runtime.protocol_usage_normalization import (
+    MAX_STORED_TOKENS,
     UsageCandidate,
+    accounting_counts,
     has_content,
     is_model_message,
     merge_usage_candidate,
     protocol_message_mappings,
+    storable_cost,
     text_value,
     usage_candidate_from_mapping,
     usage_mapping,
@@ -64,12 +68,14 @@ from app.agent_runtime.run_metrics_types import (
     TerminalRunState,
 )
 
+type TokenTotals = tuple[int | None, int | None, int | None, int | None, float | None]
 
-def event_has_model_content(event: StoredProtocolEvent) -> bool:
+
+def event_has_model_content(event: StoredProtocolEvent, *, bounded_usage: bool = False) -> bool:
     """Return whether a normalized event carries a non-empty model content chunk."""
     return any(
         has_content(message) and is_model_message(message)
-        for message in protocol_message_mappings(event)
+        for message in protocol_message_mappings(event, bounded_usage=bounded_usage)
     )
 
 
@@ -103,6 +109,7 @@ class RunMetricsAccumulator:
         self._has_model_generation_interval = False
         self._usage_by_message: dict[MessageIdentity, UsageCandidate] = {}
         self._pending_model_messages: set[MessageIdentity] = set()
+        self._protected = False
         self._activities = RunActivityAccumulator(
             complete_event_capture=complete_event_capture, activity_limit=activity_limit
         )
@@ -115,6 +122,10 @@ class RunMetricsAccumulator:
         """Install the pre-turn baseline from the validated recovery checkpoint."""
         self._baseline_message_identities.update(message_ids)
         self.baseline_completed_tool_call_source_identities = frozenset(completed_tools)
+
+    def protect_producer_metrics(self) -> None:
+        """Persist only bounded measurements and omit unchecked activity identifiers."""
+        self._protected = True
 
     def observe(self, event: StoredProtocolEvent) -> None:
         """Consume one post-adapter protocol event; replays are idempotent by stable IDs."""
@@ -144,9 +155,13 @@ class RunMetricsAccumulator:
 
     def record_private_model_usage(self, invocation_id: str, usage: Mapping[str, Any]) -> None:
         if self._terminal_snapshot is None:
-            candidate = usage_candidate_from_mapping(usage)
+            identity = ((), "private:" + invocation_id)
+            candidate = usage_candidate_from_mapping(usage, bounded_usage=self._protected)
             if candidate is not None:
-                self._usage_by_message[((), "private:" + invocation_id)] = candidate
+                self._usage_by_message[identity] = candidate
+                self._pending_model_messages.discard(identity)
+            elif self._protected:
+                self._pending_model_messages.add(identity)
 
     def finalize(self, terminal_state: TerminalRunState) -> RunMetricsSnapshot:
         """Freeze the terminal state while retaining all partial metrics gathered so far."""
@@ -167,8 +182,16 @@ class RunMetricsAccumulator:
 
     def _build_snapshot(self, now: float) -> RunMetricsSnapshot:
         elapsed_ms = self._elapsed_ms(now)
-        token_totals = self._token_totals()
+        token_totals, within_capacity = self._token_totals()
         ttft_ms, generation_ms, tokens_per_second = self._timing(now, token_totals)
+        activity = self._activities.activity
+        if self._protected:
+            activity = tuple(
+                replace(
+                    item, namespace=("child",) if item.namespace else (), call_id=None, name=None
+                )
+                for item in activity
+            )
         return RunMetricsSnapshot(
             terminal_state=self._terminal_state,
             elapsed_ms=elapsed_ms,
@@ -180,12 +203,12 @@ class RunMetricsAccumulator:
             cache_creation_tokens=token_totals[2],
             cache_read_tokens=token_totals[3],
             estimated_cost=token_totals[4],
-            usage_complete=self._usage_complete(),
+            usage_complete=within_capacity and self._usage_complete(),
             root_tool_calls=self._activities.root_tool_calls,
             descendant_tool_calls=self._activities.descendant_tool_calls,
             root_subagent_calls=self._activities.root_subagent_calls,
             descendant_subagent_calls=self._activities.descendant_subagent_calls,
-            activity=self._activities.activity,
+            activity=activity,
             activity_truncated=self._activities.activity_truncated,
         )
 
@@ -194,7 +217,7 @@ class RunMetricsAccumulator:
         event: StoredProtocolEvent,
         namespace: tuple[str, ...],
     ) -> None:
-        for message in protocol_message_mappings(event):
+        for message in protocol_message_mappings(event, bounded_usage=self._protected):
             message_id = text_value(message.get("id") or message.get("assistant_msg_id"))
             usage = usage_mapping(message)
             possible_identity = (namespace, message_id) if message_id is not None else None
@@ -217,14 +240,17 @@ class RunMetricsAccumulator:
                     self._pending_model_messages.add(identity)
                 continue
             self._pending_model_messages.discard(identity)
-            snapshot = usage_candidate_from_mapping(message)
+            snapshot = usage_candidate_from_mapping(message, bounded_usage=self._protected)
             if snapshot is None:
-                if is_model_message(message):
+                if self._protected or is_model_message(message):
                     self._pending_model_messages.add(identity)
                 continue
             prior = self._usage_by_message.get(identity)
             merged = merge_usage_candidate(prior, snapshot)
             if prior == merged:
+                continue
+            if self._protected and max(accounting_counts(merged)) > MAX_STORED_TOKENS:
+                self._pending_model_messages.add(identity)
                 continue
             self._usage_by_message[identity] = merged
             self._activities.record_model_usage(
@@ -243,10 +269,22 @@ class RunMetricsAccumulator:
             return None
         return round((now - self._started_at) * 1000, 1)
 
-    def _token_totals(self) -> tuple[int | None, int | None, int | None, int | None, float | None]:
-        if not self._usage_by_message:
-            return None, None, None, None, None
+    def _token_totals(self) -> tuple[TokenTotals, bool]:
         usage = tuple(self._usage_by_message.values())
+        within_capacity = True
+        if self._protected:
+            accepted: list[UsageCandidate] = []
+            counts: tuple[int, ...] = (0, 0, 0)
+            for item in usage:
+                updated = tuple(a + b for a, b in zip(counts, accounting_counts(item), strict=True))
+                if max(updated) > MAX_STORED_TOKENS:
+                    within_capacity = False
+                    continue
+                accepted.append(item)
+                counts = updated
+            usage = tuple(accepted)
+        if not usage:
+            return (None, None, None, None, None), within_capacity
         if any(item["estimated_cost"] is None for item in usage):
             estimated_cost: float | None = None
         else:
@@ -256,8 +294,8 @@ class RunMetricsAccumulator:
             sum(item["completion_tokens"] for item in usage),
             sum(item["cache_creation_tokens"] for item in usage),
             sum(item["cache_read_tokens"] for item in usage),
-            estimated_cost,
-        )
+            storable_cost(estimated_cost) if self._protected else estimated_cost,
+        ), within_capacity
 
     def _usage_complete(self) -> bool:
         if not self._complete_event_capture or self._pending_model_messages:
@@ -267,7 +305,7 @@ class RunMetricsAccumulator:
     def _timing(
         self,
         now: float,
-        token_totals: tuple[int | None, int | None, int | None, int | None, float | None],
+        token_totals: TokenTotals,
     ) -> tuple[float | None, float | None, float | None]:
         if self._started_at is None:
             return None, None, None

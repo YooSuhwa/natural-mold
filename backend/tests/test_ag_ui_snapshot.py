@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -15,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
 from app.agent_runtime.message_utils import parse_msg_id
 from app.authz.org_context import OrgContext
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.exceptions import ConflictError, NotFoundError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -330,7 +333,7 @@ async def test_explicit_historical_receipt_keeps_its_own_physical_identity(
     replay = AsyncMock(side_effect=[case.replay, later_replay])
     monkeypatch.setattr(api, "replay_snapshot_run", replay)
     first = case.resolve.return_value
-    last = SimpleNamespace(run=later, scope=later_scope, widget_bindings=frozenset())
+    last = SimpleNamespace(run=later, scope=later_scope, input_id=None, widget_bindings=frozenset())
     case.resolve.side_effect = [first, first, last]
     view = await case.load(public_run_id="public-r")
     assert (view.run_id, view.run_status, view.selected_physical_run_id) == (
@@ -416,3 +419,57 @@ async def test_checkpoint_widget_uses_final_physical_binding_and_public_issuer(
     withdrawn = await case.load()
     assert not any(isinstance(m, ActivityMessage) for m in withdrawn.messages)
     assert binding not in withdrawn.model_dump_json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", [*GateReason, "provider-private-reason"])
+async def test_failed_snapshot_exposes_only_known_gate_reasons(case: Case, reason: str) -> None:
+    case.run.status = "failed"
+    case.run.is_active = False
+    case.run.error_code = reason
+    view = await case.load()
+    assert view.error_code == (reason if reason in GateReason else "run_failed")
+
+
+@pytest.mark.asyncio
+async def test_run_read_authority_is_rechecked_after_output_inspection(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    policy = GatePolicy(case.context.tenant_id, "enforce")
+    monkeypatch.setattr(api, "conversation_output_policy", AsyncMock(return_value=policy))
+    inspect = api.protect_snapshot
+
+    async def inspect_then_revoke(
+        snapshot: AgUiSnapshot, policy: GatePolicy, **kwargs: Any
+    ) -> AgUiSnapshot:
+        checked = await inspect(snapshot, policy, **kwargs)
+        case.resolve.side_effect = NotFoundError("resume_not_found", "Run not found")
+        return checked
+
+    monkeypatch.setattr(api, "protect_snapshot", inspect_then_revoke)
+    with pytest.raises(NotFoundError, match="Run not found"):
+        await case.load()
+
+
+@pytest.mark.asyncio
+async def test_old_generated_user_id_requires_the_receipt_of_its_checkpoint_run(
+    case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checked = GatePolicy(case.context.tenant_id, "enforce")
+    monkeypatch.setattr(api, "conversation_output_policy", AsyncMock(return_value=checked))
+    legacy_id = UUID("6fd95fcf-c624-585f-aa52-acef6db709f4")
+    system, question, answer = case.history.messages
+    root = replace(question, message=HumanMessage(id=str(legacy_id), content="historical question"))
+    history = replace(case.history, messages=(system, root, answer))
+    monkeypatch.setattr(api, "load_snapshot_history", AsyncMock(return_value=history))
+    case.selection.message_runs[str(legacy_id)] = case.run.id
+    case.replay.input_id = legacy_id
+    case.resolve.return_value.input_id = legacy_id
+    view = await case.load()
+    assert view.messages[0].id == str(legacy_id)
+
+    # The same string on a user row without that checkpoint/run proof is untrusted.
+    del case.selection.message_runs[str(legacy_id)]
+    with pytest.raises(GateRejected) as rejected:
+        await case.load()
+    assert rejected.value.reason == GateReason.POLICY_BLOCKED

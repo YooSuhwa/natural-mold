@@ -4,15 +4,17 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID
 
 from ko_pii.labels import ALL_LABELS
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, JsonValue, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.config import settings
 from app.guardrails.policy import (
     SETTINGS_KEY as COMPANY_GUARDRAILS_KEY,
 )
@@ -25,12 +27,18 @@ from app.guardrails.policy import (
 )
 from app.guardrails.rules import RuleSet, Stage
 from app.models.organization import Tenant
-from app.schemas.conversation_gate import ConversationGateConfig, GateMode, configured_policy
+from app.schemas.conversation_gate import (
+    WEB_PUBLISHED_KEY,
+    ConversationGateConfig,
+    GateMode,
+    PathStatus,
+    configured_policy,
+)
 from app.services.tenants.versioning import etag
 
 LOCAL_DETECTOR_VERSION: Final = "ko-pii-1.15.2+common-kr-v1"
 _GATE_REVISION: Final = "conversation-gate-v1"
-_INTEGRATED_PATHS: Final[frozenset[str]] = frozenset()
+_WEB_PATHS: Final = frozenset({"web_ingress", "web_output"})
 _KNOWN_ENTITIES: Final = frozenset(ALL_LABELS) | {"JAILBREAK", "SECRET"}
 Purpose = Literal["inbox", "delivery", "preview"]
 Direction = Literal["ingress", "egress"]
@@ -42,7 +50,7 @@ _MINIMUM_STAGES: Final[dict[Direction, frozenset[Stage]]] = {
 
 def product_path_integrated(path: str) -> bool:
     """A capability of the deployed producer, separate from company configuration."""
-    return path in _INTEGRATED_PATHS
+    return settings.conversation_gate_web_enabled and path in _WEB_PATHS
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,10 +150,16 @@ class GatePolicy:
             required_detector=self.required_detector,
         )
 
-    def path_status(self, path: str) -> Literal["off", "observe", "enforce", "not_applied"]:
-        if path in {"web_ingress", "web_output"} and product_path_integrated(path):
-            return self.mode
-        return "not_applied"
+    def path_status(self, path: str) -> PathStatus:
+        if path not in _WEB_PATHS:
+            return "not_applied"
+        if not product_path_integrated(path):
+            if self.mode == "off":
+                return "not_applied"
+            return "paused" if path == "web_ingress" else self.mode
+        if self.mode == "off" and self.configured_mode != "off":
+            return "pending"
+        return self.mode
 
     @property
     def version(self) -> str:
@@ -177,20 +191,61 @@ class GatePolicy:
 _POLICY = TypeAdapter(GatePolicy)
 
 
-async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
-    """Read the current company pin without locking, committing, or starting a run."""
+async def _company_settings(
+    db: AsyncSession, tenant_id: UUID
+) -> tuple[dict[str, JsonValue], datetime, bool]:
     from app.conversation_gate.decisions import GateReason, GateRejected
 
     row = (
         await db.execute(select(Tenant.settings, Tenant.updated_at).where(Tenant.id == tenant_id))
     ).one_or_none()
-    if row is None:
+    if row is None or not isinstance(row.settings, dict):
         raise GateRejected(GateReason.STALE_POLICY)
+    published = row.settings.get(WEB_PUBLISHED_KEY, False)
+    if type(published) is not bool:
+        raise GateRejected(GateReason.STALE_POLICY)
+    return row.settings, row.updated_at, published
+
+
+async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
+    """Read the current company pin without locking, committing, or starting a run."""
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    return await _resolve_policy(db, tenant_id, values, updated_at, published)
+
+
+async def current_web_ingress_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
+    """Only published web policy applies to a new turn. Pin the company ETag in either case."""
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    if not published:
+        return GatePolicy(tenant_id=tenant_id, mode="off", tenant_etag=etag(updated_at))
+    return await _resolve_policy(db, tenant_id, values, updated_at, published)
+
+
+async def current_web_output_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy | None:
+    """Keep unpublished reads independent of staged templates and detector availability."""
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    if not published:
+        return None
+    return await _resolve_policy(db, tenant_id, values, updated_at, published)
+
+
+async def _resolve_policy(
+    db: AsyncSession,
+    tenant_id: UUID,
+    values: dict[str, JsonValue],
+    updated_at: datetime,
+    published: bool,
+) -> GatePolicy:
+    from app.conversation_gate.decisions import GateReason, GateRejected
+    from app.conversation_gate.korean_detector import pinned_detector_version
+
     try:
-        config = configured_policy(row.settings)
-        company = policy_from_settings(row.settings)
+        config = configured_policy(values)
+        if published and config.web_mode == "off":
+            raise GateRejected(GateReason.STALE_POLICY)
+        company = policy_from_settings(values)
         if company is None:
-            if row.settings is not None and COMPANY_GUARDRAILS_KEY in row.settings:
+            if COMPANY_GUARDRAILS_KEY in values:
                 raise GateRejected(GateReason.STALE_POLICY)
             company = installation_policy()
         template_ref = company.default_template
@@ -210,17 +265,19 @@ async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy
     if template is None and (template_ref is not None or company.mode == "enforced"):
         raise GateRejected(GateReason.STALE_POLICY)
     detector = (
-        LOCAL_DETECTOR_VERSION if config.required_detector == "common" else "kr_model-unverified"
+        LOCAL_DETECTOR_VERSION
+        if config.required_detector == "common"
+        else await pinned_detector_version(db)
     )
     return GatePolicy(
         tenant_id=tenant_id,
-        mode=config.web_mode if product_path_integrated("web_ingress") else "off",
+        mode=config.web_mode if published else "off",
         configured_mode=config.web_mode,
         action=config.on_detection,
         detector_version=detector,
         prohibit_original=config.prohibit_original,
         required_detector=config.required_detector,
-        tenant_etag=etag(row.updated_at),
+        tenant_etag=etag(updated_at),
         template_ref=template_ref,
         published_version=template.version if template else None,
         minimums=_minimums(company, template),

@@ -28,6 +28,8 @@ class BoundedConversationJsonRoute(APIRoute):
         limit = None
         if self.path_format == AG_UI_SUBMIT and scope["method"] == "POST":
             limit = settings.conversation_gate_ag_ui_max_bytes
+            if limit is None and settings.conversation_gate_web_enabled:
+                limit = 1024 * 1024
         elif self.path_format == COMPANY_POLICY and scope["method"] == "PUT":
             limit = 16 * 1024
         if limit is None:

@@ -21,7 +21,10 @@ export type ConversationGateSurface =
 
 export interface ConversationGateSettings {
   configured: ConversationGatePreferences
-  effective: Record<ConversationGateSurface, ConversationGateMode | 'not_applied'>
+  effective: Record<
+    ConversationGateSurface,
+    ConversationGateMode | 'not_applied' | 'pending' | 'paused'
+  >
   policy_version: string
   updated_at: string
 }

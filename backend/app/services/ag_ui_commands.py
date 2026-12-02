@@ -17,6 +17,7 @@ from app.authz.conversation_scope import can_read_conversation_run_id, load_priv
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import ExecutionTransactionProof, live_proof
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError, ConflictError, ValidationError
 from app.models.ag_ui_command_receipt import AgUiCommandReceipt as Receipt
@@ -235,6 +236,25 @@ async def load_public_run_id(
     return (await load_public_run_ids(db, context, conversation_id, (run_id,))).get(run_id)
 
 
+async def has_command_receipt(
+    db: AsyncSession, context: OrgContext, conversation_id: UUID, public_run_id: str
+) -> bool:
+    """A scope-bound retry hint. Only locked admission may return the existing binding."""
+    return bool(
+        await db.scalar(
+            select(
+                select(Receipt.public_run_id)
+                .where(
+                    Receipt.conversation_id == conversation_id,
+                    Receipt.public_run_id == public_run_id,
+                    private_scope_predicate(Receipt, context),
+                )
+                .exists()
+            ).execution_options(autoflush=False)
+        )
+    )
+
+
 async def find_or_reserve(
     db: AsyncSession,
     context: OrgContext,
@@ -243,6 +263,7 @@ async def find_or_reserve(
     request_digest: str,
     *,
     prohibit_original: bool = False,
+    replay_only: bool = False,
 ) -> CommandAdmission:
     """Hold the normal execution locks until acceptance and binding commit together."""
     if not 1 <= len(public_run_id) <= 200 or "\x00" in public_run_id:
@@ -276,6 +297,9 @@ async def find_or_reserve(
         if not hmac.compare_digest(stored.request_digest, digest):
             raise ConflictError("AG_UI_RUN_ID_CONFLICT", "The run ID belongs to another request")
     else:
+        if replay_only:
+            # The caller skipped inspection because this request was already accepted.
+            raise GateRejected(GateReason.STALE_POLICY)
         version, digest = digests.select(None)
         await refuse_run(db, tenant_id=context.tenant_id, agent_id=agent_id)
         # Existing clients bookmarked physical UUIDs before public run IDs existed.

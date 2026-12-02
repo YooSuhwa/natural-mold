@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import re
 import secrets
 import unicodedata
 from dataclasses import dataclass, field
@@ -13,15 +14,19 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agent_runtime.offload_protocol_string_projection import contains_internal_offload_marker
+from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.conversation_gate import policy as policies
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.korean_detector import required_findings
 from app.conversation_gate.policy import LOCAL_DETECTOR_VERSION, Direction, GatePolicy, GateScope
 from app.exceptions import AppError
 from app.guardrails.actions import apply
-from app.guardrails.detectors import detect
-from app.guardrails.rules import Rule, RuleSet
+from app.guardrails.detectors import Finding, detect
+from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
 from app.services.ag_ui_request_digest import ag_ui_request_digest
+from app.services.ag_ui_start_input import start_message_id, web_request_id
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _PROOF_KEY: Final = secrets.token_bytes(32)
@@ -30,7 +35,7 @@ _LOCAL_PACKS = ("common", "kr")
 _REDACT_RULES = RuleSet(
     "conversation-gate",
     1,
-    (Rule("pii", (*_LOCAL_PACKS, "jailbreak"), frozenset({"input"}), "redact"),),
+    (Rule("pii", (*_LOCAL_PACKS, "kr_model", "jailbreak"), frozenset({"input"}), "redact"),),
 )
 
 
@@ -151,18 +156,63 @@ def require_admitted(
     return proof
 
 
+def _canonical_runtime_uuid(text: str) -> bool:
+    try:
+        value = UUID(text)
+    except ValueError:
+        return False
+    return str(value) == text and value.version in (4, 5, 6, 7)
+
+
+def _runtime_postal_collision(text: str, finding: Finding) -> bool:
+    """A local legacy postal code can coincide with a canonical UUID group separator."""
+    if (
+        finding.pack != "kr"
+        or finding.entity != "POSTAL_CODE"
+        or not 0 <= finding.score <= 0.85
+        or not re.fullmatch(r"[0-9]{3}-[0-9]{3}", text[finding.start : finding.end])
+    ):
+        return False
+    for prefix in ("lc_run--", "chatcmpl-", "model:", "tools:", ""):
+        if text.startswith(prefix):
+            break
+    candidate = text[len(prefix) :]
+    if prefix == "lc_run--":
+        # Non-streamed LangChain generations can append their result index.
+        candidate = re.sub(r"-[0-9]{1,3}$", "", candidate)
+    if finding.start + 3 - len(prefix) not in (8, 13, 18, 23):
+        return False
+    # The native graph namespace is an xxh3 digest rendered with UUID separators;
+    # its fixed node prefix identifies this separate grammar.
+    if prefix in ("model:", "tools:"):
+        return bool(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", candidate))
+    return _canonical_runtime_uuid(candidate)
+
+
+def is_private_egress_identifier(value: str) -> bool:
+    return (
+        contains_internal_offload_marker(value)
+        or redact_protocol_data("messages", value, redact_memory=False) != value
+    )
+
+
 async def inspect_text(
-    policy: GatePolicy, text: str, *, identifier: bool = False, direction: Direction = "ingress"
+    policy: GatePolicy,
+    text: str,
+    *,
+    identifier: bool | Literal["runtime", "server"] = False,
+    direction: Direction = "ingress",
 ) -> str:
     if policy.mode == "off":
         return text
     minimums = [rule for rule in policy.minimums if rule.direction == direction]
-    packs = set(_LOCAL_PACKS).union(*(rule.packs for rule in minimums))
-    if (
-        policy.detector_version != LOCAL_DETECTOR_VERSION
-        or policy.required_detector != "common"
-        or not packs <= {"common", "kr", "jailbreak"}
-    ):
+    active_packs: set[str] = set(_LOCAL_PACKS)
+    if policy.required_detector == "kr_model":
+        active_packs.add("kr_model")
+    elif policy.detector_version != LOCAL_DETECTOR_VERSION:
+        raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
+    packs = active_packs.union(*(rule.packs for rule in minimums))
+    if not packs <= active_packs | {"jailbreak"}:
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
     if identifier and any(unicodedata.category(c) in {"Cc", "Cs"} for c in text):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
@@ -172,9 +222,15 @@ async def inspect_text(
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     if size > MAX_QUEUE_INPUT_BYTES:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
+    # Protocol identifiers must round-trip unchanged, including when an injected
+    # credential happens to look like a normal provider identifier.
+    if identifier and direction == "egress" and is_private_egress_identifier(text):
+        raise GateRejected(GateReason.POLICY_BLOCKED)
     try:
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
-            found = await asyncio.to_thread(detect, text, sorted(packs))
+            found = await asyncio.to_thread(detect, text, sorted(packs - {"kr_model"}))
+            if policy.required_detector == "kr_model":
+                found.extend(await required_findings(text, policy.detector_version))
             if any(
                 not 0 <= finding.start < finding.end <= len(text) or finding.pack not in packs
                 for finding in found
@@ -184,7 +240,7 @@ async def inspect_text(
                 (finding, rule)
                 for finding in found
                 for rule in minimums
-                if finding.pack in rule.packs
+                if matches_pack(rule.packs, finding.pack)
                 and (rule.entities is None or finding.entity in rule.entities)
             ]
             if any(rule.action == "block" for finding, rule in mandatory):
@@ -192,9 +248,20 @@ async def inspect_text(
             if policy.mode == "observe":
                 found = [finding for finding, rule in mandatory]
             else:
-                found = [finding for finding in found if finding.pack in _LOCAL_PACKS] + [
-                    finding for finding, rule in mandatory
-                ]
+                # "server" is selected only after binding to an authorized, server-issued
+                # physical identity. A client choosing the same UUID syntax has no such proof.
+                server_bound = identifier == "server" and _canonical_runtime_uuid(text)
+                found = [
+                    finding
+                    for finding in found
+                    if finding.pack in active_packs
+                    and not (identifier == "runtime" and _runtime_postal_collision(text, finding))
+                    and not (
+                        server_bound
+                        and finding.pack == "kr"
+                        and finding.entity in ("POSTAL_CODE", "PHONE", "BUSINESS_REG")
+                    )
+                ] + [finding for finding, rule in mandatory]
             if not found:
                 return text
             if identifier or (policy.mode == "enforce" and policy.action == "block"):
@@ -209,7 +276,9 @@ async def inspect_text(
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE) from None
 
 
-async def inspect_public_run_id(policy: GatePolicy, run_id: str) -> None:
+async def inspect_public_run_id(
+    policy: GatePolicy, run_id: str, *, direction: Direction = "ingress"
+) -> None:
     """The receipt service still checks conflicts with physical IDs and command bindings."""
     if (
         not 1 <= len(run_id) <= 200
@@ -217,7 +286,7 @@ async def inspect_public_run_id(policy: GatePolicy, run_id: str) -> None:
         or any(unicodedata.category(c) in {"Cc", "Cs"} for c in run_id)
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    await inspect_text(policy, run_id, identifier=True)
+    await inspect_text(policy, run_id, identifier=True, direction=direction)
 
 
 class _StrictFields(BaseModel):
@@ -247,6 +316,8 @@ async def admit(
     policy: GatePolicy,
     scope: GateScope,
     value: dict[str, JsonValue],
+    *,
+    public_ids: tuple[str, str] | None = None,
 ) -> tuple[dict[str, JsonValue], Admitted]:
     """Inspect one complete ordinary text post, before any execution lock is acquired."""
     if scope.tenant_id != policy.tenant_id:
@@ -273,7 +344,22 @@ async def admit(
     message = post.input_payload.messages[0]
     try:
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
-            for identifier in (post.client_request_id, post.checkpoint_id, message.id):
+            if public_ids is not None:
+                run_id, public_message_id = public_ids
+                if (
+                    post.client_request_id != web_request_id(run_id)
+                    or message.id
+                    != start_message_id(
+                        scope.conversation_id, run_id, public_message_id, protected=True
+                    )
+                    or post.input_id != message.id
+                ):
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
+                await inspect_public_run_id(policy, run_id)
+                identifiers = (public_message_id, post.checkpoint_id)
+            else:
+                identifiers = (post.client_request_id, post.checkpoint_id, message.id)
+            for identifier in identifiers:
                 if identifier is not None:
                     await inspect_text(policy, identifier, identifier=True)
             safe = await inspect_text(policy, message.content)

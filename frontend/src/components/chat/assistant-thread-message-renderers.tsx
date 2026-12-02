@@ -8,6 +8,7 @@ import {
   AgUiSteerMessageContext,
   steeredAnswerPosition,
   isSteerBubble,
+  mayDisplayUserInput,
   storedChatMessageId,
   wireChatMessageId,
 } from '@/lib/ag-ui/chat-message-identity'
@@ -62,6 +63,12 @@ function useTranscriptAnchor() {
 }
 
 function UserMessage() {
+  const policyVersion = useContext(AgUiChatActionContext)?.outputPolicyVersion
+  const visible = useAuiState((s) => mayDisplayUserInput(s.message, policyVersion))
+  return visible ? <VisibleUserMessage /> : null
+}
+
+function VisibleUserMessage() {
   const {
     isBuilder,
     enableBranchActions = true,

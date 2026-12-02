@@ -10,8 +10,10 @@ from ag_ui.core import RunAgentInput
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import prepare_delivery_key
+from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs.jobs import enqueue_run
 from app.conversation_runs.site import requires_task_worker, runs_on_worker
 from app.dependencies import CurrentUser
@@ -20,6 +22,7 @@ from app.models.conversation import Conversation
 from app.services.ag_ui_commands import AgUiRunBinding, find_or_reserve
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start import accept_start, wake_queued_start
+from app.services.ag_ui_web_gate import check_new_web_post, prepare_web_intake, record_web_refusal
 from app.services.conversation_run_queue_worker import _session_factory as queue_sessions
 
 logger = logging.getLogger(__name__)
@@ -55,20 +58,37 @@ async def submit_ag_ui_run(
         raise ValidationError("AG_UI_INVALID_RUN_ID", "Invalid public run identifier")
     _validate_version(run_input.protocol_version)
     conversation_id = conversation.id
+    web_intake = None
     try:
         digest = ag_ui_request_digest(wire_input if wire_input is not None else run_input)
-        # Resolve availability before the admission transaction takes write locks.
-        worker_available = await requires_task_worker(
-            db, conversation.id, conversation.source
-        ) or await runs_on_worker(queue_sessions())
+        worker_available = False
         # Reservation acquires the same execution proof reused by forks and approvals.
         props = run_input.forwarded_props
         controls = props.get("moldy") if isinstance(props, dict) else None
         if run_input.resume or (
             isinstance(controls, dict) and controls.get("operation") in ("edit", "regenerate")
         ):
+            worker_available = await requires_task_worker(
+                db, conversation_id, conversation.source
+            ) or await runs_on_worker(queue_sessions())
             await prepare_delivery_key(db, context)
-        admission = await find_or_reserve(db, context, conversation_id, run_input.run_id, digest)
+        web_intake, replay_only = await prepare_web_intake(db, context, conversation, run_input)
+        checked = (
+            await check_new_web_post(db, web_intake, context, run_input) if web_intake else None
+        )
+        admission = await find_or_reserve(
+            db,
+            context,
+            conversation_id,
+            run_input.run_id,
+            digest,
+            prohibit_original=bool(
+                web_intake
+                and web_intake.policy.mode != "off"
+                and web_intake.policy.prohibit_original
+            ),
+            replay_only=replay_only,
+        )
         binding = admission.existing
         if binding is None:
             if run_input.resume:
@@ -84,6 +104,8 @@ async def submit_ag_ui_run(
                     admission=admission,
                 )
             else:
+                if checked:
+                    conversation = await require_private_conversation(db, conversation_id, context)
                 binding = await accept_start(
                     db=db,
                     context=context,
@@ -92,12 +114,19 @@ async def submit_ag_ui_run(
                     request=request,
                     run_input=run_input,
                     admission=admission,
+                    intake=web_intake,
+                    checked=checked,
                 )
             if worker_available and binding.input_id is None and binding.run_id is not None:
                 # Forks and resumes already have a physical run. Its job and sealed
                 # delivery must survive the same commit, including a lost local wake.
                 await enqueue_run(db, context, run_id=binding.run_id)
         await db.commit()
+    except GateRejected as exc:
+        await db.rollback()
+        if web_intake is not None:
+            await record_web_refusal(db, web_intake, context, exc.reason)
+        raise
     except Exception:
         await db.rollback()
         raise

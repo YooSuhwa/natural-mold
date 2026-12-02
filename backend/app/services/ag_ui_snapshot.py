@@ -12,6 +12,7 @@ from uuid import UUID
 from ag_ui.core import Interrupt, RunErrorEvent
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.ag_ui_v1_children import public_subagent_id
 from app.agent_runtime.ag_ui_v1_issuance import ToolContinuation
 from app.agent_runtime.ag_ui_v1_outcomes import PendingInterrupts, run_terminal_event
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
@@ -20,6 +21,7 @@ from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
 from app.agent_runtime.protocol_events import ProtocolInterrupt
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
+from app.conversation_gate.snapshot import protect_snapshot
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
@@ -28,7 +30,11 @@ from app.services.ag_ui_journal import read_completed_journal_pages
 from app.services.ag_ui_prepared_display import load_prepared_run_displays
 from app.services.ag_ui_read_cursor import CursorScope
 from app.services.ag_ui_read_pending import CurrentReadInterrupts, read_proven_interrupts
-from app.services.ag_ui_read_target import resolve_read_target, snapshot_required
+from app.services.ag_ui_read_target import (
+    conversation_output_policy,
+    resolve_read_target,
+    snapshot_required,
+)
 from app.services.ag_ui_snapshot_approval_decisions import snapshot_approval_decisions
 from app.services.ag_ui_snapshot_assembly import AssembledSnapshot, SnapshotAssembly
 from app.services.ag_ui_snapshot_display import load_snapshot_display
@@ -66,6 +72,7 @@ class _RunEvidence:
     has_root_todos: bool
     tool_continuations: tuple[ToolContinuation, ...]
     approval_interrupt_owners: dict[str, str | None]
+    input_id: UUID | None
 
     @classmethod
     def from_replay(cls, replay: SnapshotRunReplay) -> _RunEvidence:
@@ -80,6 +87,7 @@ class _RunEvidence:
             None in replay.todos_by_owner,
             replay.tool_continuations,
             replay.approval_interrupt_owners,
+            replay.input_id,
         )
 
 
@@ -217,6 +225,22 @@ def _todos(rows: Sequence[Mapping[str, Any]]) -> list[SnapshotTodo]:
     ]
 
 
+async def require_snapshot_policy(
+    db: AsyncSession,
+    conversation: Conversation,
+    context: OrgContext,
+    *,
+    version: str | None,
+    selected_checkpoint: str | None,
+) -> None:
+    """Bind a completed history response to the freshly authorized branch and policy."""
+    if conversation.active_branch_checkpoint_id != selected_checkpoint:
+        raise snapshot_required()
+    current = await conversation_output_policy(db, conversation, context)
+    if version != (current.version if current is not None and current.mode != "off" else None):
+        raise snapshot_required()
+
+
 async def load_ag_ui_snapshot(
     db: AsyncSession,
     conversation: Conversation,
@@ -234,6 +258,7 @@ async def load_ag_ui_snapshot(
         raise snapshot_required()
     with db.no_autoflush:
         conversation = await require_private_conversation(db, conversation.id, context)
+        policy = await conversation_output_policy(db, conversation, context)
         target = (
             await resolve_read_target(db, conversation, context, public_run_id)
             if public_run_id
@@ -469,51 +494,57 @@ async def load_ag_ui_snapshot(
             if include_display
             else None
         )
-        current = await require_private_conversation(db, conversation.id, context)
-        if current.active_branch_checkpoint_id != selection:
-            raise snapshot_required()
-        final_roots = await load_completed_root_targets(
-            db,
-            current,
-            context,
-            (r for r in accepted.values() if r.id in completed_roots),
-            runs.public_ids,
-        )
-        widget_bindings: dict[UUID, frozenset[tuple[str, str]]] = {}
-        for ident, recovered in evidence.items():
-            final_target = final_roots.get(ident) or await resolve_read_target(
-                db, current, context, runs.public_ids[ident]
+
+        async def verify_read_scope() -> dict[UUID, frozenset[tuple[str, str]]]:
+            current = await require_private_conversation(db, conversation.id, context)
+            if current.active_branch_checkpoint_id != selection:
+                raise snapshot_required()
+            final_roots = await load_completed_root_targets(
+                db,
+                current,
+                context,
+                (r for r in accepted.values() if r.id in completed_roots),
+                runs.public_ids,
             )
-            final_run = final_target.run
-            if (
-                final_target.scope != recovered.scope
-                or final_run is None
-                or (final_run.status, final_run.is_active) != observed_status[ident]
-            ):
-                raise snapshot_required()
-            if final_target.widget_bindings:
-                widget_bindings[ident] = final_target.widget_bindings
-        if queued and target and public_run_id:
-            latest_target = await resolve_read_target(db, current, context, public_run_id)
-            if latest_target.run is not None or (
-                latest_target.input_status,
-                latest_target.revision,
-                latest_target.position,
-            ) != (target.input_status, target.revision, target.position):
-                raise snapshot_required()
-        if pending_proof is not None and latest:
-            fresh = await read_proven_interrupts(
-                db, current, context, latest, checkpoint_id=history.checkpoint_id
+            widget_bindings: dict[UUID, frozenset[tuple[str, str]]] = {}
+            for ident, recovered in evidence.items():
+                final_target = final_roots.get(ident) or await resolve_read_target(
+                    db, current, context, runs.public_ids[ident]
+                )
+                final_run = final_target.run
+                if (
+                    final_target.scope != recovered.scope
+                    or final_target.input_id != recovered.input_id
+                    or final_run is None
+                    or (final_run.status, final_run.is_active) != observed_status[ident]
+                ):
+                    raise snapshot_required()
+                if final_target.widget_bindings:
+                    widget_bindings[ident] = final_target.widget_bindings
+            if queued and target and public_run_id:
+                latest_target = await resolve_read_target(db, current, context, public_run_id)
+                if latest_target.run is not None or (
+                    latest_target.input_status,
+                    latest_target.revision,
+                    latest_target.position,
+                ) != (target.input_status, target.revision, target.position):
+                    raise snapshot_required()
+            if pending_proof is not None and latest:
+                fresh = await read_proven_interrupts(
+                    db, current, context, latest, checkpoint_id=history.checkpoint_id
+                )
+                if fresh != pending_proof:
+                    raise snapshot_required()
+            return widget_bindings
+
+        if policy is None or policy.mode == "off":
+            restore_snapshot_widgets(
+                conversation_id=conversation.id,
+                history=history,
+                merged=merged,
+                public_run_ids={ident: runs.public_ids[ident] for ident in full_runs},
+                widget_bindings=await verify_read_scope(),
             )
-            if fresh != pending_proof:
-                raise snapshot_required()
-        restore_snapshot_widgets(
-            conversation_id=conversation.id,
-            history=history,
-            merged=merged,
-            public_run_ids={ident: runs.public_ids[ident] for ident in full_runs},
-            widget_bindings=widget_bindings,
-        )
         # Public cursors identify frames actually represented on the chosen branch. An
         # incoming cursor may refer to a retired chunk generation or an old selection.
         watermark = None
@@ -534,7 +565,7 @@ async def load_ag_ui_snapshot(
             or display.latest_run.id != requested
         ):
             raise snapshot_required()
-        return AgUiSnapshot.model_validate(
+        snapshot = AgUiSnapshot.model_validate(
             {
                 "threadId": str(conversation.id),
                 "checkpointId": history.checkpoint_id if leaf_allowed else None,
@@ -571,3 +602,52 @@ async def load_ag_ui_snapshot(
                 "display": display,
             }
         )
+        if policy is not None and policy.mode != "off":
+            # Only fields known to originate in these scoped records can use server UUID rules.
+            verified_ids = {
+                str(conversation.id),
+                *map(str, accepted),
+                *history.lineage_checkpoint_ids,
+            }
+            if conversation.agent_id is not None:
+                verified_ids.add(str(conversation.agent_id))
+            for run in accepted.values():
+                verified_ids.update(str(item) for item in (run.agent_id, run.parent_run_id) if item)
+            for ref in history.messages:
+                verified_ids.update(ref.sibling_checkpoint_ids)
+            if target and target.input_id:
+                verified_ids.add(str(target.input_id))
+            snapshot = await protect_snapshot(
+                snapshot,
+                policy,
+                unfinished_run_ids={
+                    str(run.id) for run in accepted.values() if run.status != "completed"
+                },
+                base_checkpoint=after_checkpoint,
+                verified_server_ids=verified_ids,
+                secret_values=secrets,
+                verified_input_ids={
+                    str(recovered.input_id)
+                    for physical, recovered in evidence.items()
+                    if recovered.input_id
+                    and runs.message_runs.get(str(recovered.input_id)) == physical
+                },
+                authorized_children={
+                    (str(physical), public_subagent_id(str(conversation.id), namespace))
+                    for physical, recovered in evidence.items()
+                    for namespace in (
+                        recovered.visibility.namespaces
+                        | (
+                            recovered.child_namespaces.keys()
+                            if recovered.visibility.allow_legacy_details
+                            else set()
+                        )
+                    )
+                    if namespace
+                },
+            )
+            # The required inspection may have waited for a local model service.
+            # An authorization used to assemble a child or queued run can expire meanwhile.
+            await verify_read_scope()
+            snapshot.output_policy_version = policy.version
+        return snapshot

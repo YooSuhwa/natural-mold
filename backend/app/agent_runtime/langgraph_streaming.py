@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
 from functools import partial
 from typing import Any
 
@@ -29,13 +29,14 @@ from app.agent_runtime.protocol_side_effects import (
     collect_protocol_side_effect_events,
     prepare_artifact_recorder,
 )
-from app.agent_runtime.protocol_usage import collect_protocol_usage_event
+from app.agent_runtime.protocol_usage import DeferredFinishUsage, collect_protocol_usage_event
 from app.agent_runtime.recovery_stream import (
+    UsageKey,
     current_turn_messages,
     recovery_stream_cursor,
-    state_fingerprint,
     tool_event_key,
 )
+from app.agent_runtime.run_error_codes import protected_stream_error
 from app.agent_runtime.run_metrics import RunMetricsAccumulator, event_has_model_content
 from app.agent_runtime.run_start_events import head_event_specs
 from app.agent_runtime.stream_error_messages import public_stream_error_message
@@ -46,6 +47,8 @@ from app.agent_runtime.streaming import (
 )
 from app.chat_recovery.fence import current_run_fence
 from app.config import settings
+from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.models.conversation_run import RUN_TERMINAL_STATUSES
 
 _compaction_history_id = projection.compaction_history_id
@@ -78,7 +81,10 @@ async def stream_agent_response_langgraph(
     session_consent_tools: list[str] | None = None,
     run_metrics: RunMetricsAccumulator | None = None,
     steer_receipts: SteerReceiptFeed | None = None,
+    output_policy: GatePolicy | None = None,
 ) -> AsyncGenerator[str, None]:
+    if output_policy is not None and output_policy.mode == "off":
+        output_policy = None
     msg_id = run_id or str(uuid.uuid4())
     thread_id = langgraph_stream_ingestion.thread_id_from_config(config, msg_id)
     continuation = recovery_stream_cursor(msg_id, thread_id)
@@ -86,6 +92,9 @@ async def stream_agent_response_langgraph(
         continuation=continuation,
         journal_interval=journal_commit_interval(msg_id),
         run_id=msg_id,
+        thread_id=thread_id,
+        output_policy=output_policy,
+        msg_id_sink=msg_id_sink,
         trace_sink=trace_sink,
         broker=broker,
         persist_callback=persist_callback,
@@ -94,6 +103,9 @@ async def stream_agent_response_langgraph(
     side_effect_seq = 0
     deferred_empty_input_requested: StoredProtocolEvent | None = None
     seen_usage_keys = set(continuation.usage_keys) if continuation else set()
+    # Recovery accepts only root prefixes. Children may legitimately reuse the root message ID.
+    child_usage_keys: dict[tuple[str, ...], set[UsageKey]] = {}
+    deferred_usage = DeferredFinishUsage()
     seen_synthesized_tool_call_ids: set[str] = set()
     # Native and values-synthesized tool events describe the same transition.
     # Both can occur, and either one can be the last event before a crash.
@@ -107,7 +119,42 @@ async def stream_agent_response_langgraph(
     previous_cutoffs: dict[tuple[str, ...], tuple[int, str | None] | None] = {}
     stream_started_at = time.monotonic()
     first_token_at: float | None = None
-    artifact_recorder = await prepare_artifact_recorder(artifact_recorder, run_id=msg_id)
+    if output_policy is not None and run_metrics is not None:
+        run_metrics.protect_producer_metrics()
+    if output_policy is None:
+        artifact_recorder = await prepare_artifact_recorder(artifact_recorder, run_id=msg_id)
+
+    def usage_keys(scope: tuple[str, ...]) -> set[UsageKey]:
+        if output_policy is not None and scope:
+            return child_usage_keys.setdefault(scope, set())
+        return seen_usage_keys
+
+    async def flush_finish_usage(scopes: tuple[tuple[str, ...], ...]) -> AsyncIterator[str]:
+        for scope in scopes:
+            if remaining := deferred_usage.drain(scope, usage_keys(scope)):
+                async for chunk in delivery.emit_chunks(remaining):
+                    yield chunk
+
+    def observe_usage(
+        event: StoredProtocolEvent, *, finish: bool = False
+    ) -> StoredProtocolEvent | None:
+        nonlocal first_token_at, side_effect_seq
+        if first_token_at is None and event_has_model_content(
+            event, bounded_usage=output_policy is not None
+        ):
+            first_token_at = time.monotonic()
+        usage, side_effect_seq = collect_protocol_usage_event(
+            event,
+            next_seq=side_effect_seq,
+            seen_keys=set() if finish else usage_keys(tuple(event["namespace"])),
+            usage_sink=usage_sink,
+            cost_per_input_token=cost_per_input_token,
+            cost_per_output_token=cost_per_output_token,
+            started_at=stream_started_at,
+            first_token_at=first_token_at,
+            bounded_usage=output_policy is not None,
+        )
+        return usage
 
     def tool_phase_already_sent(event: StoredProtocolEvent) -> bool:
         key = tool_event_key(event)
@@ -119,15 +166,15 @@ async def stream_agent_response_langgraph(
         durable_phases.add(phase)
         return False
 
-    async def emit(event: StoredProtocolEvent) -> str:
+    def emit(event: StoredProtocolEvent) -> AsyncIterator[str]:
         if run_metrics is not None:
             run_metrics.observe(event)
-        return await delivery.emit(event)
+        return delivery.emit_chunks(event)
 
-    async def emit_head_event(name: str, payload: dict[str, Any], suffix: str) -> str:
+    def emit_head_event(name: str, payload: dict[str, Any], suffix: str) -> AsyncIterator[str]:
         nonlocal side_effect_seq
         side_effect_seq += 1
-        return await emit(
+        return emit(
             projection.head_custom_event(
                 run_id=msg_id,
                 thread_id=thread_id,
@@ -154,7 +201,8 @@ async def stream_agent_response_langgraph(
             run_id=msg_id, thread_id=thread_id, seq=0, event="running"
         )
         if continuation is None or started_event["id"] not in continuation.event_ids:
-            yield await emit(started_event)
+            async for chunk in emit(started_event):
+                yield chunk
         for name, payload, suffix in head_event_specs(
             subagent_display_names=subagent_display_names,
             recalled_memories=recalled_memories,
@@ -162,9 +210,10 @@ async def stream_agent_response_langgraph(
             excluded_capabilities=excluded_capabilities,
         ):
             if continuation is None or f"{msg_id}:{suffix}" not in continuation.event_ids:
-                yield await emit_head_event(name, payload, suffix)
+                async for chunk in emit_head_event(name, payload, suffix):
+                    yield chunk
 
-        async for ingested in events:
+        async for ingested in delivery.read_events(events):
             if isinstance(ingested, SummaryStart) or projection.is_summary_token_event(
                 ingested.event
             ):
@@ -175,11 +224,12 @@ async def stream_agent_response_langgraph(
                         else tuple(ingested.event["namespace"])
                     )
                     side_effect_seq += 1
-                    yield await emit(
+                    async for chunk in emit(
                         projection.compaction_event(
                             run_id=msg_id, thread_id=thread_id, seq=side_effect_seq, state="running"
                         )
-                    )
+                    ):
+                        yield chunk
                 continue
 
             event = ingested.event
@@ -189,18 +239,25 @@ async def stream_agent_response_langgraph(
             if uses_steer_channel(event):
                 # Only committed server receipts may use this channel, including in fallback mode.
                 continue
-            if steer_receipts is not None and not event["namespace"]:
-                terminal = (
-                    method == "lifecycle"
-                    and isinstance(data, dict)
-                    and data.get("event") in RUN_TERMINAL_STATUSES
+            terminal = (
+                method == "lifecycle"
+                and isinstance(data, dict)
+                and data.get("event") in RUN_TERMINAL_STATUSES
+            )
+            if output_policy is not None and terminal:
+                scopes = (
+                    (tuple(event["namespace"]),) if event["namespace"] else deferred_usage.scopes()
                 )
+                async for chunk in flush_finish_usage(scopes):
+                    yield chunk
+            if steer_receipts is not None and not event["namespace"]:
                 if terminal or method in {"values", "updates"}:
                     for receipt in await steer_receipts.changed_events(
                         first_seq=delivery.max_emitted_seq + 1, force=terminal
                     ):
                         if continuation is None or receipt["id"] not in continuation.event_ids:
-                            yield await emit(receipt)
+                            async for chunk in emit(receipt):
+                                yield chunk
                 if terminal:
                     steer_receipts = None
             if tool_phase_already_sent(event):
@@ -211,8 +268,7 @@ async def stream_agent_response_langgraph(
                 # Suppress an identical durable snapshot, but still synthesize
                 # a tool phase that had not yet reached the client.
                 replaying_values = False
-                compact = projection.project_stable_event(event, next_seq=0).persistable_event
-                repeated_values = state_fingerprint(compact["data"]) == continuation.last_values
+                repeated_values = await delivery.is_replayed_state(event, continuation.last_values)
             is_empty_v3_interrupt = (
                 ingested.source == "v3" and projection.is_empty_input_requested_event(event)
             )
@@ -237,7 +293,7 @@ async def stream_agent_response_langgraph(
                 ):
                     compaction_done_emitted = True
                     side_effect_seq += 1
-                    yield await emit(
+                    async for chunk in emit(
                         projection.compaction_event(
                             run_id=msg_id,
                             thread_id=thread_id,
@@ -246,35 +302,56 @@ async def stream_agent_response_langgraph(
                             history_id=_compaction_history_id(event),
                             cutoff_index=cutoff[0],
                         )
-                    )
+                    ):
+                        yield chunk
 
-            collect_root_ai_message_id(event, msg_id_sink)
-            if not repeated_values:
-                yield await emit(event)
-            for chunk in await delivery.emit_canonical_interrupts(event):
-                yield chunk
-            if first_token_at is None and event_has_model_content(event):
-                first_token_at = time.monotonic()
-
-            usage_event, side_effect_seq = collect_protocol_usage_event(
-                event,
-                next_seq=side_effect_seq,
-                seen_keys=seen_usage_keys,
-                usage_sink=usage_sink,
-                cost_per_input_token=cost_per_input_token,
-                cost_per_output_token=cost_per_output_token,
-                started_at=stream_started_at,
-                first_token_at=first_token_at,
+            if output_policy is None:
+                collect_root_ai_message_id(event, msg_id_sink)
+            # Keep producer timing and billing independent of egress inspection and backpressure.
+            defer_finish = output_policy is not None and deferred_usage.is_finish(event)
+            usage_event = (
+                observe_usage(event, finish=defer_finish) if output_policy is not None else None
             )
+            checked_count = len(delivery.emitted)
+            if usage_event is not None and run_metrics is not None and not repeated_values:
+                # A blocked original still incurred the model's configured per-token price.
+                run_metrics.observe(usage_event)
+            if not repeated_values:
+                async for chunk in emit(event):
+                    yield chunk
+            if defer_finish and usage_event is not None:
+                scope = tuple(event["namespace"])
+                earlier = deferred_usage.drain(scope, usage_keys(scope))
+                if len(delivery.emitted) > checked_count:
+                    bound = deferred_usage.hold(usage_event, delivery.emitted[-1])
+                    if bound and run_metrics is not None:
+                        run_metrics.observe(bound)
+                if earlier:
+                    async for chunk in delivery.emit_chunks(earlier):
+                        yield chunk
+                usage_event = None
+            if output_policy is None:
+                for chunk in await delivery.emit_canonical_interrupts(event):
+                    yield chunk
+                usage_event = observe_usage(event)
             if usage_event is not None and not repeated_values:
-                yield await emit(usage_event)
+                if output_policy is not None and method == "values":
+                    deferred_usage.prefer_values(usage_event)
+                if output_policy is None and run_metrics is not None:
+                    run_metrics.observe(usage_event)
+                async for chunk in delivery.emit_chunks(usage_event):
+                    yield chunk
+            if output_policy is not None:
+                # Attached artifacts and tool payloads have no ordinary-text storage contract.
+                continue
             side_effect_events, side_effect_seq = await collect_protocol_side_effect_events(
                 event,
                 artifact_recorder=artifact_recorder,
                 next_seq=side_effect_seq,
             )
             for side_effect_event in side_effect_events:
-                yield await emit(side_effect_event)
+                async for chunk in emit(side_effect_event):
+                    yield chunk
 
             if ingested.source == "v3":
                 tool_source: StoredProtocolEvent = event
@@ -300,21 +377,26 @@ async def stream_agent_response_langgraph(
                 ):
                     if tool_phase_already_sent(tool_event):
                         continue
-                    yield await emit(tool_event)
+                    async for chunk in emit(tool_event):
+                        yield chunk
                     tool_side_effects, side_effect_seq = await collect_protocol_side_effect_events(
                         tool_event,
                         artifact_recorder=artifact_recorder,
                         next_seq=side_effect_seq,
                     )
                     for side_effect_event in tool_side_effects:
-                        yield await emit(side_effect_event)
+                        async for chunk in emit(side_effect_event):
+                            yield chunk
 
+        async for chunk in flush_finish_usage(deferred_usage.scopes()):
+            yield chunk
         if steer_receipts is not None:
             for receipt in await steer_receipts.changed_events(
                 first_seq=delivery.max_emitted_seq + 1, force=True
             ):
                 if continuation is None or receipt["id"] not in continuation.event_ids:
-                    yield await emit(receipt)
+                    async for chunk in emit(receipt):
+                        yield chunk
         pending_events = await pending_input_requested_events(
             agent,
             config,
@@ -323,10 +405,12 @@ async def stream_agent_response_langgraph(
             emitted=delivery.emitted,
         )
         for pending_event in pending_events:
-            yield await emit(pending_event)
+            async for chunk in emit(pending_event):
+                yield chunk
         if not pending_events and deferred_empty_input_requested is not None:
-            yield await emit(deferred_empty_input_requested)
-        yield await emit(
+            async for chunk in emit(deferred_empty_input_requested):
+                yield chunk
+        async for chunk in emit(
             lifecycle_protocol_event(
                 run_id=msg_id,
                 thread_id=thread_id,
@@ -335,28 +419,46 @@ async def stream_agent_response_langgraph(
                     has_pending_input=delivery.input_requested_emitted or bool(pending_events)
                 ),
             )
-        )
+        ):
+            yield chunk
     except Exception as exc:  # noqa: BLE001 - stream boundary converts failures to wire errors.
+        if output_policy is not None:
+            exc = protected_stream_error(exc)
         record = StreamErrorRecord(error=exc, message=public_stream_error_message(exc))
+        gate_reason = (
+            exc.reason if output_policy is not None and isinstance(exc, GateRejected) else None
+        )
         if error_sink is not None:
             error_sink.append(record)
-        yield await emit(
+        # A provider may fail after reporting usage and before publishing final values.
+        # Recheck held numeric receipts, while still delivering the body-free failure if
+        # the detector itself is unavailable.
+        try:
+            async for chunk in flush_finish_usage(deferred_usage.scopes()):
+                yield chunk
+        except GateRejected:
+            pass
+        async for chunk in emit(
             lifecycle_protocol_event(
                 run_id=msg_id,
                 thread_id=thread_id,
                 seq=delivery.max_emitted_seq + 1,
                 event="failed",
                 error_message=record.message,
+                gate_reason=gate_reason,
             )
-        )
-        yield await emit(
+        ):
+            yield chunk
+        async for chunk in emit(
             error_protocol_event(
                 run_id=msg_id,
                 thread_id=thread_id,
                 seq=delivery.max_emitted_seq + 1,
                 exc=exc,
+                gate_reason=gate_reason,
             )
-        )
+        ):
+            yield chunk
     finally:
         try:
             await events.aclose()

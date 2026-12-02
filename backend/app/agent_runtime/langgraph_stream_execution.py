@@ -33,6 +33,7 @@ from app.agent_runtime.runtime_config import (
     WorkflowEditGraphConfig,
 )
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.conversation_gate.egress import execution_output_policy
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
@@ -187,6 +188,7 @@ async def _stream_langgraph_body(
     stream (it books spend/audit outside the graph; hooks stay disabled).
     """
 
+    output_policy = execution_output_policy(cfg, moldy_source)
     langgraph_attr("_append_run_message_id")(msg_id_sink, run_id)
 
     actual_input = await protect_checkpoint_input(cfg, actual_input, run_id)
@@ -254,6 +256,7 @@ async def _stream_langgraph_body(
                 session_consent_tools=cfg.skill_builder_consent_offer_tools,
                 steer_receipts=steer_receipts,
                 run_metrics=run_metrics,
+                **({"output_policy": output_policy} if output_policy is not None else {}),
             ):
                 yield chunk
     except asyncio.CancelledError:

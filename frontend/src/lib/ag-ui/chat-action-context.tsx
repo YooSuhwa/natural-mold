@@ -9,6 +9,7 @@ import type {
 } from '@assistant-ui/react'
 
 export interface AgUiChatActions {
+  readonly outputPolicyVersion?: string
   readonly resolveMessageId?: (
     message: Pick<ThreadMessage, 'id' | 'metadata'>,
   ) => Promise<string | undefined>

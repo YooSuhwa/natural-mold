@@ -336,12 +336,18 @@ i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 �
 
 기본값 `worker`에서는 채팅·예약·Agent API 런이 그 작업 유형(`conversation.run`, `trigger.run`, `agent_api.run`)을 맡는 런 워커로 갑니다. 그 유형을 맡는 런 워커가 최근 30초 안에 하트비트를 보내지 않았으면 런을 받은 프로세스가 직접 실행합니다. 이미 작업 행이 생긴 런은 그 유형을 맡는 워커가 있는 동안 워커에 남습니다.
 
-예외가 하나 있습니다. **부모 에이전트가 시작한 백그라운드 작업**(`start_async_task`)과 그 재개는 설정과 관계없이 런 워커만 실행합니다. `CHAT_RUN_EXECUTION=api`로 되돌린 동안에도 백그라운드 서브에이전트를 쓰는 회사가 있으면 런 워커를 최소 하나 남겨 두세요. 없으면 그 작업은 워커가 다시 뜰 때까지 기다립니다.
+**부모 에이전트가 시작한 백그라운드 작업**(`start_async_task`)과 그 재개는 설정과 관계없이 런 워커만 실행합니다. `CHAT_RUN_EXECUTION=api`로 되돌린 동안에도 백그라운드 서브에이전트를 쓰는 회사가 있으면 런 워커를 최소 하나 남겨 두세요. 없으면 그 작업은 워커가 다시 뜰 때까지 기다립니다.
+
+회사 채팅 입력·출력 보호를 켜기 전에 API 복제본과 스케줄러를 모두 새 버전으로 교체합니다. 워커 하트비트에는 API의 버전이 기록되지 않으므로 API 교체는 배포 상태에서 확인해야 합니다. 구버전 런 워커가 최근 30초 동안 하트비트를 보냈으면 보호 정책 활성화와 새 보호 입력의 접수가 503으로 보류됩니다. 보호된 실행에 발급한 `conversation.run@v2` 작업은 담당 워커가 사라져도 임대를 인수할 수 있는 호환 워커를 기다립니다. 최초 배정 때 해당 작업을 처리할 워커가 없거나 설정이 `api`이면 호환 API가 같은 정책으로 직접 실행합니다.
+
+보호 정책을 중지하거나 되돌릴 때는 보호된 입력·실행·영수증을 유지하고 기존 보호 기록을 취급하는 API와 워커는 호환 버전으로 운영합니다. 배포 롤백으로 구버전 API나 스케줄러가 보호된 대기 입력과 기록을 열 수 있는 구성을 만들지 않습니다.
+
+일반 채팅의 대화 목록·상세·검색은 현재 회사 정책으로 판정한 제목을 표시합니다. 제목이 잘려 40자이고 `...`로 끝나면 민감값의 일부만 남았는지 판별할 수 없습니다. 강제 모드이거나 회사 필수 출력 규칙이 있으면 이 제목은 표시와 검색에서 제외합니다. 보호된 검색은 소유한 대화를 요청당 최대 100건씩 검사합니다. 더 오래된 결과는 목록의 더 보기로 이어서 찾을 수 있습니다.
 
 ### 11.1 워커 실행으로 바꾸기
 
 1. `alembic upgrade head`로 마이그레이션을 적용합니다.
-2. 런 워커(`python -m app.jobs.worker --types conversation.run,trigger.run,agent_api.run`, Compose의 `run-worker`)를 먼저 올리고 하트비트를 확인합니다.
+2. 런 워커(`python -m app.jobs.worker --types conversation.run,conversation.run@v2,trigger.run,agent_api.run`, Compose의 `run-worker`)를 먼저 올리고 하트비트를 확인합니다.
 3. API 프로세스를 새 버전으로 교체합니다. 회사 동시 실행 한도는 모든 프로세스가 새 버전이 된 뒤에야 모든 입구에서 같은 기준으로 셉니다.
 
 ### 11.2 API 실행으로 되돌리기
@@ -351,7 +357,7 @@ i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 �
 
    ```sql
    SELECT type, state, count(*) FROM jobs
-   WHERE type IN ('conversation.run', 'trigger.run', 'agent_api.run')
+   WHERE type IN ('conversation.run', 'conversation.run@v2', 'trigger.run', 'agent_api.run')
      AND state NOT IN ('succeeded', 'failed', 'canceled')
      AND run_after < '9999-01-01'
    GROUP BY type, state;

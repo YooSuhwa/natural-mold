@@ -171,6 +171,15 @@ def _entity_key(name: str, content: dict[str, Any], source: StoredProtocolEvent)
     return []
 
 
+def public_activity_message_id(
+    run_id: str, subagent_run_id: str | None, name: str, *entity_key: str
+) -> str:
+    key = json.dumps(
+        [run_id, subagent_run_id, name, *entity_key], ensure_ascii=False, separators=(",", ":")
+    )
+    return "moldy-activity-" + hashlib.sha256(key.encode()).hexdigest()
+
+
 class PublicActivities:
     """One instance per run. Only allowlisted content ever enters the public transcript."""
 
@@ -292,12 +301,9 @@ class PublicActivities:
         if public_message_id and name in ("usage", "file_event", "ui_data", "mcp_app"):
             content["public_message_id"] = public_message_id
 
-        key = json.dumps(
-            [run_id, subagent_run_id, name, *_entity_key(name, content, event)],
-            ensure_ascii=False,
-            separators=(",", ":"),
+        message_id = public_activity_message_id(
+            run_id, subagent_run_id, name, *_entity_key(name, content, event)
         )
-        message_id = "moldy-activity-" + hashlib.sha256(key.encode()).hexdigest()
         if self._snapshots.get(message_id) == content:
             return []
         self._snapshots[message_id] = content

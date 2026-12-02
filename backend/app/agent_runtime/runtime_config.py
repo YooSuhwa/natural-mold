@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.builder_v3.state import BuilderState
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
     from app.authz.runtime_access_planner import RuntimeAccessPlan
+    from app.conversation_gate.policy import GatePolicy
     from app.guardrails.rules import RuleSet
     from app.guardrails.tool_risk import ToolRiskPolicy
 
@@ -211,6 +212,7 @@ class AgentConfig:
     # The run may send a request to another conversation of its user
     # (``app.conversation_messages``); decided when the chat config is built.
     conversation_messages: bool = field(default=False, kw_only=True)
+    conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         # ADR-016 §6 — 프로덕션 callsite(``conversations`` 라우터,

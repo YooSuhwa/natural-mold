@@ -1,4 +1,6 @@
 import type { AppendMessage, ExternalThreadQueueAdapter } from '@assistant-ui/react'
+import { ApiError } from '@/lib/api/errors'
+import { conversationGateFailure } from '@/lib/chat-runs/conversation-gate-error'
 
 import type {
   ConversationRunInput,
@@ -131,6 +133,12 @@ export function createServerMessageQueue(
         emit()
       }
     } catch (error) {
+      const gate = error instanceof ApiError && conversationGateFailure(error.code)
+      if (gate) {
+        rejectedSubmission = null
+        setOperation({ kind: 'failed', requestId, message: gate.code })
+        return
+      }
       rejectedSubmission = { message, strategy }
       const failureMessage = errorMessage(error)
       lastOperation = { kind: 'reconciling', requestId }

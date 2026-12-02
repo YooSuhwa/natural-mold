@@ -75,6 +75,7 @@ class AgUiSnapshot(_SnapshotModel):
     thread_id: str
     protocol_version: Literal["1.0"] = "1.0"
     projection_version: Literal["1"] = "1"
+    output_policy_version: str | None = Field(default=None, exclude_if=lambda value: value is None)
     checkpoint_id: str | None = None
     active_tip_message_id: str | None = None
     run_id: str | None = None

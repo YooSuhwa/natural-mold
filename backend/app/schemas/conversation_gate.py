@@ -7,13 +7,14 @@ from typing import Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 SETTINGS_KEY: Final = "conversation_gate"
+WEB_PUBLISHED_KEY: Final = "conversation_gate_web_published"
 GateMode = Literal["off", "observe", "enforce"]
 DetectionAction = Literal["redact", "block"]
 RequiredDetector = Literal["common", "kr_model"]
 GatePath = Literal[
     "web_ingress", "web_output", "other_web", "slack_dm", "slack_channel", "agent_api"
 ]
-PathStatus = Literal["not_applied", "off", "observe", "enforce"]
+PathStatus = Literal["not_applied", "pending", "paused", "off", "observe", "enforce"]
 
 
 class ConversationGateUpdate(BaseModel):

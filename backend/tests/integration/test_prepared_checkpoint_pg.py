@@ -199,3 +199,74 @@ async def test_foreign_checkpoint_writes_stay_outside_prepared_lineage(
     assert isinstance(pg_saver.conn, AsyncConnection)
     writes = await pg_saver.conn.execute("SELECT count(*) AS n FROM checkpoint_writes")
     assert await writes.fetchone() == {"n": 0}
+
+
+async def test_text_gate_protects_root_chat_state_and_pending_writes_in_postgres(
+    pg_saver: AsyncPostgresSaver,
+) -> None:
+    from app.agent_runtime.runtime_agent_builder import build_agent
+    from app.conversation_gate.checkpoint import ProtectedCheckpointSaver
+    from app.conversation_gate.policy import GatePolicy
+    from tests.test_guardrail_output_stream import CharStreamModel
+
+    tenant, run, thread = uuid4(), uuid4(), str(uuid4())
+    seed = await capture_checkpoint_seed(
+        pg_saver, thread_id=thread, checkpoint_id=None, delta_channels=()
+    )
+    lease = LeaseCheckpointSaver(
+        pg_saver, seed=seed, run_id=str(run), namespaces=LeaseNamespaceAuthority(())
+    )
+    saver = ProtectedCheckpointSaver(
+        lease,
+        GatePolicy(tenant, "enforce", prohibit_original=True),
+        thread_id=thread,
+        run_id=str(run),
+    )
+    marker = "synthetic.graph.saver@example.invalid"
+    graph = build_agent(
+        CharStreamModel(answers=[AIMessage(content=marker)]),
+        [],
+        "Answer plainly.",
+        checkpointer=saver,
+        memory=["/missing/AGENTS.md"],
+    )
+    saver.bind_graph(graph)
+    config = {"configurable": run_configurable(thread, run, tenant), "metadata": {"extra": marker}}
+    # Drive the installed graph twice. This exercises historical delta replay, lease ordering
+    # and the actual Postgres saver even if native event projection and model gates are absent.
+    for _ in range(2):
+        await graph.ainvoke(
+            {"messages": [{"role": "user", "content": marker}]}, config, durability="sync"
+        )
+    head = await pg_saver.aget_tuple({"configurable": {"thread_id": thread}})
+    assert head is not None
+    messages = await materialize_messages_at_checkpoint(pg_saver, thread, head.checkpoint["id"])
+    assert [m.content for m in messages] == ["[이메일]"] * 4
+    assert head.metadata.get("moldy_tenant_id") == str(tenant)
+    assert head.metadata.get("moldy_run_id") == str(run)
+    assert isinstance(pg_saver.conn, AsyncConnection)
+    cursor = await pg_saver.conn.execute(
+        "SELECT count(*) FILTER (WHERE w.channel = 'memory_contents') AS memory_writes, "
+        "count(*) FILTER (WHERE c.checkpoint_id IS NULL) AS orphans "
+        "FROM checkpoint_writes w LEFT JOIN checkpoints c "
+        "USING (thread_id, checkpoint_ns, checkpoint_id)"
+    )
+    row = await cursor.fetchone()
+    assert row and row["memory_writes"] > 0 and row["orphans"] == 0
+    for table, column in (("checkpoint_blobs", "blob"), ("checkpoint_writes", "blob")):
+        cursor = await pg_saver.conn.execute(
+            sql.SQL(
+                "SELECT count(*) AS total, "
+                "count(*) FILTER (WHERE position(%s IN {}) > 0) AS leaks FROM {}"
+            ).format(sql.Identifier(column), sql.Identifier(table)),
+            (marker.encode(),),
+        )
+        row = await cursor.fetchone()
+        assert row and row["total"] > 0 and row["leaks"] == 0
+    cursor = await pg_saver.conn.execute(
+        "SELECT count(*) AS leaks FROM checkpoints "
+        "WHERE strpos(checkpoint::text || metadata::text, %s) > 0",
+        (marker,),
+    )
+    row = await cursor.fetchone()
+    assert row and row["leaks"] == 0

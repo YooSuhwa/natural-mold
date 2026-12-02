@@ -12,6 +12,7 @@ import logging
 
 from app.database import SessionTenant, async_session, tenant_session
 from app.hooks.base import CustomHook, HookContext, HookResult
+from app.observability.conversation_privacy import private_chat_diagnostics
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,10 @@ class AuditHook(CustomHook):
                 await db.commit()
         except Exception:  # noqa: BLE001 — failure isolation
             logger.warning(
-                "audit hook write failed (kind=%s phase=%s)", ctx.kind, phase, exc_info=True
+                "audit hook write failed (kind=%s phase=%s)",
+                ctx.kind,
+                phase,
+                exc_info=not private_chat_diagnostics(),
             )
 
     async def async_pre_call_hook(self, ctx: HookContext) -> None:

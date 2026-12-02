@@ -89,11 +89,11 @@ async def test_only_the_returned_redacted_value_and_its_current_scope_are_admiss
 async def test_rollout_closes_existing_off_tokens_only_on_the_integrated_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.conversation_gate import policy as gate_policy
+    from app.config import settings
 
     scope = _scope()
     old = admit_unenforced(scope, _body())
-    monkeypatch.setattr(gate_policy, "_INTEGRATED_PATHS", {"web_ingress"})
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
     with pytest.raises(GateRejected):
         require_admitted(old, scope, _body(), policy_version=old.policy_version)
     with pytest.raises(GateRejected):

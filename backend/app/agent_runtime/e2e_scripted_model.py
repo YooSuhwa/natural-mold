@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -34,6 +35,8 @@ from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     runtime_filesystem_policy_message,
 )
 from app.agent_runtime.e2e_runtime_todo_policy_script import runtime_todo_policy_message
+
+logger = logging.getLogger(__name__)
 
 SCRIPTED_DOCUMENT_COMMANDS: dict[str, dict[str, str]] = {
     "E2E_DOCX": {
@@ -84,6 +87,15 @@ SLOW_STREAM_PARTS = (
     "navigation.",
 )
 VISUAL_SLOW_STREAM_MARKER = "E2E_VISUAL_SLOW_STREAM"
+CONVERSATION_GATE_MARKER = "E2E_CONVERSATION_GATE"
+CONVERSATION_GATE_PARTS = (
+    "Gate stream started. " + "This sentence is safe to display. " * 16,
+    "Contact: fixture.",
+    "output@",
+    "example.invalid. ",
+    "The last part is safe. " * 16,
+    "Gate stream complete.",
+)
 VISUAL_SLOW_STREAM_PARTS = (
     "E2E visual ",
     "stream ",
@@ -1018,6 +1030,13 @@ class E2EScriptedChatModel(BaseChatModel):
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
+        if CONVERSATION_GATE_MARKER in human_text:
+            logger.info("E2E conversation gate model invocation")
+            message = AIMessage(
+                content="".join(CONVERSATION_GATE_PARTS),
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if TOKEN_USAGE_MARKER in human_text:
             message = AIMessage(
                 content=TOKEN_USAGE_CONTENT,
@@ -1231,6 +1250,18 @@ class E2EScriptedChatModel(BaseChatModel):
             for part in VISUAL_SLOW_STREAM_PARTS:
                 if self.slow_stream_delay_seconds > 0:
                     time.sleep(self.slow_stream_delay_seconds)
+                yield ChatGenerationChunk(message=AIMessageChunk(content=part))
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content="", usage_metadata=TOKEN_USAGE_METADATA.copy())
+            )
+            return
+
+        if CONVERSATION_GATE_MARKER in human_text:
+            logger.info("E2E conversation gate model invocation")
+            for i, part in enumerate(CONVERSATION_GATE_PARTS):
+                # Leave time after the safe prefix for a second reader to attach and change policy.
+                if self.slow_stream_delay_seconds > 0:
+                    time.sleep(self.slow_stream_delay_seconds * (6 if i == 1 else 1))
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
             yield ChatGenerationChunk(
                 message=AIMessageChunk(content="", usage_metadata=TOKEN_USAGE_METADATA.copy())

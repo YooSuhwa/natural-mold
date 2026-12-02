@@ -8,10 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.conversation_gate import policy
+from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import admit, admit_unenforced
-from app.conversation_gate.policy import GatePolicy, GateScope
+from app.conversation_gate.policy import GatePolicy, GateScope, current_web_ingress_policy
 from app.conversation_runs.inbox import (
     AgentInput,
     InputSender,
@@ -23,6 +23,8 @@ from app.conversation_runs.inbox import (
 from app.conversation_runs.sources import web_input_path
 from app.models.conversation import Conversation
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.organization import Tenant
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
 from app.security.ag_ui_delivery_envelope import DeliveryIdentity, _binding, seal_delivery
 from app.services.agent_execution_acceptance import (
     OwnedExecutionRequest,
@@ -37,7 +39,7 @@ from tests.integration._seed import seed_conversation_with_agent
 async def test_web_rollout_leaves_other_presets_available_and_refuses_false_route(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(policy, "_INTEGRATED_PATHS", frozenset({"web_ingress"}))
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
     cid = await seed_conversation_with_agent()
     ctx = unit_context(TEST_USER_ID)
     post = UserMessage(
@@ -117,6 +119,36 @@ async def test_checked_text_pin_belongs_to_the_first_queue_write(db: AsyncSessio
     retry = await post_to_inbox(db, safe, admitted=second, policy_version=later.version)
     assert not retry.created and retry.queued.id == stored.queued.id
     assert retry.queued.admission_policy_version == current.version
+
+
+async def test_published_inbox_rejects_proof_for_a_weaker_policy(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "conversation_gate_web_enabled", True)
+    cid = await seed_conversation_with_agent()
+    context = unit_context(TEST_USER_ID)
+    tenant = await db.get(Tenant, context.tenant_id)
+    assert tenant is not None
+    tenant.settings = {
+        **(tenant.settings or {}),
+        SETTINGS_KEY: ConversationGateConfig(web_mode="enforce").model_dump(mode="json"),
+        WEB_PUBLISHED_KEY: True,
+    }
+    await db.commit()
+    current = await current_web_ingress_policy(db, context.tenant_id)
+    post = UserMessage(
+        cid,
+        context,
+        "request",
+        {"messages": [{"role": "user", "id": "public", "content": "hi"}]},
+        [],
+    )
+    for weaker in (replace(current, mode="off"), replace(current, mode="observe")):
+        _, proof = await admit(weaker, *inbox_gate_value(post))
+        with pytest.raises(GateRejected) as rejected:
+            await post_to_inbox(db, post, admitted=proof, policy_version=weaker.version)
+        assert rejected.value.reason == GateReason.STALE_POLICY
+    assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == 0
 
 
 async def test_agent_sender_and_label_are_part_of_the_approved_value(db: AsyncSession) -> None:

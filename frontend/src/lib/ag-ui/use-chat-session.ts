@@ -1,11 +1,13 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ConversationGateNotice } from '@/lib/chat-runs/conversation-gate-error'
 import type { Message, MessagesEnvelope } from '@/lib/types'
 import { createAgUiChatSession } from './chat-history'
 import { MoldyAgUiAgent } from './moldy-agent'
 
 interface ChatSessionOptions {
+  readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: number
   readonly conversationId: string
   readonly serverMessages: readonly Message[]
@@ -19,6 +21,7 @@ function createChatConnection(initial: ChatSessionOptions) {
   const { conversationId } = initial
   const agent = new MoldyAgUiAgent({
     conversationId,
+    gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
     workflowDraftRevision: () => current.workflowDraftRevision,
     onBeforeSubmit: () => {
       session.invalidateHistoryRead()

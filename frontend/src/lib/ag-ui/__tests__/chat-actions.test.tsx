@@ -105,7 +105,9 @@ describe('AG-UI chat actions', () => {
   })
 
   it('preserves the same command ID on an explicit retry of an unchanged rejected draft', async () => {
-    const { result } = renderHook(() => useAgUiChatActions(options))
+    const { result } = renderHook(() =>
+      useAgUiChatActions({ ...options, outputPolicyVersion: 'protected-policy' }),
+    )
     const draft = message('keep my draft')
     agent.readSnapshot.mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', 'not found'))
     agent.submitQueuedInput.mockRejectedValueOnce(new TypeError('receipt lost'))
@@ -119,7 +121,10 @@ describe('AG-UI chat actions', () => {
       position: 1,
     })
     await act(() => result.current.actions.queueDraft(draft, false))
-    expect(agent.submitQueuedInput.mock.calls[1][2]).toBe(agent.submitQueuedInput.mock.calls[0][2])
+    const firstId: string = agent.submitQueuedInput.mock.calls[0][2]
+    expect(firstId).toMatch(/^[a-p]{8}(?:-[a-p]{4}){3}-[a-p]{12}$/)
+    expect(agent.submitQueuedInput.mock.calls[1][0].id).toBe(firstId)
+    expect(agent.submitQueuedInput.mock.calls[1][2]).toBe(firstId)
   })
 
   it.each(['edit', 'regenerate'] as const)(

@@ -12,9 +12,11 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import held_conversation, lock_many, lock_query
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs.commands import COMMAND_SOURCES
 from app.conversation_runs.sources import AGENT_SOURCES
 from app.exceptions import AppError
+from app.guardrails.pinning import queue_admission_policy
 from app.models.conversation import Conversation
 from app.models.conversation_run import utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
@@ -29,6 +31,22 @@ def queue_input_not_found() -> HTTPException:
 
 def _conflict(message: str) -> HTTPException:
     return HTTPException(status_code=409, detail=message)
+
+
+async def require_unprotected_input(
+    db: AsyncSession, queued: ConversationRunInput, context: OrgContext
+) -> None:
+    """Check both the original admission and today's policy before a new unchecked write."""
+    conversation = await lock_owned_conversation(
+        db, conversation_id=queued.conversation_id, context=context
+    )
+    if conversation.agent_id != queued.agent_id:
+        raise queue_input_not_found()
+    policy = await queue_admission_policy(
+        db, queued, context, conversation_source=conversation.source
+    )
+    if policy is not None:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
 
 async def require_queue_executable(
@@ -72,6 +90,7 @@ async def list_inputs(
     *,
     conversation_id: uuid.UUID,
     context: OrgContext,
+    input_id: uuid.UUID | None = None,
 ) -> list[ConversationRunInput]:
     from app.services.conversation_run_service import readable_conversation_run_ids
 
@@ -84,6 +103,7 @@ async def list_inputs(
         select(ConversationRunInput)
         .where(
             ConversationRunInput.conversation_id == conversation_id,
+            owned_input_predicate(context),
             # A sealed command (an edit, a regeneration, an interrupt answer) is not a
             # queue item.
             ConversationRunInput.source.notin_(COMMAND_SOURCES),
@@ -94,6 +114,8 @@ async def list_inputs(
             ConversationRunInput.created_at,
         )
     )
+    if input_id is not None:
+        query = query.where(ConversationRunInput.id == input_id)
     run_ids = await readable_conversation_run_ids(db, conversation, context)
     if run_ids is not None:
         query = query.where(lineage_input_predicate(conversation, run_ids))
@@ -163,6 +185,7 @@ async def edit_pending_input(
 
     if queued.agent_id is None:
         raise queue_input_not_found()
+    await require_unprotected_input(db, queued, context)
     public = await public_queue_edit(db, context, queued, input_payload)
     frozen = await freeze_resource_context_payload(
         db,
@@ -282,6 +305,7 @@ __all__ = [
     "pause_queue",
     "queue_input_not_found",
     "require_queue_executable",
+    "require_unprotected_input",
     "reorder_pending_inputs",
     "resume_queue",
 ]
