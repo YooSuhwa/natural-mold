@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { UsersIcon } from 'lucide-react'
 
@@ -12,6 +12,7 @@ import type { ShareResourceType } from '@/lib/types/grant'
 
 import { AccessList } from './access-list'
 import { principalKey } from './principal-picker'
+import { RoomGrantProjectionStatus } from './room-grant-projection-status'
 import { useResourceShareBackend, type ShareBackend } from './share-backend'
 import { shareErrorMessage } from './share-error'
 import { ShareForm } from './share-form'
@@ -67,6 +68,7 @@ export function ShareDialogContent({
 }: ShareDialogContentProps) {
   const t = useTranslations('sharing')
   const { data: user } = useSession()
+  const accessHeadingId = useId()
   const currentUserId = user?.id ?? null
   const entries = backend.snapshot?.entries ?? []
   const owner = entries.find((entry) => entry.source === 'owner')
@@ -104,9 +106,16 @@ export function ShareDialogContent({
           ) : (
             <p className="text-sm text-muted-foreground">{t('readOnly')}</p>
           )}
-          <section className="space-y-2" aria-label={t('access.title')}>
-            <h3 className="text-xs font-medium text-muted-foreground">{t('access.title')}</h3>
-            <AccessList backend={backend} currentUserId={currentUserId} onLostAccess={onClose} />
+          <section className="space-y-2" aria-labelledby={accessHeadingId}>
+            <h3 id={accessHeadingId} className="text-xs font-medium text-muted-foreground">
+              {t(backend.surface === 'room' ? 'access.roomTitle' : 'access.title')}
+            </h3>
+            <AccessList
+              backend={backend}
+              labelledBy={accessHeadingId}
+              currentUserId={currentUserId}
+              onLostAccess={onClose}
+            />
           </section>
           <TransferOwnershipSection
             backend={backend}
@@ -135,6 +144,8 @@ function ResourceShareBody({
       <p role="note" className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
         {t('credential')}
       </p>
+    ) : resourceType === 'room' && backend.snapshot?.canRevoke ? (
+      <RoomGrantProjectionStatus roomId={resourceId} entries={backend.snapshot.entries} />
     ) : null
   return (
     <ShareDialogContent

@@ -29,6 +29,7 @@ const room: RoomDetail = {
 }
 const populated: RoomPage = { items: [room], pinned: room, has_more: false }
 const empty: RoomPage = { items: [], pinned: null, has_more: false }
+const confirmed = { ...room, projection_status: 'confirmed' as const }
 
 function setup(enabled = true) {
   const client = createTestQueryClient()
@@ -159,7 +160,7 @@ describe('room query scope', () => {
     const refresh = Promise.withResolvers<void>()
     const { wrapper, client } = setup()
     const invalidate = vi.spyOn(client, 'invalidateQueries').mockReturnValue(refresh.promise)
-    vi.spyOn(roomsApi, 'create').mockResolvedValue(room)
+    vi.spyOn(roomsApi, 'create').mockResolvedValue(confirmed)
     const onSuccess = vi.fn()
     const { result } = renderHook(() => useCreateRoom(), { wrapper })
     act(() => result.current.mutate(undefined, { onSuccess }))
@@ -167,7 +168,11 @@ describe('room query scope', () => {
     beginOrgSwitch()
     finishOrgSwitch()
     refresh.resolve()
-    await waitFor(() => expect(result.current.error?.name).toBe('AbortError'))
+    await waitFor(() =>
+      expect(client.getMutationCache().getAll()[0]?.state.error).toMatchObject({
+        name: 'AbortError',
+      }),
+    )
     expect(onSuccess).not.toHaveBeenCalled()
   })
 
@@ -181,7 +186,7 @@ describe('room query scope', () => {
         const body = data as { request_id: string }
         expect(Object.keys(body)).toEqual(['request_id'])
         requests.push(body)
-        return dropResponse ? HttpResponse.error() : HttpResponse.json(room, { status: 201 })
+        return dropResponse ? HttpResponse.error() : HttpResponse.json(confirmed, { status: 201 })
       }),
     )
     const { wrapper, setOrganization } = setup()

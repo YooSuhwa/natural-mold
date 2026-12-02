@@ -25,13 +25,14 @@ function entryName(entry: ShareEntry, t: ReturnType<typeof useTranslations>): st
 
 interface AccessListProps {
   backend: ShareBackend
+  labelledBy: string
   currentUserId: string | null
   /** Called after the caller revoked their own grant (they can no longer see the list). */
   onLostAccess: () => void
 }
 
 /** Current access (`/access`): inherited rows are labelled, direct grants are revocable. */
-export function AccessList({ backend, currentUserId, onLostAccess }: AccessListProps) {
+export function AccessList({ backend, labelledBy, currentUserId, onLostAccess }: AccessListProps) {
   const t = useTranslations('sharing')
   const [target, setTarget] = useState<ShareEntry | null>(null)
   const entries = [...(backend.snapshot?.entries ?? [])].sort(
@@ -56,13 +57,14 @@ export function AccessList({ backend, currentUserId, onLostAccess }: AccessListP
   async function changeRoomRole(entry: ShareEntry, name: string, level: string | null) {
     if (!level || level === entry.level || backend.pending) return
     try {
-      await backend.share({
+      const outcome = await backend.share({
         principal: { ...entry.principal, displayName: name },
         level,
         expiresAt: entry.expiresAt,
         confirmDelegation: false,
       })
-      toast.success(t('toast.roleChanged', { name }))
+      if (outcome === 'confirmed') toast.success(t('toast.roleChanged', { name }))
+      if (outcome === 'unverified') toast.error(t('projection.unknown'))
     } catch (error) {
       toast.error(shareErrorMessage(error, t))
     }
@@ -76,7 +78,7 @@ export function AccessList({ backend, currentUserId, onLostAccess }: AccessListP
     <>
       <ul
         className="divide-y divide-border rounded-md border border-border"
-        aria-label={t('access.title')}
+        aria-labelledby={labelledBy}
       >
         {entries.map((entry) => {
           const name = entryName(entry, t)

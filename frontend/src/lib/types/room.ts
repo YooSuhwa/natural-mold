@@ -26,6 +26,10 @@ export interface RoomDetail extends RoomSummary {
   permissions: string[]
 }
 
+export interface RoomCreateResult extends RoomDetail {
+  projection_status: 'confirmed' | 'pending'
+}
+
 export interface RoomListFilter {
   search?: string
   archived?: boolean

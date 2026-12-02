@@ -3,6 +3,7 @@ import type {
   RoomAgentCandidate,
   RoomAgentInvite,
   RoomAgentParticipant,
+  RoomCreateResult,
   RoomDetail,
   RoomGovernance,
   RoomLifecycle,
@@ -35,8 +36,12 @@ export const roomsApi = {
     if (filter.include_room_id) params.set('include_room_id', filter.include_room_id)
     return read<RoomPage>(`${base}?${params}`, signal)
   },
-  create: (requestId: string) =>
-    apiFetch<RoomDetail>(base, { method: 'POST', body: JSON.stringify({ request_id: requestId }) }),
+  create: (requestId: string, signal?: AbortSignal) =>
+    apiFetch<RoomCreateResult>(base, {
+      method: 'POST',
+      body: JSON.stringify({ request_id: requestId }),
+      signal,
+    }),
   detail: (id: string, signal?: AbortSignal) => read<RoomDetail>(roomPath(id), signal),
   governance: (id: string, signal?: AbortSignal) =>
     read<RoomGovernance>(`${roomPath(id)}/governance`, signal),

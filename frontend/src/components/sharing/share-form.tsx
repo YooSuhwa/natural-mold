@@ -84,13 +84,14 @@ export function ShareForm({ backend, excludeKeys, requiresAccountAck }: ShareFor
           : expiry
             ? endOfDay(expiry)
             : null
-      await backend.share({
+      const outcome = await backend.share({
         principal: subject,
         level,
         expiresAt: expiryAllowed ? expiresAt : null,
         confirmDelegation,
       })
-      toast.success(t('toast.shared', { name: subject.displayName }))
+      if (outcome === 'confirmed') toast.success(t('toast.shared', { name: subject.displayName }))
+      if (outcome === 'unverified') toast.error(t('projection.unknown'))
       setSubject(null)
       setExpiry('')
       setDelegations(null)

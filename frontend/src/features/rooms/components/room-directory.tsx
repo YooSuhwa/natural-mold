@@ -4,7 +4,13 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
-import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, PlusIcon } from 'lucide-react'
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  PlusIcon,
+  RefreshCwIcon,
+} from 'lucide-react'
 
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -20,7 +26,13 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedValue } from '@/features/platform-tenants/lib/use-debounced-value'
 import { focusAdjacentRoom } from '@/features/rooms/room-link-navigation'
-import { useCreateRoom, useRooms, useRoomsAvailability } from '@/lib/hooks/use-rooms'
+import { mapApiErrorToUiState } from '@/lib/api/error-ui'
+import {
+  isTerminalRoomCreateError,
+  useCreateRoom,
+  useRooms,
+  useRoomsAvailability,
+} from '@/lib/hooks/use-rooms'
 import { getResourceTone, resourceCardClassName } from '@/lib/resource-tones'
 import type { RoomSummary } from '@/lib/types/room'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
@@ -58,12 +70,30 @@ function AvailableRoomDirectory({ canCreate }: { canCreate: boolean }) {
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [archived, setArchived] = useState(false)
+  const [checkingPendingReceipt, setCheckingPendingReceipt] = useState(false)
   const queryText = useDebouncedValue(search.trim(), 250)
   const create = useCreateRoom()
+  const terminalError = create.isError && isTerminalRoomCreateError(create.error)
+  const awaitingAccess =
+    !create.isIdle &&
+    !terminalError &&
+    (checkingPendingReceipt || create.data?.projection_status === 'pending')
+  const retryFromError =
+    create.isError &&
+    !terminalError &&
+    !awaitingAccess &&
+    mapApiErrorToUiState(create.error).retryable
 
   function createRoom() {
+    // A new mutation clears the last receipt while the same request is being checked.
+    setCheckingPendingReceipt(awaitingAccess)
     create.mutate(undefined, {
-      onSuccess: (room) => router.push(`/projects/${encodeURIComponent(room.id)}`),
+      onSuccess: (room) => {
+        setCheckingPendingReceipt(false)
+        if (room.projection_status === 'confirmed') {
+          router.push(`/projects/${encodeURIComponent(room.id)}`)
+        }
+      },
     })
   }
 
@@ -71,15 +101,27 @@ function AvailableRoomDirectory({ canCreate }: { canCreate: boolean }) {
     <ResourcePage
       title={t('projects')}
       action={
-        canCreate && (
+        canCreate &&
+        !retryFromError && (
           <Button disabled={create.isPending} onClick={createRoom}>
-            <PlusIcon aria-hidden="true" />
-            {t('create')}
+            {awaitingAccess ? (
+              <RefreshCwIcon aria-hidden="true" />
+            ) : (
+              <PlusIcon aria-hidden="true" />
+            )}
+            {t(awaitingAccess ? 'retryCreate' : 'create')}
           </Button>
         )
       }
     >
-      {canCreate && create.isError && <ApiErrorState error={create.error} />}
+      {canCreate && (awaitingAccess || create.isPending) && (
+        <p role="status" className="moldy-muted-panel p-3 text-sm">
+          {t(awaitingAccess ? 'createPending' : 'creating')}
+        </p>
+      )}
+      {canCreate && create.isError && (
+        <ApiErrorState error={create.error} onRetry={retryFromError ? createRoom : undefined} />
+      )}
       <ResourcePanel>
         <ResourcePanel.Toolbar>
           <SearchFilterBar

@@ -5,6 +5,9 @@
     "untitled": "새 룸",
     "search": "룸 검색",
     "create": "룸 만들기",
+    "creating": "룸을 준비하는 중입니다.",
+    "createPending": "룸을 만들었습니다. 접근 권한이 반영되기를 기다리고 있습니다.",
+    "retryCreate": "룸 접근 다시 확인",
     "active": "진행 중",
     "archived": "보관됨",
     "disabled": "현재 조직에서는 Projects를 사용할 수 없습니다.",
@@ -2674,6 +2677,7 @@
     },
     "access": {
       "title": "접근 권한이 있는 대상",
+      "roomTitle": "등록된 룸 권한",
       "empty": "아직 공유한 대상이 없어요.",
       "you": "(나)",
       "groupMembers": "그룹 · {count}명",
@@ -2694,6 +2698,14 @@
       "shared": "{name}에게 공유했어요.",
       "revoked": "{name}의 공유를 회수했어요.",
       "roleChanged": "{name}의 룸 역할을 바꿨어요."
+    },
+    "projection": {
+      "pending": "권한 변경을 저장했어요. 룸 접근 권한에 반영됐는지 확인하고 있어요.",
+      "confirmed": "룸 접근 권한에 반영됐어요.",
+      "stopped": "아직 반영 여부를 확인하지 못했어요. 나중에 공유 설정을 다시 열면 확인할 수 있어요.",
+      "obsolete": "공유 상태가 달라졌어요. 현재 접근 목록을 다시 확인하고 있어요.",
+      "denied": "요청한 룸 접근 권한을 확인할 수 없어요. 현재 공유 목록을 확인하세요.",
+      "unknown": "룸 접근 권한의 반영 상태를 확인하지 못했어요."
     },
     "transfer": {
       "toggle": "소유권 이전",
@@ -2731,6 +2743,7 @@
       "transfer_name_conflict": "새 소유자에게 같은 이름의 자원이 이미 있어요.",
       "ROOM_SHARING_UNAVAILABLE": "현재 조직 설정에서는 룸 공유를 사용할 수 없어요.",
       "ROOM_READ_ONLY": "현재 이 룸에서는 기존 공유 권한만 회수할 수 있어요.",
+      "ROOM_GRANT_PROJECTION_DENIED": "요청한 룸 접근 권한이 적용되지 않았어요. 현재 공유 목록을 확인하세요.",
       "stale_version": "다른 사람이 먼저 변경했어요. 다시 시도하세요.",
       "conflict": "다른 사람이 먼저 변경했어요. 다시 시도하세요.",
       "authz_unavailable": "잠시 후 다시 시도하세요.",

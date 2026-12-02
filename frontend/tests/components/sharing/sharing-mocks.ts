@@ -5,6 +5,7 @@ export const grantsApiMock = {
     list: vi.fn(),
     create: vi.fn(),
     access: vi.fn(),
+    roomProjection: vi.fn(),
     transfer: vi.fn(),
     revoke: vi.fn(),
   },

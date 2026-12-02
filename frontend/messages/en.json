@@ -5,6 +5,9 @@
     "untitled": "New room",
     "search": "Search rooms",
     "create": "Create room",
+    "creating": "Preparing your room.",
+    "createPending": "Room created. Waiting for access permissions to take effect.",
+    "retryCreate": "Check room access again",
     "active": "Active",
     "archived": "Archived",
     "disabled": "Projects is unavailable in this organization.",
@@ -2674,6 +2677,7 @@
     },
     "access": {
       "title": "Who has access",
+      "roomTitle": "Configured room access",
       "empty": "Not shared with anyone yet.",
       "you": "(you)",
       "groupMembers": "Group · {count, plural, one {# member} other {# members}}",
@@ -2694,6 +2698,14 @@
       "shared": "Shared with {name}.",
       "revoked": "Revoked access for {name}.",
       "roleChanged": "Changed the room role for {name}."
+    },
+    "projection": {
+      "pending": "Role change saved. Checking whether room access has taken effect.",
+      "confirmed": "The room access change has taken effect.",
+      "stopped": "Room access is still unconfirmed. Open sharing again later to check.",
+      "obsolete": "The share has changed. Checking the current access list.",
+      "denied": "The requested room access could not be verified. Check the current access list.",
+      "unknown": "Could not confirm whether room access has taken effect."
     },
     "transfer": {
       "toggle": "Transfer ownership",
@@ -2731,6 +2743,7 @@
       "transfer_name_conflict": "The new owner already has a resource with this name.",
       "ROOM_SHARING_UNAVAILABLE": "Room sharing is unavailable under the current organization settings.",
       "ROOM_READ_ONLY": "You can only revoke existing shares for this room right now.",
+      "ROOM_GRANT_PROJECTION_DENIED": "The requested room access did not take effect. Check the current access list.",
       "stale_version": "Someone changed this first. Try again.",
       "conflict": "Someone changed this first. Try again.",
       "authz_unavailable": "Try again in a moment.",

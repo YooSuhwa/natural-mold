@@ -44,6 +44,21 @@ export interface GrantView {
   granted_at: string
 }
 
+/** The Room grant is saved before its authorization projection is confirmed. */
+export interface GrantWriteResult extends GrantView {
+  projection_status?: 'pending' | 'confirmed'
+}
+
+export interface RoomGrantProjection {
+  grant_id: string
+  projection_status: 'pending' | 'confirmed' | 'denied'
+}
+
+export interface RoomGrantProjectionWatch {
+  grantId: string
+  grantedAt: string
+}
+
 export interface GrantList {
   items: GrantView[]
 }

@@ -77,7 +77,7 @@ export interface ShareBackend {
   levels: readonly string[]
   principalTypes: readonly PrincipalSearchType[]
   allowsExpiry: (level: string) => boolean
-  share: (request: ShareRequest) => Promise<void>
+  share: (request: ShareRequest) => Promise<'confirmed' | 'pending' | 'unverified'>
   revoke: (entry: ShareEntry) => Promise<void>
   /** `null` when the surface has no ownership transfer. */
   transfer: ((body: OwnershipTransfer) => Promise<void>) | null
@@ -155,12 +155,16 @@ export function useResourceShareBackend(
       if (principal.type === 'organization' && !orgWide) {
         throw new Error('Organization-wide sharing is unavailable')
       }
-      await create.mutateAsync({
+      const grant = await create.mutateAsync({
         principal: { type: principal.type, id: principal.id },
         level: selected,
         expires_at: expiresAt,
         confirm_delegation: confirmDelegation,
       })
+      if (type !== 'room' || grant.projection_status === 'confirmed') return 'confirmed'
+      return grant.projection_status === 'pending' && grant.grant_id && grant.granted_at
+        ? 'pending'
+        : 'unverified'
     },
     revoke: async (entry) => {
       if (entry.revokeId) await revoke.mutateAsync(entry.revokeId)

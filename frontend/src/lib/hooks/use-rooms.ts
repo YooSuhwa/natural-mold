@@ -1,8 +1,9 @@
 'use client'
 
-import { useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import {
   focusManager,
+  hashKey,
   useMutation,
   useQuery,
   useQueryClient,
@@ -11,11 +12,19 @@ import {
 
 import { ApiError } from '@/lib/api/errors'
 import { roomsApi } from '@/lib/api/rooms'
-import { useSession } from '@/lib/auth/session'
-import { currentOrgScope, isOrgScopeCurrent } from '@/lib/org-scope/org-scope-signal'
+import { SESSION_QUERY_KEY, useSession } from '@/lib/auth/session'
+import {
+  currentOrgScope,
+  isOrgScopeCurrent,
+  signalForOrgScope,
+} from '@/lib/org-scope/org-scope-signal'
 import { roomQueryKeys } from '@/lib/query-keys/rooms'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
+import type { MySettings } from '@/lib/types/feature-settings'
+import type { OrganizationSummary } from '@/lib/types/organization'
+import type { User } from '@/lib/types/user'
 import type { RoomAgentInvite, RoomListFilter, RoomPage, RoomUpdate } from '@/lib/types/room'
-import { useMySettings } from './use-feature-settings'
+import { featureSettingKeys, useMySettings } from './use-feature-settings'
 import { useActiveOrganization } from './use-organizations'
 
 export function useRoomsAvailability() {
@@ -213,18 +222,134 @@ function useRoomMutation<TResult, TInput = void>(write: (input: TInput) => Promi
   })
 }
 
-export function useCreateRoom() {
-  const { orgId, userId } = useRoomsAvailability()
-  const scope = `${orgId}:${userId}:${currentOrgScope().generation}`
-  const intent = useRef<{ scope: string; id: string } | null>(null)
-  return useRoomMutation(async () => {
-    const request =
-      intent.current?.scope === scope ? intent.current : { scope, id: crypto.randomUUID() }
-    intent.current = request
-    const room = await roomsApi.create(request.id)
-    if (intent.current === request) intent.current = null
-    return room
+export function isTerminalRoomCreateError(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status)
+}
+
+function waitForRoomProjection(delay: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted()
+    const abort = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort)
+      resolve()
+    }, delay)
+    signal.addEventListener('abort', abort, { once: true })
   })
+}
+
+async function createWithOwnerConfirmation(requestId: string, signal: AbortSignal) {
+  let result = await roomsApi.create(requestId, signal)
+  // A 202 acknowledges a committed creation. Each retry reads the same creation
+  // after the server's one-second Retry-After, without allocating another room.
+  for (const delay of [1_000, 2_000, 4_000]) {
+    if (result.projection_status !== 'pending') break
+    await waitForRoomProjection(delay, signal)
+    signal.throwIfAborted()
+    result = await roomsApi.create(requestId, signal)
+  }
+  if (result.projection_status !== 'pending' && result.projection_status !== 'confirmed') {
+    throw new Error('Missing room creation confirmation')
+  }
+  return result
+}
+
+const creationScopeQueries = new Set(
+  [SESSION_QUERY_KEY, organizationQueryKeys.mine, featureSettingKeys.mine].map((key) =>
+    hashKey(key),
+  ),
+)
+
+function currentCreationScope(client: QueryClient) {
+  const session = client.getQueryState<User | null>(SESSION_QUERY_KEY)
+  const orgs = client.getQueryState<OrganizationSummary[]>(organizationQueryKeys.mine)
+  const settings = client.getQueryState<MySettings>(featureSettingKeys.mine)
+  if (session?.status !== 'success' || orgs?.status !== 'success' || settings?.status !== 'success')
+    return null
+  const org = orgs.data?.find((item) => item.is_active)
+  const feature = settings.data?.settings.find((item) => item.key === 'projects.rooms')
+  if (
+    !session.data ||
+    org?.tenant_status !== 'active' ||
+    feature?.value !== true ||
+    feature.reason === 'operator_stop'
+  )
+    return null
+  return `${org.id}:${session.data.id}:${currentOrgScope().generation}`
+}
+
+export function useCreateRoom() {
+  const { orgId, userId, canCreate } = useRoomsAvailability()
+  const client = useQueryClient()
+  const { generation } = currentOrgScope()
+  const scope = canCreate ? `${orgId}:${userId}:${generation}` : null
+  const intent = useRef<{ scope: string; signal: AbortSignal; requestId?: string } | null>(null)
+  const mutation = useMutation({
+    networkMode: 'always',
+    mutationFn: async () => {
+      const current = intent.current
+      if (!current || current.scope !== scope)
+        throw new DOMException('Room creation stopped', 'AbortError')
+      const { signal } = current
+      signal.throwIfAborted()
+      current.requestId ??= crypto.randomUUID()
+      try {
+        const result = await createWithOwnerConfirmation(current.requestId, signal)
+        signal.throwIfAborted()
+        if (result.projection_status === 'confirmed') {
+          await client.invalidateQueries({ queryKey: roomQueryKeys.all })
+          signal.throwIfAborted()
+          current.requestId = undefined
+        }
+        return result
+      } catch (error) {
+        signal.throwIfAborted()
+        if (isTerminalRoomCreateError(error)) {
+          current.requestId = undefined
+          void client.invalidateQueries({ queryKey: roomQueryKeys.all })
+        }
+        throw error
+      }
+    },
+  })
+  const reset = mutation.reset
+  useEffect(() => {
+    reset()
+    if (!scope) return
+    let controller: AbortController | null = null
+    const syncScope = () => {
+      if (currentCreationScope(client) === scope) {
+        if (controller) return
+        controller = new AbortController()
+        const signal =
+          signalForOrgScope({ generation }, '/api/rooms', controller.signal) ?? controller.signal
+        intent.current = { scope, signal }
+      } else if (controller) {
+        controller.abort()
+        controller = null
+        intent.current = null
+        reset()
+      }
+    }
+    syncScope()
+    // A confirmed POST can settle before React renders a changed account, org or setting.
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (
+        (event.type === 'updated' || event.type === 'removed') &&
+        creationScopeQueries.has(event.query.queryHash)
+      )
+        syncScope()
+    })
+    return () => {
+      unsubscribe()
+      controller?.abort()
+      intent.current = null
+    }
+  }, [client, generation, reset, scope])
+  return mutation
 }
 
 export function useUpdateRoom(id: string) {

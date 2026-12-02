@@ -2,21 +2,23 @@ import { act, fireEvent } from '@testing-library/react'
 
 import { RoomDirectory } from '@/features/rooms/components/room-directory'
 import { ApiError } from '@/lib/api/errors'
-import type { RoomListFilter, RoomSummary } from '@/lib/types/room'
-import { render, screen, userEvent, waitFor } from '../../test-utils'
+import type { RoomCreateResult, RoomListFilter, RoomSummary } from '@/lib/types/room'
+import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 
 const hooks = vi.hoisted(() => ({
   availability: vi.fn(),
   list: vi.fn<(options: RoomListFilter) => unknown>(),
   create:
-    vi.fn<(input: undefined, callbacks: { onSuccess: (room: RoomSummary) => void }) => void>(),
+    vi.fn<(input: undefined, callbacks: { onSuccess: (room: RoomCreateResult) => void }) => void>(),
+  createState: vi.fn(),
   push: vi.fn(),
 }))
 
-vi.mock('@/lib/hooks/use-rooms', () => ({
+vi.mock('@/lib/hooks/use-rooms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/hooks/use-rooms')>()),
   useRoomsAvailability: hooks.availability,
   useRooms: hooks.list,
-  useCreateRoom: () => ({ mutate: hooks.create, isPending: false, isError: false }),
+  useCreateRoom: hooks.createState,
 }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: hooks.push }),
@@ -49,6 +51,30 @@ function room(id: string, name: string | null): RoomSummary {
 const namedRoom = room('reports', '영업 보고')
 const unnamedRoom = room('new', null)
 
+const creationResult = {
+  ...room('created-on-server', '비공개 룸 제목'),
+  purpose: '비공개 룸 목적',
+  owner_user_id: 'owner',
+  permissions: [],
+  projection_status: 'confirmed' as const,
+}
+const pendingCreation = { ...creationResult, projection_status: 'pending' as const }
+
+function setCreateState({
+  data,
+  isPending = false,
+  error,
+}: { data?: RoomCreateResult; isPending?: boolean; error?: Error } = {}) {
+  hooks.createState.mockReturnValue({
+    mutate: hooks.create,
+    data,
+    isPending,
+    isIdle: !data && !isPending && !error,
+    isError: !!error,
+    error,
+  })
+}
+
 function page(items = [namedRoom, unnamedRoom], hasMore = false) {
   return {
     data: { items, has_more: hasMore, pinned: null },
@@ -70,6 +96,7 @@ describe('RoomDirectory', () => {
     vi.clearAllMocks()
     hooks.availability.mockReturnValue(available)
     hooks.list.mockReturnValue(page())
+    setCreateState()
   })
 
   it('links named and untitled rooms and supports moving focus with the keyboard', async () => {
@@ -106,15 +133,97 @@ describe('RoomDirectory', () => {
     expect(lastOptions()).toMatchObject({ archived: true, offset: 0 })
   })
 
-  it('navigates only after creation succeeds, using the returned room ID', async () => {
+  it('opens the new room immediately when creation returns confirmed access', async () => {
     render(<RoomDirectory />)
+    await userEvent.click(screen.getByRole('button', { name: '룸 만들기' }))
+    act(() => hooks.create.mock.calls[0][1].onSuccess(creationResult))
+    expect(hooks.push).toHaveBeenCalledWith('/projects/created-on-server')
+  })
+
+  it('waits for confirmed access before opening a room with a pending projection', async () => {
+    const { rerender } = render(<RoomDirectory />)
     await userEvent.click(screen.getByRole('button', { name: '룸 만들기' }))
     expect(hooks.create).toHaveBeenCalledOnce()
     expect(hooks.create.mock.lastCall?.[0]).toBeUndefined()
+    setCreateState({ isPending: true })
+    rerender(<RoomDirectory />)
+    expect(screen.getByRole('status')).toHaveTextContent('룸을 준비하는 중입니다.')
     expect(hooks.push).not.toHaveBeenCalled()
-    const [, callbacks] = hooks.create.mock.calls[0]
-    act(() => callbacks.onSuccess(room('created-on-server', null)))
+    setCreateState({ data: pendingCreation })
+    act(() => hooks.create.mock.calls[0][1].onSuccess(pendingCreation))
+    rerender(<RoomDirectory />)
+    const waiting = '룸을 만들었습니다. 접근 권한이 반영되기를 기다리고 있습니다.'
+    expect(screen.getByRole('status')).toHaveTextContent(waiting)
+    expect(screen.queryByText('비공개 룸 제목')).not.toBeInTheDocument()
+    expect(screen.queryByText('비공개 룸 목적')).not.toBeInTheDocument()
+    expect(hooks.push).not.toHaveBeenCalled()
+    const retry = () => screen.getByRole('button', { name: '룸 접근 다시 확인' })
+    await userEvent.click(retry())
+    expect(hooks.create).toHaveBeenCalledTimes(2)
+    setCreateState({ isPending: true })
+    rerender(<RoomDirectory />)
+    expect(screen.getByRole('status')).toHaveTextContent(waiting)
+    expect(retry()).toBeDisabled()
+    expect(hooks.push).not.toHaveBeenCalled()
+    setCreateState({ error: new TypeError('Failed to fetch') })
+    rerender(<RoomDirectory />)
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent(waiting)
+    expect(screen.queryByRole('button', { name: '룸 만들기' })).not.toBeInTheDocument()
+    await userEvent.click(retry())
+    expect(hooks.create).toHaveBeenCalledTimes(3)
+    setCreateState({ data: creationResult })
+    act(() => hooks.create.mock.calls[2][1].onSuccess(creationResult))
     expect(hooks.push).toHaveBeenCalledWith('/projects/created-on-server')
+  })
+
+  it('clears the pending receipt after a terminal replay denial', async () => {
+    setCreateState({ data: pendingCreation })
+    const { rerender } = render(<RoomDirectory />)
+    await userEvent.click(screen.getByRole('button', { name: '룸 접근 다시 확인' }))
+    expect(hooks.create).toHaveBeenCalledOnce()
+    const denial = new ApiError(404, 'room_not_found', 'Room not found')
+    setCreateState({ error: denial })
+    rerender(<RoomDirectory />)
+    expect(screen.getByRole('alert')).toHaveAttribute('data-error-kind', 'not_found')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '룸 접근 다시 확인' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '룸 만들기' })).toBeEnabled()
+    expect(screen.queryByText('비공개 룸 제목')).not.toBeInTheDocument()
+    expect(screen.queryByText('비공개 룸 목적')).not.toBeInTheDocument()
+    expect(hooks.push).not.toHaveBeenCalled()
+  })
+
+  it('offers to retry a network failure during creation', async () => {
+    const { rerender } = render(<RoomDirectory />)
+    await userEvent.click(screen.getByRole('button', { name: '룸 만들기' }))
+    setCreateState({ error: new TypeError('Failed to fetch') })
+    rerender(<RoomDirectory />)
+    const alert = within(screen.getByRole('alert'))
+    await userEvent.click(alert.getByRole('button', { name: '다시 시도' }))
+    expect(hooks.create).toHaveBeenCalledTimes(2)
+    expect(hooks.push).not.toHaveBeenCalled()
+  })
+
+  it('starts with a fresh create action when creation is disabled then re-enabled', async () => {
+    setCreateState({ data: pendingCreation })
+    const { rerender } = render(<RoomDirectory />)
+    await userEvent.click(screen.getByRole('button', { name: '룸 접근 다시 확인' }))
+    setCreateState({ isPending: true })
+    rerender(<RoomDirectory />)
+    expect(screen.getByRole('button', { name: '룸 접근 다시 확인' })).toBeDisabled()
+    hooks.availability.mockReturnValue({ ...available, canCreate: false })
+    setCreateState()
+    rerender(<RoomDirectory />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '룸 만들기' })).not.toBeInTheDocument()
+    hooks.availability.mockReturnValue(available)
+    rerender(<RoomDirectory />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '룸 접근 다시 확인' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '룸 만들기' })).toBeEnabled()
+    expect(hooks.create).toHaveBeenCalledOnce()
+    expect(hooks.push).not.toHaveBeenCalled()
   })
 
   it('limits pasted searches to the API limit without splitting a Unicode character', async () => {
