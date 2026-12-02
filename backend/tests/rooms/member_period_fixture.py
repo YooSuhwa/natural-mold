@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.client import AuthzUnavailable, CheckQuery, Consistency, ListQuery
 from app.authz.fake import FakeTupleStore
+from app.authz.room_membership import room_member_paths, source_key
 from app.authz.service import AuthzService
 from app.database import platform_session
 from app.models.room import Room, RoomMemberPeriod
@@ -21,16 +22,35 @@ async def seed_confirmed_membership(
     db: AsyncSession, user_id: UUID, *rooms: Room
 ) -> list[RoomMemberPeriod]:
     await db.flush()
-    periods = [
-        RoomMemberPeriod(
-            tenant_id=room.tenant_id,
-            org_id=room.org_id,
-            room_id=room.id,
-            user_id=user_id,
-            confirmed_sources={"owner" if room.user_id == user_id else "direct": None},
+    periods: list[RoomMemberPeriod] = []
+    for room in rooms:
+        if room.user_id == user_id:
+            sources: dict[str, str | None] = {"owner": None}
+        else:
+            paths = room_member_paths(
+                room.tenant_id, room.org_id, datetime.now(UTC), room_id=room.id
+            ).subquery()
+            actual = await db.execute(
+                select(paths.c.source, paths.c.source_id, paths.c.expires_at).where(
+                    paths.c.user_id == user_id
+                )
+            )
+            sources = {
+                source_key(source, source_id): deadline.replace(tzinfo=UTC).isoformat()
+                if deadline
+                else None
+                for source, source_id, deadline in actual
+            }
+            assert sources, "Seed a real grant before declaring its view confirmed"
+        periods.append(
+            RoomMemberPeriod(
+                tenant_id=room.tenant_id,
+                org_id=room.org_id,
+                room_id=room.id,
+                user_id=user_id,
+                confirmed_sources=sources,
+            )
         )
-        for room in rooms
-    ]
     db.add_all(periods)
     await db.flush()
     return periods

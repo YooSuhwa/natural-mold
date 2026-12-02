@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from itertools import batched
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select, update
@@ -101,11 +102,12 @@ async def wake_projected_room_memberships(
             .with_for_update()
         )
     )
-    if affected:
+    # A single group can span more rooms than one PostgreSQL statement can bind.
+    for ids in batched(affected, 1000):
         await db.execute(
             update(Room)
             .where(
-                Room.id.in_(affected),
+                Room.id.in_(ids),
                 or_(Room.membership_check_at.is_(None), Room.membership_check_at > stamp),
             )
             .values(membership_check_at=stamp, updated_at=Room.updated_at)

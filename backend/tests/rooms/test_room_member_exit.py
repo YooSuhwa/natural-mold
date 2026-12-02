@@ -193,12 +193,17 @@ async def test_read_only_exit_moves_owned_rooms_and_revokes_held_access(
     assert result.json()["revoked_grant_ids"] == [share.json()["grant_id"]]
     assert await grants(shared.id, state="active") == []
     periods = await db.execute(
-        select(RoomMemberPeriod.room_id, RoomMemberPeriod.user_id).where(
+        select(
+            RoomMemberPeriod.room_id, RoomMemberPeriod.user_id, RoomMemberPeriod.confirmed_sources
+        ).where(
             RoomMemberPeriod.room_id.in_([leaving.id, shared.id]),
             RoomMemberPeriod.ended_at.is_(None),
         )
     )
-    assert set(periods.tuples()) == {(leaving.id, THIRD_USER_ID), (shared.id, TEST_USER_ID)}
+    assert {(room_id, user_id): sources for room_id, user_id, sources in periods} == {
+        (leaving.id, THIRD_USER_ID): {"owner": None},
+        (shared.id, TEST_USER_ID): {"owner": None},
+    }
 
     # The injected FGA still allows the previous owner. Current database membership
     # is required on every read, including the views retained during rollback.

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -14,8 +14,10 @@ from app.authz.principal import Principal
 from app.authz.room_membership import (
     ROOM_ROLE_ORDER,
     RoomRole,
-    confirmed_period_users,
+    confirmed_periods,
     room_member_paths,
+    source_confirmed,
+    source_key,
 )
 from app.authz.room_projection_pending import room_projection_pending
 from app.authz.service_core import AuthzDecisions
@@ -43,10 +45,6 @@ def _stamp(now: datetime | None) -> datetime:
     return _utc(now) if now is not None else datetime.now(UTC)
 
 
-def _source_key(source: str, principal_id: UUID) -> str:
-    return f"group:{principal_id}" if source == "group" else source
-
-
 def _last_deadline(sources: Sources) -> datetime | None:
     finite = [deadline for deadline in sources.values() if deadline is not None]
     return max(finite) if len(finite) == len(sources) else None
@@ -63,13 +61,17 @@ async def room_people(
     paths = room_member_paths(
         room.tenant_id, room.org_id, stamp, room_id=room.id, include_shared=include_shared
     ).subquery()
-    query = select(paths)
     if include_shared:
-        query = query.where(
-            paths.c.user_id.in_(confirmed_period_users(room.tenant_id, room.org_id, room.id, stamp))
+        periods = confirmed_periods(room.tenant_id, room.org_id, room.id, stamp).subquery()
+        query = select(paths, periods.c.confirmed_sources).join_from(
+            paths, periods, periods.c.user_id == paths.c.user_id
         )
+    else:
+        query = select(paths, literal(None))
     people: dict[UUID, tuple[str, set[str], set[str]]] = {}
-    for _, user_id, display_name, role, source, _, _ in await db.execute(query):
+    for _, user_id, display_name, role, source, _, source_id, confirmed in await db.execute(query):
+        if include_shared and not source_confirmed(confirmed, source, source_id, stamp):
+            continue
         _, roles, sources = people.setdefault(user_id, (display_name, set(), set()))
         roles.add(role)
         sources.add(source)
@@ -95,16 +97,9 @@ async def _coverage(db: AsyncSession, room: Room, stamp: datetime, *, shared: bo
         select(paths.c.user_id, paths.c.source, paths.c.source_id, paths.c.expires_at)
     )
     coverage: Coverage = {}
-    for user_id, source, principal_id, expiry in rows:
+    for user_id, source, source_id, expiry in rows:
         sources = coverage.setdefault(user_id, {})
-        key = _source_key(source, principal_id)
-        deadline = _utc(expiry) if expiry is not None else None
-        if (
-            key not in sources
-            or deadline is None
-            or (sources[key] is not None and deadline > sources[key])
-        ):
-            sources[key] = deadline
+        sources[source_key(source, source_id)] = _utc(expiry) if expiry is not None else None
     return coverage
 
 

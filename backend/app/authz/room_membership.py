@@ -46,6 +46,7 @@ def room_member_paths(
         grant = ResourceGrant
         grants = (
             select(
+                grant.id,
                 grant.resource_id,
                 grant.principal_id,
                 grant.principal_type,
@@ -74,7 +75,7 @@ def room_member_paths(
             grants.c.relation,
             literal("direct"),
             grants.c.expires_at,
-            grants.c.principal_id,
+            grants.c.id,
         ).where(grants.c.principal_type == "user")
         groups = (
             select(
@@ -83,7 +84,7 @@ def room_member_paths(
                 grants.c.relation,
                 literal("group"),
                 grants.c.expires_at,
-                grants.c.principal_id,
+                grants.c.id,
             )
             .select_from(grants)
             .join(Group, Group.id == grants.c.principal_id)
@@ -139,11 +140,25 @@ def room_member_predicate(
     return Room.id.in_(select(paths.c.room_id).where(paths.c.user_id == context.user_id))
 
 
-def confirmed_period_users(
+def source_key(source: str, grant_id: UUID) -> str:
+    return "owner" if source == "owner" else f"{source}:{grant_id}"
+
+
+def source_confirmed(
+    confirmed: dict[str, str | None], source: str, grant_id: UUID, stamp: datetime
+) -> bool:
+    key = source_key(source, grant_id)
+    if key not in confirmed:
+        return False
+    end = confirmed[key]
+    return end is None or datetime.fromisoformat(end) > stamp
+
+
+def confirmed_periods(
     tenant_id: UUID, org_id: UUID, room_id: UUID, stamp: datetime
-) -> Select[tuple[UUID]]:
+) -> Select[tuple[UUID, dict[str, str | None] | None]]:
     period = RoomMemberPeriod
-    return select(period.user_id).where(
+    return select(period.user_id, period.confirmed_sources).where(
         period.tenant_id == tenant_id,
         period.org_id == org_id,
         period.room_id == room_id,
@@ -186,12 +201,20 @@ async def effective_room_role(
     """The actor's highest live room role, including changes awaiting FGA projection."""
     stamp = now or datetime.now(UTC)
     paths = room_member_paths(context.tenant_id, context.org_id, stamp, room_id=room_id).subquery()
-    query = select(paths.c.role).where(paths.c.user_id == context.user_id)
     if confirmed_only:
-        query = query.where(
-            paths.c.user_id.in_(
-                confirmed_period_users(context.tenant_id, context.org_id, room_id, stamp)
-            )
+        periods = confirmed_periods(context.tenant_id, context.org_id, room_id, stamp).subquery()
+        query = (
+            select(paths.c.role, paths.c.source, paths.c.source_id, periods.c.confirmed_sources)
+            .join_from(paths, periods, periods.c.user_id == paths.c.user_id)
+            .where(paths.c.user_id == context.user_id)
         )
-    roles = set(await db.scalars(query))
+        roles = {
+            role
+            for role, source, source_id, confirmed in await db.execute(query)
+            if source_confirmed(confirmed, source, source_id, stamp)
+        }
+    else:
+        roles = set(
+            await db.scalars(select(paths.c.role).where(paths.c.user_id == context.user_id))
+        )
     return next((role for role in ROOM_ROLE_ORDER if role in roles), None)

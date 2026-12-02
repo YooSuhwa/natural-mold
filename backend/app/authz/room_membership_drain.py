@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
+from heapq import nsmallest
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -32,20 +33,23 @@ async def drain_room_memberships(
     room_ids: Collection[UUID] | None = None,
 ) -> int:
     """Claim at most `limit` due rooms. Each attempt commits independently of the outbox."""
-    if room_ids is not None and not room_ids:
+    if limit <= 0 or (room_ids is not None and not room_ids):
         return 0
     cutoff = now or datetime.now(UTC)
     oldest = (
         select(Room)
         .where(Room.membership_check_at <= cutoff)
-        .options(
-            load_only(Room.id, Room.org_id, Room.tenant_id, Room.user_id, Room.membership_check_at)
-        )
+        .options(load_only(Room.id, Room.org_id, Room.tenant_id))
         .order_by(Room.membership_check_at, Room.id)
         .limit(1)
         .with_for_update(skip_locked=True)
     )
     if room_ids is not None:
+        # A synchronous request can wake an entire company. Leave room to skip busy
+        # rows while keeping the parameter count bounded. The periodic scan has no ID filter.
+        max_targets = min(limit * 4, 4096)
+        if len(room_ids) > max_targets:
+            room_ids = nsmallest(max_targets, room_ids)
         oldest = oldest.where(Room.id.in_(room_ids))
     attempted = 0
     for _ in range(limit):

@@ -28,6 +28,7 @@ from tests.authz.e02_support import remove, seed_admin
 from tests.authz.h01_support import acting_as, tuples
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID
+from tests.rooms.member_period_fixture import seed_confirmed_membership
 
 __all__ = ["authz"]
 
@@ -41,6 +42,7 @@ async def _make_room(db: AsyncSession, owner: UUID) -> UUID:
         purpose="A synthetic confidential purpose",
     )
     db.add(room)
+    await seed_confirmed_membership(db, owner, room)
     await db.commit()
     return room.id
 
@@ -226,6 +228,14 @@ async def test_revoke_reason_distinguishes_the_actual_actor(
             await add_member(db, actor)
             await make_admin(db, actor)
         authz.use(tuples(actor, (permission, f"room:{room_id}")))
+        if who == "self_revoke":
+            with acting_as(test_app, actor):
+                pending = await client.delete(f"/api/grants/{grant_id}")
+            assert pending.status_code == 404, pending.text
+            room = await db.get(Room, room_id)
+            assert room is not None
+            await seed_confirmed_membership(db, actor, room)
+            await db.commit()
         with acting_as(test_app, actor):
             response = await client.delete(f"/api/grants/{grant_id}")
         assert response.status_code == 204, response.text

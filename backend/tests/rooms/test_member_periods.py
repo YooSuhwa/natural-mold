@@ -184,6 +184,37 @@ async def test_transfer_preserves_the_new_owners_confirmed_group_access(
     assert new_owner.id == member.id and new_owner.ended_at is None
 
 
+async def test_replacing_a_groups_only_grant_requires_a_new_confirmation(
+    db: AsyncSession, room: Room, projection: Projection
+) -> None:
+    group = Group(org_id=room.org_id, tenant_id=room.tenant_id, name="Authors")
+    db.add(group)
+    await db.flush()
+    db.add(
+        GroupMember(
+            org_id=room.org_id, tenant_id=room.tenant_id, group_id=group.id, user_id=OTHER_USER_ID
+        )
+    )
+    editor = share(room, group.id, kind="group", role="editor")
+    db.add(editor)
+    await commit_sources(db, room, projection, now=START)
+
+    editor.state = "revoking"
+    member = share(room, group.id, kind="group")
+    member.granted_at = START + MINUTE
+    db.add(member)
+    await source_changed(db, room, projection, START + MINUTE)
+    [closed] = await periods(room, OTHER_USER_ID)
+    assert closed.ended_at is not None and closed.ended_at.replace(tzinfo=UTC) == START + MINUTE
+
+    assert await confirm(room, projection, START + 2 * MINUTE)
+    first, rejoined = await periods(room, OTHER_USER_ID)
+    assert first.id == closed.id and rejoined.id != closed.id
+    assert (
+        rejoined.joined_at.replace(tzinfo=UTC) == START + 2 * MINUTE and rejoined.ended_at is None
+    )
+
+
 async def test_legacy_rooms_open_only_the_owners_period_from_current_sources(
     db: AsyncSession, room: Room
 ) -> None:

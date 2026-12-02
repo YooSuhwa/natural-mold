@@ -34,7 +34,8 @@ from app.services.rooms_participants import (
     update_agent_role,
 )
 from tests.authz.d04_support import OTHER_ORG_ID, OTHER_USER_ID, allow, seed_scope
-from tests.authz.e01_support import make_admin, tuples
+from tests.authz.e01_support import make_admin
+from tests.authz.h01_support import tuples
 from tests.authz.revocation_testkit import revoke
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import (

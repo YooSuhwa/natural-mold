@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.outbox import TupleOp, enqueue
 from app.authz.resource_lifecycle import on_resource_created
+from app.authz.room_membership import effective_room_role
 from app.authz.room_membership_drain import drain_room_memberships
 from app.authz.service import AuthzService
 from app.authz.tuple_types import RelationTuple
@@ -16,9 +17,10 @@ from app.models.authz import ResourceGrant
 from app.models.organization_group import Group, GroupMember
 from app.models.room import Room
 from app.models.user import User
+from app.services.room_membership import room_people
 from tests.authz.d04_support import OTHER_USER_ID, seed_scope
 from tests.authz.membership_sync_testkit import drain
-from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
 from tests.rooms.member_period_fixture import Projection, confirm, periods, source_changed
 
@@ -144,8 +146,9 @@ async def test_delayed_rejoin_starts_a_new_period_only_when_read_access_returns(
 
 
 @pytest.mark.parametrize("allowed_after_downgrade", [True, False])
-async def test_role_downgrade_waits_for_the_remaining_group_and_respects_settled_denial(
-    db: AsyncSession, room: Room, allowed_after_downgrade: bool
+@pytest.mark.parametrize("replacement", ["group", "direct"])
+async def test_removing_last_confirmed_grant_before_replacement_lands_splits_the_period(
+    db: AsyncSession, room: Room, replacement: str, allowed_after_downgrade: bool
 ) -> None:
     remote = Projection(visible={f"user:{OTHER_USER_ID}"})
     manager = share(room, role="manager")
@@ -153,27 +156,34 @@ async def test_role_downgrade_waits_for_the_remaining_group_and_respects_settled
     await source_changed(db, room, remote, START)
     assert await confirm(room, remote, START + MINUTE)
     [original] = await periods(room, OTHER_USER_ID)
-    group = await add_group(db, room)
-    await queue_member(db, OTHER_USER_ID, "group", group.id, "group_members", group.id)
+    if replacement == "group":
+        group = await add_group(db, room)
+        await queue_member(db, OTHER_USER_ID, "group", group.id, "group_members", group.id)
+    else:
+        new_direct = share(room)
+        db.add(new_direct)
+        await db.flush()
+        await queue_member(db, OTHER_USER_ID, "room", room.id, "resource_grants", new_direct.id)
+    await source_changed(db, room, remote, START + MINUTE)
     manager.state = "revoked"
     await source_changed(db, room, remote, START + 2 * MINUTE)
     assert not await confirm(room, remote, START + 3 * MINUTE)
     [waiting] = await periods(room, OTHER_USER_ID)
-    assert waiting.id == original.id and waiting.ended_at is None
+    assert waiting.id == original.id and waiting.ended_at is not None
+    assert waiting.ended_at.replace(tzinfo=UTC) == START + 2 * MINUTE
 
     assert await drain(remote, now=START + 4 * MINUTE) == 1
     if not allowed_after_downgrade:
         remote.visible.clear()
     assert await confirm(room, remote, START + 5 * MINUTE)
-    [settled] = await periods(room, OTHER_USER_ID)
-    assert settled.id == original.id
+    closed, *later = await periods(room, OTHER_USER_ID)
+    assert closed.id == original.id and closed.ended_at == waiting.ended_at
     if allowed_after_downgrade:
-        assert settled.ended_at is None
+        [newly_confirmed] = later
+        assert newly_confirmed.id != closed.id and newly_confirmed.ended_at is None
+        assert newly_confirmed.joined_at.replace(tzinfo=UTC) == START + 5 * MINUTE
     else:
-        assert (
-            settled.ended_at is not None
-            and settled.ended_at.replace(tzinfo=UTC) == START + 5 * MINUTE
-        )
+        assert later == []
 
 
 async def test_already_expired_source_cannot_start_a_period_on_delayed_confirmation(
@@ -186,6 +196,41 @@ async def test_already_expired_source_cannot_start_a_period_on_delayed_confirmat
     await source_changed(db, room, remote, START)
     assert await confirm(room, remote, START + 2 * MINUTE)
     assert await periods(room, OTHER_USER_ID) == []
+
+
+async def test_existing_members_role_only_increases_after_the_new_grant_is_confirmed(
+    db: AsyncSession, room: Room
+) -> None:
+    remote = Projection(visible={f"user:{OTHER_USER_ID}"})
+    await add_group(db, room)
+    await source_changed(db, room, remote, START)
+    assert await confirm(room, remote, START + MINUTE)
+    [original] = await periods(room, OTHER_USER_ID)
+    manager = share(room, role="manager")
+    db.add(manager)
+    await db.flush()
+    edge = RelationTuple(f"user:{OTHER_USER_ID}", "manager", f"room:{room.id}")
+    await enqueue(
+        db,
+        [TupleOp("write", edge)],
+        source_table="resource_grants",
+        source_id=manager.id,
+        now=START,
+    )
+    await source_changed(db, room, remote, START + 2 * MINUTE)
+    assert not await confirm(room, remote, START + 3 * MINUTE)
+
+    member = unit_context(OTHER_USER_ID)
+    when = START + 3 * MINUTE
+    [person] = await room_people(db, room, include_shared=True, now=when)
+    assert (person.role, person.sources) == ("member", ("group",))
+    assert await effective_room_role(db, member, room.id, now=when, confirmed_only=True) == "member"
+    assert await drain(remote, now=when) == 1
+    assert await confirm(room, remote, START + 4 * MINUTE)
+    [person] = await room_people(db, room, include_shared=True, now=START + 4 * MINUTE)
+    assert (person.role, person.sources) == ("manager", ("direct", "group"))
+    [continuous] = await periods(room, OTHER_USER_ID)
+    assert continuous.id == original.id and continuous.ended_at is None
 
 
 @pytest.mark.parametrize("eventual_allow", [True, False])

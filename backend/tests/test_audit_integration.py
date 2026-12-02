@@ -36,8 +36,10 @@ async def test_room_ownership_transfer_audits_only_the_committed_owner_change(
 ) -> None:
     from app.feature_settings import PROJECTS_ROOMS, with_feature
     from app.models.organization import Tenant
+    from app.models.room import Room
     from tests.authz.d04_support import OTHER_USER_ID, allow, seed_scope
     from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID
+    from tests.rooms.member_period_fixture import seed_confirmed_membership
 
     await seed_scope(db)
     tenant = await db.get(Tenant, TEST_TENANT_ID)
@@ -49,6 +51,12 @@ async def test_room_ownership_transfer_audits_only_the_committed_owner_change(
     assert created.status_code == 201, created.text
     room_id = created.json()["id"]
     room_authz.use(allow(("can_view", f"room:{room_id}"), ("can_govern", f"room:{room_id}")))
+    pending = await client.get(f"/api/rooms/{room_id}")
+    assert pending.status_code == 404, pending.text
+    room = await db.get(Room, uuid.UUID(room_id))
+    assert room is not None
+    await seed_confirmed_membership(db, TEST_USER_ID, room)
+    await db.commit()
     url = f"/api/resources/room/{room_id}/transfer"
     same = await client.post(url, json={"new_owner_id": str(TEST_USER_ID)})
     assert same.status_code == 200, same.text
