@@ -21,7 +21,7 @@ from app.authz.service import AuthzService
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_subagent import AgentSubAgentLink
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.independent_chat_job import IndependentChatJob
@@ -94,7 +94,7 @@ def job_history_candidates(
             ConversationRun.run_source == "CHAT",
             Conversation.agent_id == parent_agent.id,
             Conversation.agent_lifecycle_state == "active",
-            Conversation.source != INDEPENDENT_JOB_SOURCE,
+            Conversation.source.not_in((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)),
             child.agent_id == child_agent.id,
             child.agent_lifecycle_state == "active",
             child.source == INDEPENDENT_JOB_SOURCE,

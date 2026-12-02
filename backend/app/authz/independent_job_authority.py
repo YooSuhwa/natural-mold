@@ -28,7 +28,7 @@ from app.error_codes import conversation_not_found
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_lifecycle import ConversationRunAgent
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.organization import Organization
 from app.services.chat.run_agents import get_run_agent_with_tools
@@ -236,7 +236,7 @@ async def _lock_targets(
         origin = proof.cursor.held_row(LockClass.CONVERSATION, parent.conversation_id)
         if (
             not isinstance(origin, Conversation)
-            or origin.source == INDEPENDENT_JOB_SOURCE
+            or origin.source in (INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)
             or parent.agent_id is None
         ):
             raise conversation_not_found()
