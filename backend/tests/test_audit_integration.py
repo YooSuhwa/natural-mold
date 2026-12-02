@@ -32,7 +32,7 @@ def _skill_md(name: str, description: str, body: str) -> str:
 
 
 async def test_room_ownership_transfer_audits_only_the_committed_owner_change(
-    client: AsyncClient, db: AsyncSession, room_authz: AuthzSwitch
+    client: AsyncClient, db: AsyncSession, room_authz: AuthzSwitch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.feature_settings import PROJECTS_ROOMS, with_feature
     from app.models.organization import Tenant
@@ -45,16 +45,14 @@ async def test_room_ownership_transfer_audits_only_the_committed_owner_change(
     tenant = await db.get(Tenant, TEST_TENANT_ID)
     assert tenant is not None
     tenant.settings = with_feature(tenant.settings, PROJECTS_ROOMS, True)
+    room = Room(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID)
+    db.add(room)
     await db.commit()
-    room_authz.use(allow(("can_create_room", f"organization:{TEST_ORG_ID}")))
-    created = await client.post("/api/rooms", json={})
-    assert created.status_code == 201, created.text
-    room_id = created.json()["id"]
+    monkeypatch.setattr("app.database.async_session", TestSession)
+    room_id = str(room.id)
     room_authz.use(allow(("can_view", f"room:{room_id}"), ("can_govern", f"room:{room_id}")))
     pending = await client.get(f"/api/rooms/{room_id}")
     assert pending.status_code == 404, pending.text
-    room = await db.get(Room, uuid.UUID(room_id))
-    assert room is not None
     await seed_confirmed_membership(db, TEST_USER_ID, room)
     await db.commit()
     url = f"/api/resources/room/{room_id}/transfer"

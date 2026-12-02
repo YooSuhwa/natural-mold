@@ -1,7 +1,7 @@
 """A caller can repeat room creation after a lost response or an authorization outage."""
 
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -15,7 +15,7 @@ from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.tuple_types import RelationTuple
 from app.migrations.org_authz_v1.contracts import ORG
-from app.models.authz import AuthzOutbox, ResourceGrant
+from app.models.authz import AuthzOutbox
 from app.models.room import Room, RoomMemberPeriod
 from tests.authz.d04_support import OwnerStore, Unavailable
 from tests.conftest import AuthSession, TestSession, register_session
@@ -70,7 +70,7 @@ async def test_idempotent_creation_is_bound_to_actor_and_never_recreates_a_delet
 class RoomOwnerStore(OwnerStore):
     """Return can_view only for a room whose org and user tuples are present."""
 
-    allow_views = True
+    allow_views: bool = True
 
     def _allowed(self, query: CheckQuery) -> bool:
         if query.relation == "can_create_room":
@@ -78,7 +78,10 @@ class RoomOwnerStore(OwnerStore):
         if not self.allow_views or (f"organization:{ORG}", "org", query.object) not in self.tuples:
             return False
         return (query.user, "owner", query.object) in self.tuples or (
-            query.relation == "can_view" and (query.user, "member", query.object) in self.tuples
+            query.relation == "can_view"
+            and any(
+                (query.user, role, query.object) in self.tuples for role in ("member", "manager")
+            )
         )
 
 
@@ -100,7 +103,7 @@ async def projection(
     return remote
 
 
-def pending_receipt(response: Response, owner: str) -> dict:
+def pending_receipt(response: Response, owner: str) -> dict[str, object]:
     assert response.status_code == 202, response.text
     body = response.json()
     assert response.headers["Location"] == f"{ROOMS}/{body['id']}"
@@ -204,14 +207,24 @@ async def test_confirmed_response_needs_the_live_view_verdict_after_tuples_are_w
     projection.allow_views = False
     body = {"request_id": str(uuid4())}
     response = await raw_client.post(ROOMS, json=body, headers=member.headers())
-    receipt = pending_receipt(response, member.body["user"]["id"])
-    assert len([row for row in projection.stored() if row.object == f"room:{receipt['id']}"]) == 2
+    assert response.status_code == 404, response.text
+    [room] = (await db.scalars(select(Room))).all()
+    assert str(room.id) not in response.text
+    assert len([row for row in projection.stored() if row.object == f"room:{room.id}"]) == 2
     assert await db.scalar(select(func.count()).select_from(RoomMemberPeriod)) == 0
-    assert (await raw_client.get(f"{ROOMS}/{receipt['id']}")).status_code == 404
+    assert (await raw_client.get(f"{ROOMS}/{room.id}")).status_code == 404
+    repeated = await raw_client.post(ROOMS, json=body, headers=member.headers())
+    assert repeated.status_code == 404, repeated.text
+    assert await db.scalar(select(func.count()).select_from(Room)) == 1
 
 
-async def test_former_owner_with_member_access_cannot_replay_creation_receipt(
-    raw_client: AsyncClient, db: AsyncSession, member: AuthSession, projection: RoomOwnerStore
+@pytest.mark.parametrize("keep_access", [True, False], ids=["retains-room-access", "removed"])
+async def test_former_owner_cannot_replay_creation_receipt(
+    raw_client: AsyncClient,
+    db: AsyncSession,
+    member: AuthSession,
+    projection: RoomOwnerStore,
+    keep_access: bool,
 ) -> None:
     body = {"request_id": str(uuid4())}
     created = await raw_client.post(ROOMS, json=body, headers=member.headers())
@@ -221,35 +234,23 @@ async def test_former_owner_with_member_access_cannot_replay_creation_receipt(
     [room] = (await db.scalars(select(Room))).all()
     assert await db.scalar(select(func.count()).select_from(RoomMemberPeriod)) == 1
     peer = await register_session(raw_client, email="transfer-peer@example.com", name="Peer")
-    previous = UUID(member.body["user"]["id"])
-    new_owner = UUID(peer.body["user"]["id"])
-    room.user_id = new_owner
-    room.name = "Transferred room title"
-    db.add(
-        ResourceGrant(
-            tenant_id=room.tenant_id,
-            org_id=room.org_id,
-            resource_type="room",
-            resource_id=room.id,
-            principal_type="user",
-            principal_id=previous,
-            relation="member",
-        )
-    )
-    await db.commit()
-    obj = f"room:{room.id}"
-    await projection.delete([RelationTuple(f"user:{previous}", "owner", obj)])
-    await projection.write(
-        [
-            RelationTuple(f"user:{new_owner}", "owner", obj),
-            RelationTuple(f"user:{previous}", "member", obj),
-        ]
-    )
     member.apply(raw_client)
-    still_a_member = await raw_client.get(f"{ROOMS}/{room.id}")
-    assert still_a_member.status_code == 200, still_a_member.text
-    assert "can_view" in still_a_member.json()["permissions"]
+    transfer = await raw_client.post(
+        f"/api/resources/room/{room.id}/transfer",
+        json={"new_owner_id": peer.body["user"]["id"], "keep_manager": keep_access},
+        headers=member.headers(),
+    )
+    assert transfer.status_code == 200, transfer.text
+    landed = await process_outbox(
+        TestSession, projection, authz=AuthzService(projection, mode="enforce")
+    )
+    assert not landed.failed
+    readable = await raw_client.get(f"{ROOMS}/{room.id}")
+    assert readable.status_code == (200 if keep_access else 404), readable.text
+    if keep_access:
+        assert "can_view" in readable.json()["permissions"]
+        assert readable.json()["owner_user_id"] == peer.body["user"]["id"]
     stale = await raw_client.post(ROOMS, json=body, headers=member.headers())
     assert stale.status_code == 404, stale.text
-    assert "Transferred room title" not in stale.text
+    assert str(room.id) not in stale.text and "permissions" not in stale.json()
     assert await db.scalar(select(func.count()).select_from(Room)) == 1
