@@ -27,10 +27,15 @@ from app.marketplace.redaction import replace_secret_values
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.organization import Tenant
 from app.services import conversation_run_service, thread_branch_service
 from app.services import conversation_stream_service as stream_service
 from app.services.conversation_audit_service import record_conversation_run_audit
-from app.services.conversation_run_fence import current_run_fence, lock_current_output
+from app.services.conversation_run_fence import (
+    RunOwnershipLost,
+    current_run_fence,
+    lock_current_output,
+)
 from app.services.conversation_run_queue_payload import refused_payload, refused_text_digest
 from app.services.conversation_run_task_registry import (
     _tenant_session,
@@ -182,6 +187,15 @@ async def _record_run_audit(
     tenant: TenantScoped,
 ) -> None:
     async with _tenant_session(tenant) as session:
+        # Archive locks the company before its organizations and runs. Take the audit FK's
+        # shared parent lock first, regardless of the database's FK trigger order.
+        company = await session.scalar(
+            select(Tenant.id)
+            .where(Tenant.id == tenant.tenant_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        if company is None:
+            raise RunOwnershipLost("Chat run company is unavailable")
         await lock_current_output(
             session,
             conversation_id=run.conversation_id,
