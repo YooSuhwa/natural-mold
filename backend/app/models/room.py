@@ -1,0 +1,164 @@
+"""Organization-scoped rooms and the versions and membership history they own."""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+from app.models.organization_base import Created, Identity, Timestamps
+from app.models.resource_scope import RequiredOrgScope, resource_scope_constraints
+
+
+class Room(Identity, Timestamps, RequiredOrgScope, Base):
+    __tablename__ = "rooms"
+    __table_args__ = (
+        *resource_scope_constraints("rooms", system=False),
+        UniqueConstraint("id", "org_id", "tenant_id", name="uq_rooms_scope"),
+        CheckConstraint("deleted_at IS NOT NULL OR user_id IS NOT NULL", name="ck_rooms_owner"),
+        CheckConstraint("response_mode IN ('mention_only','suggest')", name="ck_rooms_response"),
+        Index("ix_rooms_org_activity", "org_id", "last_activity_at", "id"),
+        Index("ix_rooms_owner", "user_id", "org_id"),
+    )
+
+    user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_rooms_owner")
+    )
+    name: Mapped[str | None] = mapped_column(String(200))
+    purpose: Mapped[str | None] = mapped_column(Text)
+    response_mode: Mapped[str] = mapped_column(String(24), server_default="mention_only")
+    # Only room-visible activity may advance the shared list ordering.
+    last_activity_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class _RoomChild(Identity, RequiredOrgScope):
+    room_id: Mapped[UUID] = mapped_column()
+
+
+def _room_fk(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["room_id", "org_id", "tenant_id"],
+        ["rooms.id", "rooms.org_id", "rooms.tenant_id"],
+        name=f"fk_{table}_room_scope",
+        ondelete="CASCADE",
+    )
+
+
+class RoomAgent(_RoomChild, Created, Base):
+    __tablename__ = "room_agents"
+    __table_args__ = (
+        _room_fk("room_agents"),
+        ForeignKeyConstraint(
+            ["agent_id", "org_id", "tenant_id"],
+            ["agents.id", "agents.org_id", "agents.tenant_id"],
+            name="fk_room_agents_agent_scope",
+            ondelete="NO ACTION",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        UniqueConstraint("room_id", "agent_id_snapshot", name="uq_room_agents_member"),
+        CheckConstraint(
+            "agent_id IS NULL OR agent_id = agent_id_snapshot", name="ck_room_agents_snapshot"
+        ),
+        Index("ix_room_agents_agent", "agent_id"),
+        CheckConstraint(
+            "role IN ('member','researcher','writer','reviewer')", name="ck_room_agents_role"
+        ),
+        CheckConstraint(
+            "member_kind = 'moldy_agent' AND remote_ref IS NULL", name="ck_room_agents_local"
+        ),
+    )
+
+    # Purging the agent clears the live reference. Its compound scope check runs
+    # after that action, leaving the room and its admission snapshots intact.
+    agent_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("agents.id", ondelete="SET NULL", name="fk_room_agents_live_agent")
+    )
+    agent_id_snapshot: Mapped[UUID] = mapped_column()
+    agent_name_snapshot: Mapped[str] = mapped_column(String(100))
+    agent_owner_id_snapshot: Mapped[UUID] = mapped_column()
+    member_kind: Mapped[str] = mapped_column(String(24), server_default="moldy_agent")
+    remote_ref: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(24), server_default="member")
+
+
+class RoomInstructionVersion(_RoomChild, Created, Base):
+    __tablename__ = "room_instruction_versions"
+    __table_args__ = (
+        _room_fk("room_instruction_versions"),
+        UniqueConstraint("room_id", "version", name="uq_room_instruction_version"),
+        CheckConstraint("version >= 1", name="ck_room_instruction_version"),
+    )
+
+    version: Mapped[int] = mapped_column()
+    body: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_room_instruction_actor")
+    )
+
+
+class RoomFileVersion(_RoomChild, Created, Base):
+    __tablename__ = "room_file_versions"
+    __table_args__ = (
+        _room_fk("room_file_versions"),
+        UniqueConstraint("room_id", "file_id", "version", name="uq_room_file_version"),
+        CheckConstraint("version >= 1", name="ck_room_file_version"),
+        CheckConstraint("byte_size >= 0", name="ck_room_file_size"),
+    )
+
+    file_id: Mapped[UUID] = mapped_column()
+    version: Mapped[int] = mapped_column()
+    name: Mapped[str] = mapped_column(String(255))
+    storage_key: Mapped[str] = mapped_column(Text)
+    media_type: Mapped[str] = mapped_column(String(255))
+    byte_size: Mapped[int] = mapped_column(BigInteger)
+    created_by: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_room_file_actor")
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RoomMemberPeriod(_RoomChild, Base):
+    """Continuity of net membership for notifications and unread state (R23)."""
+
+    __tablename__ = "room_member_periods"
+    __table_args__ = (
+        _room_fk("room_member_periods"),
+        Index(
+            "uq_room_member_period_open",
+            "room_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+            sqlite_where=text("ended_at IS NULL"),
+        ),
+        Index("ix_room_member_period_history", "room_id", "user_id", "joined_at"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= joined_at", name="ck_room_period_ended"),
+        CheckConstraint(
+            "valid_until IS NULL OR valid_until >= joined_at", name="ck_room_period_valid"
+        ),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_room_period_member")
+    )
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

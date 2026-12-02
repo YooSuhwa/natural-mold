@@ -88,6 +88,11 @@ DIRECT_TENANT: Final = frozenset(
         "resource_grants",
         "research_search_usage",
         "resource_policies",  # company policy per tool or MCP server (tool-governance 3.4)
+        "rooms",
+        "room_agents",
+        "room_file_versions",
+        "room_instruction_versions",
+        "room_member_periods",
         "share_links",
         "skill_builder_sessions",
         "skills",

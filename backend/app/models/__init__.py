@@ -98,6 +98,13 @@ from app.models.refresh_token import RefreshToken
 from app.models.research_search_usage import ResearchSearchUsage
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.resource_policy import ResourcePolicy
+from app.models.room import (
+    Room,
+    RoomAgent,
+    RoomFileVersion,
+    RoomInstructionVersion,
+    RoomMemberPeriod,
+)
 from app.models.share_link import ShareLink
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_builder_session import SkillBuilderSession
@@ -224,6 +231,11 @@ __all__ = [
     "ResourceGrant",
     "ResearchSearchUsage",
     "ResourcePolicy",
+    "Room",
+    "RoomAgent",
+    "RoomFileVersion",
+    "RoomInstructionVersion",
+    "RoomMemberPeriod",
     "ShareLink",
     "Skill",
     "SkillBuilderSession",
