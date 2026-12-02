@@ -98,7 +98,13 @@ async def test_archived_read_grants_and_scoped_repair_after_soft_delete(db: Asyn
     foreign = _share(world, room.id)
     foreign.org_id, foreign.principal_id = world.other_ctx.org_id, world.outsider
     agent = RoomAgent(
-        org_id=world.ctx.org_id, tenant_id=world.tenant, room_id=room.id, agent_id=world.agent
+        org_id=world.ctx.org_id,
+        tenant_id=world.tenant,
+        room_id=room.id,
+        agent_id=world.agent,
+        agent_id_snapshot=world.agent,
+        agent_name_snapshot="Agent 01",
+        agent_owner_id_snapshot=world.ctx.user_id,
     )
     db.add_all((group, direct, missing, foreign, agent))
     await db.commit()
