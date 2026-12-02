@@ -1,0 +1,533 @@
+# Rooms R18 source and execution path decisions. See source_inventory.py --list.
+# Tab-separated columns are backend/app file, qualified scope, predicate/contract, and expectation.
+# Repeated rows designate distinct source sites in the same function.
+@approval	An authorized decider may list/decide only the bound room approval. Hide its private chat link; record a decision before any independently reauthorized resume.
+@approval-plan	Keep chat approval policy and per-tool defaults. Do not apply or create conversation-lifetime tool grants in hidden room conversations.
+@archive	Keep the chat summarizer setup with retention zero on room roots and children so raw compaction history is never archived.
+@attachment-model	Shared room media needs file and recipient clearance before reading or invoking a provider; CHAT and a credential subject alone are insufficient.
+@billing	Attribute human chat to the original requester and track the room, request and applicable assignment separately, including unpriced usage.
+@cache	Never use private chat cache context as room authority; bind any enabled cache to the isolated internal conversation and its authorized scope.
+@credential	Resolve the verified initiating principal, organization and credential subject. Recheck room and agent authority before use; never substitute a room viewer.
+@display-label	Display-only trace metadata may retain its legacy label after a fresh access check. Never use it as room execution, disclosure, or credential authority.
+@envelope	Keep the chat execution envelope rules for Rooms. Validate room binding separately; do not masquerade as API, workflow or trigger jobs.
+@fga	Retain CHAT in conditional MCP delegation and current agent/model permission checks. Membership alone cannot grant an agent or a credential.
+@fixture	Test helper/fixture provenance is separate. It must not make an unbound room a private chat.
+@fresh-room	Retain native command type (chat/start/edit/resume etc.). Store a room assignment marker on each non-resume origin and verify the chain before re-entry.
+@hide-files	Omit hidden room artifacts and attachments from personal libraries and direct reads. Publish a room-owned copy only after file and recipient checks.
+@independent	A room is not an independent job or its parent. Never confer independent-job read, delegate, run or notification rights based on CHAT.
+@local-origin	The default is for an explicitly private entry. Persist and validate the room binding and original assignment at each room start or resume.
+@mapper	Recognize only registered sources. Fail closed on unknown, mixed, or broken lineage; legacy private chat evidence never authorizes a room.
+@media	Retain chat omitted-media handling; enable media exposure in rooms only after format-specific ingress and recipient checks.
+@no-child	Private delegation/child instructions and their private histories are unavailable from room. Room children require separately accepted authority, budget and output checks.
+@no-goal	Keep room outside private conversation goals, sandbox grants and automated goal follow-ups.
+@no-personal	Exclude private memory search, recall, profile, writes and proposals on every room start or resume even though run_path remains chat.
+@no-share	Reject share creation and opening for internal room conversations, including existing share tokens and owner access through a public link.
+@no-side	Reject starting, detaching or promoting side chats for room. Preserve the hidden conversation binding and source.
+@no-workflow	Do not bind workflow chat tools for rooms, including runs that retain the chat path.
+@notification	Do not emit private chat links, notifications or row contents about a hidden room. Resolve a room task link under fresh recipient authority.
+@origin	Keep CHAT user provenance and chat execution for a verified room assignment. Do not infer room, task, or assignee authority from these values.
+@other	This source denotes a different protocol (MCP Apps UI/URI, credential audit, or event storage), and grants no room access.
+@panel	Keep builder, assistant, workflow editor and settings-test carriers separate. A room does not inherit these routes, execution modes, or authorities.
+@privacy	Apply protected room storage and trace/redaction rules before persistence or observation. Independently authorize each recipient at disclosure.
+@private-only	Leave the private chat source allowlist unchanged. Hidden room conversations do not appear in ordinary chat history, search or references.
+@private-read	Private chat reads, traces, snapshots, exports and streams must omit or return 404 for a room ID, including guessed IDs owned by the requester.
+@private-write	Reject room on this private chat command before writing or running. A verified room assignment uses a separate authority context.
+@retain	Exclude room from private draft/side-chat promotion or cleanup. Apply room retention to internal data and projected copies with their own bindings.
+@retry	Retry only within the same checked room assignment, preserving side-effect and budget fencing.
+@room-recovery	Restore and reauthorize the assignment and its checked input before recovery. An indeterminate side effect waits for a decision without automatic replay.
+@room-steer	Keep private steer and agent delivery out of rooms. Enable room supplements only with validated author, assignment, policy, budget and origin.
+@room-worker	Restore room, original requester, task, current assignment and authority from persisted binding before internal work; otherwise stop without starting a run.
+@separate-queue	Reject generic private enqueue for room. Restore a verified current assignment, input proof, budget and authority before exactly-once room claim/launch.
+@sets	Keep room outside DEDICATED_CHAT_SOURCES. Private exclusions at individual callers close room separately, preserving the bound approval-inbox exception.
+@switch	See the exact expression and its Rooms expectation in source_inventory_switches.py.
+@web	Keep ui/draft private web policy separate. Resolve room_ingress/room_output and a matching checked first-write proof; private web compatibility cannot attest a room payload.
+agent_runtime/archive_summarization.py	chat_archive_build	backend.archive_days = retention_days if writes_enabled else 0	switch
+agent_runtime/chat_steer_middleware.py	root_steer_middleware	(settings.chat_steer_enabled or settings.inbox_agent_sources_enabled) and cfg.steer_store is not None and (run_id is not None) and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	room-steer
+agent_runtime/identity.py	<module>	_HUMAN_STARTED = frozenset({AgentRunSource.CHAT, AgentRunSource.WORKFLOW})	origin
+agent_runtime/identity.py	AgentRunSource	CHAT = 'chat'	origin
+agent_runtime/identity.py	resolve_agent_run_identity	AgentRunSource.require(source)	mapper
+agent_runtime/identity.py	resolve_agent_run_identity	source in _HUMAN_STARTED and caller_user_id is not None	origin
+agent_runtime/mcp_auth_context.py	McpAuthContext.from_config	config.get('run_source')	credential
+agent_runtime/mcp_auth_context.py	budget_scope	context.conversation_id and context.run_source != 'trigger'	credential
+agent_runtime/memory_paths.py	<module>	RunPath = Literal['chat', 'trigger', 'api', 'channel', 'subagent', 'workflow']	origin
+agent_runtime/memory_paths.py	<module>	_ACCESS: Final[dict[str, MemoryPathAccess]] = {'chat': MemoryPathAccess(True, True, True, True), 'trigger': MemoryPathAccess(False, True, True, False), 'api': MemoryPathAccess(False, False, False, False), 'channel': MemoryPathAccess(False, False, False, False), 'subagent': MemoryPathAccess(False, False, False, False), 'workflow': MemoryPathAccess(False, True, False, False)}	no-personal
+agent_runtime/memory_paths.py	<module>	_RUN_SOURCES: Final[dict[str, RunPath]] = {'CHAT': 'chat', 'TRIGGER': 'trigger', 'API': 'api', 'CHANNEL': 'channel', 'SUBAGENT': 'subagent', 'WORKFLOW': 'workflow'}	mapper
+agent_runtime/memory_paths.py	memory_access	_ACCESS.get(path, _CLOSED)	no-personal
+agent_runtime/memory_paths.py	origin_run	current.run_source is not None and current.run_source not in _RUN_SOURCES	mapper
+agent_runtime/memory_paths.py	origin_run_path	_RUN_SOURCES.get(first.run_source)	mapper
+agent_runtime/memory_paths.py	origin_run_path	first.invoker_type is not None or first.source not in RUN_OPERATIONS	mapper
+agent_runtime/memory_paths.py	origin_run_path	first.run_source is not None	mapper
+agent_runtime/memory_paths.py	origin_run_path	not api and (not trigger) and (conversation_source in {'ui', 'draft', 'side_chat'})	mapper
+agent_runtime/memory_paths.py	origin_run_path	return 'api'	mapper
+agent_runtime/memory_paths.py	origin_run_path	return 'channel'	mapper
+agent_runtime/memory_paths.py	origin_run_path	return 'chat'	mapper
+agent_runtime/memory_paths.py	origin_run_path	return 'trigger'	mapper
+agent_runtime/openai_prompt_cache.py	conversation_prompt_cache	run_path == 'chat' and enabled	cache
+agent_runtime/prepared_child_stack.py	prepared_child_spec	private_chat_summarizer if private_summary_history else create_summarization_middleware	switch
+agent_runtime/prepared_run_compile.py	compile_root	private_chat_summarizer(model, backend)	switch
+agent_runtime/prepared_run_input_builder.py	_freeze_agents_md	not cfg.agent_id or memo_governed()	switch
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	allow_children = not (cfg.goal_followup or cfg.independent_job)	switch
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path == 'chat'	media
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path in ('chat', 'channel')	privacy
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive = not (trigger or cfg.independent_job)	switch
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	isinstance(cfg, OrganizationChatConfig) and cfg.run_path == 'chat'	archive
+agent_runtime/runtime/direct_stream_retry.py	direct_stream_retry_for	cfg.run_path not in {'chat', 'subagent'}	retry
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	allowed_scopes_for(cfg.run_path, policy.allowed_scopes)	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_recall_block = recall.block or None	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_search_scopes = scopes	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.run_path == 'trigger'	no-personal
+agent_runtime/runtime/memory_context.py	load_memory_context_in	render_shared_memo_prompt(await load_shared_memo(cfg, db))	switch
+agent_runtime/runtime/memory_context.py	memory_write_policy_in	is_trigger_mode or cfg.run_path == 'trigger'	no-personal
+agent_runtime/runtime/memory_context.py	memory_write_policy_in	isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)	switch
+agent_runtime/runtime/memory_context.py	memory_write_policy_in	isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed) or user_uuid is None or (not memory_access(cfg.run_path).write_tools)	no-personal
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path == 'chat'	media
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path in ('chat', 'channel')	privacy
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path in ('chat', 'channel') and cfg.runtime_profile == 'standard'	privacy
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.subagents_config and cfg.run_path == 'chat' and (not is_trigger_mode)	no-child
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	include_ask_user=not is_trigger_mode	switch
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	isinstance(components.backend, ScopedOffloadBackend) and cfg.archive_owner_user_id is not None and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	archive
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	retention_days=cfg.archive_days if isinstance(cfg, OrganizationChatConfig) else None	switch
+agent_runtime/runtime_config.py	AgentConfig	run_path: str = field(default='chat', kw_only=True)	local-origin
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id is not None and memory_write_policy != 'off'	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not governed and memory_access(cfg.run_path).memo_mount	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not stored_policy and (not is_trigger_mode) and (cfg.run_path == 'chat') and (cfg.usage_root_agent_id is None)	no-goal
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	run_path=cfg.run_path	no-personal
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	workflow_tools_for_run(cfg, run_id)	switch
+agent_runtime/runtime_preparation_support.py	BuildMemoryTools.__call__	run_path='chat'	no-personal
+agent_runtime/runtime_subagent_normalization.py	_with_actor_summarization	isinstance(backend, ScopedOffloadBackend) and backend.archive_days is not None	switch
+agent_runtime/subagents.py	_child_source	AgentRunSource.require(cfg.run_path)	mapper
+agent_runtime/subagents.py	_child_source	cfg.run_path == 'api'	mapper
+agent_runtime/subagents.py	_child_source	cfg.run_path == 'chat' and is_trigger_mode	mapper
+agent_runtime/subagents.py	build_subagents_config	links and parent_cfg.run_path == 'chat' and (not is_trigger_mode)	no-child
+agent_runtime/subagents.py	build_subagents_config	run_path='subagent'	mapper
+agent_runtime/tools/memory.py	build_memory_tools	is_trigger_mode or run_path == 'trigger'	no-personal
+agent_runtime/tools/memory.py	build_memory_tools	run_path='chat'	no-personal
+agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	'trigger' if trigger else 'chat'	no-personal
+agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	is_trigger_mode or run_path == 'trigger'	no-personal
+agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	run_path=path	no-personal
+agent_runtime/trigger_agent_config.py	build_trigger_agent_config	run_path='trigger'	origin
+approvals/independent_visibility.py	chat_approval_source	binding.id is None and binding.source in PRIVATE_CHAT_SOURCES | {'ui', 'draft', 'side_chat'}	approval
+approvals/independent_visibility.py	chat_approval_source	binding.source != INDEPENDENT_JOB_SOURCE or binding.id is None	approval
+approvals/independent_visibility.py	chat_approval_source	return 'chat'	approval
+approvals/independent_visibility.py	chat_approval_source	return 'subagent'	approval
+approvals/independent_visibility.py	independent_job_approval_is_current	source != INDEPENDENT_JOB_SOURCE	approval
+approvals/independent_visibility.py	independent_job_approval_is_current	source == ROOM_SOURCE or source in DEDICATED_CHAT_SOURCES	approval
+approvals/independent_visibility.py	readable_approval	Conversation.source == INDEPENDENT_JOB_SOURCE	approval
+approvals/independent_visibility.py	readable_approval	Conversation.source.in_(DEDICATED_CHAT_SOURCES | {ROOM_SOURCE})	approval
+approvals/recording.py	_record_requests	row.source != 'chat'	approval
+approvals/recording.py	record_independent_approvals	Conversation.source == INDEPENDENT_JOB_SOURCE	approval
+approvals/recording.py	record_interrupted_run	Conversation.source == target.source	approval
+approvals/recording.py	record_interrupted_run	target.source == AGENT_BUILDER_SOURCE	approval
+approvals/recording.py	record_interrupted_run	target.source == INDEPENDENT_JOB_SOURCE	approval
+approvals/service.py	<module>	_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(('registration',))	mapper
+approvals/service.py	_inherited	(row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id) != (source, run.conversation_id, run.org_id, run.tenant_id, run.user_id)	mapper
+approvals/service.py	record_pending	origin.source is not None and origin.source != source	mapper
+approvals/service.py	record_pending	path == 'chat'	mapper
+approvals/service.py	record_pending	path not in _TOOL_SOURCES	mapper
+approvals/tool_modes.py	<module>	PATHS: Final[tuple[Path, ...]] = ('chat', 'trigger', 'workflow', 'api')	approval-plan
+approvals/tool_modes.py	<module>	Path = Literal['chat', 'trigger', 'workflow', 'api']	approval-plan
+approvals/tool_modes.py	ToolApprovalPlan.relaxes	has_settings or (self.path == 'chat' and bool(self.grants))	approval-plan
+approvals/tool_modes.py	decide	lifts and path == 'chat' and (ref.key in grants or (name in grants and (not ambiguous)))	approval-plan
+approvals/tool_modes.py	plan_for	cfg.run_path in PATHS	approval-plan
+approvals/tool_modes.py	plan_for	grants=frozenset(cfg.tool_grants)	switch
+approvals/tool_modes.py	plan_for	path is None	approval-plan
+async_tasks/results.py	_running_initial_tasks	run.source == 'start'	no-child
+async_tasks/slots.py	_order	run.source != 'resume'	no-child
+async_tasks/tools.py	async_task_tools_for_run	not cfg.async_subagents or cfg.run_path != 'chat'	no-child
+authz/agent_delegations.py	delegation_request	condition_context={'allowed_sources': list(RUN_SOURCES)} if mcp else None	switch
+authz/artifact_scope.py	private_artifact_predicate	Conversation.source != INDEPENDENT_JOB_SOURCE	hide-files
+authz/artifact_scope.py	readable_artifact_predicate	Conversation.source == INDEPENDENT_JOB_SOURCE	hide-files
+authz/attachment_scope.py	load_private_attachment	source == INDEPENDENT_JOB_SOURCE and attachment.conversation_id is not None	hide-files
+authz/child_task_authorization.py	_target	ConversationRun.run_source == 'CHAT'	no-child
+authz/conversation_scope.py	can_read_conversation_run_id	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
+authz/conversation_scope.py	can_read_conversation_run_id	conversation.source == ROOM_SOURCE	private-read
+authz/conversation_scope.py	conversation_read_predicate	Conversation.source.not_in(DEDICATED_CHAT_SOURCES | {INDEPENDENT_JOB_SOURCE, ROOM_SOURCE})	private-read
+authz/conversation_scope.py	lock_private_conversation	row is None or row.source == ROOM_SOURCE	private-read
+authz/conversation_scope.py	readable_conversation	conversation is None or conversation.source == ROOM_SOURCE	private-read
+authz/conversation_scope.py	readable_conversation	conversation.id == context.published_conversation_id and conversation.user_id == context.user_id and (conversation.org_id == context.org_id) and (conversation.tenant_id == context.tenant_id) and (conversation.source not in DEDICATED_CHAT_SOURCES)	private-read
+authz/conversation_scope.py	readable_conversation	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+authz/conversation_scope.py	readable_conversation	conversation.source in DEDICATED_CHAT_SOURCES	private-read
+authz/independent_job_authority.py	_admitted_targets	source=AgentRunSource.CHAT	independent
+authz/independent_job_authority.py	_lock_targets	not isinstance(destination, Conversation) or destination.source != INDEPENDENT_JOB_SOURCE or child.conversation_id != job.child_conversation_id or (child.agent_id != job.child_agent_id) or (not _same_identity(child, attribute_run('chat', context, targets[0])))	independent
+authz/independent_job_authority.py	_lock_targets	not isinstance(origin, Conversation) or origin.source == INDEPENDENT_JOB_SOURCE or parent.agent_id is None	independent
+authz/independent_job_authority.py	_scoped_run	ConversationRun.run_source == 'CHAT'	independent
+authz/independent_job_capabilities.py	independent_capability_fingerprint	source=AgentRunSource.CHAT	independent
+authz/independent_job_execution.py	authorize_independent_job_execution	source != INDEPENDENT_JOB_SOURCE	independent
+authz/independent_job_history.py	job_history_candidates	Conversation.source != INDEPENDENT_JOB_SOURCE	independent
+authz/independent_job_history.py	job_history_candidates	ConversationRun.run_source == 'CHAT'	independent
+authz/independent_job_history.py	job_history_candidates	child.source == INDEPENDENT_JOB_SOURCE	independent
+authz/independent_job_history.py	readable_job_conversations	Principal('agent', parent_id, context.org_id, 'CHAT', acting_user_id=context.user_id)	independent
+authz/notifications.py	notify	request.source == INDEPENDENT_JOB_SOURCE	notification
+authz/principal.py	<module>	Literal['CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW']	origin
+authz/principal.py	<module>	RunSource = Literal['CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW']	origin
+authz/principal.py	Principal	run_source: RunSource = 'CHAT'	origin
+authz/runtime_access_planner.py	RuntimeAccessPlanner._assess	agent.model is not None and self.authz.enforces('llm_model')	switch
+authz/runtime_access_planner.py	RuntimeAccessPlanner._assess	require_runnable_agent(agent, self.context, self.identity, self.authz)	switch
+authz/tuple_types.py	<module>	RUN_SOURCES: Final = ('CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW')	fga
+chat_recovery/identity.py	recovery_runtime_digest	cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or (not cfg.guardrail_resolved) or (not cfg.agent_id) or (cfg.user_id != str(cfg.org_context.user_id)) or (not cfg.model_id) or (not cfg.resolved_model_credential_id) or (not cfg.api_key) or (attachments is not None and (attachments.files or attachments.load is None)) or cfg.subagents_config or cfg.agent_skills or cfg.workflow_tools or cfg.past_conversations or cfg.conversation_messages or any((not never_runs(str(config.get('type'))) for config in cfg.middleware_configs or ())) or cfg.model_fallback_chain or any((t.get('definition_key') == 'mcp' or t.get('mcp_server_url') for t in cfg.tools_config))	origin
+child_tasks/persistence.py	_locked_child	Conversation.source != INDEPENDENT_JOB_SOURCE	no-child
+child_tasks/persistence.py	_resume_lineage	lineage.c.source == 'resume'	no-child
+child_tasks/persistence.py	begin_child_task	Conversation.source != INDEPENDENT_JOB_SOURCE	no-child
+child_tasks/persistence.py	begin_child_task	child is None and run.source == 'resume' and (run.parent_run_id is not None)	no-child
+child_tasks/persistence.py	settle_parent_children	ConversationRun.source == 'resume'	no-child
+conversation_gate/egress.py	execution_output_policy	moldy_source == 'api' or not protects_storage_path(cfg.run_path)	web
+conversation_gate/egress.py	protect_storage_event	not protects_storage_path(run_path)	web
+conversation_gate/egress.py	protects_storage_path	run_path in ('chat', 'channel')	web
+conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != 'chat' or scope.path != 'web_ingress'	web
+conversation_gate/metadata.py	VisibleTitles.for_list	web_input_path('ui', profile) != 'web_ingress'	web
+conversation_gate/model_middleware.py	_request	request.override(messages=messages, system_message=system, tools=[], tool_choice=None)	switch
+conversation_gate/model_middleware.py	text_model_stack	middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME	switch
+conversation_gate/snapshot.py	_HistoryProjection.display	envelope.conversation_source in ('ui', 'draft')	web
+conversation_gate/snapshot.py	protect_run_metadata	run is None or run.status not in RUN_STATUS_VALUES or run.source not in ('chat', 'start')	web
+conversation_messages/service.py	_resume_chain	chain.c.source == 'resume'	private-only
+conversation_messages/service.py	_resume_chain	run.source != 'resume' or run.parent_run_id is None	private-only
+conversation_messages/service.py	recover_replies	run.source == 'resume'	private-only
+conversation_messages/tools.py	send_tools_for_run	not cfg.conversation_messages or cfg.run_path != 'chat'	private-only
+conversation_reference/queries.py	_ordinary	Conversation.source == 'ui'	private-only
+conversation_runs/automatic.py	_streak	ConversationRun.source != 'resume'	room-worker
+conversation_runs/commands.py	_respond_input	cfg.run_path = await origin_run_path(db, parent)	mapper
+conversation_runs/commands.py	store_command	not is_command(run.source) or (run.source == 'resume') != (run.parent_run_id is not None)	room-worker
+conversation_runs/commands.py	store_command	run.source == 'resume'	room-worker
+conversation_runs/inbox.py	StartedInput	source: str = 'chat'	separate-queue
+conversation_runs/inbox.py	_record_post	source='chat'	separate-queue
+conversation_runs/inbox.py	_require_sender	target.source == INDEPENDENT_JOB_SOURCE or sender.conversation_id in (None, target.id)	separate-queue
+conversation_runs/inbox.py	list_inbox	conversation.source == INDEPENDENT_JOB_SOURCE	separate-queue
+conversation_runs/inbox.py	list_inbox	queued.source == 'chat'	separate-queue
+conversation_runs/jobs.py	_hold_run	source == 'resume' and context.actor_id is not None	separate-queue
+conversation_runs/site.py	requires_task_worker	source != INDEPENDENT_JOB_SOURCE	room-worker
+conversation_runs/sources.py	web_input_path	conversation_source == ROOM_SOURCE	web
+conversation_runs/sources.py	web_input_path	conversation_source in ('ui', 'draft') and runtime_profile == 'standard'	web
+credentials/company_use.py	company_credential_usable	run_source='CHAT'	credential
+credentials/run_resolution.py	RunCredentialResolver._company	self.db is None or not await company_credential_usable(self.db, credential, user_id=self.subject.account_user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id, run_source=self.subject.principal.run_source, authz=self.authz)	credential
+credentials/run_subject.py	<module>	_SOURCES: dict[str, RunSource] = {'chat': 'CHAT', 'trigger': 'TRIGGER', 'channel': 'CHANNEL', 'subagent': 'SUBAGENT', 'workflow': 'WORKFLOW'}	credential
+credentials/run_subject.py	subject_for_agent	AgentRunSource.require(identity.source)	mapper
+credentials/run_subject.py	subject_for_agent	_SOURCES[AgentRunSource.require(identity.source)]	mapper
+credentials/service.py	write_audit_log	source='api'	other
+guardrails/pinning.py	queue_admission_policy	row.source == 'chat' and conversation_source in {'draft', 'ui'}	web
+guardrails/pinning.py	queue_admission_policy	web_input_path(conversation_source, profile) == 'web_ingress' and (await current_web_ingress_policy(db, context.tenant_id)).mode != 'off'	web
+mcp/apps.py	is_ui_resource_uri	parsed.scheme == 'ui' and bool(parsed.netloc or parsed.path)	other
+mcp/apps_binding_store.py	authorize_binding	current_meta is None or current_meta['ui'].get('resourceUri') != binding.resource_uri	other
+mcp/apps_binding_store.py	mint_invocation_binding	tool_meta is None or not is_ui_resource_uri(draft.resource_uri) or tool_meta['ui'].get('resourceUri') != draft.resource_uri or (not tool_allows_visibility(tool_meta, 'model'))	other
+models/approval_request.py	<module>	APPROVAL_SOURCES: Final = ('chat', 'trigger', 'api', 'subagent', 'workflow', 'registration')	approval
+models/approval_request.py	<module>	_in('source', APPROVAL_SOURCES)	switch
+models/approval_request.py	ApprovalRequest	CheckConstraint(SOURCE_CHECK, name='ck_approval_requests_source')	switch
+models/conversation.py	<module>	AGENT_BUILDER_SOURCE = 'agent_builder'	panel
+models/conversation.py	<module>	ASSISTANT_EDIT_SOURCE = 'assistant_edit'	panel
+models/conversation.py	<module>	DEDICATED_CHAT_SOURCES = frozenset({AGENT_BUILDER_SOURCE, ASSISTANT_EDIT_SOURCE, WORKFLOW_EDIT_SOURCE})	sets
+models/conversation.py	<module>	INDEPENDENT_JOB_SOURCE = 'independent_job'	independent
+models/conversation.py	<module>	PRIVATE_CHAT_SOURCES = DEDICATED_CHAT_SOURCES | {SETTINGS_TEST_SOURCE}	sets
+models/conversation.py	<module>	ROOM_SOURCE = 'room'	fresh-room
+models/conversation.py	<module>	SETTINGS_TEST_SOURCE = 'settings_test'	panel
+models/conversation.py	<module>	WORKFLOW_EDIT_SOURCE = 'workflow_editor'	panel
+models/conversation.py	Conversation	source: Mapped[str] = mapped_column(String(20), nullable=False, default='ui')	local-origin
+observability/conversation_privacy.py	protect_chat_observability	policy is not None and policy.mode != 'off' and (cfg.run_path in {'chat', 'channel'}) and (source != 'api')	privacy
+observability/langfuse.py	build_langfuse_run_context	source not in {'workflow', 'trigger', 'api'} or cfg.guardrail_rules is not None	privacy
+outbound/destination.py	owner_own_run	source in {'chat', 'subagent'} and caller == agent_owner_id == subject_id	credential
+routers/agent_readiness.py	get_agent_readiness	Literal['CHAT']	origin
+routers/agent_readiness.py	get_agent_readiness	source=Query('CHAT')	origin
+routers/conversation_agent_protocol_runtime.py	get_owned_thread	conversation is None or conversation.source in DEDICATED_CHAT_SOURCES	private-read
+routers/conversation_crud.py	create_draft_conversation	source='draft'	private-write
+routers/conversation_crud.py	create_settings_test_conversation	existing.source != SETTINGS_TEST_SOURCE or existing.agent_id != agent_id	private-write
+routers/conversation_crud.py	create_settings_test_conversation	source=SETTINGS_TEST_SOURCE	private-write
+routers/conversation_crud.py	delete_conversation	only_if_draft and conv.source != 'draft'	private-write
+routers/conversation_traces.py	_debug_history	allowed and conversation.source in {'ui', 'draft'} and authz.enforces('agent')	private-read
+routers/conversation_traces.py	get_conversation_run_message_links	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+routers/conversation_transcript.py	list_messages	conv.source not in {'ui', 'draft'}	private-read
+routers/e2e_chat_run_helpers.py	E2EConversationRunCreate	source: Literal['chat', 'start', 'edit', 'regenerate', 'resume'] = 'chat'	fixture
+routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share
+routers/skill_builder.py	start_skill_builder	source='draft'	panel
+routers/tool_approval.py	create_tool_grant	tool_grants.grant(db, context, conversation, body.tool, agent=agent, company=company)	switch
+services/ag_ui_accept_resume.py	accept_resume	source='chat'	private-write
+services/ag_ui_child_terminal_statuses.py	proven_child_terminal_statuses	ConversationRun.run_source == 'CHAT'	no-child
+services/ag_ui_commands.py	load_run_identities	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
+services/ag_ui_deferred_delivery.py	_fail_before_start	run.source == 'resume' and run.org_id is not None and (run.tenant_id is not None)	private-write
+services/ag_ui_deferred_delivery.py	_prepare	conversation.source not in DEDICATED_CHAT_SOURCES and (run.source != 'resume' or not isinstance(answers, dict) or (not abandons_run(answers.values())))	private-write
+services/ag_ui_deferred_delivery.py	_prepare	leave_to_workers and await requires_task_worker(db, conversation.id, conversation.source)	private-write
+services/ag_ui_deferred_delivery.py	_prepare	run.source == 'regenerate'	private-write
+services/ag_ui_deferred_delivery.py	_prepare	run.source == 'resume'	private-write
+services/ag_ui_deferred_delivery.py	_start_delivery	run.source == 'resume'	private-write
+services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source == 'resume'	private-write
+services/ag_ui_deferred_delivery.py	seal_ag_ui_delivery	source not in DELIVERY_SOURCES or not checkpoint_id or (source == 'resume') != (parent_run_id is not None)	private-write
+services/ag_ui_delivery_resume.py	prepare_resume_delivery	cfg.run_path = await origin_run_path(db, parent)	mapper
+services/ag_ui_delivery_resume.py	prepare_resume_delivery	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
+services/ag_ui_delivery_resume.py	prepare_resume_delivery	run.source != 'resume' or run.parent_run_id is None or run.status != 'queued' or (not run.is_active) or (run.cancel_requested_at is not None) or (run.conversation_id != conversation.id) or (run.agent_id != conversation.agent_id) or ((run.user_id, run.org_id, run.tenant_id) != scope) or ((conversation.user_id, conversation.org_id, conversation.tenant_id) != scope) or (cfg.independent_job != (conversation.source == INDEPENDENT_JOB_SOURCE)) or (cfg.checkpoint_id != checkpoint_id) or (cfg.thread_id != str(conversation.id)) or (not isinstance(payload, dict))	private-write
+services/ag_ui_delivery_resume.py	resume_config_transform.apply	run_path=origin	mapper
+services/ag_ui_fork.py	accept_fork	source='chat'	private-write
+services/ag_ui_fork.py	prepare_fork_delivery	source == 'edit'	private-write
+services/ag_ui_fork.py	prepare_fork_delivery	source not in {'edit', 'regenerate'} or not checkpoint_id or cfg.checkpoint_id != checkpoint_id or (run.conversation_id != conversation.id) or (cfg.thread_id != str(conversation.id)) or (cfg.org_context != context) or (run.parent_run_id is not None) or (run.status != 'queued') or (not run.is_active) or (run.cancel_requested_at is not None) or (run.agent_id != conversation.agent_id) or ((conversation.user_id, conversation.org_id, conversation.tenant_id) != actor) or ((run.user_id, run.org_id, run.tenant_id) != actor) or (user.id != context.user_id) or (not isinstance(payload, dict))	private-write
+services/ag_ui_fork_branch.py	tracks_fork_branch	run is not None and run.source in {'edit', 'regenerate'} and (FORK_SELECTION_KEY in (run.metadata_json or {}))	private-write
+services/ag_ui_general_purpose_authority.py	_original_chat_root	Conversation.source.in_(('ui', 'side_chat'))	no-child
+services/ag_ui_general_purpose_authority.py	_original_chat_root	ConversationRun.run_source == 'CHAT'	no-child
+services/ag_ui_historical_child_visibility.py	_successors	run.source == 'resume'	no-child
+services/ag_ui_historical_child_visibility.py	historical_child_visibility	len(successors) != 1 or successors[0].status not in {'interrupted', 'completed'} or (not successors[0].original_checkpoint) or (conversation.agent_lifecycle_state == 'purged') or (conversation.source != 'ui') or (run.conversation_id != conversation.id)	no-child
+services/ag_ui_history_input_ids.py	_verified_inputs	Conversation.source.in_(('ui', 'draft'))	private-only
+services/ag_ui_history_input_ids.py	_verified_inputs	queued.source == 'chat'	private-only
+services/ag_ui_history_input_ids.py	_verified_inputs	run.source == 'chat'	private-only
+services/ag_ui_pending_checkpoint.py	_run_lineage	row.source != 'resume'	private-read
+services/ag_ui_pending_checkpoint.py	_run_lineage	seed.c.source == 'resume'	private-read
+services/ag_ui_pending_checkpoint.py	read_pending_checkpoint	agent_id is None or (run_source != 'resume' and predecessor is not None)	private-read
+services/ag_ui_pending_checkpoint.py	read_pending_checkpoint	run_source == 'resume'	private-read
+services/ag_ui_pending_checkpoint.py	read_pending_checkpoint	source == AGENT_BUILDER_SOURCE	private-read
+services/ag_ui_pending_checkpoint.py	read_pending_checkpoint	source == INDEPENDENT_JOB_SOURCE	private-read
+services/ag_ui_pending_child_authority.py	_check_batch	conversation.source == INDEPENDENT_JOB_SOURCE	no-child
+services/ag_ui_queue_branch.py	pin_selected_queue_head	queued.source == 'chat' or queued.source in AGENT_SOURCES	private-write
+services/ag_ui_queue_edit.py	_stored_omission	queued.source != 'chat' or not isinstance(payload, dict) or payload.keys() - allowed_keys or (('workflow_revision' in payload) != workflow)	private-write
+services/ag_ui_queue_edit.py	public_queue_edit	source in PRIVATE_CHAT_SOURCES	private-write
+services/ag_ui_queue_edit.py	validate_ag_ui_queue_delivery	conversation_source == WORKFLOW_EDIT_SOURCE	private-write
+services/ag_ui_queue_edit.py	validate_ag_ui_queue_delivery	selected_checkpoint_id is not None and queued.source == 'chat' and (queued.checkpoint_id is None) and (not await claimed_default_branch(db, context, queued))	private-write
+services/ag_ui_read.py	_Reader.check_delivery	frame is not None and frame.event['type'].startswith('TEXT_MESSAGE_') and ('subagentRunId' not in frame.event) and (self.target is not None) and self.target.web_conversation and (self.target.output_policy is None) and (self.target.run is not None) and (conversation.source in {'ui', 'draft'}) and (conversation.active_branch_checkpoint_id == self.branch_checkpoint) and (await current_web_output_policy(db, source.context.tenant_id) is None)	private-read
+services/ag_ui_read_branch.py	accepts_fork_handoff	owned.source not in {'edit', 'regenerate'} or owned.status != 'completed'	private-read
+services/ag_ui_read_target.py	resolve_read_target	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+services/ag_ui_read_target.py	resolve_read_target	conversation.source == INDEPENDENT_JOB_SOURCE and run.source == 'start'	private-read
+services/ag_ui_read_target.py	resolve_read_target	run.source == 'resume'	private-read
+services/ag_ui_read_target.py	resolve_web_read_policy	conversation.source not in {'ui', 'draft'}	private-read
+services/ag_ui_read_target.py	resolve_web_read_policy	profile is not None and web_input_path(conversation.source, profile) != 'web_ingress'	private-read
+services/ag_ui_resume.py	claim_verified_resume	'expiry' if expiry else 'chat'	private-write
+services/ag_ui_retry.py	_eligible_retry_input	ConversationRunInput.source == 'chat'	private-write
+services/ag_ui_retry.py	_eligible_retry_input	status != 'failed' or active or source != 'chat' or (attribution not in (None, 'CHAT')) or (error in _REVIEW_REQUIRED) or partial or (await blocking_receipt_code(db, run_id) == 'recovery_effect_unconfirmed')	private-write
+services/ag_ui_retry.py	load_retry_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
+services/ag_ui_retry.py	load_retry_start	conversation.source == WORKFLOW_EDIT_SOURCE	private-write
+services/ag_ui_snapshot.py	load_ag_ui_snapshot	after_checkpoint is not None and (target is None or target.run is None or target.run.status != 'completed' or target.run.is_active or (target.run.source not in ('start', 'chat')) or (target.run.run_source != 'CHAT') or (target.run.parent_run_id is not None) or target.artifacts or target.widget_bindings or (conversation.source != 'ui') or (conversation.agent_lifecycle_state == 'purged'))	private-read
+services/ag_ui_snapshot_approval_decisions.py	match_approval_decisions	continuation is None or continuation.source != 'resume' or continuation.parent_run_id != item.parent_run_id or (item.parent_run_id not in runs)	private-read
+services/ag_ui_snapshot_approval_decisions.py	snapshot_approval_decisions	calls and ident in branch_runs and (branch_runs[ident].source == 'resume')	private-read
+services/ag_ui_snapshot_approval_decisions.py	snapshot_approval_decisions	not any((calls and ident in branch_runs and (branch_runs[ident].source == 'resume') for ident, calls in continuations.items()))	private-read
+services/ag_ui_snapshot_decision_ledger.py	_actions	not isinstance(choices, list) or not choices or (not isinstance(row.actions, list)) or (len(choices) != len(row.actions)) or (not row.decided_at) or (row.decision_no != 1) or (row.channel not in ('chat', 'inbox')) or (row.source not in ('chat', 'subagent')) or (row.kind != 'tool') or (row.decided_by != row.decider_user_id) or (row.status != _status_for(choices)) or (not re.fullmatch('[0-9a-f]{64}', row.args_digest or ''))	private-read
+services/ag_ui_snapshot_decision_ledger.py	_paused_lineage	child.source != 'resume' or child.status not in ('running', 'interrupted', 'completed')	private-read
+services/ag_ui_snapshot_decision_ledger.py	_paused_lineage	parent.source != 'resume'	private-read
+services/ag_ui_snapshot_decision_ledger.py	load_consumed_approval_decisions	(row.run_source, row.invoker_type) in attributions	private-read
+services/ag_ui_snapshot_decision_ledger.py	load_consumed_approval_decisions	attributions = {(None, None), ('CHAT', 'user')}	private-read
+services/ag_ui_snapshot_decision_ledger.py	load_consumed_approval_decisions	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+services/ag_ui_snapshot_decision_ledger.py	load_consumed_approval_decisions	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+services/ag_ui_snapshot_display.py	_assistant_result	conversation.source != ASSISTANT_EDIT_SOURCE or latest is None	private-read
+services/ag_ui_snapshot_legacy.py	_is_ordinary	conversation.source == 'ui' and conversation.side_chat_parent_id is None and (conversation.agent_lifecycle_state != 'purged') and (conversation.active_branch_checkpoint_id is None)	private-only
+services/ag_ui_snapshot_managed_children.py	restore_managed_children	pending.child_authority_denied or (not pending.actionable and (not _has_expired_slot(pending))) or (not visibility.bindings) or visibility.allow_legacy_details or (history.source != 'checkpoint') or (not history.checkpoint_id) or (pending.checkpoint_id != history.checkpoint_id) or (run.status != 'interrupted') or (run.id in history.other_branch_run_ids) or (run.agent_id is None) or (run.conversation_id != conversation.id) or (conversation.source == INDEPENDENT_JOB_SOURCE) or (conversation.agent_id != run.agent_id)	no-child
+services/ag_ui_snapshot_runs.py	snapshot_runs	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+services/ag_ui_snapshot_targets.py	load_completed_root_targets	conversation.source != 'ui' or conversation.agent_lifecycle_state == 'purged'	private-read
+services/ag_ui_snapshot_targets.py	load_completed_root_targets	run.run_source == 'CHAT'	private-read
+services/ag_ui_snapshot_targets.py	load_completed_root_targets	run.source.in_(('start', 'chat'))	private-read
+services/ag_ui_snapshot_targets.py	load_completed_root_targets	run.status == 'completed' and (not run.is_active) and (run.source in ('start', 'chat')) and (run.run_source == 'CHAT') and (run.parent_run_id is None)	private-read
+services/ag_ui_spawn_parent.py	spawned_parent_public_id	ConversationRun.run_source == 'CHAT'	private-read
+services/ag_ui_spawn_parent.py	spawned_parent_public_id	ConversationRun.source == 'start'	private-read
+services/ag_ui_spawn_parent.py	spawned_parent_public_id	conversation.source != INDEPENDENT_JOB_SOURCE or run.source != 'start' or run.parent_run_id is not None or (run.conversation_id != conversation.id)	private-read
+services/ag_ui_start.py	accept_start	conversation.source == ASSISTANT_EDIT_SOURCE and conversation.assistant_initial_text is not None	private-write
+services/ag_ui_start.py	accept_start	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
+services/ag_ui_start.py	accept_start	conversation.source == WORKFLOW_EDIT_SOURCE and parsed.operation == 'send'	private-write
+services/ag_ui_start.py	accept_start	conversation.source in DEDICATED_CHAT_SOURCES and (parsed.operation not in {'send', 'retry'} or parsed.attachment_ids or 'resource_context' in parsed.input_payload or (parsed.strategy == 'interrupt'))	private-write
+services/ag_ui_start_effects.py	apply_start_effects	conversation.source == 'draft'	private-write
+services/ag_ui_tool_continuations.py	_predecessors	current.source == 'resume' and current.parent_run_id and current.interrupt_id	private-read
+services/ag_ui_tool_continuations.py	read_tool_continuations	run.source != 'resume' or run.parent_run_id is None	private-read
+services/ag_ui_web_gate.py	prepare_web_intake	conversation.source not in ('ui', 'draft') or run_input.resume or operation not in ('send', 'retry')	web
+services/ag_ui_web_gate.py	prepare_web_intake	profile is None or web_input_path(conversation.source, profile) != 'web_ingress'	web
+services/ag_ui_web_gate.py	recheck_web_intake	intake.agent_id != conversation.agent_id or web_input_path(conversation.source, runtime_profile) != intake.scope.path	web
+services/agent_execution_acceptance.py	<module>	type EnvelopeKind = Literal['api', 'trigger', 'workflow']	envelope
+services/agent_execution_acceptance.py	_validated_envelope	envelope is None or envelope.kind != request.source	envelope
+services/agent_execution_acceptance.py	_validated_envelope	request.source == 'api'	envelope
+services/agent_execution_acceptance.py	_validated_envelope	request.source == 'chat'	envelope
+services/agent_execution_acceptance.py	_validated_envelope	request.source == 'workflow'	envelope
+services/agent_execution_acceptance.py	accept_owned_execution	operation is None	envelope
+services/agent_execution_acceptance.py	accept_owned_execution	request.source == 'chat'	envelope
+services/agent_execution_acceptance.py	accept_owned_execution	request.source == 'chat'	envelope
+services/agent_execution_acceptance.py	accept_owned_execution	request.source in ('chat', 'channel')	envelope
+services/agent_execution_acceptance.py	accept_owned_execution	run.source == 'resume'	envelope
+services/agent_execution_acceptance.py	admit_chat_execution	request.source != 'chat'	envelope
+services/agent_invocation_service.py	<module>	InvocationSource = Literal['chat', 'trigger', 'api', 'workflow']	origin
+services/agent_invocation_service.py	_source_to_agent_run_source	source == 'api'	mapper
+services/agent_invocation_service.py	_source_to_agent_run_source	source in ('chat', 'trigger', 'workflow')	mapper
+services/agent_invocation_service.py	build_agent_config_for_conversation	source='chat'	origin
+services/agent_invocation_service.py	build_agent_config_for_loaded_agent	run_path=source	origin
+services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source == 'api' and agent.identity_mode != AGENT_IDENTITY_FIXED	origin
+services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source in ('trigger', 'workflow')	origin
+services/assistant_conversation.py	_create_conversation	source=ASSISTANT_EDIT_SOURCE	panel
+services/assistant_conversation.py	require_assistant_conversation	conversation.source != ASSISTANT_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'assistant-edit') or target is None or (panel not in ('settings', 'global')) or (conversation.id != _conversation_id(context, target, panel))	panel
+services/assistant_conversation.py	resolve_assistant_graph_config	run_path='assistant_edit'	panel
+services/authorized_runtime.py	<module>	RunPath = Literal['chat', 'trigger', 'api', 'subagent']	origin
+services/builder_conversation.py	bind_builder_conversation	source=AGENT_BUILDER_SOURCE	panel
+services/builder_conversation.py	require_builder_conversation	conversation.source != AGENT_BUILDER_SOURCE or conversation.agent_id != carrier_id	panel
+services/builder_conversation.py	resolve_builder_graph_config	run_path='agent_builder'	panel
+services/builder_legacy_history.py	record_legacy_builder_pause	source='chat'	panel
+services/chat/chat_execution_preparation.py	create_conversation	source == 'draft'	private-write
+services/chat/chat_execution_preparation.py	create_conversation	source='ui'	private-write
+services/chat/chat_execution_preparation.py	prepare_executable_conversation	readiness and conversation is not None and (conversation.source not in DEDICATED_CHAT_SOURCES)	private-write
+services/chat/chat_execution_preparation.py	promote_draft_conversation	conv.source != 'draft'	private-write
+services/chat/chat_execution_preparation.py	promote_draft_conversation	conv.source = 'ui'	private-write
+services/chat/chat_execution_preparation.py	require_executable_conversation	row.source in DEDICATED_CHAT_SOURCES	private-write
+services/chat/conversation_pages.py	list_conversations_page	Conversation.source == 'ui'	private-only
+services/chat/conversation_pages.py	list_global_conversations_page	Conversation.source == 'ui'	private-only
+services/chat/conversations.py	delete_conversation	Conversation.source == 'side_chat'	private-only
+services/chat/conversations.py	delete_conversation	source='ui'	local-origin
+services/chat/conversations.py	gc_orphan_draft_conversations	Conversation.source == 'draft'	private-only
+services/chat/conversations.py	get_owned_ui_conversation_with_agent	Conversation.source.in_(('ui', INDEPENDENT_JOB_SOURCE))	private-only
+services/chat/conversations.py	list_conversations	Conversation.source == 'ui'	private-only
+services/chat/image_description_provider.py	_credential_subject	not run or run.run_source != 'CHAT' or run.credential_subject_user_id is None	attachment-model
+services/chat/image_description_read_policy.py	resolve_image_description_read_policy	ConversationRun.run_source == 'CHAT'	attachment-model
+services/chat/messages.py	list_messages_from_checkpointer	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+services/chat/secrets.py	collect_conversation_secret_values	source=AgentRunSource.CHAT	credential
+services/chat/transcript.py	read_transcript	conv.source in DEDICATED_CHAT_SOURCES	private-read
+services/chat/transcript.py	read_transcript	conv.source in PRIVATE_CHAT_SOURCES	private-read
+services/chat_notification_access.py	_authorized_destinations	or_(and_(goal.conversation_id == ref.conversation_id, same_private_scope(goal, ref), goal.version == ref.goal_version, goal.revision == ref.goal_revision, intent.goal_id == ref.goal_id, intent.goal_version == ref.goal_version, intent.goal_revision == ref.goal_revision, intent.run_id == ref.run_id, intent.kind == goal.status, or_(and_(ref.kind == 'chat_goal.completed', goal.status == 'completed'), and_(ref.kind == 'chat_goal.blocked', goal.status == 'blocked'))), and_(ref.kind == 'chat_task.completed', Conversation.source == 'independent_job', ConversationRun.status == 'completed', or_(ref.artifact_id.is_(None), and_(artifact.agent_id == ConversationRun.agent_id, artifact_authored_by_run(ConversationRun.id)))))	notification
+services/chat_notification_approval.py	publish_goal_approval	Conversation.source != 'independent_job'	notification
+services/chat_notification_approval.py	publish_goal_approval	request is None or request.kind != 'tool' or request.source != 'chat' or (request.status != 'pending') or (service.aware(request.expires_at) <= service.now()) or (request.tenant_id != ref.tenant_id) or (request.org_id != ref.org_id) or (request.conversation_id != ref.conversation_id) or (request.subject_user_id != ref.user_id) or (request.decider_user_id != ref.user_id)	notification
+services/child_task_read_bindings.py	_page_epoch	Conversation.source == conversation.source	no-child
+services/child_task_read_bindings.py	_page_epoch	or_(ConversationRun.run_source == 'CHAT', and_(ConversationRun.run_source.is_(None), Conversation.source == 'ui', ConversationRun.source.in_(('chat', 'start', 'edit', 'regenerate', 'resume'))))	no-child
+services/child_task_read_bindings.py	_resume_relatives	chain.c.source == 'resume'	no-child
+services/child_task_read_bindings.py	_resume_relatives	run.run_source == 'CHAT'	no-child
+services/child_task_read_bindings.py	_resume_relatives	run.source == 'resume'	no-child
+services/child_task_read_bindings.py	readable_child_task_visibility	conversation.source == 'ui' and await allow_legacy_child_details(db, conversation, context)	no-child
+services/child_tasks_api.py	_load	command and conversation.source == INDEPENDENT_JOB_SOURCE	no-child
+services/child_tasks_api.py	_require_open	ConversationRun.source == 'resume'	no-child
+services/child_tasks_api.py	allow_legacy_child_details	ConversationRun.run_source == 'CHAT'	no-child
+services/child_tasks_api.py	allow_legacy_child_details	conversation.source == INDEPENDENT_JOB_SOURCE or await child_instructions_allowed(db, context)	no-child
+services/conversation_agent_context.py	_resolve_skill_builder_agent_context	source=AgentRunSource.CHAT	origin
+services/conversation_agent_context.py	async_subagent_targets	not chosen or not subagents or conv.source not in {'ui', 'draft'} or (conv.side_chat_parent_id is not None) or (not settings.inbox_agent_sources_enabled) or ((await effective_setting(db, AGENTS_ASYNC_SUBAGENTS, context)).value is not True)	no-child
+services/conversation_agent_context.py	resolve_agent_context	archive_days=archive_days	switch
+services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
+services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.past_conversations and ((await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True)	private-only
+services/conversation_agent_context.py	resolve_agent_context	conv.source == AGENT_BUILDER_SOURCE or agent.runtime_profile == AGENT_RUNTIME_PROFILE_BUILDER	panel
+services/conversation_agent_context.py	resolve_agent_context	conv.source == ASSISTANT_EDIT_SOURCE or agent.runtime_profile == AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT	panel
+services/conversation_agent_context.py	resolve_agent_context	conv.source == INDEPENDENT_JOB_SOURCE	independent
+services/conversation_agent_context.py	resolve_agent_context	conv.source == INDEPENDENT_JOB_SOURCE	independent
+services/conversation_agent_context.py	resolve_agent_context	conv.source == WORKFLOW_EDIT_SOURCE or agent.runtime_profile == AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT	panel
+services/conversation_agent_context.py	resolve_agent_context	conv.source not in PRIVATE_CHAT_SOURCES	no-personal
+services/conversation_agent_context.py	resolve_agent_context	include_subagents and (not cfg.independent_job)	switch
+services/conversation_agent_context.py	resolve_agent_context	live_tool_grants(db, conversation_id)	switch
+services/conversation_agent_context.py	resolve_agent_context	settings.inbox_agent_sources_enabled or (conv.source != INDEPENDENT_JOB_SOURCE and (await effective_setting(db, CHAT_STEER, context)).value is True)	room-steer
+services/conversation_agent_context.py	resolve_agent_context	source=AgentRunSource.CHAT	origin
+services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
+services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')(chat_service.build_effective_prompt(agent), user)	switch
+services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source.in_(('start', 'chat', 'edit'))	retain
+services/conversation_continuation_gate.py	_require_unprotected_web_policy	web_input_path(conversation.source, profile) != 'web_ingress'	web
+services/conversation_continuation_gate.py	protected_fork_producers	conversation.source not in {'ui', 'draft'}	web
+services/conversation_continuation_gate.py	require_unprotected_resume	conversation.source not in {'ui', 'draft'}	web
+services/conversation_continuation_gate.py	require_unprotected_resume	path != 'chat'	web
+services/conversation_gate_diagnostics.py	allow_unprojected_history	conversation.source not in {'ui', 'draft'}	web
+services/conversation_goal_service.py	_continue_blocked_goal_from_steer	run.source != 'chat' or not isinstance(input_id, str)	no-goal
+services/conversation_goal_service.py	_resume_work	ConversationRun.run_source == 'CHAT'	no-goal
+services/conversation_goal_service.py	_resume_work	ConversationRun.source.in_(('chat', 'start', 'edit', 'regenerate', 'resume'))	no-goal
+services/conversation_goal_service.py	_resume_work	active.run_source != 'CHAT' or active.invoker_type != 'user' or active.source not in {'chat', 'resume', 'start'}	no-goal
+services/conversation_goal_service.py	_target_predecessor	ConversationRun.run_source == 'CHAT'	no-goal
+services/conversation_goal_service.py	_target_predecessor	ConversationRun.source.in_(('chat', 'start', 'resume'))	no-goal
+services/conversation_goal_service.py	capture_goal_attempt	not (ordinary_conversation(conversation) and await goal_enabled(db, conversation) and _same_run_scope(conversation, run) and (run.run_source == 'CHAT') and (run.source in {'chat', 'start', 'resume'}))	no-goal
+services/conversation_goal_service.py	capture_goal_attempt	run.source == 'resume'	no-goal
+services/conversation_goal_service.py	ordinary_conversation	conversation.source in {'ui', 'draft'} and conversation.side_chat_parent_id is None	no-goal
+services/conversation_goal_service.py	save_goal	conversation.source == 'draft'	no-goal
+services/conversation_goal_worker.py	capture_new_run	run.run_source == 'CHAT' and run.invoker_type == 'user' and ordinary_conversation(conversation)	no-goal
+services/conversation_goal_worker.py	capture_new_run	run.source != 'resume'	no-goal
+services/conversation_goal_worker.py	capture_new_run	run.source in {'chat', 'start', 'resume'} and await goal_enabled(db, conversation)	no-goal
+services/conversation_goal_worker.py	capture_new_run	run.source in {'edit', 'regenerate'}	no-goal
+services/conversation_resume_execution.py	resume_conversation	cfg.run_path = await origin_run_path(db, parent_run)	mapper
+services/conversation_resume_execution.py	resume_conversation	source='chat'	room-worker
+services/conversation_run_creation.py	create_run_from_locked_proof	ConversationRun.source == 'resume'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	attribution is None or attribution.run_source == 'CHAT'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	conversation.source == INDEPENDENT_JOB_SOURCE	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	not new_child and (not follow_up) and (source != 'resume' or parent_run_id is None)	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	parent_run_id is not None and source == 'resume'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	source != 'resume'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	source == 'chat' and (metadata or {}).get(INBOX_SOURCE_KEY) == PARENT_INSTRUCTION and ('queue_input_id' in (metadata or {}))	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	source == 'resume'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	source == 'resume'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	source in {'chat', 'start'} and inserted_in_transaction(db, Conversation.__tablename__, conversation.id)	fresh-room
+services/conversation_run_creation_persistence.py	_unstarted_independent_handoff	Conversation.source == INDEPENDENT_JOB_SOURCE	room-worker
+services/conversation_run_creation_persistence.py	_unstarted_independent_handoff	and_(run.status == 'queued', run.source == 'start', run.run_source == 'CHAT', run.parent_run_id.is_(None), run.worker_instance_id.is_(None), run.owner_generation == 0, run.owner_token.is_(None), run.started_at.is_(None), run.heartbeat_at.is_(None), run.completed_at.is_(None), run.cancel_requested_at.is_(None), run.runtime_materialized_at.is_(None), run.runtime_materialization_sha256.is_(None), run.recovery_model_attempts.is_(None), run.last_event_id.is_(None), ~tool_receipt, accepted)	room-worker
+services/conversation_run_creation_persistence.py	_unstarted_independent_handoff	item.source == 'chat'	room-worker
+services/conversation_run_creation_persistence.py	mark_stale_active_runs	stale_resumes is not None and run.source == 'resume' and (run.tenant_id is not None) and (run.org_id is not None)	room-worker
+services/conversation_run_delivery.py	_forget_refused_input	run.source == 'regenerate' and refused_preview	private-write
+services/conversation_run_execution.py	_run_conversation	cfg.conversation_gate is not None and cfg.conversation_gate.mode != 'off' and (cfg.run_path == 'chat')	privacy
+services/conversation_run_execution.py	_run_conversation	run_path=cfg.run_path	cache
+services/conversation_run_owned_start.py	prepare_owned_start	cfg.run_path in {'chat', 'channel'}	privacy
+services/conversation_run_owned_start.py	prepare_owned_start	settings.chat_run_recovery_enabled and moldy_source in {'chat', 'start'} and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not attachment_ids) and (config_transform is None) and (executor_fn is execute_agent_stream_langgraph) and _ordinary_user_input(input_payload)	room-recovery
+services/conversation_run_prepared_recovery.py	_candidates	Conversation.source == INDEPENDENT_JOB_SOURCE	room-worker
+services/conversation_run_queue_claim.py	claim_next_input	conversation.source == INDEPENDENT_JOB_SOURCE	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	settings.inbox_agent_sources_enabled and conversation.source != INDEPENDENT_JOB_SOURCE and await inbox_runs.limit_reached(db, conversation_id, context)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	source='chat'	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	version is not None and queued.source == 'chat' and (conversation.active_branch_checkpoint_id is None) and (queued.checkpoint_id is None)	separate-queue
+services/conversation_run_queue_launch.py	_fail_claimed_input	run.source == 'resume' and run.org_id is not None and (run.tenant_id is not None)	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	resolved.runtime_profile != 'standard' or resolved.run_path != 'chat'	separate-queue
+services/conversation_run_queue_persistence.py	enqueue_input_with_result	conversation.source == INDEPENDENT_JOB_SOURCE and (not job_child)	separate-queue
+services/conversation_run_queue_persistence.py	enqueue_input_with_result	submitted_checkpoint is not None and existing.source == 'chat' and await db.scalar(select(bound_ag_ui_input(context, conversation.id, existing.id)))	separate-queue
+services/conversation_run_queue_persistence.py	persist_direct_input	source='chat'	separate-queue
+services/conversation_run_queue_promotion.py	apply_pending_input	queued.source != 'chat' or queued.priority >= _INTERRUPT_PRIORITY or queued.checkpoint_id is not None or queued.input_payload.keys() - {'messages', INTERNAL_RESOURCE_CONTEXT_KEY} or (not isinstance(messages, list)) or (len(messages) != 1)	separate-queue
+services/conversation_run_service.py	_resume_exists	resume.source == 'resume'	room-worker
+services/conversation_run_service.py	readable_conversation_run_ids	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
+services/conversation_run_steer_events.py	RunSteerReceiptFeed.for_chat	source not in {'chat', 'start', 'resume', 'edit', 'regenerate', 'recovery'}	room-steer
+services/conversation_run_steers.py	_completed_rollover_resume	run.source == 'resume'	room-steer
+services/conversation_run_steers.py	_require_chat_origin	profile != 'standard' or first is None or first.conversation_id != run.conversation_id or (first.user_id != context.user_id) or (first.run_source not in (None, 'CHAT')) or (first.source not in ('chat', 'start', 'edit', 'regenerate'))	room-steer
+services/conversation_run_steers.py	_resumed_from	run.source == 'resume'	room-steer
+services/conversation_run_steers.py	_resumed_from	run.source == 'resume'	room-steer
+services/conversation_run_steers.py	claim_steers_for_model	room.source == INDEPENDENT_JOB_SOURCE	room-steer
+services/conversation_run_steers.py	get_conversation_steer_watermarks	and_(steer_queue_input_scope(), queued.status == 'claimed', queued.source.in_(('chat', 'steer')))	room-steer
+services/conversation_run_steers.py	get_conversation_steer_watermarks	and_(steer_queue_successor_scope(), run.source == 'chat')	room-steer
+services/conversation_run_steers.py	lock_steer_conversation	conversation.source == INDEPENDENT_JOB_SOURCE and (not job_child)	room-steer
+services/conversation_run_transitions.py	_transition_to_running	recovery_config is not None and run.source in {'chat', 'start'} and (run.runtime_materialized_at is None) and run.org_id and run.tenant_id	room-recovery
+services/conversation_run_worker.py	start_conversation_run	conversation is None or cfg.independent_job != (conversation.source == INDEPENDENT_JOB_SOURCE)	room-worker
+services/conversation_run_worker.py	start_conversation_run	conversation.source == INDEPENDENT_JOB_SOURCE	room-worker
+services/conversation_side_chat_service.py	get_or_create_side_chat	parent.source == INDEPENDENT_JOB_SOURCE	no-side
+services/conversation_side_chat_service.py	get_or_create_side_chat	parent.source in PRIVATE_CHAT_SOURCES	no-side
+services/conversation_side_chat_service.py	get_or_create_side_chat	source='side_chat'	no-side
+services/conversation_side_chat_service.py	promote_side_chat	conversation.source != 'side_chat'	no-side
+services/conversation_side_chat_service.py	promote_side_chat	conversation.source = 'ui'	no-side
+services/e2e_mcp_apps_fixture_service.py	create_fixture_records	source='chat'	fixture
+services/goal_sandbox_policy.py	_conversation	conversation is None or conversation.agent_id != agent_id or conversation.source != 'ui' or (conversation.side_chat_parent_id is not None) or (conversation.agent_lifecycle_state != 'active')	no-goal
+services/goal_sandbox_policy.py	resolve_goal_sandbox_scope	run is None or run.org_id is None or run.tenant_id != ctx.tenant_id or (run.conversation_id != conversation_id) or (run.agent_id is None) or (run.agent_id != ctx.agent_id) or (run.run_source != 'CHAT') or (run.invoker_type != 'user')	no-goal
+services/independent_job_notifications.py	lock_job_for_terminal	Conversation.source == INDEPENDENT_JOB_SOURCE	independent
+services/independent_job_runs.py	job_run_lineage	Conversation.source == INDEPENDENT_JOB_SOURCE	independent
+services/independent_job_runs.py	job_run_lineage	Conversation.source == INDEPENDENT_JOB_SOURCE	independent
+services/independent_job_runs.py	job_run_lineage	ConversationRun.run_source == 'CHAT'	independent
+services/independent_job_runs.py	job_run_lineage	ConversationRun.source == 'chat'	independent
+services/independent_job_runs.py	job_run_lineage	ConversationRun.source == 'resume'	independent
+services/independent_job_runs.py	job_run_lineage	ConversationRun.source == 'start'	independent
+services/independent_job_runs.py	job_run_lineage	scope = (private_scope_predicate(ConversationRun, context), ConversationRun.run_source == 'CHAT')	independent
+services/independent_job_source.py	require_source_task	chain.c.source == 'resume'	independent
+services/independent_job_source.py	require_source_task	run.run_source == 'CHAT'	independent
+services/independent_job_source.py	require_source_task	scope = (run.conversation_id == origin.conversation_id, run.user_id == origin.user_id, run.org_id == origin.org_id, run.tenant_id == origin.tenant_id, run.agent_id == origin.agent_id, run.run_source == 'CHAT')	independent
+services/independent_jobs.py	_accept_authorized_job	source='chat'	independent
+services/independent_jobs.py	_accept_authorized_job	source='independent_job'	independent
+services/independent_jobs.py	accept_independent_job	not parent.agent_id or parent.source not in {'ui', 'draft'} or parent.side_chat_parent_id	independent
+services/independent_jobs.py	accept_independent_job	parent.source == 'independent_job'	independent
+services/independent_jobs.py	accept_independent_job	run.agent_id != parent.agent_id or run.run_source != 'CHAT'	independent
+services/independent_jobs.py	accept_independent_job	source=AgentRunSource.CHAT	independent
+services/independent_jobs.py	list_independent_jobs	run.status in {'running', 'completed', 'interrupted'} and run.run_source == 'CHAT'	independent
+services/independent_jobs.py	list_independent_jobs	run_id and result.enabled and (conversation.source in {'ui', 'draft'}) and (not conversation.side_chat_parent_id)	independent
+services/mcp_apps_service.py	call_bound_tool	call_mcp_tool_once(transport=context.server.transport, url=context.server.url, headers=auth.headers, tool_name=tool.name, arguments=arguments)	switch
+services/mcp_apps_service.py	read_widget_result	tool_meta is None or tool_meta['ui'].get('resourceUri') != binding.resource_uri or redact_protocol_data('resources/read', binding.resource_uri, secret_values=secrets) != binding.resource_uri	other
+services/memory_policy.py	decide_record_write	run_path != 'chat'	no-personal
+services/memory_policy.py	decide_record_write	run_path == 'trigger'	no-personal
+services/memory_recall.py	_recall_root	current.source == 'resume' or (current.run_source or '').lower() == 'resume'	no-personal
+services/memory_recall.py	run_inputs	and_(input_bound_to_run(), queued.agent_id == ConversationRun.agent_id, queued.source == 'chat', queued.status == 'claimed')	no-personal
+services/memory_service.py	create_memory_record	run_path=run_path	no-personal
+services/memory_service.py	record_revision	run_path=run_path	no-personal
+services/memory_service.py	trigger_of_run	first is None or first.run_source != 'TRIGGER'	no-personal
+services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
+services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
+services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
+services/prepared_conversation_start.py	_start_prepared	source=AgentRunSource.CHAT	room-worker
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.run_path in {'chat', 'channel'}	privacy
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	resolved.children and cfg.run_path == 'chat' and (not trigger)	no-child
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	self._memory.context(cfg, db)	switch
+services/prepared_run_adapter.py	chat_config_resolver.resolve	cfg.run_path = origin	mapper
+services/prepared_run_children.py	resolve_prepared_children	run_path='subagent'	no-child
+services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == AGENT_BUILDER_SOURCE	panel
+services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == ASSISTANT_EDIT_SOURCE	panel
+services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == WORKFLOW_EDIT_SOURCE	panel
+services/readiness_service.py	chat_identity	source=AgentRunSource.CHAT	origin
+services/retention/conversations.py	delete_conversation_row	Conversation.source == 'side_chat'	retain
+services/retention/conversations.py	delete_conversation_row	source='ui'	retain
+services/run_feature_settings.py	configure_run_steering	wanted and cfg.run_path == 'chat' and (cfg.runtime_profile == 'standard')	room-steer
+services/share_service.py	create_or_get_active_share	conversation.source in PRIVATE_CHAT_SOURCES	no-share
+services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
+services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
+services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label
+services/trace_debug_spans.py	source_from_events	return 'chat'	display-label
+services/trace_storage.py	get_readable_conversation_traces	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
+services/workflow_editor_conversation.py	bind_workflow_editor	source=WORKFLOW_EDIT_SOURCE	panel
+services/workflow_editor_conversation.py	require_workflow_editor	conversation.source != WORKFLOW_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'workflow-editor') or workflow_id is None or (conversation.id != _conversation_id(context, workflow_id))	panel
+services/workflow_editor_conversation.py	resolve_workflow_editor	run_path=WORKFLOW_EDIT_SOURCE	panel
+tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'api', 'workflow']	billing
+tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing
+tenancy/attribution.py	attribute_run	_SOURCES[source]	billing
+tenancy/attribution.py	attribute_run	source in ('chat', 'workflow')	billing
+workflows/chat_tool.py	workflow_tools_for_run	not specs or cfg.run_path != 'chat'	no-workflow

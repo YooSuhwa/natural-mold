@@ -1,0 +1,122 @@
+[
+  {
+    "file": "frontend/src/app/agents/[agentId]/conversations/[conversationId]/page.tsx",
+    "expression": "(history?.source === 'independent_job' ||",
+    "rooms": "Reject access to a hidden room conversation on the ordinary chat route. The independent-job read-only branch alone does not cover Rooms."
+  },
+  {
+    "file": "frontend/src/app/agents/[agentId]/conversations/[conversationId]/page.tsx",
+    "expression": "const sourceUnavailable = !isDraftConversation && (historyFailed || !history?.source)",
+    "rooms": "Missing provenance disables the ordinary composer. A supplied room origin must still be denied by the ordinary chat API."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "<Badge variant=\"outline\">{t(`source.${request.source}`)}</Badge>",
+    "rooms": "Display the authorized decision source. Room approvals need a room task link or no link; never build a private chat link using the hidden conversation ID."
+  },
+  {
+    "file": "frontend/src/components/chat/message-queue/server-message-queue-panel.tsx",
+    "expression": "item?.source === 'chat' &&",
+    "rooms": "Keep 'chat' as a queue input kind for steer eligibility. Only room commands with a verified assignment may steer room work."
+  },
+  {
+    "file": "frontend/src/components/chat/moldy-chat-options.ts",
+    "expression": "source?: MessagesEnvelope['conversation_source']",
+    "rooms": "Pass the conversation origin through as metadata. A shared Rooms view requires the room projection and membership scope."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/conversation-chat.tsx",
+    "expression": "const source = envelope?.conversation_source",
+    "rooms": "Keep the server origin through history restoration. A room origin must not enter the ordinary conversation composer."
+  },
+  {
+    "file": "frontend/src/components/chat/presets/conversation-chat.tsx",
+    "expression": "source === 'independent_job' ||",
+    "rooms": "The common chat preset cannot authorize room writes by checking the independent-job exclusion. Use the Rooms command path."
+  },
+  {
+    "file": "frontend/src/features/schedules/components/schedule-run-list.tsx",
+    "expression": "{run.source === 'run_now' ? labels.runNow : labels.scheduled}",
+    "rooms": "Schedule provenance ('scheduled' or 'run_now') describes a trigger occurrence. Room assignments keep their own execution and scheduling semantics."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-actions.ts",
+    "expression": "input.source !== 'chat' ||",
+    "rooms": "Ordinary retry accepts a failed chat input in its conversation. Room retries use the room command and current assignment authority."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-history-types.ts",
+    "expression": "const { conversation_source, messages, total_estimated_cost } = parsed.data",
+    "rooms": "Read the conversation origin from the display envelope. The room timeline consumes recipient-filtered room history."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-history-types.ts",
+    "expression": "typeof conversation_source === 'string' &&",
+    "rooms": "Wire validation accepts a string. The room endpoint must establish authorization and recipient projection independently."
+  },
+  {
+    "file": "frontend/src/lib/ag-ui/chat-turn-delta.ts",
+    "expression": "snapshot.display?.conversation_source === 'ui' &&",
+    "rooms": "Keep the append optimization limited to private ui histories. Room replay uses the current recipient's cursor and room projection."
+  },
+  {
+    "file": "frontend/src/lib/agent-prism/trace-adapter.ts",
+    "expression": "agentDescription: trace.source ?? trace.provider,",
+    "rooms": "Trace source here describes the trace to a debugger. Only authorized room projections can supply visible diagnostics."
+  },
+  {
+    "file": "frontend/src/lib/agent-prism/trace-adapter.ts",
+    "expression": "tags: ['moldy', trace.source ?? 'chat', trace.provider],",
+    "rooms": "The legacy 'chat' fallback labels a trace for display. Never use it to infer Rooms access, run path or execution provenance."
+  },
+  {
+    "file": "frontend/src/lib/agent-prism/trace-adapter.ts",
+    "expression": "source: trace.source,",
+    "rooms": "Keep diagnostic metadata scoped to an explicitly authorized room detail view."
+  },
+  {
+    "file": "frontend/src/lib/api/readiness.ts",
+    "expression": "apiFetch<AgentReadiness>(`/api/agents/${encodeURIComponent(agentId)}/readiness?source=CHAT`),",
+    "rooms": "Keep CHAT as execution provenance for readiness. Room membership, agent use, assignment and privacy gates are separate checks."
+  },
+  {
+    "file": "frontend/src/lib/chat/commands/failed-input-retry.ts",
+    "expression": "candidate.source === 'chat' &&",
+    "rooms": "The failed-input shortcut is restricted to ordinary chat queue inputs. Room commands must verify the current assignment before retry."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "ApprovalView.source: ApprovalSource",
+    "rooms": "Use the server approval source for an authorized decision. Approval list/decision visibility is separate from ordinary conversation read access."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "RunStatusView.source: string | null",
+    "rooms": "Run status may report CHAT. The server must scope room status to an authorized assignment and suppress the hidden chat link."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "export type ApprovalSource = 'chat' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration'",
+    "rooms": "Retain the chat approval category for a room CHAT run. Room-specific links and authority need assignment metadata."
+  },
+  {
+    "file": "frontend/src/lib/types/index.ts",
+    "expression": "ConversationRun.source: string",
+    "rooms": "Preserve CHAT on internal room runs. Conversation origin and task identity are separate from the execution source."
+  },
+  {
+    "file": "frontend/src/lib/types/index.ts",
+    "expression": "DebugTraceSummary.source: string | null",
+    "rooms": "Trace source is diagnostic metadata. Exposing it requires the room task's detail visibility."
+  },
+  {
+    "file": "frontend/src/lib/types/index.ts",
+    "expression": "conversation_source?: string | null",
+    "rooms": "Keep the wire origin distinct from run provenance. Hidden room history must not be returned by an ordinary conversation endpoint."
+  },
+  {
+    "file": "frontend/src/lib/types/memory.ts",
+    "expression": "run_path: string | null",
+    "rooms": "Keep chat as the memory revision run path when applicable. A room uses explicit execution/memory policy; this audit field grants no personal memory access."
+  }
+]

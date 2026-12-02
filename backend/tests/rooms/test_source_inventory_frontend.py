@@ -1,0 +1,93 @@
+"""Mutation checks for the Rooms frontend source review."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+
+from rooms_contract.source_inventory_frontend import (  # noqa: E402
+    MANIFEST,
+    ROOT,
+    WIRE_SOURCE,
+    inventory,
+    scan_source,
+)
+
+
+@pytest.mark.parametrize("row", json.loads(MANIFEST.read_text()), ids=lambda row: row["expression"])
+def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
+    file, expression = row["file"], row["expression"]
+    original = (ROOT / file).read_text()
+    if expression in original:
+        changed = re.sub(r"source|Source|run_path", "mutatedOrigin", expression, count=1)
+        mutated = original.replace(expression, changed, 1)
+    else:
+        # Wire fields are qualified by interface, since several are named "source".
+        span = next(
+            match.span(2)
+            for match in WIRE_SOURCE.finditer(original)
+            if f"{match[1]}.{match[2].strip()}" == expression
+        )
+        mutated = original[: span[0]] + "mutatedOrigin: string" + original[span[1] :]
+    assert original != mutated
+    assert scan_source(mutated)[expression] == row.get("count", 1) - 1
+
+
+def test_added_file_inverted_comparison_and_duplicate_are_rejected(tmp_path: Path) -> None:
+    root = tmp_path
+    source = root / "frontend/src/shared/history.ts"
+    source.parent.mkdir(parents=True)
+    expression = "return history?.source === 'independent_job'"
+    source.write_text(expression)
+    manifest = root / "review.json"
+    manifest.write_text(
+        json.dumps(
+            [
+                {
+                    "file": "frontend/src/shared/history.ts",
+                    "expression": expression,
+                    "rooms": "Reject private room conversations in ordinary chat.",
+                }
+            ]
+        )
+    )
+    assert len(inventory(root, manifest)) == 1
+    for mutation in [
+        expression.replace("===", "!=="),
+        expression + "\n" + expression,
+        "",
+    ]:
+        source.write_text(mutation)
+        with pytest.raises(ValueError, match="Frontend source inventory changed"):
+            inventory(root, manifest)
+    source.write_text(expression)
+    source.with_name("new.tsx").write_text("return ['room'].includes(conversation.source)")
+    with pytest.raises(ValueError, match=r"new\.tsx"):
+        inventory(root, manifest)
+
+
+def test_multiline_reversed_alias_and_comments() -> None:
+    expressions = scan_source(
+        """const channel = envelope.conversation_source
+        if ('room' !==
+            channel) deny()
+        if (run_path
+            === 'chat') validate()
+        switch (source) {
+          case 'chat': break
+        }
+        /* if (history.source === 'ui') leak() */
+        // if (source === 'room') leak()
+        if (model.kind === 'chat') selectModel()
+        """
+    )
+    assert "if ('room' !== channel) deny()" in expressions
+    assert "if (run_path === 'chat') validate()" in expressions
+    assert "case 'chat': break" in expressions
+    assert not any("leak()" in key or "selectModel()" in key for key in expressions)
