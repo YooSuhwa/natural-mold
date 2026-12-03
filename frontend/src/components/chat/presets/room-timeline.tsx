@@ -25,10 +25,12 @@ import { useRoomParticipantLabel } from '../room/room-author-label'
 import { roomReplyRouting } from '../room/room-composer-routing'
 import { RoomComposer } from '../room/room-composer'
 import type { RoomComposerHandle, RoomPostDraft } from '../room/room-composer-types'
-import { useRoomDeleteWork } from '../room/room-delete-work'
+import type { useRoomDeleteWork } from '../room/room-delete-work'
 import { RoomMessageRow, type RoomMessageRowProps } from '../room/room-rows'
 
 interface TimelineProps {
+  canPost: boolean
+  deleteWork: ReturnType<typeof useRoomDeleteWork>
   room: RoomDetail
   state: RoomTimelineState
   submit: (command: RoomCommand, clientRequestId: string) => Promise<void>
@@ -59,6 +61,8 @@ async function rejectUnscopedAppend() {
 }
 
 export function RoomTimeline({
+  canPost,
+  deleteWork,
   room,
   state,
   submit,
@@ -79,18 +83,7 @@ export function RoomTimeline({
     setAssignmentId(id)
   }
   const [fileId, setFileId] = useState<string | null>(null)
-  const canPost =
-    room.textCommandsAvailable === true &&
-    !room.archived_at &&
-    room.permissions.includes('can_post')
   const canRequest = canPost && room.permissions.includes('can_request')
-  const deleteWork = useRoomDeleteWork({
-    messages: state.messages,
-    assignments: state.assignments,
-    participants: state.participants,
-    enabled: canPost,
-    submit,
-  })
   const files = useRoomFileVersions(room.id, canPost, state.resetGeneration)
   const messageById = useMemo(() => new Map(state.messages.map((m) => [m.id, m])), [state.messages])
   const runtime = useExternalStoreRuntime({

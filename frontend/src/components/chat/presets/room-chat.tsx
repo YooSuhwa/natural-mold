@@ -23,6 +23,7 @@ import type { RoomCommand, RoomTimelineAssignment, RoomTimelineItem } from '@/li
 import { currentOrgScope, signalForOrgScope } from '@/lib/org-scope/org-scope-signal'
 import type { RoomDetail } from '@/lib/types/room'
 import { RoomAssignmentDetail } from '../room/room-assignment-detail'
+import { useRoomDeleteWork } from '../room/room-delete-work'
 import { RoomInlineWait } from '../room/room-inline-wait'
 import type { RoomAnswerHandler } from '../room/room-wait-answer'
 import { RoomTimeline } from './room-timeline'
@@ -207,6 +208,20 @@ function RoomChatSurface({
   observation: ReturnType<typeof useRoomObservation>
 }) {
   const { state, retry, submit, submitReceipt, loadOlder, inspectWait, answerWait } = observation
+  const canPost =
+    room.textCommandsAvailable === true &&
+    !room.archived_at &&
+    room.permissions.includes('can_post')
+  // An accepted deletion invalidates the old timeline. Keep the command's identity in
+  // this room session while the new snapshot replaces the row and its action controls.
+  const deleteWork = useRoomDeleteWork({
+    messages: state.messages,
+    assignments: state.assignments,
+    participants: state.participants,
+    enabled: surface === 'chat' && state.status === 'ready' && canPost,
+    refreshing: canPost && (state.status === 'connecting' || state.status === 'retrying'),
+    submit,
+  })
   const fileRevision = JSON.stringify([
     state.resetGeneration,
     state.items
@@ -225,6 +240,8 @@ function RoomChatSurface({
     <>
       {reconnecting && <ObservationStatus status={state.status} retry={retry} />}
       <RoomTimeline
+        canPost={canPost}
+        deleteWork={deleteWork}
         key={state.resetGeneration}
         room={room}
         state={state}

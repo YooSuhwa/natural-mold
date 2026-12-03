@@ -65,17 +65,20 @@ function Shell({
   assignments = work,
   submit,
   enabled = true,
+  refreshing = false,
 }: {
   source?: RoomTimelineMessage
   assignments?: RoomTimelineAssignment[]
   submit: Submit
   enabled?: boolean
+  refreshing?: boolean
 }) {
   const flow = useRoomDeleteWork({
     messages: [source],
     assignments,
     participants: [],
     enabled,
+    refreshing,
     submit,
   })
   return (
@@ -184,4 +187,20 @@ it('discards the pending local choice when permission disappears or another user
   await user.click(screen.getByText('Delete'))
   expect(submit).toHaveBeenCalledTimes(1)
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+it('waits for the replacement snapshot before recovering an interrupted delete', async () => {
+  const network = Promise.withResolvers<void>()
+  const submit = vi
+    .fn<Submit>()
+    .mockImplementationOnce(() => network.promise)
+    .mockResolvedValue(undefined)
+  const page = render(<Shell submit={submit} />)
+  await userEvent.click(screen.getByText('Delete'))
+  page.rerender(<Shell submit={submit} assignments={[]} enabled={false} refreshing />)
+  await act(async () => network.reject(new DOMException('Scope changed', 'AbortError')))
+  expect(submit).toHaveBeenCalledTimes(1)
+  page.rerender(<Shell submit={submit} source={tombstone} />)
+  expect(await screen.findByRole('alertdialog')).toBeVisible()
+  expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
 })

@@ -9,6 +9,7 @@ import type {
 import { RoomDeleteWorkPrompt } from './room-delete-work-dialog'
 
 interface Options {
+  refreshing?: boolean
   enabled: boolean
   assignments: readonly RoomTimelineAssignment[]
   messages: readonly RoomTimelineMessage[]
@@ -69,16 +70,29 @@ function uncertain(error: unknown) {
 export function useRoomDeleteWork(view: Options) {
   const [notices, setNotices] = useState<Notice[]>([])
   const live = useRef<Options | null>(null)
+  const refreshWaiters = useRef(new Set<() => void>())
   useLayoutEffect(() => {
-    live.current = view
+    const waiters = refreshWaiters.current
     return () => {
       live.current = null
+      for (const resolve of waiters) resolve()
+      waiters.clear()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    live.current = view
+    if (!view.refreshing) {
+      for (const resolve of refreshWaiters.current) resolve()
+      refreshWaiters.current.clear()
     }
   }, [view])
 
   const candidates = notices.map((notice) => currentTargets(view, notice))
   // Forget withdrawn grants and completed attempts, even if this shell stays mounted.
-  if (candidates.some((targets, index) => targets.length !== notices[index].targetIds.length)) {
+  if (
+    !view.refreshing &&
+    candidates.some((targets, index) => targets.length !== notices[index].targetIds.length)
+  ) {
     setNotices(
       notices.flatMap((notice, index) =>
         candidates[index].length
@@ -111,11 +125,21 @@ export function useRoomDeleteWork(view: Options) {
     try {
       await view.submit(command, intent.key)
     } catch (error) {
-      if (!uncertain(error) || !currentTargets(live.current, intent).length) throw error
+      if (live.current?.refreshing) {
+        await new Promise<void>((resolve) => refreshWaiters.current.add(resolve))
+      }
+      const latest = live.current
+      if (!latest || !currentTargets(latest, intent).length) throw error
+      const deleted = latest.messages.some(
+        (m) =>
+          m.id === intent.messageId && m.state === 'deleted' && m.version === intent.version + 1,
+      )
+      const reset = error instanceof DOMException && error.name === 'AbortError'
+      if (!uncertain(error) && !(reset && deleted)) throw error
       // A lost response may coincide with the tombstone unmounting the retry button.
       // Recover the original receipt using the identical payload and command UUID.
       try {
-        await view.submit(command, intent.key)
+        await latest.submit(command, intent.key)
       } catch (retryError) {
         if (uncertain(retryError)) remember(intent, false)
         else dismiss(intent.key)
