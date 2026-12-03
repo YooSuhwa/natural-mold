@@ -124,9 +124,16 @@ async def _stream_langgraph_with_secrets(
     elif stream_input is _USE_PREPPED_LC_MESSAGES:
         bind_recoverable_input(lc_messages, run_id)
         actual_input = lc_messages or None
-    elif isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) and isinstance(
-        stream_input, Command
+    elif isinstance(stream_input, Command) and (
+        isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig)
+        or (
+            moldy_source == "resume"
+            and cfg.room_execution is not None
+            and str(cfg.room_execution.run_id) == run_id
+        )
     ):
+        # The Room worker has already checked the sealed response against the
+        # pending interrupt. Its fenced command resumes the existing checkpoint.
         actual_input = stream_input
     elif isinstance(cfg, WorkflowEditGraphConfig):
         if (

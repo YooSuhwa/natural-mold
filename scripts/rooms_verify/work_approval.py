@@ -324,6 +324,10 @@ async def _verify(fixture: WorkFixture, workers: Any) -> dict[str, Any]:
         },
         "expiry_driver": "isolated row deadline plus production expire_due service",
         "linked_completed_resumes": {"approved": 1, "expired_rejection": 1},
+        "reviewed_tool_completions": {
+            "approved": approved["reviewed_tools"],
+            "expired_rejection": expired["reviewed_tools"],
+        },
         "same_agent_resumes_overlapped": False,
         "ordinary_queue_started_after_resumes": True,
         "physical_resumes_after_nonrejectable_expiry": 0,

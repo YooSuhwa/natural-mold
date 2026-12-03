@@ -47,15 +47,21 @@ async def room_approval_decision_audited(db: AsyncSession, context: RoomExecutio
         .join(event, event.target_id == str(context.approval_id))
         .where(
             approval.id == context.approval_id,
+            approval.source == ROOM_SOURCE,
+            approval.room_assignment_id == context.assignment_id,
+            approval.conversation_id == context.conversation_id,
+            approval.run_id == context.run_id,
+            approval.decider_user_id == context.user_id,
             approval.decided_at.is_not(None),
             approval.decision_no > 0,
             event.tenant_id == context.tenant_id,
             event.org_id == context.org_id,
             event.owner_user_id == context.user_id,
-            event.run_id == str(context.run_id),
             event.target_type == "approval_request",
+            event.target_owner_user_id == context.user_id,
             event.event_metadata["decision_no"].as_integer() == approval.decision_no,
-            event.event_metadata["interrupt_id"].as_string() == approval.interrupt_id,
+            event.event_metadata["source"].as_string() == approval.source,
+            event.event_metadata["channel"].as_string() == approval.channel,
             event.event_metadata["status"].as_string() == approval.status,
             human | expiry,
         )

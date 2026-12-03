@@ -139,26 +139,34 @@ async def test_room_physical_start_and_decided_sibling_resume(
     reviewed = "reviewed-slot"
     run.metadata_json = {**metadata, "room_interrupts": {"other-slot": True, reviewed: True}}
     expiry = datetime.now(UTC) + timedelta(hours=1)
+    sibling_approval = None
     if wait_kind == "approval":
-        wait = ApprovalRequest(
-            tenant_id=context.tenant_id,
-            org_id=context.org_id,
-            room_assignment_id=assignment.id,
-            conversation_id=context.conversation_id,
-            run_id=run.id,
-            agent_id=context.agent_id,
-            subject_user_id=context.user_id,
-            requester_user_id=context.user_id,
-            decider_user_id=context.user_id,
-            interrupt_id=reviewed,
-            namespace=[],
-            source="room",
-            actions=[{**APPROVAL_ACTION, "allowed_decisions": ["reject"]}],
-            args_digest=approvals.args_digest(APPROVAL_PAYLOAD),
-            expires_at=expiry,
-            policy_hash=context.policy_hash,
-            policy_version=context.policy_version,
-        )
+
+        def paused_approval(interrupt_id: str) -> ApprovalRequest:
+            return ApprovalRequest(
+                tenant_id=context.tenant_id,
+                org_id=context.org_id,
+                room_assignment_id=assignment.id,
+                conversation_id=context.conversation_id,
+                run_id=run.id,
+                agent_id=context.agent_id,
+                subject_user_id=context.user_id,
+                requester_user_id=context.user_id,
+                decider_user_id=context.user_id,
+                interrupt_id=interrupt_id,
+                namespace=[],
+                source="room",
+                actions=[{**APPROVAL_ACTION, "allowed_decisions": ["reject"]}],
+                args_digest=approvals.args_digest(APPROVAL_PAYLOAD),
+                expires_at=expiry,
+                policy_hash=context.policy_hash,
+                policy_version=context.policy_version,
+            )
+
+        wait = paused_approval(reviewed)
+        if tamper:
+            sibling_approval = paused_approval("other-slot")
+            db.add(sibling_approval)
         pending = approvals.PendingInterrupt(reviewed, APPROVAL_PAYLOAD, ())
     else:
         wait = RoomQuestionWait(
@@ -194,7 +202,9 @@ async def test_room_physical_start_and_decided_sibling_resume(
                 )
             )
             assert audit is not None
-            audit.event_metadata = {**(audit.event_metadata or {}), "interrupt_id": "other-slot"}
+            assert sibling_approval is not None
+            assert audit.run_id is None and "interrupt_id" not in (audit.event_metadata or {})
+            audit.target_id = str(sibling_approval.id)
         else:
             wait.answer_encrypted = "invalid-test-envelope"
     await db.commit()
