@@ -1,5 +1,9 @@
 {
   "roomsList": {
+    "personalActivity": "나를 향한 새 알림 {count}건",
+    "decisionsCount": "내 응답 대기 {count}건",
+    "needsResponse": "응답 필요",
+    "myRunning": "내 작업 중",
     "actions": "{name} 메뉴",
     "markRead": "읽음으로 표시",
     "markedRead": "읽음으로 표시했습니다.",

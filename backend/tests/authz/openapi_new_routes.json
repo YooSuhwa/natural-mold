@@ -19774,6 +19774,26 @@
               ],
               "title": "Include Room Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "activity",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Activity",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attention",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Attention",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -57854,6 +57874,32 @@
       "title": "RoleGrantView",
       "type": "object"
     },
+    "RoomActivity": {
+      "properties": {
+        "badge_count": {
+          "default": 0,
+          "title": "Badge Count",
+          "type": "integer"
+        },
+        "decisions": {
+          "default": 0,
+          "title": "Decisions",
+          "type": "integer"
+        },
+        "running": {
+          "default": false,
+          "title": "Running",
+          "type": "boolean"
+        },
+        "unread": {
+          "default": false,
+          "title": "Unread",
+          "type": "boolean"
+        }
+      },
+      "title": "RoomActivity",
+      "type": "object"
+    },
     "RoomAgentCandidate": {
       "properties": {
         "agent_id": {
@@ -58089,6 +58135,16 @@
     },
     "RoomCreateResult": {
       "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "archived_at": {
           "anyOf": [
             {
@@ -58235,6 +58291,16 @@
     },
     "RoomDetail": {
       "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "archived_at": {
           "anyOf": [
             {
@@ -58804,6 +58870,13 @@
     },
     "RoomPage": {
       "properties": {
+        "attention": {
+          "items": {
+            "$ref": "#/components/schemas/RoomSummary"
+          },
+          "title": "Attention",
+          "type": "array"
+        },
         "has_more": {
           "title": "Has More",
           "type": "boolean"
@@ -59249,6 +59322,16 @@
     },
     "RoomSummary": {
       "properties": {
+        "activity": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "archived_at": {
           "anyOf": [
             {

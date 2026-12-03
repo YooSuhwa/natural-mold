@@ -37,6 +37,7 @@ import { getResourceTone, resourceCardClassName } from '@/lib/resource-tones'
 import type { RoomSummary } from '@/lib/types/room'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
+import { RoomActivityIndicator } from './room-activity-indicator'
 import { RoomReadMenu } from './room-read-menu'
 
 const PAGE_SIZE = 50
@@ -163,7 +164,14 @@ function AvailableRoomDirectory({ canCreate }: { canCreate: boolean }) {
 function RoomResults({ search, archived }: { search: string; archived: boolean }) {
   const t = useTranslations('roomsList')
   const [offset, setOffset] = useState(0)
-  const rooms = useRooms({ search, archived, offset, limit: PAGE_SIZE })
+  const rooms = useRooms({
+    search,
+    archived,
+    offset,
+    limit: PAGE_SIZE,
+    activity: true,
+    attention: !search && !archived && offset === 0,
+  })
   const items = rooms.data?.items ?? []
   if (rooms.isError) {
     return <ApiErrorState error={rooms.error} onRetry={() => void rooms.refetch()} />
@@ -240,17 +248,25 @@ function RoomCards({ rooms }: { rooms: RoomSummary[] }) {
             >
               <ResourceListCard.Header className="items-center justify-start gap-2">
                 <FolderIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                <ResourceListCard.Title className="mt-0">{name}</ResourceListCard.Title>
+                <ResourceListCard.Title
+                  className={room.activity?.unread ? 'mt-0 font-semibold' : 'mt-0'}
+                >
+                  {name}
+                </ResourceListCard.Title>
               </ResourceListCard.Header>
               {room.purpose && (
                 <ResourceListCard.Description>{room.purpose}</ResourceListCard.Description>
               )}
               <ResourceListCard.MetaRow className="mt-auto text-xs">
-                <time dateTime={room.last_activity_at}>
-                  {t('lastActivity', {
-                    date: formatDisplayDateTime(room.last_activity_at, { locale }),
-                  })}
-                </time>
+                {room.activity ? (
+                  <RoomActivityIndicator room={room} />
+                ) : (
+                  <time dateTime={room.last_activity_at}>
+                    {t('lastActivity', {
+                      date: formatDisplayDateTime(room.last_activity_at, { locale }),
+                    })}
+                  </time>
+                )}
               </ResourceListCard.MetaRow>
             </Link>
             <RoomReadMenu roomId={room.id} name={name} />

@@ -13,6 +13,7 @@ export interface RoomGovernance extends RoomLifecycle {
 }
 
 export interface RoomSummary extends RoomLifecycle {
+  activity?: { unread: boolean; badge_count: number; decisions: number; running: boolean } | null
   name: string | null
   purpose: string | null
   response_mode: RoomResponseMode
@@ -37,6 +38,8 @@ export interface RoomCreateResult extends RoomDetail {
 }
 
 export interface RoomListFilter {
+  activity?: boolean
+  attention?: boolean
   search?: string
   archived?: boolean
   limit?: number
@@ -45,6 +48,7 @@ export interface RoomListFilter {
 }
 
 export interface RoomPage {
+  attention?: RoomSummary[]
   items: RoomSummary[]
   has_more: boolean
   pinned: RoomSummary | null

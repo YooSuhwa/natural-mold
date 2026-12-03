@@ -56,6 +56,8 @@ async def list_rooms(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: PageSize = 50,
     include_room_id: UUID | None = None,
+    activity: bool = False,
+    attention: bool = False,
 ) -> RoomPage:
     response.headers["Cache-Control"] = "private, no-store"
     return await rooms.list_page(
@@ -68,6 +70,8 @@ async def list_rooms(
         offset=offset,
         limit=limit,
         include_room_id=include_room_id,
+        activity=activity,
+        attention=attention,
     )
 
 

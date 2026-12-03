@@ -31,6 +31,8 @@ export const roomsApi = {
   list(filter: RoomListFilter, signal?: AbortSignal) {
     const params = new URLSearchParams()
     params.set('limit', String(filter.limit ?? 50))
+    if (filter.activity) params.set('activity', 'true')
+    if (filter.attention) params.set('attention', 'true')
     if (filter.offset) params.set('offset', String(filter.offset))
     if (filter.archived) params.set('archived', 'true')
     if (filter.search) params.set('search', filter.search)

@@ -66,10 +66,12 @@ async def list_page(
     offset: int,
     limit: int,
     include_room_id: UUID | None,
+    activity: bool = False,
+    attention: bool = False,
 ) -> RoomPage:
     from app.services.room_metadata_reads import room_page
 
-    return await room_page(
+    page = await room_page(
         db,
         context,
         authz,
@@ -80,6 +82,18 @@ async def list_page(
         limit=limit,
         include_room_id=include_room_id,
     )
+
+    if activity or attention:
+        from app.services.room_activity import with_room_activity
+
+        page = await with_room_activity(
+            db,
+            context,
+            authz,
+            page,
+            include_attention=attention and not archived and not search and offset == 0,
+        )
+    return page
 
 
 def _creation_receipt(room: Room, context: OrgContext) -> RoomCreateResult:

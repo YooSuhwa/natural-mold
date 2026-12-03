@@ -91,10 +91,12 @@ export function useRoomQuery<T>(
 ) {
   const scope = useRoomsAvailability()
   const client = useQueryClient()
-  const protectedRead = key[0] !== 'list'
+  const directoryRead = key[0] === 'list'
+  const protectedRead = !directoryRead || key.includes('activity')
   const workRead = key[0] === 'work' || key[0] === 'agent-history'
   const focused = useSyncExternalStore(subscribeToFocus, readFocus, initiallyFocused)
-  const active = enabled && (protectedRead ? scope.canRead && focused : scope.enabled)
+  const active =
+    enabled && (directoryRead ? scope.enabled : scope.canRead) && (!protectedRead || focused)
   // Switching away from the active key resets this observer's authorization
   // check on re-enable, even when another observer retains the same object.
   const mode = protectedRead && !active ? 'inactive' : scope.canCreate ? null : 'retained'
@@ -142,8 +144,13 @@ export function useRooms(filter: RoomListFilter = {}) {
     offset: filter.offset ?? 0,
     limit: filter.limit ?? 50,
     include_room_id: filter.include_room_id,
+    ...(filter.activity && { activity: true }),
+    ...(filter.attention && { attention: true }),
   }
-  return useRoomQuery(['list', normalized], (signal) => roomsApi.list(normalized, signal))
+  return useRoomQuery(
+    filter.activity || filter.attention ? ['list', normalized, 'activity'] : ['list', normalized],
+    (signal) => roomsApi.list(normalized, signal),
+  )
 }
 
 export function useRoom(roomId: string) {
@@ -157,12 +164,18 @@ export function useRoom(roomId: string) {
         // setQueryData marks a query successful. Preserve failed lists until their
         // own server check succeeds and leave unrelated pages in their original state.
         if (!page || client.getQueryState(queryKey)?.status !== 'success') continue
-        if (page.pinned?.id !== roomId && !page.items.some((room) => room.id === roomId)) continue
+        if (
+          page.pinned?.id !== roomId &&
+          !page.items.some((room) => room.id === roomId) &&
+          !page.attention?.some((room) => room.id === roomId)
+        )
+          continue
         const exactList = { queryKey, exact: true }
         void client.cancelQueries(exactList)
         client.setQueryData<RoomPage>(queryKey, {
           ...page,
           items: page.items.filter((room) => room.id !== roomId),
+          ...(page.attention && { attention: page.attention.filter((room) => room.id !== roomId) }),
           pinned: page.pinned?.id === roomId ? null : page.pinned,
         })
         void client.invalidateQueries(exactList)

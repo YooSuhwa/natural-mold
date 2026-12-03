@@ -102,24 +102,39 @@ describe('Projects navigation', () => {
   it('selects the canonical room for an uppercase UUID and still lists siblings for an invalid id', () => {
     const current = room(2)
     const { rerender } = render(<Navigation pathname={`/projects/${current.id.toUpperCase()}`} />)
-    expect(mocks.rooms).toHaveBeenLastCalledWith({ limit: 8, include_room_id: current.id })
+    expect(mocks.rooms).toHaveBeenLastCalledWith({
+      activity: true,
+      attention: true,
+      limit: 8,
+      include_room_id: current.id,
+    })
     expect(screen.getByRole('link', { name: current.name })).toHaveAttribute('aria-current', 'page')
     rerender(<Navigation pathname="/projects/not-a-uuid" />)
-    expect(mocks.rooms).toHaveBeenLastCalledWith({ limit: 8, include_room_id: undefined })
+    expect(mocks.rooms).toHaveBeenLastCalledWith({
+      activity: true,
+      attention: true,
+      limit: 8,
+      include_room_id: undefined,
+    })
     expect(recentRoomLinks()).toHaveLength(8)
     expect(recentRoomLinks().some((link) => link.hasAttribute('aria-current'))).toBe(false)
   })
 
   it('shares the index query and renders only the first eight viewer-visible rows', () => {
     const { rerender } = render(<Navigation pathname="/projects" />)
-    expect(mocks.rooms).toHaveBeenLastCalledWith({ limit: 50 })
+    expect(mocks.rooms).toHaveBeenLastCalledWith({ activity: true, attention: true, limit: 50 })
     expect(recentRoomLinks().map((link) => link.textContent)).toEqual(
       rooms.slice(0, 8).map((r) => r.name),
     )
     expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: '모든 룸 보기' })).toHaveAttribute('href', '/projects')
     rerender(<Navigation pathname="/" />)
-    expect(mocks.rooms).toHaveBeenLastCalledWith({ limit: 8, include_room_id: undefined })
+    expect(mocks.rooms).toHaveBeenLastCalledWith({
+      activity: true,
+      attention: true,
+      limit: 8,
+      include_room_id: undefined,
+    })
   })
 
   it('keeps the directory reachable for archived-only access and hides it when browsing is disabled', () => {
@@ -138,7 +153,12 @@ describe('Projects navigation', () => {
     await user.click(screen.getByRole('link', { name: '룸 3' }))
     mocks.rooms.mockReturnValue({ data: { items: rooms.slice(2), pinned: room(3) } })
     rerender(<Navigation pathname={roomPath(3)} />)
-    expect(mocks.rooms).toHaveBeenLastCalledWith({ limit: 8, include_room_id: room(3).id })
+    expect(mocks.rooms).toHaveBeenLastCalledWith({
+      activity: true,
+      attention: true,
+      limit: 8,
+      include_room_id: room(3).id,
+    })
     expect(recentRoomLinks()[2]).toHaveAttribute('aria-current', 'page')
     expect(recentRoomLinks()[2]).toHaveAttribute('href', roomPath(3))
     rerender(<Navigation pathname="/" />)

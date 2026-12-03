@@ -17,6 +17,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { RoomActivityIndicator } from '@/features/rooms/components/room-activity-indicator'
 import { focusAdjacentRoom } from '@/features/rooms/room-link-navigation'
 import { useRooms } from '@/lib/hooks/use-rooms'
 import type { RoomSummary } from '@/lib/types/room'
@@ -50,9 +51,12 @@ function placeCurrentRoom(
 export function useProjectsNav(pathname: string): ProjectsNavProps | null {
   const { roomId } = parseChatRoute(pathname)
   const listActive = pathname === '/projects' || pathname === '/projects/'
-  const query = useRooms(
-    listActive ? { limit: 50 } : { limit: RECENT_ROOM_LIMIT, include_room_id: roomId ?? undefined },
-  )
+  const query = useRooms({
+    limit: listActive ? 50 : RECENT_ROOM_LIMIT,
+    include_room_id: roomId ?? undefined,
+    activity: true,
+    attention: true,
+  })
   const enabled = query.isEnabled
   const data = query.data
   const recent = data?.items.slice(0, RECENT_ROOM_LIMIT) ?? []
@@ -75,8 +79,25 @@ export function useProjectsNav(pathname: string): ProjectsNavProps | null {
   }
 
   if (!enabled) return null
+  const overflowCurrent = current && visit.index !== null && visit.index >= RECENT_ROOM_LIMIT
+  const primary = overflowCurrent
+    ? recent.filter((r) => r.id !== current.id)
+    : placeCurrentRoom(recent, current, visit.index)
+  const ids = new Set(primary.map((room) => room.id))
+  const attention = [...(data?.items ?? []), ...(data?.attention ?? [])].filter((room) => {
+    if (
+      !room.activity?.decisions ||
+      ids.has(room.id) ||
+      (overflowCurrent && room.id === current.id)
+    )
+      return false
+    ids.add(room.id)
+    return true
+  })
+  const rows = [...primary, ...attention]
+  if (overflowCurrent) rows.splice(visit.index ?? rows.length, 0, current)
   return {
-    rooms: placeCurrentRoom(recent, current, visit.index),
+    rooms: rows,
     activeRoomId: roomId,
     listActive,
     onChooseRoom: setChosen,
@@ -108,7 +129,10 @@ function RoomRow({
           />
         }
       >
-        <span>{room.name ?? t('untitled')}</span>
+        <span className={room.activity?.unread ? 'truncate font-semibold' : 'truncate'}>
+          {room.name ?? t('untitled')}
+        </span>
+        <RoomActivityIndicator room={room} />
       </SidebarMenuSubButton>
     </SidebarMenuSubItem>
   )

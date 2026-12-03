@@ -1,5 +1,9 @@
 {
   "roomsList": {
+    "personalActivity": "{count} new personal notifications",
+    "decisionsCount": "{count} decisions awaiting my response",
+    "needsResponse": "Needs response",
+    "myRunning": "My work in progress",
     "actions": "Menu for {name}",
     "markRead": "Mark as read",
     "markedRead": "Marked as read.",

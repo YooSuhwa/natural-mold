@@ -29,6 +29,13 @@ class RoomUpdate(BaseModel):
     response_mode: RoomResponseMode
 
 
+class RoomActivity(BaseModel):
+    unread: bool = False
+    badge_count: int = 0
+    decisions: int = 0
+    running: bool = False
+
+
 class RoomSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -36,6 +43,7 @@ class RoomSummary(BaseModel):
     name: str | None
     purpose: str | None
     response_mode: RoomResponseMode
+    activity: RoomActivity | None = Field(default=None, exclude_if=lambda value: value is None)
     created_at: RoomTimestamp
     updated_at: RoomTimestamp
     last_activity_at: RoomTimestamp
@@ -60,6 +68,7 @@ class RoomCreateResult(RoomDetail):
 
 
 class RoomPage(BaseModel):
+    attention: list[RoomSummary] = Field(default_factory=list, exclude_if=lambda value: not value)
     items: list[RoomSummary]
     has_more: bool
     pinned: RoomSummary | None
