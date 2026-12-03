@@ -79,4 +79,3 @@ export async function openRoom(session, id) {
   await expect(roomRegion(session.page)).toBeVisible(timing)
   await expect(roomForm(session.page)).toBeVisible(timing)
 }
-
