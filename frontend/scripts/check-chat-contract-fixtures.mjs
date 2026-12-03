@@ -216,3 +216,20 @@ test('detects runtime hook aliases, namespace access, re-exports and dynamic imp
     ],
   )
 })
+
+test('restricts the room read adapter to history windows and read receipts', () => {
+  const client = 'src/lib/ag-ui/room-client.ts'
+  const adapter = 'src/components/chat/presets/room-history-access.ts'
+  const imports = "import { readRoomHistory as history, reportRoomRead } from '@/lib/ag-ui/room-client'"
+  const code = { [client]: 'export const readRoomHistory = () => {}', [adapter]: imports }
+  assert.deepEqual(scan(code), [])
+  assert.deepEqual(scan({
+    ...code,
+    [adapter]: [
+      imports,
+      'export { history }',
+      "import { observeRoom } from '@/lib/ag-ui/room-client'",
+      "export { reportRoomRead } from '@/lib/ag-ui/room-client'",
+    ].join('\n'),
+  }), Array(3).fill(`room-chat-boundary:${adapter}:${client}`))
+})

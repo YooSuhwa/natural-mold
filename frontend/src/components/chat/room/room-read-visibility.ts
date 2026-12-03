@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
-import { readRoomHistory, reportRoomRead } from '@/lib/ag-ui/room-client'
+import { readVisibleWindow, acknowledgeVisibleRows } from '../presets/room-history-access'
 import { currentOrgScope, signalForOrgScope } from '@/lib/org-scope/org-scope-signal'
 
 const selector = 'article[data-moldy-message-id][data-room-side="other"]'
@@ -48,7 +48,6 @@ export function useRoomReadVisibility(
     const controller = new AbortController()
     const signal =
       signalForOrgScope(currentOrgScope(), '/api/rooms', controller.signal) ?? controller.signal
-    const scope = { roomId, threadId, assignmentId: null }
     const intersecting = new Set<HTMLElement>()
     const watched = new Set<HTMLElement>()
     const dwell = new Map<HTMLElement, Seen>()
@@ -63,19 +62,14 @@ export function useRoomReadVisibility(
       if (!anchor || sending || signal.aborted) return
       sending = true
       try {
-        const page = await readRoomHistory(
-          scope,
-          { direction: 'around', value: anchor.id },
-          signal,
-          { readEvidence: true, viewerCursor: anchor.cursor },
-        )
+        const page = await readVisibleWindow(roomId, threadId, anchor, signal)
         const window = page.readWindow
         const covered = page.messages.filter((m) => pending.get(m.id)?.version === m.version)
         const observed = covered.flatMap((m) =>
           window?.rows[m.id] ? [{ messageId: m.id, proof: window.rows[m.id] }] : [],
         )
         if (window && observed.length)
-          await reportRoomRead(scope, window.token, { observed }, signal)
+          await acknowledgeVisibleRows(roomId, threadId, window.token, observed, signal)
         signal.throwIfAborted()
         for (const message of covered) pending.delete(message.id)
         // A row edited during the read needs a fresh dwell for its new version.

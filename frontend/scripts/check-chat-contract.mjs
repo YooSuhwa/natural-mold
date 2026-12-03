@@ -16,6 +16,11 @@ const runtime = 'src/lib/ag-ui/use-chat-session.ts'
 const roomPreset = 'src/components/chat/presets/room-chat.tsx'
 const roomTimeline = 'src/components/chat/presets/room-timeline.tsx'
 const roomMetadata = 'src/components/chat/presets/room-metadata-command.ts'
+const roomHistory = 'src/components/chat/presets/room-history-access.ts'
+const adapterBindings = new Map([
+  [roomMetadata, new Set(['submitRoomCommand'])],
+  [roomHistory, new Set(['readRoomHistory', 'reportRoomRead'])],
+])
 const roomClient = 'src/lib/ag-ui/room-client.ts'
 const roomStore = 'src/lib/ag-ui/room-store.ts'
 const runtimeHooks = new Map([
@@ -85,8 +90,8 @@ export function scanChatContract(root) {
     )
     const namespaces = new Set()
     const sdkNamespaces = new Map()
-    const metadataCommandImports = new Set()
-    const metadataExports = []
+    const adapterImports = new Set()
+    const adapterExports = []
     const hasRoomBase = /\/api\/rooms\/|\broomPath\s*\(/.test(source.text)
     const primitives = new Set()
     const report = (rule, detail, node) => {
@@ -127,12 +132,11 @@ export function scanChatContract(root) {
         report('ag-ui-agent', target, node)
       }
       if ((target === roomClient || target === roomStore) && file !== roomPreset) {
-        // The settings form accepts text using the same receipt protocol, but
-        // its adapter has no reason to observe a room or expose the generic API.
-        const metadataWriter =
-          file === roomMetadata && target === roomClient && ts.isImportDeclaration(node) &&
-          !node.importClause?.name && names?.length === 1 && names[0] === 'submitRoomCommand'
-        if (metadataWriter) metadataCommandImports.add(bindings[0].name.text)
+        const allowed = adapterBindings.get(file)
+        if (allowed && target === roomClient && ts.isImportDeclaration(node) &&
+          !node.importClause?.name && names?.length && names.every((name) => allowed.has(name))) {
+          for (const binding of bindings) adapterImports.add(binding.name.text)
+        }
         else if (file !== roomClient || target !== roomStore)
           report('room-chat-boundary', target, node)
       }
@@ -171,9 +175,9 @@ export function scanChatContract(root) {
         if (!names || names.length) checkModule(node.moduleSpecifier, node, names)
       }
       if (
-        file === roomMetadata && ts.isExportDeclaration(node) && !node.isTypeOnly &&
+        adapterBindings.has(file) && ts.isExportDeclaration(node) && !node.isTypeOnly &&
         !node.moduleSpecifier && node.exportClause && ts.isNamedExports(node.exportClause)
-      ) metadataExports.push(node)
+      ) adapterExports.push(node)
       if (
         ts.isCallExpression(node) &&
         node.expression.kind === ts.SyntaxKind.ImportKeyword &&
@@ -223,11 +227,11 @@ export function scanChatContract(root) {
       ) {
         const path = pathPattern(node)
         const roomRoute =
-          /(?:\/api|^\*?)\/rooms\/[^/?#]+(?:\/assignments\/[^/?#]+)?\/(ag-ui|snapshot|history|commands)(?:[/?#]|$)/.exec(path)
+          /(?:\/api|^\*?)\/rooms\/[^/?#]+(?:\/assignments\/[^/?#]+)?\/(ag-ui|snapshot|history|commands|read)(?:[/?#]|$)/.exec(path)
         // A shared room base may already contain the room ID. Check the
         // relative suffix too, without granting the room client personal URLs.
         const suffix =
-          /^\*?\/(?:assignments\/[^/?#]+\/)?(ag-ui|snapshot|history|commands)(?:[/?#]|$)/.exec(path)
+          /^\*?\/(?:assignments\/[^/?#]+\/)?(ag-ui|snapshot|history|commands|read)(?:[/?#]|$)/.exec(path)
         const relativeRoom =
           suffix && (hasRoomBase || (suffix[1] === 'ag-ui' && !standardWire.has(file)))
         const roomOperation = roomRoute?.[1] ?? (relativeRoom ? suffix[1] : undefined)
@@ -261,9 +265,9 @@ export function scanChatContract(root) {
       ts.forEachChild(node, visit)
     }
     visit(source)
-    for (const node of metadataExports) {
+    for (const node of adapterExports) {
       if (node.exportClause.elements.some((item) =>
-        !item.isTypeOnly && metadataCommandImports.has((item.propertyName ?? item.name).text)))
+        !item.isTypeOnly && adapterImports.has((item.propertyName ?? item.name).text)))
         report('room-chat-boundary', roomClient, node)
     }
   }

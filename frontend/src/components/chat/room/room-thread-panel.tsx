@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ArrowLeftIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
-import { readRoomHistory } from '@/lib/ag-ui/room-client'
+import { readThreadPage } from '../presets/room-history-access'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type { RoomPage, RoomTimelineAssignment, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
 import { RoomMessageRow } from './room-rows'
@@ -59,14 +59,14 @@ export function RoomThreadPanel({
 
   useEffect(() => {
     const controller = new AbortController()
-    const scope = { roomId, assignmentId: null, threadId }
-    void readRoomHistory(scope, request, controller.signal)
+    void readThreadPage(roomId, threadId, request, controller.signal)
       .then(async (result) => {
         const root =
           result.messages.find((m) => m.id === threadId) ??
           (
-            await readRoomHistory(
-              scope,
+            await readThreadPage(
+              roomId,
+              threadId,
               { direction: 'around', value: threadId },
               controller.signal,
               { limit: 1, viewerCursor: result.cursor },

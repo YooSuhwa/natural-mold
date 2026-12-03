@@ -12,7 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { readRoomHistory, reportRoomRead } from '@/lib/ag-ui/room-client'
+import { readRoomMarkToken, markRoomWindow } from '@/components/chat/presets/room-history-access'
 
 export function RoomReadMenu({ roomId, name }: { roomId: string; name: string }) {
   const t = useTranslations('roomsList')
@@ -33,12 +33,9 @@ export function RoomReadMenu({ roomId, name }: { roomId: string; name: string })
     if (!open) return
     const reader = new AbortController()
     fetching.current = reader
-    void readRoomHistory({ roomId, assignmentId: null }, null, reader.signal, {
-      readEvidence: true,
-      limit: 1,
-    })
-      .then((page) => {
-        if (!reader.signal.aborted && page.readWindow) setToken(page.readWindow.token)
+    void readRoomMarkToken(roomId, reader.signal)
+      .then((token) => {
+        if (!reader.signal.aborted && token) setToken(token)
       })
       .catch(() => {
         if (!reader.signal.aborted) toast.error(t('markReadFailed'))
@@ -50,7 +47,7 @@ export function RoomReadMenu({ roomId, name }: { roomId: string; name: string })
     const writer = new AbortController()
     sending.current = writer
     try {
-      await reportRoomRead({ roomId, assignmentId: null }, token, { markAll: true }, writer.signal)
+      await markRoomWindow(roomId, token, writer.signal)
       if (!writer.signal.aborted) toast.success(t('markedRead'))
     } catch {
       if (!writer.signal.aborted) toast.error(t('markReadFailed'))
