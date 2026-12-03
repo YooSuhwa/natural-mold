@@ -243,6 +243,7 @@ export const roomScope = z.strictObject({
 })
 export const roomCursor = z.string().min(1)
 export const roomPage = roomScope.extend({
+  firstUnreadId: id.optional(),
   threadId: id.optional(),
   assignmentId: id.nullish().transform((value) => value ?? null),
   messages: z.array(roomMessage),

@@ -26,6 +26,7 @@ from app.exceptions import AppError
 from app.models.room import Room, RoomInstructionVersion, RoomMemberPeriod
 from app.models.room_journal import RoomCommandReceipt
 from app.schemas.room import RoomDetail, RoomPage, RoomSummary
+from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.room_file_materials import instruction_file_ids, visible_instruction_file_ids
 
 
@@ -195,6 +196,20 @@ async def room_detail(
     return RoomDetail.model_validate(
         {
             **summary.model_dump(),
+            "location_scope": ag_ui_request_digest(
+                [
+                    str(value)
+                    for value in (
+                        actor.tenant_id,
+                        actor.org_id,
+                        actor.user_id,
+                        room_id,
+                        latest.member_period,
+                    )
+                ]
+            )
+            if latest.member_period
+            else None,
             "owner_user_id": current.user_id,
             "permissions": permissions,
             "metadata_version": latest.metadata_version,

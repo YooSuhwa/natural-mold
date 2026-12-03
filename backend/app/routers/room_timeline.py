@@ -113,12 +113,13 @@ async def room_history(
     around: UUID | None = None,
     after: Cursor = None,
     bidirectional: bool = False,
+    first_unread: bool = False,
     read_evidence: bool = False,
     viewer_cursor: Cursor = None,
     limit: PageSize = 50,
 ) -> RoomHistoryPage:
     response.headers["Cache-Control"] = "private, no-store"
-    if sum(value is not None for value in (before, around, after)) > 1:
+    if sum(value is not None for value in (before, around, after)) + first_unread > 1:
         raise AppError("ROOM_PAGE_CONFLICT", "조회할 위치를 하나만 지정해 주세요.", status=422)
     return await opened.reader.snapshot(
         opened.actor,
@@ -127,6 +128,7 @@ async def room_history(
         None,
         before=before,
         thread_id=thread,
+        first_unread=first_unread,
         read_evidence=read_evidence,
         viewer_cursor=viewer_cursor,
         bidirectional=bidirectional or thread is not None or after is not None,

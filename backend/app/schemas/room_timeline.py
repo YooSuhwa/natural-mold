@@ -188,6 +188,7 @@ class RoomReadReport(_TimelineModel):
 
 
 class RoomHistoryPage(RoomTimelineSnapshot):
+    first_unread_id: UUID | None = None
     read_window: RoomReadWindow | None = None
     thread_id: UUID | None = None
     after_cursor: str | None = None

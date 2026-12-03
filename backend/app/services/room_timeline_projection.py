@@ -393,16 +393,18 @@ async def follows_read_thread(
     return False
 
 
-async def previous_read_candidate(
+async def adjacent_read_candidate(
     db: AsyncSession,
     actor: OrgContext,
     scope: TimelineScope,
     *,
     through: int,
-    before: int,
+    boundary: int,
     joined: int,
-) -> int:
-    """Find the preceding visible message that counts for this recipient."""
+    forward: bool,
+    observed: list[list[int]] | None = None,
+) -> tuple[int, UUID] | None:
+    """Return the closest permitted incoming message on the requested side."""
     query = _latest(scope, through)
     position = query.selected_columns.position
     query = query.where(
@@ -410,18 +412,18 @@ async def previous_read_candidate(
         RoomEvent.audience == "room",
         RoomEvent.kind.in_((*_MESSAGES, "result.published")),
     )
-    while before > joined:
-        rows = await _take(db, actor, scope, query.where(position < before), 16)
+    for start, end in observed or []:
+        query = query.where(or_(position <= start, position > end))
+    while True:
+        side = position > boundary if forward else position < boundary
+        rows = await _take(db, actor, scope, query.where(side), 16, ascending=forward)
         for offset, bundle in rows:
-            if any(
-                isinstance(item, RoomTimelineMessage) and is_unread_candidate(item)
-                for item in bundle
-            ):
-                return offset
+            for item in bundle:
+                if isinstance(item, RoomTimelineMessage) and is_unread_candidate(item):
+                    return offset, item.id
         if len(rows) < 16:
-            break
-        before = rows[-1][0]
-    return joined
+            return None
+        boundary = rows[-1][0]
 
 
 async def project_timeline_page(

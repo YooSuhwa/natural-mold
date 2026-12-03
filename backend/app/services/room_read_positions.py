@@ -22,9 +22,9 @@ from app.services.room_timeline_messages import visible_thread_root
 from app.services.room_timeline_projection import (
     TimelinePage,
     TimelineScope,
+    adjacent_read_candidate,
     follows_read_thread,
     is_unread_candidate,
-    previous_read_candidate,
     timeline_scope,
 )
 
@@ -69,9 +69,10 @@ async def issue_read_window(
         if position <= joined or not is_unread_candidate(message):
             continue
         if previous is None:
-            previous = await previous_read_candidate(
-                db, actor, scope, through=through, before=position, joined=joined
+            candidate = await adjacent_read_candidate(
+                db, actor, scope, through=through, boundary=position, joined=joined, forward=False
             )
+            previous = candidate[0] if candidate else joined
         rows[message.id] = seal_position(
             actor,
             scope.room_id,
@@ -82,6 +83,47 @@ async def issue_read_window(
         )
         previous = position
     return RoomReadWindow(token=token, rows=rows)
+
+
+def _position(scope: TimelineScope) -> Select[tuple[RoomReadPosition]]:
+    p = RoomReadPosition
+    return select(p).where(
+        p.period_id == scope.period_id,
+        p.tenant_id == scope.tenant_id,
+        p.org_id == scope.org_id,
+        p.room_id == scope.room_id,
+        p.thread_id == scope.thread_id,
+    )
+
+
+async def first_unread_message(
+    db: AsyncSession, actor: OrgContext, scope: TimelineScope, through: int
+) -> UUID | None:
+    period = await db.scalar(_period(scope))
+    if period is None:
+        raise room_not_found()
+    joined = period.joined_seq
+    if not await follows_read_thread(db, actor, scope, through=through, joined=joined):
+        return None
+    read = await db.scalar(_position(scope))
+    boundary, observed = joined, []
+    if read and read.visibility_digest == scope.visibility_digest:
+        boundary = max(joined, read.last_read_seq)
+        if read.pending_until and read.pending_until.replace(tzinfo=UTC) > datetime.now(UTC):
+            observed = read.pending
+    if boundary >= through:
+        return None
+    candidate = await adjacent_read_candidate(
+        db,
+        actor,
+        scope,
+        through=through,
+        boundary=boundary,
+        joined=joined,
+        forward=True,
+        observed=observed,
+    )
+    return candidate[1] if candidate else None
 
 
 def merge_observations(frontier: int, intervals: list[list[int]]) -> tuple[int, list[list[int]]]:
@@ -135,15 +177,7 @@ async def record_room_read(
             ranges.append([row.position, row.through])
         if report.mark_all:
             ranges.append([period.joined_seq, window.through])
-        read = await db.scalar(
-            select(RoomReadPosition).where(
-                RoomReadPosition.period_id == period.id,
-                RoomReadPosition.tenant_id == actor.tenant_id,
-                RoomReadPosition.org_id == actor.org_id,
-                RoomReadPosition.room_id == room_id,
-                RoomReadPosition.thread_id == report.thread_id,
-            )
-        )
+        read = await db.scalar(_position(scope))
         if read is None:
             read = RoomReadPosition(
                 tenant_id=actor.tenant_id,

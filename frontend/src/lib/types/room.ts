@@ -22,6 +22,7 @@ export interface RoomSummary extends RoomLifecycle {
 }
 
 export interface RoomDetail extends RoomSummary {
+  location_scope?: string | null
   metadata_version?: number
   instructions?: string | null
   instruction_version?: number

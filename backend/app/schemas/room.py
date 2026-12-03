@@ -43,6 +43,7 @@ class RoomSummary(BaseModel):
 
 
 class RoomDetail(RoomSummary):
+    location_scope: str | None = None
     owner_user_id: UUID
     permissions: list[str]
     metadata_version: int = 0

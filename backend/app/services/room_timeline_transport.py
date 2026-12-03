@@ -24,7 +24,7 @@ from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
-from app.services.room_read_positions import issue_read_window
+from app.services.room_read_positions import first_unread_message, issue_read_window
 from app.services.room_timeline_audience import (
     DENIED,
     RESET,
@@ -113,6 +113,7 @@ class RoomTimelineTransport:
         thread_id: UUID | None = None,
         bidirectional: bool = False,
         read_evidence: bool = False,
+        first_unread: bool = False,
         viewer_cursor: str | None = None,
         around: UUID | None = None,
         after: str | None = None,
@@ -131,16 +132,18 @@ class RoomTimelineTransport:
                 )
                 if viewer.through > horizon:
                     raise snapshot_required()
-            page, through = await snapshot_page(
-                db,
-                actor,
-                scope,
-                horizon,
-                limit=limit,
-                before=before,
-                around=around,
-                after=after,
-            )
+            through, page = horizon, None
+            if not first_unread:
+                page, through = await snapshot_page(
+                    db,
+                    actor,
+                    scope,
+                    horizon,
+                    limit=limit,
+                    before=before,
+                    around=around,
+                    after=after,
+                )
         # Resolve the recipient again at the serving boundary. Private items/grants can
         # disappear without any room-visible epoch changing.
         async with self._section(actor) as db:
@@ -149,8 +152,10 @@ class RoomTimelineTransport:
                 db, actor, room_id=room_id, assignment_id=assignment_id, thread_id=thread_id
             )
             _check_scope(scope, fresh)
+            unread = await first_unread_message(db, actor, fresh, through) if first_unread else None
             if (
-                read_evidence
+                page is None
+                or read_evidence
                 or assignment_id
                 or thread_id
                 or page.items
@@ -165,7 +170,7 @@ class RoomTimelineTransport:
                     through,
                     limit=limit,
                     before=before,
-                    around=around,
+                    around=unread or around,
                     after=after,
                 )
             window = (
@@ -176,6 +181,7 @@ class RoomTimelineTransport:
         if not bidirectional:
             page.next_after = None
         response = snapshot_response(actor, fresh, page, through)
+        response.first_unread_id = unread
         response.read_window = window
         return response
 

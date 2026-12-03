@@ -72,6 +72,8 @@ export function readRoomPage(store: RoomReadScope, input: unknown): RoomPage {
   const page = roomPage.parse(input)
   checkScope(store, page)
   requireMatch(store.threadId === page.threadId)
+  if (page.firstUnreadId)
+    requireMatch(page.messages.some((m) => m.id === page.firstUnreadId && !m.author.isSelf))
   for (const author of page.participants) checkAuthor(store.roomId, author)
   for (const message of page.messages) {
     requireMatch(!store.threadId || store.threadId === message.threadId)

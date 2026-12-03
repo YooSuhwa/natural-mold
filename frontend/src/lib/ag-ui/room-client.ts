@@ -190,7 +190,12 @@ export async function readRoomHistory(
   scope: RoomReadScope,
   position: { direction: 'around' | 'before' | 'after'; value: string } | null,
   lifetime: AbortSignal,
-  options?: { readEvidence?: boolean; limit?: number; viewerCursor?: string },
+  options?: {
+    firstUnread?: boolean
+    readEvidence?: boolean
+    limit?: number
+    viewerCursor?: string
+  },
 ) {
   if (scope.assignmentId)
     throw new RoomSnapshotRequired('Assignment scope cannot read room history.')
@@ -199,6 +204,7 @@ export async function readRoomHistory(
   const query = new URLSearchParams()
   if (scope.threadId) query.set('thread', scope.threadId)
   if (position) query.set(position.direction, position.value)
+  if (options?.firstUnread) query.set('first_unread', 'true')
   query.set('bidirectional', 'true')
   if (options?.readEvidence) query.set('read_evidence', 'true')
   if (options?.limit) query.set('limit', String(options.limit))
