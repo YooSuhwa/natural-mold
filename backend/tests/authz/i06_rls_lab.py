@@ -60,7 +60,7 @@ def _seed_companies(admin: Engine, *tenants: UUID) -> None:
 
 
 @contextmanager
-def rls_lab() -> Iterator[RlsLab]:
+def rls_lab(*, revision: str = "head") -> Iterator[RlsLab]:
     source = make_url(os.environ["INTEGRATION_DATABASE_URL"])
     database = "moldy_pg_lane_i06_" + uuid4().hex
     role, password = "moldy_i06_app_" + uuid4().hex[:12], uuid4().hex
@@ -85,7 +85,7 @@ def rls_lab() -> Iterator[RlsLab]:
             patch.setattr(settings, "migration_database_url", async_url(target))
             # env.py drives asyncio.run; keep it off any running event loop.
             with ThreadPoolExecutor(1) as pool:
-                pool.submit(command.upgrade, config, "head").result()
+                pool.submit(command.upgrade, config, revision).result()
         lab = RlsLab(admin, target, app_url, role, uuid4(), uuid4())
         _seed_companies(admin, lab.tenant_a, lab.tenant_b)
         yield lab

@@ -105,6 +105,16 @@ from app.models.room import (
     RoomInstructionVersion,
     RoomMemberPeriod,
 )
+from app.models.room_assignment_status import RoomAssignmentStatusOutbox
+from app.models.room_file import (
+    RoomFileCandidate,
+    RoomFileObject,
+    RoomFilePublication,
+    RoomMessageFile,
+    RoomMessageFileOutput,
+)
+from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
+from app.models.room_result import RoomAssignmentResult
 from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
@@ -239,15 +249,25 @@ __all__ = [
     "Room",
     "RoomAgent",
     "RoomFileVersion",
+    "RoomFileCandidate",
+    "RoomFileObject",
+    "RoomFilePublication",
+    "RoomMessageFile",
+    "RoomMessageFileOutput",
     "RoomInstructionVersion",
     "RoomMemberPeriod",
     "RoomAssignment",
     "RoomAssignmentRun",
+    "RoomAssignmentStatusOutbox",
+    "RoomAssignmentResult",
     "RoomDelivery",
     "RoomExecutionBinding",
     "RoomMessage",
     "RoomQuestionWait",
     "RoomRequest",
+    "RoomCommandReceipt",
+    "RoomEvent",
+    "RoomMessageVersion",
     "RoomRouterCall",
     "RoomTask",
     "RoomWorkCommand",

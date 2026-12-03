@@ -33,7 +33,11 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
         UniqueConstraint("id", "org_id", "tenant_id", name="uq_rooms_scope"),
         CheckConstraint("deleted_at IS NOT NULL OR user_id IS NOT NULL", name="ck_rooms_owner"),
         CheckConstraint("response_mode IN ('mention_only','suggest')", name="ck_rooms_response"),
+        CheckConstraint(
+            "journal_seq >= 0 AND journal_visibility_version >= 0", name="ck_room_journal_counter"
+        ),
         CheckConstraint("work_generation >= 0", name="ck_rooms_work_generation"),
+        CheckConstraint("metadata_version >= 0", name="ck_rooms_metadata_version"),
         CheckConstraint("spend_cap_usd IS NULL OR spend_cap_usd >= 0", name="ck_rooms_spend_cap"),
         Index("ix_rooms_org_activity", "org_id", "last_activity_at", "id"),
         Index("ix_rooms_owner", "user_id", "org_id"),
@@ -51,6 +55,9 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
     )
     name: Mapped[str | None] = mapped_column(String(200))
     purpose: Mapped[str | None] = mapped_column(Text)
+    metadata_version: Mapped[int] = mapped_column(server_default="0")
+    journal_seq: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    journal_visibility_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
     work_generation: Mapped[int] = mapped_column(server_default="0")
     spend_cap_usd: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
     response_mode: Mapped[str] = mapped_column(String(24), server_default="mention_only")
@@ -119,11 +126,32 @@ class RoomInstructionVersion(_RoomChild, Created, Base):
     __table_args__ = (
         _room_fk("room_instruction_versions"),
         UniqueConstraint("room_id", "version", name="uq_room_instruction_version"),
+        UniqueConstraint("room_id", "id", name="uq_room_instruction_scope"),
+        UniqueConstraint("receipt_id", name="uq_room_instruction_receipt"),
+        ForeignKeyConstraint(
+            ["room_id", "receipt_id"],
+            ["room_command_receipts.room_id", "room_command_receipts.id"],
+            name="fk_room_instruction_receipt",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         CheckConstraint("version >= 1", name="ck_room_instruction_version"),
+        CheckConstraint(
+            "(receipt_id IS NULL AND body_digest IS NULL AND policy_version IS NULL "
+            "AND policy_semantic_digest IS NULL AND detector_version IS NULL) OR "
+            "(receipt_id IS NOT NULL AND body_digest IS NOT NULL AND policy_version IS NOT NULL "
+            "AND policy_semantic_digest IS NOT NULL AND detector_version IS NOT NULL)",
+            name="ck_room_instruction_proof",
+        ),
     )
 
     version: Mapped[int] = mapped_column()
     body: Mapped[str] = mapped_column(Text)
+    receipt_id: Mapped[UUID | None] = mapped_column()
+    body_digest: Mapped[str | None] = mapped_column(String(64))
+    policy_version: Mapped[str | None] = mapped_column(String(64))
+    policy_semantic_digest: Mapped[str | None] = mapped_column(String(64))
+    detector_version: Mapped[str | None] = mapped_column(String(128))
     created_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL", name="fk_room_instruction_actor")
     )
@@ -133,6 +161,7 @@ class RoomFileVersion(_RoomChild, Created, Base):
     __tablename__ = "room_file_versions"
     __table_args__ = (
         _room_fk("room_file_versions"),
+        Index("uq_room_file_version_scope", "room_id", "id", unique=True),
         UniqueConstraint("room_id", "file_id", "version", name="uq_room_file_version"),
         CheckConstraint("version >= 1", name="ck_room_file_version"),
         CheckConstraint("byte_size >= 0", name="ck_room_file_size"),

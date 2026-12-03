@@ -47,6 +47,11 @@ REDACTED: Final = "<redacted>"
 # token digests, MCP env/header values); every ``*_encrypted`` column is added too.
 SECRET_COLUMNS: Final[Mapping[str, frozenset[str]]] = {
     "conversation_runs": frozenset({"owner_token"}),
+    # Company export has no recipient-specific room content authorization.
+    "room_assignment_results": frozenset({"body", "approved_body"}),
+    "room_message_versions": frozenset({"body", "body_digest"}),
+    "room_messages": frozenset({"body", "author_name_snapshot", "body_digest"}),
+    "room_command_receipts": frozenset({"request_digest"}),
     "credentials": frozenset({"data_encrypted"}),
     "mcp_servers": frozenset({"env_vars", "headers"}),
     "agent_api_keys": frozenset({"key_hash"}),

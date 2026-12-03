@@ -324,6 +324,13 @@ async def delete_user(
     await lock_erased_room_runs(db, user_id)
     await _cleanup_locked_history(db, user_id, history)
     conversations, upload_paths = await _account_files(db, user_id)
+    from app.models.room_work import RoomMessage
+
+    await db.execute(
+        update(RoomMessage)
+        .where(RoomMessage.author_user_id == user_id, RoomMessage.author_name_snapshot.is_not(None))
+        .values(author_name_snapshot=None)
+    )
     await retain_erased_room_usage(db, user_id)
     await db.delete(user)
     await db.flush()

@@ -9,6 +9,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -240,6 +241,7 @@ class RoomAssignmentRun(_TaskRecord, Created, Base):
     conversation_id: Mapped[UUID] = mapped_column()
     run_id: Mapped[UUID] = mapped_column()
     request_run_number: Mapped[int] = mapped_column()
+    room_output_public_eligible: Mapped[bool] = mapped_column(server_default=false())
     turn_kind: Mapped[str] = mapped_column(String(16), server_default="requester")
     # Provider moderation has no token/cost receipt; retain each charge obligation.
     unmeasured_aux_calls: Mapped[int] = mapped_column(server_default="0")
