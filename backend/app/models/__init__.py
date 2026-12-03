@@ -115,6 +115,7 @@ from app.models.room_file import (
 )
 from app.models.room_instruction_file import RoomInstructionFile
 from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
+from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_progress import RoomProgressSource
 from app.models.room_read import RoomReadPosition
 from app.models.room_result import RoomAssignmentResult
@@ -275,6 +276,7 @@ __all__ = [
     "RoomCommandReceipt",
     "RoomEvent",
     "RoomMessageVersion",
+    "RoomPeerDelegation",
     "RoomRouterCall",
     "RoomSupplement",
     "RoomTask",

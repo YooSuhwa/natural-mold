@@ -243,7 +243,7 @@ async def tool_risk_from_settings(
     tenant_id: uuid.UUID,
     tenant_settings: dict[str, Any] | None,
     *,
-    resource_key: str | None = None,
+    resource_key: str | tuple[str, ...] | None = None,
 ) -> ToolRiskPolicy | None:
     """Resolve the company's current tool policies from its settings projection."""
     saved = policy_from_settings(tenant_settings)
@@ -267,7 +267,7 @@ def row_policy(row: ResourcePolicy) -> ToolPolicy:
 
 
 async def tool_policies(
-    db: AsyncSession, tenant_id: uuid.UUID, *, resource_key: str | None = None
+    db: AsyncSession, tenant_id: uuid.UUID, *, resource_key: str | tuple[str, ...] | None = None
 ) -> dict[str, ToolPolicy]:
     """The company-wide policy of each tool or MCP server, by resource key.
 
@@ -281,7 +281,8 @@ async def tool_policies(
         .limit(MAX_TOOL_POLICIES)
     )
     if resource_key is not None:
-        statement = statement.where(ResourcePolicy.resource_key == resource_key).execution_options(
+        keys = (resource_key,) if isinstance(resource_key, str) else resource_key
+        statement = statement.where(ResourcePolicy.resource_key.in_(keys)).execution_options(
             populate_existing=True
         )
     rows = await db.scalars(statement)

@@ -1,6 +1,6 @@
 # Moldy PRD
 
-<!-- project-current-source: migration=i91_room_auto_mode; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
+<!-- project-current-source: migration=i92_room_peer_delegations; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
 
 > Last updated: 2026-09-10
 > Version: v0.7
