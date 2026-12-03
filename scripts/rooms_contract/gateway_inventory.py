@@ -180,8 +180,14 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_timeline_messages:_current",
         "services/room_timeline_messages:render_group_public_post",
     },
-    "prepare_group_public_posts": {"services/room_timeline_projection:project_common_public_posts"},
-    "render_group_public_post": {"services/room_timeline_projection:project_common_public_posts"},
+    "prepare_group_public_posts": {
+        "services/room_timeline_projection:_take",
+        "services/room_timeline_projection:project_common_public_posts",
+    },
+    "render_group_public_post": {
+        "services/room_timeline_projection:_take",
+        "services/room_timeline_projection:project_common_public_posts",
+    },
     "project_common_public_posts": {"services/room_timeline_fanout:RoomPublicPostFanout._project"},
     "load_current_room_message_source": {
         "services/room_answer_access:_anchor",

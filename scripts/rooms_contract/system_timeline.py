@@ -135,6 +135,10 @@ ENTRIES = {
         "journal",
         "for_frame RoomEvent SessionTenant project_common_public_posts encode_group ensure_open",
     ),
+    "services.room_timeline_projection._take": (
+        "journal",
+        "prepare_group_public_posts render_group_public_post _page_bundle",
+    ),
     "services.room_timeline_projection.project_common_public_posts": (
         "journal",
         "get_run_secrets require_actor prepare_group_public_posts render_group_public_post "
@@ -339,6 +343,11 @@ FORWARDED = {
         "project_common_public_posts(db, events, "
         "[(reader.actor, reader.scope) for reader in readers])",
         "encode_group(reader.actor, reader.scope, event, projections[event.id][i])",
+    ),
+    "services.room_timeline_projection._take": (
+        "prepare_group_public_posts(db, actor, scope, candidates)",
+        "render_group_public_post(actor, scope, post)",
+        "_page_bundle(db, actor, scope, event)",
     ),
     "services.room_timeline_projection.project_common_public_posts": (
         "access.require_actor(recipient)",

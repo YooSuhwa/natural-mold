@@ -265,6 +265,7 @@ async def test_preheader_authority_outage_returns_retry_without_stream_or_cursor
     )
 
 
+@pytest.mark.usefixtures("concurrent_sqlite_sessions")
 async def test_live_readers_of_one_plain_post_share_one_signed_source_resolution(
     raw_test_app: FastAPI, db: AsyncSession, writer: RoomWriter
 ) -> None:
