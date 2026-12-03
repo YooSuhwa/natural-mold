@@ -53,17 +53,21 @@ function useRoomObservation(
     active.current = signal
     const location = locationScope && !assignmentId ? roomViewLocation(locationScope) : null
     const params = new URLSearchParams(window.location.search)
-    const explicit =
+    let explicit =
       !params.has('thread') && !params.has('panel') && !params.has('assignment')
         ? canonicalRoomId(params.get('msg') ?? '')
         : null
     const enter = location
-      ? (signal: AbortSignal) =>
-          resolveRoomEntry(location, explicit, (id, firstUnread) =>
+      ? async (signal: AbortSignal) => {
+          const entry = await resolveRoomEntry(location, explicit, (id, firstUnread) =>
             readRoomHistory(store, id ? { direction: 'around', value: id } : null, signal, {
               firstUnread,
             }),
           )
+          signal.throwIfAborted()
+          explicit = null
+          return entry
+        }
       : undefined
     void observeRoom(store, signal, enter).catch(() => {
       if (!signal.aborted) store.clear('error')

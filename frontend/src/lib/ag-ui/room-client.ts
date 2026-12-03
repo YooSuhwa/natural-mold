@@ -119,7 +119,12 @@ async function observeOnce(
     )
   } catch (error) {
     signal.throwIfAborted()
-    if (error instanceof RoomReadDenied || error instanceof TypeError) throw error
+    if (
+      error instanceof RoomReadDenied ||
+      error instanceof TypeError ||
+      (error instanceof DOMException && error.name === 'AbortError')
+    )
+      throw error
     throw new RoomSnapshotRequired()
   }
 }
