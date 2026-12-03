@@ -40,11 +40,17 @@ class RoomProposalPreview(BaseModel):
     max_cost_usd: str | None
 
 
+class RoomRoutingThread(BaseModel):
+    thread_id: UUID
+    message_id: UUID
+
+
 class RoomRoutingChoices(BaseModel):
     candidate_ids: list[UUID]
     can_invite: bool
     recommended_id: UUID | None = None
     existing_task_id: UUID | None = None
+    existing_thread: RoomRoutingThread | None = None
 
 
 class RoomWorkItem(BaseModel):

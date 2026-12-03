@@ -1,6 +1,7 @@
 """Call the configured text_primary through a loopback provider and verify one charged decision."""
 
 # ruff: noqa: S101 -- assertions are acceptance criteria.
+import asyncio
 import json
 from dataclasses import replace
 from decimal import Decimal
@@ -19,7 +20,7 @@ from app.models.token_usage import TokenUsage
 from room_http import checked
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from timeline_client import command, command_input
+from timeline_client import command, command_input, post
 from timeline_stack import TimelineStack
 from work_fixture_seed import _isolated_admin
 from work_fixtures import WorkFixture
@@ -72,6 +73,18 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         assert target in {row["id"] for row in data["candidates"]}
         calls.append(body["model"])
         verdict = {"kind": "suggest", "candidate_id": target, "task_id": None, "confidence": "high"}
+        raw = json.dumps(verdict)
+        if data["request"] == "앞선 작업의 같은 표를 수정해 주세요":
+            prior = next(row for row in data["existing_tasks"] if row["agent_id"] == target)
+            raw = json.dumps({**verdict, "kind": "existing_task", "task_id": prior["id"]})
+        elif data["request"] == "두 분야에 걸친 요청":
+            raw = json.dumps({**verdict, "confidence": "low"})
+        elif data["request"] == "권한 밖 후보를 선택한 응답":
+            raw = json.dumps({**verdict, "candidate_id": str(uuid4())})
+        elif data["request"] == "형식이 깨진 응답":
+            raw = "{"
+        elif data["request"] == "지연된 응답":
+            await asyncio.sleep(6)
         return web.json_response(
             {
                 "id": "route-fixture",
@@ -81,7 +94,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": json.dumps(verdict)},
+                        "message": {"role": "assistant", "content": raw},
                         "finish_reason": "stop",
                     }
                 ],
@@ -142,8 +155,69 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 other, "GET", f"/api/rooms/{room}/work-items", 200, params={"group": "unassigned"}
             )
             assert result.json()["items"][0]["routing_choices"]["recommended_id"] == target
+            confirm = command_input(
+                room,
+                "room_assign",
+                uuid4(),
+                taskId=accepted["taskId"],
+                expectedAssignmentId=None,
+                agentId=target,
+            )
+            await command(user, room, confirm)
+            await post(user, room, "다음 주 회의 공지입니다")
+            assert calls == [model_name]
+            outcomes = {}
+            for text, expected in [
+                ("앞선 작업의 같은 표를 수정해 주세요", "existing_task"),
+                ("두 분야에 걸친 요청", "clarify"),
+                ("권한 밖 후보를 선택한 응답", "clarify"),
+                ("형식이 깨진 응답", "clarify"),
+                ("지연된 응답", "clarify"),
+            ]:
+                row, _ = await command(
+                    user,
+                    room,
+                    command_input(
+                        room,
+                        "room_post",
+                        uuid4(),
+                        text=text,
+                        requestAgent=True,
+                    ),
+                )
+                async with fx.db() as db:
+                    saved = await db.get(RoomRequest, UUID(row["requestId"]))
+                    assert saved is not None and saved.routing_verdict
+                    kind = saved.routing_verdict["kind"]
+                    assert kind == expected
+                    assert not await db.scalar(
+                        select(RoomAssignment.id).where(RoomAssignment.request_id == saved.id)
+                    )
+                    outcomes[text] = {
+                        "kind": kind,
+                        "elapsed_ms": saved.routing_verdict["elapsed_ms"],
+                    }
+                if kind == "existing_task":
+                    page = await checked(
+                        other,
+                        "GET",
+                        f"/api/rooms/{room}/work-items",
+                        200,
+                        params={"group": "unassigned"},
+                    )
+                    choices = next(
+                        item["routing_choices"]
+                        for item in page.json()["items"]
+                        if item["task_id"] == row["taskId"]
+                    )
+                    assert choices["existing_task_id"] == accepted["taskId"]
+                    assert choices["existing_thread"]["message_id"] == accepted["messageId"]
+            assert calls == [model_name] * 6
             return {
                 "physical_provider_calls": len(calls),
+                "fixed_responses": outcomes,
+                "ordinary_post_router_calls": 0,
+                "first_request_provider_calls": 1,
                 "replayed_receipt": True,
                 "observed_tokens": 28,
                 "automatic_assignments": 0,

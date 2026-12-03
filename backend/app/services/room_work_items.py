@@ -19,6 +19,7 @@ from app.schemas.room_work_items import (
     RoomProposalExecution,
     RoomProposalPreview,
     RoomRoutingChoices,
+    RoomRoutingThread,
     RoomWorkItem,
     RoomWorkItemPage,
     WorkGroup,
@@ -233,7 +234,8 @@ async def _task_items(
                 )
                 if routing.recommended_id and verdict.get("kind") == "existing_task":
                     previous = await db.scalar(
-                        select(RoomTask.id)
+                        select(RoomRequest.message_id)
+                        .select_from(RoomTask)
                         .join(RoomRequest, RoomTask.request_id == RoomRequest.id)
                         .join(RoomAssignment, RoomAssignment.task_id == RoomTask.id)
                         .where(
@@ -243,9 +245,16 @@ async def _task_items(
                             RoomRequest.member_period_id == scope.period_id,
                             RoomAssignment.is_current.is_(True),
                             RoomAssignment.agent_id == routing.recommended_id,
+                            RoomAssignment.status.in_(
+                                ("queued", "running", "waiting", "completed")
+                            ),
                         )
                     )
-                    routing.existing_task_id = previous
+                    if previous and (source := await room_work_message_label(db, scope, previous)):
+                        routing.existing_task_id = UUID(verdict["task"])
+                        routing.existing_thread = RoomRoutingThread(
+                            thread_id=source[0], message_id=previous
+                        )
             pending.routing_choices = routing
         return [pending]
     if group == "waiting" and attempt:

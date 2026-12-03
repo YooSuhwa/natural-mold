@@ -9446,6 +9446,7 @@
       "failed": "Check access to the room and the original request."
     },
     "routing": {
+      "openExisting": "Open the related task thread",
       "recommend": "Assign this request to {name}?",
       "dismiss": "Dismiss suggestion",
       "cancel": "Cancel request",

@@ -9446,6 +9446,7 @@
       "failed": "현재 룸이나 요청의 권한을 확인해 주세요."
     },
     "routing": {
+      "openExisting": "관련 작업 스레드 열기",
       "recommend": "{name}에게 이 요청을 맡길까요?",
       "dismiss": "제안 닫기",
       "cancel": "요청 취소",

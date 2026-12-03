@@ -38,6 +38,7 @@ export interface RoomWorkItem {
     can_invite: boolean
     recommended_id?: string | null
     existing_task_id?: string | null
+    existing_thread?: { thread_id: string; message_id: string } | null
   } | null
   can_build_agent?: boolean
   can_retry: boolean

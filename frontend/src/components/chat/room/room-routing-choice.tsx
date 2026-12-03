@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
+import { openRoomWorkTarget } from '@/features/rooms/room-panel-navigation'
 import { InviteRoomAgent } from '@/features/rooms/components/room-agents-panel'
 import type { RoomCommand, RoomRosterEntry } from '@/lib/ag-ui/room-types'
 import type { RoomWorkItem } from '@/lib/types/room-work'
@@ -28,6 +29,7 @@ export function RoomRoutingChoice({
   const candidates = participants.filter(
     (p) => p.kind === 'agent' && p.canRequest && choices.candidate_ids.includes(p.id),
   )
+  const previous = choices.existing_thread
   const recommended = candidates.find((p) => p.id === choices.recommended_id)
   const [inviting, setInviting] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -64,6 +66,17 @@ export function RoomRoutingChoice({
           : t(candidates.length ? 'choose' : 'empty')}
       </p>
       <div className="flex flex-wrap gap-2">
+        {previous && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              openRoomWorkTarget(roomId, previous.thread_id, previous.message_id, null)
+            }
+          >
+            {t('openExisting')}
+          </Button>
+        )}
         {candidates.map((p) => (
           <Button
             key={p.id}
