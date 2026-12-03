@@ -35,6 +35,7 @@ SCENARIOS = (
     "preflight",
     "history",
     "work_items",
+    "untargeted",
     "work_browser",
     "agent_history",
     "mentions",
