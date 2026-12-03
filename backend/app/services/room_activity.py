@@ -97,7 +97,9 @@ async def with_room_activity(
                         Room.org_id == actor.org_id,
                     )
                 )
-            ).tuples()
+            )
+            .tuples()
+            .all()
         )
         if listed
         else {}

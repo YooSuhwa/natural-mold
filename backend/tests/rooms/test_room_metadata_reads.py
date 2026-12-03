@@ -70,6 +70,26 @@ async def _created_room(
     return await db.get_one(Room, UUID(created.json()["id"])), payload
 
 
+async def test_empty_room_activity_is_opt_in(
+    raw_client: AsyncClient, db: AsyncSession, member: AuthSession
+) -> None:
+    room, _ = await _created_room(raw_client, member, db)
+    for params in ({}, {"activity": "true", "attention": "true"}):
+        page = await raw_client.get(ROOMS, params=params)
+        assert page.status_code == 200, page.text
+        [item] = page.json()["items"]
+        assert item["id"] == str(room.id)
+        if params:
+            assert item["activity"] == {
+                "unread": False,
+                "badge_count": 0,
+                "decisions": 0,
+                "running": False,
+            }
+        else:
+            assert "activity" not in item
+
+
 async def test_room_search_uses_released_names_for_matching_paging_and_pinning(
     raw_client: AsyncClient, db: AsyncSession, member: AuthSession
 ) -> None:
