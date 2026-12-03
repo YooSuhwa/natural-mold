@@ -54,7 +54,7 @@ try{
   await expect(prior.locator('[data-moldy-message-id="'+deleted+'"]')).toHaveAttribute('data-moldy-message-state','deleted')
   for (const id of [siblingMessage,randomUUID()]) {
     await openTarget(id)
-    await expect(page.getByRole('complementary',{name:'스레드',exact:true}).getByRole('status').filter({hasText:state.missingLabel ?? '메시지'})).toBeVisible()
+    await expect(page.getByRole('complementary',{name:'스레드',exact:true}).getByRole('status').filter({hasText:'이 글을 열 수 없어 다른 읽기 위치로 이동했습니다.'})).toBeVisible()
     await expect(page.locator('[data-moldy-message-id="'+id+'"]')).toHaveCount(0)
   }
   assert.equal(ack.length,1)
