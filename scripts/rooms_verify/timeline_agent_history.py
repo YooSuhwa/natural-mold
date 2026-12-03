@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from file_s17_policy import base
 from room_http import checked, revoke
 from timeline_client import command, command_input
 from timeline_read_browser import browser_probe
