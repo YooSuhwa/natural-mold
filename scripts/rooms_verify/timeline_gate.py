@@ -35,6 +35,7 @@ SCENARIOS = (
     "preflight",
     "history",
     "reads",
+    "read_browser",
     "cohort",
     "browser",
     "faults",

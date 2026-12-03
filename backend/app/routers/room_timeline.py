@@ -114,6 +114,7 @@ async def room_history(
     after: Cursor = None,
     bidirectional: bool = False,
     read_evidence: bool = False,
+    viewer_cursor: Cursor = None,
     limit: PageSize = 50,
 ) -> RoomHistoryPage:
     response.headers["Cache-Control"] = "private, no-store"
@@ -127,6 +128,7 @@ async def room_history(
         before=before,
         thread_id=thread,
         read_evidence=read_evidence,
+        viewer_cursor=viewer_cursor,
         bidirectional=bidirectional or thread is not None or after is not None,
         around=around,
         after=after,

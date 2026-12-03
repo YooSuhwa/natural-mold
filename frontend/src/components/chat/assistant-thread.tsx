@@ -191,13 +191,13 @@ export function AssistantThread({
   }, [isRoom, roomLatestMessageId])
   const openTranscriptSearch = useCallback(
     async (query: string) => {
-      if (loadOlderHistory && !olderHistoryDisabled) {
+      if (!isRoom && loadOlderHistory && !olderHistoryDisabled) {
         setOlderHistoryStatus('loading')
         setOlderHistoryStatus((await loadOlderHistory(true)) ? 'idle' : 'failed')
       }
       setSearchQuery(query)
     },
-    [loadOlderHistory, olderHistoryDisabled],
+    [isRoom, loadOlderHistory, olderHistoryDisabled],
   )
 
   useEffect(() => {
@@ -244,6 +244,8 @@ export function AssistantThread({
             scrollToBottomOnRunStart={isRoom ? false : undefined}
             scrollToBottomOnInitialize={isRoom ? false : undefined}
             scrollToBottomOnThreadSwitch={isRoom ? false : undefined}
+            data-room-read-viewport={isRoom ? true : undefined}
+            tabIndex={isRoom ? 0 : undefined}
             role={transcriptLabel ? 'region' : undefined}
             aria-label={transcriptLabel}
             className="min-h-0 flex-1 overflow-y-auto"

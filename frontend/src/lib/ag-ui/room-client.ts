@@ -190,6 +190,7 @@ export async function readRoomHistory(
   scope: RoomReadScope,
   position: { direction: 'around' | 'before' | 'after'; value: string } | null,
   lifetime: AbortSignal,
+  options?: { readEvidence?: boolean; limit?: number; viewerCursor?: string },
 ) {
   if (scope.assignmentId)
     throw new RoomSnapshotRequired('Assignment scope cannot read room history.')
@@ -199,10 +200,36 @@ export async function readRoomHistory(
   if (scope.threadId) query.set('thread', scope.threadId)
   if (position) query.set(position.direction, position.value)
   query.set('bidirectional', 'true')
+  if (options?.readEvidence) query.set('read_evidence', 'true')
+  if (options?.limit) query.set('limit', String(options.limit))
+  if (options?.viewerCursor) query.set('viewer_cursor', options.viewerCursor)
   const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
   const page = readRoomPage(scope, await response.json())
   signal.throwIfAborted()
   return page
+}
+
+type ReadAction = { markAll: true } | { observed: { messageId: string; proof: string }[] }
+
+export async function reportRoomRead(
+  scope: RoomReadScope,
+  window: string,
+  action: ReadAction,
+  lifetime: AbortSignal,
+) {
+  if (scope.assignmentId || ('markAll' in action && scope.threadId))
+    throw new RoomSnapshotRequired('Invalid room read scope.')
+  const path = roomPath(scope.roomId) + '/read'
+  const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
+  const response = await apiFetchResponse(path, {
+    method: 'POST',
+    body: JSON.stringify({ window, threadId: scope.threadId, ...action }),
+    cache: 'no-store',
+    signal,
+  })
+  signal.throwIfAborted()
+  if (!response.ok) await throwApiError(response, 'ROOM_READ_FAILED')
+  if (response.status !== 204) throw new RoomSnapshotRequired('Unexpected read receipt.')
 }
 
 /** Page reads never change the live resume cursor, even while new messages arrive. */

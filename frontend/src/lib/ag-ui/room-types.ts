@@ -251,6 +251,7 @@ export const roomPage = roomScope.extend({
   progress: z.array(roomProgress).default([]),
   participants: z.array(participant),
   cursor: roomCursor,
+  readWindow: z.strictObject({ token: roomCursor, rows: z.record(id, roomCursor) }).optional(),
   afterCursor: roomCursor.optional(),
   nextCursor: roomCursor.nullish().transform((value) => value ?? null),
 })

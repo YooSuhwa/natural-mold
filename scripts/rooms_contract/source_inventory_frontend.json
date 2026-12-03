@@ -324,8 +324,8 @@
   {
     "file": "frontend/src/lib/ag-ui/room-client.ts",
     "expression": "const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime",
-    "count": 2,
-    "rooms": "Abort history and inline decision reads when the organization or parent view expires."
+    "count": 3,
+    "rooms": "Abort history, inline decisions and read reports when the organization or parent view expires."
   },
   {
     "file": "frontend/src/lib/ag-ui/room-client.ts",

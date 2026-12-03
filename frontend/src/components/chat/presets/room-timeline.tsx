@@ -26,6 +26,7 @@ import { roomReplyRouting } from '../room/room-composer-routing'
 import { RoomComposer } from '../room/room-composer'
 import type { RoomComposerHandle, RoomPostDraft } from '../room/room-composer-types'
 import type { useRoomDeleteWork } from '../room/room-delete-work'
+import { useRoomReadVisibility } from '../room/room-read-visibility'
 import { RoomMessageRow, type RoomMessageRowProps } from '../room/room-rows'
 
 interface TimelineProps {
@@ -74,6 +75,7 @@ export function RoomTimeline({
   const t = useTranslations('roomChat')
   const label = useRoomParticipantLabel()
   const root = useRef<HTMLDivElement>(null)
+  useRoomReadVisibility(root, room.id, state.cursor, state.status === 'ready')
   const composer = useRef<RoomComposerHandle>(null)
   const [replyId, setReplyId] = useState<string | null>(null)
   const [assignmentId, setAssignmentId] = useState<string | null>(null)

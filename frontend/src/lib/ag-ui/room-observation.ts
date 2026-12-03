@@ -77,6 +77,16 @@ export function readRoomPage(store: RoomReadScope, input: unknown): RoomPage {
     requireMatch(!store.threadId || store.threadId === message.threadId)
     checkMessage(store.roomId, message)
   }
+  if (page.readWindow) {
+    const eligible = new Set(
+      page.messages
+        .filter((m) => !m.author.isSelf && (m.state === 'posted' || m.state === 'edited'))
+        .map((m) => m.id),
+    )
+    requireMatch(
+      !store.assignmentId && Object.keys(page.readWindow.rows).every((id) => eligible.has(id)),
+    )
+  }
   for (const assignment of page.assignments) {
     requireMatch(!store.assignmentId || assignment.id === store.assignmentId)
     checkAuthor(store.roomId, assignment.assignee)

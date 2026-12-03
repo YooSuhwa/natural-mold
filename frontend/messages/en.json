@@ -1,5 +1,9 @@
 {
   "roomsList": {
+    "actions": "Menu for {name}",
+    "markRead": "Mark as read",
+    "markedRead": "Marked as read.",
+    "markReadFailed": "Could not update read status.",
     "projects": "Projects",
     "room": "Room",
     "untitled": "New room",

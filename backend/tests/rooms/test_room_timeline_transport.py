@@ -400,6 +400,11 @@ async def test_explicit_read_stops_at_page_horizon_and_get_never_marks(
     assert "readWindow" not in legacy.json()
     response = await raw_client.get(f"{base}/history", params={"read_evidence": True})
     window = response.json()["readWindow"]
+    for token, status in ((legacy.json()["cursor"], 200), (window["token"], 409)):
+        recheck = await raw_client.get(
+            f"{base}/history", params={"read_evidence": True, "viewer_cursor": token}
+        )
+        assert recheck.status_code == status, recheck.text
     assert window["rows"] == {}
     assert await db.scalar(select(RoomReadPosition.id)) is None
     await writer.accept("room_post", text="After the page")

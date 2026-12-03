@@ -1,5 +1,9 @@
 {
   "roomsList": {
+    "actions": "{name} 메뉴",
+    "markRead": "읽음으로 표시",
+    "markedRead": "읽음으로 표시했습니다.",
+    "markReadFailed": "읽음 상태를 갱신할 수 없습니다.",
     "projects": "Projects",
     "room": "룸",
     "untitled": "새 룸",

@@ -113,6 +113,7 @@ class RoomTimelineTransport:
         thread_id: UUID | None = None,
         bidirectional: bool = False,
         read_evidence: bool = False,
+        viewer_cursor: str | None = None,
         around: UUID | None = None,
         after: str | None = None,
     ) -> RoomHistoryPage:
@@ -124,6 +125,12 @@ class RoomTimelineTransport:
             scope = await timeline_scope(
                 db, actor, room_id=room_id, assignment_id=assignment_id, thread_id=thread_id
             )
+            if viewer_cursor is not None:
+                viewer = open_position(
+                    viewer_cursor, actor, room_id, assignment_id, scope.visibility_digest, "stream"
+                )
+                if viewer.through > horizon:
+                    raise snapshot_required()
             page, through = await snapshot_page(
                 db,
                 actor,

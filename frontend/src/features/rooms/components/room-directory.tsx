@@ -37,6 +37,8 @@ import { getResourceTone, resourceCardClassName } from '@/lib/resource-tones'
 import type { RoomSummary } from '@/lib/types/room'
 import { formatDisplayDateTime } from '@/lib/utils/display-format'
 
+import { RoomReadMenu } from './room-read-menu'
+
 const PAGE_SIZE = 50
 const MAX_SEARCH_LENGTH = 200
 
@@ -222,30 +224,37 @@ function RoomCards({ rooms }: { rooms: RoomSummary[] }) {
       {rooms.map((room) => {
         const name = room.name || t('untitled')
         return (
-          <Link
-            key={room.id}
-            href={`/projects/${encodeURIComponent(room.id)}`}
-            prefetch={false}
-            aria-label={name}
-            data-room-link=""
-            onKeyDown={focusAdjacentRoom}
-            className={resourceCardClassName(getResourceTone('general'), 'min-w-0 gap-2')}
-          >
-            <ResourceListCard.Header className="items-center justify-start gap-2">
-              <FolderIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <ResourceListCard.Title className="mt-0">{name}</ResourceListCard.Title>
-            </ResourceListCard.Header>
-            {room.purpose && (
-              <ResourceListCard.Description>{room.purpose}</ResourceListCard.Description>
-            )}
-            <ResourceListCard.MetaRow className="mt-auto text-xs">
-              <time dateTime={room.last_activity_at}>
-                {t('lastActivity', {
-                  date: formatDisplayDateTime(room.last_activity_at, { locale }),
-                })}
-              </time>
-            </ResourceListCard.MetaRow>
-          </Link>
+          <div key={room.id} className="relative flex min-w-0">
+            <Link
+              href={`/projects/${encodeURIComponent(room.id)}`}
+              prefetch={false}
+              aria-label={name}
+              data-room-link=""
+              onKeyDown={(event) =>
+                focusAdjacentRoom(event, event.currentTarget.parentElement?.parentElement ?? null)
+              }
+              className={resourceCardClassName(
+                getResourceTone('general'),
+                'w-full min-w-0 gap-2 pe-12',
+              )}
+            >
+              <ResourceListCard.Header className="items-center justify-start gap-2">
+                <FolderIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <ResourceListCard.Title className="mt-0">{name}</ResourceListCard.Title>
+              </ResourceListCard.Header>
+              {room.purpose && (
+                <ResourceListCard.Description>{room.purpose}</ResourceListCard.Description>
+              )}
+              <ResourceListCard.MetaRow className="mt-auto text-xs">
+                <time dateTime={room.last_activity_at}>
+                  {t('lastActivity', {
+                    date: formatDisplayDateTime(room.last_activity_at, { locale }),
+                  })}
+                </time>
+              </ResourceListCard.MetaRow>
+            </Link>
+            <RoomReadMenu roomId={room.id} name={name} />
+          </div>
         )
       })}
     </ResourceGrid>
