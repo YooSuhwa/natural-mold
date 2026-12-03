@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.services.tenants.versioning import utc_timestamp
 
@@ -45,6 +45,12 @@ class RoomSummary(BaseModel):
 class RoomDetail(RoomSummary):
     owner_user_id: UUID
     permissions: list[str]
+    metadata_version: int = 0
+    instruction_version: int = 0
+    instructions: str | None = None
+    text_commands_available: bool = Field(
+        default=False, serialization_alias="textCommandsAvailable"
+    )
 
 
 class RoomCreateResult(RoomDetail):

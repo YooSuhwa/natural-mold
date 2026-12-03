@@ -1,10 +1,11 @@
 """Room visibility, governance and the owner-only rollout boundary (R6, R8, R23)."""
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
+from datetime import datetime
 from typing import Final, Literal
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import denials
@@ -221,52 +222,69 @@ async def room_permissions(
     return [permission for permission in _OWNER if permission in held]
 
 
+async def room_list_candidates(
+    db: AsyncSession, context: OrgContext, service: AuthzService
+) -> Select[tuple[Room]]:
+    await _room_setting(db, context)
+    stmt = org_scoped(select(Room), Room, context).where(Room.deleted_at.is_(None))
+    if rooms_multiplayer(service):
+        return stmt.where(room_member_predicate(context), confirmed_room_member_predicate(context))
+    return stmt.where(Room.user_id == context.user_id)
+
+
 async def visible_rooms(
     db: AsyncSession,
     context: OrgContext,
     *,
-    search: str | None = None,
     archived: bool = False,
     include_archived: bool = False,
     offset: int = 0,
     limit: int = 50,
+    ids: Collection[UUID] | None = None,
+    after: tuple[datetime, UUID] | None = None,
+    matches_display: Callable[[Room], bool] | None = None,
     authz: AuthzService | None = None,
 ) -> list[Room]:
     """Paginate confirmed visibility; a skipped OpenFGA candidate never takes a page slot."""
-    await _room_setting(db, context)
     service = authz or current_authz()
-    stmt = org_scoped(select(Room), Room, context).where(Room.deleted_at.is_(None))
+    stmt = await room_list_candidates(db, context, service)
+    if matches_display:
+        stmt = stmt.where(Room.name.is_not(None) | Room.purpose.is_not(None))
     if not include_archived:
         stmt = stmt.where(Room.archived_at.is_not(None) if archived else Room.archived_at.is_(None))
-    if search and (term := search.strip()):
+    if ids is not None:
+        stmt = stmt.where(Room.id.in_(ids))
+    if after is not None:
+        stamp, room_id = after
         stmt = stmt.where(
-            or_(
-                Room.name.icontains(term, autoescape=True),
-                Room.purpose.icontains(term, autoescape=True),
-            )
+            (Room.last_activity_at < stamp)
+            | ((Room.last_activity_at == stamp) & (Room.id > room_id))
         )
-    stmt = stmt.order_by(Room.last_activity_at.desc(), Room.id)
-    if not rooms_multiplayer(service):
-        owned = stmt.where(Room.user_id == context.user_id).offset(offset).limit(limit)
-        return list(await db.scalars(owned))
+    stmt = stmt.order_by(Room.last_activity_at.desc(), Room.id).execution_options(
+        populate_existing=True
+    )
+    multiplayer = rooms_multiplayer(service)
+    if not multiplayer and matches_display is None:
+        return list(await db.scalars(stmt.offset(offset).limit(limit)))
 
-    stmt = stmt.where(room_member_predicate(context), confirmed_room_member_predicate(context))
     principal = Principal.for_user(context)
     remaining_skip = offset
     result: list[Room] = []
     candidates = await db.stream_scalars(stmt.execution_options(yield_per=50))
     try:
         async for rows in candidates.partitions(50):
-            visible = set(
-                await service.filter_visible(
-                    principal,
-                    "can_view",
-                    [f"room:{row.id}" for row in rows],
-                    legacy=[],
-                    consistency="HIGHER_CONSISTENCY",
+            kept = [row for row in rows if matches_display(row)] if matches_display else rows
+            if multiplayer and kept:
+                visible = set(
+                    await service.filter_visible(
+                        principal,
+                        "can_view",
+                        [f"room:{row.id}" for row in kept],
+                        legacy=[],
+                        consistency="HIGHER_CONSISTENCY",
+                    )
                 )
-            )
-            kept = [row for row in rows if f"room:{row.id}" in visible]
+                kept = [row for row in kept if f"room:{row.id}" in visible]
             result.extend(kept[remaining_skip : remaining_skip + limit - len(result)])
             remaining_skip = max(0, remaining_skip - len(kept))
             if len(result) >= limit:

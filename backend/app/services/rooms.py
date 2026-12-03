@@ -22,7 +22,6 @@ from app.authz.room_access import (
     room_not_found,
     room_permissions,
     rooms_multiplayer,
-    visible_rooms,
 )
 from app.authz.scoping import org_scoped
 from app.authz.service import AuthzService
@@ -37,7 +36,6 @@ from app.schemas.room import (
     RoomLifecycle,
     RoomPage,
     RoomResponseMode,
-    RoomSummary,
 )
 from app.services import rooms_participants
 from app.services.room_audit import record_room_event
@@ -52,16 +50,9 @@ def require_writable(room: Room) -> None:
 async def detail(
     db: AsyncSession, context: OrgContext, room: Room, authz: AuthzService
 ) -> RoomDetail:
-    permissions = await room_permissions(db, context, room, authz=authz)
-    if "can_view" not in permissions:
-        raise room_not_found()
-    return RoomDetail.model_validate(
-        {
-            **RoomSummary.model_validate(room).model_dump(),
-            "owner_user_id": room.user_id,
-            "permissions": permissions,
-        }
-    )
+    from app.services.room_metadata_reads import room_detail
+
+    return await room_detail(db, context, room, authz)
 
 
 async def list_page(
@@ -76,30 +67,19 @@ async def list_page(
     limit: int,
     include_room_id: UUID | None,
 ) -> RoomPage:
-    rows = await visible_rooms(
+    from app.services.room_metadata_reads import room_page
+
+    return await room_page(
         db,
         context,
+        authz,
         search=search,
         archived=archived,
         include_archived=include_archived,
         offset=offset,
-        limit=limit + 1,
-        authz=authz,
+        limit=limit,
+        include_room_id=include_room_id,
     )
-    items = [RoomSummary.model_validate(room) for room in rows[:limit]]
-    pinned = next(
-        (item for item in items if item.id == include_room_id and item.archived_at is None), None
-    )
-    if include_room_id is not None and not archived and pinned is None:
-        try:
-            current = await authorize_room(db, context, include_room_id, authz=authz)
-        except AppError as error:
-            if error.status != 404:
-                raise
-        else:
-            if current.archived_at is None:
-                pinned = RoomSummary.model_validate(current)
-    return RoomPage(items=items, has_more=len(rows) > limit, pinned=None if archived else pinned)
 
 
 def _creation_receipt(room: Room, context: OrgContext) -> RoomCreateResult:
@@ -201,9 +181,9 @@ async def update(
         await record_room_event(
             db, room, context.user_id, audit_actions.ROOM_UPDATE, {"response_mode": mode}
         )
-    result = await detail(db, context, room, authz)
     await db.commit()
-    return result
+    room = await authorize_room(db, context, room_id, authz=authz)
+    return await detail(db, context, room, authz)
 
 
 async def governance(

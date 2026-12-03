@@ -24,6 +24,7 @@ from app.feature_settings import PROJECTS_ROOMS, with_feature
 from app.models.authz import ResourceGrant
 from app.models.organization import OrganizationMember, Tenant
 from app.models.room import Room
+from app.services.rooms import list_page
 from tests.authz.d04_support import Unavailable, allow
 from tests.authz.e01_support import OTHER_ORG_ID, OTHER_USER_ID, add_group, make_admin, seed
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, TEST_TENANT_ID, unit_context
@@ -464,7 +465,18 @@ async def test_listing_handles_literal_wildcards_archived_and_deleted_rows(
         FakeAuthz(allow(*[("can_view", f"room:{row.id}") for row in rows])), mode="enforce"
     )
 
-    assert await visible_rooms(db, ACTOR, search="a%_b", authz=service) == [purpose, named]
+    page = await list_page(
+        db,
+        ACTOR,
+        service,
+        search="a%_b",
+        archived=False,
+        include_archived=False,
+        offset=0,
+        limit=50,
+        include_room_id=None,
+    )
+    assert [item.id for item in page.items] == [purpose.id, named.id]
     assert await visible_rooms(db, ACTOR, archived=True, authz=service) == [archived]
     with pytest.raises(AppError) as gone:
         await authorize_room(db, ACTOR, deleted.id, authz=service)
