@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
-import { SCRIPTED_MODEL, SCRIPTED_PROVIDER } from './langgraph-v3-helpers'
+import { SCRIPTED_MODEL, SCRIPTED_PROVIDER, sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -120,6 +120,16 @@ test('opens short and long histories and restores every message across history p
               )
               expect(ids.every(Boolean)).toBe(true)
               expect(new Set(ids).size).toBe(index)
+            }
+            if (index === 100) {
+              // Once the reader returns to the bottom, a new 1:1 turn follows the live tail.
+              await assistants.last().scrollIntoViewIfNeeded()
+              const next = prompt(index + 1)
+              const run = await sendMessageForRun(page, conversation.id, next)
+              await waitForRunStatus(request, conversation.id, run, 'completed')
+              await expect(users.last()).toContainText(next)
+              await expect(assistants).toHaveCount(index + 1)
+              await expect(assistants.last()).toBeInViewport()
             }
           }
         } finally {
