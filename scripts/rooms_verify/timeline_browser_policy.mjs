@@ -103,18 +103,21 @@ async function storageHits(page, forbidden) {
   }, forbidden)
 }
 
+let failedWriteStep
+
 async function write(actor, text, { agent = false, delayFor } = {}) {
   const { page } = actor
+  let writeStep = 'compose'
+  let intercepted = false
   const form = roomForm(page)
   const matches = (url) => url.pathname === base + '/commands'
   const command = (req) => req.method() === 'POST' && matches(new URL(req.url()))
-  const arrival = Promise.withResolvers()
   const release = Promise.withResolvers()
   const held = Promise.withResolvers()
   const acknowledge = Promise.withResolvers()
   const gate = async (route) => {
     if (!command(route.request())) return route.fallback()
-    arrival.resolve()
+    intercepted = true
     await release.promise
     try {
       const response = await route.fetch({ timeout: ui.timeout })
@@ -133,28 +136,38 @@ async function write(actor, text, { agent = false, delayFor } = {}) {
       await form.getByRole('button', { name: '참여자 멘션' }).click()
       await page.locator(`[role=option][data-moldy-participant-id="${state.agent_a}"]`).click()
     }
-    async function checkBeforeAck() {
-      if (!delayFor) return
-      await page.waitForRequest(command, ui)
-      await arrival.promise
-      // Hold the real outbound write while React processes local state updates.
-      await wait(250)
-      const label = text.split(' ').at(-1)
-      assert.equal(await rows(actor, label).count(), 0, 'An unadmitted post appeared in a row')
-      release.resolve()
-      assert.equal(await held.promise, 200, 'Protected command failed before its acknowledgement')
-      // The second session can apply the accepted row over SSE while the first session
-      // still waits for its genuine POST receipt. Only approved text can appear at either.
-      await expect(rows(delayFor[1], label)).toBeVisible(ui)
-      await safeSurfaces(delayFor)
-      acknowledge.resolve()
+    const send = form.getByRole('button', { name: '보내기', exact: true })
+    const commandResponse = (res) => command(res.request())
+    if (!delayFor) {
+      writeStep = 'command-response'
+      const [delivered] = await Promise.all([
+        page.waitForResponse(commandResponse, ui),
+        send.click(),
+      ])
+      return delivered
     }
-    const [delivered] = await Promise.all([
-      page.waitForResponse((res) => command(res.request()), ui),
-      checkBeforeAck(),
-      form.getByRole('button', { name: '보내기', exact: true }).click(),
-    ])
-    return delivered
+    writeStep = 'intercept-command'
+    await Promise.all([page.waitForRequest(command, ui), send.click()])
+    await expect.poll(() => intercepted, ui).toBe(true)
+    // Hold the real outbound write while React processes local state updates.
+    await wait(250)
+    const label = text.split(' ').at(-1)
+    assert.equal(await rows(actor, label).count(), 0, 'An unadmitted post appeared in a row')
+    writeStep = 'server-admission'
+    release.resolve()
+    assert.equal(await held.promise, 200, 'Protected command failed before its acknowledgement')
+    // The peer must show the admitted row while the sender still awaits its genuine receipt.
+    writeStep = 'peer-delivery'
+    await expect(rows(delayFor[1], label)).toBeVisible(ui)
+    writeStep = 'protected-surfaces'
+    await safeSurfaces(delayFor)
+    writeStep = 'sender-acknowledgement'
+    const delivered = page.waitForResponse(commandResponse, ui)
+    acknowledge.resolve()
+    return await delivered
+  } catch (error) {
+    failedWriteStep = writeStep
+    throw error
   } finally {
     release.resolve()
     acknowledge.resolve()
@@ -338,7 +351,7 @@ try {
     return { browserContexts: 2, rawDomHits: 0, rawStorageHits: 0, verifiedCommands: receipts[0].completedCommands }
   })
 } catch (error) {
-  await writeFile(state.failureReport, JSON.stringify({ stage, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
+  await writeFile(state.failureReport, JSON.stringify({ stage, failedWriteStep, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
   // Playwright assertion details may contain fixture originals or cookies.
   console.error('Protected Room browser failed during ' + stage)
   process.exitCode = 1
