@@ -1,6 +1,6 @@
 # Moldy — TASKS
 
-<!-- project-current-source: migration=i71_room_member_confirmation; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-03 -->
+<!-- project-current-source: migration=i72_room_work; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-03 -->
 
 > Last updated: 2026-09-10
 > Source-aligned snapshot: Alembic head `m77_side_chat_link`. The

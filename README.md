@@ -18,7 +18,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i71_room_member_confirmation; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-03 -->
+<!-- project-current-source: migration=i72_room_work; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-03 -->
 
 </div>
 
@@ -41,7 +41,7 @@ original owner checks to an OpenFGA model.
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i71_room_member_confirmation` |
+| Data | PostgreSQL 16, Alembic head `i72_room_work` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
 
@@ -320,12 +320,12 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
 uv sync
-uv run alembic upgrade head     # head: i71_room_member_confirmation
+uv run alembic upgrade head     # head: i72_room_work
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
 cd backend
-uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,trigger.run,agent_api.run
+uv run python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,trigger.run,agent_api.run
 
 # Frontend (http://localhost:3000), in another terminal
 cd frontend
@@ -350,7 +350,7 @@ jobs twice.
 ### Chat transport and rollback
 
 Browser chats use AG-UI. Apply backend migrations through
-`i71_room_member_confirmation` when upgrading an existing installation. Test
+`i72_room_work` when upgrading an existing installation. Test
 rollback with the previous compatible server and frontend image pair on a copy
 of the database at the current schema before rolling back a deployment.
 

@@ -51,6 +51,15 @@ class Conversation(RequiredOrgScope, Base):
             "AND agent_id IS NULL AND agent_purged_at IS NOT NULL)",
             name="ck_conversations_agent_lifecycle_binding",
         ),
+        Index(
+            "uq_room_conversation_identity",
+            "id",
+            "org_id",
+            "tenant_id",
+            "user_id",
+            "source",
+            unique=True,
+        ),
         Index("ix_conversations_owner_org_updated", "user_id", "org_id", "updated_at"),
         Index("ix_conversations_last_activity", "org_id", "last_activity_at"),
     )

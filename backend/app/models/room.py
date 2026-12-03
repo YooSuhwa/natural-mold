@@ -1,6 +1,7 @@
 """Organization-scoped rooms and the versions and membership history they own."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -11,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -31,6 +33,8 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
         UniqueConstraint("id", "org_id", "tenant_id", name="uq_rooms_scope"),
         CheckConstraint("deleted_at IS NOT NULL OR user_id IS NOT NULL", name="ck_rooms_owner"),
         CheckConstraint("response_mode IN ('mention_only','suggest')", name="ck_rooms_response"),
+        CheckConstraint("work_generation >= 0", name="ck_rooms_work_generation"),
+        CheckConstraint("spend_cap_usd IS NULL OR spend_cap_usd >= 0", name="ck_rooms_spend_cap"),
         Index("ix_rooms_org_activity", "org_id", "last_activity_at", "id"),
         Index("ix_rooms_owner", "user_id", "org_id"),
         Index(
@@ -47,6 +51,8 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
     )
     name: Mapped[str | None] = mapped_column(String(200))
     purpose: Mapped[str | None] = mapped_column(Text)
+    work_generation: Mapped[int] = mapped_column(server_default="0")
+    spend_cap_usd: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
     response_mode: Mapped[str] = mapped_column(String(24), server_default="mention_only")
     # Only room-visible activity may advance the shared list ordering.
     last_activity_at: Mapped[datetime] = mapped_column(

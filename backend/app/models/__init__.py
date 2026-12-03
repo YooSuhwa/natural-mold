@@ -105,6 +105,11 @@ from app.models.room import (
     RoomInstructionVersion,
     RoomMemberPeriod,
 )
+from app.models.room_router_call import RoomRouterCall
+from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
+from app.models.room_work_command import RoomWorkCommand
+from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
+from app.models.room_work_wait import RoomQuestionWait
 from app.models.share_link import ShareLink
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_builder_session import SkillBuilderSession
@@ -236,6 +241,16 @@ __all__ = [
     "RoomFileVersion",
     "RoomInstructionVersion",
     "RoomMemberPeriod",
+    "RoomAssignment",
+    "RoomAssignmentRun",
+    "RoomDelivery",
+    "RoomExecutionBinding",
+    "RoomMessage",
+    "RoomQuestionWait",
+    "RoomRequest",
+    "RoomRouterCall",
+    "RoomTask",
+    "RoomWorkCommand",
     "ShareLink",
     "Skill",
     "SkillBuilderSession",
