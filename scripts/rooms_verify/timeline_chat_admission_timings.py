@@ -67,13 +67,13 @@ class ChatAdmissionTimings:
         event.listen(Engine, "after_cursor_execute", after)
         original = FgaClient._run  # noqa: SLF001 -- measure the actual replica client
 
-        async def timed(client: FgaClient, operation: str, call: Awaitable[T]) -> T:
+        async def timed(self: FgaClient, operation: str, call: Awaitable[T]) -> T:
             trace = _current.get()
             if trace is None or trace.closed:
-                return await original(client, operation, call)
+                return await original(self, operation, call)
             start = time.monotonic_ns()
             try:
-                return await original(client, operation, call)
+                return await original(self, operation, call)
             finally:
                 trace.fga_ns += time.monotonic_ns() - start
                 trace.fga_calls += 1

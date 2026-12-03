@@ -21,6 +21,7 @@ from app.conversation_gate.decisions import GateReason
 from app.conversation_runs.site import ROOM_JOBS, ROOM_TEXT_CONTROL_JOB
 from app.services.ag_ui_pending_checkpoint import decode_pending_checkpoint
 from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import TypeAdapter
 from sqlalchemy import text
 from timeline_policy_commands import Command, accepted, post, require_status
 from timeline_policy_config import company_policies
@@ -280,7 +281,9 @@ async def verify_answer(
     """Use distinct real login sessions and both API replicas on a fresh room."""
     fx = await fixture.sibling_room()
     replica = replace(fx, api_base=stack.api_bases[1])
-    options = ASK_USER_VARIANTS[marker]["args"].get("options", [])
+    options = TypeAdapter(list[str]).validate_python(
+        ASK_USER_VARIANTS[marker]["args"].get("options", []), strict=True
+    )
     private_answer = options[1] if options else "Private answer " + uuid4().hex
     answer = (
         {"kind": "option", "optionIndex": 1}
@@ -306,7 +309,10 @@ async def verify_answer(
         assignment = UUID(assignment_ref)
         wait, item = await awaited_question(fx, message, first, assignment, marker=marker)
         token = item["answer"]["answerToken"]
-        sensitive = (private_answer, token, item["answer"]["prompt"], *options)
+        prompt = item["answer"]["prompt"]
+        assert isinstance(token, str)
+        assert isinstance(prompt, str)
+        sensitive: tuple[str, ...] = (private_answer, token, prompt, *options)
         _no_private(await _page(manager, fx.room_id), sensitive)
         _no_private(await _page(first, fx.room_id), sensitive)
         for other in (manager, outsider):
