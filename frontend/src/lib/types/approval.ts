@@ -1,7 +1,14 @@
 /** Approval inbox, run status and emergency stop (feature plan v2 순번 13, chapter 17). */
 
 export type ApprovalStatus = 'pending' | 'approved' | 'edited' | 'rejected' | 'expired' | 'canceled'
-export type ApprovalSource = 'chat' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration'
+export type ApprovalSource =
+  | 'chat'
+  | 'room'
+  | 'trigger'
+  | 'api'
+  | 'subagent'
+  | 'workflow'
+  | 'registration'
 /**
  * ``business``: a workflow approval node, which has no conversation. ``registration``: a
  * member's tool or MCP server waiting for an administrator (no agent, no run).
@@ -24,6 +31,8 @@ export interface ApprovalView {
   agent_name: string
   kind: ApprovalKind
   conversation_id: string | null
+  room_id?: string | null
+  assignment_id?: string | null
   workflow_run_id: string | null
   trigger_id: string | null
   /** ``registration`` only: what waits to be registered. */

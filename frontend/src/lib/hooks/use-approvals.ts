@@ -12,6 +12,8 @@ export function useApprovals(status: 'pending' | 'done') {
   return useQuery({
     queryKey: approvalQueryKeys.list(status),
     queryFn: () => approvalsApi.list(status),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   })
 }
 

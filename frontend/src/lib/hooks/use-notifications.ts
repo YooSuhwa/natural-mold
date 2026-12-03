@@ -31,6 +31,7 @@ export function useNotifications(orgId: string | null | undefined, open: boolean
     queryKey: notificationQueryKeys.list(orgId),
     queryFn: () => notificationsApi.list(20),
     enabled: Boolean(orgId) && open,
+    staleTime: 0,
   })
 }
 

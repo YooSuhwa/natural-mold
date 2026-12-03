@@ -110,6 +110,55 @@ describe('NotificationsBell', () => {
     await waitFor(() => expect(api.markAllRead).toHaveBeenCalled())
   })
 
+  it('opens a room approval through its assignment link and rechecks access on the next visit', async () => {
+    const notice = item({
+      kind: 'approval.requested',
+      target: { type: 'approval_request', id: 'approval-1', name: null, accessible: true },
+      actor: null,
+      payload: { source: 'room' },
+      link: '/projects/room-1?assignment=assignment-1',
+    })
+    const empty = { items: [], has_more: false, next_cursor: null }
+    const rechecked = Promise.withResolvers<typeof empty>()
+    api.unreadCount.mockResolvedValue({ total: 1, by_org: {} })
+    api.list.mockResolvedValueOnce({ ...empty, items: [notice] }).mockReturnValue(rechecked.promise)
+    render(<NotificationsBell />)
+    const bell = await screen.findByRole('button', { name: '알림, 안읽음 1개' })
+    await userEvent.click(bell)
+    await userEvent.click(await screen.findByText('승인이 필요한 룸 작업이 있어요'))
+    expect(router.push).toHaveBeenCalledWith(notice.link)
+    expect(api.destination).not.toHaveBeenCalled()
+    expect(api.markRead).not.toHaveBeenCalled()
+    await userEvent.click(bell)
+    expect(screen.queryByText('승인이 필요한 룸 작업이 있어요')).toBeNull()
+    rechecked.resolve(empty)
+    expect(await screen.findByText('새 알림이 없어요')).toBeVisible()
+  })
+
+  it.each([
+    [false, '/projects/room-1?assignment=assignment-1'],
+    [true, '/agents/agent-1/conversations/hidden'],
+  ])('leaves an inaccessible or invalid room destination unread', async (accessible, link) => {
+    api.unreadCount.mockResolvedValue({ total: 1, by_org: {} })
+    api.list.mockResolvedValue({
+      items: [
+        item({
+          kind: 'approval.requested',
+          target: { type: 'approval_request', id: null, name: null, accessible },
+          payload: { source: 'room' },
+          link,
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    render(<NotificationsBell />)
+    await userEvent.click(await screen.findByRole('button', { name: '알림, 안읽음 1개' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^안읽음/ }))
+    expect(api.markRead).not.toHaveBeenCalled()
+    expect(router.push).not.toHaveBeenCalled()
+  })
+
   const completed: WorkNotificationDestination = {
     agent_id: 'agent-1',
     conversation_id: 'convo-1',

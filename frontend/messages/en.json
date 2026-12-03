@@ -7967,6 +7967,9 @@
       "approvalRequested": "{target} is waiting for your approval",
       "approvalExpiring": "An approval request of {target} expires soon",
       "approvalDecided": "An approval request of {target} expired and was rejected",
+      "roomApprovalRequested": "A room task needs your approval",
+      "roomApprovalExpiring": "Approval for a room task expires soon",
+      "roomApprovalDecided": "A room task approval request has been resolved",
       "emergencyStopApplied": "{target} was emergency-stopped",
       "emergencyStopReleased": "The emergency stop of {target} was released",
       "goalCompleted": "Your goal is complete",
@@ -8180,6 +8183,7 @@
     "unknownAgent": "Unknown agent",
     "source": {
       "chat": "Chat",
+      "room": "Room",
       "trigger": "Schedule",
       "api": "API",
       "subagent": "Subagent",
@@ -8233,6 +8237,9 @@
     },
     "reasons": {
       "approval_expired": "Ended as rejected after the deadline",
+      "room_authority_lost": "Canceled because permissions for the room task changed",
+      "room_wait_ended": "The room task is no longer waiting for approval",
+      "room_stop": "Canceled because the room task stopped",
       "emergency_stop": "Canceled by an emergency stop",
       "arguments_changed": "Canceled: the tool arguments changed",
       "no_longer_pending": "The run no longer waits"
@@ -8249,8 +8256,13 @@
     "rejectAll": "Reject all",
     "submit": "Send decision",
     "openConversation": "Open conversation",
+    "roomRequest": "Room task approval",
+    "roomAction": "Action {number}",
+    "roomActionPrivacy": "Tool names and arguments are hidden in this view.",
+    "openRoom": "View in room",
     "toast": {
-      "decided": "Decision sent. The run continues"
+      "decided": "Decision sent. The run continues",
+      "roomDecided": "Your decision for the room task has been sent"
     },
     "errors": {
       "approval_stale": "This request was already handled or no longer waits",
@@ -8939,7 +8951,39 @@
       "projects": {
         "rooms": {
           "label": "Project rooms",
-          "description": "Create rooms for your work and manage their members and agents in Projects."
+          "description": "Create rooms for your work and manage their members and agents in Projects.",
+          "max_assignments": {
+            "label": "Assignments per request",
+            "description": "Counts each assignment, including reassignments, across all agents working on a request."
+          },
+          "max_concurrent_runs": {
+            "label": "Concurrent runs per request",
+            "description": "Limits how many runs can work on one request at once. Work waiting for approval or a reply gives up its turn."
+          },
+          "max_runs": {
+            "label": "Total runs per request",
+            "description": "Counts all runs for the request, including retries and runs resumed after approval."
+          },
+          "max_auto_runs": {
+            "label": "Consecutive automatic runs per request",
+            "description": "The count resets when a new input from the requester starts a run. Adding instructions to a running task keeps the current count."
+          },
+          "max_elapsed_seconds": {
+            "label": "Request time limit (seconds)",
+            "description": "Holds new runs and model calls after this much time has passed since the request was received, including time spent waiting. Runs in progress still follow this limit when rooms are turned off."
+          },
+          "max_request_cost_usd": {
+            "label": "Spend per request (USD)",
+            "description": "Adds measured costs across all agents working on a request. When the total reaches the limit, the next call is held, including for work still running after rooms are turned off."
+          },
+          "max_spend_usd": {
+            "label": "Lifetime spend per room (USD)",
+            "description": "Adds measured costs across all requests since the room was created. When the total reaches the limit, the next call is held, including for work still running after rooms are turned off."
+          },
+          "allow_unmeasured_cost": {
+            "label": "Allow unmeasured costs in rooms",
+            "description": "Turn this off to hold calls when usage or cost cannot be verified before the call. Runs already in progress still follow this policy when rooms are turned off."
+          }
         }
       },
       "chat": {

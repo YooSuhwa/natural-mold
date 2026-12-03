@@ -7967,6 +7967,9 @@
       "approvalRequested": "{target}이(가) 승인을 기다려요",
       "approvalExpiring": "{target}의 승인 요청이 곧 만료돼요",
       "approvalDecided": "{target}의 승인 요청이 만료되어 거절됐어요",
+      "roomApprovalRequested": "승인이 필요한 룸 작업이 있어요",
+      "roomApprovalExpiring": "룸 작업의 승인 기한이 곧 끝나요",
+      "roomApprovalDecided": "룸 작업의 승인 요청이 처리됐어요",
       "emergencyStopApplied": "{target}이(가) 긴급 중지됐어요",
       "emergencyStopReleased": "{target}의 긴급 중지가 해제됐어요",
       "goalCompleted": "목표를 완료했어요",
@@ -8180,6 +8183,7 @@
     "unknownAgent": "알 수 없는 에이전트",
     "source": {
       "chat": "대화",
+      "room": "룸",
       "trigger": "예약",
       "api": "API",
       "subagent": "하위 에이전트",
@@ -8233,6 +8237,9 @@
     },
     "reasons": {
       "approval_expired": "기한이 지나 거절로 끝났어요",
+      "room_authority_lost": "룸 작업을 진행할 권한이 바뀌어 취소됐어요",
+      "room_wait_ended": "룸 작업의 승인 대기가 끝났어요",
+      "room_stop": "룸 작업이 중지되어 취소됐어요",
       "emergency_stop": "긴급 중지로 취소됐어요",
       "arguments_changed": "도구 인자가 바뀌어 취소됐어요",
       "no_longer_pending": "실행이 더 이상 기다리지 않아요"
@@ -8249,8 +8256,13 @@
     "rejectAll": "모두 거절",
     "submit": "결정 보내기",
     "openConversation": "대화 열기",
+    "roomRequest": "룸 작업 승인",
+    "roomAction": "작업 {number}",
+    "roomActionPrivacy": "도구 이름과 실행 인자는 이 화면에서 숨겨요.",
+    "openRoom": "룸에서 보기",
     "toast": {
-      "decided": "결정을 보냈어요. 실행이 이어서 진행돼요"
+      "decided": "결정을 보냈어요. 실행이 이어서 진행돼요",
+      "roomDecided": "룸 작업에 대한 결정을 보냈어요"
     },
     "errors": {
       "approval_stale": "이미 처리됐거나 더 이상 기다리지 않는 요청이에요",
@@ -8939,7 +8951,39 @@
       "projects": {
         "rooms": {
           "label": "프로젝트 룸",
-          "description": "Projects에서 업무별 룸을 만들고 참여자와 에이전트를 관리합니다."
+          "description": "Projects에서 업무별 룸을 만들고 참여자와 에이전트를 관리합니다.",
+          "max_assignments": {
+            "label": "요청당 최대 배정 횟수",
+            "description": "한 요청에서 여러 에이전트에게 맡긴 회차와 다시 배정한 회차를 모두 셉니다."
+          },
+          "max_concurrent_runs": {
+            "label": "요청당 동시 실행 수",
+            "description": "한 요청에서 에이전트가 동시에 실행할 수 있는 작업 수입니다. 승인이나 답변을 기다리는 동안에는 실행 차례를 다른 작업에 넘깁니다."
+          },
+          "max_runs": {
+            "label": "요청당 총 실행 횟수",
+            "description": "요청을 처음 실행한 때부터 다시 시도하거나 승인 후 재개한 실행까지 모두 셉니다."
+          },
+          "max_auto_runs": {
+            "label": "요청당 연속 자동 실행 수",
+            "description": "요청자의 새 입력으로 실행이 시작되면 다시 셉니다. 진행 중인 작업에 지시만 추가하면 기존 횟수를 유지합니다."
+          },
+          "max_elapsed_seconds": {
+            "label": "요청 처리 시간 한도(초)",
+            "description": "대기 시간을 포함해 요청 접수 후 이 시간이 지나면 다음 실행과 모델 호출을 보류합니다. 룸 기능을 끈 뒤에도 진행 중인 작업에는 한도가 적용됩니다."
+          },
+          "max_request_cost_usd": {
+            "label": "요청당 지출 한도(USD)",
+            "description": "한 요청에 속한 모든 담당자의 측정된 비용을 합산합니다. 룸 기능을 끈 뒤에도 합계가 한도에 이르면 진행 중인 작업의 다음 호출을 보류합니다."
+          },
+          "max_spend_usd": {
+            "label": "룸 누적 지출 한도(USD)",
+            "description": "룸을 만든 뒤 모든 요청에서 측정된 비용을 합산합니다. 룸 기능을 끈 뒤에도 합계가 한도에 이르면 진행 중인 작업의 다음 호출을 보류합니다."
+          },
+          "allow_unmeasured_cost": {
+            "label": "룸에서 미산정 비용 허용",
+            "description": "이 설정을 끄면 사용량이나 비용을 미리 확인할 수 없는 호출을 보류합니다. 룸 기능을 끈 뒤에도 진행 중인 작업에는 현재 비용 설정을 적용합니다."
+          }
         }
       },
       "chat": {
