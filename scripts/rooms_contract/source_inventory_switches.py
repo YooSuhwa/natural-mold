@@ -172,14 +172,14 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "Keep raw content and recipient metadata out of the shared cache."
         ),
     },
-    ("services/room_timeline_cursor.py", "_scope"): {
+    ("security/room_timeline_cursor.py", "_scope"): {
         "fields = ['moldy.room.timeline.v1', str(actor.tenant_id), str(actor.org_id), "
         "str(room_id), str(actor.user_id), str(assignment_id) if assignment_id else 'summary', "
         "visibility, purpose]": (
             "Bind a cursor to its audience, authority revision and read purpose."
         ),
     },
-    ("services/room_timeline_cursor.py", "open_position"): {
+    ("security/room_timeline_cursor.py", "open_position"): {
         "tag != 'room-timeline-v1' or expires <= int(time.time()) or position > through or "
         "(not hmac.compare_digest(scope, expected))": (
             "Reject a stale or differently scoped cursor before resuming a journal read."

@@ -1326,6 +1326,8 @@ routers/room_timeline.py	room_snapshot	opened.reader.snapshot(opened.actor, open
 routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share
 routers/skill_builder.py	start_skill_builder	source='draft'	panel
 routers/tool_approval.py	create_tool_grant	tool_grants.grant(db, context, conversation, body.tool, agent=agent, company=company)	switch
+security/room_timeline_cursor.py	_scope	fields = ['moldy.room.timeline.v1', str(actor.tenant_id), str(actor.org_id), str(room_id), str(actor.user_id), str(assignment_id) if assignment_id else 'summary', visibility, purpose]	switch
+security/room_timeline_cursor.py	open_position	tag != 'room-timeline-v1' or expires <= int(time.time()) or position > through or (not hmac.compare_digest(scope, expected))	switch
 services/ag_ui_accept_resume.py	accept_resume	source='chat'	private-write
 services/ag_ui_child_terminal_statuses.py	proven_child_terminal_statuses	ConversationRun.run_source == 'CHAT'	no-child
 services/ag_ui_commands.py	load_run_identities	conversation.source == INDEPENDENT_JOB_SOURCE	private-write
@@ -2258,8 +2260,6 @@ services/room_timeline_audience.py	RoomTimelineAudience.batch	rights = await aut
 services/room_timeline_audience.py	RoomTimelineAudience.batch	scope.visibility_version != room.journal_visibility_version	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	scope.writable != (setting.value is True and room.archived_at is None and ((p, 'can_post', obj) in rights))	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	viewer.policy_identity != policy_identity	switch
-services/room_timeline_cursor.py	_scope	fields = ['moldy.room.timeline.v1', str(actor.tenant_id), str(actor.org_id), str(room_id), str(actor.user_id), str(assignment_id) if assignment_id else 'summary', visibility, purpose]	switch
-services/room_timeline_cursor.py	open_position	tag != 'room-timeline-v1' or expires <= int(time.time()) or position > through or (not hmac.compare_digest(scope, expected))	switch
 services/room_timeline_messages.py	_current	safe is not None	room-projection
 services/room_timeline_messages.py	_current	stored is None or stored.body is None	room-projection
 services/room_timeline_messages.py	_verified_tombstone	compare_digest(digest.select(receipt.digest_version)[1], receipt.request_digest)	room-projection

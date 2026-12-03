@@ -6,7 +6,7 @@ import pytest
 
 from app.authz.org_context import OrgContext
 from app.exceptions import AppError
-from app.services import room_timeline_cursor as cursors
+from app.security import room_timeline_cursor as cursors
 
 type Binding = tuple[OrgContext, UUID, UUID | None, str, cursors.Purpose]
 

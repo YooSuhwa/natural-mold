@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.schemas.room_timeline import RoomTimelineSnapshot
-from app.services.room_timeline_cursor import (
+from app.security.room_timeline_cursor import (
     TimelinePosition,
     open_position,
     seal_position,

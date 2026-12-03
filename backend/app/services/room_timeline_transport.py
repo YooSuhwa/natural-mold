@@ -22,6 +22,7 @@ from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomTimelineSnapshot
+from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
 from app.services.room_timeline_audience import (
     DENIED,
@@ -30,7 +31,6 @@ from app.services.room_timeline_audience import (
     RoomTimelineAudience,
     TimelineViewer,
 )
-from app.services.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_timeline_detail_guard import room_detail_hints
 from app.services.room_timeline_fanout import RoomPublicPostFanout
 from app.services.room_timeline_observation import (

@@ -14,8 +14,8 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 from starlette.types import Message, Receive, Scope, Send
 
+from app.security.room_timeline_cursor import TimelinePosition, seal_position
 from app.services.room_timeline_audience import DENIED, RESET, UNAVAILABLE
-from app.services.room_timeline_cursor import TimelinePosition, seal_position
 
 if TYPE_CHECKING:
     from uuid import UUID
