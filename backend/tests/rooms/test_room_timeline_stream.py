@@ -371,3 +371,6 @@ async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() ->
     await asyncio.wait_for(bulk, 1)
     with capacity.private_submission():
         await asyncio.wait_for(capacity.before_fanout(50), 1)
+        # Once the current interactive burst has had its turn, the next frame
+        # must not pay the full timeout again while that same request is open.
+        await asyncio.wait_for(capacity.before_fanout(50), 0.05)

@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from uuid import UUID
 
+_INTERACTIVE_HEAD_START_SECONDS = 0.4
+
 
 class RoomStreamBusy(Exception):
     retry_after_seconds = 1
@@ -33,6 +35,7 @@ class RoomStreamCapacity:
         ):
             raise ValueError("Invalid Room admission limits")
         self._private_submissions = 0
+        self._private_deadline = 0.0
         self._private_idle = asyncio.Event()
         self._private_idle.set()
         self._db = asyncio.Semaphore(db_slots)
@@ -47,8 +50,12 @@ class RoomStreamCapacity:
     @contextmanager
     def private_submission(self) -> Iterator[None]:
         """Give an interactive submit a turn until its response headers are ready."""
+        if not self._private_submissions:
+            self._private_deadline = (
+                asyncio.get_running_loop().time() + _INTERACTIVE_HEAD_START_SECONDS
+            )
+            self._private_idle.clear()
         self._private_submissions += 1
-        self._private_idle.clear()
         try:
             yield
         finally:
@@ -58,10 +65,15 @@ class RoomStreamCapacity:
 
     async def before_fanout(self, readers: int) -> None:
         # Defer bulk work before acquiring a DB slot or making any permission decision.
-        # The cap keeps each batch moving even under continuous interactive traffic.
-        if readers >= 8 and self._private_submissions:
+        # An overlapping burst gets one head start. A slow submission must not
+        # charge that delay again for every subsequent frame.
+        if (
+            readers >= 8
+            and self._private_submissions
+            and asyncio.get_running_loop().time() < self._private_deadline
+        ):
             try:
-                async with asyncio.timeout(0.15):
+                async with asyncio.timeout_at(self._private_deadline):
                     await self._private_idle.wait()
             except TimeoutError:
                 pass
