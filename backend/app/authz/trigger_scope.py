@@ -24,12 +24,52 @@ from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.agent_trigger_run import AgentTriggerRun
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
+from app.models.conversation_run import ConversationRun
+
+
+def personal_trigger_predicate(context: OrgContext) -> ColumnElement[bool]:
+    """Private schedules cannot expose a Room through a stored conversation reference."""
+    room = (
+        select(Conversation.id)
+        .where(
+            Conversation.source == ROOM_SOURCE,
+            Conversation.id.in_(
+                (AgentTrigger.schedule_conversation_id, AgentTrigger.target_conversation_id)
+            ),
+        )
+        .correlate(AgentTrigger)
+        .exists()
+    )
+    return and_(private_scope_predicate(AgentTrigger, context), ~room)
+
+
+def schedule_conversation_predicate(context: OrgContext, agent_id: UUID) -> ColumnElement[bool]:
+    return and_(
+        private_scope_predicate(Conversation, context),
+        Conversation.agent_id == agent_id,
+        Conversation.source != ROOM_SOURCE,
+    )
 
 
 def trigger_runs_of_owner(trigger_id: UUID, user_id: UUID) -> ColumnElement[bool]:
     """Scope a trigger's execution history to the owner of its authorized parent."""
-    return and_(AgentTriggerRun.trigger_id == trigger_id, AgentTriggerRun.user_id == user_id)
+    room_run = (
+        select(ConversationRun.id)
+        .join(Conversation, Conversation.id == ConversationRun.conversation_id)
+        .where(
+            ConversationRun.id == AgentTriggerRun.conversation_run_id,
+            Conversation.source == ROOM_SOURCE,
+        )
+        .exists()
+    )
+    return and_(
+        AgentTriggerRun.trigger_id == trigger_id,
+        AgentTriggerRun.user_id == user_id,
+        # A firing can have no conversation yet or predate the durable run envelope.
+        ~AgentTriggerRun.conversation.has(Conversation.source == ROOM_SOURCE),
+        ~room_run,
+    )
 
 
 async def require_trigger_actor(db: AsyncSession, trigger: AgentTrigger) -> OrgContext:
@@ -59,8 +99,7 @@ async def require_trigger_actor(db: AsyncSession, trigger: AgentTrigger) -> OrgC
             conversation_id = await db.scalar(
                 select(Conversation.id).where(
                     Conversation.id == reference,
-                    Conversation.agent_id == agent_id,
-                    private_scope_predicate(Conversation, context),
+                    schedule_conversation_predicate(context, agent_id),
                 )
             )
             if conversation_id is None:

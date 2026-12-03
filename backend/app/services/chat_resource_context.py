@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.authz.org_context import OrgContext
-from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
+from app.authz.private_actor import require_private_actor
 from app.guardrails.history import has_refusal_record, model_copy
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.chat_resource_context import (
     MAX_RESOURCE_CONTEXT_ITEM_BYTES,
     MAX_RESOURCE_CONTEXT_TOTAL_BYTES,
@@ -64,13 +64,16 @@ class ChatResourceContextResolver:
         self._scope = scope
         self._dependencies = dependencies or ResourceContextDependencies()
 
+    async def _require_personal_destination(self) -> None:
+        await require_private_actor(self._db, self._scope.context)
+        destination = await owned_conversation(self._db, self._scope, self._scope.conversation_id)
+        if destination.source == ROOM_SOURCE:
+            raise ResourceContextNotFoundError()
+
     async def resolve(
         self, request: ChatResourceContextRequest, *, require_refusal_record: bool = False
     ) -> FrozenChatResourceContext:
-        context = self._scope.context
-        await resolve_private_actor(
-            self._db, PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
-        )
+        await self._require_personal_destination()
         resources: list[FrozenChatResource] = []
         total_bytes = 0
         for reference in request.resources:
@@ -86,10 +89,7 @@ class ChatResourceContextResolver:
     async def reauthorize(self, context: FrozenChatResourceContext) -> FrozenChatResourceContext:
         """Recheck access without refreshing or replacing stored snapshot text."""
 
-        actor = self._scope.context
-        await resolve_private_actor(
-            self._db, PrivateResourceActor(actor.user_id, actor.org_id, actor.tenant_id)
-        )
+        await self._require_personal_destination()
         for resource in context.resources:
             reference = ChatResourceReference(
                 kind=resource.kind,

@@ -13,7 +13,8 @@ from app.agent_runtime.assistant.tools.write_tools.context import (
     WriteToolContext,
     get_agent_with_session,
 )
-from app.authz.scoping import private_scope_predicate
+from app.authz.trigger_scope import personal_trigger_predicate
+from app.exceptions import NotFoundError
 from app.models.agent_trigger import AgentTrigger
 from app.schemas.trigger import TriggerCreate, TriggerUpdate
 from app.services import trigger_service
@@ -43,7 +44,7 @@ async def _resolve_trigger_for_write(
             select(AgentTrigger).where(
                 AgentTrigger.id == sid,
                 AgentTrigger.agent_id == ctx.agent_id,
-                private_scope_predicate(AgentTrigger, ctx.org_context),
+                personal_trigger_predicate(ctx.org_context),
             )
         )
         trigger = result.scalar_one_or_none()
@@ -58,7 +59,7 @@ async def _resolve_trigger_for_write(
         select(AgentTrigger)
         .where(
             AgentTrigger.agent_id == ctx.agent_id,
-            private_scope_predicate(AgentTrigger, ctx.org_context),
+            personal_trigger_predicate(ctx.org_context),
             AgentTrigger.name == schedule_name,
         )
         .order_by(AgentTrigger.created_at.desc())
@@ -163,6 +164,8 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                         }
                     ),
                 )
+            except NotFoundError as exc:
+                return exc.message
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return (
@@ -248,6 +251,8 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     update,
                     context=ctx.org_context,
                 )
+            except NotFoundError as exc:
+                return exc.message
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return "스케줄 수정 완료."
@@ -298,6 +303,8 @@ def build_cron_tools(ctx: WriteToolContext) -> list[StructuredTool]:
                     TriggerUpdate(status="active"),
                     context=ctx.org_context,
                 )
+            except NotFoundError as exc:
+                return exc.message
             except ValueError as exc:
                 return f"스케줄 설정이 올바르지 않습니다: {exc}"
             return "스케줄 활성화 완료."

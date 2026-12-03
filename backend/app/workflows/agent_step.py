@@ -28,6 +28,7 @@ from app.approvals import recording
 from app.approvals.emergency import STOPPED_CODE
 from app.approvals.service import RunOrigin
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -214,15 +215,33 @@ async def _attach_files(
     conversation deletes its blob, so steps never share one. ``message_id`` marks the
     copy as sent (the never-sent upload sweep skips it).
     """
+    if not files:
+        return []
+    requested = [uuid.UUID(item["id"]) for item in files]
+    sources = {
+        row.id: row
+        for row in await db.scalars(
+            select(MessageAttachment)
+            .where(
+                MessageAttachment.id.in_(requested),
+                private_scope_predicate(MessageAttachment, context),
+                MessageAttachment.conversation_id.is_(None),
+                MessageAttachment.message_id == f"workflow-run:{step.run_id}",
+            )
+            .order_by(MessageAttachment.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    }
+    if sources.keys() != set(requested):
+        raise FileNotFoundError("workflow input file unavailable")
     ids: list[uuid.UUID] = []
-    for item in files:
-        source = await db.get(MessageAttachment, uuid.UUID(item["id"]))
-        if source is None or source.user_id != context.user_id:
-            raise FileNotFoundError(item["id"])
+    for source_id in requested:
+        source = sources[source_id]
         try:
             origin = upload_file_path(source.storage_path, source.tenant_id)
         except ForeignTenantPathError as exc:
-            raise FileNotFoundError(item["id"]) from exc
+            raise FileNotFoundError(str(source_id)) from exc
         copy_id = uuid.uuid4()
         target = origin.with_name(f"{copy_id}{origin.suffix}")
         await asyncio.to_thread(_copy_file, origin, target)

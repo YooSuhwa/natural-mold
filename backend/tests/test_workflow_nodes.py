@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.agent_invoke_runner import StructuredInvokeResult
 from app.agent_runtime.structured_output import StructuredOutcome
 from app.config import settings
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.message_attachment import MessageAttachment
 from app.models.notification import Notification
 from app.models.token_usage import TokenUsage
@@ -834,8 +835,13 @@ async def test_a_tool_step_returns_the_tool_text(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("attach_to_room_before_step", [False, True])
 async def test_a_file_input_is_attached_to_the_agent_step_that_uses_it(
-    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    client: AsyncClient,
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    attach_to_room_before_step: bool,
 ) -> None:
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
     blob = tmp_path / "report.txt"
@@ -877,6 +883,26 @@ async def test_a_file_input_is_attached_to_the_agent_step_that_uses_it(
     )
     assert missing.status_code == 422
     run_id = await _run(client, workflow_id, doc=str(upload.id))
+    if attach_to_room_before_step:
+        room = Conversation(
+            source=ROOM_SOURCE,
+            agent_id=uuid.UUID(agent_id),
+            agent_name_snapshot="Room agent",
+            user_id=TEST_USER_ID,
+            org_id=TEST_ORG_ID,
+            tenant_id=TEST_TENANT_ID,
+            last_activity_at=datetime.now(UTC),
+        )
+        db.add(room)
+        await db.flush()
+        upload.conversation_id = room.id
+        await db.commit()
+        assert await _job(run_id) == {"outcome": "failed"}
+        step = await db.scalar(sa.select(WorkflowStepRun).where(WorkflowStepRun.node_id == "read"))
+        assert step and step.error_code == "file_gone" and step.conversation_run_id is None
+        assert (await db.scalars(sa.select(MessageAttachment.id))).all() == [upload.id]
+        assert fake.calls == []
+        return
     assert await _job(run_id) == {"outcome": "completed"}
     detail = await _detail(client, run_id)
     assert detail["output"] == {"name": "보고서.txt"}  # templates see the file name

@@ -11,9 +11,9 @@ from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tre
 from app.authz.approval_scope import schedules_of_person
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
-from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.trigger_scope import personal_trigger_predicate, schedule_conversation_predicate
 from app.config import settings
-from app.error_codes import trigger_not_found
+from app.error_codes import conversation_not_found, trigger_not_found
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.agent_trigger import AgentTrigger
 from app.models.conversation import Conversation
@@ -67,7 +67,7 @@ async def get_trigger(
     result = await db.execute(
         select(AgentTrigger).where(
             AgentTrigger.id == trigger_id,
-            private_scope_predicate(AgentTrigger, context),
+            personal_trigger_predicate(context),
         )
     )
     return result.scalar_one_or_none()
@@ -85,16 +85,17 @@ async def _validate_target_conversation(
         return None
     if target_conversation_id is None:
         raise ValueError("target_conversation_id is required")
-    conversation = await db.scalar(
-        private_scoped(
-            select(Conversation).where(Conversation.id == target_conversation_id),
-            Conversation,
-            context,
+    selected = await db.scalar(
+        select(Conversation.id)
+        .where(
+            Conversation.id == target_conversation_id,
+            schedule_conversation_predicate(context, agent_id),
         )
+        .execution_options(autoflush=False)
     )
-    if conversation is None or conversation.agent_id != agent_id:
-        raise ValueError("target_conversation_id is invalid")
-    return target_conversation_id
+    if selected is None:
+        raise conversation_not_found()
+    return selected
 
 
 async def _ensure_under_schedule_limit(db: AsyncSession, context: OrgContext) -> None:

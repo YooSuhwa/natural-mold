@@ -11,14 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.middleware_registry import get_middleware_registry, is_offered
-from app.authz.builder_scope import resolve_builder_actor
+from app.authz.builder_scope import private_builder_session, resolve_builder_actor
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
     require_private_actor,
     resolve_private_actor,
 )
-from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.scoping import private_scoped
 from app.exceptions import AppError, ConflictError
 from app.models.agent import Agent
 from app.models.builder_session import BuilderSession
@@ -85,8 +85,8 @@ async def get_session(
 ) -> BuilderSession | None:
     await require_private_actor(db, context)
     result = await db.execute(
-        private_scoped(
-            select(BuilderSession).where(BuilderSession.id == session_id), BuilderSession, context
+        select(BuilderSession).where(
+            BuilderSession.id == session_id, private_builder_session(context)
         )
     )
     return result.scalar_one_or_none()
@@ -114,7 +114,7 @@ async def claim_for_confirming(
         update(BuilderSession)
         .where(
             BuilderSession.id == session_id,
-            private_scope_predicate(BuilderSession, context),
+            private_builder_session(context),
             BuilderSession.status == BuilderStatus.PREVIEW,
         )
         .values(status=BuilderStatus.CONFIRMING)

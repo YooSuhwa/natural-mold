@@ -18,7 +18,7 @@ from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 from app.authz.scoping import private_scoped
 from app.exceptions import ConflictError, NotFoundError, ValidationError
 from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.agent_api import AgentRunRequest
 from app.schemas.conversation_refs import JsonValue
 from app.schemas.conversation_scope import ConversationPolicyTarget
@@ -85,7 +85,9 @@ async def create_run_row(
     if conversation_id is not None:
         conversation = await db.scalar(
             private_scoped(
-                select(Conversation).where(Conversation.id == conversation_id),
+                select(Conversation).where(
+                    Conversation.id == conversation_id, Conversation.source != ROOM_SOURCE
+                ),
                 Conversation,
                 principal.context,
             )
