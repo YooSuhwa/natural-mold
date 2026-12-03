@@ -310,6 +310,8 @@ try {
     markSubscriptions()
     return { status: response.status(), redactedRows: 2 }
   })
+  const panel = peer.page.getByRole('complementary', { name: '스레드', exact: true })
+  const panelRows = panel.getByRole('region', { name: '스레드 답글' })
   const cursors = []
   await afterSignal(stage = 'legacy', async () => {
     await awaitReplacement()
@@ -323,8 +325,10 @@ try {
       assert.ok(typeof cursor === 'string' && cursor)
       cursors.push(cursor)
     }
+    await rows(peer, label).locator('[data-room-action="thread"]').click()
+    await expect(panelRows).toContainText(legacy, ui)
     markSubscriptions()
-    return { visibleBeforeTightening: 2 }
+    return { visibleBeforeTightening: 2, visibleThreadBeforeTightening: 1 }
   })
   await afterSignal(stage = 'tighten', async () => {
     for (const [i, actor] of actors.entries()) {
@@ -336,12 +340,17 @@ try {
       })
       assert.equal(recovery.status(), 409)
     }
+    // The mounted mobile panel must also clear, even though the operator did not navigate.
+    if (await panel.isVisible()) {
+      await expect(panel).not.toContainText(legacy, ui)
+      await panel.getByRole('button', { name: '룸 대화로 돌아가기' }).click()
+    }
     await awaitReplacement()
     const label = ordinary('current')
     assert.ok((await write(requester, label)).ok())
     for (const actor of actors) await expect(rows(actor, label)).toBeVisible(ui)
     await safeSurfaces(actors, [...originals, legacy])
-    return { clearedMountedViews: 2, rejectedPriorCursors: 2 }
+    return { clearedMountedViews: 2, clearedOpenThread: 1, rejectedPriorCursors: 2 }
   })
   await afterSignal(stage = 'close', async () => {
     const receipts = actors.map(({ wire }) => wire.report())
