@@ -19,9 +19,15 @@ export const notificationsApi = {
   unreadCount: () => apiFetch<UnreadCount>(`${BASE}/unread-count`),
   markRead: (id: string) =>
     apiFetch<void>(`${BASE}/${encodeURIComponent(id)}/read`, { method: 'POST' }),
-  markRoomRead: (id: string, roomId: string, messageId: string, signal: AbortSignal) =>
+  markRoomRead: (
+    id: string,
+    roomId: string,
+    messageId: string,
+    signal: AbortSignal,
+    item?: string,
+  ) =>
     apiFetch<void>(
-      `${BASE}/${encodeURIComponent(id)}/read?${new URLSearchParams({ room_id: roomId, message_id: messageId })}`,
+      `${BASE}/${encodeURIComponent(id)}/read?${new URLSearchParams({ room_id: roomId, message_id: messageId, ...(item && { item_id: item }) })}`,
       { method: 'POST', signal },
     ),
   markAllRead: () => apiFetch<{ updated: number }>(`${BASE}/read-all`, { method: 'POST' }),

@@ -334,20 +334,29 @@ async def mark_read(
     *,
     room_id: UUID | None = None,
     message_id: UUID | None = None,
+    item_id: UUID | None = None,
 ) -> None:
     from app.services.room_notifications import ROOM_EVENT_TARGET, notice_links
 
     row = await _own(db, ctx, notification_id)
-    if row.target_type == ROOM_EVENT_TARGET or room_id is not None or message_id is not None:
+    if (
+        row.target_type == ROOM_EVENT_TARGET
+        or room_id is not None
+        or message_id is not None
+        or item_id is not None
+    ):
         from urllib.parse import parse_qs, urlsplit
 
         destination = (await notice_links(db, ctx, [row])).get(row.id)
         if destination is None:
             raise denials.not_found()
         parsed = urlsplit(destination)
-        if parsed.path != f"/projects/{room_id}" or parse_qs(parsed.query).get("msg") != [
-            str(message_id)
-        ]:
+        targets = parse_qs(parsed.query)
+        if (
+            parsed.path != f"/projects/{room_id}"
+            or targets.get("msg") != [str(message_id)]
+            or targets.get("item") != ([str(item_id)] if item_id else None)
+        ):
             raise denials.not_found()
     if row.read_at is None:
         row.read_at = now()

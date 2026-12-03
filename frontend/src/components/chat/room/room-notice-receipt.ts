@@ -14,6 +14,7 @@ export function useRoomNoticeReceipt(
   notice: string | null,
   message: string | null,
   enabled: boolean,
+  item?: string,
 ) {
   const cache = useQueryClient()
   const acknowledged = useRef<string | null>(null)
@@ -26,22 +27,27 @@ export function useRoomNoticeReceipt(
     let stopped = false
     const check = async () => {
       if (stopped || controller.signal.aborted) return
-      const viewport = root.querySelector<HTMLElement>('[data-room-read-viewport]')
-      const row = viewport?.querySelector<HTMLElement>(
-        'article[data-moldy-message-id="' + CSS.escape(message) + '"]',
-      )
+      const viewport = item
+        ? root.closest<HTMLElement>('[role="dialog"]')
+        : root.querySelector<HTMLElement>('[data-room-read-viewport]')
+      const row = item
+        ? root
+        : viewport?.querySelector<HTMLElement>(
+            'article[data-moldy-message-id="' + CSS.escape(message) + '"]',
+          )
       if (
         document.visibilityState === 'visible' &&
         document.hasFocus() &&
         viewport &&
         row &&
-        (row.dataset.moldyMessageState === 'posted' ||
+        (item ||
+          row.dataset.moldyMessageState === 'posted' ||
           row.dataset.moldyMessageState === 'edited') &&
         !viewport.closest('[data-room-restoring="true"]') &&
         roomRowIsPainted(row, viewport)
       ) {
         try {
-          await notificationsApi.markRoomRead(notice, roomId, message, controller.signal)
+          await notificationsApi.markRoomRead(notice, roomId, message, controller.signal, item)
           if (!controller.signal.aborted) {
             acknowledged.current = notice
             void cache.invalidateQueries({ queryKey: notificationQueryKeys.all })
@@ -63,5 +69,5 @@ export function useRoomNoticeReceipt(
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [surface, roomId, notice, message, enabled, cache])
+  }, [surface, roomId, notice, message, enabled, cache, item])
 }

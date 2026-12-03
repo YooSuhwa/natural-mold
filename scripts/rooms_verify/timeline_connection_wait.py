@@ -7,11 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from app.agent_runtime.e2e_room_connection_script import (
-    ROOM_CONNECTION_HELD_MARKER,
-    ROOM_CONNECTION_MARKER,
-)
-from app.services.ag_ui_start_input import start_message_id
+from room_http import checked
 from timeline_client import post
 from timeline_clock_followup import clock_steer_enabled
 from timeline_connection_held import Decision, hold_instruction, verify_held_result
@@ -19,6 +15,12 @@ from timeline_faults import _failure_locations
 from timeline_faults_approval import _cursors
 from timeline_faults_membership import _snapshot
 from work_approval import PHYSICAL, _observe, _rows
+
+from app.agent_runtime.e2e_room_connection_script import (
+    ROOM_CONNECTION_HELD_MARKER,
+    ROOM_CONNECTION_MARKER,
+)
+from app.services.ag_ui_start_input import start_message_id
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,6 +58,16 @@ async def _verify_decision(
             cursors=cursors,
             private_markers=endpoint.private_markers,
         )
+        notices = (await checked(other, "GET", "/api/notifications", 200)).json()["items"]
+        required = [
+            n
+            for n in notices
+            if n["kind"] == "room.connection" and f"item={waiting.id}" in n["link"]
+        ]
+        if len(required) != 1:
+            raise AssertionError(
+                "The current requester must have one notice for this connection wait"
+            )
         (parent,) = await _rows(fx, PHYSICAL, message)
         if (
             parent["assignment"],
@@ -89,6 +101,9 @@ async def _verify_decision(
             approval_run = await approve_retried_news(
                 fx, requester, message, assignment, before_approval=before_approval
             )
+        remaining = (await checked(other, "GET", "/api/notifications", 200)).json()["items"]
+        if any(n["id"] == required[0]["id"] for n in remaining):
+            raise AssertionError("The resolved connection notice remained actionable")
         expected = 3 if decision == "retry" else 2
         rows = await _observe(
             fx,

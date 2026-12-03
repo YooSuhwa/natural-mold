@@ -8,11 +8,13 @@ import { Button } from '@/components/ui/button'
 import { RoomCandidateFiles } from '@/features/rooms/components/room-files-candidates'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type { RoomTimelineAssignment, RoomTimelineItem } from '@/lib/ag-ui/room-types'
+import { RoomWorkNoticeTarget, type WorkNoticeTarget } from './room-work-notice-target'
 import { RoomAssignmentProgress } from './room-assignment-progress'
 import { useRoomParticipantLabel } from './room-author-label'
 import { RoomWaitAnswerForm, type RoomAnswerHandler } from './room-wait-answer'
 
 interface Props {
+  receipt?: WorkNoticeTarget
   roomId: string
   assignment: RoomTimelineAssignment
   state: RoomTimelineState
@@ -109,6 +111,7 @@ const closedWaits = new Set([
 export function RoomAssignmentDetail({
   roomId,
   assignment,
+  receipt,
   state,
   onClose,
   onPublish,
@@ -167,6 +170,14 @@ export function RoomAssignmentDetail({
       : []
   const canPublish = ready && current.canPublish && assignment.canPublish
 
+  const summary = ready
+    ? t('summary', {
+        name: label(current.assignee, state.participants),
+        attempt: current.attemptNo,
+        status: status(current.status),
+      })
+    : undefined
+  const target = ready && receipt?.message === current.messageId ? receipt : undefined
   return (
     <DialogShell
       open
@@ -178,13 +189,15 @@ export function RoomAssignmentDetail({
       <DialogShell.Header
         title={t('title')}
         description={
-          ready
-            ? t('summary', {
-                name: label(current.assignee, state.participants),
-                attempt: current.attemptNo,
-                status: status(current.status),
-              })
-            : undefined
+          target &&
+          target.item === assignment.id &&
+          (current?.status === 'completed' || current?.status === 'failed') ? (
+            <RoomWorkNoticeTarget roomId={roomId} receipt={target}>
+              {summary}
+            </RoomWorkNoticeTarget>
+          ) : (
+            summary
+          )
         }
       />
       <DialogShell.Body>
@@ -202,9 +215,17 @@ export function RoomAssignmentDetail({
             {waits.map((item) => (
               <div key={item.id} className="space-y-2">
                 <p className="text-sm text-muted-foreground">
-                  {item.status === 'pending' && item.waitReason
-                    ? waitReason(item.waitReason)
-                    : t(item.status === 'pending' ? 'waitPending' : 'waitClosed')}
+                  {item.status === 'pending' && item.waitReason ? (
+                    target?.item === item.id && item.canDecide ? (
+                      <RoomWorkNoticeTarget roomId={roomId} receipt={target}>
+                        {waitReason(item.waitReason)}
+                      </RoomWorkNoticeTarget>
+                    ) : (
+                      waitReason(item.waitReason)
+                    )
+                  ) : (
+                    t(item.status === 'pending' ? 'waitPending' : 'waitClosed')
+                  )}
                 </p>
                 {item.status === 'pending' && item.answer && onAnswer && onRefresh && (
                   <RoomWaitAnswerForm

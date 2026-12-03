@@ -81,7 +81,7 @@ async def append_wait_event(
     )
     if not await db.scalar(select(provenance.exists())):
         return
-    await append_event(
+    event = await append_event(
         db,
         actor,
         room_id=row.room_id,
@@ -101,3 +101,7 @@ async def append_wait_event(
         is_current=row.is_current,
         policy_version=anchor.policy_version,
     )
+    if row.origin_kind == "wait" and status == "pending":
+        from app.services.room_notifications import issue_room_notice
+
+        await issue_room_notice(db, event, f"room.{row.wait_reason}", who, anchor.member_period_id)

@@ -31,7 +31,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 from app.models.organization_base import Identity, Timestamps, org_fk
 
-ROOM_NOTICE_KINDS: Final = ("room.mentioned",)
+ROOM_NOTICE_KINDS: Final = (
+    "room.mentioned",
+    "room.completed",
+    "room.failed",
+    "room.question",
+    "room.connection",
+)
 NOTIFICATION_KINDS: Final = (
     "access_request.created",
     "access_request.decided",

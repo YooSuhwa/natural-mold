@@ -3,6 +3,8 @@
 from uuid import UUID, uuid5
 
 from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
@@ -32,19 +34,87 @@ async def notify_mentions(
         )
     )
     for period_id, user_id, _ in periods:
-        db.add(
-            Notification(
-                id=uuid5(event.id, f"{MENTION}:{user_id}"),
-                kind=MENTION,
-                org_id=actor.org_id,
-                tenant_id=actor.tenant_id,
-                user_id=user_id,
-                target_type=ROOM_EVENT_TARGET,
-                target_id=event.id,
-                actor_id=None,
-                payload={"period": str(period_id)},
-            )
+        await issue_room_notice(db, event, MENTION, user_id, period_id)
+
+
+async def issue_room_notice(
+    db: AsyncSession, event: RoomEvent, kind: str, user_id: UUID, period_id: UUID
+) -> None:
+    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    await db.execute(
+        insert(Notification)
+        .values(
+            id=uuid5(event.id, f"{kind}:{user_id}"),
+            kind=kind,
+            tenant_id=event.tenant_id,
+            org_id=event.org_id,
+            user_id=user_id,
+            target_type=ROOM_EVENT_TARGET,
+            target_id=event.id,
+            payload={"period": str(period_id)},
         )
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+
+
+async def _work_link(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: RoomTimelineScope,
+    row: Notification,
+    event: RoomEvent,
+) -> str | None:
+    from app.services.room_timeline_work_scope import (
+        assignment_detail_authority,
+        timeline_work_source,
+    )
+
+    if (
+        not event.assignment_id
+        or event.audience != "requester"
+        or event.recipient_user_id != actor.user_id
+    ):
+        return None
+    source = await timeline_work_source(
+        db, actor, event.room_id, event.assignment_id, scope.authz, scope.policy
+    )
+    if source.period_id != scope.period_id or source.request.id != event.request_id:
+        return None
+    await assignment_detail_authority(
+        db, actor, source.attempt, source.request, scope.period_id, scope.authz
+    )
+    if row.kind in ("room.completed", "room.failed"):
+        if (
+            event.kind != "assignment.status"
+            or event.status != source.attempt.status
+            or row.kind != f"room.{event.status}"
+        ):
+            return None
+        item = event.assignment_id
+    elif row.kind in ("room.question", "room.connection"):
+        from app.services.room_journal import journal_watermark
+        from app.services.room_timeline_assignments import project_current_wait
+
+        if (
+            event.kind != "wait.status"
+            or event.status != "pending"
+            or row.kind != f"room.{event.wait_reason}"
+        ):
+            return None
+        private = await timeline_scope(
+            db, actor, room_id=event.room_id, assignment_id=event.assignment_id, authz=scope.authz
+        )
+        horizon = await journal_watermark(db, actor, room_id=event.room_id)
+        wait = await project_current_wait(db, actor, private, through=horizon)
+        if wait is None or wait.id != event.origin_id or not wait.can_decide:
+            return None
+        item = wait.id
+    else:
+        return None
+    return (
+        f"/projects/{event.room_id}?thread={source.message.thread_id}&msg={source.message.id}"
+        f"&panel=assignment:{event.assignment_id}&item={item}&notice={row.id}"
+    )
 
 
 async def notice_links(
@@ -102,6 +172,8 @@ async def notice_links(
                     links[row.id] = (
                         f"/projects/{event.room_id}?thread={thread}&msg={event.message_id}&notice={row.id}"
                     )
+            elif destination := await _work_link(db, actor, scope, row, event):
+                links[row.id] = destination
         except AppError as error:
             if error.status not in (403, 404, 409, 422, 503):
                 raise

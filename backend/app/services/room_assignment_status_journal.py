@@ -111,7 +111,7 @@ async def _append_status(
     *,
     private: bool,
 ) -> None:
-    await append_event(
+    event = await append_event(
         db,
         actor,
         room_id=row.room_id,
@@ -130,6 +130,12 @@ async def _append_status(
         wait_reason=row.wait_reason if private else None,
         is_current=row.is_current,
     )
+    if private and row.is_current and row.coarse_changed and row.status in {"completed", "failed"}:
+        from app.services.room_notifications import issue_room_notice
+
+        await issue_room_notice(
+            db, event, f"room.{row.status}", anchor.requester_user_id, anchor.member_period_id
+        )
 
 
 async def _publish_assignment_status(

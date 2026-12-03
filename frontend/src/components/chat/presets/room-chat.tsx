@@ -1,5 +1,7 @@
 'use client'
 
+import { useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
+
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { canonicalRoomId } from '@/features/rooms/room-id'
 import { roomViewLocation } from '@/lib/rooms/room-view-location'
@@ -181,6 +183,7 @@ function ObservedAssignment({
   onClose: () => void
   onOpenFile: (id: string) => void
 }) {
+  const location = useRoomPanelLocation()
   const { state, submit, retry, answerWait } = useRoomObservation(roomId, assignmentId)
   const t = useTranslations('roomThread')
   const assignment =
@@ -207,6 +210,11 @@ function ObservedAssignment({
       roomId={roomId}
       assignment={assignment}
       state={state}
+      receipt={
+        location.notice && location.item && location.message && location.assignment === assignmentId
+          ? { notice: location.notice, item: location.item, message: location.message }
+          : undefined
+      }
       onClose={onClose}
       onOpenFile={onOpenFile}
       onRefresh={retry}

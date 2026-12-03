@@ -7962,6 +7962,10 @@
       "other": "check the reason"
     },
     "kinds": {
+      "roomCompleted": "Your room task is complete.",
+      "roomFailed": "Your room task failed.",
+      "roomQuestion": "Your room task needs an answer.",
+      "roomConnection": "Your room task needs a connection.",
       "roomMention": "You were mentioned in a room message.",
       "accessRequestCreated": "{actor} requested {level} access to {target}",
       "accessRequestCreatedNoActor": "New request for {level} access to {target}",
