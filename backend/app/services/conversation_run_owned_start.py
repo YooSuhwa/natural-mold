@@ -139,11 +139,7 @@ async def prepare_owned_start(
         conversation_gate=pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None,
     )
     transition = _transition_to_running
-    if isinstance(cfg, AssistantGraphConfig | BuilderGraphConfig | WorkflowEditGraphConfig) or (
-        cfg.room_execution is not None and moldy_source == "resume"
-    ):
-        # A reviewed Room tool dispatched after the interrupt needs its own worker
-        # generation and durable receipt, even though its input is a resume command.
+    if isinstance(cfg, AssistantGraphConfig | BuilderGraphConfig | WorkflowEditGraphConfig):
         transition = partial(_transition_to_running, require_owner_fence=True)
     elif (
         settings.chat_run_recovery_enabled

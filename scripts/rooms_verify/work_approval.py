@@ -28,7 +28,7 @@ PAUSED = """
            p.decision_no, p.channel, p.decisions, p.resumed_run_id,
            p.decider_user_id, p.subject_user_id, p.requester_user_id,
            r.status AS physical_status, link.observed_status, r.is_active, r.interrupt_id AS physical_interrupt,
-           p.actions, p.source, r.worker_instance_id,
+           p.actions, p.source, r.worker_instance_id, r.owner_generation,
            EXISTS (
                SELECT 1 FROM checkpoint_writes w
                WHERE w.thread_id = p.conversation_id::text AND w.channel = '__interrupt__'
@@ -43,7 +43,7 @@ PAUSED = """
 PHYSICAL = """
     SELECT link.assignment_id AS assignment, r.id AS run_id, r.status, r.parent_run_id,
            r.conversation_id, r.source, r.run_source, c.source AS conversation_source,
-           r.started_at, r.completed_at,
+           r.started_at, r.completed_at, r.owner_generation,
            r.worker_instance_id, link.input_id, link.observed_status, i.source AS input_source, q.message_id,
            i.input_payload::jsonb = '{}'::jsonb AS command_cleared,
            (SELECT count(*) FROM conversation_run_tool_receipts t WHERE t.run_id = r.id
@@ -121,6 +121,7 @@ async def _wait(fx: WorkFixture, message: UUID, agent: UUID) -> dict[str, Any]:
     assert row["status"] == "pending" and row["decision_no"] == 0
     assert row["run_id"] and row["physical_interrupt"] == row["interrupt_id"]
     assert row["durable_interrupt"] and row["worker_instance_id"] and not row["is_active"]
+    assert row["owner_generation"] > 0
     assert row["decider_user_id"] == row["subject_user_id"] == row["requester_user_id"]
     assert row["source"] == "room" and row["decider_user_id"] == fx.requester_id
     assert row["agent_id"] == agent
@@ -193,6 +194,7 @@ async def _resumed(fx: WorkFixture, message: UUID, paused: dict, status: str) ->
     )
     parent, resumed = runs
     assert resumed["worker_instance_id"] and resumed["started_at"] and resumed["completed_at"]
+    assert resumed["owner_generation"] > 0
     assert parent["status"] == "interrupted" and parent["run_id"] == paused["run_id"]
     assert parent["reviewed_tools"] == 0
     assert resumed["reviewed_tools"] == (1 if status == "approved" else 0)
@@ -324,6 +326,10 @@ async def _verify(fixture: WorkFixture, workers: Any) -> dict[str, Any]:
         },
         "expiry_driver": "isolated row deadline plus production expire_due service",
         "linked_completed_resumes": {"approved": 1, "expired_rejection": 1},
+        "physical_owner_generations": {
+            "approved": [first["owner_generation"], approved["owner_generation"]],
+            "expired_rejection": [second["owner_generation"], expired["owner_generation"]],
+        },
         "reviewed_tool_completions": {
             "approved": approved["reviewed_tools"],
             "expired_rejection": expired["reviewed_tools"],

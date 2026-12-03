@@ -278,9 +278,7 @@ async def _transition_to_running(
             "running",
             worker_instance_id=worker_instance_id,
         )
-        if require_owner_fence:
-            claim_run_owner(run, worker_instance_id)
-        elif (
+        if (
             recovery_config is not None
             and run.source in {"chat", "start"}
             and run.runtime_materialized_at is None
@@ -297,7 +295,11 @@ async def _transition_to_running(
                     run.recovery_model_attempts = new_model_attempt_budget(
                         recovery_model_attempt_limit
                     )
-                claim_run_owner(run, worker_instance_id)
+                require_owner_fence = True
+        # A Room tool can issue an external write even when its graph cannot resume
+        # from a checkpoint. It still needs an owner for tool receipts and revocation.
+        if require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext):
+            claim_run_owner(run, worker_instance_id)
         await session.commit()
         return run, True
 

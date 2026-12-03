@@ -115,3 +115,5 @@ async def test_worker_rechecks_room_before_start(
         adopted, started = await worker._transition_to_running(target, worker_instance_id="retry")
         assert started and adopted is not None and adopted.id == rows.run.id
         assert adopted.status == "running" and adopted.worker_instance_id == "retry"
+        assert adopted.owner_generation == 1 and adopted.owner_token
+        assert adopted.recovery_runtime_digest is None
