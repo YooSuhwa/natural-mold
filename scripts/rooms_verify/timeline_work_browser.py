@@ -1,5 +1,6 @@
 """Open a requester-only decision from the actual Room, reject it and recheck its receipt."""
 
+import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -13,14 +14,20 @@ from app.models.room_work import RoomAssignment
 
 
 async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
-    await stack.worker.stop()
     room = fx.room_id
     async with fx.client("requester") as requester, fx.client("manager") as manager:
         posted = await post(requester, room, "공유 초안 업무 검토", recipient_ids=(fx.agent_a,))
         attempt = posted["assignmentIds"][0]
-        async with fx.db() as db:
-            row = await db.get_one(RoomAssignment, UUID(attempt))
-            task = str(row.task_id)
+        # Consent names a particular assignment state. Prepare a finished attempt so
+        # completing the frontend production build cannot invalidate that decision.
+        async with asyncio.timeout(120):
+            while True:
+                async with fx.db() as db:
+                    row = await db.get_one(RoomAssignment, UUID(attempt))
+                    if row.status in ("completed", "failed"):
+                        task = str(row.task_id)
+                        break
+                await asyncio.sleep(0.25)
         proposal, _ = await command(
             manager,
             room,

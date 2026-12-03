@@ -163,12 +163,21 @@ function WorkRow({
   )
 }
 
-function WorkGroup({ group, ...props }: PanelProps & { group: RoomWorkGroup }) {
+function WorkGroup({
+  group,
+  query,
+  offset,
+  setOffset,
+  ...props
+}: PanelProps & {
+  group: RoomWorkGroup
+  query: ReturnType<typeof useRoomWorkItems>
+  offset: number
+  setOffset: (offset: number) => void
+}) {
   const t = useTranslations('roomWork')
-  const [offset, setOffset] = useState(0)
-  const query = useRoomWorkItems(props.roomId, group, offset, pageSize)
   const name = t('group.' + group)
-  const page = query.data
+  const page = query.data?.[group]
   const title = page ? t('count', { name, count: page.total }) : name
   return (
     <section className="space-y-2" aria-label={title}>
@@ -216,6 +225,8 @@ function WorkGroup({ group, ...props }: PanelProps & { group: RoomWorkGroup }) {
 
 export function RoomWorkPanel({ close, ...props }: PanelProps & { close: () => void }) {
   const t = useTranslations('roomWork')
+  const [offsets, setOffsets] = useState({ decisions: 0, waiting: 0, unassigned: 0 })
+  const query = useRoomWorkItems(props.roomId, offsets, pageSize)
   return (
     <DialogShell
       open
@@ -226,7 +237,14 @@ export function RoomWorkPanel({ close, ...props }: PanelProps & { close: () => v
       <DialogShell.Header title={t('title')} />
       <DialogShell.Body className="space-y-5">
         {(['decisions', 'waiting', 'unassigned'] as const).map((group) => (
-          <WorkGroup key={group} group={group} {...props} />
+          <WorkGroup
+            key={group}
+            group={group}
+            query={query}
+            offset={offsets[group]}
+            setOffset={(offset) => setOffsets((previous) => ({ ...previous, [group]: offset }))}
+            {...props}
+          />
         ))}
       </DialogShell.Body>
     </DialogShell>

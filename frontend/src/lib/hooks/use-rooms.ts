@@ -166,13 +166,21 @@ export function useRoom(roomId: string) {
 
 export function useRoomWorkItems(
   roomId: string,
-  group: RoomWorkGroup,
-  offset: number,
+  offsets: Record<RoomWorkGroup, number>,
   limit: number,
 ) {
   return useRoomQuery(
-    ['work', roomId, group, offset, limit],
-    (signal) => roomsApi.workItems(roomId, group, offset, limit, signal),
+    ['work', roomId, offsets, limit],
+    async (signal) => {
+      const read = (group: RoomWorkGroup) =>
+        roomsApi.workItems(roomId, group, offsets[group], limit, signal)
+      // A single dialog shares the per-user reader budget with the live timeline.
+      return {
+        decisions: await read('decisions'),
+        waiting: await read('waiting'),
+        unassigned: await read('unassigned'),
+      }
+    },
     !!roomId,
     refreshRoomPermissions(roomId),
   )
