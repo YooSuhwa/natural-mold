@@ -108,7 +108,10 @@ export class RoomObservation {
       case 'RUN_FINISHED': {
         const run = open.parse(event)
         requireMatch(run.threadId === this.store.roomId && run.runId === this.runId)
-        requireMatch(success.safeParse(event.outcome).success && !this.changes.length)
+        requireMatch(
+          (event.outcome === undefined || success.safeParse(event.outcome).success) &&
+            !this.changes.length,
+        )
         this.ended = true
         return
       }

@@ -251,6 +251,27 @@ describe('room observation HTTP client', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  it('uses the applied cursor after a normal observation close with no explicit outcome', async () => {
+    const stream = source()
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(snapshot))
+      .mockResolvedValueOnce(stream.response)
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    vi.stubGlobal('fetch', fetch)
+    const store = new RoomTimelineStore(roomId)
+    const opened = open()
+    const done = observeRoom(store, new AbortController().signal)
+    stream.send(opened, ...posted, commit('applied'), {
+      type: 'RUN_FINISHED',
+      threadId: roomId,
+      runId: opened.runId,
+    })
+    stream.end()
+    await done
+    expect(fetch.mock.calls[2][0]).toContain('/ag-ui?after=applied')
+  })
+
   it('closes a detail reader on revocation without issuing a cancel or reopening it', async () => {
     const stream = source()
     const fetch = vi
@@ -342,6 +363,44 @@ describe('room observation HTTP client', () => {
     release(Response.json({ ...snapshot, messages: [message] }))
     await done
     expect(store.getSnapshot().messages).toEqual([])
+  })
+
+  it('normalizes nullable projection fields from a history page to the streamed representation', () => {
+    const store = new RoomTimelineStore(roomId)
+    const page = readRoomPage(store, {
+      ...snapshot,
+      messages: [
+        {
+          ...message,
+          author: {
+            v: 1,
+            kind: 'anonymous',
+            isSelf: false,
+            id: null,
+            displayName: null,
+            avatarRef: null,
+          },
+        },
+      ],
+      items: [
+        {
+          id: another,
+          kind: 'wait',
+          version: 1,
+          status: 'open',
+          waitReason: 'question',
+          assignmentId: member,
+          fileVersionId: null,
+          sha256: null,
+          byteSize: null,
+          name: null,
+        },
+      ],
+    })
+    expect(page.messages[0].author.id).toBeUndefined()
+    expect(page.messages[0].author.avatarRef).toBeUndefined()
+    expect(page.items[0].waitReason).toBe('question')
+    expect(page.items[0].fileVersionId).toBeUndefined()
   })
 
   it('rejects forged anonymous identity and a different room avatar endpoint', () => {

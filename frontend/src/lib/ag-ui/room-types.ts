@@ -133,10 +133,11 @@ export const roomItem = z
 export const roomScope = z.strictObject({
   version: z.literal(1),
   roomId: id,
-  assignmentId: id.nullish().transform((value) => value ?? null),
+  assignmentId: id.nullable(),
 })
 export const roomCursor = z.string().min(1)
 export const roomPage = roomScope.extend({
+  assignmentId: id.nullish().transform((value) => value ?? null),
   messages: z.array(roomMessage),
   assignments: z.array(roomAssignment),
   items: z.array(roomItem),
