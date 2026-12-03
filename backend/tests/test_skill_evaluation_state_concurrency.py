@@ -225,3 +225,68 @@ async def test_evaluation_maintenance_avoids_private_json_after_membership_loss(
             )
             == expected
         )
+
+
+async def test_starting_worker_releases_leadership_if_reconciliation_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    acquire = AsyncMock(return_value=True)
+    release = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.try_acquire_skill_evaluation_worker_leader", acquire
+    )
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.release_skill_evaluation_worker_leader", release
+    )
+    monkeypatch.setattr(
+        SkillEvaluationWorker,
+        "reconcile_stale_runs",
+        AsyncMock(side_effect=RuntimeError("reconcile failed")),
+    )
+    worker = SkillEvaluationWorker()
+    with pytest.raises(RuntimeError, match="reconcile failed"):
+        await worker.start(reconcile_stale=True)
+    acquire.assert_awaited_once()
+    release.assert_awaited_once()
+    assert worker._task is None
+
+
+async def test_canceled_worker_drains_active_work_before_releasing_leadership(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.try_acquire_skill_evaluation_worker_leader",
+        AsyncMock(return_value=True),
+    )
+    worker = SkillEvaluationWorker()
+    drained = asyncio.Event()
+    active_started = asyncio.Event()
+
+    async def pending() -> None:
+        try:
+            active_started.set()
+            await asyncio.Event().wait()
+        finally:
+            drained.set()
+
+    async def release() -> None:
+        assert drained.is_set()
+
+    unlock = AsyncMock(side_effect=release)
+    monkeypatch.setattr(
+        "app.services.skill_evaluation_worker.release_skill_evaluation_worker_leader", unlock
+    )
+    assert await worker.start()
+    worker._active_tasks.add(asyncio.create_task(pending()))
+    await active_started.wait()
+    assert worker._task is not None
+    worker._task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await worker.stop()
+    unlock.assert_awaited_once()
+    assert worker._task is None and not worker._active_tasks

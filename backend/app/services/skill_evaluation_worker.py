@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import uuid
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.skill_builder.eval_cancellation import EvalRunCancelled
@@ -85,12 +85,18 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         if owns_database and not await try_acquire_skill_evaluation_worker_leader():
             return False
         self._holds_leader_lock = owns_database
-        if reconcile_stale:
-            await self.reconcile_stale_runs(self._session_factory)
-        self._stopping = asyncio.Event()
-        self._wake = asyncio.Event()
-        self._semaphore = asyncio.Semaphore(max(1, self.max_concurrent))
-        self._task = asyncio.create_task(self._loop(), name="skill-evaluation-worker")
+        try:
+            if reconcile_stale:
+                await self.reconcile_stale_runs(self._session_factory)
+            self._stopping = asyncio.Event()
+            self._wake = asyncio.Event()
+            self._semaphore = asyncio.Semaphore(max(1, self.max_concurrent))
+            self._task = asyncio.create_task(self._loop(), name="skill-evaluation-worker")
+        except BaseException:
+            if self._holds_leader_lock:
+                self._holds_leader_lock = False
+                await release_skill_evaluation_worker_leader()
+            raise
         return True
 
     async def stop(self, *, timeout_seconds: float = 10.0) -> None:
@@ -104,21 +110,23 @@ class SkillEvaluationWorker(SkillEvaluationQueue):
         try:
             await asyncio.wait_for(task, timeout=timeout_seconds)
         except TimeoutError:
-            task.cancel()
-            for active_task in self._active_tasks:
-                active_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-            if self._active_tasks:
-                await asyncio.gather(*self._active_tasks, return_exceptions=True)
-        self._task = None
-        self._active_tasks.clear()
-        self._semaphore = None
-        self._stopping = None
-        self._wake = None
-        if self._holds_leader_lock:
-            self._holds_leader_lock = False
-            await release_skill_evaluation_worker_leader()
+            pass
+        finally:
+            # A failed or canceled loop may have left active evaluations behind. They must
+            # finish before another backend is allowed to take the session lock.
+            with anyio.CancelScope(shield=True):
+                for active_task in self._active_tasks:
+                    active_task.cancel()
+                if self._active_tasks:
+                    await asyncio.gather(*self._active_tasks, return_exceptions=True)
+                self._task = None
+                self._active_tasks.clear()
+                self._semaphore = None
+                self._stopping = None
+                self._wake = None
+                if self._holds_leader_lock:
+                    self._holds_leader_lock = False
+                    await release_skill_evaluation_worker_leader()
 
     async def reconcile_stale_runs(
         self,
