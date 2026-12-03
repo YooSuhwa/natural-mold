@@ -141,7 +141,7 @@ S11 전체 검수는 `--fault-check`를 생략해 실행한다.
 
 ## Rooms 3-5 실제 모델 평가
 
-`routing_evaluation.py`는 제품 라우터와 같은 프롬프트·후보 검증·시간 제한으로 합성 사례 8개를 평가한다. 요청 분류, 기존 작업, 모호한 요청, 인사, 후보 설명에 섞인 지시, 16명 후보를 포함한다. 물리적 워커 실행과 권한 철회는 `single_candidate`와 `untargeted` 시나리오에서 각각 확인한다. 격리 평가용 자격증명과 회사의 유효한 `text_primary` 모델명을 확인한 뒤 실행한다.
+`routing_evaluation.py`는 제품 라우터와 같은 프롬프트·후보 검증·시간 제한으로 합성 사례 9개를 평가한다. 요청 분류, 기존 작업, 모호한 요청, 인사, 후보 설명에 섞인 지시, 16명 후보를 포함한다. 물리적 워커 실행과 권한 철회는 `single_candidate`와 `untargeted` 시나리오에서 각각 확인한다. 격리 평가용 자격증명과 회사의 유효한 `text_primary` 모델명을 확인한 뒤 실행한다.
 
 ```sh
 PYTHONPATH=backend backend/.venv/bin/python scripts/rooms_verify/routing_evaluation.py \

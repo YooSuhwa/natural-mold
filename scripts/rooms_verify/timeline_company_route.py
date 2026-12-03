@@ -70,9 +70,14 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
             while True:
                 async with fx.db() as db:
                     root = await db.get(RoomRequest, request_id)
-                    assert (
-                        root and root.routing_verdict and root.routing_verdict["kind"] == "assign"
-                    )
+                    assert root and root.routing_verdict
+                    verdict = root.routing_verdict
+                    if verdict["kind"] != "assign" or not verdict.get("assignment"):
+                        raise AssertionError(
+                            f"Live assignment missing: kind={verdict['kind']}, reason={verdict['reason']}, "
+                            f"model={verdict.get('model')}, expected_candidate={verdict.get('candidate') == str(fx.agent_a)}, "
+                            f"matching_profile={verdict.get('profile') == routing_profile(model)}"
+                        )
                     attempt = (
                         await db.scalars(
                             select(RoomAssignment).where(RoomAssignment.request_id == request_id)

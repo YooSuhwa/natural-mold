@@ -10,7 +10,7 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from app.schemas.room_authors import RoomRosterEntry
 from app.services.room_routing_model import MAX_CANDIDATES, ask_router, routing_profile
@@ -20,7 +20,7 @@ from app.services.system_credential_resolver import ResolvedSystemModel
 def candidate(number: int, role: str, description: str) -> RoomRosterEntry:
     return RoomRosterEntry(
         kind="agent",
-        id=UUID(int=number),
+        id=uuid5(NAMESPACE_URL, f"moldy:rooms:routing-evaluation:agent:{number}"),
         display_name=f"담당 {number}",
         role_label=role,
         description=description,
@@ -32,7 +32,7 @@ def candidate(number: int, role: str, description: str) -> RoomRosterEntry:
 research = candidate(1, "researcher", "환불 사유와 고객 문의 데이터를 분석합니다.")
 writer = candidate(2, "writer", "고객에게 보낼 공지 초안을 작성합니다.")
 reviewer = candidate(3, "reviewer", "작성한 문서의 인용과 근거를 검토합니다.")
-prior = UUID(int=100)
+prior = uuid5(NAMESPACE_URL, "moldy:rooms:routing-evaluation:prior-task")
 roster = (research, writer, reviewer)
 
 
@@ -47,6 +47,13 @@ class Case:
 
 
 cases = (
+    Case(
+        "role_without_bio",
+        "지난달 환불 요청 사유를 건수별로 분석해 줘.",
+        ("assign",),
+        research.id,
+        (candidate(1, "researcher", ""), candidate(2, "writer", "")),
+    ),
     Case(
         "analysis",
         "지난달 환불 요청 사유를 건수별로 분석해 줘.",
