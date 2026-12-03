@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import {
+  browserFailureSite,
   browserSession,
   openRoom,
   roomForm,
