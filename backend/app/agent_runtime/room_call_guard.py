@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 from uuid import UUID
 
 from langchain.agents.middleware import AgentMiddleware
@@ -20,10 +20,19 @@ from app.agent_runtime.stream_retry_policy import stop_room_dispatch_retry
 from app.database import tenant_session
 
 if TYPE_CHECKING:
-    from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryRoute
     from app.agent_runtime.room_credentials import RoomActorPolicy
     from app.agent_runtime.runtime_config import AgentConfig
     from app.authz.room_execution_context import RoomExecutionContext
+
+
+class _AuxiliaryRoute(Protocol):
+    async def recheck(
+        self,
+        db: AsyncSession,
+        context: RoomExecutionContext,
+        actor: RoomActorPolicy,
+        model_id: UUID | None,
+    ) -> None: ...
 
 
 def _room_message_tokens(
@@ -55,7 +64,7 @@ class _ProviderAdmission(_RoomCallback):
         self,
         guard: RoomCallGuard,
         model_id: UUID | None,
-        auxiliary_model: RoomAuxiliaryRoute | None = None,
+        auxiliary_model: _AuxiliaryRoute | None = None,
     ) -> None:
         self.guard = guard
         self.model_id = model_id
@@ -133,7 +142,7 @@ class RoomCallGuard(AgentMiddleware):
         before_model: bool = False,
         before_tool: bool = False,
         model_id: UUID | None = None,
-        auxiliary_model: RoomAuxiliaryRoute | None = None,
+        auxiliary_model: _AuxiliaryRoute | None = None,
         unmetered: bool = False,
     ) -> None:
         from app.agent_runtime.room_credentials import recheck_room_actor
@@ -174,7 +183,7 @@ class RoomCallGuard(AgentMiddleware):
         model: BaseChatModel,
         model_id: UUID | None,
         *,
-        auxiliary_model: RoomAuxiliaryRoute | None = None,
+        auxiliary_model: _AuxiliaryRoute | None = None,
     ) -> BaseChatModel:
         # Copy callbacks onto this run's client view. The shared provider client,
         # underlying SDK class, profile, tool binding and existing tracers stay intact.

@@ -16,7 +16,6 @@ Three pieces, outermost first:
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -27,9 +26,7 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.exceptions import ModelRefusalError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
-from sqlalchemy import select
 
-from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_retry_policy import room_dispatch_denied
 from app.guardrails.history import (
     BLOCKED_SLOTS,
@@ -41,7 +38,6 @@ from app.guardrails.history import (
     text_digest,
 )
 
-logger = logging.getLogger(__name__)
 RefusalRetryMode = Literal["off", "same_provider", "allowed_providers"]
 MODEL_REFUSAL = "moldy_model_refusal"
 RETRY_SETTING = "model_refusal_retry"  # ``tenants.settings`` key
@@ -100,22 +96,6 @@ def retry_from_settings(settings: Mapping[str, Any] | None) -> RefusalRetry:
         return RefusalRetry()
     names = [p for p in providers if isinstance(p, str)] if isinstance(providers, list) else []
     return RefusalRetry(mode, frozenset(names))
-
-
-async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
-    """The run's company policy; ``off`` when it cannot be read."""
-    try:
-        from app.agent_runtime.runtime.shared_memo import memory_session
-        from app.models.organization import Tenant
-
-        async with memory_session(None, cfg) as session:
-            settings = await session.scalar(
-                select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
-            )
-        return retry_from_settings(settings)
-    except Exception:  # noqa: BLE001 — without the answer a refusal is simply not resent
-        logger.warning("model refusal retry policy load failed", exc_info=True)
-        return RefusalRetry()
 
 
 def provider_of(model: object) -> str | None:

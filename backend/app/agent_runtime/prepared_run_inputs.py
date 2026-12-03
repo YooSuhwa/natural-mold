@@ -43,7 +43,7 @@ from app.guardrails.rules import RuleSet
 from app.guardrails.tool_risk import ToolRiskPolicy
 
 if TYPE_CHECKING:
-    from app.agent_runtime.room_credentials import RoomActorPolicy
+    from app.agent_runtime.room_actor_policy import RoomActorPolicy
     from app.authz.room_execution_context import RoomExecutionContext
 
 Closer = Callable[[], Awaitable[None]]

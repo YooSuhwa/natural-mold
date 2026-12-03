@@ -5,36 +5,32 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import AgentRunIdentity, AgentRunSource
+from app.agent_runtime.room_actor_policy import RoomActorPolicy
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.error_codes import agent_not_found
 
 if TYPE_CHECKING:
-    from app.agent_runtime.prepared_run_input_builder import PreparedChildSource
-    from app.agent_runtime.room_model_connections import RoomModelConnection
-    from app.agent_runtime.room_resource_connections import RoomSkillConnection, RoomToolConnection
     from app.agent_runtime.runtime_config import AgentConfig, PreparedRunLease
     from app.authz.room_execution_context import RoomExecutionContext
 
 
-@dataclass(frozen=True, slots=True)
-class RoomActorPolicy:
-    identity: AgentRunIdentity
-    models: tuple[RoomModelConnection, ...]
-    tools: tuple[RoomToolConnection, ...]
-    skill_ids: tuple[UUID, ...]
-    skill_connections: tuple[RoomSkillConnection, ...]
+class _PreparedChild(Protocol):
+    @property
+    def agent_id(self) -> UUID | None: ...
 
     @property
-    def model_id(self) -> UUID:
-        return self.models[0].model_id
+    def runtime_name(self) -> str: ...
+
+    @property
+    def room_actor_policy(self) -> RoomActorPolicy | None: ...
 
 
 def room_actor_policy(cfg: AgentConfig) -> RoomActorPolicy:
@@ -98,7 +94,7 @@ async def recheck_room_actor(
 
 
 def prepared_actor_policies(
-    cfg: AgentConfig, children: tuple[PreparedChildSource, ...]
+    cfg: AgentConfig, children: tuple[_PreparedChild, ...]
 ) -> Mapping[str, RoomActorPolicy]:
     if cfg.room_execution is None:
         return {}

@@ -7,11 +7,13 @@ reverse import from the implementation boundary.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from sqlalchemy import select
 
 from app.agent_runtime.memory_paths import memory_access
 from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
@@ -28,7 +30,8 @@ from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
-    load_refusal_retry,
+    RefusalRetry,
+    retry_from_settings,
 )
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
@@ -46,6 +49,8 @@ from app.guardrails.tool_risk import skills_on
 from app.tools.keys import builtin_key
 from app.tools.risk import unattended_interrupt_policy
 
+logger = logging.getLogger(__name__)
+
 _SHARED_MEMO_READ_ONLY = (
     "## 공유 메모\n"
     "AGENTS.md는 이 에이전트를 쓰는 모든 사람이 함께 보는 메모이며 읽기 전용입니다. "
@@ -58,6 +63,22 @@ _SHARED_MEMO_PROPOSE = (
 _STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
     {"delete", "execute", "execute_in_skill", "shell", "write_file", "edit_file"}
 )
+
+
+async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
+    """The run's company policy; ``off`` when it cannot be read."""
+    try:
+        from app.agent_runtime.runtime.shared_memo import memory_session
+        from app.models.organization import Tenant
+
+        async with memory_session(None, cfg) as session:
+            stored_settings = await session.scalar(
+                select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
+            )
+        return retry_from_settings(stored_settings)
+    except Exception:  # noqa: BLE001 — without the answer a refusal is simply not resent
+        logger.warning("model refusal retry policy load failed", exc_info=True)
+        return RefusalRetry()
 
 
 def stored_interrupt_policy(

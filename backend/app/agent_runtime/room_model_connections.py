@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,6 +18,7 @@ from app.agent_runtime.credential_resolution import (
 )
 from app.agent_runtime.fallback_credentials import same_route
 from app.agent_runtime.identity import AgentRunSource
+from app.agent_runtime.room_actor_policy import RoomModelConnection
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.catalog_fanout import enabled_entries
 from app.authz.company_catalog import company_tier, model_scope, stored_policy
@@ -39,19 +39,6 @@ from app.outbound.hosts import host_allowed, host_of
 
 # SQLAlchemy identity-map namespace for these metadata-only reads within a session.
 _POLICY_PROJECTION = "room_model_policy"
-
-
-@dataclass(frozen=True, slots=True)
-class RoomModelConnection:
-    model_id: UUID
-    credential_id: UUID | None
-    provider: str
-    model_name: str
-    route_digest: str
-    credential_version: str | None
-    model_default: UUID | None
-    agent_binding: UUID | None = None
-    inherited: bool = False
 
 
 def _uuid(value: str | None) -> UUID | None:

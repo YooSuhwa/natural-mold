@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from app.agent_runtime.attachment_inputs import AttachmentInputs
     from app.agent_runtime.builder_v3.state import BuilderState
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
-    from app.agent_runtime.room_credentials import RoomActorPolicy
+    from app.agent_runtime.room_actor_policy import RoomActorPolicy
     from app.agent_runtime.room_skill_connections import RoomSkillConnection
     from app.authz.runtime_access_planner import RuntimeAccessPlan
     from app.conversation_gate.policy import GatePolicy

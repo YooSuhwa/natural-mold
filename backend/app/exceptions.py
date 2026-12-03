@@ -2,6 +2,8 @@
 
 from collections.abc import Mapping
 
+from fastapi import HTTPException
+
 
 class AppError(Exception):
     """Base application error."""
@@ -53,3 +55,11 @@ class ExternalServiceError(AppError):
 
     def __init__(self, code: str, message: str):
         super().__init__(code, message, status=502)
+
+
+class RoomBudgetExceeded(HTTPException):
+    code = "ROOM_BUDGET_EXCEEDED"
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(status_code=409, detail={"code": self.code, "reason": reason})

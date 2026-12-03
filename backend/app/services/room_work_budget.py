@@ -18,6 +18,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command, room_command_held
 from app.authz.room_work_provenance_scope import claimed_room_input_source
 from app.config import settings
+from app.exceptions import RoomBudgetExceeded
 from app.models.agent import Agent
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.model import Model
@@ -38,14 +39,6 @@ DISPATCH_WAIT_BUDGET_REASONS = frozenset(
         "auto_spend",
     }
 )
-
-
-class RoomBudgetExceeded(HTTPException):
-    code = "ROOM_BUDGET_EXCEEDED"
-
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        super().__init__(status_code=409, detail={"code": self.code, "reason": reason})
 
 
 def _as_utc(value: datetime) -> datetime:

@@ -23,6 +23,7 @@ from app.agent_runtime.runtime.model_refusal import RUN_ERROR_CODE as REFUSAL_RU
 from app.agent_runtime.runtime.model_refusal import classify_refusal
 from app.agent_runtime.stream_retry_policy import PartialModelStreamError
 from app.conversation_gate.decisions import GateRejected
+from app.exceptions import RoomBudgetExceeded
 
 PREPARED_START_FAILED = "prepared_run_start_failed"
 DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
@@ -127,7 +128,6 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     from app.chat_recovery.identity import RecoveryPolicyChanged
     from app.chat_recovery.model_attempts import RecoveryModelAttemptBlocked
     from app.chat_recovery.receipts import ToolRecoveryBlocked
-    from app.services.room_work_budget import RoomBudgetExceeded
 
     for item in _chain(error):
         if isinstance(item, RoomBudgetExceeded):
