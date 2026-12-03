@@ -341,11 +341,16 @@ try {
       assert.equal(recovery.status(), 409)
     }
     // The mounted mobile panel must also clear, even though the operator did not navigate.
-    if (await panel.isVisible()) {
+    await awaitReplacement()
+    // A subscription reset briefly unmounts the panel. Wait for the authorized destination
+    // to finish restoring before using its back button and testing the main mobile timeline.
+    if (new URL(peer.page.url()).searchParams.has('thread')) {
+      await expect(panel).toBeVisible(ui)
       await expect(panel).not.toContainText(legacy, ui)
       await panel.getByRole('button', { name: '룸 대화로 돌아가기' }).click()
     }
-    await awaitReplacement()
+    await expect(peer.page).toHaveURL(url => !url.searchParams.has('thread'), ui)
+    await expect(roomRegion(peer.page)).toBeVisible(ui)
     const label = ordinary('current')
     assert.ok((await write(requester, label)).ok())
     for (const actor of actors) await expect(rows(actor, label)).toBeVisible(ui)
