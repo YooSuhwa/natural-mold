@@ -78,6 +78,7 @@ async def verify_policy_browser(
                         "requester": fixture.identities.accounts["requester"],
                         "manager": fixture.identities.accounts["manager"],
                         "control": str(control),
+                        "failureReport": str(output / "policy-browser-failure.json"),
                     }
                 )
             )

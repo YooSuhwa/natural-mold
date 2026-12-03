@@ -5,7 +5,7 @@ import { access, readFile, rename, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { browserSession, openRoom, roomForm, roomRegion } from './timeline_browser_session.mjs'
+import { browserFailureSite, browserSession, openRoom, roomForm, roomRegion } from './timeline_browser_session.mjs'
 
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const { chromium, expect } = frontend('@playwright/test')
@@ -290,7 +290,8 @@ try {
     for (const { wire } of actors) await wire.close()
     return { browserContexts: 2, rawDomHits: 0, rawStorageHits: 0, verifiedCommands: receipts[0].completedCommands }
   })
-} catch {
+} catch (error) {
+  await writeFile(state.failureReport, JSON.stringify({ stage, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
   // Playwright assertion details may contain fixture originals or cookies.
   console.error('Protected Room browser failed during ' + stage)
   process.exitCode = 1

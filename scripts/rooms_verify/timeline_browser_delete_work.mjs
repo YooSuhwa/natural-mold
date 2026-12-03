@@ -56,7 +56,7 @@ async function activeTargets(viewer, primaryStatus, sourceState) {
   assert.deepEqual(targets.map((attempt) => attempt.status), [primaryStatus, 'waiting'])
   if (primaryStatus === 'waiting') assert.ok(targets.every((attempt) => attempt.canCancel))
   if (sourceState === 'deleted') {
-    assert.equal(source.body, null)
+    assert.equal(Object.hasOwn(source, 'body'), false)
     assert.equal(source.author.kind, 'anonymous')
   }
 }
