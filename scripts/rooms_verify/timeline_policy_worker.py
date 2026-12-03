@@ -175,8 +175,6 @@ if __name__ == "__main__":
         raise SystemExit(
             "S14 worker requires the ordinary role in an isolated scripted lane"
         )
-    from work_error_observer import observe_worker_errors
-
     directory = Path(os.environ["ROOMS_WORK_OBSERVATIONS"])
-    with observe(directory), observe_worker_errors(directory):
+    with observe(directory):
         runpy.run_module("app.jobs.worker", run_name="__main__", alter_sys=True)

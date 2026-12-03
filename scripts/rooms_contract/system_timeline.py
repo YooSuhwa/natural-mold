@@ -12,6 +12,7 @@ HANDOFFS = frozenset(
         "journal_keys",
         "for_frame",
         "room_roster_hint",
+        "read_room_roster_guard",
         "answer_target",
         "answer_source",
         "read_room_answer_slot",
@@ -49,7 +50,7 @@ ENTRIES = {
     ),
     "services.room_timeline_audience.RoomTimelineAudience.batch": (
         "journal",
-        "permitted_checks roster_guard_snapshot room_roster_hint room_detail_hints _live_roles "
+        "permitted_checks roster_guard_snapshot read_room_roster_guard room_roster_hint room_detail_hints _live_roles "
         "AuthzRevocation blocked_objects effective_setting read_room_publication_policy "
         "timeline_scope",
     ),
@@ -69,7 +70,12 @@ ENTRIES = {
         "journal",
         "subscription_id UNAVAILABLE set_result",
     ),
-    "services.room_timeline_roster_guard.room_roster_hint": (
+    "services.room_timeline_roster_guard.room_roster_hint": ("journal", "read_room_roster_guard"),
+    "services.room_timeline_progress.project_room_progress": (
+        "assignment",
+        "assignment_detail_authority timeline_work_source read_approved_room_progress allows_progressive_text",
+    ),
+    "services.room_timeline_roster_guard.read_room_roster_guard": (
         "journal",
         "room_member_paths active_room_periods live_room_agent_predicate ResourceGrant "
         "GroupMember AuthzRevocation AuthzOutbox source_confirmed",
@@ -277,7 +283,7 @@ FORWARDED = {
         "[[str(user_id), str(period_id)] for user_id, period_id in "
         "sorted(directory.member_periods.items()) if directory.get('user', user_id) is not None]",
     ),
-    "services.room_timeline_roster_guard.room_roster_hint": (
+    "services.room_timeline_roster_guard.read_room_roster_guard": (
         "active_room_periods(key.tenant_id, key.org_id, key.room_id, stamp)",
     ),
     "services.room_timeline_messages.message_author": (

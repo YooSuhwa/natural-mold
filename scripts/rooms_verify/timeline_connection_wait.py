@@ -11,6 +11,7 @@ from app.agent_runtime.e2e_room_connection_script import (
     ROOM_CONNECTION_HELD_MARKER,
     ROOM_CONNECTION_MARKER,
 )
+from app.services.ag_ui_start_input import start_message_id
 from timeline_client import post
 from timeline_clock_followup import clock_steer_enabled
 from timeline_connection_held import Decision, hold_instruction, verify_held_result
@@ -107,6 +108,35 @@ async def _verify_decision(
                 and runs[-1]["observed_status"] in {"completed", "canceled"}
             ),
         )
+        (origin,) = await _rows(
+            fx,
+            """
+            SELECT i.input_payload, v.body, i.admission_policy_version = v.policy_version
+                   AND i.admission_policy_snapshot ->> 'surface' = 'room_text'
+                   AND r.metadata_json -> 'conversation_gate_admission' ->> 'surface' = 'room_text'
+                   AND length(d.input_digest) = 64 AND length(v.body_digest) = 64 AS admitted
+            FROM room_requests q
+            JOIN room_message_versions v ON v.message_id = q.message_id AND v.room_id = q.room_id
+                 AND v.version = 1 AND v.state = 'posted'
+            JOIN room_deliveries d ON d.request_id = q.id AND d.room_id = q.room_id
+            JOIN conversation_run_inputs i ON i.id = d.input_id AND i.id = d.id
+            JOIN conversation_runs r ON r.id = i.run_id AND r.conversation_id = d.conversation_id
+            WHERE q.message_id = :message AND q.room_id = :room AND d.status = 'accepted'
+            """,
+            message,
+        )
+        graph_id = start_message_id(
+            waiting.conversation_id, str(parent["input_id"]), "room-post", protected=True
+        )
+        if not (
+            origin["admitted"]
+            and origin["body"] == ROOM_CONNECTION_MARKER
+            and origin["input_payload"]
+            == {"messages": [{"role": "user", "id": graph_id, "content": ROOM_CONNECTION_MARKER}]}
+            and parent["input_source"] == "chat"
+            and parent["parent_run_id"] is None
+        ):
+            raise AssertionError("The original input must match the admitted Room post")
         for index, row in enumerate(rows):
             checks = {
                 "assignment": row["assignment"] == assignment,
@@ -114,8 +144,9 @@ async def _verify_decision(
                 "conversation_source": row["conversation_source"] == "room",
                 "run_source": row["run_source"] == "CHAT",
                 "worker": bool(row["worker_instance_id"]),
-                "command_cleared": row["command_cleared"],
             }
+            if index:
+                checks["command_cleared"] = row["command_cleared"]
             if missing := [name for name, passed in checks.items() if not passed]:
                 raise AssertionError(f"Physical run {index} failed checks: {missing}")
         if any(

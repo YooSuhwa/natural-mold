@@ -227,7 +227,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_timeline_assignments:project_assignment",
         "services/room_timeline_assignments:project_result",
         "services/room_timeline_messages:message_capabilities",
-        "services/room_timeline_roster_guard:room_roster_hint",
+        "services/room_timeline_roster_guard:read_room_roster_guard",
         "services/rooms_participants:_approved_name",
         "services/rooms_participants:invite_agent",
         "services/rooms_participants:prepare_agent_label",

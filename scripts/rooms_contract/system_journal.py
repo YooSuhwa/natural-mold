@@ -70,8 +70,17 @@ ENTRIES = {
     ),
     "services.room_assignment_status_journal.project_room_statuses": (
         "journal",
-        "lock_journal_writer _anchor _append_status append_wait_event "
+        "lock_journal_writer _anchor _publish_assignment_status append_wait_event "
         "RoomAssignmentStatusOutbox project_followup_reviews delete",
+    ),
+    "services.room_assignment_status_journal._publish_assignment_status": ("journal", "_append_status private_period_active coarse_changed"),
+    "services.room_assignment_status_journal.project_initial_room_statuses": (
+        "journal", "verify_room_message_version _anchor _publish_assignment_status RoomAssignmentStatusOutbox",
+    ),
+    "services.room_progress_recovery.recover_room_progress": (
+        "journal",
+        "_owner_is_running room_context_for_run acquire_execution_proof recheck_room_policy "
+        "load_room_run_progress_source checked_room_progress_text append_event commit",
     ),
     "services.room_assignment_status_journal._append_status": ("journal", "append_event"),
     "services.room_assignment_status_journal._anchor": (
