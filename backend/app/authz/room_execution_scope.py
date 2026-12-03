@@ -177,6 +177,10 @@ async def _resolve(
             not draining or assignment.wait_reason is not None or assignment.hold_reason is not None
         ):
             raise room_not_found()
+        if (before_model or before_tool) and assignment.input_version is None:
+            from app.services.room_peer_child import recheck_peer_child
+
+            await recheck_peer_child(db, requester, assignment, service)
         await check_room_call_budget(
             db,
             room_id=state.room.id,

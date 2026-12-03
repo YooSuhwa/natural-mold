@@ -15,6 +15,7 @@ from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_context import OrgContext
 from app.authz.room_access import rooms_multiplayer
 from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.room_peer_sender import ROOM_PEER_QUESTION, RoomPeerSender
 from app.authz.room_work_provenance_scope import room_execution_period
 from app.authz.service import AuthzService
 from app.conversation_gate.admission_versions import recheck_policy_dependencies
@@ -263,6 +264,7 @@ class _DeliveryValue:
     payload: dict[str, JsonValue]
     policy: GatePolicy
     digest: str
+    sender: RoomPeerSender | None
 
 
 async def _recipient_command(
@@ -368,6 +370,11 @@ async def assignment_message_policy(
     """Recheck the frozen input and consent for this target under the room lock."""
     if assignment.input_message_id is not None and assignment.input_message_id != message.id:
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    if task.initial_room_agent_id is None and assignment.input_version is None:
+        from app.services.room_peer_child import peer_execution_text
+
+        if (peer := await peer_execution_text(db, actor, task, assignment, authz)) is not None:
+            return peer
     source = await read_execution_text(db, message, assignment.input_version)
     command_id = await _recipient_command(db, actor, assignment, task, source, authz)
     policy = await _message_policy(
@@ -554,7 +561,7 @@ async def _delivery_value(
     )
     if delivery.status == "accepted" and digest != delivery.input_digest:
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    return _DeliveryValue(delivery, payload, policy, digest)
+    return _DeliveryValue(delivery, payload, policy, digest, source.sender)
 
 
 def _check_stored_input(
@@ -568,14 +575,14 @@ def _check_stored_input(
         or row.user_id != context.user_id
         or row.agent_id != context.agent_id
         or row.client_request_id != f"room:{row.id}"
-        or row.source != "chat"
+        or row.source != (ROOM_PEER_QUESTION if value.sender else "chat")
         or row.delivery_key != value.delivery.delivery_key
-        or row.sender_task_id != context.task_id
+        or row.sender_task_id != (value.sender.task_id if value.sender else context.task_id)
         or row.input_payload != value.payload
         or row.attachment_ids != []
         or row.checkpoint_id is not None
-        or row.sender_run_id is not None
-        or row.sender_conversation_id is not None
+        or row.sender_run_id != (value.sender.run_id if value.sender else None)
+        or row.sender_conversation_id != (value.sender.conversation_id if value.sender else None)
         or row.image_description_admission is not None
         or row.reply_state is not None
         or admission_policy_for_input(row, context) != value.policy
@@ -638,14 +645,16 @@ async def record_room_input(
         user_id=context.user_id,
         agent_id=context.agent_id,
         client_request_id=f"room:{delivery_id}",
-        source="chat",
+        source=ROOM_PEER_QUESTION if value.sender else "chat",
         status="pending",
         priority=0,
         position=(last or 0) + 1,
         revision=1,
         input_payload=value.payload,
         attachment_ids=[],
-        sender_task_id=context.task_id,
+        sender_task_id=value.sender.task_id if value.sender else context.task_id,
+        sender_conversation_id=value.sender.conversation_id if value.sender else None,
+        sender_run_id=value.sender.run_id if value.sender else None,
         delivery_key=value.delivery.delivery_key,
         admission_policy_version=value.policy.version,
         admission_inspection_status="complete" if inspected else "not_required",

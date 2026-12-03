@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import feature_settings as features
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command, room_command_held
+from app.authz.room_peer_sender import ROOM_PEER_QUESTION
 from app.authz.room_work_provenance_scope import claimed_room_input_source
 from app.config import settings
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
@@ -281,6 +282,11 @@ async def _dispatch_budget(
         if assignment is None or assignment.request_id != request.id:
             raise HTTPException(status_code=409, detail={"code": "ROOM_ASSIGNMENT_CHANGED"})
         source = input_source or ("resume" if assignment.queue_priority else "chat")
+        if input_source is None and source == "chat" and assignment.input_version is None:
+            from app.authz.room_peer_sender import peer_sender
+
+            if await peer_sender(db, assignment.id, assignment.room_id) is not None:
+                source = ROOM_PEER_QUESTION
         if await _turn_kind(db, request, assignment, source, consume=False) == "automatic":
             await _check_automatic_turn(db, request, stored)
 
@@ -297,6 +303,8 @@ async def _turn_kind(
     # an attempt reuses the admitted message, so it cannot reset the root a second time.
     if source == "resume":
         return "resume"
+    if source == ROOM_PEER_QUESTION:
+        return "automatic"
     if source != "chat":
         raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})
     if assignment.input_version is not None:
@@ -398,7 +406,7 @@ async def reserve_room_run_budget(
         or run.user_id != request.requester_user_id
         or run.agent_id != assignment.agent_id
         or run.run_source != "CHAT"
-        or run.source != source
+        or run.source != ("chat" if source == ROOM_PEER_QUESTION else source)
     ):
         raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})
 

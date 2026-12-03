@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import and_, delete, or_, select, text
+from sqlalchemy import and_, case, delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_administrators import active_org_user_ids
@@ -16,6 +16,7 @@ from app.exceptions import AppError
 from app.models.room import Room, RoomMemberPeriod
 from app.models.room_assignment_status import RoomAssignmentStatusOutbox
 from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
+from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_supplement import RoomSupplement
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest
 from app.services.room_followup_review import pending_reviews, project_followup_reviews
@@ -52,7 +53,15 @@ async def _anchor(
     now = datetime.now(UTC)
     statement = (
         select(
-            e.audience,
+            case(
+                (
+                    select(RoomPeerDelegation.id)
+                    .where(RoomPeerDelegation.child_task_id == a.task_id)
+                    .exists(),
+                    "requester",
+                ),
+                else_=e.audience,
+            ),
             e.recipient_user_id,
             r.requester_user_id,
             e.policy_version,

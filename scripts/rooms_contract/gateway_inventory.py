@@ -280,6 +280,7 @@ EXPECTED: dict[str, set[str]] = {
     # A semantic pin includes the actual rules and detector. Only a recorded subsequent
     # command may accept an unrelated company settings revision.
     "room_policy_semantic_digest": {
+        "services/room_peer_child:_question",
         "services/room_peer_delegations:admit_peer_question",
         "agent_runtime/room_clock_approval:recheck_locked_clock",
         "agent_runtime/room_clock_approval:room_clock_configs",
@@ -319,6 +320,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_work_resume:room_parent_admission_policy",
     },
     "read_room_text_policy": {
+        "services/room_peer_child:_question",
         "agent_runtime/room_clock_approval:recheck_locked_clock",
         "agent_runtime/room_news_access:_locked_resource",
         "approvals/room_product_tool_resume:_check_native_tool",
@@ -427,6 +429,8 @@ EXPECTED: dict[str, set[str]] = {
     # Check the entire persisted field in the current recipient's direction. Snapshot
     # and stream issue cursors for the same viewer, membership period, and disclosure scope.
     "checked_message_text": {
+        "services/room_peer_child:peer_execution_text",
+        "services/room_peer_child:_question",
         "services/room_peer_delegations:admit_peer_question",
         "conversation_gate/checkpoint:ProtectedCheckpointSaver._value",
         "conversation_gate/history_messages:safe_history_message",
@@ -676,6 +680,7 @@ EXPECTED: dict[str, set[str]] = {
     # These opens return private commands or requester-only control decisions.
     # Room approval and connection answers bind their own purpose, attempt and interrupt.
     "DeliveryIdentity": {
+        "services/room_peer_child:_question",
         "services/room_peer_delegations:admit_peer_question",
         "approvals/room_questions:_identity",
         "approvals/room_waits:_identity",
@@ -684,6 +689,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
     },
     "open_delivery": {
+        "services/room_peer_child:_question",
         "approvals/room_questions:read_sealed_room_answer",
         "approvals/room_waits:load_room_resume",
         "conversation_runs/commands:load_command",

@@ -51,6 +51,8 @@ services.room_followup_steer.room_steer_target	room_context_for_run	db, current.
 services.room_followups._source	load_room_work_actor	db, actor, room_id, attempt.agent_id, authz or current_authz(), include_policy=False	state
 services.room_input_denial.settle_room_queue_denial	room_context_for_input	db, input_id	validate
 services.room_message_command_access.authorize_message_command	load_room_work_actor	db, actor, room_id, agent_id, authz, include_policy=False	validate | if isinstance(command, RoomPost)
+services.room_peer_child._question	load_room_work_actor	db, actor, peer.room_id, parent.agent_id, authz	sender
+services.room_peer_child._question	load_room_work_actor	db, actor, peer.room_id, peer.target_agent_id, authz	target
 services.room_peer_delegations.admit_peer_question	load_room_work_actor	db, room, room.room_id, target_id, authz, include_policy=False	target
 services.room_peer_delegations.admit_peer_question	load_room_work_actor	db, room, room.room_id, target_id, authz, include_policy=False, local_only=True	fresh
 services.room_peer_delegations.admit_peer_question	recheck_room_execution	db, room, authz=authz, before_tool=True	validate

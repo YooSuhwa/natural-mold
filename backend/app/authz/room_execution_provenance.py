@@ -15,12 +15,14 @@ from app.authz.room_execution_wait import (
     load_room_question_wait,
     require_room_answer_receipt,
 )
+from app.authz.room_peer_sender import ROOM_PEER_QUESTION, peer_sender
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
 from app.models.room_work_wait import RoomQuestionWait
@@ -144,19 +146,16 @@ async def _input(db: AsyncSession, input_id: UUID) -> ConversationRunInput:
 async def _delivery(db: AsyncSession, queued: ConversationRunInput) -> RoomDelivery:
     d = RoomDelivery
     if (
-        queued.source != "chat"
+        queued.source not in ("chat", ROOM_PEER_QUESTION)
         or queued.client_request_id != f"room:{queued.id}"
-        or queued.sender_conversation_id is not None
-        or queued.sender_run_id is not None
     ):
         raise room_not_found()
-    row = await db.scalar(
+    query = (
         select(d)
         .where(
             d.id == queued.id,
             d.input_id == queued.id,
             d.status == "accepted",
-            d.task_id == queued.sender_task_id,
             d.delivery_key == queued.delivery_key,
             d.conversation_id == queued.conversation_id,
         )
@@ -164,7 +163,30 @@ async def _delivery(db: AsyncSession, queued: ConversationRunInput) -> RoomDeliv
             identity_token=_PROVENANCE_IDENTITY, populate_existing=True, autoflush=False
         )
     )
+    if queued.source == "chat":
+        query = query.where(
+            ~select(RoomPeerDelegation.id)
+            .where(
+                RoomPeerDelegation.child_task_id == d.task_id,
+            )
+            .exists()
+        )
+    row = await db.scalar(query)
     if row is None:
+        raise room_not_found()
+    if queued.source == ROOM_PEER_QUESTION:
+        sender = await peer_sender(db, row.assignment_id, row.room_id)
+        if sender is None or (
+            queued.sender_task_id,
+            queued.sender_run_id,
+            queued.sender_conversation_id,
+        ) != (sender.task_id, sender.run_id, sender.conversation_id):
+            raise room_not_found()
+    elif (queued.sender_task_id, queued.sender_run_id, queued.sender_conversation_id) != (
+        row.task_id,
+        None,
+        None,
+    ):
         raise room_not_found()
     return row
 

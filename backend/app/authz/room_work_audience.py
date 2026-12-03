@@ -21,6 +21,7 @@ from app.models.approval_request import ApprovalRequest
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.room import RoomMemberPeriod
+from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.room_work_execution import RoomAssignmentRun, RoomExecutionBinding
 from app.models.room_work_wait import RoomQuestionWait
@@ -280,6 +281,10 @@ async def require_room_work_audience(
                 r.id == target.request_id,
                 a.id == target.assignment_id,
                 a.request_id == r.id,
+                ~select(RoomPeerDelegation.id)
+                .where(RoomPeerDelegation.child_task_id == t.id)
+                .exists()
+                | ((r.requester_user_id == actor.user_id) & (r.member_period_id == period_id)),
                 r.requester_user_id == m.author_user_id,
                 r.member_period_id == m.member_period_id,
                 *(model.room_id == room_id for model in (r, t, a)),

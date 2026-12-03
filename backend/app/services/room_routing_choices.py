@@ -11,6 +11,7 @@ from app.authz.org_context import OrgContext
 from app.authz.room_access import authorize_room, room_not_found
 from app.authz.room_work_audience import RoomPostAudience, require_room_work_audience
 from app.authz.service import AuthzService
+from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.schemas.room_command_base import RoomCommandBase
 from app.services.room_work_command_scope import stale
@@ -33,6 +34,9 @@ async def pending_request(
             RoomTask.id == task_id,
             RoomTask.room_id == room_id,
             RoomTask.initial_room_agent_id.is_(None),
+            ~select(RoomPeerDelegation.id)
+            .where(RoomPeerDelegation.child_task_id == RoomTask.id)
+            .exists(),
             RoomRequest.room_id == room_id,
             RoomRequest.org_id == actor.org_id,
             RoomRequest.tenant_id == actor.tenant_id,

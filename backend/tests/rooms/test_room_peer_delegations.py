@@ -185,3 +185,122 @@ def test_named_legacy_company_ask_matches_the_agent_label_not_only_its_runtime_n
     agent = Agent(id=uuid4(), name="조사 담당", runtime_name="researcher")
     plan = ToolApprovalPlan("chat", company=ToolRiskPolicy({}, frozenset({agent.name})))
     assert peer_decision(plan, agent, "check the source") == "ask"
+
+
+async def test_child_receives_only_its_authenticated_question_in_a_new_automatic_turn(
+    scene: DirectWork, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.authz.room_execution_scope import room_context_for_input
+    from app.models.conversation_run import ConversationRun
+    from app.models.conversation_run_input import ConversationRunInput
+    from app.models.room_work_execution import RoomAssignmentRun
+    from app.services.conversation_run_queue_claim import claim_next_input
+    from app.services.room_peer_child import start_parked_peer_child
+    from app.services.room_work import dispatch_room_assignment
+
+    room, policy, fence = await start_supplement_room(scene, client, monkeypatch, "off")
+    plan = ToolApprovalPlan(
+        "chat",
+        audit=AuditTarget(
+            room.tenant_id, room.org_id, room.user_id, str(room.agent_id), str(room.conversation_id)
+        ),
+    )
+    question = "Find the original count for this month"
+    with run_fence_scope(fence):
+        async with TestSession() as db:
+            receipt = await admit_peer_question(
+                db,
+                room,
+                policy,
+                plan,
+                target_id=scene.agents[1].id,
+                call_id="peer_question_12",
+                question=question,
+                authz=scene.authz,
+            )
+            await db.commit()
+    # Seed the parked parent to exercise the child queue and physical claim.
+    async with TestSession() as db:
+        current = await db.get_one(RoomAssignment, room.assignment_id)
+        run = await db.get_one(ConversationRun, fence.run_id)
+        slot = uuid4().hex
+        run.status, run.is_active, run.interrupt_id = "interrupted", False, slot
+        current.status, current.wait_reason = "waiting", "peer_reply"
+        run.metadata_json = {
+            **(run.metadata_json or {}),
+            "room_peer_wait": {
+                "receipt": str(receipt.id),
+                "interrupt": slot,
+            },
+        }
+        await db.commit()
+    async with TestSession() as db:
+        child = await start_parked_peer_child(db, scene.actor, receipt.id, authz=scene.authz)
+        assert child.room_id == room.room_id and child.request_id == room.request_id
+        assert child.task_id != room.task_id and child.agent_id == scene.agents[1].id
+        child_id = child.id
+        await db.commit()
+    async with TestSession() as db:
+        replay = await start_parked_peer_child(db, scene.actor, receipt.id, authz=scene.authz)
+        assert replay.id == child_id
+        delivery = await dispatch_room_assignment(db, child_id, authz=scene.authz)
+        assert delivery.input_id and delivery.conversation_id != room.conversation_id
+        queued = await db.get_one(ConversationRunInput, delivery.input_id)
+        assert queued.source == "room_peer_question"
+        assert (queued.sender_task_id, queued.sender_conversation_id, queued.sender_run_id) == (
+            room.task_id,
+            room.conversation_id,
+            room.run_id,
+        )
+        assert [m["content"] for m in queued.input_payload["messages"]] == [
+            f"룸 동료 에이전트가 보낸 질문입니다.\n\n{question}"
+        ]
+        await db.commit()
+    from app.exceptions import AppError
+
+    queued_id = queued.id
+    async with TestSession() as db:
+        wrong = await db.get_one(ConversationRunInput, queued_id)
+        wrong.sender_run_id = uuid4()
+        await db.flush()
+        with pytest.raises(AppError) as forged:
+            await room_context_for_input(db, queued_id, actor=scene.actor, authz=scene.authz)
+        assert forged.value.status == 404
+    async with TestSession() as db:
+        wrong = await db.get_one(ConversationRunInput, queued_id)
+        wrong.source, wrong.sender_task_id = "chat", child.task_id
+        wrong.sender_run_id = wrong.sender_conversation_id = None
+        await db.flush()
+        with pytest.raises(AppError) as impersonated:
+            await room_context_for_input(db, queued_id, actor=scene.actor, authz=scene.authz)
+        assert impersonated.value.status == 404
+    async with TestSession() as db:
+        ctx = await room_context_for_input(db, queued.id, actor=scene.actor, authz=scene.authz)
+        claim = await claim_next_input(db, conversation_id=ctx.conversation_id, context=ctx)
+        assert claim is not None
+        link = (
+            await db.scalars(
+                select(RoomAssignmentRun).where(RoomAssignmentRun.run_id == claim.run.id)
+            )
+        ).one()
+        assert link.turn_kind == "automatic" and not link.room_output_public_eligible
+        from app.services.conversation_run_state import transition_run
+
+        await transition_run(db, claim.run, "running")
+        await db.commit()
+
+    from app.authz.room_execution_scope import recheck_room_execution, room_context_for_run
+
+    async with TestSession() as db:
+        child_ctx = await room_context_for_run(
+            db, claim.run.id, actor=scene.actor, authz=scene.authz
+        )
+        await recheck_room_execution(db, child_ctx, authz=scene.authz, before_model=True)
+    async with TestSession() as db:
+        parent = await db.get_one(RoomAssignment, room.assignment_id)
+        parent.status, parent.wait_reason = "canceled", None
+        await db.commit()
+    async with TestSession() as db:
+        with pytest.raises(AppError) as denied:
+            await recheck_room_execution(db, child_ctx, authz=scene.authz, before_tool=True)
+        assert denied.value.status == 404

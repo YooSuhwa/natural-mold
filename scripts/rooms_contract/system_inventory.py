@@ -339,6 +339,12 @@ ENTRIES = {
         "Debit and persist one physical run link under the request and room limits.",
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
+    "services.room_peer_child._question": (
+        "assignment",
+        "load_room_work_actor require_room_writable assignment_policy_current "
+        "peer_decision checked_message_text open_delivery",
+        "Verify the parked parent, requester, live target and encrypted question before each delivery.",
+    ),
     "services.room_peer_delegations.admit_peer_question": (
         "assignment",
         "load_room_work_actor require_room_writable recheck_room_execution "

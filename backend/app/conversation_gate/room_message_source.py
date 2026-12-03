@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.room_peer_sender import RoomPeerSender
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.room_text import RoomTextScope, verify_room_text_digest
 from app.models.room_journal import RoomCommandReceipt, RoomMessageVersion
@@ -23,6 +24,7 @@ class ExecutionText:
     detector_version: str | None
     agent_ids: tuple[UUID, ...]
     product: bool
+    sender: RoomPeerSender | None = None
 
 
 async def read_execution_text(
