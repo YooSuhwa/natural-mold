@@ -9,9 +9,11 @@ from uuid import UUID, uuid4
 from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun
+from app.schemas.conversation_gate import ConversationGateConfig
 from room_http import checked, give
 from sqlalchemy import func, select
 from timeline_client import command, command_input, post
+from timeline_policy_config import company_policies
 from timeline_stack import TimelineStack
 from work_fixtures import WorkFixture
 
@@ -57,10 +59,20 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                     assert attempt is None or attempt.status in ("queued", "running")
                 await asyncio.sleep(0.25)
 
+        async with company_policies(fx) as policies:
+            await policies.save(
+                ConversationGateConfig(
+                    web_mode="enforce",
+                    required_detector="common",
+                    prohibit_original=True,
+                    on_detection="redact",
+                )
+            )
+            protected, _ = await command(peer, room, request("보호 설정이 켜진 요청"))
         await give(owner, "room", room, "user", str(fx.requester_id), "member")
         multi, _ = await command(peer, room, request("두 사람이 있는 룸의 요청"))
         async with fx.db() as db:
-            for receipt in [empty, multi]:
+            for receipt in [empty, protected, multi]:
                 root = await db.get(RoomRequest, UUID(receipt["requestId"]))
                 assert root and root.routing_verdict
                 assert root.routing_verdict["kind"] == (
@@ -82,6 +94,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             "provider_calls": 0,
             "single_user_runs": count,
             "empty_candidate_runs": 0,
+            "protected_runs": 0,
             "multi_user_runs": 0,
             "ordinary_post_requests": 0,
             "replica_replay": True,
