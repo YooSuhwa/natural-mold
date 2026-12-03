@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i72_room_work; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-03 -->
+<!-- project-current-source: migration=i81_room_progress; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-03 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents>=0.7.43,<0.8` (lock: 0.7.43) |
-| Database | PostgreSQL 16, Alembic head `i72_room_work` |
+| Database | PostgreSQL 16, Alembic head `i81_room_progress` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -226,7 +226,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i72_room_work`. The ORM groups tables as follows:
+Alembic head is `i81_room_progress`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -335,11 +335,15 @@ protected web turns use `conversation.run@v2` or `conversation.run@v3` according
 the pinned detector. Room assignments and resumes use `conversation.room.run@v1`
 when their policy is off, `conversation.room.run@v2` for protected turns pinned to
 the legacy detector, and `conversation.room.run@v3` for the current detector.
+Room product text accepted by the previous release keeps its `conversation.room.run@v4` job.
+New physical runs use `conversation.room.run@v5` across all policy modes. The accepting
+process pins this version when it binds the input to the run. Both API and worker execution
+use that pin when deciding whether to accept an answer or a supplemental instruction.
 These job types use the same chat executor. Scheduled firings use `trigger.run` and
 Agent API calls use `agent_api.run`.
 
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,trigger.run,agent_api.run`.
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run`.
 Its concurrency is set by `CHAT_RUN_WORKER_CONCURRENCY`. Workflow and memory jobs use
 the general worker's slots.
 

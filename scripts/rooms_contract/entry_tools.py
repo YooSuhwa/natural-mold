@@ -24,6 +24,7 @@ class Entry(NamedTuple):
     module: str
     tool: str
     selectors: tuple[str, ...] = ()
+    model_fields: tuple[str, ...] | None = None
 
 
 REFERENCE = "conversation_reference/tools.py"
@@ -39,6 +40,9 @@ SKILLS = "agent_runtime/skill_executor.py"
 FILES = "agent_runtime/filesystem_permission_middleware.py"
 CHILD = "agent_runtime/prepared_task_middleware.py"
 FS_RUNTIME = "agent_runtime/runtime_agent_builder.py"
+ROOM_QUESTION = "agent_runtime/tools/room_question.py"
+ROOM_NEWS = "agent_runtime/room_news_connection.py"
+TOOL_FACTORY = "agent_runtime/tool_factory.py"
 
 # Each reviewed entry has a destination contract. An empty selector tuple means the
 # originating run supplies the conversation, or the tool lists within that run's scope.
@@ -80,6 +84,11 @@ REVIEW = {
     },
     "Require the current assignment and requester for protected question and answer": {
         Entry(QUESTIONS, "ask_user"),
+        Entry(ROOM_QUESTION, "ask_user", model_fields=("options", "question")),
+    },
+    "Use only the resource and requester connection selected for the current Room run": {
+        Entry(ROOM_NEWS, "naver_search_news", model_fields=("query",)),
+        Entry(TOOL_FACTORY, "current_datetime", model_fields=()),
     },
     "Keep off the initial text path; require assignment, file guards and checked output": {
         Entry(SKILLS, "execute_in_skill", ("skill_directory",)),
@@ -126,8 +135,21 @@ def _symbol(node: ast.AST | None) -> str:
     return ""
 
 
+def _injected(annotation: ast.expr | None, aliases: dict[str, str]) -> bool:
+    if not isinstance(annotation, ast.Subscript) or not isinstance(annotation.slice, ast.Tuple):
+        return False
+    symbol = _symbol(annotation.value)
+    return aliases.get(symbol, symbol) == "Annotated" and any(
+        aliases.get(_symbol(marker), _symbol(marker)) == "InjectedToolCallId"
+        for marker in annotation.slice.elts[1:]
+    )
+
+
 def _model_fields(
-    model: ast.ClassDef, schemas: dict[str, ast.ClassDef], seen: frozenset[str] = frozenset()
+    model: ast.ClassDef,
+    schemas: dict[str, ast.ClassDef],
+    aliases: dict[str, str],
+    seen: frozenset[str] = frozenset(),
 ) -> set[str]:
     if model.name in seen:
         return set()
@@ -135,22 +157,30 @@ def _model_fields(
     result: set[str] = set()
     for base in model.bases:
         if parent := schemas.get(_symbol(base)):
-            result.update(_model_fields(parent, schemas, lineage))
+            result.update(_model_fields(parent, schemas, aliases, lineage))
     for field in model.body:
         if not isinstance(field, ast.AnnAssign):
             continue
+        if not seen and _injected(field.annotation, aliases):
+            continue
         names = {_symbol(field.target)}
-        if isinstance(field.value, ast.Call):
-            for kw in field.value.keywords:
-                if kw.arg in {"alias", "validation_alias"} and isinstance(kw.value, ast.Constant):
-                    names.add(str(kw.value.value))
+        metadata = [field.value, *ast.walk(field.annotation)]
+        for value in metadata:
+            if isinstance(value, ast.Call):
+                for kw in value.keywords:
+                    if kw.arg in {"alias", "validation_alias", "serialization_alias"}:
+                        names.update(
+                            n.value
+                            for n in ast.walk(kw.value)
+                            if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                        )
         result.update(names)
         for annotation in ast.walk(field.annotation):
             if child := schemas.get(_symbol(annotation)):
                 result.update(
                     f"{name}.{sub}"
                     for name in names
-                    for sub in _model_fields(child, schemas, lineage)
+                    for sub in _model_fields(child, schemas, aliases, lineage)
                 )
     return result
 
@@ -194,6 +224,35 @@ def scan_module(module: str, source: str) -> set[Entry]:
     functions = {n.name: n for n in nodes if isinstance(n, Function)}
     constants: dict[str, str] = {}
     schemas = {n.name: n for n in nodes if isinstance(n, ast.ClassDef)}
+    tool_classes = {
+        name
+        for name, model in schemas.items()
+        if any(aliases.get(_symbol(base), _symbol(base)) == "StructuredTool" for base in model.bases)
+    }
+    # A shared builtin factory also constructs the Room-specific clock. The
+    # registration belongs to the native entry only while this specialization exists.
+    native_factories = {
+        _symbol(call.func)
+        for call in nodes
+        if isinstance(call, ast.Call)
+        and any(
+            aliases.get(_symbol(arg), _symbol(arg)) == "RoomClockTool"
+            for arg in [*call.args, *(kw.value for kw in call.keywords)]
+        )
+    }
+    native_registrations = {
+        child
+        for name in native_factories
+        if (builder := functions.get(name)) is not None
+        for child in ast.walk(builder)
+        if isinstance(child, ast.Call)
+    }
+    class_constructors = {
+        child
+        for name in tool_classes
+        for child in ast.walk(schemas[name])
+        if isinstance(child, ast.Call) and _symbol(child.func) == "cls"
+    }
     found: set[Entry] = set()
     for item in tree.body:
         if not isinstance(item, (ast.Assign, ast.AnnAssign)) or item.value is None:
@@ -224,7 +283,9 @@ def scan_module(module: str, source: str) -> set[Entry]:
             ):
                 found.add(Entry(module, constants["TASK_TOOL_NAME"], (n.attr,)))
 
-    def record(callback: str, name: ast.expr | None, schema: ast.expr | None) -> None:
+    def record(
+        callback: str, name: ast.expr | None, schema: ast.expr | None, *, native: bool = False
+    ) -> None:
         fn = functions.get(callback)
         if fn is None:
             return  # An adapter forwards to a callback supplied by its registration site.
@@ -241,9 +302,13 @@ def scan_module(module: str, source: str) -> set[Entry]:
             tool = constants.get(_symbol(name), callback)
         model = schemas.get(_symbol(schema))
         if model is None:
-            fields = {arg.arg for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
+            fields = {
+                arg.arg
+                for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)
+                if not _injected(arg.annotation, aliases)
+            }
         else:
-            fields = _model_fields(model, schemas)
+            fields = _model_fields(model, schemas, aliases)
         keys = _runtime_keys(fn, aliases)
         room_execution = bool(keys & ROOM_EXECUTION)
         ids = {field for field in fields if IDENTIFIER.search(field.replace("_", ""))}
@@ -267,8 +332,11 @@ def scan_module(module: str, source: str) -> set[Entry]:
         captured = room_execution or any(
             CONVERSATION_KEY.search(key.replace("_", "")) for key in keys
         )
-        if ids or read_schedule or module in SCOPED_FAMILIES or captured:
-            found.add(Entry(module, tool, tuple(sorted(ids))))
+        native = native or module in {ROOM_NEWS, ROOM_QUESTION}
+        if ids or read_schedule or module in SCOPED_FAMILIES or captured or native:
+            found.add(
+                Entry(module, tool, tuple(sorted(ids)), tuple(sorted(fields)) if native else None)
+            )
 
     for n in nodes:
         if isinstance(n, Function):
@@ -286,10 +354,15 @@ def scan_module(module: str, source: str) -> set[Entry]:
             continue
         symbol = _symbol(n.func)
         factory = aliases.get(symbol, symbol)
-        if factory in {"from_function", "StructuredTool"}:
+        if factory in {"from_function", "StructuredTool", *tool_classes} or n in class_constructors:
             opts = {kw.arg: kw.value for kw in n.keywords}
             fn = opts.get("coroutine") or opts.get("func") or (n.args[0] if n.args else None)
-            record(_symbol(fn), opts.get("name"), opts.get("args_schema"))
+            record(
+                _symbol(fn),
+                opts.get("name"),
+                opts.get("args_schema"),
+                native=n in native_registrations,
+            )
         elif factory == "tool" and len(n.args) >= 3:
             # The C1 and A3 factories wrap from_function(name, callback, model, ...).
             name, fn, schema = n.args[:3]

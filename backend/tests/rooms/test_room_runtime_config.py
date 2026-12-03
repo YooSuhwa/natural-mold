@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.room_runtime_identity import room_execution_identity
 from app.agent_runtime.runtime_config import OrganizationChatConfig
 from app.authz.room_execution_scope import room_context_for_run
 from app.chat_recovery.identity import recovery_runtime_digest
@@ -46,6 +47,7 @@ async def test_room_and_private_config_for_same_requester_and_agent(
     db.add(private)
     await db.commit()
     scope = await room_context_for_run(db, rows.run.id, actor=actor)
+    assert "control_version" not in room_execution_identity(scope)
     monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
     grants = AsyncMock(return_value=frozenset({"private-allowed"}))
     workflows = AsyncMock(return_value=["private-workflow"])

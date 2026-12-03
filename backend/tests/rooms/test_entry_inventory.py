@@ -31,7 +31,10 @@ from tests.test_ag_ui_v1_read_recovery import _sign_in
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from rooms_contract.entry_http import (  # noqa: E402
+    ROOM_COMMAND,
     ROOM_MANAGEMENT_WRITES,
+    ROOM_READ_PATHS,
+    ROOM_SURFACES,
     Entry,
     accepts_expectation,
     differences,
@@ -39,6 +42,7 @@ from rooms_contract.entry_http import (  # noqa: E402
     registered_worker_callbacks,
     reviewed,
     room_management_writes,
+    room_reads,
 )
 
 
@@ -65,7 +69,9 @@ def test_product_http_keeps_synthetic_admission_internal(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(settings, "e2e_test_helpers_enabled", True)
     app = create_app()
-    assert room_management_writes(app) == ROOM_MANAGEMENT_WRITES
+    writes = {operation for operation in ROOM_SURFACES if operation[0] != "GET"}
+    assert room_management_writes(app) == ROOM_MANAGEMENT_WRITES | {ROOM_COMMAND} | writes
+    assert room_reads(app) == ROOM_READ_PATHS
     workers = (
         admit_room_request,
         dispatch_room_assignment,
@@ -84,6 +90,8 @@ def test_synthetic_registration_through_alias_or_dependency_requires_review() ->
     # Both the route registration and a dependency can be hidden behind a factory.
     alias = partial(worker)
     app.add_api_route("/internal-looking", alias, methods=["POST"])
+    app.add_api_route("/api/rooms/{room_id}/opaque", lambda: "unexpected", methods=["GET"])
+    assert room_reads(app) - ROOM_READ_PATHS == {"/api/rooms/{room_id}/opaque"}
 
     @app.post("/api/rooms/{room_id}/synthetic")
     def exposed(room_id: UUID, accepted: int = Depends(alias)) -> int:
@@ -106,6 +114,37 @@ class TargetBody(BaseModel):
 
 class PhysicalReceipt(BaseModel):
     run: UUID = Field(alias="physicalRunId")
+
+
+class DiscussionAnchor(BaseModel):
+    thread: UUID = Field(alias="threadId")
+    journal_sequence: int = Field(alias="journalSeq")
+
+
+class ModifiedTimeline(BaseModel):
+    messages: list[DiscussionAnchor]
+
+
+def test_room_discussion_thread_does_not_exempt_other_private_projection_fields() -> None:
+    app = FastAPI()
+
+    @app.get("/api/rooms/{room_id}/snapshot")
+    def expanded(room_id: UUID) -> ModifiedTimeline:
+        return ModifiedTimeline(messages=[])
+
+    row = next(
+        item for item in reviewed() if item.operation == ("GET", "/api/rooms/{room_id}/snapshot")
+    )
+    found = discover(app)[row.operation]
+    assert "response.messages[].threadId" in found
+    assert "response.messages[].journalSeq" in found
+    assert not accepts_expectation(
+        replace(row, inputs=row.inputs | {"response.messages[].journalSeq"})
+    )
+    assert not accepts_expectation(
+        replace(row, inputs=row.inputs | {"response.messages[].answerToken"})
+    )
+    assert not accepts_expectation(replace(row, path="/api/rooms/{room_id}/authors"))
 
 
 def test_new_path_query_opaque_body_and_nested_alias_require_review() -> None:

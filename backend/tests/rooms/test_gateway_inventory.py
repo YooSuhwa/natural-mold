@@ -22,6 +22,14 @@ from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import admit, admit_unenforced
 from app.conversation_gate.policy import GatePolicy, GateScope
+from app.conversation_gate.room_delivery import room_policy_semantic_digest
+from app.conversation_gate.room_text import (
+    AdmittedRoomText,
+    RoomTextScope,
+    admitted_room_text_digest,
+    inspect_room_text,
+    read_room_text_policy,
+)
 from app.conversation_runs.commands import command_identity
 from app.conversation_runs.inbox import (
     AgentInput,
@@ -42,6 +50,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
 from app.models.organization import Tenant
+from app.models.room_journal import RoomMessageVersion
 from app.security.ag_ui_delivery_envelope import (
     InvalidDelivery,
     admit_private_delivery,
@@ -62,16 +71,24 @@ from app.services.agent_execution_acceptance import (
     admit_chat_execution,
 )
 from app.services.conversation_run_creation import create_run_from_locked_proof
+from app.services.room_journal import claim_command, command_digests
+from app.services.room_message_versions import append_message_version
 from tests.authz.execution_gateway_testkit import seed_graph
 from tests.authz.g03_support import seed_conversation
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.rooms.direct_work_fixture import make_direct_work
 from tests.rooms.room_execution_fixture import ExecutionRows, next_room_attempt, seed_room_execution
 from tests.test_ag_ui_start import _wire
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
-from rooms_contract.gateway_inventory import EXPECTED, discover, gate_references  # noqa: E402
+from rooms_contract.gateway_inventory import (  # noqa: E402
+    EXPECTED,
+    ROOM_TEXT_MODELS,
+    discover,
+    gate_references,
+)
 
 APP = Path(__file__).resolve().parents[2] / "app"
 
@@ -95,19 +112,110 @@ def test_added_consumer_requires_an_explicit_decision(symbol: str) -> None:
         "Row()",
         "create_row(Row)",
         "create_row(Row.__table__)",
-        "models.RoomMessage.__table__.update()",
+        "models.{model}.__table__.update()",
         "db.bulk_insert_mappings(Row, [])",
     ],
 )
-def test_first_room_message_writer_requires_ingress_review(write: str) -> None:
+@pytest.mark.parametrize("model", sorted(ROOM_TEXT_MODELS))
+def test_first_room_text_writer_requires_ingress_review(write: str, model: str) -> None:
     source = f"""
-from app.models.room_work import RoomMessage as Row
+from models import {model} as Row
 from sqlalchemy import insert as create_row
 def new_owner(db):
-    return {write}
+    return {write.format(model=model)}
 """
-    assert gate_references("new_module", source) == {"RoomMessage": {"new_module:new_owner"}}
-    assert "new_module:new_owner" not in EXPECTED["RoomMessage"]
+    assert gate_references("new_module", source) == {model: {"new_module:new_owner"}}
+    assert "new_module:new_owner" not in EXPECTED[model]
+
+
+def test_local_supplement_alias_marks_only_its_own_update_as_a_writer() -> None:
+    source = """
+from sqlalchemy import update
+from models import OtherRecord, RoomSupplement
+def publish(db):
+    row = RoomSupplement
+    return db.execute(update(row))
+def elsewhere(db):
+    row = OtherRecord
+    return db.execute(update(row))
+"""
+    assert gate_references("local_update", source) == {"RoomSupplement": {"local_update:publish"}}
+
+
+async def test_version_store_requires_the_proof_for_its_exact_body_and_destination(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    scene = await make_direct_work(db, agent_count=0)
+    await bind_request_authz(scene.authz)
+    message = scene.message
+    command_id = UUID(message.client_request_id)
+    digests = command_digests(
+        scene.actor,
+        room_id=scene.room.id,
+        command_id=command_id,
+        operation="room_post",
+        payload={"text": message.body},
+        member_period_id=scene.period.id,
+    )
+    scope = RoomTextScope(
+        tenant_id=scene.actor.tenant_id,
+        org_id=scene.actor.org_id,
+        room_id=scene.room.id,
+        actor_user_id=scene.actor.user_id,
+        member_period_id=scene.period.id,
+        command_id=command_id,
+        command_digest=digests.select(None)[1],
+        operation="post",
+        target_id=message.id,
+        target_version=1,
+        audience="room",
+        thread_id=message.thread_id,
+    )
+    policy = await read_room_text_policy(db, scene.actor.tenant_id)
+    proof = await inspect_room_text(scope, policy, message.body)
+    other_message = await inspect_room_text(replace(scope, target_id=uuid4()), policy, message.body)
+    digest = admitted_room_text_digest(scope, proof)
+    receipt, replay = await claim_command(
+        db,
+        scene.actor,
+        room_id=scene.room.id,
+        command_id=command_id,
+        operation="room_post",
+        payload={"text": message.body},
+        member_period_id=scene.period.id,
+    )
+    assert not replay
+
+    async def write(body: str, admission: AdmittedRoomText | None) -> RoomMessageVersion:
+        return await append_message_version(
+            db,
+            scene.actor,
+            message=message,
+            expected_version=0,
+            receipt=receipt,
+            body=body,
+            admission=admission,
+            body_digest=digest,
+            policy_version=policy.version,
+            policy_semantic_digest=room_policy_semantic_digest(policy),
+            detector_version=policy.detector_version,
+        )
+
+    for body, admission in (
+        (message.body, None),
+        ("an uninspected replacement", proof),
+        (message.body, other_message),
+    ):
+        with pytest.raises(GateRejected):
+            await write(body, admission)
+        assert (
+            await db.scalar(
+                select(RoomMessageVersion.id).where(RoomMessageVersion.message_id == message.id)
+            )
+            is None
+        )
+    assert (await write(proof.text, proof)).body == proof.text
 
 
 @pytest.mark.parametrize(

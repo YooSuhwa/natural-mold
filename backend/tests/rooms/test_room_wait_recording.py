@@ -22,6 +22,7 @@ from app.authz.room_execution_scope import room_context_for_run
 from app.authz.service import AuthzService
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
+from app.models.room_assignment_status import RoomAssignmentStatusOutbox
 from app.models.room_work_wait import RoomQuestionWait
 from app.tenancy.checkpoint_audit import run_configurable
 from tests.authz.d04_support import OTHER_USER_ID
@@ -240,6 +241,33 @@ async def test_parallel_pending_ids_are_snapshotted_without_contents(
     }
     assert (await db.scalars(select(ApprovalRequest.interrupt_id))).all() == [by_type["approval"]]
     assert (await db.scalars(select(RoomQuestionWait.interrupt_id))).all() == [by_type["ask_user"]]
+
+    source = RoomAssignmentStatusOutbox
+    await db.flush()
+    captured = (
+        await db.execute(
+            select(
+                source.origin_kind,
+                source.origin_id,
+                source.wait_reason,
+                source.recipient_user_id,
+                source.object_version,
+            ).where(
+                source.assignment_id == rows.assignment.id,
+                source.origin_kind.in_(("approval", "wait")),
+            )
+        )
+    ).all()
+    assert set(captured) == {
+        (
+            "approval",
+            await db.scalar(select(ApprovalRequest.id)),
+            "approval",
+            rows.actor.user_id,
+            1,
+        ),
+        ("wait", await db.scalar(select(RoomQuestionWait.id)), "question", rows.actor.user_id, 1),
+    }
 
 
 async def test_redelivery_cannot_replace_previously_recorded_interrupt_set(

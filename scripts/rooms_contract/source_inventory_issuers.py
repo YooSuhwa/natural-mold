@@ -1,4 +1,4 @@
-"""Review callers of the room execution issuer and access to its constructor token."""
+"""Review access to the Room execution issuer and native tool selection identities."""
 
 import ast
 from importlib.util import resolve_name
@@ -6,14 +6,23 @@ from pathlib import Path
 
 CONTEXT = "app.authz.room_execution_context"
 RESOLVER = "app.authz.room_execution_scope"
+CLOCK = "app.agent_runtime.room_clock_approval"
+NEWS = "app.agent_runtime.room_news_connection"
 TOKEN = f"{CONTEXT}._ISSUER"
 MINT = f"{RESOLVER}._resolve"
 # An explicit import also makes the token accessible on the importing module.
 TOKEN_PATHS = {TOKEN, f"{RESOLVER}._ISSUER"}
+TOOL_SYMBOLS = {
+    f"{CLOCK}._SELECTION": "clock selection",
+    f"{CLOCK}.RoomClockTool": "clock tool",
+    f"{NEWS}._NewsCapability": "news selection",
+    f"{NEWS}.RoomNewsTool": "news tool",
+}
+ISSUER_NAMES = {"_ISSUER", *(name.rsplit(".", 1)[-1] for name in TOOL_SYMBOLS)}
 
 
 def issuer_sites(module: str, source: str) -> list[tuple[str, str, str]]:
-    if "_ISSUER" not in source and not (
+    if not any(name in source for name in ISSUER_NAMES) and not (
         "_resolve" in source and (module == RESOLVER or "room_execution_scope" in source)
     ):
         return []
@@ -47,6 +56,8 @@ def issuer_sites(module: str, source: str) -> list[tuple[str, str, str]]:
                     record(node, "import")
                 elif imported == MINT:
                     record(node, "import resolver")
+                elif imported in TOOL_SYMBOLS:
+                    record(node, f"import {TOOL_SYMBOLS[imported]}")
         elif isinstance(node, ast.Import):
             for name in node.names:
                 root = name.name.partition(".")[0]
@@ -57,6 +68,9 @@ def issuer_sites(module: str, source: str) -> list[tuple[str, str, str]]:
             continue
         parent = parents[node]
         resolved = symbol(node)
+        if resolved in TOOL_SYMBOLS:
+            record(node, f"read {TOOL_SYMBOLS[resolved]}")
+            continue
         if resolved == MINT:
             if isinstance(parent, ast.Call) and parent.func is node:
                 # A kwargs expansion can also supply local_only.

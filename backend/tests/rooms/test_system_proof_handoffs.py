@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from rooms_contract.system_proofs import (  # noqa: E402
     AUTHORITY_CALLS,
+    FORWARD_SECTIONS,
     FORWARDED,
     ProofCall,
     matching_uses,
@@ -37,6 +38,10 @@ def reviewed_proofs() -> dict[str, list[ProofCall]]:
 
 
 REVIEWED = reviewed_proofs()
+
+
+def test_proof_sections_cannot_overwrite_other_consumers() -> None:
+    assert len(FORWARDED) == sum(map(len, FORWARD_SECTIONS))
 
 
 def test_all_room_proof_callers_have_reviewed_row_bindings() -> None:
@@ -81,29 +86,28 @@ def test_replacing_the_verified_input_to_the_consumer_fails(owner: str, consumer
     uses = matching_uses(function.body, consumer)
     assert uses, f"{owner} no longer forwards its proof to {consumer}"
     for use in uses:
-        # Preserve the original callee/comparison; replace only its trusted source.
-        names = {
-            "context",
-            "execution",
-            "room_context",
-            "state",
-            "period",
-            "proof",
-            "target",
-            "child",
-            "actor",
-            "request",
-            "command",
-            "message",
-            "semantics",
-            "interrupt",
-        }
-        values = [node for node in ast.walk(use) if isinstance(node, ast.Name) and node.id in names]
-        assert values
-        for value in values:
-            value.id = "unverified_actor"
-    assert not matching_uses(function.body, consumer)
-    assert proof_calls(function.body) == sorted(REVIEWED.get(owner, []))
+        # Preserve functions, models, constants and the DB; change one input or closure value.
+        callees = {call.func for call in ast.walk(use) if isinstance(call, ast.Call)}
+        values = [
+            node
+            for node in ast.walk(use)
+            if isinstance(node, ast.Name)
+            and node.id.islower()
+            and node.id != "db"
+            and node not in callees
+        ]
+        fields = [(value, "id") for value in values] or [
+            (node, "attr")
+            for node in ast.walk(use)
+            if isinstance(node, ast.Attribute) and node not in callees
+        ]
+        assert fields
+        for value, field in fields:
+            original = getattr(value, field)
+            setattr(value, field, "unverified_actor")
+            assert len(matching_uses(function.body, consumer)) == len(uses) - 1
+            assert proof_calls(function.body) == sorted(REVIEWED.get(owner, []))
+            setattr(value, field, original)
 
 
 def test_only_the_persisted_resolver_can_issue_a_room_execution_context() -> None:

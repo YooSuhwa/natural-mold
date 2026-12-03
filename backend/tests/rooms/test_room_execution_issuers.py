@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from rooms_contract.source_inventory_issuers import (  # noqa: E402
+    CLOCK,
     CONTEXT,
+    NEWS,
     RESOLVER,
     discover_issuer_sites,
     issuer_sites,
@@ -28,6 +30,23 @@ from rooms_contract.source_inventory_issuers import (  # noqa: E402
 def test_production_room_issuer_uses() -> None:
     assert discover_issuer_sites(ROOT / "backend/app") == sorted(
         [
+            (CLOCK, "is_room_clock_config", "read clock selection"),
+            (CLOCK, "is_room_clock_tool", "read clock tool"),
+            (CLOCK, "room_clock_configs", "read clock selection"),
+            ("app.agent_runtime.tool_factory", "create_tool_for_runtime", "import clock tool"),
+            ("app.agent_runtime.tool_factory", "create_tool_for_runtime", "read clock tool"),
+            (NEWS, "RoomNewsTool", "read news selection"),
+            (NEWS, "RoomNewsTool.for_connection", "read news selection"),
+            (NEWS, "RoomNewsTool.for_connection", "read news tool"),
+            (NEWS, "RoomNewsTool.selection", "read news selection"),
+            (NEWS, "_news_count", "read news selection"),
+            (NEWS, "build_room_news_tool", "read news tool"),
+            (NEWS, "configure_room_news", "read news selection"),
+            (NEWS, "is_room_news_config", "read news selection"),
+            (NEWS, "is_room_news_tool", "read news tool"),
+            (NEWS, "room_news_context", "read news tool"),
+            (NEWS, "room_news_credential_id", "read news tool"),
+            (NEWS, "room_news_tool_id", "read news tool"),
             (CONTEXT, "RoomExecutionContext.__post_init__", "validate"),
             (RESOLVER, "<module>", "import"),
             (RESOLVER, "_resolve", "construct"),
@@ -60,6 +79,26 @@ async def test_resolved_context_fields_cannot_reissue_authority(db: AsyncSession
 @pytest.mark.parametrize(
     ("imports", "use", "expected"),
     [
+        (
+            "from app.agent_runtime.room_news_connection import _NewsCapability as selected",
+            "selected(context, policy, tool_id, credential_id)",
+            ["import news selection", "read news selection"],
+        ),
+        (
+            "from app.agent_runtime import room_news_connection as news",
+            "news.RoomNewsTool.from_function(handler)",
+            ["read news tool"],
+        ),
+        (
+            "from app.agent_runtime.room_clock_approval import _SELECTION as selected",
+            "selected",
+            ["import clock selection", "read clock selection"],
+        ),
+        (
+            "from app.agent_runtime import room_clock_approval as clock",
+            "clock.RoomClockTool.from_function(handler)",
+            ["read clock tool"],
+        ),
         (
             "from .room_execution_context import RoomExecutionContext as Context, _ISSUER as key",
             "Context(issuer=key)",

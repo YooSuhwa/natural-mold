@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.platform_scope import PlatformScope
 from app.credentials.creation import CredentialCreation
+from app.models.model import Model
 from app.models.tool import Tool
 from app.models.user import User
 from app.services import research_search_policy
@@ -77,6 +78,57 @@ async def test_tool_types_catalog(client: AsyncClient) -> None:
         "google_calendar_event",
         "google_chat_message",
     } <= keys
+
+
+async def test_register_and_select_the_builtin_clock_for_a_fixed_agent(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    key = "builtin:current_datetime"
+    definition = await client.get(f"/api/tool-types/{key}")
+    assert definition.status_code == 200
+    assert definition.json()["parameters"] == []
+    assert definition.json()["requires_credential"] is False
+
+    created = await client.post("/api/tools", json={"definition_key": key, "name": "현재 시각"})
+    assert created.status_code == 201
+    tool = created.json()
+    assert tool["registration_state"] == "approved" and tool["credential_mode"] == "none"
+    assert tool["user_id"] == str(TEST_USER_ID)
+    listing = await client.get("/api/tools", params={"definition_key": key, "enabled": True})
+    assert [item["id"] for item in listing.json()] == [tool["id"]]
+
+    model = Model(provider="openai", model_name="fixture", display_name="Fixture")
+    db.add(model)
+    await db.commit()
+    hitl = {
+        "type": "human_in_the_loop",
+        "params": {
+            "interrupt_on": {
+                "current_datetime": {"allowed_decisions": ["approve", "reject"]},
+            }
+        },
+    }
+    agent = await client.post(
+        "/api/agents",
+        json={
+            "name": "시각 확인",
+            "system_prompt": "시간을 확인합니다.",
+            "identity_mode": "fixed",
+            "model_id": str(model.id),
+            "tool_ids": [tool["id"]],
+            "middleware_configs": [hitl],
+        },
+    )
+    assert agent.status_code == 201
+    assert [item["id"] for item in agent.json()["tools"]] == [tool["id"]]
+    assert hitl in agent.json()["middleware_configs"]
+
+    run_url = f"/api/tools/{tool['id']}/run"
+    ran = await client.post(run_url)
+    assert ran.status_code == 200 and ran.json()["success"]
+    assert ran.json()["result"]["timezone"] == "Asia/Seoul"
+    extra = await client.post(run_url, json={"runtime_args": {"timezone": "UTC"}})
+    assert extra.status_code == 200 and not extra.json()["success"]
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,7 @@ from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.room_access import room_not_found
+from app.authz.room_execution_scope import room_context_for_question
 from app.authz.room_execution_wait import (
     check_resumed_room_intent,
     check_room_question_wait,
@@ -124,6 +125,20 @@ async def test_mixed_pause_requires_the_same_requester_and_consumable_question(
     check_room_question_wait(pinned, rows.run, rows.assignment, rows.actor.user_id, "resume")
     with pytest.raises(NotFoundError):
         check_room_question_wait(pinned, rows.run, rows.assignment, rows.actor.user_id, "decision")
+
+
+@pytest.mark.parametrize("kind", ["question", "connection"])
+async def test_history_rejects_legacy_wait_without_a_typed_requester_receipt(
+    db: AsyncSession,
+    kind: str,
+) -> None:
+    rows = await seed_unit_room_execution(db, waiting_approval=True, identity_mode="per_user")
+    wait = await _question(db, rows)
+    wait.kind = kind
+    rows.run.interrupt_id = wait.interrupt_id
+    await _respond(db, rows, wait)
+    with pytest.raises(NotFoundError):
+        await room_context_for_question(db, wait.id, actor=rows.actor, stage="history")
 
 
 @pytest.mark.parametrize("receipt", ["approval", "expiry", "question"])

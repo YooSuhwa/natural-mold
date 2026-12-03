@@ -14,10 +14,17 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from rooms_contract.system_scan import (  # noqa: E402
+    CONNECTIONS,
     CONTINUATIONS,
+    CONTROLS,
     ENTRIES,
     EXECUTION,
+    FILE_VERSION_READER,
     HANDOFFS,
+    JOURNAL,
+    OUTPUTS,
+    SUPPLEMENTS,
+    TIMELINE,
     inspect_app,
     module_symbols,
     source_function,
@@ -31,7 +38,17 @@ def observed() -> dict[str, set[str]]:
 
 
 def test_system_entries_have_explicit_room_decisions(observed: dict[str, set[str]]) -> None:
-    assert not EXECUTION.keys() & CONTINUATIONS.keys()
+    sections = (
+        EXECUTION,
+        CONTINUATIONS,
+        JOURNAL,
+        OUTPUTS,
+        TIMELINE,
+        CONTROLS,
+        SUPPLEMENTS,
+        CONNECTIONS,
+    )
+    assert len(ENTRIES) == sum(map(len, sections))
     assert violations(observed) == []
     assert CHAT_JOBS == (
         "conversation.run",
@@ -40,6 +57,8 @@ def test_system_entries_have_explicit_room_decisions(observed: dict[str, set[str
         "conversation.room.run@v1",
         "conversation.room.run@v2",
         "conversation.room.run@v3",
+        "conversation.room.run@v4",
+        "conversation.room.run@v5",
     )
 
 
@@ -80,3 +99,65 @@ def test_new_dynamic_callback_or_job_requires_review(statement: str, hook: str) 
     tree = ast.parse(f"async def on_row(row_id):\n    {statement}")
     entries = module_symbols(tree, "new_worker")
     assert violations(entries, {}) == [f"new_worker.on_row: unclassified {hook}"]
+
+
+@pytest.mark.parametrize(
+    ("imports", "statement", "model"),
+    [
+        ("from app.models import RoomEvent as Event", "db.add(Event())", "RoomEvent"),
+        (
+            "from app.models.room_journal import RoomEvent as Event\n"
+            "from sqlalchemy import insert as store",
+            "await db.execute(store(Event))",
+            "RoomEvent",
+        ),
+        (
+            "import app.models.room_journal as tables",
+            "await db.execute(tables.RoomCommandReceipt.__table__.update())",
+            "RoomCommandReceipt",
+        ),
+        (
+            "from sqlalchemy import text",
+            "await db.execute(text('UPDATE public.room_command_receipts SET result = NULL'))",
+            "RoomCommandReceipt",
+        ),
+    ],
+)
+def test_new_journal_writers_require_their_own_review(
+    imports: str, statement: str, model: str
+) -> None:
+    tree = ast.parse(f"{imports}\nasync def on_row(db):\n    {statement}")
+    assert violations(module_symbols(tree, "other"), {}) == [
+        f"other.on_row: unclassified write:{model}"
+    ]
+
+
+def test_scanning_journal_rows_or_returning_the_work_receipt_is_not_a_write() -> None:
+    tree = ast.parse(
+        "from app.models.room_journal import RoomEvent\n"
+        "from app.services.room_work_commands import RoomCommandReceipt\n"
+        "async def read(db):\n"
+        "    rows = await db.scalars(select(RoomEvent))\n"
+        "    return RoomCommandReceipt(rows)\n"
+    )
+    assert violations(module_symbols(tree, "other"), {}) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "callback"),
+    [
+        ("from app.services.room_file_publications import published_version as read", "read"),
+        ("from . import room_file_publications as files", "files.published_version"),
+        ("import app.services.room_file_publications as files", "files.published_version"),
+    ],
+)
+def test_version_reader_imports_and_callbacks_require_review(imports: str, callback: str) -> None:
+    tree = ast.parse(f"{imports}\nasync def schedule(queue):\n    queue.add({callback})")
+    assert violations(module_symbols(tree, "services.other"), {}) == [
+        f"services.other.schedule: unclassified {FILE_VERSION_READER}"
+    ]
+
+
+def test_unrelated_published_version_is_not_a_room_file_reader() -> None:
+    tree = ast.parse("async def prepare(document):\n    return document.published_version")
+    assert violations(module_symbols(tree, "services.other"), {}) == []

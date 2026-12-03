@@ -1,10 +1,16 @@
 owner	function	arguments	result and room branch
 agent_runtime.lease_dispatch_permit.open_dispatch_permit	recheck_room_execution	db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id	validate | if (room := binding.room_context) is not None
 agent_runtime.room_call_guard.RoomCallGuard.verify	recheck_room_execution	db, self.context, before_model=before_model, before_tool=before_tool, model_id=model_id	validate
+agent_runtime.room_news_access._current_context	recheck_room_execution	db, context	validate
+agent_runtime.room_news_access._current_context	room_context_for_approval	db, context.approval_id, actor=context, stage=context.access	fresh
+agent_runtime.room_news_access._current_context	room_context_for_question	db, context.question_id, actor=context, stage=context.access	fresh
+agent_runtime.room_news_access.room_news_headers	recheck_room_execution	db, context, before_tool=True	validate
+agent_runtime.room_news_connection.require_news_receipt_access	room_context_for_question	db, wait.id, actor=actor, authz=authz, stage='decision' if wait.status == 'pending' else 'history'	context
 approvals.room_questions._answer	room_context_for_question	db, row.id, actor=actor, stage='decision'	context
 approvals.room_questions.load_room_answer	room_context_for_question	db, ids[0], stage='resume'	context
 approvals.room_recording.record_parked_room_run	room_context_for_run	db, run_id, actor=context	room_context
 approvals.room_visibility.authorized_room_approval_ids	room_context_for_approval	db, approval_id, actor=context, stage='decision' if status == 'pending' else 'history'	validate
+approvals.room_visibility.pending_room_approval_tool	room_context_for_approval	db, row.id, actor=viewer, authz=authz, stage='decision'	context
 approvals.room_waits.decide_room_approval	room_context_for_approval	db, row.id, actor=actor, stage='decision'	context
 approvals.room_waits.load_room_resume	room_context_for_approval	db, row.id, stage='resume'	context
 authz.conversation_scope.readable_conversation	recheck_room_execution	db, context	validate | if isinstance(context, RoomExecutionContext)
@@ -16,17 +22,40 @@ authz.room_execution_scope.require_room_work_actor	load_room_work_actor	db, acto
 authz.room_work_audience._require_run_detail	load_room_work_actor	db, actor, room_id, agent_id, authz, include_policy=False	state
 authz.room_work_audience._require_wait	room_context_for_approval	db, target.wait_id, actor=actor, authz=authz, stage='decision'	proof | if target.kind == 'approval'
 authz.room_work_audience._require_wait	room_context_for_question	db, target.wait_id, actor=actor, authz=authz, stage='decision'	proof | unless target.kind == 'approval' | if target.kind in ('question', 'connection')
-conversation_gate.room_delivery._delivery_value	assignment_message_policy	db, context, assignment, task, message, room_preflight_authz(db, context)	(policy, command_id)
+conversation_gate.room_delivery._delivery_value	assignment_message_policy	db, context, assignment, task, message, room_preflight_authz(db, context)	(policy, command_id, source)
 conversation_gate.room_delivery._delivery_value	recheck_room_execution_locked	db, context	validate
+conversation_gate.room_instructions.read_run_instructions	recheck_room_execution	db, context	validate
+conversation_gate.room_model_supplements.confirm_supplement_reply	recheck_room_execution	db, room	validate
+conversation_gate.room_model_supplements.room_supplements	recheck_room_execution	db, room	validate
+conversation_gate.room_run_files.read_room_run_file	recheck_room_execution	db, ctx, before_tool=True	validate
+conversation_gate.room_run_files.read_room_run_file	recheck_room_execution	db, ctx, before_tool=True	validate
 guardrails.pinning._latest_pinned	recheck_room_execution	db, context	validate | if isinstance(context, RoomExecutionContext)
 services.conversation_run_prepared_recovery._terminalize	room_context_for_run	db, row.id, conversation_id=row.conversation_id	context | if row.conversation_source == ROOM_SOURCE
 services.conversation_run_queue_worker.dispatch_next_for_conversation	room_context_for_input	db, room_input_id, conversation_id=conversation_id	context | if room_input_id is not None
 services.conversation_run_queue_worker_metadata.authorize_queue_target	room_context_for_run	db, run.id, conversation_id=identity.conversation_id, input_id=identity.id	context | if identity.conversation_source == ROOM_SOURCE
 services.conversation_run_recovery._recover	room_context_for_run	db, row.id, conversation_id=row.conversation_id	context | if room
+services.room_answer_source.answer_source	room_context_for_question	db, wait.id, actor=actor, authz=authz, stage='decision'	context
+services.room_answer_source.answer_target	require_room_work_actor	db, actor, room_id, assignment.agent_id, authz=authz, retained=True	(_, period, _)
 services.room_assignment_inbox.deliver_room_input	require_room_work_actor	db, actor, room_id, assignment.agent_id, authz=authz	(_, period, agent)
 services.room_assignment_inbox.deliver_room_input	room_context_for_assignment	db, assignment.id, actor=actor, authz=authz, conversation_id=binding.conversation_id	execution
 services.room_assignment_interrupt.park_room_interrupt	room_context_for_run	db, run.id, conversation_id=run.conversation_id	context
+services.room_file_candidates._writer_scope	recheck_room_execution	db, actor, before_tool=True	validate | if isinstance(actor, RoomExecutionContext)
+services.room_file_candidates.read_generated_file	recheck_room_execution	db, context, before_tool=True	validate
+services.room_file_materials.read_assignment_file	recheck_room_execution	db, context, before_tool=True	validate
+services.room_file_materials.read_assignment_file	recheck_room_execution	db, context, before_tool=True	validate
+services.room_file_materials.result_file_format_for_assignment	recheck_room_execution	db, context	validate
+services.room_followup_held.held_followup_pin	room_context_for_approval	db, wait_id, actor=actor, authz=authz, stage='decision'	context | if assignment.wait_reason == 'approval'
+services.room_followup_held.held_followup_pin	room_context_for_question	db, wait_id, actor=actor, authz=authz, stage='decision'	context | unless assignment.wait_reason == 'approval'
+services.room_followup_steer.room_steer_target	room_context_for_run	db, current.id, actor=actor, authz=authz, conversation_id=current.conversation_id, input_id=row.id	context
+services.room_followups._source	load_room_work_actor	db, actor, room_id, attempt.agent_id, authz or current_authz(), include_policy=False	state
 services.room_input_denial.settle_room_queue_denial	room_context_for_input	db, input_id	validate
+services.room_message_command_access.authorize_message_command	load_room_work_actor	db, actor, room_id, agent_id, authz, include_policy=False	validate | if isinstance(command, RoomPost)
+services.room_progress_recovery.recover_room_progress	room_context_for_run	db, run_id, actor=actor	context
+services.room_progress_recovery.recover_room_progress	room_context_for_run	db, run_id, actor=actor	fresh
+services.room_task_controls.authorize_task_control	load_room_work_actor	db, requester, room_id, agent_id, authz or current_authz(), include_policy=False	state
+services.room_timeline_assignments._wait_item	room_context_for_approval	db, event.origin_id, actor=actor, authz=scope.authz, stage='history'	proof | if event.kind == 'approval.status' and event.origin_kind == 'approval' and (event.status in ('pending', 'approved', 'edited', 'rejected', 'expired', 'canceled'))
+services.room_timeline_assignments._wait_item	room_context_for_question	db, event.origin_id, actor=actor, authz=scope.authz, stage='history'	proof | unless event.kind == 'approval.status' and event.origin_kind == 'approval' and (event.status in ('pending', 'approved', 'edited', 'rejected', 'expired', 'canceled')) | if event.kind == 'wait.status' and event.origin_kind == 'wait' and (event.wait_reason in ('question', 'connection')) and (event.status in ('pending', 'answered', 'resumed', 'expired', 'canceled'))
+services.room_timeline_work_scope.assignment_detail_authority	load_room_work_actor	db, actor, attempt.room_id, attempt.agent_id, authz, include_policy=False	state
 services.room_work._target	load_room_work_actor	db, actor, room_id, agent_id, authz or current_authz(), include_policy=False	state
 services.room_work.admit_room_request	require_admitted_room_message	db, message, actor=actor, agent_ids=targets, authz=authz	validate
 services.room_work.dispatch_room_assignment	room_context_for_assignment	db, assignment.id, actor=actor, authz=authz, conversation_id=delivery.conversation_id	execution

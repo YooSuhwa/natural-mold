@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,6 +70,29 @@ def test_recovery_pin_survives_steer_store_rebinding(monkeypatch: pytest.MonkeyP
     replacement = replace(original, steer_store=ConversationSteerStore())
     assert recovery_runtime_digest(original) == recovery_runtime_digest(replacement) == legacy
     assert recovery_runtime_digest(cfg) != legacy
+
+
+def test_room_control_fields_preserve_existing_chat_recovery_pins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = _config()
+    with monkeypatch.context() as legacy:
+        legacy.setattr(
+            identity,
+            "fields",
+            lambda config: [
+                item
+                for item in fields(config)
+                if item.name not in {"room_instructions", "room_resume_signature"}
+            ],
+        )
+        old_pin = recovery_runtime_digest(cfg)
+    assert old_pin is not None and recovery_runtime_digest(cfg) == old_pin
+    assert recovery_runtime_digest(replace(cfg, room_instructions="Use the agreed units")) not in (
+        old_pin,
+        None,
+    )
+    assert recovery_runtime_digest(replace(cfg, room_resume_signature=b"worker receipt")) is None
 
 
 def test_config_pin_tracks_effective_authority_and_ignores_the_resume_cursor() -> None:

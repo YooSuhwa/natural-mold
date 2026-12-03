@@ -2,7 +2,7 @@
 
 Run this through backend/tests/rooms/test_entry_inventory.py. Only inputs and selected
 private projections are examined. A response-only ID never becomes a caller-supplied ID.
-The TSV contains the intended behavior for room conversations, to exercise in phase 3-2.
+The TSV records the private execution and room-reader behavior of each registered entry.
 """
 
 from __future__ import annotations
@@ -50,6 +50,25 @@ AGENT_ACTIVITY = {
     ("GET", "/api/agents/summary"),
 }
 ROOM_USAGE = ("GET", "/api/rooms/{room_id}/usage")
+ROOM_COMMAND = ("POST", "/api/rooms/{room_id}/commands")
+ROOM_SURFACES = {
+    ("GET", "/api/rooms/{room_id}/authors"): "current-room-roster",
+    ("GET", "/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"): "current-room-avatar",
+    ("GET", "/api/rooms/{room_id}/snapshot"): "room-timeline",
+    ("GET", "/api/rooms/{room_id}/history"): "room-timeline",
+    ("GET", "/api/rooms/{room_id}/ag-ui"): "observe-room",
+    ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/snapshot"): "assignment-detail",
+    ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui"): "observe-assignment",
+    ("GET", "/api/rooms/{room_id}/files"): "room-file-list",
+    ("POST", "/api/rooms/{room_id}/files"): "register-room-file",
+    ("GET", "/api/rooms/{room_id}/files/candidates"): "requester-candidates",
+    ("GET", "/api/rooms/{room_id}/files/candidates/{version_id}/preview"): "requester-candidate",
+    ("POST", "/api/rooms/{room_id}/files/candidates/{version_id}/publish"): "publish-candidate",
+    ("DELETE", "/api/rooms/{room_id}/files/{version_id}"): "revoke-room-file",
+    ("GET", "/api/rooms/{room_id}/files/{version_id}/download"): "published-room-file",
+    ("GET", "/api/rooms/{room_id}/files/{version_id}/preview"): "published-room-file",
+    ("POST", "/api/rooms/{room_id}/files/{version_id}/rename"): "rename-room-file",
+}
 AUDIT_ACTIVITY = {
     ("GET", "/api/audit-events"),
     ("GET", "/api/credentials/{credential_id}/audit-logs"),
@@ -57,8 +76,7 @@ AUDIT_ACTIVITY = {
     ("GET", "/api/tenants/{tenant_id}/audit-events"),
 }
 
-# In 3-2, real room commands still require a checked content path. These are
-# the registered room-management mutations, including the generic ACL routes.
+# In addition to the native command, the directory and ACL routes accept these writes.
 ROOM_MANAGEMENT_WRITES = {
     ("POST", "/api/rooms"),
     ("PATCH", "/api/rooms/{room_id}"),
@@ -84,6 +102,31 @@ def room_management_writes(app: FastAPI) -> set[Operation]:
         if isinstance(route, APIRoute) and is_room_management(route.path_format)
         for method in route.methods & {"POST", "PUT", "PATCH", "DELETE"}
     }
+
+
+def room_reads(app: FastAPI) -> set[str]:
+    return {
+        route.path_format
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        and is_room_management(route.path_format)
+        and "GET" in route.methods
+    }
+
+
+# Include binary, opaque, and identifier-free responses as well as typed projections.
+ROOM_READ_PATHS = {
+    "/api/rooms",
+    "/api/rooms/{room_id}",
+    "/api/rooms/{room_id}/agent-candidates",
+    "/api/rooms/{room_id}/governance",
+    "/api/rooms/{room_id}/participants",
+    "/api/resources/room/{resource_id}/access",
+    "/api/resources/room/{resource_id}/grants",
+    "/api/resources/room/{resource_id}/grants/{grant_id}/projection",
+    ROOM_USAGE[1],
+    *(path for method, path in ROOM_SURFACES if method == "GET"),
+}
 
 
 def registered_worker_callbacks(
@@ -117,9 +160,29 @@ def is_id(name: str) -> bool:
     return bool(ID_NAME.search(name.replace("_", "").replace("-", "")))
 
 
+def _any_field(_name: str) -> bool:
+    return True
+
+
 def is_room_execution_id(name: str) -> bool:
     normalized = name.replace("_", "").replace("-", "").lower()
-    return is_id(name) or normalized.endswith(("runid", "runids"))
+    return is_id(name) or normalized.endswith(
+        (
+            "runid",
+            "runids",
+            "bindingid",
+            "bindingids",
+            "checkpointid",
+            "checkpointids",
+            "inputid",
+            "inputids",
+            "deliverykey",
+            "journalseq",
+            "originid",
+            "traceid",
+            "answertoken",
+        )
+    )
 
 
 def identifier_paths(
@@ -206,6 +269,7 @@ def opaque_controls() -> dict[Operation, set[str]]:
     )
     return {
         ("POST", AG_UI_SUBMIT): ag_ui_inputs,
+        ROOM_COMMAND: {"body.forwardedProps.moldy"},
         ("PATCH", "/api/conversations/{conversation_id}/run-inputs/{input_id}"): queue_inputs,
     }
 
@@ -230,14 +294,34 @@ def discover(app: FastAPI) -> dict[Operation, frozenset[str]]:
             for param in operation.get("parameters", []):
                 name = param["name"]
                 if (
-                    is_id(name)
+                    key in ROOM_SURFACES
+                    or key == ROOM_COMMAND
+                    or is_id(name)
                     or (key in AUDIT_ACTIVITY and name == "run_id")
                     or (param["in"] == "path" and segment and name == segment[1])
                 ):
                     inputs.add(f"{param['in']}.{name}")
             for media in operation.get("requestBody", {}).get("content", {}).values():
-                inputs.update(identifier_paths(media["schema"], definitions, "body"))
-            if RELATED.search(path) or key in AGENT_ACTIVITY | AUDIT_ACTIVITY or key == ROOM_USAGE:
+                match_field = is_room_execution_id if key == ROOM_COMMAND else is_id
+                if key in ROOM_SURFACES:
+                    match_field = _any_field
+                inputs.update(
+                    identifier_paths(media["schema"], definitions, "body", match=match_field)
+                )
+            if key == ("POST", "/api/rooms/{room_id}/files"):
+                if any(
+                    isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "stream"
+                    for call in ast.walk(ast.parse(dedent(inspect.getsource(route.endpoint))))
+                ):
+                    inputs.add("body.bytes")
+            if (
+                RELATED.search(path)
+                or key in AGENT_ACTIVITY | AUDIT_ACTIVITY
+                or key == ROOM_USAGE
+                or key in ROOM_SURFACES
+            ):
                 inputs.add("related")
             room_route = is_room_management(path)
             if not inputs or room_route:
@@ -305,12 +389,19 @@ INDIRECT_EXPECTATIONS = {"omit-room", "deny-related-row", "separate-resource"}
 
 def accepts_expectation(row: Entry) -> bool:
     """The exception for the approval inbox cannot be copied to another route."""
-    if any(path.startswith("response") for path in row.inputs):
+    response_ids = {path for path in row.inputs if path.startswith("response")}
+    timeline = ROOM_SURFACES.get(row.operation) in {"room-timeline", "assignment-detail"}
+    timeline_refs = {"response.messages[].threadId", "response.items[].answer.answerToken"}
+    if response_ids != (timeline_refs if timeline else set()):
         return False
     if expected := APPROVALS.get(row.operation):
         return row.room == expected
     if row.operation == ROOM_USAGE:
         return row.room == "requester-usage"
+    if row.operation == ROOM_COMMAND:
+        return row.room == "admitted-room-command"
+    if expected := ROOM_SURFACES.get(row.operation):
+        return row.room == expected
     if row.operation in AUDIT_ACTIVITY:
         return row.room == "safe-room-audit"
     if row.operation in AGENT_ACTIVITY or row.operation == ("GET", "/api/approvals/runs"):

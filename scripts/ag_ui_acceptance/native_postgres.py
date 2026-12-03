@@ -116,7 +116,9 @@ def _stop(server: subprocess.Popen[bytes]) -> None:
 
 
 @contextmanager
-def native_postgres(*, initdb_timeout: int = 45) -> Iterator[NativePostgres]:
+def native_postgres(
+    *, initdb_timeout: int = 45, preload_statement_stats: bool = False
+) -> Iterator[NativePostgres]:
     """Yield isolated app and migration DSNs and remove only this process's cluster."""
     env = {"PATH": os.defpath, "LC_ALL": "C"}
     binaries = _pg16_bin(env)
@@ -164,6 +166,11 @@ def native_postgres(*, initdb_timeout: int = 45) -> Iterator[NativePostgres]:
                     "unix_socket_permissions=0700",
                     "-c",
                     "track_commit_timestamp=on",
+                    *(
+                        ["-c", "shared_preload_libraries=pg_stat_statements"]
+                        if preload_statement_stats
+                        else []
+                    ),
                 ],
                 env=env,
                 stdin=subprocess.DEVNULL,

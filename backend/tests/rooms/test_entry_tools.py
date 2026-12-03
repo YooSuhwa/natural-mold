@@ -280,3 +280,92 @@ async def test_assistant_cannot_read_or_mutate_a_schedule_bound_to_a_room(
                 == missing
             )
     assert (await db.execute(state)).all() == before
+
+
+async def test_room_news_sdk_injects_the_call_id_and_uses_the_bound_connection(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.agent_runtime.prepared_run_tool_inputs import prepared_tool_set
+    from app.agent_runtime.tool_factory import create_tool_for_runtime
+    from app.agent_runtime.tools.room_question import room_ask_user
+    from app.config import settings
+    from app.conversation_gate.room_model_tools import allowed_room_tools
+    from tests.rooms.test_room_native_connection_scope import _bind, _configuration, _linked_news
+
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    rows = await seed_unit_room_execution(db, identity_mode="per_user")
+    resource = await _linked_news(db, rows)
+    credential = await _bind(db, rows, resource)
+    cfg = await _configuration(db, rows)
+    prepared = prepared_tool_set(
+        cfg.tools_config,
+        create_tool=create_tool_for_runtime,
+        allow_mcp=True,
+        stored_policy=False,
+        ask_user_tool=room_ask_user,
+    )
+    assert cfg.conversation_gate is not None and cfg.room_execution is not None
+    offered = allowed_room_tools(cfg.conversation_gate, cfg.room_execution, prepared.tools)
+    schemas = {
+        tool.name: set(schema.model_json_schema()["properties"])
+        for tool in offered
+        if isinstance(schema := tool.tool_call_schema, type)
+    }
+    assert schemas == {"naver_search_news": {"query"}, "ask_user": {"question", "options"}}
+
+    [news] = [tool for tool in offered if tool.name == "naver_search_news"]
+    dispatch = AsyncMock(return_value="3")
+    monkeypatch.setattr("app.agent_runtime.room_news_connection._news_count", dispatch)
+    await news.ainvoke(
+        {"name": news.name, "args": {"query": "weather"}, "id": "news-call-1", "type": "tool_call"}
+    )
+    dispatch.assert_awaited_once()
+    selection, query, call_id = dispatch.await_args.args
+    assert (query, call_id) == ("weather", "news-call-1")
+    assert (selection.tool_id, selection.credential_id) == (resource.id, credential.id)
+    assert (selection.context.binding_id, selection.context.run_id) == (
+        rows.binding.id,
+        rows.run.id,
+    )
+    assert selection.context.credential_subject_user_id == rows.actor.user_id
+
+
+async def test_room_clock_sdk_has_no_selectors_and_preserves_the_ordinary_builtin(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_runtime.room_clock_approval import is_room_clock_tool, selected_clock_id
+    from app.agent_runtime.tool_factory import create_tool_for_runtime
+    from app.config import settings
+    from app.conversation_gate.room_model_tools import allowed_room_tools
+    from app.models.tool import AgentToolLink, Tool
+    from tests.rooms.test_room_native_connection_scope import _configuration
+    from tests.rooms.test_room_run_jobs import _pin_room_text
+
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    rows = await seed_unit_room_execution(db)
+    resource = Tool(name="Clock", is_system=True, definition_key="builtin:current_datetime")
+    db.add(resource)
+    await db.flush()
+    db.add(AgentToolLink(agent_id=rows.agent.id, tool_id=resource.id))
+    rows.agent.middleware_configs = [
+        {"type": "human_in_the_loop", "params": {"interrupt_on": {"current_datetime": True}}}
+    ]
+    await _pin_room_text(db, rows, "off")
+    rows.run.metadata_json = {**(rows.run.metadata_json or {}), "room_control_version": 5}
+    await db.flush()
+    cfg = await _configuration(db, rows)
+    assert selected_clock_id(cfg.tools_config) == resource.id
+    [selected] = cfg.tools_config
+    clock = create_tool_for_runtime(selected)
+    ordinary = create_tool_for_runtime({"definition_key": "builtin:current_datetime"})
+    assert clock is not None and ordinary is not None
+    assert is_room_clock_tool(clock) and not is_room_clock_tool(ordinary)
+    assert cfg.conversation_gate is not None
+    assert allowed_room_tools(cfg.conversation_gate, cfg.room_execution, [clock, ordinary]) == [
+        clock
+    ]
+    for tool in (clock, ordinary):
+        schema = tool.tool_call_schema
+        assert isinstance(schema, type) and schema.model_json_schema()["properties"] == {}

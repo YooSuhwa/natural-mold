@@ -23,7 +23,12 @@ from app.conversation_gate.model_middleware import chat_model_build
 from app.conversation_gate.policy import GatePolicy, read_admission_policy
 from app.conversation_gate.room_delivery import ROOM_ASSIGNMENT_FIXTURE_TEXT
 from app.models.organization import Tenant
-from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.schemas.conversation_gate import (
+    SETTINGS_KEY,
+    WEB_PUBLISHED_KEY,
+    ConversationGateConfig,
+    GateMode,
+)
 from tests.authz.runtime_prototype import ScriptedModel
 from tests.authz.test_prepared_runtime_installed_compiler import RecordingAdmission, task_call
 from tests.rooms.direct_work_fixture import direct_work_authz
@@ -77,6 +82,22 @@ def graph_for(
         conversation_gate=gate,
         **common,
     )
+
+
+@pytest.mark.parametrize("mode", ["off", "observe", "enforce"])
+async def test_prepared_room_product_model_refuses_implicit_dispatch_in_every_mode(
+    mode: GateMode,
+) -> None:
+    gate = GatePolicy(uuid4(), mode, surface="room_text")
+    model = Provider(responses=[task_call("general-purpose", "implicit-child")])
+    admission = RecordingAdmission()
+    graph = graph_for(model, gate, admission, prepared=True)
+    config: RunnableConfig = {"configurable": {"thread_id": str(uuid4())}}
+    with pytest.raises(GateRejected) as denied:
+        await graph.ainvoke({"messages": [HumanMessage(id="question", content="Help")]}, config)
+    assert denied.value.reason == GateReason.UNSUPPORTED_FIELD
+    assert model.sent_tools == [()]
+    assert admission.calls == []
 
 
 @pytest.mark.parametrize("prepared", [False, True], ids=["direct", "prepared"])

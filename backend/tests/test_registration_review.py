@@ -205,11 +205,14 @@ async def test_with_review_off_nothing_waits(
 
 
 @pytest.mark.usefixtures("_member")
+@pytest.mark.parametrize("definition_key", ["http_request", "builtin:current_datetime"])
 async def test_an_unapproved_tool_or_server_is_not_attached_to_an_agent(
-    client: AsyncClient, db: AsyncSession, test_app: FastAPI
+    client: AsyncClient, db: AsyncSession, test_app: FastAPI, definition_key: str
 ) -> None:
     agent = await add_agent(db)
-    tool_id = (await client.post("/api/tools", json=TOOL)).json()["id"]
+    created = await client.post("/api/tools", json={**TOOL, "definition_key": definition_key})
+    assert created.status_code == 201 and created.json()["registration_state"] == "pending"
+    tool_id = created.json()["id"]
     server, mcp_tool = await add_server(db)
     server.registration_state = "pending"
     await db.commit()

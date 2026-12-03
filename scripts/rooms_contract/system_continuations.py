@@ -46,7 +46,7 @@ ENTRIES = {
     ),
     "approvals.inbox.close": (
         "terminal",
-        "review_held_steers abandon_best_effort",
+        "mark_followup_review review_held_steers abandon_best_effort",
         "Retire stale approvals without issuing a decision or admitting a new run.",
     ),
     "approvals.independent_visibility.independent_job_approval_is_current": (
@@ -110,7 +110,8 @@ ENTRIES = {
     ),
     "approvals.room_recording.record_room_wait": (
         "approval",
-        "room_checkpoint_interrupts record_pending RoomQuestionWait",
+        "room_checkpoint_interrupts product_wait_policy require_product_connection "
+        "check_recorded_tool_approval record_pending RoomQuestionWait",
     ),
     "approvals.room_recording.room_checkpoint_interrupts": (
         "approval",
@@ -118,7 +119,8 @@ ENTRIES = {
     ),
     "approvals.room_recording._paused_cells": (
         "approval",
-        "conversation_checkpointer decode_pending_checkpoint",
+        "conversation_checkpointer decode_pending_checkpoint "
+        "from_native_connection from_native_news_approval",
     ),
     "approvals.room_recording.room_resume_checkpoint_interrupts": (
         "approval",
@@ -141,7 +143,7 @@ ENTRIES = {
     "approvals.room_waits.decide_room_approval": (
         "approval",
         "lock_room_command room_context_for_approval _checked_interrupt "
-        "admit_private_delivery claim",
+        "admit_private_delivery mark_followup_review claim",
     ),
     "approvals.room_waits.load_room_resume": (
         "approval",
@@ -152,11 +154,12 @@ ENTRIES = {
     "approvals.room_questions._answer": (
         "approval",
         "lock_room_command room_context_for_question _checked_interrupt _answer_entry "
-        "_slot_digest admit_private_delivery",
+        "_slot_digest verify_room_answer_decision _require_legacy_wait admit_private_delivery",
     ),
     "approvals.room_questions.load_room_answer": (
         "approval",
-        "room_context_for_question _checked_interrupt open_delivery _slot_digest _answer_entry",
+        "room_context_for_question _checked_interrupt read_sealed_room_answer _slot_digest "
+        "verify_room_answer_decision _require_legacy_wait _answer_entry",
     ),
     "approvals.room_questions.expire_due_questions": ("dispatch", "expire_one_question"),
     "approvals.room_questions.expire_one_question": (
@@ -165,9 +168,11 @@ ENTRIES = {
     ),
     "services.room_work_resume.admit_room_resume": (
         "approval",
-        "waiting_room_answer _parent_policy admit_private_delivery "
+        "waiting_room_answer room_parent_admission_policy admit_private_delivery "
         "room_context_for_approval room_context_for_question room_context_for_run "
-        "bind_room_queue_run post_to_inbox enqueue_run",
+        "checked_question_answer check_tool_resume_admission read_sealed_room_answer "
+        "bind_room_queue_run bind_held_supplements mark_followup_review "
+        "post_to_inbox room_job_type enqueue_run",
         "Forward the recorded decision to the same interrupt, assignment and physical parent.",
     ),
     "services.room_work_resume.waiting_room_answer": (
@@ -180,7 +185,7 @@ ENTRIES = {
     ),
     "services.room_work_resume.verify_room_resume_input": (
         "approval",
-        "_parent_policy check_resumed_room_intent admission_policy_for_run",
+        "room_parent_admission_policy check_resumed_room_intent admission_policy_for_run",
     ),
     "services.room_assignment_interrupt.park_room_interrupt": (
         "approval",

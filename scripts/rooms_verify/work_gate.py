@@ -38,6 +38,8 @@ def stage_probes(repo: Path, source_dir: Path = HERE) -> dict[str, str]:
         [
             *source_dir.glob("work_*.py"),
             *source_dir.glob("work_*.mjs"),
+            *source_dir.glob("file_s17_*.*"),
+            *source_dir.glob("timeline_client.py"),
             source_dir / "room_http.py",
             source_dir / "room_fixtures.py",
             source_dir / "room_rls.py",
@@ -96,6 +98,13 @@ def run_stack(
             ROOMS_BROWSER_FRONTEND=str(root / "frontend"),
             ROOMS_BROWSER_OUTPUT=str(output / "browser"),
         )
+        if cases == ["file_s17"]:
+            env.update(
+                CONVERSATION_GATE_WEB_ENABLED="true",
+                CONVERSATION_GATE_ROOM_TEXT_ENABLED="true",
+                STORAGE_BACKEND="local",
+                STORAGE_LOCAL_ROOT=str(private / "data/objects"),
+            )
         migration_env = {**env, "MIGRATION_DATABASE_URL": pg.migration_database_url}
         command(
             "migration",
@@ -194,7 +203,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--output", type=Path, required=True, help="New capture directory")
-    parser.add_argument("--scenario", choices=(*SCENARIOS, "preflight"))
+    parser.add_argument("--scenario", choices=(*SCENARIOS, "preflight", "file_s17"))
     args = parser.parse_args()
     sha = revision(ROOT, args.revision)
     output = args.output.resolve()
@@ -206,7 +215,9 @@ def main() -> None:
         "started": datetime.now(UTC).isoformat(),
         "openfga_image": "openfga/openfga:v1.22.0",
         "authz_mode": "enforce",
-        "model_provider": "e2e_scripted",
+        "model_provider": "loopback_openai_compatible"
+        if args.scenario == "file_s17"
+        else "e2e_scripted",
         "status": "failed",
     }
     helper_paths = (
@@ -222,7 +233,7 @@ def main() -> None:
         name: digest(ROOT / "scripts" / name) for name in helper_paths
     }
     try:
-        browser = "browser" in cases
+        browser = "browser" in cases or "file_s17" in cases
         if browser:
             assert_node22()
         with tempfile.TemporaryDirectory(prefix=".moldy-test-run.rooms-work-") as tmp:

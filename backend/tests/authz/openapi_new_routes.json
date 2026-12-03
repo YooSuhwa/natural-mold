@@ -19957,6 +19957,61 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/ag-ui": {
+      "get": {
+        "operationId": "room_observation_api_rooms__room_id__ag_ui_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Room observation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Observation",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/agent-candidates": {
       "get": {
         "operationId": "room_agent_candidates_api_rooms__room_id__agent_candidates_get",
@@ -20259,6 +20314,966 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui": {
+      "get": {
+        "operationId": "assignment_observation_api_rooms__room_id__assignments__assignment_id__ag_ui_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Room observation"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assignment Observation",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/assignments/{assignment_id}/snapshot": {
+      "get": {
+        "operationId": "assignment_snapshot_api_rooms__room_id__assignments__assignment_id__snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTimelineSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assignment Snapshot",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/authors": {
+      "get": {
+        "operationId": "room_authors_roster_api_rooms__room_id__authors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomAuthorRoster"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Authors Roster",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar": {
+      "get": {
+        "operationId": "room_author_avatar_api_rooms__room_id__authors__kind___member_id__avatar_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "user",
+                "agent"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Member Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Author Avatar",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/commands": {
+      "post": {
+        "operationId": "post_room_command_api_rooms__room_id__commands_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunAgentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Room Command",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files": {
+      "get": {
+        "operationId": "list_approved_api_rooms__room_id__files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFilePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Approved",
+        "tags": [
+          "room-files"
+        ]
+      },
+      "post": {
+        "operationId": "register_api_rooms__room_id__files_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Client-Request-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "X-Client-Request-Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Percent-encoded UTF-8 .txt or .md name.",
+            "in": "header",
+            "name": "X-Room-Filename",
+            "required": true,
+            "schema": {
+              "description": "Percent-encoded UTF-8 .txt or .md name.",
+              "title": "X-Room-Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Room-File-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Room-File-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Expected-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Expected-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/markdown": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "UTF-8 file bytes, up to 262144 bytes.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFileView"
+                }
+              }
+            },
+            "description": "Previously published file version."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Room or file unavailable to the current member."
+          },
+          "409": {
+            "description": "Conflicting command or file version."
+          },
+          "413": {
+            "description": "File exceeds the byte limit."
+          },
+          "415": {
+            "description": "Unsupported media type or character encoding."
+          },
+          "422": {
+            "description": "Invalid input or file blocked by the current content policy."
+          },
+          "503": {
+            "description": "The content policy or storage provider is unavailable."
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/candidates": {
+      "get": {
+        "operationId": "list_candidates_api_rooms__room_id__files_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "assignment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assignment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomFilePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Candidates",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/candidates/{version_id}/preview": {
+      "get": {
+        "operationId": "preview_candidate_api_rooms__room_id__files_candidates__version_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Checked UTF-8 file bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File unavailable to the current member."
+          },
+          "422": {
+            "description": "The file failed the current content policy."
+          },
+          "503": {
+            "description": "The content policy or storage provider is unavailable."
+          }
+        },
+        "summary": "Preview Candidate",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/candidates/{version_id}/publish": {
+      "post": {
+        "operationId": "publish_api_rooms__room_id__files_candidates__version_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRoomFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFileView"
+                }
+              }
+            },
+            "description": "Previously published file version."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Room or file unavailable to the current member."
+          },
+          "409": {
+            "description": "Conflicting command or file version."
+          },
+          "422": {
+            "description": "Invalid input or file blocked by the current content policy."
+          },
+          "503": {
+            "description": "The content policy or storage provider is unavailable."
+          }
+        },
+        "summary": "Publish",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/{version_id}": {
+      "delete": {
+        "operationId": "revoke_api_rooms__room_id__files__version_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Client-Request-Id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "X-Client-Request-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/{version_id}/download": {
+      "get": {
+        "operationId": "download_api_rooms__room_id__files__version_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Checked UTF-8 file bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File unavailable to the current member."
+          },
+          "422": {
+            "description": "The file failed the current content policy."
+          },
+          "503": {
+            "description": "The content policy or storage provider is unavailable."
+          }
+        },
+        "summary": "Download",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/{version_id}/preview": {
+      "get": {
+        "operationId": "preview_api_rooms__room_id__files__version_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Checked UTF-8 file bytes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "private, no-store",
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "File unavailable to the current member."
+          },
+          "422": {
+            "description": "The file failed the current content policy."
+          },
+          "503": {
+            "description": "The content policy or storage provider is unavailable."
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/files/{version_id}/rename": {
+      "post": {
+        "operationId": "rename_api_rooms__room_id__files__version_id__rename_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameRoomFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFileView"
+                }
+              }
+            },
+            "description": "Previously renamed file version."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPublishedFileView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Room or file unavailable to the current member."
+          },
+          "409": {
+            "description": "Conflicting command or file version."
+          },
+          "422": {
+            "description": "Invalid input or file blocked by the current content policy."
+          },
+          "503": {
+            "description": "The content policy or storage provider is unavailable."
+          }
+        },
+        "summary": "Rename",
+        "tags": [
+          "room-files"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/governance": {
       "get": {
         "operationId": "room_governance_api_rooms__room_id__governance_get",
@@ -20297,6 +21312,94 @@
           }
         },
         "summary": "Room Governance",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/history": {
+      "get": {
+        "operationId": "room_history_api_rooms__room_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "around",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Around"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTimelineSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room History",
         "tags": [
           "rooms"
         ]
@@ -20400,6 +21503,61 @@
           }
         },
         "summary": "Restore Room",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/snapshot": {
+      "get": {
+        "operationId": "room_snapshot_api_rooms__room_id__snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomTimelineSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Snapshot",
         "tags": [
           "rooms"
         ]
@@ -36916,6 +38074,16 @@
       ],
       "title": "AuthResponse",
       "type": "object"
+    },
+    "AuthorKind": {
+      "enum": [
+        "user",
+        "agent",
+        "system",
+        "anonymous",
+        "unverified"
+      ],
+      "type": "string"
     },
     "AuthzOpsStatus": {
       "properties": {
@@ -53636,6 +54804,13 @@
       "title": "PartialTool",
       "type": "object"
     },
+    "ParticipantKind": {
+      "enum": [
+        "user",
+        "agent"
+      ],
+      "type": "string"
+    },
     "PendingCount": {
       "properties": {
         "count": {
@@ -54731,6 +55906,27 @@
       "title": "PublishMcpServerIn",
       "type": "object"
     },
+    "PublishRoomFile": {
+      "additionalProperties": false,
+      "properties": {
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_request_id",
+        "sha256"
+      ],
+      "title": "PublishRoomFile",
+      "type": "object"
+    },
     "PublishSkillIn": {
       "properties": {
         "acl_user_ids": {
@@ -55697,6 +56893,34 @@
       "title": "RegistrationStatus",
       "type": "object"
     },
+    "RenameRoomFile": {
+      "additionalProperties": false,
+      "properties": {
+        "client_request_id": {
+          "format": "uuid",
+          "title": "Client Request Id",
+          "type": "string"
+        },
+        "expected_version": {
+          "minimum": 1.0,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_request_id",
+        "expected_version",
+        "name"
+      ],
+      "title": "RenameRoomFile",
+      "type": "object"
+    },
     "RequestUser": {
       "properties": {
         "display_name": {
@@ -56415,6 +57639,22 @@
       "title": "RoomAgentUpdate",
       "type": "object"
     },
+    "RoomAuthorRoster": {
+      "properties": {
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/RoomRosterEntry"
+          },
+          "title": "Participants",
+          "type": "array"
+        }
+      },
+      "required": [
+        "participants"
+      ],
+      "title": "RoomAuthorRoster",
+      "type": "object"
+    },
     "RoomCreate": {
       "additionalProperties": false,
       "properties": {
@@ -56458,10 +57698,39 @@
           "title": "Id",
           "type": "string"
         },
+        "instruction_file_version_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Instruction File Version Ids",
+          "type": "array"
+        },
+        "instruction_version": {
+          "default": 0,
+          "title": "Instruction Version",
+          "type": "integer"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instructions"
+        },
         "last_activity_at": {
           "format": "date-time",
           "title": "Last Activity At",
           "type": "string"
+        },
+        "metadata_version": {
+          "default": 0,
+          "title": "Metadata Version",
+          "type": "integer"
         },
         "name": {
           "anyOf": [
@@ -56513,6 +57782,11 @@
           "title": "Response Mode",
           "type": "string"
         },
+        "textCommandsAvailable": {
+          "default": false,
+          "title": "Textcommandsavailable",
+          "type": "boolean"
+        },
         "updated_at": {
           "format": "date-time",
           "title": "Updated At",
@@ -56559,10 +57833,39 @@
           "title": "Id",
           "type": "string"
         },
+        "instruction_file_version_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Instruction File Version Ids",
+          "type": "array"
+        },
+        "instruction_version": {
+          "default": 0,
+          "title": "Instruction Version",
+          "type": "integer"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instructions"
+        },
         "last_activity_at": {
           "format": "date-time",
           "title": "Last Activity At",
           "type": "string"
+        },
+        "metadata_version": {
+          "default": 0,
+          "title": "Metadata Version",
+          "type": "integer"
         },
         "name": {
           "anyOf": [
@@ -56606,6 +57909,11 @@
           "title": "Response Mode",
           "type": "string"
         },
+        "textCommandsAvailable": {
+          "default": false,
+          "title": "Textcommandsavailable",
+          "type": "boolean"
+        },
         "updated_at": {
           "format": "date-time",
           "title": "Updated At",
@@ -56625,6 +57933,77 @@
         "permissions"
       ],
       "title": "RoomDetail",
+      "type": "object"
+    },
+    "RoomFilePage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomFileView"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RoomFilePage",
+      "type": "object"
+    },
+    "RoomFileView": {
+      "properties": {
+        "byte_size": {
+          "title": "Byte Size",
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "file_id": {
+          "format": "uuid",
+          "title": "File Id",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "media_type": {
+          "enum": [
+            "text/plain",
+            "text/markdown"
+          ],
+          "title": "Media Type",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "file_id",
+        "version",
+        "name",
+        "media_type",
+        "byte_size",
+        "sha256",
+        "created_at"
+      ],
+      "title": "RoomFileView",
       "type": "object"
     },
     "RoomGovernance": {
@@ -56889,6 +58268,255 @@
       "title": "RoomParticipants",
       "type": "object"
     },
+    "RoomPublishedFilePage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomPublishedFileView"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RoomPublishedFilePage",
+      "type": "object"
+    },
+    "RoomPublishedFileView": {
+      "properties": {
+        "author": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomTimelineAuthor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "byte_size": {
+          "title": "Byte Size",
+          "type": "integer"
+        },
+        "can_revoke": {
+          "title": "Can Revoke",
+          "type": "boolean"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "file_id": {
+          "format": "uuid",
+          "title": "File Id",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "media_type": {
+          "enum": [
+            "text/plain",
+            "text/markdown"
+          ],
+          "title": "Media Type",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "related_assignment_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Related Assignment Id"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source_kind": {
+          "enum": [
+            "reference",
+            "shared_result"
+          ],
+          "title": "Source Kind",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "file_id",
+        "version",
+        "name",
+        "media_type",
+        "byte_size",
+        "sha256",
+        "created_at",
+        "source_kind",
+        "author",
+        "related_assignment_id",
+        "can_revoke"
+      ],
+      "title": "RoomPublishedFileView",
+      "type": "object"
+    },
+    "RoomRosterEntry": {
+      "properties": {
+        "avatarColor": {
+          "anyOf": [
+            {
+              "enum": [
+                "mint",
+                "sky",
+                "violet",
+                "amber",
+                "rose",
+                "slate"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avatarcolor"
+        },
+        "avatarInitials": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avatarinitials"
+        },
+        "avatarRef": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avatarref"
+        },
+        "canMention": {
+          "title": "Canmention",
+          "type": "boolean"
+        },
+        "canRequest": {
+          "title": "Canrequest",
+          "type": "boolean"
+        },
+        "currentDisplayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Currentdisplayname"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Description"
+        },
+        "displayName": {
+          "title": "Displayname",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "isSelf": {
+          "default": false,
+          "title": "Isself",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/components/schemas/ParticipantKind"
+        },
+        "ownerDisplayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ownerdisplayname"
+        },
+        "publicSuffix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Publicsuffix"
+        },
+        "roleLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rolelabel"
+        },
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "displayName",
+        "canMention",
+        "canRequest"
+      ],
+      "title": "RoomRosterEntry",
+      "type": "object"
+    },
     "RoomSummary": {
       "properties": {
         "archived_at": {
@@ -56965,6 +58593,868 @@
         "archived_at"
       ],
       "title": "RoomSummary",
+      "type": "object"
+    },
+    "RoomTimelineAnswer": {
+      "discriminator": {
+        "mapping": {
+          "connection": "#/components/schemas/RoomTimelineConnectionAnswer",
+          "option": "#/components/schemas/RoomTimelineOptionAnswer",
+          "text": "#/components/schemas/RoomTimelineTextAnswer"
+        },
+        "propertyName": "kind"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/RoomTimelineTextAnswer"
+        },
+        {
+          "$ref": "#/components/schemas/RoomTimelineOptionAnswer"
+        },
+        {
+          "$ref": "#/components/schemas/RoomTimelineConnectionAnswer"
+        }
+      ]
+    },
+    "RoomTimelineApproval": {
+      "additionalProperties": false,
+      "properties": {
+        "approvalId": {
+          "format": "uuid",
+          "title": "Approvalid",
+          "type": "string"
+        },
+        "decisions": {
+          "default": [
+            "approve",
+            "reject"
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "const": "approve",
+              "type": "string"
+            },
+            {
+              "const": "reject",
+              "type": "string"
+            }
+          ],
+          "title": "Decisions",
+          "type": "array"
+        },
+        "tool": {
+          "enum": [
+            "current_datetime",
+            "naver_search_news"
+          ],
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approvalId",
+        "tool"
+      ],
+      "title": "RoomTimelineApproval",
+      "type": "object"
+    },
+    "RoomTimelineAssignment": {
+      "additionalProperties": false,
+      "properties": {
+        "assignee": {
+          "$ref": "#/components/schemas/RoomTimelineAuthor"
+        },
+        "attemptNo": {
+          "minimum": 1.0,
+          "title": "Attemptno",
+          "type": "integer"
+        },
+        "canCancel": {
+          "default": false,
+          "title": "Cancancel",
+          "type": "boolean"
+        },
+        "canFollowup": {
+          "default": false,
+          "title": "Canfollowup",
+          "type": "boolean"
+        },
+        "canPublish": {
+          "default": false,
+          "title": "Canpublish",
+          "type": "boolean"
+        },
+        "canRetry": {
+          "default": false,
+          "title": "Canretry",
+          "type": "boolean"
+        },
+        "detailAllowed": {
+          "default": false,
+          "title": "Detailallowed",
+          "type": "boolean"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "messageId": {
+          "format": "uuid",
+          "title": "Messageid",
+          "type": "string"
+        },
+        "requestId": {
+          "format": "uuid",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "waiting",
+            "completed",
+            "failed",
+            "canceled",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "taskId": {
+          "format": "uuid",
+          "title": "Taskid",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "waitReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Waitreason"
+        }
+      },
+      "required": [
+        "id",
+        "requestId",
+        "messageId",
+        "taskId",
+        "attemptNo",
+        "version",
+        "status",
+        "assignee"
+      ],
+      "title": "RoomTimelineAssignment",
+      "type": "object"
+    },
+    "RoomTimelineAuthor": {
+      "properties": {
+        "avatarColor": {
+          "anyOf": [
+            {
+              "enum": [
+                "mint",
+                "sky",
+                "violet",
+                "amber",
+                "rose",
+                "slate"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avatarcolor"
+        },
+        "avatarInitials": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avatarinitials"
+        },
+        "avatarRef": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Avatarref"
+        },
+        "currentDisplayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Currentdisplayname"
+        },
+        "displayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Displayname"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Id"
+        },
+        "isSelf": {
+          "default": false,
+          "title": "Isself",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/components/schemas/AuthorKind"
+        },
+        "ownerDisplayName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Ownerdisplayname"
+        },
+        "publicSuffix": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Publicsuffix"
+        },
+        "roleLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Rolelabel"
+        },
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "RoomTimelineAuthor",
+      "type": "object"
+    },
+    "RoomTimelineChoice": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "maximum": 31.0,
+          "minimum": 0.0,
+          "title": "Index",
+          "type": "integer"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "label"
+      ],
+      "title": "RoomTimelineChoice",
+      "type": "object"
+    },
+    "RoomTimelineConnectionAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "enum": [
+              "retry",
+              "skip",
+              "cancel"
+            ],
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        },
+        "answerToken": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Answertoken",
+          "type": "string"
+        },
+        "attempt": {
+          "maximum": 2147483647.0,
+          "minimum": 1.0,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "connection",
+          "default": "connection",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answerToken",
+        "kind",
+        "attempt",
+        "actions"
+      ],
+      "title": "RoomTimelineConnectionAnswer",
+      "type": "object"
+    },
+    "RoomTimelineItem": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomTimelineAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomTimelineApproval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assignmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assignmentid"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Body"
+        },
+        "byteSize": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bytesize"
+        },
+        "canDecide": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candecide"
+        },
+        "canPublish": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Canpublish"
+        },
+        "createdAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Createdat"
+        },
+        "fileVersionId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fileversionid"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "wait",
+            "result",
+            "file",
+            "supplement"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mediaType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mediatype"
+        },
+        "messageId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Messageid"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sha256"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "waitReason": {
+          "anyOf": [
+            {
+              "enum": [
+                "approval",
+                "question",
+                "connection"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Waitreason"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "status"
+      ],
+      "title": "RoomTimelineItem",
+      "type": "object"
+    },
+    "RoomTimelineMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "assignmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assignmentid"
+        },
+        "author": {
+          "$ref": "#/components/schemas/RoomTimelineAuthor"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Body"
+        },
+        "canDelete": {
+          "default": false,
+          "title": "Candelete",
+          "type": "boolean"
+        },
+        "canEdit": {
+          "default": false,
+          "title": "Canedit",
+          "type": "boolean"
+        },
+        "canHide": {
+          "default": false,
+          "title": "Canhide",
+          "type": "boolean"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "mentions": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineAuthor"
+          },
+          "title": "Mentions",
+          "type": "array"
+        },
+        "replyToId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Replytoid"
+        },
+        "state": {
+          "enum": [
+            "posted",
+            "edited",
+            "deleted",
+            "hidden"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "threadId": {
+          "format": "uuid",
+          "title": "Threadid",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "threadId",
+        "version",
+        "state",
+        "createdAt",
+        "author"
+      ],
+      "title": "RoomTimelineMessage",
+      "type": "object"
+    },
+    "RoomTimelineOptionAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answerToken": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Answertoken",
+          "type": "string"
+        },
+        "kind": {
+          "const": "option",
+          "default": "option",
+          "title": "Kind",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineChoice"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answerToken",
+        "kind",
+        "prompt",
+        "options"
+      ],
+      "title": "RoomTimelineOptionAnswer",
+      "type": "object"
+    },
+    "RoomTimelineProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "assignmentId": {
+          "format": "uuid",
+          "title": "Assignmentid",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "assignmentId",
+        "version",
+        "text"
+      ],
+      "title": "RoomTimelineProgress",
+      "type": "object"
+    },
+    "RoomTimelineSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "assignmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assignmentid"
+        },
+        "assignments": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineAssignment"
+          },
+          "title": "Assignments",
+          "type": "array"
+        },
+        "cursor": {
+          "title": "Cursor",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineMessage"
+          },
+          "title": "Messages",
+          "type": "array"
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Nextcursor"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/RoomRosterEntry"
+          },
+          "title": "Participants",
+          "type": "array"
+        },
+        "progress": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineProgress"
+          },
+          "title": "Progress",
+          "type": "array"
+        },
+        "roomId": {
+          "format": "uuid",
+          "title": "Roomid",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "roomId",
+        "messages",
+        "assignments",
+        "items",
+        "participants",
+        "cursor"
+      ],
+      "title": "RoomTimelineSnapshot",
+      "type": "object"
+    },
+    "RoomTimelineTextAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answerToken": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Answertoken",
+          "type": "string"
+        },
+        "kind": {
+          "const": "text",
+          "default": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "prompt": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "answerToken",
+        "kind",
+        "prompt"
+      ],
+      "title": "RoomTimelineTextAnswer",
       "type": "object"
     },
     "RoomUpdate": {

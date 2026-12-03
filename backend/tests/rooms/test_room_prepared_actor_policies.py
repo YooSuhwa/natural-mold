@@ -1,23 +1,42 @@
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.identity import make_agent_runtime_name
+from app.agent_runtime.identity import AgentRunIdentity, AgentRunSource, make_agent_runtime_name
 from app.agent_runtime.lease_model_factory import LeaseModelSpec
 from app.agent_runtime.prepared_run_input_builder import PreparedChildSource
 from app.agent_runtime.prepared_run_support import unbound_lease
+from app.agent_runtime.room_actor_policy import RoomActorPolicy
 from app.agent_runtime.room_credentials import (
     prepared_actor_policies,
     prepared_room_actor_policy,
     room_actor_digests,
     room_actor_policy,
 )
+from app.agent_runtime.room_resource_connections import RoomToolConnection
 from app.agent_runtime.runtime_config import AgentConfig, PreparedRunBinding
 from app.authz.room_execution_scope import room_context_for_run
 from app.exceptions import AppError
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
+
+
+def test_prepared_actor_keeps_legacy_digest_and_binds_activated_tool_policy() -> None:
+    actor_id, owner_id, tool_id = UUID(int=1), UUID(int=2), UUID(int=3)
+    identity = AgentRunIdentity(
+        actor_id, owner_id, owner_id, owner_id, "fixed", "agent_00000000", AgentRunSource.CHAT
+    )
+    tool = RoomToolConnection(tool_id, None)
+    policy = RoomActorPolicy(identity, (), (tool,), (), ())
+    legacy = room_actor_digests({"root": policy})["room_actor:root"]
+    assert legacy == "5de897b2838f3502e56f43fad67a21b1246efff245155130ce456072ceb8cf9c"
+    digests = {legacy}
+    for kind in ("clock_policy_digest", "news_policy_digest"):
+        for current in ("1" * 64, "2" * 64):
+            checked = replace(policy, tools=(replace(tool, **{kind: current}),))
+            digests.add(room_actor_digests({"root": checked})["room_actor:root"])
+    assert len(digests) == 5
 
 
 async def test_prepared_children_recheck_their_own_connection_and_implicit_child_uses_root(

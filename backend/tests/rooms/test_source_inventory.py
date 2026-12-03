@@ -61,6 +61,9 @@ def change_expression(source: str, node: ast.AST) -> str:
     start = sum(map(len, lines[: value.lineno - 1])) + value.col_offset
     end = sum(map(len, lines[: value.end_lineno - 1])) + value.end_col_offset
     mutated = b"'removed_room_origin_check'"
+    # A bare generator used as the only argument owns the call's parentheses.
+    if isinstance(value, ast.GeneratorExp):
+        mutated = b"(" + mutated + b")"
     raw = source.encode()
     return (raw[:start] + mutated + raw[end:]).decode()
 
@@ -167,18 +170,40 @@ def evaluate(db, context):
 def test_room_job_capabilities_and_detector_selection_require_review() -> None:
     source = """
 GATED_ROOM_RUN_JOB = 'conversation.room.run@v3'
+ROOM_TEXT_CONTROL_JOB = 'conversation.room.run@v5'
 CHAT_JOBS = (RUN_JOB, *ROOM_JOBS)
-def job(detector):
+def job(detector, marker, present):
+    if verified_control_version(marker, present=present):
+        return ROOM_TEXT_CONTROL_JOB
     return LEGACY_GATED_ROOM_RUN_JOB if legacy(detector) else GATED_ROOM_RUN_JOB
 """
     initial = [site.key for site in discover_file("future.py", source)]
     for changed in (
         source.replace("run@v3", "run@v2"),
+        source.replace("run@v5", "run@v4"),
+        source.replace("present=present", "present=False"),
+        source.replace("return ROOM_TEXT_CONTROL_JOB", "return ROOM_TEXT_RUN_JOB"),
         source.replace("*ROOM_JOBS", "RUN_JOB"),
         source.replace("if legacy", "if not legacy"),
         source.replace("else GATED_ROOM_RUN_JOB", "else GATED_RUN_JOB"),
     ):
         assert differences(initial, [site.key for site in discover_file("future.py", changed)])
+
+
+def test_room_text_capability_does_not_follow_an_ordinary_chat_origin() -> None:
+    source = """
+def worker(policy, cfg):
+    if cfg.room_text_only and policy.surface == 'room_text':
+        return ROOM_TEXT_RUN_JOB
+"""
+    expected = [s.key for s in discover_file("future.py", source)]
+    assert any("cfg.room_text_only and policy.surface == 'room_text'" in key for key in expected)
+    for changed in (
+        source.replace(" and ", " or "),
+        source.replace("== 'room_text'", "!= 'room_text'"),
+        source.replace("ROOM_TEXT_RUN_JOB", "GATED_ROOM_RUN_JOB"),
+    ):
+        assert differences(expected, [s.key for s in discover_file("future.py", changed)])
 
 
 def test_changing_combination_reversal_and_sql_membership_requires_review() -> None:

@@ -73,21 +73,60 @@ async function session(browser, user, viewport = { width: 1440, height: 920 }) {
 function observeRoomTraffic(page) {
   const requests = []
   const streams = []
+  const starts = new WeakMap()
+  const observed = new WeakSet()
+  const active = new Map()
+  const revoked = new Set()
+  function stream(request) {
+    if (!observed.has(request)) {
+      const start = starts.get(request)
+      assert.ok(start, 'room stream must have a recorded request start')
+      observed.add(request)
+      active.set(request, start)
+      streams.push(start)
+    }
+  }
   page.on('request', (request) => {
     const url = new URL(request.url())
     if (!/^\/api\/rooms(?:\/|$)/.test(url.pathname)) return
     requests.push({ method: request.method(), path: url.pathname + url.search })
-    if (request.resourceType() === 'eventsource' || /text\/event-stream/.test(request.headers().accept || '')) {
-      streams.push(url.pathname)
+    starts.set(request, {
+      page: new URL(page.url()).pathname,
+      method: request.method(),
+      path: url.pathname,
+      revoked: revoked.has(url.pathname.split('/')[3]),
+    })
+    if (request.resourceType() === 'eventsource' || /text\/event-stream/.test(request.headers().accept || '') || url.pathname.endsWith('/ag-ui')) {
+      stream(request)
     }
   })
   page.on('response', (response) => {
-    const url = new URL(response.url())
-    if (url.pathname.startsWith('/api/rooms') && /text\/event-stream/.test(response.headers()['content-type'] || '')) {
-      streams.push(url.pathname)
-    }
+    const request = response.request()
+    const start = starts.get(request)
+    if (!start) return
+    if (/text\/event-stream/.test(response.headers()['content-type'] || '')) stream(request)
+    start.status = response.status()
   })
-  return { requests, streams }
+  page.on('requestfinished', (request) => active.delete(request))
+  page.on('requestfailed', (request) => active.delete(request))
+  return { requests, streams, revoked, active }
+}
+
+function verifyRoomStreams(traffic, hasObservationApi) {
+  const streams = traffic.flatMap((item) => item.streams)
+  if (!hasObservationApi) {
+    assert.deepEqual(streams, [])
+  } else {
+    assert.ok(streams.some((item) => item.status === 200), 'opening a room must receive its observation')
+    for (const item of streams) {
+      const openRoom = /^\/projects\/([0-9a-f-]{36})$/.exec(item.page)
+      assert.ok(openRoom, 'room observation started outside an open room: ' + JSON.stringify(item))
+      assert.equal(item.path, '/api/rooms/' + openRoom[1] + '/ag-ui')
+      assert.equal(item.method, 'GET')
+      assert.equal(item.revoked, false, 'the revoked room view started another observation')
+    }
+  }
+  record('room-observation-scope', { hasObservationApi, streams })
 }
 
 async function listAndSidebar({ page, api }, traffic) {
@@ -150,8 +189,10 @@ async function listAndSidebar({ page, api }, traffic) {
   record('keyboard-and-pinned-room', { preservedIndex: 2, changedServerIndex: 3, outsideTopEightIndex: 7, recentRowCount: 8 })
 }
 
-async function mobileNavigation(browser) {
+async function mobileNavigation(browser, sessions, hasObservationApi) {
   const { page, context } = await session(browser, state.member, { width: 390, height: 844 })
+  const traffic = observeRoomTraffic(page)
+  sessions.push(traffic)
   try {
     await page.goto('/projects')
     await expect(listLinks(page)).toHaveCount(2, timing)
@@ -166,18 +207,23 @@ async function mobileNavigation(browser) {
     await page.waitForURL((url) => url.pathname === roomPath(state.rooms.b), timing)
     await expect(sheet).toHaveCount(0, timing)
     await expect(page.getByRole('heading', { name: state.rooms.b.name, exact: true })).toBeVisible(timing)
+    if (hasObservationApi) {
+      await expect.poll(() => [...traffic.active.values()].map((item) => [item.path, item.status]), timing)
+        .toEqual([['/api/rooms/' + state.rooms.b.id + '/ag-ui', 200]])
+    }
     await page.getByRole('button', { name: '사이드바 전환', exact: true }).click()
     await expect(forRoom(sheet, state.rooms.b)).toHaveAttribute('aria-current', 'page', timing)
     await sheet.getByRole('link', { name: '모든 룸 보기', exact: true }).click()
     await page.waitForURL((url) => url.pathname === '/projects', timing)
     await expect(sheet).toHaveCount(0, timing)
+    await expect.poll(() => traffic.active.size, timing).toBe(0)
     record('mobile-navigation', { viewportWidth: 390, selectedRoomClosesSheet: true, allRoomsClosesSheet: true })
   } finally {
     await context.close()
   }
 }
 
-async function verifyVisibility(owner, member) {
+async function verifyVisibility(owner, member, traffic) {
   const { page } = member
   const { a, b } = state.rooms
   await page.goto('/projects')
@@ -190,6 +236,7 @@ async function verifyVisibility(owner, member) {
   await expect.poll(async () => (await member.api('GET', '/api/rooms/' + a.id)).status(), timing).toBe(404)
   const unavailable = page.getByRole('heading', { name: '룸을 열 수 없습니다', exact: true })
   await expect(unavailable).toBeVisible(timing)
+  traffic.revoked.add(a.id)
   await expect(forRoom(sidebar(page), a)).toHaveCount(0, timing)
   await expect(page.getByText(a.name, { exact: true })).toHaveCount(0, timing)
   const detail = page.waitForResponse(responseIs('GET', '/api/rooms/' + a.id), timing)
@@ -227,20 +274,26 @@ try {
   const owner = await session(browser, state.owner)
   currentStep = 'member login'
   const member = await session(browser, state.member)
+  const apiSchema = await owner.api('GET', '/openapi.json')
+  assert.equal(apiSchema.status(), 200)
+  const hasObservationApi = Boolean((await apiSchema.json()).paths['/api/rooms/{room_id}/ag-ui']?.get)
   const traffic = observeRoomTraffic(owner.page)
+  const memberTraffic = observeRoomTraffic(member.page)
+  const sessions = [traffic, memberTraffic]
   currentStep = 'initial room list'
   await listAndSidebar(owner, traffic)
   currentStep = 'mobile room sidebar'
-  await mobileNavigation(browser)
+  await mobileNavigation(browser, sessions, hasObservationApi)
   currentStep = 'owner room management'
   await verifyRoomManagement({ page: owner.page, api: owner.api, expect, appUrl, record })
   currentStep = 'organization switch'
   await verifyOrganizationScope({ owner, member, state, expect, record })
   currentStep = 'member revocation'
-  await verifyVisibility(owner, member)
+  await verifyVisibility(owner, member, memberTraffic)
   currentStep = 'read-only rooms after disabling feature'
   await verifyRoomsDrain({ owner, member, state, expect, record })
-  assert.deepEqual(traffic.streams, [])
+  currentStep = 'room observation scope'
+  verifyRoomStreams(sessions, hasObservationApi)
   await writeFile(path.join(out, 'navigation.json'), JSON.stringify({ status: 'pass', checks: results }, null, 2))
 } catch (error) {
   const pages = []

@@ -3,14 +3,39 @@
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterator, Mapping
+from importlib.util import resolve_name
 from pathlib import Path
 
+from .system_connections import ENTRIES as CONNECTIONS
+from .system_connections import HANDOFFS as CONNECTION_HANDOFFS
 from .system_continuations import ENTRIES as CONTINUATIONS
+from .system_controls import ENTRIES as CONTROLS
+from .system_controls import HANDOFFS as CONTROL_HANDOFFS
 from .system_inventory import ENTRIES as EXECUTION
 from .system_inventory import POLICIES
+from .system_journal import ENTRIES as JOURNAL
+from .system_outputs import ENTRIES as OUTPUTS
+from .system_outputs import HANDOFFS as OUTPUT_HANDOFFS
+from .system_supplements import ENTRIES as SUPPLEMENTS
+from .system_supplements import HANDOFFS as SUPPLEMENT_HANDOFFS
+from .system_timeline import ENTRIES as TIMELINE
+from .system_timeline import HANDOFFS as TIMELINE_HANDOFFS
 
-ENTRIES = EXECUTION | CONTINUATIONS
+ENTRIES = (
+    EXECUTION | CONTINUATIONS | JOURNAL | OUTPUTS | TIMELINE | CONTROLS | SUPPLEMENTS | CONNECTIONS
+)
+
+JOURNAL_ROWS = frozenset({"RoomEvent", "RoomCommandReceipt"})
+JOURNAL_TABLES = {"room_events": "RoomEvent", "room_command_receipts": "RoomCommandReceipt"}
+FILE_PUBLICATIONS = "app.services.room_file_publications"
+FILE_VERSION_READER = f"{FILE_PUBLICATIONS}.published_version"
+_SQL_JOURNAL_WRITE = re.compile(
+    r"\b(?:insert\s+into|update|delete\s+from|merge\s+into|truncate(?:\s+table)?)\s+"
+    r'(?:only\s+)?(?:(?:"\w+"|\w+)\.)?"?(room_events|room_command_receipts)"?\b',
+    re.IGNORECASE,
+)
 
 # New callers of room proof constructors and durable handoffs require review even
 # when they live outside the queue, worker, approval, or Rooms package.
@@ -39,6 +64,26 @@ ROOM_HANDOFFS = frozenset(
         "admit_room_resume",
         "waiting_room_answer",
         "settle_queued_dispatch_denial",
+        "append_event",
+        "claim_command",
+        "finish_command",
+        "lookup_command",
+        "append_message_version",
+        "read_execution_text",
+        "admitted_room_text",
+        "check_room_retry_input",
+        "check_room_control_input",
+        "project_room_statuses",
+        "append_wait_event",
+        "recover_room_statuses",
+        "read_run_instructions",
+        "check_instruction_pin",
+        "current_instruction_pin",
+        "configure_room_text",
+        "require_room_text_middleware",
+        "require_room_text_workers",
+        "require_room_text_capable_workers",
+        "lock_room_agent_trees",
     }
 )
 
@@ -74,6 +119,11 @@ HANDOFFS = (
         }
     )
     | ROOM_HANDOFFS
+    | CONTROL_HANDOFFS
+    | CONNECTION_HANDOFFS
+    | SUPPLEMENT_HANDOFFS
+    | OUTPUT_HANDOFFS
+    | TIMELINE_HANDOFFS
 )
 
 
@@ -125,6 +175,27 @@ def named_calls(body: list[ast.stmt], target: str) -> list[ast.Call]:
     ]
 
 
+def _qualified_name(value: ast.expr, aliases: dict[str, str]) -> str:
+    if isinstance(value, ast.Name):
+        return aliases.get(value.id, value.id)
+    if isinstance(value, ast.Attribute):
+        return f"{_qualified_name(value.value, aliases)}.{value.attr}"
+    return ""
+
+
+def _journal_write(call: ast.Call, aliases: dict[str, str]) -> str | None:
+    op = _qualified_name(call.func, aliases)
+    if op.rsplit(".", 1)[-1] in {"insert", "update", "delete"}:
+        if call.args:
+            op = _qualified_name(call.args[0], aliases)
+        elif isinstance(call.func, ast.Attribute):
+            op = _qualified_name(call.func.value, aliases)
+    module, _, model = op.removesuffix(".__table__").rpartition(".")
+    if module in {"app.models.room_journal", "app.models"} and model in JOURNAL_ROWS:
+        return "write:" + model
+    return None
+
+
 def module_symbols(tree: ast.Module, module: str) -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
 
@@ -133,11 +204,34 @@ def module_symbols(tree: ast.Module, module: str) -> dict[str, set[str]]:
         aliases = inherited.copy()
         for node in nodes:
             if isinstance(node, ast.ImportFrom):
-                aliases.update({alias.asname or alias.name: alias.name for alias in node.names})
+                origin = node.module or ""
+                if node.level:
+                    package = f"app.{module}".rpartition(".")[0]
+                    origin = resolve_name("." * node.level + origin, package)
+                for alias in node.names:
+                    target = alias.name
+                    if (
+                        node.module in {"app.models.room_journal", "app.models"}
+                        and target in JOURNAL_ROWS
+                    ):
+                        target = f"{node.module}.{target}"
+                    if node.module == "app.models" and target == "room_journal":
+                        target = f"{node.module}.{target}"
+                    if f"{origin}.{alias.name}" in (FILE_PUBLICATIONS, FILE_VERSION_READER):
+                        target = f"{origin}.{alias.name}"
+                    aliases[alias.asname or alias.name] = target
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname and alias.name in {
+                        "app.models.room_journal",
+                        "app.models",
+                        FILE_PUBLICATIONS,
+                    }:
+                        aliases[alias.asname] = alias.name
         symbols: set[str] = set()
         for node in nodes:
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                symbols.add(aliases.get(node.id, node.id))
+                symbols.add(aliases.get(node.id, node.id).split(".")[-1])
             elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
                 symbols.add(node.attr)
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -146,6 +240,17 @@ def module_symbols(tree: ast.Module, module: str) -> dict[str, set[str]]:
                     value = node.args[index]
                     if isinstance(value, ast.Constant) and isinstance(value.value, str):
                         symbols.add(value.value)
+            if isinstance(node, ast.Call) and (write := _journal_write(node, aliases)):
+                symbols.add(write)
+            if (
+                isinstance(node, (ast.Name, ast.Attribute))
+                and isinstance(node.ctx, ast.Load)
+                and _qualified_name(node, aliases) == FILE_VERSION_READER
+            ):
+                symbols.add(FILE_VERSION_READER)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                for table in _SQL_JOURNAL_WRITE.findall(node.value):
+                    symbols.add("write:" + JOURNAL_TABLES[table.lower()])
             if isinstance(node, ast.Call) and (
                 (
                     isinstance(node.func, ast.Name)
@@ -175,7 +280,10 @@ def module_symbols(tree: ast.Module, module: str) -> dict[str, set[str]]:
                 visit(node.body, f"{scope}.{node.name}", aliases)
         found[scope] = symbols
 
-    visit(tree.body, module, {})
+    local = (
+        {"published_version": FILE_VERSION_READER} if f"app.{module}" == FILE_PUBLICATIONS else {}
+    )
+    visit(tree.body, module, local)
     return found
 
 
@@ -185,11 +293,20 @@ def inspect_app(app: Path) -> dict[str, set[str]]:
         parts = owner.split(".")
         modules.update(".".join(parts[:end]) for end in range(1, len(parts)))
     result: dict[str, set[str]] = {}
+    source_markers = (
+        *HANDOFFS,
+        *JOURNAL_ROWS,
+        "JobType",
+        "RoomExecutionContext",
+        "published_version",
+    )
     for path in sorted(app.rglob("*.py")):
         module = ".".join(path.relative_to(app).with_suffix("").parts)
         source = path.read_text(encoding="utf-8")
-        if module in modules or any(
-            marker in source for marker in (*HANDOFFS, "JobType", "RoomExecutionContext")
+        if (
+            module in modules
+            or any(marker in source for marker in source_markers)
+            or _SQL_JOURNAL_WRITE.search(source)
         ):
             result.update(module_symbols(ast.parse(source, filename=str(path)), module))
     return result
@@ -210,7 +327,11 @@ def violations(
             errors.append(f"{owner}: missing {', '.join(sorted(missing))}")
     for owner, symbols in observed.items():
         reviewed = expected[owner][1].split() if owner in expected else ()
-        boundaries = (symbols & HANDOFFS) | {name for name in symbols if name.startswith("job:")}
+        boundaries = (symbols & HANDOFFS) | {
+            name
+            for name in symbols
+            if name.startswith(("job:", "write:")) or name == FILE_VERSION_READER
+        }
         unknown = boundaries.difference(reviewed)
         if unknown:
             errors.append(f"{owner}: unclassified {', '.join(sorted(unknown))}")

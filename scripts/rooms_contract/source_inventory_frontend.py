@@ -60,6 +60,28 @@ ROOM_PROVENANCE = re.compile(
     r"\b(?:source|origin|submissionSource|submission_source|executionSource|execution_source)"
     r"\s*(?:\??:|[!=]=|\?\?)"
 )
+# Room commands address a public room. The stream has its own subscription run,
+# room/assignment scope and commit cursor. None of these keys identifies a chat run.
+ROOM_OBSERVATION = re.compile(
+    r"\bmroom1:subscribe:|\bmctl1:\$\{|\b(?:run|value)\.threadId\s*[!=]==?"
+    r"|\bvalue\.roomId\s*[!=]==?|\b(?:assignmentId|assignment\.id)\s*[!=]==?\s*store\."
+    r"|\bthis\.store\.assignmentId\s*[!=]==?\s*(?:content\.id|data\.item\.assignmentId)"
+    r"|\bstore\.assignmentId\s*[!=]==?\s*item\.assignmentId"
+    r"|\bcontent\.assignmentId\s*[!=]==?\s*this\.store\.assignmentId"
+    r"|\bitem\.answer\s*\|\|\s*item\.approval"
+    r"|\b(?:item\.assignmentId|assignment\.id)\s*[!=]==?\s*assignmentId"
+    r"|\bresult\.(?:room_id|assignment_id|id)\s*[!=]==?\s*(?:roomId|item\.|approval\.)"
+    r"|\bentry\.(?:id|messageId)\s*[!=]==?\s*source\.(?:assignmentId|threadId)"
+    r"|\b(?:open|finish)\.(?:runId|threadId)\s*[!=]==?\s*(?:runId|threadId)"
+    r"|\breceipt\.(?:operation|clientRequestId)\s*[!=]==?\s*(?:operation|requestId)"
+    r"|\bisRoomAuthorAvatarRef\(roomId,|\bref\.startsWith\(path\)|\bref\s*===\s*path"
+    r"|/api/rooms/\$\{roomId\}/authors/\$\{kind\}/\$\{participantId\}/avatar"
+    r"|\bthreadId:\s*id\.parse\(roomId\)|\bcheck(?:Scope|Item)\((?:this\.)?store,"
+    r"|\bthis\.store\.apply\(this\.changes,|!event\.subagentRunId"
+    r"|\b(?:checkedGet\(`\$\{path\}/(?:snapshot|ag-ui|history)|roomPath\(roomId\)\}/commands)"
+    r"|\b(?:signalForOrgScope\(currentOrgScope\(\),\s*path|readRoomPage\(store,\s*await)"
+    r"|\bstore\.clear\(|\bstore\.getSnapshot\(\)\.(?:resetGeneration|nextCursor)\s*[!=]==?"
+)
 ROOM_APPROVAL_LINK = re.compile(r"\b(?:request|approval)\??\.(?:room_id|assignment_id)\b")
 WIRE_SOURCE = re.compile(
     r"\binterface\s+(ConversationRun|RunStatusView|DebugTraceSummary|ApprovalView)\s*\{"
@@ -115,7 +137,7 @@ def scan_source(source: str, *, file: str = "") -> Counter[str]:
             SENTINEL.search(line)
             or ORIGIN_TYPE.match(declaration)
             or (room_aware and (PRIVATE_CHAT.search(line) or ROOM_APPROVAL_LINK.search(line)))
-            or (room_module and ROOM_PROVENANCE.search(line))
+            or (room_module and (ROOM_PROVENANCE.search(line) or ROOM_OBSERVATION.search(line)))
         ):
             expressions.append(line)
             continue

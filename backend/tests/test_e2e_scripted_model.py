@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import uuid4
+
 import pytest
 from deepagents import create_deep_agent
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
@@ -9,6 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.e2e_langgraph_v3_script import (
     LANGGRAPH_V3_SECRET_TOOL_ARG_VALUE,
     LANGGRAPH_V3_SECRET_TOOL_ARGS_REQUEST,
+)
+from app.agent_runtime.e2e_room_progress_script import (
+    ROOM_PROGRESS_EMAIL,
+    ROOM_PROGRESS_EXPECTED,
+    ROOM_PROGRESS_MARKER,
+    ROOM_PROGRESS_PARTS,
 )
 from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     RUNTIME_FILESYSTEM_ARTIFACT_CONTENT,
@@ -437,6 +445,27 @@ def test_e2e_scripted_model_streams_visual_slow_marker_in_chunks() -> None:
     assert content.endswith("fixture complete.")
 
 
+@pytest.mark.parametrize("marker_in_system", [False, True])
+def test_room_literal_mention_is_only_reply_text(marker_in_system: bool) -> None:
+    marker = "E2E_ROOM_LITERAL_MENTION"
+    messages: list[BaseMessage] = (
+        [
+            SystemMessage(content=f"<rooms-acceptance-script>{marker}</rooms-acceptance-script>"),
+            HumanMessage(content="검수 요청"),
+        ]
+        if marker_in_system
+        else [HumanMessage(content=marker)]
+    )
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    completed = model.invoke(messages)
+    chunks = [chunk for chunk in model.stream(messages) if chunk.content]
+    assert len(chunks) == 6
+    assert "".join(str(chunk.content) for chunk in chunks) == completed.content
+    assert str(completed.content).endswith("@검토 지금 실행")
+    assert not completed.tool_calls and not any(chunk.tool_calls for chunk in chunks)
+    assert chunks[-1].usage_metadata == completed.usage_metadata
+
+
 async def test_conversation_gate_script_exercises_provider_chunk_and_usage_boundaries(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -461,6 +490,30 @@ async def test_conversation_gate_script_exercises_provider_chunk_and_usage_bound
         {"input_tokens": 30, "output_tokens": 12, "total_tokens": 42}
     ]
     assert caplog.messages.count("E2E conversation gate model invocation") == 1
+
+
+async def test_room_progress_script_has_visible_prefixes_and_a_split_address() -> None:
+    from app.conversation_gate.policy import GatePolicy
+    from app.conversation_gate.stream_text import checked_prefix
+
+    model = E2EScriptedChatModel(slow_stream_delay_seconds=0)
+    prompt = [HumanMessage(content=ROOM_PROGRESS_MARKER)]
+    parts = [chunk.text async for chunk in model.astream(prompt) if chunk.text]
+    assert tuple(parts) == ROOM_PROGRESS_PARTS
+    assert (await model.ainvoke(prompt)).text == "".join(parts)
+    assert all(ROOM_PROGRESS_EMAIL not in part for part in parts)
+    policy = GatePolicy(uuid4(), "enforce", surface="room_text")
+    raw = released = ""
+    revisions = []
+    for part in parts:
+        raw += part
+        safe = await checked_prefix(policy, raw, released, final=False)
+        assert ROOM_PROGRESS_EXPECTED.startswith(safe) and "fixture.progress" not in safe
+        if safe != released:
+            revisions.append(safe)
+        released = safe
+    assert len(revisions) >= 6
+    assert await checked_prefix(policy, raw, released, final=True) == ROOM_PROGRESS_EXPECTED
 
 
 def test_e2e_scripted_model_streams_slow_final_after_tool_result_marker() -> None:

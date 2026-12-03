@@ -73,7 +73,13 @@ async def _queued(case: Case) -> RoomAssignment:
     rows.approval.status = "expired"
     await db.flush()
     assignment = await _new_attempt(
-        db, rows.request, rows.task, rows.roster, rows.agent, attempt_no=2
+        db,
+        rows.request,
+        rows.task,
+        rows.roster,
+        rows.agent,
+        attempt_no=2,
+        input_version=rows.assignment.input_version,
     )
     await db.commit()
     return assignment
@@ -378,7 +384,15 @@ async def test_archived_queued_attempt_remains_canceled_after_the_room_is_restor
     assert rows.room.archived_at is None
     old.is_current = False
     await db.flush()
-    fresh = await _new_attempt(db, rows.request, rows.task, rows.roster, rows.agent, attempt_no=3)
+    fresh = await _new_attempt(
+        db,
+        rows.request,
+        rows.task,
+        rows.roster,
+        rows.agent,
+        attempt_no=3,
+        input_version=old.input_version,
+    )
     await db.commit()
     await case.reconcile(fresh)
     assert (fresh.status, fresh.wait_reason) == ("queued", "turn")

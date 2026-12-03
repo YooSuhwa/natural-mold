@@ -101,7 +101,9 @@ async def test_detector_outage_after_slot_claim_remains_retryable(
         raise GateRejected(GateReason.DETECTOR_UNAVAILABLE)
 
     with monkeypatch.context() as offline:
-        offline.setattr(room_delivery, "recheck_detector_version", unavailable)
+        offline.setattr(
+            "app.conversation_gate.admission_versions.recheck_detector_version", unavailable
+        )
         error = await _failed_dispatch(work, target_id, GateReason.DETECTOR_UNAVAILABLE)
         async with tenant_session(work.actor) as settle:
             assert not await settle_queued_dispatch_denial(

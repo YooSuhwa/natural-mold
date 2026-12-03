@@ -85,3 +85,50 @@ backend/.venv/bin/python scripts/rooms_verify/work_gate.py \
 확인한다. 각 시나리오의 세부 기록과 브라우저 캡처도 지정한 결과 디렉터리에 남는다.
 `--scenario preflight`는 환경, 로그인, 체크포인트 테이블과 워커 접수 가능 상태를
 먼저 확인한다.
+
+## Rooms 3-3 타임라인
+
+검수 한 회차는 PostgreSQL 16과 전용 OpenFGA 저장소 하나, API 복제본 두 개, 작업자
+한 개를 사용한다. 두 API와 작업자는 같은 비소유 DB 계정으로 접속한다. 제품 코드는
+`--revision`에 지정한 커밋에서 가져온다. 결과 폴더는 회차별로 새로 지정한다.
+
+```sh
+backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py \
+  --revision HEAD --scenario faults --policy off \
+  --output output/e2e-captures/20261203-rooms-3-3/faults-01
+```
+
+| 시나리오 | 확인하는 동작 |
+| --- | --- |
+| `preflight` | 두 API가 같은 회원을 허용하고 외부인을 거절하며 작업자가 정상 등록된다. |
+| `cohort` | 일반 계정 100명이 공통 룸, 열 명씩 참여하는 열 개 룸과 각자 소유한 대화를 연다. |
+| `browser` | 별도 로그인한 두 브라우저에서 작성자 표시, 직접 멘션, 병렬 배정과 편집·삭제·숨김을 검증한다. |
+| `faults` | 응답·알림 유실, 프레임 중간 단절, 복제본 교체, 느린 독자와 회원 권한 철회 후의 읽기를 검증한다. |
+| `performance-control` | 같은 계정·복제본·보호 모드로 기존 1:1 대화의 유휴 조회와 일반 대화의 응답 시간을 측정한다. |
+| `performance-smoke` | 일반 계정 열 명으로 커밋·재접속·지표 수집과 SDK 수신을 짧게 점검한다. |
+| `performance-hot` | 일반 계정 100명이 한 룸을 열고 유휴·초당 한 건 게시·동시 재접속을 수행할 때 기존 1:1 채팅의 지연도 함께 측정한다. |
+| `performance` | 일반 대화와 룸에 같은 조건을 적용해 독자 수, 유휴 조회, 커밋부터 적용까지의 지연과 동시 재접속을 측정한다. |
+| `policy` | 실제 Schift 검사기와 워커를 사용해 텍스트 최초 저장·수신자별 공개·정책 강화·장애·재시도를 검증한다. |
+
+`performance` 회차는 `--policy off`와 `--policy enforce`에서 따로 실행한다.
+`policy`는 Docker에 `moldy-pii-detector:local` 이미지가 필요하다.
+`ROOMS_S14_MODEL_DIR`에는 `schift-io/schift-ko-pii-v7`의 고정 리비전
+`9d9bc145`에서 받은 여섯 파일을 둔다. 검수기는
+`docker/pii-detector/model_files.py`의 SHA-256과 각 파일이 일치할 때만
+모델을 읽기 전용으로 마운트한다. 루프백에 연결한 실제 검사기와 PostgreSQL에는
+합성 입력을 보내고 에이전트 응답에는 고정된 시험 모델을 사용한다.
+
+```sh
+docker compose build pii-model-fetch
+ROOMS_S14_MODEL_DIR=/path/to/schift-ko-pii-v7 \
+  backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py \
+  --revision HEAD --scenario policy --policy enforce \
+  --output output/e2e-captures/20261203-rooms-3-3/policy-01
+```
+
+`timeline.json`에는 제품 커밋, 검수 코드 해시, 측정 환경과 판정이 기록된다.
+개발 중 현재 검수 코드로 기존 제품을 대조하려면 `--working-probes`를 명시한다.
+이 회차의 판정은 `working_probe_passed`로 기록된다.
+`--scenario faults --fault-check approval --fault-check native_question`처럼 지정하면
+선택한 항목만 진단한다. 이 회차의 판정은 `selected_fault_checks_passed`이고,
+S11 전체 검수는 `--fault-check`를 생략해 실행한다.

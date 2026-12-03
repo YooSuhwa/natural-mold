@@ -29,6 +29,10 @@ POLICIES = {
         "Pass durable references to the source-aware authority boundary. A scan, job payload, "
         "lease, worker or platform session cannot itself authorize reading or executing."
     ),
+    "journal": (
+        "Bind command receipts, immutable revisions and body-free events to the same room. "
+        "Serialize writes and their wakeup in the transaction that owns the change."
+    ),
 }
 
 # Each value is (policy, observed hooks[, entry-specific constraint]).
@@ -40,7 +44,8 @@ ENTRIES = {
     "scheduler_runtime.run_leader_scheduler_job": (
         "dispatch",
         "recover_conversation_queue sweep_stale_conversation_runs sweep_recoverable_chat_runs "
-        "recover_room_work sweep_approvals resume_workflow_chats",
+        "recover_room_work recover_room_statuses recover_room_results "
+        "sweep_approvals resume_workflow_chats orphan_attachment_gc_run",
     ),
     "scheduler.recover_conversation_queue": ("dispatch", "recover_conversation_queue"),
     "scheduler.recover_room_work": (
@@ -52,7 +57,7 @@ ENTRIES = {
     "services.conversation_run_queue_worker.dispatch_next_for_conversation": (
         "assignment",
         "pending_room_input room_context_for_input resolve_conversation_actor "
-        "claim_next_input enqueue_run launch_claimed_input",
+        "claim_next_input verified_control_version room_job_type enqueue_run launch_claimed_input",
         "Recover room context before claiming pending work or creating its job.",
     ),
     "services.conversation_run_queue_claim.claim_next_input": (
@@ -101,6 +106,16 @@ ENTRIES = {
         "owned_input_predicate enqueue_run",
     ),
     "conversation_runs.jobs.register_jobs": ("dispatch", "CHAT_JOBS job:name/run_job"),
+    "conversation_runs.jobs._bound_job_type": (
+        "assignment",
+        "ROOM_SOURCE restore_admission_policy from_snapshot verified_control_version "
+        "room_job_type protected_job_type",
+    ),
+    "conversation_runs.jobs.room_job_type": (
+        "dispatch",
+        "verified_control_version ROOM_TEXT_CONTROL_JOB ROOM_TEXT_RUN_JOB ROOM_RUN_JOB "
+        "LEGACY_GATED_ROOM_RUN_JOB GATED_ROOM_RUN_JOB",
+    ),
     "conversation_runs.jobs.run_job": ("dispatch", "holding_job_lease _hold_run"),
     "conversation_runs.jobs._hold_run": (
         "dispatch",
@@ -133,7 +148,8 @@ ENTRIES = {
     "services.conversation_run_recovery._recover": (
         "assignment",
         "resolve_conversation_actor room_context_for_run lock_executable_run "
-        "guardrails_for_takeover "
+        "guardrails_for_takeover configure_room_text configure_room_news selected_room_news "
+        "bind_configured_room_news "
         "resolve_recovery_checkpoint start_conversation_run",
         "Authorize before opening a checkpoint. An ambiguous prior side effect cannot be replayed.",
     ),
@@ -318,7 +334,8 @@ ENTRIES = {
     ),
     "services.room_work_budget.reserve_room_run_budget": (
         "assignment",
-        "claimed_room_input_source _check_automatic_turn _check_capacity RoomAssignmentRun",
+        "claimed_room_input_source _check_automatic_turn _check_capacity RoomAssignmentRun "
+        "physical_output_eligible ROOM_CONTROL_METADATA_KEY ROOM_CONTROL_VERSION",
         "Debit and persist one physical run link under the request and room limits.",
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
@@ -330,7 +347,8 @@ ENTRIES = {
     "services.room_work._target": ("assignment", "load_room_work_actor require_room_writable"),
     "services.room_work.rotate_attempt": (
         "assignment",
-        "lock_room_command _target check_assignment_budget _new_attempt dispatch_room_assignment",
+        "lock_room_command _target check_assignment_budget rotation_supplement "
+        "_new_attempt dispatch_room_assignment",
         "Retry and reassignment create a new attempt. Existing sibling tasks stay bound.",
     ),
     "services.room_work.dispatch_room_assignment": (
@@ -377,25 +395,33 @@ ENTRIES = {
     ),
     "conversation_gate.room_delivery.require_admitted_room_message": (
         "assignment",
-        "_message_policy",
+        "read_execution_text _check_product_agents _message_policy",
+    ),
+    "conversation_gate.room_delivery.check_room_retry_input": (
+        "assignment",
+        "check_room_control_input current_version",
+    ),
+    "conversation_gate.room_delivery.check_room_control_input": (
+        "assignment",
+        "read_execution_text _check_product_agents _message_policy room_text_commands_available",
     ),
     "conversation_gate.room_delivery.check_deferred_room_message": (
         "assignment",
-        "_message_policy _original_targets RoomMessage requester_user_id member_period_id",
+        "read_execution_text _message_policy RoomMessage requester_user_id member_period_id",
         "Recheck the pending command's original actor, message and target set before rotation.",
     ),
     "conversation_gate.room_delivery._message_policy": (
         "assignment",
-        "room_execution_period room_message_digest room_policy_semantic_digest "
-        "read_admission_policy recheck_detector_version inspect_text",
+        "room_execution_period room_policy_semantic_digest read_room_publication_policy "
+        "read_admission_policy recheck_policy_dependencies inspect_text",
     ),
     "conversation_gate.room_delivery._delivery_value": (
         "assignment",
-        "recheck_room_execution_locked assignment_message_policy",
+        "recheck_room_execution_locked assignment_message_policy _supplemented_input",
     ),
     "conversation_gate.room_delivery.assignment_message_policy": (
         "assignment",
-        "_recipient_command _message_policy",
+        "read_execution_text _recipient_command _message_policy",
     ),
     "conversation_gate.room_delivery.verify_room_input": (
         "assignment",
@@ -408,7 +434,7 @@ ENTRIES = {
     "authz.room_execution_scope._resolve": (
         "assignment",
         "load_execution_rows load_room_work_actor resolve_agent_run_identity "
-        "RoomExecutionContext _remember",
+        "check_instruction_pin load_run_control_version RoomExecutionContext _remember",
     ),
     "authz.room_execution_scope.require_room_work_actor": (
         "assignment",
@@ -440,12 +466,15 @@ ENTRIES = {
     ),
     "agent_runtime.lease_dispatch_permit.open_dispatch_permit": (
         "assignment",
-        "recheck_room_execution",
+        "recheck_room_execution recheck_material_bytes recheck_locked_clock recheck_locked_news "
+        "recheck_locked_materials lock_room_dispatch_owner reserve_locked_supplements",
         "A provider or tool dispatch permit retains the original room binding.",
     ),
     "agent_runtime.room_call_guard.RoomCallGuard.verify": (
         "assignment",
-        "_dispatch_session recheck_room_execution recheck_room_actor acquire_execution_proof",
+        "_dispatch_session recheck_room_execution recheck_room_actor acquire_execution_proof "
+        "recheck_material_bytes recheck_locked_clock recheck_locked_news recheck_locked_materials "
+        "reserve_locked_supplements",
     ),
     "agent_runtime.room_call_guard._dispatch_session": (
         "assignment",
@@ -458,7 +487,8 @@ ENTRIES = {
     ),
     "services.room_assignment_run_state.observe_room_run": (
         "terminal",
-        "room_run_projection_tenant session_tenant _project",
+        "room_run_projection_tenant session_tenant mark_followup_review mark_linked_held_review "
+        "_project",
     ),
     "services.room_assignment_run_state._project": (
         "terminal",

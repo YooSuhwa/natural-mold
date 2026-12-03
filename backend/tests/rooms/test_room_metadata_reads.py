@@ -2,14 +2,17 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.runtime import get_authz
 from app.config import settings
 from app.conversation_gate.policy import GatePolicy, read_room_publication_policy
 from app.conversation_gate.room_delivery import room_policy_semantic_digest
@@ -24,9 +27,15 @@ from app.schemas.conversation_gate import (
     DetectionAction,
     GateMode,
 )
+from app.services import room_file_objects
 from app.services.tenants.versioning import bump_timestamp
+from app.storage.object_store import LocalObjectStore
+from tests.authz.d04_support import allow
 from tests.conftest import AuthSession
+from tests.rooms.direct_work_fixture import direct_work_authz, make_direct_work
 from tests.rooms.management_api_fixture import ROOMS, member
+from tests.rooms.test_room_file_publications import _authorize_client
+from tests.rooms.test_room_metadata_commands import _input
 
 __all__ = ["member"]
 PRIVATE = "hidden.old@example.invalid"
@@ -38,8 +47,9 @@ async def _policy(
     action: DetectionAction = "redact",
     *,
     published: bool = True,
+    tenant_id: UUID = TENANT,
 ) -> None:
-    tenant = await db.get_one(Tenant, TENANT)
+    tenant = await db.get_one(Tenant, tenant_id)
     tenant.settings = {
         **tenant.settings,
         WEB_PUBLISHED_KEY: published,
@@ -297,3 +307,85 @@ async def test_off_policy_search_counts_only_displayable_casefolded_matches(
         assert pinned["id"] == rooms[0]
         assert pinned["name"] is None and pinned["purpose"] is None
         assert secret not in page.text and storage_path not in page.text
+
+
+async def test_approved_instruction_reports_only_currently_visible_file_versions(
+    db: AsyncSession,
+    raw_test_app: FastAPI,
+    raw_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    scene = await make_direct_work(db, agent_count=0)
+    room = str(scene.room.id)
+    target = f"room:{room}"
+    authz = direct_work_authz(
+        scene.room, [], extra=allow(("can_edit_room", target), ("can_revoke", target))
+    )
+    monkeypatch.setitem(raw_test_app.dependency_overrides, get_authz, lambda: authz)
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    monkeypatch.setattr(room_file_objects, "get_object_store", lambda: LocalObjectStore(tmp_path))
+    headers = {"X-CSRF-Token": _authorize_client(raw_client, scene.actor)}
+    base = f"{ROOMS}/{room}"
+    files: list[str] = []
+    for name in ("notes.txt", "table.txt"):
+        result = await raw_client.post(
+            f"{base}/files",
+            content=b"Reviewed material",
+            headers={
+                **headers,
+                "X-Client-Request-Id": str(uuid4()),
+                "X-Room-Filename": name,
+                "Content-Type": "text/plain",
+            },
+        )
+        assert result.status_code == 201, result.text
+        files.append(result.json()["id"])
+
+    command: dict[str, object] = {
+        "operation": "room_instructions",
+        "clientRequestId": str(uuid4()),
+        "expectedVersion": 0,
+        "text": f"Send materials to {PRIVATE}",
+        "fileVersionIds": files,
+    }
+    response = await raw_client.post(
+        f"{base}/commands", json=_input(room, command), headers=headers
+    )
+    assert response.status_code == 200, response.text
+    assert PRIVATE not in response.text
+    visible = await raw_client.get(base)
+    assert visible.status_code == 200, visible.text
+    assert visible.json()["instructions"] == command["text"]
+    assert sorted(visible.json()["instruction_file_version_ids"]) == sorted(files)
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", False)
+    paused = await raw_client.get(base)
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["textCommandsAvailable"] is False
+    assert paused.json()["instructions"] == command["text"]
+    assert sorted(paused.json()["instruction_file_version_ids"]) == sorted(files)
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+
+    withdrawn = await raw_client.delete(
+        f"{base}/files/{files[0]}", headers={**headers, "X-Client-Request-Id": str(uuid4())}
+    )
+    assert withdrawn.status_code == 204, withdrawn.text
+    retained = await raw_client.get(base)
+    assert retained.status_code == 200, retained.text
+    assert retained.json()["instruction_version"] == 1
+    assert retained.json()["instructions"] == command["text"]
+    assert retained.json()["instruction_file_version_ids"] == files[1:]
+
+    await _policy(db, action="block", tenant_id=scene.actor.tenant_id)
+    hidden = await raw_client.get(base)
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["instructions"] is None
+    assert hidden.json()["instruction_file_version_ids"] == []
+    assert PRIVATE not in hidden.text and files[1] not in hidden.text
+
+    await _policy(db, mode="off", published=False, tenant_id=scene.actor.tenant_id)
+    scene.period.ended_at = datetime.now(UTC)
+    await db.commit()
+    removed = await raw_client.get(base)
+    assert removed.status_code == 404, removed.text
+    assert PRIVATE not in removed.text and files[1] not in removed.text

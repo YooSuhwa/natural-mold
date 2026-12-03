@@ -24,12 +24,20 @@ from rooms_contract.source_inventory_frontend import (  # noqa: E402
 def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
     file, expression = row["file"], row["expression"]
     original = (ROOT / file).read_text()
-    match = re.search(re.escape(expression).replace(r"\ ", r"\s+"), original)
+    pattern = re.escape(expression).replace(r"\ ", r"\s+")
+    # Some complete statements also occur inside a different reviewed conditional.
+    match = re.search(rf"^[ \t]*{pattern}[ \t]*$", original, re.MULTILINE) or re.search(
+        pattern, original
+    )
     if match:
         # A union or chained lookup may span several lines in the real source.
         changed = re.sub(
-            r"'room'|source|Source|run_path|room_id|conversationId|conversation_id|conversations"
-            r"|isRoomApprovalNotification|projects",
+            r"'room'|source|Source|run_path|room_id|assignment_id|conversationId|conversation_id|conversations"
+            r"|isRoomApprovalNotification|projects|mroom1|mctl1|threadId|roomId|runId|assignmentId"
+            r"|avatarRef|isRoomAuthorAvatarRef|ref\.startsWith|\bref\b|checkScope|checkItem"
+            r"|subagentRunId|this\.store\.apply|item\.answer|approval\.approvalId"
+            r"|receipt\.operation|clientRequestId"
+            r"|checkedGet|roomPath|readRoomPage|signalForOrgScope|store\.clear|resetGeneration|nextCursor",
             "mutatedOrigin",
             match[0],
             count=1,
@@ -114,6 +122,24 @@ def test_multiline_reversed_alias_and_comments() -> None:
 def test_room_modules_review_ordinary_chat_paths_and_submission_origin(expression: str) -> None:
     assert expression in scan_source(expression, file="frontend/src/features/rooms/submit.ts")
     assert expression not in scan_source(expression, file="frontend/src/features/models/card.ts")
+
+
+@pytest.mark.parametrize(
+    ("valid", "crossed"),
+    [
+        ("run.threadId === this.store.roomId", "run.threadId === this.runId"),
+        ("this.store.assignmentId === content.id", "this.store.assignmentId !== content.id"),
+        ("receipt.clientRequestId !== requestId", "receipt.clientRequestId === requestId"),
+        ("checkScope(this.store, data)", "checkScope(otherStore, data)"),
+        ("this.store.apply(this.changes, data.cursor)", "this.store.apply([], data.cursor)"),
+    ],
+)
+def test_wrong_room_subscription_or_receipt_cannot_keep_a_reviewed_entry(
+    valid: str, crossed: str
+) -> None:
+    file = "frontend/src/lib/ag-ui/room-observation.ts"
+    assert scan_source(valid, file=file)[valid] == 1
+    assert valid not in scan_source(crossed, file=file)
 
 
 def test_an_unrecognized_approval_source_changes_the_whole_union() -> None:
