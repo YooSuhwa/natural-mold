@@ -51,6 +51,45 @@ try {
   await switchTo(state.room)
   await expect(roomRegion(page)).toBeVisible()
   assert.equal(new URL(page.url()).searchParams.has('thread'),false)
+  // Park an already-authorized response from A through an actual client-side navigation.
+  const history = url => url.pathname === '/api/rooms/' + state.room + '/history' && url.searchParams.get('thread') === ma
+  const held = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const delivered = Promise.withResolvers()
+  await page.route(history, async route => {
+    try {
+      const response = await route.fetch()
+      assert.equal(response.status(), 200)
+      const body = await response.json()
+      assert.ok(body.messages.some(m => m.id === ma))
+      held.resolve()
+      await release.promise
+      await route.fulfill({ response })
+      delivered.resolve()
+    } catch (error) {
+      held.reject(error)
+      delivered.reject(error)
+    }
+  }, { times: 1 })
+  await roomRow(page,ma).locator('[data-room-action="thread"]').click()
+  await held.promise
+  await switchTo(b)
+  await restored(mb,bOffset)
+  await page.evaluate(id => {
+    const selector = '[data-moldy-message-id="' + id + '"]'
+    window.staleRoomRows = document.querySelectorAll(selector).length
+    new MutationObserver(records => {
+      for (const { addedNodes } of records) for (const node of addedNodes) {
+        if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) window.staleRoomRows++
+      }
+    }).observe(document.body, {childList: true, subtree: true})
+  }, ma)
+  await page.waitForTimeout(3000)
+  release.resolve()
+  await delivered.promise
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await page.evaluate(() => window.staleRoomRows), 0)
+  await restored(mb,bOffset)
   assert.equal(session.browserErrors.length,0)
-  writeFileSync(state.evidence, JSON.stringify({rooms:2,aError,reloadError,backError,closedStayedClosed:true})+'\n')
+  writeFileSync(state.evidence, JSON.stringify({rooms:2,aError,reloadError,backError,closedStayedClosed:true,staleRoomRows:0,delayedHistoryMs:3000})+'\n')
 }finally{await browser.close()}
