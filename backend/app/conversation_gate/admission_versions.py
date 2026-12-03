@@ -50,6 +50,11 @@ async def recheck_web_versions(
         or policy.tenant_etag != tenant_version
     ):
         raise GateRejected(GateReason.STALE_POLICY)
+    await recheck_policy_dependencies(db, policy)
+
+
+async def recheck_policy_dependencies(db: AsyncSession, policy: GatePolicy) -> None:
+    """Pin detector configuration and a mutable company template through commit."""
     await recheck_detector_version(db, policy)
     ref = parse_ref(policy.template_ref) if policy.template_ref else None
     if ref and ref[0] == "company":

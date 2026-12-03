@@ -30,6 +30,7 @@ from app.guardrails.policy import (
 from app.guardrails.rules import RuleSet, Stage
 from app.models.organization import Tenant
 from app.schemas.conversation_gate import (
+    ROOM_GATE_PATHS,
     WEB_PUBLISHED_KEY,
     ConversationGateConfig,
     ConversationGateUpdate,
@@ -58,6 +59,8 @@ _MINIMUM_STAGES: Final[dict[Direction, frozenset[Stage]]] = {
 
 def product_path_integrated(path: str) -> bool:
     """A capability of the deployed producer, separate from company configuration."""
+    if path in ROOM_GATE_PATHS:
+        return settings.conversation_gate_room_text_enabled
     return settings.conversation_gate_web_enabled and path in _WEB_PATHS
 
 
@@ -150,6 +153,7 @@ class GatePolicy:
     minimums: tuple[CompanyMinimum, ...] = ()
     entity_actions: tuple[tuple[str, EntityAction], ...] = ()
     output_hold: OutputHold = "progressive"
+    surface: Literal["room_text"] | None = field(default=None, kw_only=True)
     _read_mac: Annotated[bytes, Field(exclude=True)] = field(
         default=b"", repr=False, compare=False, kw_only=True
     )
@@ -158,6 +162,19 @@ class GatePolicy:
         return hmac.compare_digest(
             self._read_mac, hmac.digest(_READ_KEY, version.encode(), "sha256")
         )
+
+    @property
+    def text_only_model(self) -> bool:
+        """Room product commands admit only text, even when PII inspection is disabled."""
+        return (
+            self.surface == "room_text"
+            or self.mode == "enforce"
+            or (self.mode == "observe" and bool(self.minimums))
+        )
+
+    @property
+    def project_output(self) -> bool:
+        return self.surface == "room_text" or self.mode != "off"
 
     @property
     def config(self) -> ConversationGateConfig:
@@ -215,9 +232,11 @@ class GatePolicy:
         )
 
     def path_status(self, path: str, *, required_detector_ready: bool | None) -> PathStatus:
-        if path not in _WEB_PATHS:
+        if path in ROOM_GATE_PATHS and not product_path_integrated(path):
             return "not_applied"
-        direction = "ingress" if path == "web_ingress" else "egress"
+        if path not in _WEB_PATHS and path not in ROOM_GATE_PATHS:
+            return "not_applied"
+        direction = "ingress" if path in {"web_ingress", "room_ingress"} else "egress"
         if self.mode != "off" and (
             required_detector_ready is False or not self.supports_inspection(direction)
         ):
@@ -238,6 +257,8 @@ class GatePolicy:
             snapshot.pop("entity_actions")
         if self.output_hold == "progressive":
             snapshot.pop("output_hold")
+        if self.surface is None:
+            snapshot.pop("surface")
         return snapshot
 
     @property
@@ -297,6 +318,17 @@ async def read_admission_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy
     values, updated_at, published = await _company_settings(db, tenant_id)
     policy = await _resolve_policy(db, tenant_id, values, updated_at, published)
     return _attest_read(policy) if published else policy
+
+
+async def read_room_publication_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:
+    """Attest the complete company policy for Rooms, including an explicit off decision."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    values, updated_at, published = await _company_settings(db, tenant_id)
+    policy = await _resolve_policy(db, tenant_id, values, updated_at, published)
+    if not published and policy.configured_mode != "off":
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    return _attest_read(replace(policy, surface="room_text"))
 
 
 async def current_web_ingress_policy(db: AsyncSession, tenant_id: UUID) -> GatePolicy:

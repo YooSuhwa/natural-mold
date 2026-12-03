@@ -353,7 +353,7 @@ i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 �
 ### 11.1 워커 실행으로 바꾸기
 
 1. `alembic upgrade head`로 마이그레이션을 적용합니다.
-2. 런 워커(`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,trigger.run,agent_api.run`, Compose의 `run-worker`)를 먼저 올리고 하트비트를 확인합니다.
+2. 런 워커(`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,trigger.run,agent_api.run`, Compose의 `run-worker`)를 먼저 올리고 하트비트를 확인합니다.
 3. API 프로세스를 새 버전으로 교체합니다. 회사 동시 실행 한도는 모든 프로세스가 새 버전이 된 뒤에야 모든 입구에서 같은 기준으로 셉니다.
 
 ### 11.2 API 실행으로 되돌리기
@@ -365,7 +365,7 @@ i61 이전 코드의 런 워커는 지시 행의 첨부·참조 열을 읽지 �
    SELECT type, state, count(*) FROM jobs
    WHERE type IN ('conversation.run', 'conversation.run@v2', 'conversation.run@v3',
                   'conversation.room.run@v1', 'conversation.room.run@v2',
-                  'conversation.room.run@v3', 'trigger.run', 'agent_api.run')
+                  'conversation.room.run@v3', 'conversation.room.run@v4', 'trigger.run', 'agent_api.run')
      AND state NOT IN ('succeeded', 'failed', 'canceled')
      AND run_after < '9999-01-01'
    GROUP BY type, state;
@@ -391,16 +391,24 @@ v6부터 새 기능 설정은 환경 변수로 추가하지 않고 설정 등록
 룸 작업을 처음 배포할 때는 설치 전체에 `PROJECTS_ROOMS_ENABLED=false`를 적용합니다. 개인 테넌트는 기본 설정에서 룸이 켜져 있으므로 회사 설정만으로는 배포 중 룸 생성을 막을 수 없습니다. Compose에서는 `backend/.env`에 값을 넣고 `docker compose up -d --force-recreate backend worker run-worker`로 새 환경 변수를 읽게 합니다.
 
 1. `alembic upgrade head`로 스키마를 갱신하고 API 복제본과 스케줄러 리더를 포함한 모든 백엔드 프로세스를 새 버전으로 교체합니다. 이전 버전은 복구할 대기 입력을 조회할 때 룸 내부 대화를 개인 대화로 처리할 수 있습니다.
-2. 워커 모드로 운영한다면 11.1절 명령으로 런 워커를 교체합니다. 룸 작업은 접수 때 저장한 보호 정책에 따라 유형이 정해집니다. 보호를 끈 작업은 `conversation.room.run@v1`, 보호를 켠 작업은 이전 탐지판이면 `conversation.room.run@v2`, 현재 탐지판이면 `conversation.room.run@v3`입니다. 플랫폼 DB 역할로 아래 쿼리를 실행해 새 배포에 속한 런 워커가 세 유형을 모두 보고하는지 확인합니다.
+2. 워커 모드로 운영한다면 11.1절 명령으로 런 워커를 교체합니다. 룸 작업은 접수 때 저장한 보호 정책에 따라 유형이 정해집니다. 3-2에서 접수한 합성 작업은 보호를 끄면 `conversation.room.run@v1`, 보호를 켠 작업은 이전 탐지판이면 `conversation.room.run@v2`, 현재 탐지판이면 `conversation.room.run@v3`입니다. 사용자가 게시한 룸 텍스트는 모든 정책 모드에서 `conversation.room.run@v4`로 처리합니다. 플랫폼 DB 역할로 아래 쿼리를 실행해 새 배포에 속한 런 워커가 네 유형을 모두 보고하는지 확인합니다.
 
    ```sql
    SELECT worker_id, heartbeat_at FROM job_workers
    WHERE heartbeat_at >= now() - interval '30 seconds'
      AND job_types::jsonb ?& ARRAY['conversation.room.run@v1', 'conversation.room.run@v2',
-                                  'conversation.room.run@v3'];
+                                  'conversation.room.run@v3', 'conversation.room.run@v4'];
    ```
 
 3. 배포 상태에서 구버전 API와 스케줄러가 모두 종료됐는지 확인하고 `PROJECTS_ROOMS_ENABLED=true`를 적용합니다. 새 룸 실행은 접수 시점에 호환 워커가 없으면 API가 처리합니다. 이미 워커에 전달한 룸 작업은 호환 워커가 돌아올 때까지 기다립니다.
+
+사람이 룸에 텍스트를 게시하도록 열 때는 API 복제본과 런 워커에
+`CONVERSATION_GATE_ROOM_TEXT_ENABLED=true`를 함께 설정합니다. 기본값은 `false`입니다.
+회사가 개인정보 보호 정책을 저장해 둔 경우, 웹 보호 기능을 설치한 뒤 회사 설정에서 정책을
+게시하고 `room_ingress`와 `room_output`의 적용 상태를 확인합니다. 필수 한국어 탐지기를
+선택한 경우 해당 서비스가 준비돼 있어야 합니다. 룸 텍스트 설치를 다시 끄면 새 글과 수정은
+일시 중지되고, 현재 권한이 있는 사용자의 기존 기록 조회에는 계속 회사 공개 정책이 적용됩니다.
+파일 공개는 형식별 설치 상태를 따릅니다.
 
 룸 내부 대화가 생긴 설치에서는 서비스를 되돌릴 때도 해당 대화를 식별하는 API와 스케줄러 버전을 유지합니다. 기능 사용만 중단할 때는 다음 설정을 사용합니다.
 

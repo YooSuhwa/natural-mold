@@ -83,6 +83,46 @@ __all__ = [
 _TREE_ATTEMPTS = 3
 
 
+async def lock_room_agent_trees(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, roots: Sequence[UUID]
+) -> tuple[UUID, ...]:
+    """Hold the selected trees together in global UUID order before any Room execution starts."""
+    state = current_state(db)
+    if state is None or state.room_command is None or live_proof(db) is not None:
+        raise ExecutionProofError(PROOF_REQUIRED)
+    captured, locked_room, cursor = state.room_command
+    if locked_room != room_id or execution_scope(captured) != execution_scope(actor):
+        raise ExecutionProofError("execution_scope_expansion_denied")
+    for _attempt in range(_TREE_ATTEMPTS):
+        before = [await agent_lifecycle_locks.read_agent_tree(db, root) for root in roots]
+        ids = tuple(
+            sorted(
+                {value for tree in before for value in tree.agent_ids},
+                key=lambda value: value.bytes,
+            )
+        )
+        if not set(roots).issubset(ids):
+            raise conversation_not_found()
+        await _lock_agent_ids(db, cursor, ids)
+        after = [await agent_lifecycle_locks.read_agent_tree(db, root) for root in roots]
+        if before == after:
+            return ids
+    raise ExecutionProofError("agent_tree_changed")
+
+
+async def _lock_agent_ids(
+    db: AsyncSession, cursor: ExecutionLockCursor, agent_ids: Sequence[UUID]
+) -> None:
+    missing = [item for item in agent_ids if not cursor.holds(LockClass.AGENT_LIFECYCLE, item)]
+    for agent_id in missing:
+        cursor.admit(LockClass.AGENT_LIFECYCLE, agent_id)
+    if missing:
+        with claimed_locks(db):
+            await agent_lifecycle_locks.acquire_agent_lifecycle_locks(db, missing)
+        for agent_id in missing:
+            cursor.record(LockClass.AGENT_LIFECYCLE, agent_id, agent_id)
+
+
 async def _lock_agent_tree(
     db: AsyncSession, cursor: ExecutionLockCursor, root_agent_id: UUID
 ) -> tuple[UUID, ...]:
@@ -94,14 +134,7 @@ async def _lock_agent_tree(
     for _attempt in range(_TREE_ATTEMPTS):
         before = await agent_lifecycle_locks.read_agent_tree(db, root_agent_id)
         agent_ids = sorted(before.agent_ids or (root_agent_id,), key=lambda value: value.bytes)
-        missing = [item for item in agent_ids if not cursor.holds(LockClass.AGENT_LIFECYCLE, item)]
-        for agent_id in missing:
-            cursor.admit(LockClass.AGENT_LIFECYCLE, agent_id)
-        if missing:
-            with claimed_locks(db):
-                await agent_lifecycle_locks.acquire_agent_lifecycle_locks(db, missing)
-            for agent_id in missing:
-                cursor.record(LockClass.AGENT_LIFECYCLE, agent_id, agent_id)
+        await _lock_agent_ids(db, cursor, agent_ids)
         after = await agent_lifecycle_locks.read_agent_tree(db, root_agent_id)
         if after == before:
             return tuple(agent_ids)

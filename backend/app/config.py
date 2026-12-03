@@ -194,6 +194,7 @@ class Settings(AuthzSettings):
     # Opt-in transport ceiling during rollout. Count the wire envelope, including SDK extensions.
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     conversation_gate_web_enabled: bool = False
+    conversation_gate_room_text_enabled: bool = False
     # Generic background jobs (app/jobs): the separate worker process's parallel jobs and
     # how often an idle worker looks for due jobs.
     jobs_worker_concurrency: int = 2

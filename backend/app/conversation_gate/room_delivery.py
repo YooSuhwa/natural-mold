@@ -17,13 +17,16 @@ from app.authz.room_access import rooms_multiplayer
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.room_work_provenance_scope import room_execution_period
 from app.authz.service import AuthzService
-from app.conversation_gate.admission_versions import recheck_detector_version
+from app.conversation_gate.admission_versions import recheck_policy_dependencies
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy, read_admission_policy
-from app.guardrails.templates import parse_ref
+from app.conversation_gate.room_message_source import ExecutionText, read_execution_text
+from app.conversation_gate.room_text import (
+    read_room_publication_policy,
+    room_text_commands_available,
+)
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
-from app.models.guardrail_template import GuardrailTemplate
 from app.models.room import RoomMemberPeriod
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
@@ -72,7 +75,62 @@ async def require_admitted_room_message(
     authz: AuthzService | None = None,
 ) -> GatePolicy:
     """Revalidate the first write's exact scope, value and policy, after the room lock."""
-    return await _message_policy(db, message, actor, agent_ids, authz, command_id=None)
+    source = await read_execution_text(db, message, message.current_version)
+    if source.product:
+        await _check_product_agents(db, actor, message.room_id, agent_ids)
+    return await _message_policy(db, message, source, actor, agent_ids, authz, command_id=None)
+
+
+async def check_room_retry_input(
+    db: AsyncSession,
+    message: RoomMessage,
+    *,
+    actor: OrgContext,
+    agent_id: UUID,
+    authz: AuthzService | None,
+    command_id: UUID,
+    version: int,
+) -> None:
+    """Accept explicit reruns only from the checked version the requester just selected."""
+    if message.current_version != version:
+        raise GateRejected(GateReason.STALE_POLICY)
+    await check_room_control_input(
+        db,
+        message,
+        actor=actor,
+        agent_id=agent_id,
+        authz=authz,
+        command_id=command_id,
+        version=version,
+    )
+
+
+async def check_room_control_input(
+    db: AsyncSession,
+    message: RoomMessage,
+    *,
+    actor: OrgContext,
+    agent_id: UUID,
+    authz: AuthzService | None,
+    command_id: UUID,
+    version: int,
+    command_actor: OrgContext | None = None,
+) -> None:
+    """Authorize a new transition from a caller-selected, immutable product input."""
+    if not room_text_commands_available():
+        raise GateRejected(GateReason.ROLLOUT_PAUSED)
+    source = await read_execution_text(db, message, version)
+    if not source.product:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    # A manager may propose on a Room they hold. The requester still owns the input,
+    # its membership period and the permission to execute any resulting assignment.
+    locker = command_actor or actor
+    if (locker.tenant_id, locker.org_id) != (actor.tenant_id, actor.org_id):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    await _check_product_agents(db, locker, message.room_id, [agent_id])
+    await _message_policy(
+        db, message, source, actor, source.agent_ids, authz, command_id=command_id
+    )
 
 
 async def check_deferred_room_message(
@@ -103,21 +161,55 @@ async def check_deferred_room_message(
     )
     if message is None:
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    snapshot = command.snapshot
+    version = request.input_version
+    if "effective_input_version" in snapshot or "input_version" in snapshot:
+        prefix = "effective_" if "effective_input_version" in snapshot else ""
+        pinned_version = snapshot.get(f"{prefix}input_version")
+        pinned_message = snapshot.get(f"{prefix}input_message_id")
+        if pinned_version is None and pinned_message is None and request.input_version is None:
+            version = None
+        elif (
+            type(pinned_version) is int
+            and pinned_version >= 1
+            and pinned_message == str(message.id)
+        ):
+            version = pinned_version
+        else:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+    source = await read_execution_text(db, message, version)
     await _message_policy(
-        db, message, actor, _original_targets(message), authz, command_id=command.id
+        db, message, source, actor, source.agent_ids, authz, command_id=command.id
     )
 
 
-def _original_targets(message: RoomMessage) -> list[UUID]:
-    try:
-        return [UUID(item) for item in message.target_agent_ids]
-    except (ValueError, TypeError, AttributeError):
-        raise GateRejected(GateReason.INVALID_ADMISSION) from None
+async def _check_product_agents(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, agent_ids: Sequence[UUID]
+) -> None:
+    from app.agent_runtime.room_text_surface import require_room_text_middleware
+    from app.authz.organization_execution_gateway import lock_room_agent_trees
+    from app.models.agent import Agent
+
+    tree_ids = await lock_room_agent_trees(db, actor, room_id, agent_ids)
+    rows = (
+        await db.execute(
+            select(Agent.id, Agent.middleware_configs).where(
+                Agent.id.in_(tree_ids),
+                Agent.org_id == actor.org_id,
+                Agent.tenant_id == actor.tenant_id,
+            )
+        )
+    ).all()
+    if {row.id for row in rows} != set(tree_ids):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    for row in rows:
+        require_room_text_middleware(row.middleware_configs)
 
 
 async def _message_policy(
     db: AsyncSession,
     message: RoomMessage,
+    source: ExecutionText,
     actor: OrgContext,
     agent_ids: Sequence[UUID],
     authz: AuthzService | None,
@@ -128,11 +220,8 @@ async def _message_policy(
         (message.tenant_id, message.org_id, message.author_user_id)
         != (actor.tenant_id, actor.org_id, actor.user_id)
         or message.member_period_id is None
-        or message.body != ROOM_ASSIGNMENT_FIXTURE_TEXT
-        or not re.fullmatch(r"[0-9a-f]{64}", message.policy_version or "")
-        or len(set(agent_ids)) != len(agent_ids)
-        or sorted(str(agent) for agent in agent_ids) != message.target_agent_ids
-        or message.body_digest != room_message_digest(message)
+        or not re.fullmatch(r"[0-9a-f]{64}", source.policy_version)
+        or tuple(sorted(agent_ids)) != source.agent_ids
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     period = await db.scalar(
@@ -144,31 +233,26 @@ async def _message_policy(
     )
     if period is None:
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    policy = await read_admission_policy(db, actor.tenant_id)
+    policy = (
+        await read_room_publication_policy(db, actor.tenant_id)
+        if source.product
+        else await read_admission_policy(db, actor.tenant_id)
+    )
     semantics = room_policy_semantic_digest(policy)
-    if message.detector_version != policy.detector_version or (
-        message.policy_semantic_digest is not None and message.policy_semantic_digest != semantics
+    if source.detector_version != policy.detector_version or (
+        source.policy_semantic_digest is not None and source.policy_semantic_digest != semantics
     ):
         raise GateRejected(GateReason.STALE_POLICY)
-    if message.policy_version != policy.version and not (
-        command_id is not None and message.policy_semantic_digest == semantics
+    if source.policy_version != policy.version and not (
+        command_id is not None and source.policy_semantic_digest == semantics
     ):
         raise GateRejected(GateReason.STALE_POLICY)
-    await recheck_detector_version(db, policy)
-    ref = parse_ref(policy.template_ref) if policy.template_ref else None
-    if ref and ref[0] == "company":
-        revision = await db.scalar(
-            select(GuardrailTemplate.published_version)
-            .where(
-                GuardrailTemplate.id == UUID(ref[1]),
-                GuardrailTemplate.tenant_id == actor.tenant_id,
-                GuardrailTemplate.status == "published",
-            )
-            .with_for_update(read=True)
-        )
-        if revision is None or revision != policy.published_version:
-            raise GateRejected(GateReason.STALE_POLICY)
-    if policy.mode != "off" and await inspect_text(policy, message.body) != message.body:
+    await recheck_policy_dependencies(db, policy)
+    if (
+        not source.product
+        and policy.mode != "off"
+        and await inspect_text(policy, source.body) != source.body
+    ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return policy
 
@@ -186,13 +270,13 @@ async def _recipient_command(
     actor: OrgContext,
     assignment: RoomAssignment,
     task: RoomTask,
-    initial_targets: Sequence[UUID],
+    source: ExecutionText,
     authz: AuthzService,
 ) -> UUID | None:
     if assignment.attempt_no == 1 and task.initial_room_agent_id is not None:
         if (
             task.initial_room_agent_id != assignment.room_agent_id
-            or assignment.agent_id not in initial_targets
+            or assignment.agent_id not in source.agent_ids
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return None
@@ -226,6 +310,30 @@ async def _recipient_command(
     )
     if command is None:
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    snapshot = command.snapshot
+    version = snapshot.get("effective_input_version", snapshot.get("input_version"))
+    message_id = snapshot.get("effective_input_message_id", snapshot.get("input_message_id"))
+    legacy_command = (
+        not source.product
+        and assignment.input_version == 1
+        and {
+            "input_message_id",
+            "input_version",
+            "effective_input_message_id",
+            "effective_input_version",
+        }.isdisjoint(snapshot)
+    )
+    # i72 commands predate revision pins. Only their fixed synthetic v1 has a safe fallback.
+    if (
+        assignment.input_version is not None
+        and not legacy_command
+        and (
+            type(version) is not int
+            or version != assignment.input_version
+            or message_id != str(assignment.input_message_id)
+        )
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     await recheck_room_command_consent(db, actor, command, authz=authz)
     return command.id
 
@@ -237,12 +345,16 @@ async def assignment_message_policy(
     task: RoomTask,
     message: RoomMessage,
     authz: AuthzService,
-) -> tuple[GatePolicy, UUID | None]:
-    """Recheck the stored input and the consent for this target under the room lock."""
-    targets = _original_targets(message)
-    command_id = await _recipient_command(db, actor, assignment, task, targets, authz)
-    policy = await _message_policy(db, message, actor, targets, authz, command_id=command_id)
-    return policy, command_id
+) -> tuple[GatePolicy, UUID | None, ExecutionText]:
+    """Recheck the frozen input and consent for this target under the room lock."""
+    if assignment.input_message_id is not None and assignment.input_message_id != message.id:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    source = await read_execution_text(db, message, assignment.input_version)
+    command_id = await _recipient_command(db, actor, assignment, task, source, authz)
+    policy = await _message_policy(
+        db, message, source, actor, source.agent_ids, authz, command_id=command_id
+    )
+    return policy, command_id, source
 
 
 async def _delivery_value(
@@ -319,16 +431,23 @@ async def _delivery_value(
         )
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
-    policy, command_id = await assignment_message_policy(
+    policy, command_id, source = await assignment_message_policy(
         db, context, assignment, task, message, room_preflight_authz(db, context)
     )
+    from app.services.ag_ui_start_input import start_message_id
+
+    graph_id = (
+        start_message_id(context.conversation_id, str(delivery.id), "room-post", protected=True)
+        if source.product
+        else str(delivery.id)
+    )
     payload: dict[str, JsonValue] = {
-        "messages": [{"role": "user", "id": str(delivery.id), "content": message.body}]
+        "messages": [{"role": "user", "id": graph_id, "content": source.body}]
     }
     digest = ag_ui_request_digest(
         {
             "purpose": "room.assignment.inbox.chat.v1",
-            "origin": message.body_digest,
+            "origin": source.digest,
             "command": str(command_id) if command_id is not None else None,
             "gate_revision": policy.version,
             "tenant": str(context.tenant_id),
