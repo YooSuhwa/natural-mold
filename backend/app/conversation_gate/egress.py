@@ -57,10 +57,16 @@ def protects_storage_path(run_path: str) -> bool:
 
 
 def execution_output_policy(cfg: AgentConfig, moldy_source: str) -> GatePolicy | None:
+    if cfg.room_text_only and (
+        cfg.room_execution is None
+        or moldy_source not in {"chat", "start"}
+        or cfg.run_path != "chat"
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if moldy_source == "api" or not protects_storage_path(cfg.run_path):
         return None
     policy = cfg.conversation_gate
-    if policy is None or policy.mode == "off":
+    if policy is None or not policy.project_output:
         return None
     if cfg.org_context.tenant_id != policy.tenant_id:
         raise GateRejected(GateReason.INVALID_ADMISSION)

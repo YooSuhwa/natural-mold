@@ -184,6 +184,10 @@ async def _resolve(
             before_model=before_model,
             model_id=model_id,
         )
+        if assignment.instruction_version_id is not None:
+            from app.conversation_gate.room_instructions import check_instruction_pin
+
+            await check_instruction_pin(db, assignment, lock_policy=local_only)
     context = RoomExecutionContext(
         issuer=_ISSUER,
         org_id=state.actor.org_id,
@@ -195,6 +199,7 @@ async def _resolve(
         task_id=assignment.task_id,
         assignment_id=assignment.id,
         attempt_no=assignment.attempt_no,
+        instruction_version_id=assignment.instruction_version_id,
         binding_id=binding.id,
         conversation_id=binding.conversation_id,
         agent_id=assignment.agent_id,

@@ -19,7 +19,11 @@ _MAX_CALLS = 256
 async def checked_tool_block(
     policy: GatePolicy, block: Mapping[str, object], *, delta: bool = False
 ) -> dict[str, str]:
-    if policy.mode != "observe" or any(rule.direction == "egress" for rule in policy.minimums):
+    if (
+        policy.surface == "room_text"
+        or policy.mode != "observe"
+        or any(rule.direction == "egress" for rule in policy.minimums)
+    ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     kind = block.get("type")
     if not isinstance(kind, str) or (

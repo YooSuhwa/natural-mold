@@ -37,6 +37,7 @@ GATED_RUN_JOB: Final = "conversation.run@v3"
 ROOM_RUN_JOB: Final = "conversation.room.run@v1"
 LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
 GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
+ROOM_TEXT_RUN_JOB: Final = "conversation.room.run@v4"
 ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB)
 CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
 TRIGGER_JOB: Final = "trigger.run"
@@ -126,6 +127,21 @@ async def require_gate_capable_workers(platform: Callable[[], Any]) -> None:
     if any(
         GATED_RUN_JOB not in types and (RUN_JOB in types or LEGACY_GATED_RUN_JOB in types)
         for types in fleet
+    ):
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
+
+
+async def require_room_text_capable_workers(platform: Callable[[], Any]) -> None:
+    """A Room text command needs workers that can reconstruct its authenticated surface."""
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    try:
+        async with platform() as db:
+            fleet = await _live_worker_types(db)
+    except SQLAlchemyError:
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE) from None
+    if any(
+        ROOM_TEXT_RUN_JOB not in types and not set(CHAT_JOBS).isdisjoint(types) for types in fleet
     ):
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 

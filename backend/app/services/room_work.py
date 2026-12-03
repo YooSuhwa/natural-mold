@@ -142,6 +142,8 @@ async def _new_attempt(
     policy = await room_agent_runtime_policy(
         db, agent, tenant_id=request.tenant_id, org_id=request.org_id
     )
+    from app.conversation_gate.room_instructions import current_instruction_pin
+
     assignment = RoomAssignment(
         id=uuid5(task.id, f"attempt:{attempt_no}"),
         tenant_id=request.tenant_id,
@@ -151,6 +153,7 @@ async def _new_attempt(
         task_id=task.id,
         room_agent_id=invitation.id,
         room_work_generation=room_generation,
+        instruction_version_id=await current_instruction_pin(db, request),
         agent_id=agent.id,
         attempt_no=attempt_no,
         is_current=True,

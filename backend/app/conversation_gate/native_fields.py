@@ -69,6 +69,8 @@ async def _state_message(raw: object, policy: GatePolicy) -> dict[str, Any]:
     role = source.get("type") or source.get("role")
     if not isinstance(role, str) or (kind := _ROLES.get(role.lower())) is None:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if policy.surface == "room_text" and (kind == "tool" or source.get("tool_calls")):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     result: dict[str, Any] = {"type": kind}
     if source.get("id") is not None:
         # Tool result messages receive LangGraph runtime identities just like model
@@ -242,6 +244,8 @@ async def _project(event: StoredProtocolEvent, policy: GatePolicy) -> list[Store
     elif method == "custom" and data.get("name") in _HELD_ANNOUNCEMENTS:
         return []
     elif method == "tools":
+        if policy.surface == "room_text":
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         result = await _tool(data, policy)
     elif method == "error":
         result = _fixed_error(data)

@@ -39,6 +39,9 @@ from app.authz.independent_job_authority import supports_independent_chat_memory
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_instructions import read_run_instructions
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
@@ -97,10 +100,17 @@ async def resolve_agent_context(
     context: OrgContext,
     checkpoint_id: str | None = None,
     include_subagents: bool = True,
+    room_text_policy: GatePolicy | None = None,
 ) -> AgentConfig:
     """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children."""
 
     room = isinstance(context, RoomExecutionContext)
+    if room_text_policy is not None and (
+        not room
+        or room_text_policy.surface != "room_text"
+        or room_text_policy.tenant_id != context.tenant_id
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if room and user.id != context.user_id:
         raise conversation_not_found()
     conv = await load_execution_conversation(db, conversation_id, context)
@@ -206,6 +216,7 @@ async def resolve_agent_context(
         db=db,
         identity=identity,
         conversation_id=str(conversation_id),
+        model_only=room_text_policy is not None,
     )
 
     fallback_chain = await stream_attr("resolve_fallback_chain")(db, agent.model_fallback_list)
@@ -251,7 +262,9 @@ async def resolve_agent_context(
         api_key=api_key,
         base_url=base_url,
         system_prompt=effective_prompt,
+        room_instructions=await read_run_instructions(db, context) if room else None,
         tools_config=runtime.tools_config,
+        conversation_gate=room_text_policy,
         access_plan=runtime.plan,
         thread_id=str(conversation_id),
         runtime_policy=runtime_policy,
@@ -313,7 +326,7 @@ async def resolve_agent_context(
 
     if not room:
         cfg.tool_grants = await live_tool_grants(db, conversation_id)
-    if include_subagents and not cfg.independent_job:
+    if include_subagents and not cfg.independent_job and not cfg.room_text_only:
         cfg.subagents_config, cfg.subagent_display_names = await build_subagents_config(
             agent,
             db=db,

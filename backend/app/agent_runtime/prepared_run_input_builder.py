@@ -47,6 +47,7 @@ from app.agent_runtime.runtime.model_refusal import (
     RefusalNoticeMiddleware,
 )
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import stored_interrupt_policy
@@ -130,7 +131,9 @@ def _stored(cfg: AgentConfig) -> bool:
 
 
 def _write_allowed(cfg: AgentConfig) -> bool:
-    return not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
+    return not cfg.room_text_only and (
+        not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
+    )
 
 
 def _prompt(base: str, cfg: AgentConfig, bindings: RuntimePreparationBindings) -> str:
@@ -285,7 +288,7 @@ def build_preparation_inputs(
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
     # Nobody answers in an independent job's hidden conversation: its child asks through
     # approvals shown on the parent conversation, never by waiting for typed input (C1).
-    interactive = not (trigger or cfg.independent_job)
+    interactive = not (trigger or cfg.independent_job or cfg.room_text_only)
     if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     if skills_prefix is not None:
@@ -337,6 +340,7 @@ def build_preparation_inputs(
     # Same write surface as the stored policy: inspect mode gets no write route.
     writes = _write_allowed(cfg)
     root_middleware = root_input_stack(
+        room_instructions=RoomInstructionMiddleware.for_config(cfg),
         prepared_goal=goal_middleware,
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
         steer=root_steer_middleware(

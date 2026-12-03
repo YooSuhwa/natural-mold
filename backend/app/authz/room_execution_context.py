@@ -29,6 +29,7 @@ class RoomExecutionContext(OrgContext):
     identity_mode: str
     credential_subject_user_id: UUID
     attempt_no: int
+    instruction_version_id: UUID | None = None
     policy_version: int | None
     policy_hash: str | None
     question_id: UUID | None

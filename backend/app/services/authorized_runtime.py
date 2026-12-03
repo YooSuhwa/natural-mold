@@ -61,12 +61,17 @@ async def prepare_authorized_runtime(
     conversation_id: str | None = None,
     authz: AuthzService | None = None,
     root: bool = True,
+    model_only: bool = False,
 ) -> AuthorizedRuntime:
     """``identity`` ``None``: a fixed run as the agent owner (triggers). ``root=False``:
     a child whose link its parent's plan already decided."""
     plan = await plan_authorized_runtime(
         agent, context=context, identity=identity, authz=authz, root=root
     )
+    if model_only:
+        # The Room text surface still requires normal authorization for this agent.
+        # Its model cannot use tools or skills, so never resolve their credentials.
+        return AuthorizedRuntime(path, plan, [], [])
     return await bind_authorized_runtime(
         plan, path=path, db=db, identity=identity, conversation_id=conversation_id, authz=authz
     )

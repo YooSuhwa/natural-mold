@@ -503,11 +503,7 @@ def build_agent_impl(
             compatible_middleware, compatible_subagents
         )
         compatible_subagents = guard_room_children(compatible_middleware, compatible_subagents)
-    if conversation_gate is not None and (
-        conversation_gate.mode == "enforce"
-        or conversation_gate.mode == "observe"
-        and conversation_gate.minimums
-    ):
+    if conversation_gate is not None and conversation_gate.text_only_model:
         compatible_middleware = text_model_stack(compatible_middleware, conversation_gate, guard)
         if memory is not None and not any(
             item.name == "MemoryMiddleware" for item in compatible_middleware

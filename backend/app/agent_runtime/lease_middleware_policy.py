@@ -53,6 +53,7 @@ LEASE_MIDDLEWARE_ALLOWLIST: frozenset[str] = frozenset(
         # opens its own fresh provider permit (``LeaseSendGuard``).
         EMPTY_CONTENT_RETRY,
         MEMORY_RECALL,
+        "app.agent_runtime.runtime.root_context.RoomInstructionMiddleware",
         RUN_STEER,
         # Projects an omission flag into a fixed model-only note; no I/O or tool dispatch.
         "app.agent_runtime.omitted_media.OmittedMediaMiddleware",

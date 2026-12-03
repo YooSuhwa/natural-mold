@@ -384,6 +384,9 @@ def protect_checkpointer(
     thread_id: str,
     run_id: str | None,
 ) -> BaseCheckpointSaver[Any]:
-    if policy is None or policy.mode != "enforce" or not policy.prohibit_original:
+    if policy is None or (
+        policy.surface != "room_text"
+        and not (policy.mode == "enforce" and policy.prohibit_original)
+    ):
         return saver
     return ProtectedCheckpointSaver(saver, policy, thread_id=thread_id, run_id=run_id)

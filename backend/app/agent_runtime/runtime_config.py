@@ -219,11 +219,16 @@ class AgentConfig:
     # (``app.conversation_messages``); decided when the chat config is built.
     conversation_messages: bool = field(default=False, kw_only=True)
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
+    room_instructions: str | None = field(default=None, kw_only=True, repr=False)
 
     @property
     def room_execution(self) -> RoomExecutionContext | None:
         """The server-verified assignment carried through root and delegated configs."""
         return self.org_context if isinstance(self.org_context, RoomExecutionContext) else None
+
+    @property
+    def room_text_only(self) -> bool:
+        return self.conversation_gate is not None and self.conversation_gate.surface == "room_text"
 
     @property
     def stream_token_rates(self) -> tuple[float | None, float | None]:

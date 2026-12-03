@@ -130,9 +130,9 @@ async def prepare_runtime_components_impl(
     system_prompt = bindings.system_prompt_with_temporal_context(cfg.system_prompt)
     stored_policy = cfg.runtime_policy.source == "stored"
     filesystem_mode = cfg.runtime_policy.effective.filesystem.mode
-    if not stored_policy or filesystem_mode == "artifact_write":
+    if not cfg.room_text_only and (not stored_policy or filesystem_mode == "artifact_write"):
         system_prompt += "\n\n" + bindings.artifact_file_instruction_prompt(cfg.thread_id)
-    if include_ask_user and not is_trigger_mode:
+    if include_ask_user and not is_trigger_mode and not cfg.room_text_only:
         system_prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     model_candidates = bindings.build_model_candidates(cfg)
     room_guard = RoomCallGuard.for_config(cfg)
@@ -456,7 +456,7 @@ async def prepare_runtime_components_impl(
             agent_memory_file=memo_mounted,
         )
 
-    if include_ask_user and not is_trigger_mode:
+    if include_ask_user and not is_trigger_mode and not cfg.room_text_only:
         langchain_tools.append(bindings.ask_user_tool)
 
     interrupt_on = bindings.build_interrupt_on_policy(

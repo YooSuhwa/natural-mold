@@ -83,7 +83,7 @@ async def stream_agent_response_langgraph(
     steer_receipts: SteerReceiptFeed | None = None,
     output_policy: GatePolicy | None = None,
 ) -> AsyncGenerator[str, None]:
-    if output_policy is not None and output_policy.mode == "off":
+    if output_policy is not None and not output_policy.project_output:
         output_policy = None
     msg_id = run_id or str(uuid.uuid4())
     thread_id = langgraph_stream_ingestion.thread_id_from_config(config, msg_id)

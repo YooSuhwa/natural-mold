@@ -23,6 +23,7 @@ from app.agent_runtime.omitted_media import OmittedMediaMiddleware
 from app.agent_runtime.run_secrets import add_run_secrets, collect_secret_values
 from app.agent_runtime.runtime.goal_run import goal_setup_allowed
 from app.agent_runtime.runtime.middleware_slots import root_input_stack
+from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.agent_runtime.runtime_config import (
     AgentConfig,
     AssistantGraphConfig,
@@ -342,6 +343,7 @@ async def _prepare_agent(
 
         attachments.append(AttachmentInputMiddleware(cfg.attachment_inputs))
     middleware = root_input_stack(
+        room_instructions=RoomInstructionMiddleware.for_config(cfg),
         delegated_dispatch=delegated,
         configured=components.middleware or (),
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),

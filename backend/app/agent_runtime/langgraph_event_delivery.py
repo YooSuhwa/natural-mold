@@ -69,7 +69,7 @@ class ProtocolEventDelivery:
         self._msg_id_sink = msg_id_sink
         self._output_gate = None
         self._policy_version = None
-        if output_policy is not None and output_policy.mode != "off":
+        if output_policy is not None and output_policy.project_output:
             if thread_id is None:
                 raise ValueError("Protected output requires a conversation identity")
             self._output_gate = NativeOutputGate(output_policy, run_id=run_id, thread_id=thread_id)
