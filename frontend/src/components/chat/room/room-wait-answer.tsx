@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { ApiError } from '@/lib/api/errors'
+import { ApiError } from '@/lib/api/client'
 import type { RoomCommand, RoomTimelineItem, RoomWaitAnswer } from '@/lib/ag-ui/room-types'
 
 export type RoomWaitDecision = Extract<RoomCommand, { operation: 'room_answer' }>['answer']

@@ -2,12 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import type { RoomTimelineItem } from '@/lib/ag-ui/room-types'
-import { approvalsApi } from '@/lib/api/approvals'
-import { ApiError } from '@/lib/api/errors'
-import { approvalQueryKeys } from '@/lib/query-keys/approvals'
+import { useRoomApprovalDecision } from '@/lib/hooks/use-approvals'
+import { ApiError } from '@/lib/api/client'
 import { RoomWaitAnswerForm, type RoomAnswerHandler } from './room-wait-answer'
 
 interface Props {
@@ -35,7 +33,7 @@ export function RoomInlineWait(props: Props) {
 
 function PrivateWait({ roomId, item, load, onAnswer }: Props) {
   const t = useTranslations('roomTimeline.inlineDecision')
-  const client = useQueryClient()
+  const decideApproval = useRoomApprovalDecision()
   const [review, setReview] = useState<Review>({ status: 'closed' })
   const active = useRef<AbortController | null>(null)
   const deciding = useRef(false)
@@ -82,6 +80,7 @@ function PrivateWait({ roomId, item, load, onAnswer }: Props) {
     const { approval } = review.item
     if (
       !approval ||
+      !item.assignmentId ||
       approval.approvalId !== item.id ||
       !approval.decisions.some((value) => value === type)
     )
@@ -89,24 +88,13 @@ function PrivateWait({ roomId, item, load, onAnswer }: Props) {
     deciding.current = true
     setReview({ status: 'sending', item: review.item })
     try {
-      const result = await approvalsApi.decide(approval.approvalId, [{ type }], current.signal)
+      await decideApproval(roomId, item.assignmentId, approval.approvalId, type, current.signal)
       current.signal.throwIfAborted()
-      if (
-        result.source !== 'room' ||
-        result.id !== approval.approvalId ||
-        result.room_id !== roomId ||
-        result.assignment_id !== item.assignmentId ||
-        result.status !== (type === 'approve' ? 'approved' : 'rejected')
-      )
-        throw new Error('Mismatched room approval confirmation')
       setReview({ status: 'accepted' })
     } catch (error) {
       if (!current.signal.aborted) setReview({ status: isStale(error) ? 'unavailable' : 'failed' })
     } finally {
-      if (!current.signal.aborted) {
-        deciding.current = false
-        void client.invalidateQueries({ queryKey: approvalQueryKeys.all })
-      }
+      if (!current.signal.aborted) deciding.current = false
     }
   }
 

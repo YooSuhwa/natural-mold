@@ -243,7 +243,7 @@ it('drops revoked names and requires a visible replacement or explicit empty pin
   )
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   expect(screen.queryByText('handbook.txt · 버전 1')).not.toBeInTheDocument()
-  expect(document.body.innerHTML).not.toContain(fileOne.id)
+  expect(new XMLSerializer().serializeToString(document.body)).not.toContain(fileOne.id)
   expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: '파일 고정 모두 해제' }))
   await submit()

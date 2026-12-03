@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ApiError } from '@/lib/api/errors'
+import { ApiError } from '@/lib/api/client'
 import type {
   RoomCommand,
   RoomRosterEntry,

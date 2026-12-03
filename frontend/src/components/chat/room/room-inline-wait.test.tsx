@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import type { RoomTimelineItem } from '@/lib/ag-ui/room-types'
-import { ApiError } from '@/lib/api/errors'
+import { ApiError } from '@/lib/api/client'
 import { RoomInlineWait } from './room-inline-wait'
 
 const roomId = 'room'

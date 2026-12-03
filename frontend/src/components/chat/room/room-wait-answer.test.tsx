@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { act } from '@testing-library/react'
 import { render, screen, userEvent } from '../../../../tests/test-utils'
-import { ApiError } from '@/lib/api/errors'
+import { ApiError } from '@/lib/api/client'
 import type { RoomTimelineItem, RoomWaitAnswer } from '@/lib/ag-ui/room-types'
 import { RoomWaitAnswerForm } from './room-wait-answer'
 
@@ -34,7 +34,7 @@ it('leaves free text in this form until accepted, and reuses the command ID on a
     send = screen.getByRole('button', { name: '응답 보내기' })
   expect(send).toBeDisabled()
   await u.type(input, '이번 주 회의')
-  expect(document.body.outerHTML).not.toContain(token)
+  expect(new XMLSerializer().serializeToString(document.body)).not.toContain(token)
   await u.click(send)
   expect(await screen.findByRole('alert')).not.toHaveTextContent('private exception')
   await u.click(send)

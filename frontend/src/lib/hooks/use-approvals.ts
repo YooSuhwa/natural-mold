@@ -74,6 +74,33 @@ export function useDecideApproval() {
   })
 }
 
+/** A protected Room receipt is checked locally and never placed in the mutation cache. */
+export function useRoomApprovalDecision() {
+  const client = useQueryClient()
+  return async (
+    roomId: string,
+    assignmentId: string,
+    approvalId: string,
+    type: 'approve' | 'reject',
+    signal: AbortSignal,
+  ) => {
+    try {
+      const result = await approvalsApi.decide(approvalId, [{ type }], signal)
+      signal.throwIfAborted()
+      if (
+        result.source !== 'room' ||
+        result.id !== approvalId ||
+        result.room_id !== roomId ||
+        result.assignment_id !== assignmentId ||
+        result.status !== (type === 'approve' ? 'approved' : 'rejected')
+      )
+        throw new Error('Mismatched room approval confirmation')
+    } finally {
+      if (!signal.aborted) void client.invalidateQueries({ queryKey: approvalQueryKeys.all })
+    }
+  }
+}
+
 export function useRunStatus(state: RunState) {
   return useQuery({
     queryKey: approvalQueryKeys.runs(state),
