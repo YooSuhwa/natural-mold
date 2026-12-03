@@ -1325,7 +1325,7 @@ routers/room_timeline.py	report_room_read	record_room_read(db, actor, room_id, r
 routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, thread_id=thread, first_unread=first_unread, read_evidence=read_evidence, viewer_cursor=viewer_cursor, bidirectional=bidirectional or thread is not None or after is not None, around=around, after=after, limit=limit)	switch
 routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)	switch
 routers/room_timeline.py	room_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, limit=limit)	switch
-routers/room_timeline.py	room_work_items	opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit)	switch
+routers/room_timeline.py	room_work_items	opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal)	switch
 routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share
 routers/skill_builder.py	start_skill_builder	source='draft'	panel
 routers/tool_approval.py	create_tool_grant	tool_grants.grant(db, context, conversation, body.tool, agent=agent, company=company)	switch

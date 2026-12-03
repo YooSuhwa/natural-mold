@@ -148,7 +148,7 @@ GET	/api/rooms/{room_id}/history	path.room_id,query.after,query.around,query.bef
 POST	/api/rooms/{room_id}/read	body.markAll,body.observed,body.observed[].messageId,body.observed[].proof,body.threadId,body.window,path.room_id,related	recipient-read-position
 GET	/api/rooms/{room_id}/snapshot	path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	room-timeline
 GET	/api/rooms/{room_id}/usage	related	requester-usage
-GET	/api/rooms/{room_id}/work-items	path.room_id,query.group,query.limit,query.offset,related,response.items[].thread_id	recipient-work-list
+GET	/api/rooms/{room_id}/work-items	path.room_id,query.group,query.limit,query.offset,query.proposal,related,response.items[].thread_id	recipient-work-list
 GET	/api/shares/{share_token}	related	deny-related-row
 GET	/api/shares/{share_token}/artifacts	related	deny-related-row
 GET	/api/shares/{share_token}/artifacts/{artifact_id}	related	deny-related-row

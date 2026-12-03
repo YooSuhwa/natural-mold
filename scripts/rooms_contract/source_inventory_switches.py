@@ -156,8 +156,8 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("routers/room_timeline.py", "room_work_items"): {
-        "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit)": (
-            "Count and page only work visible to the authenticated recipient."
+        "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit, proposal)": (
+            "Count and page only authorized work, including a notification targeting one proposal."
         ),
     },
     ("routers/room_timeline.py", "room_history"): {
