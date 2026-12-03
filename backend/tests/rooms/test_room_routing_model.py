@@ -44,3 +44,14 @@ def test_malformed_output_never_selects_a_target(raw: str) -> None:
     assert result.kind == "clarify"
     assert result.candidate is None
     assert result.task is None
+
+
+def test_single_json_fence_preserves_validation_and_rejects_surrounding_prose() -> None:
+    raw = json.dumps(
+        {"kind": "assign", "candidate_id": str(A), "task_id": None, "confidence": "high"}
+    )
+    fenced = f"```json\n{raw}\n```"
+    assert validated_choice(fenced, {A}, {}).candidate == A
+    assert validated_choice(fenced, {B}, {}).candidate is None
+    for invalid in [f"Answer: {fenced}", fenced + " extra", fenced + "\n" + fenced]:
+        assert validated_choice(invalid, {A}, {}).kind == "clarify"

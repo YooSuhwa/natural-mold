@@ -107,6 +107,8 @@ async def route_request(
             room.response_mode == "automatic"
             and fresh.routing_disposition == "open"
             and current.visibility_digest == digest
+            and await routing_request_text(db, current, fresh.message_id, fresh.input_version)
+            is not None
         ):
             command = RoomAssign.model_validate(
                 {
@@ -193,13 +195,18 @@ async def route_request(
         completion_tokens=result.completion_tokens,
     )
     await db.commit()
-    await lock_room_command(db, actor, room_id)
+    room = await lock_room_command(db, actor, room_id)
     fresh = await pending_request(db, actor, authz, room_id, task_id)
     current = await timeline_scope(db, actor, room_id=room_id, authz=authz)
     if (
         fresh.routing_disposition == "open"
         and current.writable
         and current.visibility_digest == scope.visibility_digest
+        and room.response_mode in ("suggest", "automatic")
+        and await routing_request_text(db, current, fresh.message_id, fresh.input_version) == text
+        and not await db.scalar(
+            select(RoomAssignment.id).where(RoomAssignment.task_id == task_id).limit(1)
+        )
     ):
         fresh.routing_verdict = _verdict(result, current, model=system.model_name, elapsed=elapsed)
     await db.commit()
