@@ -1,5 +1,6 @@
 'use client'
 
+import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { downloadApiFile } from '@/lib/hooks/use-api-object-url'
@@ -9,6 +10,7 @@ import {
   signalForOrgScope,
 } from '@/lib/org-scope/org-scope-signal'
 import type { WorkNotificationKind } from '@/lib/types/notification'
+import { ApiError } from '@/lib/api/errors'
 import { notificationsApi } from '@/lib/api/notifications'
 import { notificationQueryKeys } from '@/lib/query-keys/notifications'
 
@@ -43,6 +45,23 @@ function useRefresh(orgId: string | null | undefined) {
 export function useMarkNotificationRead(orgId: string | null | undefined) {
   const refresh = useRefresh(orgId)
   return useMutation({ mutationFn: notificationsApi.markRead, onSuccess: refresh })
+}
+
+export function useMarkRoomNoticeRead() {
+  const cache = useQueryClient()
+  return useCallback(
+    async (notice: string, room: string, message: string, signal: AbortSignal, item?: string) => {
+      try {
+        await notificationsApi.markRoomRead(notice, room, message, signal, item)
+      } catch (error) {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return false
+        throw error
+      }
+      if (!signal.aborted) void cache.invalidateQueries({ queryKey: notificationQueryKeys.all })
+      return true
+    },
+    [cache],
+  )
 }
 
 export function useMarkAllNotificationsRead(orgId: string | null | undefined) {

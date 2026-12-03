@@ -1,10 +1,7 @@
 'use client'
 
 import { useEffect, useRef, type RefObject } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { notificationsApi } from '@/lib/api/notifications'
-import { notificationQueryKeys } from '@/lib/query-keys/notifications'
-import { ApiError } from '@/lib/api/errors'
+import { useMarkRoomNoticeRead } from '@/lib/hooks/use-notifications'
 import { roomRowIsPainted } from './room-read-visibility'
 
 /** A destination URL carries intent. A painted, currently admitted target completes the click. */
@@ -16,7 +13,7 @@ export function useRoomNoticeReceipt(
   enabled: boolean,
   item?: string,
 ) {
-  const cache = useQueryClient()
+  const markRead = useMarkRoomNoticeRead()
   const acknowledged = useRef<string | null>(null)
   useEffect(() => {
     if (!enabled || !notice || !message || !surface.current || acknowledged.current === notice)
@@ -47,18 +44,11 @@ export function useRoomNoticeReceipt(
         roomRowIsPainted(row, viewport)
       ) {
         try {
-          await notificationsApi.markRoomRead(notice, roomId, message, controller.signal, item)
-          if (!controller.signal.aborted) {
-            acknowledged.current = notice
-            void cache.invalidateQueries({ queryKey: notificationQueryKeys.all })
-          }
+          const read = await markRead(notice, roomId, message, controller.signal, item)
+          if (read && !controller.signal.aborted) acknowledged.current = notice
           return
-        } catch (error) {
-          if (
-            controller.signal.aborted ||
-            (error instanceof ApiError && [401, 403, 404].includes(error.status))
-          )
-            return
+        } catch {
+          if (controller.signal.aborted) return
         }
       }
       if (!stopped) timer = window.setTimeout(check, 500)
@@ -69,5 +59,5 @@ export function useRoomNoticeReceipt(
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [surface, roomId, notice, message, enabled, cache, item])
+  }, [surface, roomId, notice, message, enabled, markRead, item])
 }
