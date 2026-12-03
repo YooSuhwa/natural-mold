@@ -18,6 +18,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { RoomActivityIndicator } from '@/features/rooms/components/room-activity-indicator'
+import { selectRoomFromList } from '@/lib/rooms/room-view-location'
 import { focusAdjacentRoom } from '@/features/rooms/room-link-navigation'
 import { useRooms } from '@/lib/hooks/use-rooms'
 import type { RoomSummary } from '@/lib/types/room'
@@ -175,6 +176,7 @@ export function ProjectsNav({ rooms, activeRoomId, listActive, onChooseRoom }: P
                     room={room}
                     active={room.id === activeRoomId}
                     onNavigate={() => {
+                      selectRoomFromList(room.id)
                       onChooseRoom({ roomId: room.id, index })
                       finishNavigation()
                     }}

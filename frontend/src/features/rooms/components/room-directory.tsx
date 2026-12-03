@@ -25,6 +25,7 @@ import { SearchFilterBar } from '@/components/shared/search-filter-bar'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedValue } from '@/features/platform-tenants/lib/use-debounced-value'
+import { selectRoomFromList } from '@/lib/rooms/room-view-location'
 import { focusAdjacentRoom } from '@/features/rooms/room-link-navigation'
 import { mapApiErrorToUiState } from '@/lib/api/error-ui'
 import {
@@ -238,6 +239,7 @@ function RoomCards({ rooms }: { rooms: RoomSummary[] }) {
               prefetch={false}
               aria-label={name}
               data-room-link=""
+              onNavigate={() => selectRoomFromList(room.id)}
               onKeyDown={(event) =>
                 focusAdjacentRoom(event, event.currentTarget.parentElement?.parentElement ?? null)
               }

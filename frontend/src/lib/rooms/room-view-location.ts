@@ -4,13 +4,57 @@ export type RoomAnchor = { id: string; offset: number }
 export const ROOM_LOCATION_STORAGE = 'moldy.room.positions.v1'
 const visitField = 'moldyRoomVisit'
 const maxEntries = 80
+const panelKey = 'moldy.room.panels.v1'
+let selectedRoom: string | null = null
 let generation = 0
 
+export function selectRoomFromList(roomId: string) {
+  selectedRoom = roomId
+}
+
+export function visitRoomPanels(roomId: string, scope: string) {
+  const enter = selectedRoom === roomId
+  if (enter) selectedRoom = null
+  const current = generation
+  const entries = (): [string, string][] => {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(panelKey) ?? '[]')
+      return Array.isArray(saved)
+        ? saved
+            .slice(-maxEntries)
+            .filter(
+              (v): v is [string, string] =>
+                Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'string'),
+            )
+        : []
+    } catch {
+      return []
+    }
+  }
+  return {
+    enter,
+    read: () => new Map(entries()).get(scope) ?? '',
+    write(value: string) {
+      if (generation !== current) return
+      try {
+        const saved = new Map(entries())
+        saved.delete(scope)
+        if (value) saved.set(scope, value)
+        sessionStorage.setItem(panelKey, JSON.stringify([...saved].slice(-maxEntries)))
+      } catch {
+        /* History navigation still works when browser storage is unavailable. */
+      }
+    },
+  }
+}
+
 export function clearRoomLocations() {
+  selectedRoom = null
   generation++
   for (const storage of ['sessionStorage', 'localStorage'] as const) {
     try {
       window[storage].removeItem(ROOM_LOCATION_STORAGE)
+      if (storage === 'sessionStorage') window[storage].removeItem(panelKey)
     } catch {
       // Browser storage may be disabled.
     }

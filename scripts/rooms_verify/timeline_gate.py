@@ -42,6 +42,7 @@ SCENARIOS = (
     "work_notices",
     "reads",
     "read_browser",
+    "panel_return",
     "restore_browser",
     "restore_long",
     "cohort",

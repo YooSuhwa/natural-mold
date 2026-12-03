@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { changeRoomLayer, useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
 import { RoomAgentHistory } from '../room/room-agent-history'
 import { RoomWorkPanel, RoomProposalPanel } from '../room/room-work-panel'
+import { useRoomPanelReturn } from '@/features/rooms/use-room-panel-return'
 import { RoomThreadPanel } from '../room/room-thread-panel'
 import {
   RestoreRoomFileReview,
@@ -93,6 +94,7 @@ export function RoomTimeline({
   const windowed = useRoomMessageWindow(state.messages, root)
   const composer = useRef<RoomComposerHandle>(null)
   const [replyId, setReplyId] = useState<string | null>(null)
+  useRoomPanelReturn(room.id, room.location_scope, state.status === 'ready')
   const location = useRoomPanelLocation()
   const assignmentId = location.assignment
   const opener = useRef<HTMLElement | null>(null)
