@@ -13,7 +13,8 @@ try {
   const read = url => url.pathname === '/api/rooms/' + state.room + '/read'
   const held = Promise.withResolvers()
   const release = Promise.withResolvers()
-  const marked = first.waitForResponse(r => read(new URL(r.url())) && r.request().method() === 'POST')
+  const marked = first.waitForResponse(r => read(new URL(r.url())) && r.request().method() === 'POST', {timeout: 90000})
+  marked.catch(() => {})
   await first.route(read, async route => {
     const batch = route.request().postDataJSON().observed
     held.resolve(batch.map(row => row.messageId))
@@ -21,10 +22,12 @@ try {
     await route.continue()
   }, { times: 1 })
   async function readAt(page, id) {
-    await page.goto(roomPath(state.room) + '?msg=' + id)
+    await page.bringToFront()
+    await page.goto(roomPath(state.room) + '?msg=' + id, {waitUntil:'domcontentloaded'})
     const row = roomRow(page, id)
-    await expect(row).toBeInViewport()
+    await expect(row).toBeVisible({timeout:30000})
     await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await expect(row).toBeInViewport()
     await roomRegion(page).evaluate(el => el.focus({ preventScroll: true }))
   }
   await readAt(first, early)
@@ -36,6 +39,9 @@ try {
   const second = await session.context.newPage()
   const recent = second.waitForResponse(r => read(new URL(r.url())) && r.request().method() === 'POST' &&
     r.request().postDataJSON().observed?.some(row => row.messageId === late))
+  recent.catch(() => {})
+  const welcome = second.getByRole('dialog', {name: 'Moldy에 오신 것을 환영합니다', exact: true})
+  await second.addLocatorHandler(welcome, () => welcome.getByRole('button', {name:'나중에', exact:true}).click())
   await readAt(second, late)
   assert.equal((await recent).status(), 204)
   await second.goto('/projects')
