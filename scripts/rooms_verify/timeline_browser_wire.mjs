@@ -90,7 +90,7 @@ export async function installRoomWire(page, apiOrigins) {
   const binding = '__roomsAcceptanceWire'
   const streams = new Map()
   const runIds = new Set()
-  let watchedIds, delivered
+  let watchedIds, delivered, lastReceipt
   const counts = {
     observations: 0, startedObservations: 0, detailObservations: 0, startedDetails: 0, commands: 0,
     completedCommands: 0, cursorFrames: 0, completedObservations: 0,
@@ -138,6 +138,7 @@ export async function installRoomWire(page, apiOrigins) {
           stream.terminal = true
           if (!stream.observation) {
             check(stream.frames === 3 && stream.receipt && event.outcome?.type === 'success', 'Incomplete command receipt')
+            if (!failure) lastReceipt = stream.receipt
             counts.completedCommands++
           } else counts.completedObservations++
         }
@@ -153,7 +154,7 @@ export async function installRoomWire(page, apiOrigins) {
             event.value?.clientRequestId === message.requestId && event.value?.operation === message.operation &&
             event.value?.status === 'accepted' && typeof event.value?.receiptId === 'string',
           'Missing or uncorrelated command receipt')
-          stream.receipt = true
+          stream.receipt = event.value
         }
       },
       error() { failure ??= 'Room response rejected by the installed AG-UI SDK' },
@@ -198,6 +199,10 @@ export async function installRoomWire(page, apiOrigins) {
       watchedIds = new Set(ids)
       delivered = new Set()
       return delivered
+    },
+    completedReceipt() {
+      assert.equal(failure, undefined, failure)
+      return lastReceipt
     },
     report() {
       assert.equal(failure, undefined, failure)

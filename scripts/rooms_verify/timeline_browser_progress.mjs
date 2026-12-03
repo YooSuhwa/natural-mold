@@ -66,11 +66,9 @@ async function post(actor) {
     form.getByRole('button', { name: '보내기', exact: true }).click(),
   ])
   assert.equal(response.status(), 200)
-  const frames = (await response.text()).split(/\r?\n/).filter((line) => line.startsWith('data:'))
-    .map((line) => JSON.parse(line.slice(5)))
-  assert.deepEqual(frames.map((f) => f.type), ['RUN_STARTED', 'CUSTOM', 'RUN_FINISHED'])
-  assert.equal(frames[1].name, 'moldy.command_receipt')
-  const receipt = frames[1].value
+  const requestId = response.request().postDataJSON().forwardedProps.moldy.clientRequestId
+  await expect.poll(() => actor.wire.completedReceipt()?.clientRequestId, timing).toBe(requestId)
+  const receipt = actor.wire.completedReceipt()
   assert.equal(receipt.operation, 'room_post')
   assert.equal(receipt.status, 'accepted')
   assert.equal(receipt.assignmentIds.length, 1)
