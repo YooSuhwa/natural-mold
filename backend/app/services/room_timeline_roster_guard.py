@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from datetime import UTC, datetime
 from functools import lru_cache
 from uuid import UUID
 
+import orjson
 from sqlalchemy import (
     DateTime,
     String,
@@ -253,11 +253,11 @@ async def read_room_roster_guard(
     if len(rows) > _MAX_INPUTS:
         return None, {}
     roles: dict[UUID, tuple[UUID, str, bool]] = {}
-    atoms: list[str] = []
+    atoms: list[bytes] = []
     for encoded in rows:
-        data = json.loads(encoded)
+        data = orjson.loads(encoded)
         if data[0] == "person":
-            confirmed_sources = json.loads(data.pop())
+            confirmed_sources = orjson.loads(data.pop())
             if multiplayer and not source_confirmed(
                 confirmed_sources or {}, data[-2], UUID(data[-1]), stamp
             ):
@@ -273,11 +273,11 @@ async def read_room_roster_guard(
         elif data[0] == "pending" or (data[0] == "grant" and data[6] is not None):
             # An arbitrary FGA condition may change as wall time advances.
             return None, {}
-        atoms.append(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        atoms.append(orjson.dumps(data))
     atoms.sort()
     digest = hashlib.sha256()
     digest.update(bytes((multiplayer, room_text_commands_available())))
     for atom in atoms:
-        digest.update(atom.encode())
+        digest.update(atom)
         digest.update(b"\n")
     return digest.hexdigest(), roles

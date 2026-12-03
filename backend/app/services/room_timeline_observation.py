@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import anyio
+import orjson
 from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 from starlette.types import Message, Receive, Scope, Send
@@ -28,9 +28,7 @@ Frame = dict[str, object]
 
 
 def encode_frame(frame: Frame) -> bytes:
-    return (
-        b"data: " + json.dumps(frame, separators=(",", ":"), ensure_ascii=False).encode() + b"\n\n"
-    )
+    return b"data: " + orjson.dumps(frame) + b"\n\n"
 
 
 @dataclass(frozen=True, slots=True)
