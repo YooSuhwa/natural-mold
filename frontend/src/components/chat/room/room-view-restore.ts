@@ -68,7 +68,12 @@ export function useRoomViewRestore(
       settled()
     }
     function key(event: KeyboardEvent) {
-      if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key))
+      if (
+        ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key) ||
+        (event.key === 'Enter' &&
+          event.target instanceof Element &&
+          event.target.closest('button, a'))
+      )
         cancel()
     }
     function scrolled() {
