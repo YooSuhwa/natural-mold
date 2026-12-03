@@ -331,6 +331,32 @@ async def test_replica_shutdown_drops_waiters_and_private_queues_before_returnin
     assert unavailable.value.status == 503
 
 
+async def test_idle_rooms_schedule_their_next_checks_across_the_poll_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    j = Journal(interval=1)
+    delays: dict[Signal, float] = {}
+    all_waiting = asyncio.Event()
+
+    async def wait(signal: Signal, seconds: float) -> bool:
+        delays[signal] = seconds
+        if len(delays) == 10:
+            all_waiting.set()
+        await signal.flag.wait()
+        signal.flag.clear()
+        return True
+
+    monkeypatch.setattr("app.services.room_timeline_stream.monotonic", lambda: 42.0)
+    monkeypatch.setattr(Signal, "wait", wait)
+    async with AsyncExitStack() as stack:
+        for i in range(10):
+            key = RoomStreamKey(UUID(int=1), UUID(int=2), UUID(int=i + 3))
+            await stack.enter_async_context(j.hub.subscribe(key, user_id=uuid4()))
+        await asyncio.wait_for(all_waiting.wait(), 1)
+        assert all(0 < delay <= j.hub.interval for delay in delays.values())
+        assert len(set(delays.values())) > 1
+
+
 async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() -> None:
     capacity = RoomStreamCapacity()
     with capacity.private_submission():

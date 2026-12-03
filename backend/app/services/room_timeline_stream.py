@@ -11,6 +11,7 @@ from contextlib import AbstractContextManager, asynccontextmanager
 from contextvars import Context
 from dataclasses import dataclass
 from itertools import pairwise
+from os import getpid
 from time import monotonic
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -215,13 +216,18 @@ class _RoomReader[T]:
                 sub.close(code)
 
     async def run(self) -> None:
+        # Keep each room on a fixed cadence without making every replica check
+        # every room against the database and OpenFGA on the same clock tick.
+        interval = self.hub.interval
+        phase = (hash((self.key.room_id, getpid())) % 1024) * interval / 1024
         check_at = monotonic()
         read_live = True
         try:
             while self.members:
                 if monotonic() >= check_at:
                     await self._check()
-                    check_at = (int(monotonic() / self.hub.interval) + 1) * self.hub.interval
+                    now = monotonic()
+                    check_at = now + (interval - (now - phase) % interval)
                 if self.head is not None and self.members:
                     after = self.head
                     page = await self._read(after) if read_live else ()
