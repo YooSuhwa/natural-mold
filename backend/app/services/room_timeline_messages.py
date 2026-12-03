@@ -412,6 +412,15 @@ async def mentioned_message_thread(
     return source.message.thread_id
 
 
+async def routing_request_text(
+    db: AsyncSession, scope: RoomTimelineScope, message_id: UUID, version: int | None
+) -> str | None:
+    source = await _current(db, scope, message_id)
+    if source and source.state == "posted" and source.message.current_version == version:
+        return source.body
+    return None
+
+
 async def room_work_message_label(
     db: AsyncSession, scope: RoomTimelineScope, message_id: UUID
 ) -> tuple[UUID, str] | None:

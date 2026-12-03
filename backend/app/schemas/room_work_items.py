@@ -43,6 +43,8 @@ class RoomProposalPreview(BaseModel):
 class RoomRoutingChoices(BaseModel):
     candidate_ids: list[UUID]
     can_invite: bool
+    recommended_id: UUID | None = None
+    existing_task_id: UUID | None = None
 
 
 class RoomWorkItem(BaseModel):

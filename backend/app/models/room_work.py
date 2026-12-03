@@ -166,6 +166,7 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     input_version: Mapped[int | None] = mapped_column()
     requester_user_id: Mapped[UUID] = mapped_column()
     member_period_id: Mapped[UUID] = mapped_column()
+    routing_verdict: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     routing_disposition: Mapped[str | None] = mapped_column(String(12))
     initial_input_consumed: Mapped[bool] = mapped_column(Boolean, server_default=false())
     auto_run_streak: Mapped[int] = mapped_column(server_default="0")

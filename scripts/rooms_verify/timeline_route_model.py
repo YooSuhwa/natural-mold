@@ -1,0 +1,153 @@
+"""Call the configured text_primary through a loopback provider and verify one charged decision."""
+
+# ruff: noqa: S101 -- assertions are acceptance criteria.
+import json
+from dataclasses import replace
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from aiohttp import web
+from app.authz.platform_scope import PlatformScope
+from app.credentials.creation import CredentialCreation
+from app.credentials.service import create
+from app.models.model import Model
+from app.models.room_router_call import RoomRouterCall
+from app.models.room_work import RoomAssignment, RoomRequest
+from app.models.system_llm_setting import SystemLlmSetting
+from app.models.token_usage import TokenUsage
+from room_http import checked
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from timeline_client import command, command_input
+from timeline_stack import TimelineStack
+from work_fixture_seed import _isolated_admin
+from work_fixtures import WorkFixture
+
+
+async def _configure(fx: WorkFixture, origin: str, model_name: str) -> None:
+    engine = create_async_engine(_isolated_admin(fx.api_base))
+    try:
+        async with async_sessionmaker(engine).begin() as db:
+            cred = await create(
+                db,
+                CredentialCreation(
+                    definition_key="openai_compatible",
+                    name="Room routing fixture",
+                    data={"api_key": "isolated-room-fixture", "base_url": origin},
+                ),
+                PlatformScope(),
+            )
+            slot = await db.scalar(
+                select(SystemLlmSetting).where(
+                    SystemLlmSetting.role == "text_primary", SystemLlmSetting.tenant_id.is_(None)
+                )
+            )
+            if slot is None:
+                slot = SystemLlmSetting(role="text_primary")
+                db.add(slot)
+            slot.model_name, slot.credential_id = model_name, cred.id
+            db.add(
+                Model(
+                    provider="openai_compatible",
+                    model_name=model_name,
+                    display_name=model_name,
+                    cost_per_input_token=Decimal("0.00001"),
+                    cost_per_output_token=Decimal("0.00002"),
+                )
+            )
+    finally:
+        await engine.dispose()
+
+
+async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
+    calls = []
+    target = str(fx.agent_a)
+    model_name = "rooms-routing-fixture"
+
+    async def provider(request: web.Request) -> web.Response:
+        body = await request.json()
+        assert "tools" not in body
+        data = json.loads(body["messages"][-1]["content"])
+        assert target in {row["id"] for row in data["candidates"]}
+        calls.append(body["model"])
+        verdict = {"kind": "suggest", "candidate_id": target, "task_id": None, "confidence": "high"}
+        return web.json_response(
+            {
+                "id": "route-fixture",
+                "object": "chat.completion",
+                "created": 1,
+                "model": model_name,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": json.dumps(verdict)},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 19, "completion_tokens": 9, "total_tokens": 28},
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", provider)
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    try:
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        await _configure(fx, f"http://127.0.0.1:{runner.addresses[0][1]}/v1", model_name)
+        room = fx.room_id
+        peer = replace(fx, api_base=stack.api_bases[1])
+        async with (
+            fx.client("manager") as manager,
+            fx.client("requester") as user,
+            peer.client("requester") as other,
+        ):
+            await checked(
+                manager, "PATCH", f"/api/rooms/{room}", 200, json={"response_mode": "suggest"}
+            )
+            data = command_input(
+                room,
+                "room_post",
+                uuid4(),
+                text="지난달 환불 사유를 정리해 주세요",
+                requestAgent=True,
+            )
+            accepted, _ = await command(user, room, data)
+            replay, _ = await command(other, room, data)
+            assert accepted == replay
+            assert calls == [model_name]
+            root = UUID(accepted["requestId"])
+            async with fx.db() as db:
+                request = await db.get(RoomRequest, root)
+                assert request is not None
+                assert request.routing_verdict
+                verdict = request.routing_verdict
+                assert verdict["candidate"] == target
+                assert verdict["kind"] == "suggest"
+                charge = (
+                    await db.scalars(
+                        select(RoomRouterCall).where(RoomRouterCall.request_id == root)
+                    )
+                ).one()
+                assert charge.status == "settled"
+                usage = await db.get(TokenUsage, charge.id)
+                assert usage is not None
+                assert usage.total_tokens == 28
+                assert not await db.scalar(
+                    select(RoomAssignment.id).where(RoomAssignment.request_id == root)
+                )
+            result = await checked(
+                other, "GET", f"/api/rooms/{room}/work-items", 200, params={"group": "unassigned"}
+            )
+            assert result.json()["items"][0]["routing_choices"]["recommended_id"] == target
+            return {
+                "physical_provider_calls": len(calls),
+                "replayed_receipt": True,
+                "observed_tokens": 28,
+                "automatic_assignments": 0,
+                "elapsed_ms": verdict["elapsed_ms"],
+            }
+    finally:
+        await runner.cleanup()

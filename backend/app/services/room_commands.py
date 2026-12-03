@@ -346,6 +346,10 @@ async def submit_room_command(
         **receipt.result,
     }
     await db.commit()
+    if isinstance(command, RoomPost) and command.request_agent:
+        from app.services.room_request_routing import recommend_after_commit
+
+        await recommend_after_commit(db, actor, authz, room_id, UUID(str(value["taskId"])))
     return StreamingResponse(
         _receipt_stream(str(room_id), run_input.run_id, value),
         media_type="text/event-stream",

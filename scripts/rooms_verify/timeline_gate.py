@@ -37,6 +37,7 @@ SCENARIOS = (
     "work_items",
     "untargeted",
     "routing_browser",
+    "route_model",
     "work_browser",
     "agent_history",
     "mentions",

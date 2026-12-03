@@ -205,12 +205,42 @@ async def _task_items(
             and (request.requester_user_id, request.member_period_id)
             == (actor.user_id, scope.period_id)
         ):
-            pending.routing_choices = RoomRoutingChoices(
+            routing = RoomRoutingChoices(
                 candidate_ids=sorted(
                     p.id for p in scope.directory.roster if p.kind == "agent" and p.can_request
                 ),
                 can_invite="can_manage_agents" in scope.permissions,
             )
+            verdict = request.routing_verdict or {}
+            if verdict.get("visibility") == scope.visibility_digest and verdict.get("kind") in (
+                "assign",
+                "suggest",
+                "existing_task",
+            ):
+                routing.recommended_id = next(
+                    (
+                        agent
+                        for agent in routing.candidate_ids
+                        if str(agent) == verdict.get("candidate")
+                    ),
+                    None,
+                )
+                if routing.recommended_id and verdict.get("kind") == "existing_task":
+                    previous = await db.scalar(
+                        select(RoomTask.id)
+                        .join(RoomRequest, RoomTask.request_id == RoomRequest.id)
+                        .join(RoomAssignment, RoomAssignment.task_id == RoomTask.id)
+                        .where(
+                            RoomTask.id == UUID(verdict["task"]),
+                            RoomTask.room_id == scope.room_id,
+                            RoomRequest.requester_user_id == actor.user_id,
+                            RoomRequest.member_period_id == scope.period_id,
+                            RoomAssignment.is_current.is_(True),
+                            RoomAssignment.agent_id == routing.recommended_id,
+                        )
+                    )
+                    routing.existing_task_id = previous
+            pending.routing_choices = routing
         return [pending]
     if group == "waiting" and attempt:
         return [item("queued" if attempt.status == "queued" else "waiting", attempt.id)]

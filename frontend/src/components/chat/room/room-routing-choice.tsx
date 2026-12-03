@@ -28,6 +28,7 @@ export function RoomRoutingChoice({
   const candidates = participants.filter(
     (p) => p.kind === 'agent' && p.canRequest && choices.candidate_ids.includes(p.id),
   )
+  const recommended = candidates.find((p) => p.id === choices.recommended_id)
   const [inviting, setInviting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -57,7 +58,11 @@ export function RoomRoutingChoice({
 
   return (
     <div className="moldy-muted-panel space-y-2 p-3">
-      <p className="text-sm">{t(candidates.length ? 'choose' : 'empty')}</p>
+      <p className="text-sm">
+        {recommended
+          ? t('recommend', { name: label(recommended, participants) })
+          : t(candidates.length ? 'choose' : 'empty')}
+      </p>
       <div className="flex flex-wrap gap-2">
         {candidates.map((p) => (
           <Button

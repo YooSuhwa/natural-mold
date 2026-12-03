@@ -9435,6 +9435,7 @@
   },
   "roomWork": {
     "routing": {
+      "recommend": "Assign this request to {name}?",
       "dismiss": "Dismiss suggestion",
       "cancel": "Cancel request",
       "choose": "Who should handle this request?",

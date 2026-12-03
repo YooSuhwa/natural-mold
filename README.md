@@ -18,7 +18,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Local development](#local-development) · [Configuration](#configuration) · [Architecture](#architecture) · [Testing](#testing) · [Docs](#documentation)
 
-<!-- project-current-source: migration=i88_room_request_disposition; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
+<!-- project-current-source: migration=i89_room_route_verdict; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
 
 </div>
 
@@ -41,7 +41,7 @@ original owner checks to an OpenFGA model.
 | Frontend | Next.js 16 (App Router), React 19, TailwindCSS v4, shadcn/ui, assistant-ui, TanStack Query, Jotai, next-intl |
 | Backend | FastAPI, SQLAlchemy 2.0 async, Alembic, APScheduler, Python 3.12 |
 | Agent runtime | LangChain 1.x, LangGraph 1.2.24, `deepagents` 0.7.43 (`create_deep_agent`), LangGraph `AsyncPostgresSaver` |
-| Data | PostgreSQL 16, Alembic head `i88_room_request_disposition` |
+| Data | PostgreSQL 16, Alembic head `i89_room_route_verdict` |
 | Authorization | Owner checks (legacy) or OpenFGA (shadow / enforce), optional PostgreSQL row-level security |
 | License | MIT |
 
@@ -320,7 +320,7 @@ docker compose up -d postgres
 cd backend
 cp .env.example .env            # set ENCRYPTION_KEYS and JWT_SECRET
 uv sync
-uv run alembic upgrade head     # head: i88_room_request_disposition
+uv run alembic upgrade head     # head: i89_room_route_verdict
 uv run uvicorn app.main:app --reload --reload-dir app --port 8001
 
 # Run worker, in another terminal from the repository root
@@ -350,7 +350,7 @@ jobs twice.
 ### Chat transport and rollback
 
 Browser chats use AG-UI. Apply backend migrations through
-`i88_room_request_disposition` when upgrading an existing installation. Test
+`i89_room_route_verdict` when upgrading an existing installation. Test
 rollback with the previous compatible server and frontend image pair on a copy
 of the database at the current schema before rolling back a deployment.
 
