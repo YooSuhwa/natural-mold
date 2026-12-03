@@ -68,7 +68,8 @@ vi.mock('@/lib/hooks/use-agents', () => ({
   useAgent: (...args: unknown[]) => mockUseAgent(...args),
 }))
 
-vi.mock('@/lib/auth/session', () => ({
+vi.mock('@/lib/auth/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/session')>()),
   useSession: () => ({ data: undefined }),
 }))
 
@@ -202,7 +203,6 @@ describe('ChatPage', () => {
       data: [],
       isLoading: false,
     })
-
 
     mockPush.mockClear()
     mockReplace.mockClear()
@@ -382,12 +382,8 @@ describe('ChatPage', () => {
       for (const [props] of runtime.mock.calls) {
         expect(props).toMatchObject({
           activeConversationId: draft.id,
-
-
         })
       }
-
-
     } finally {
       page.unmount()
       await Promise.resolve()
@@ -396,54 +392,50 @@ describe('ChatPage', () => {
   })
 
   it('opens an AG-UI side chat with its own conversation ID', async () => {
-      const { default: userEvent } = await import('@testing-library/user-event')
-      const user = userEvent.setup()
-      const parentId = 'conv-main'
-      const sideId = 'conv-side'
-      const runtime = vi
-        .spyOn(chatRuntime, 'ChatRuntimeSection')
-        .mockImplementation(function SideChatRuntime({ activeConversationId, onHistoryDisplay }) {
-          useEffect(() => {
-            if (activeConversationId)
-              onHistoryDisplay?.(activeConversationId, { conversation_source: 'ui', messages: [] })
-          }, [activeConversationId, onHistoryDisplay])
-          return <></>
-        })
-      const createSide = vi
-        .spyOn(conversationsApi, 'createSideChat')
-        .mockResolvedValue({ ...mockConversation, id: sideId })
-      const page = render(
-        <ChatPage
-          params={
-            { agentId: 'agent-1', conversationId: parentId } as unknown as Promise<{
-              agentId: string
-              conversationId: string
-            }>
-          }
-        />,
-      )
-      try {
-        await user.click(screen.getByRole('button', { name: '사이드 채팅' }))
-        await waitFor(() => {
-          const props = runtime.mock.calls.map(([call]) => call)
-          for (const id of [parentId, sideId]) {
-            expect(props).toContainEqual(
-              expect.objectContaining({
-                activeConversationId: id,
-
-
-              }),
-            )
-          }
-        })
-        expect(createSide).toHaveBeenCalledTimes(1)
-        expect(createSide.mock.calls[0][0]).toBe(parentId)
-
-
-      } finally {
-        page.unmount()
-        vi.restoreAllMocks()
-      }
+    const { default: userEvent } = await import('@testing-library/user-event')
+    const user = userEvent.setup()
+    const parentId = 'conv-main'
+    const sideId = 'conv-side'
+    const runtime = vi
+      .spyOn(chatRuntime, 'ChatRuntimeSection')
+      .mockImplementation(function SideChatRuntime({ activeConversationId, onHistoryDisplay }) {
+        useEffect(() => {
+          if (activeConversationId)
+            onHistoryDisplay?.(activeConversationId, { conversation_source: 'ui', messages: [] })
+        }, [activeConversationId, onHistoryDisplay])
+        return <></>
+      })
+    const createSide = vi
+      .spyOn(conversationsApi, 'createSideChat')
+      .mockResolvedValue({ ...mockConversation, id: sideId })
+    const page = render(
+      <ChatPage
+        params={
+          { agentId: 'agent-1', conversationId: parentId } as unknown as Promise<{
+            agentId: string
+            conversationId: string
+          }>
+        }
+      />,
+    )
+    try {
+      await user.click(screen.getByRole('button', { name: '사이드 채팅' }))
+      await waitFor(() => {
+        const props = runtime.mock.calls.map(([call]) => call)
+        for (const id of [parentId, sideId]) {
+          expect(props).toContainEqual(
+            expect.objectContaining({
+              activeConversationId: id,
+            }),
+          )
+        }
+      })
+      expect(createSide).toHaveBeenCalledTimes(1)
+      expect(createSide.mock.calls[0][0]).toBe(parentId)
+    } finally {
+      page.unmount()
+      vi.restoreAllMocks()
+    }
   })
 
   it('promotes a draft goal into the conversation navigator before its first message', async () => {
@@ -527,7 +519,6 @@ describe('ChatPage', () => {
         )
       })
       expect(await screen.findByText(goalTitle)).toBeVisible()
-
 
       unmount()
       unmount = undefined

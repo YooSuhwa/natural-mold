@@ -11,7 +11,10 @@ const state = vi.hoisted(() => ({
   getProposal: vi.fn(),
 }))
 
-vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'user-1' } }) }))
+vi.mock('@/lib/auth/session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/session')>()),
+  useSession: () => ({ data: { id: 'user-1' } }),
+}))
 vi.mock('@/lib/hooks/use-organizations', () => ({
   useActiveOrganization: () => ({ activeOrganization: { id: 'org-1' } }),
 }))
@@ -27,9 +30,17 @@ vi.mock('@/components/chat/ag-ui-runtime-section', () => ({
   }: ComponentProps<typeof AgUiRuntimeSection>) => {
     const review = useContext(WorkflowEditorReviewContext)
     return (
-      <div data-testid="workflow-chat" data-conversation={conversationId} data-revision={workflowDraftRevision}>
-        <button type="button" disabled={sendDisabled}>Send</button>
-        <button type="button" onClick={() => review?.review('proposal-1', 4)}>Review</button>
+      <div
+        data-testid="workflow-chat"
+        data-conversation={conversationId}
+        data-revision={workflowDraftRevision}
+      >
+        <button type="button" disabled={sendDisabled}>
+          Send
+        </button>
+        <button type="button" onClick={() => review?.review('proposal-1', 4)}>
+          Review
+        </button>
       </div>
     )
   },
@@ -66,7 +77,10 @@ describe('AiEditPanel', () => {
   it('uses the scoped conversation and saved draft revision', () => {
     render(<AiEditPanel {...defaults} />)
     expect(state.binding).toHaveBeenCalledWith('wf-1', 'org-1', 'user-1', true)
-    expect(screen.getByTestId('workflow-chat')).toHaveAttribute('data-conversation', 'workflow-chat-1')
+    expect(screen.getByTestId('workflow-chat')).toHaveAttribute(
+      'data-conversation',
+      'workflow-chat-1',
+    )
     expect(screen.getByTestId('workflow-chat')).toHaveAttribute('data-revision', '4')
     expect(state.getProposal).not.toHaveBeenCalled()
     expect(defaults.onProposal).not.toHaveBeenCalled()

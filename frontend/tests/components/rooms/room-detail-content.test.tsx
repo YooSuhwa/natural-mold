@@ -4,6 +4,7 @@ import type { RoomDetail } from '@/lib/types/room'
 import { render, screen, userEvent, waitFor, within } from '../../test-utils'
 
 const hooks = vi.hoisted(() => ({
+  surface: vi.fn(),
   useRoomsAvailability: vi.fn(),
   useRoom: vi.fn(),
   useRoomGovernance: vi.fn(),
@@ -16,6 +17,12 @@ const hooks = vi.hoisted(() => ({
   useRemoveRoomAgent: vi.fn(),
 }))
 vi.mock('@/lib/hooks/use-rooms', () => hooks)
+vi.mock('@/components/chat/moldy-chat', () => ({
+  MoldyChat: (props: { preset: string; surface: string; room: RoomDetail }) => {
+    hooks.surface(props)
+    return null
+  },
+}))
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }))
 
@@ -75,6 +82,8 @@ describe('room detail', () => {
   it('loads only the visible tab and displays each person once with their current membership sources', async () => {
     render(<RoomDetailContent roomId={room.id} />)
     expect(screen.getByRole('heading', { name: 'Room One' })).toBeVisible()
+    expect(hooks.surface).toHaveBeenCalledWith({ preset: 'room', surface: 'chat', room })
+    await userEvent.click(screen.getByRole('tab', { name: '개요' }))
     expect(screen.getByText('Room purpose')).toBeVisible()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
@@ -89,7 +98,7 @@ describe('room detail', () => {
     expect(screen.queryByRole('button', { name: '사람 초대 및 권한 관리' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: '파일' }))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    expect(screen.getByText('공용 파일함을 준비하고 있습니다.')).toBeVisible()
+    expect(hooks.surface).toHaveBeenLastCalledWith({ preset: 'room', surface: 'files', room })
   })
 
   it('keeps the archived room readable and removes edit and invitation controls', async () => {
@@ -162,6 +171,7 @@ describe('room detail', () => {
     hooks.useRoom.mockReturnValue({ data: { ...room, permissions: ownerPermissions } })
     render(<RoomDetailContent roomId={room.id} />)
     expect(screen.getByRole('status')).toHaveTextContent('기존 룸은 읽기 전용')
+    await userEvent.click(screen.getByRole('tab', { name: '개요' }))
     expect(screen.getByText('Room purpose')).toBeVisible()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '룸 보관' })).not.toBeInTheDocument()
