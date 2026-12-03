@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
 import time
 from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+
+from process_cpu import process_cpu_seconds
 
 
 class Connected(Protocol):
@@ -76,6 +79,10 @@ async def measure_window(
             await asyncio.sleep(min(1, remaining))
             samples.append(await stack.measure())
 
+    # Count only this disposable postmaster, including its live and reaped backends.
+    pg_pid = int(os.environ["ROOMS_TEST_PG_PID"])
+    start_pg_seconds = await asyncio.to_thread(process_cpu_seconds, pg_pid, children=True)
+    pg_begin = time.monotonic()
     start_snapshot = await stack.measure()
     samples = [start_snapshot]
     async with asyncio.TaskGroup() as group:
@@ -84,6 +91,8 @@ async def measure_window(
             group.create_task(workload())
     end = await stack.measure()
     samples.append(end)
+    end_pg_seconds = await asyncio.to_thread(process_cpu_seconds, pg_pid, children=True)
+    pg_duration = time.monotonic() - pg_begin
     begin_ns = int(start_snapshot["time_ns"])
     end_ns = int(end["time_ns"])
     duration = (end_ns - begin_ns) / 1e9
@@ -105,6 +114,16 @@ async def measure_window(
         replicas.append(
             {
                 "id": first["id"],
+                "cpu_percent": round(
+                    100 * (last["cpu_ns"] - first["cpu_ns"]) / (last["time_ns"] - first["time_ns"]),
+                    2,
+                ),
+                "sampled_peak_queued_bytes": max(row["queued_bytes"] for row in entries)
+                if hub_observed
+                else None,
+                "pool_retrievals": last["pool_retrievals"] - first["pool_retrievals"],
+                "pool_blocked_retrievals": last["pool_blocked"] - first["pool_blocked"],
+                "pool_wait_ms": round((last["pool_wait_ns"] - first["pool_wait_ns"]) / 1e6, 3),
                 "observation_seconds": (last["time_ns"] - first["time_ns"]) / 1e9,
                 "selects": last["selects"] - first["selects"],
                 "journal_selects": last["journal_selects"] - first["journal_selects"],
@@ -141,6 +160,9 @@ async def measure_window(
         raise ValueError("PostgreSQL must supply cumulative application-role SELECT counts")
     return {
         "seconds": round(duration, 3),
+        "pg_cpu_percent": round(100 * (end_pg_seconds - start_pg_seconds) / pg_duration, 2),
+        "sampled_peak_active_connections": max(row["active_connections"] for row in samples),
+        "sampled_peak_open_connections": max(row["connections"] for row in samples),
         "readers": len(readers),
         "accepted_reader_seconds": round(seconds_read, 3),
         "selects_per_accepted_reader_second": selects / seconds_read,

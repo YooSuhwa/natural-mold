@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from app import database
 from app.jobs import wake
 from app.main import app as product_app
+from pool_observation import observe_queue
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import TimeoutError as PoolTimeout
@@ -42,6 +43,7 @@ class ReplicaObserver:
         self.started = time.monotonic_ns()
         self.file = directory / f"replica-{index}-{os.getpid()}.json"
         self.sql_calls = self.selects = self.journal = self.timeouts = 0
+        self.pool_retrievals = self.pool_blocked = self.pool_wait_ns = 0
         self.listener_pid: int | None = None
         self.max_sections = self.max_checked_out = 0
         self.hub: Any = None
@@ -79,6 +81,14 @@ class ReplicaObserver:
         def checked_out(_connection: Any, _record: Any, _proxy: Any) -> None:
             self.max_checked_out = max(self.max_checked_out, self.pool.checkedout())
 
+        def queue_wait(_ended: int, waited_ns: int, _expired: int) -> None:
+            self.pool_retrievals += 1
+            if waited_ns:
+                self.pool_blocked += 1
+                self.pool_wait_ns += waited_ns
+
+        if os.getenv("ROOMS_TEST_PG_PID"):
+            observe_queue(self.pool, queue_wait)
         event.listen(self.pool, "checkout", checked_out)
         event.listen(Engine, "before_cursor_execute", statement)
         event.listen(self.pool, "detach", detached)
@@ -163,6 +173,10 @@ class ReplicaObserver:
             "selects": self.selects,
             "journal_selects": self.journal,
             "pool_timeouts": self.timeouts,
+            "cpu_ns": time.process_time_ns(),
+            "pool_retrievals": self.pool_retrievals,
+            "pool_blocked": self.pool_blocked,
+            "pool_wait_ns": self.pool_wait_ns,
             "checked_out": self.pool.checkedout(),
             "max_checked_out": self.max_checked_out,
             "max_room_db_sections": None if self.hub is None else self.max_sections,

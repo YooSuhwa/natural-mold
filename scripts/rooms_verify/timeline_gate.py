@@ -105,6 +105,8 @@ def provision(
             ROOMS_BROWSER_FRONTEND=str(root / "frontend"),
         )
         migration = {**env, "MIGRATION_DATABASE_URL": pg.migration_database_url}
+        if measure_sql:
+            env["ROOMS_TEST_PG_PID"] = (pg.data_dir / "postmaster.pid").read_text().splitlines()[0]
         if case == "performance-hot":
             env["ROOMS_TEST_CHAT_ADMISSION_TIMINGS"] = "1"
         if case == "faults":

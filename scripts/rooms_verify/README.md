@@ -110,7 +110,10 @@ backend/.venv/bin/python scripts/rooms_verify/timeline_gate.py \
 | `performance` | 일반 대화와 룸에 같은 조건을 적용해 독자 수, 유휴 조회, 커밋부터 적용까지의 지연과 동시 재접속을 측정한다. |
 | `policy` | 실제 Schift 검사기와 워커를 사용해 텍스트 최초 저장·수신자별 공개·정책 강화·장애·재시도를 검증한다. |
 
-`performance` 회차는 `--policy off`와 `--policy enforce`에서 따로 실행한다.
+`performance`는 동일한 제품 커밋에서 `--policy off`와 `--policy enforce`로 세 회씩 실행한다. 같은 호스트의 부하 시험은 한 번에 하나만 실행하고 매 회차 별도 출력 디렉터리를 지정한다. 보호 모드·인원수·룸 배치별로 세 회차의 결과와 가장 나쁜 회차를 함께 기록한다.
+
+`performance.json`의 유휴·게시 구간에는 복제본별 API CPU, 실제 풀 큐 대기의 횟수·누적 시간, 표본에서 관측한 송신 큐 바이트 최고치가 들어간다. PostgreSQL CPU는 격리된 postmaster와 그 하위 프로세스에서 측정한다. 연결 수의 최고치는 앱 DB 역할로 열린 연결을 약 1초 간격으로 표본 추출한 값이다.
+
 `policy`는 Docker에 `moldy-pii-detector:local` 이미지가 필요하다.
 `ROOMS_S14_MODEL_DIR`에는 `schift-io/schift-ko-pii-v7`의 고정 리비전
 `9d9bc145`에서 받은 여섯 파일을 둔다. 검수기는
