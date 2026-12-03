@@ -42,7 +42,22 @@ try {
     await panel.getByRole('button',{name:'룸 대화로 돌아가기'}).focus()
     await page.keyboard.press('Escape')
     await expect(open).toBeFocused()
-    await expect(open).toBeInViewport()
+    try {
+      await expect(open).toBeInViewport()
+    } catch (error) {
+      const geometry = await open.evaluate(el => {
+        const result = []
+        for (let n = el; n; n = n.parentElement) {
+          const rect = n.getBoundingClientRect()
+          result.push([n.tagName, n.getAttribute('role'), Math.round(rect.x), Math.round(rect.y),
+            Math.round(rect.width), Math.round(rect.height), n.scrollTop, n.clientHeight, n.scrollHeight,
+            getComputedStyle(n).overflowY])
+        }
+        return result
+      })
+      console.error('Thread Back viewport', JSON.stringify({width, containerWidth, geometry}))
+      throw error
+    }
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     layout.push({width, containerWidth, wide})
   }
