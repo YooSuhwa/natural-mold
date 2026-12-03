@@ -92,6 +92,7 @@ export function useRoomQuery<T>(
   const scope = useRoomsAvailability()
   const client = useQueryClient()
   const protectedRead = key[0] !== 'list'
+  const workRead = key[0] === 'work' || key[0] === 'agent-history'
   const focused = useSyncExternalStore(subscribeToFocus, readFocus, initiallyFocused)
   const active = enabled && (protectedRead ? scope.canRead && focused : scope.enabled)
   // Switching away from the active key resets this observer's authorization
@@ -111,7 +112,13 @@ export function useRoomQuery<T>(
       }
     },
     enabled: active,
-    retry: false,
+    // Closing a thread can leave its last request in a server read slot until it drains.
+    retry: (failures, error) =>
+      workRead &&
+      failures < 3 &&
+      error instanceof ApiError &&
+      (error.status === 429 || (error.status === 503 && error.code === 'AG_UI_READ_UNAVAILABLE')),
+    retryDelay: 1000,
     staleTime: protectedRead ? 0 : 10_000,
     gcTime: protectedRead ? 0 : undefined,
     refetchOnMount: protectedRead ? 'always' : true,

@@ -182,9 +182,7 @@ function WorkGroup({
   return (
     <section className="space-y-2" aria-label={title}>
       <h3 className="font-medium">{title}</h3>
-      {query.isError ? (
-        <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : !page ? (
+      {!page ? (
         <p role="status" className="text-sm text-muted-foreground">
           {t('loading')}
         </p>
@@ -236,16 +234,20 @@ export function RoomWorkPanel({ close, ...props }: PanelProps & { close: () => v
     >
       <DialogShell.Header title={t('title')} />
       <DialogShell.Body className="space-y-5">
-        {(['decisions', 'waiting', 'unassigned'] as const).map((group) => (
-          <WorkGroup
-            key={group}
-            group={group}
-            query={query}
-            offset={offsets[group]}
-            setOffset={(offset) => setOffsets((previous) => ({ ...previous, [group]: offset }))}
-            {...props}
-          />
-        ))}
+        {query.isError ? (
+          <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          (['decisions', 'waiting', 'unassigned'] as const).map((group) => (
+            <WorkGroup
+              key={group}
+              group={group}
+              query={query}
+              offset={offsets[group]}
+              setOffset={(offset) => setOffsets((previous) => ({ ...previous, [group]: offset }))}
+              {...props}
+            />
+          ))
+        )}
       </DialogShell.Body>
     </DialogShell>
   )
