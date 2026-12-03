@@ -719,8 +719,20 @@ async def project_common_public_posts(
         ):
             continue
         frames = []
+        # Tabs of one recipient can request the same immutable post concurrently.
+        # The digest binds membership, permissions, policy semantics and author visibility.
+        # Keep this reuse inside one admitted event. Each tab seals its own cursor and
+        # rechecks its own live subscription before writing every frame.
+        tab_frames: dict[tuple[OrgContext, str], list[dict[str, object]]] = {}
         for recipient, access in viewers:
+            tab = (recipient, access.visibility_digest)
+            if access.policy.mode == "off" and tab in tab_frames:
+                frames.append(tab_frames[tab])
+                continue
             message = await render_group_public_post(recipient, access, post)
-            frames.append(_domain_frames(access, event.kind, (message,)) if message else [])
+            rendered = _domain_frames(access, event.kind, (message,)) if message else []
+            frames.append(rendered)
+            if access.policy.mode == "off":
+                tab_frames[tab] = rendered
         result[event.id] = frames
     return result

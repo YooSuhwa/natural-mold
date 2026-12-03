@@ -200,6 +200,17 @@ async def test_common_posts_preserve_each_viewers_frames_and_never_coalesce_nonp
     assert await project_common_public_posts(db, [post_event, reply_event], viewers) == {
         post_event.id: expected
     }
+    from unittest.mock import AsyncMock
+
+    from app.services import room_timeline_messages
+
+    render = AsyncMock(wraps=room_timeline_messages.render_group_public_post)
+    monkeypatch.setattr(room_timeline_messages, "render_group_public_post", render)
+    tabs = [*viewers, viewers[0], viewers[1]]
+    assert await project_common_public_posts(db, [post_event], tabs) == {
+        post_event.id: expected + expected
+    }
+    assert render.await_count == 2
     token = set_run_secrets(["An admitted public message."])
     try:
         assert not await project_common_public_posts(db, [post_event], viewers)
