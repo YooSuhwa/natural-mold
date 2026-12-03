@@ -108,11 +108,15 @@ export function RoomTimeline({
     changeRoomLayer(room.id, 'thread', id)
   }
   useEffect(() => {
-    if (!location.thread) return
-    panelRegion.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
-    return () => {
-      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true })
+    if (location.thread) {
+      panelRegion.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+      return
     }
+    const button = opener.current
+    if (!button?.isConnected) return
+    opener.current = null
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    button.focus({ preventScroll: true })
   }, [location.thread])
   const fileSelection = useRoomFileSelection()
   function openAssignment(id: string | null) {
