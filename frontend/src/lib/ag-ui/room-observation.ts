@@ -1,20 +1,24 @@
 import type { BaseEvent } from '@ag-ui/core'
 import { z } from 'zod'
-import { type RoomChange, type RoomTimelineStore } from './room-store'
+import { isRoomAuthorAvatarRef } from './room-avatar-ref'
+import type { RoomChange, RoomReadScope, RoomTimelineStore } from './room-store'
 import {
+  RoomSnapshotRequired,
   roomAssignment,
   roomCursor,
   roomItem,
   roomMessage,
   roomPage,
+  roomProgress,
   roomScope,
   type RoomPage,
   type RoomRosterEntry,
   type RoomTimelineAuthor,
   type RoomTimelineMessage,
+  type RoomTimelineItem,
 } from './room-types'
 
-export class RoomSnapshotRequired extends Error {}
+export { RoomSnapshotRequired } from './room-types'
 export class RoomReadDenied extends Error {}
 
 const open = z.object({ threadId: z.guid(), runId: z.string() })
@@ -27,6 +31,12 @@ const assignmentEvent = z.object({
   activityType: z.literal('moldy.room.assignment'),
   content: roomAssignment,
 })
+const progressEvent = z.strictObject({
+  type: z.literal('ACTIVITY_SNAPSHOT'),
+  messageId: z.guid(),
+  activityType: z.literal('moldy.room.progress'),
+  content: roomProgress,
+})
 const startedText = z.object({ messageId: z.guid(), role: z.enum(['user', 'assistant']) })
 const textContent = z.object({ messageId: z.guid(), delta: z.string() })
 const textEnd = z.object({ messageId: z.guid() })
@@ -35,19 +45,14 @@ function requireMatch(condition: unknown): asserts condition {
   if (!condition) throw new RoomSnapshotRequired('Invalid room observation.')
 }
 
-function checkScope(
-  store: RoomTimelineStore,
-  value: { roomId: string; assignmentId: string | null },
-) {
+function checkScope(store: RoomReadScope, value: { roomId: string; assignmentId: string | null }) {
   requireMatch(value.roomId === store.roomId && value.assignmentId === store.assignmentId)
 }
 
 function checkAuthor(roomId: string, author: RoomTimelineAuthor | RoomRosterEntry) {
   if (author.avatarRef !== undefined) {
     requireMatch(author.id && (author.kind === 'agent' || author.kind === 'user'))
-    requireMatch(
-      author.avatarRef === `/api/rooms/${roomId}/authors/${author.kind}/${author.id}/avatar`,
-    )
+    requireMatch(isRoomAuthorAvatarRef(roomId, author.kind, author.id, author.avatarRef))
   }
 }
 
@@ -56,7 +61,14 @@ function checkMessage(roomId: string, message: RoomTimelineMessage) {
   for (const mention of message.mentions) checkAuthor(roomId, mention)
 }
 
-export function readRoomPage(store: RoomTimelineStore, input: unknown): RoomPage {
+function checkItem(store: RoomReadScope, item: RoomTimelineItem) {
+  if (!store.assignmentId && item.kind === 'wait') requireMatch(item.body === null)
+  requireMatch(!store.assignmentId || item.assignmentId === store.assignmentId)
+  if (item.answer || item.approval)
+    requireMatch(store.assignmentId && store.assignmentId === item.assignmentId)
+}
+
+export function readRoomPage(store: RoomReadScope, input: unknown): RoomPage {
   const page = roomPage.parse(input)
   checkScope(store, page)
   for (const author of page.participants) checkAuthor(store.roomId, author)
@@ -65,8 +77,9 @@ export function readRoomPage(store: RoomTimelineStore, input: unknown): RoomPage
     requireMatch(!store.assignmentId || assignment.id === store.assignmentId)
     checkAuthor(store.roomId, assignment.assignee)
   }
-  for (const item of page.items)
-    requireMatch(!store.assignmentId || item.assignmentId === store.assignmentId)
+  for (const item of page.items) checkItem(store, item)
+  for (const progress of page.progress)
+    requireMatch(store.assignmentId && progress.assignmentId === store.assignmentId)
   return page
 }
 
@@ -119,6 +132,16 @@ export class RoomObservation {
         this.custom(event.name, event.value)
         return
       case 'ACTIVITY_SNAPSHOT': {
+        if (event.activityType === 'moldy.room.progress') {
+          const { content, messageId } = progressEvent.parse(event)
+          requireMatch(
+            this.store.assignmentId &&
+              content.assignmentId === this.store.assignmentId &&
+              content.id === messageId,
+          )
+          this.changes.push({ kind: 'progress', data: content })
+          return
+        }
         const { content, messageId } = assignmentEvent.parse(event)
         requireMatch(
           content.id === messageId &&
@@ -177,7 +200,7 @@ export class RoomObservation {
       case 'moldy.room.item': {
         const data = itemEvent.parse(value)
         checkScope(this.store, data)
-        requireMatch(!this.store.assignmentId || this.store.assignmentId === data.item.assignmentId)
+        checkItem(this.store, data.item)
         this.changes.push({ kind: 'item', data: data.item })
         return
       }

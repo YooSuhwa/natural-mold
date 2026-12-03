@@ -175,6 +175,27 @@ test('allows the room text settings adapter to submit protected commands', () =>
   }), Array(4).fill(`room-chat-boundary:${settings}:${client}`))
 })
 
+test('allows the observation decoder to type its store dependency while rejecting runtime access', () => {
+  const decoder = 'src/lib/ag-ui/room-observation.ts'
+  const store = 'src/lib/ag-ui/room-store.ts'
+  const modules = {
+    [store]: 'export class RoomTimelineStore {}',
+    [decoder]: [
+      "import type { RoomTimelineStore } from './room-store'",
+      "import { type RoomReadScope } from './room-store'",
+      "export type { RoomChange } from './room-store'",
+    ].join('\n'),
+  }
+  assert.deepEqual(scan(modules), [])
+  assert.deepEqual(scan({
+    ...modules,
+    [decoder]: [
+      "import { RoomTimelineStore, type RoomReadScope } from './room-store'",
+      "export { RoomTimelineStore as Store } from './room-store'",
+    ].join('\n'),
+  }), Array(2).fill(`room-chat-boundary:${decoder}:${store}`))
+})
+
 test('detects runtime hook aliases, namespace access, re-exports and dynamic imports', () => {
   const page = 'src/app/projects/page.tsx'
   assert.deepEqual(

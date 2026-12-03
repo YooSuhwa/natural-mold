@@ -23,6 +23,7 @@ const assignment: RoomTimelineAssignment = {
   detailAllowed: true,
   canPublish: true,
   canCancel: false,
+  canFollowup: false,
   canRetry: false,
 }
 const result = {
@@ -37,6 +38,7 @@ const result = {
 const state: RoomTimelineState = {
   status: 'ready',
   resetGeneration: 0,
+  progress: [],
   assignments: [assignment],
   participants: [],
   messages: [],
@@ -156,4 +158,63 @@ it('opens the eligible file-candidate panel independently of the text result per
   expect(screen.getByTestId('candidates')).toBeVisible()
   expect(screen.getByText(result.body)).toBeVisible()
   expect(screen.queryByRole('button', { name: '룸에 결과 공개' })).not.toBeInTheDocument()
+})
+
+it('exposes only the live approval inbox link and a content-free supplement status in the requester detail', () => {
+  const p = baseProps()
+  const wait: RoomTimelineItem = {
+    id: 'approval',
+    assignmentId: assignment.id,
+    version: 1,
+    kind: 'wait',
+    status: 'pending',
+    waitReason: 'approval',
+    body: null,
+  }
+  const note: RoomTimelineItem = {
+    id: 'note',
+    assignmentId: assignment.id,
+    version: 1,
+    kind: 'supplement',
+    status: 'needs_review',
+    body: null,
+  }
+  const page = render(<RoomAssignmentDetail {...p} state={{ ...state, items: [wait, note] }} />)
+  expect(screen.getByRole('link', { name: '승인함에서 확인' })).toHaveAttribute(
+    'href',
+    '/approvals',
+  )
+  expect(screen.getByText('전달되지 않은 보충 지시가 있습니다.')).toBeVisible()
+  page.rerender(
+    <RoomAssignmentDetail
+      {...p}
+      state={{
+        ...state,
+        items: [
+          { ...wait, status: 'expired' },
+          { ...note, assignmentId: 'other' },
+        ],
+      }}
+    />,
+  )
+  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.queryByText('전달되지 않은 보충 지시가 있습니다.')).not.toBeInTheDocument()
+})
+
+it('preserves eligible older-attempt candidates when the next attempt arrives and drops them on revocation', () => {
+  const p = baseProps()
+  const page = render(<RoomAssignmentDetail {...p} />)
+  const original = screen.getByTestId('candidates')
+  const newer = { ...assignment, id: 'next', attemptNo: 2 }
+  page.rerender(
+    <RoomAssignmentDetail {...p} state={{ ...state, assignments: [assignment, newer] }} />,
+  )
+  expect(screen.getByTestId('candidates')).toBe(original)
+  page.rerender(
+    <RoomAssignmentDetail
+      {...p}
+      state={{ ...state, assignments: [{ ...assignment, canPublish: false }, newer] }}
+    />,
+  )
+  expect(screen.queryByTestId('candidates')).not.toBeInTheDocument()
 })

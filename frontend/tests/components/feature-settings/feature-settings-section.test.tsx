@@ -1,3 +1,5 @@
+import { NextIntlClientProvider } from 'next-intl'
+import enMessages from '../../../messages/en.json'
 import { render, screen, userEvent, waitFor } from '../../test-utils'
 import {
   CompanyFeaturesSection,
@@ -44,6 +46,7 @@ const ASYNC = 'agents.async_subagents'
 const USER_STARTED = 'agents.async_subagents.user_started'
 const NOTICES = 'chat.work_notifications'
 const MAX_CONCURRENT = 'agents.async_subagents.max_concurrent'
+const ROOM_PHOTOS = 'projects.rooms.profile_photos'
 
 function feature(row: Partial<FeatureRow> & { key: string }): FeatureRow {
   return {
@@ -97,6 +100,54 @@ describe('feature settings sections', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.mine.mockResolvedValue({ settings: [] })
+  })
+
+  it('lets the organization use initials in existing rooms while new rooms are disabled', async () => {
+    const roomsOff = offHere('projects.rooms', 'organization')
+    api.organization.mockResolvedValue(screenOf([roomsOff, feature({ key: ROOM_PHOTOS })]))
+    api.putOrganization.mockResolvedValue(
+      screenOf([roomsOff, offHere(ROOM_PHOTOS, 'organization')]),
+    )
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const toggle = await screen.findByRole('switch', { name: '룸 참여자 프로필 사진' })
+    expect(toggle).toBeChecked()
+    expect(screen.getByText(/끄면 사진 대신 이니셜과 색상을 표시합니다/)).toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(api.putOrganization).toHaveBeenCalledWith('org-1', ROOM_PHOTOS, false, VERSION)
+  })
+
+  it('lets a company administrator disable room photos in the English settings screen', async () => {
+    api.company.mockResolvedValue(screenOf([feature({ key: ROOM_PHOTOS })]))
+    api.putCompany.mockResolvedValue(screenOf([offHere(ROOM_PHOTOS, 'company')]))
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <CompanyFeaturesSection tenantId="tenant-1" canEdit />
+      </NextIntlClientProvider>,
+    )
+
+    const toggle = await screen.findByRole('switch', { name: 'Room participant photos' })
+    expect(toggle).toBeChecked()
+    expect(screen.getByText(/Show profile photos to members of the same room/)).toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(api.putCompany).toHaveBeenCalledWith('tenant-1', ROOM_PHOTOS, false, VERSION)
+  })
+
+  it('explains a company photo restriction and prevents enabling photos in the organization', async () => {
+    const blocked = feature({
+      ...offHere(ROOM_PHOTOS, 'company'),
+      source: 'company',
+      allowed_above: false,
+    })
+    api.organization.mockResolvedValue(screenOf([blocked]))
+    render(<OrganizationFeaturesSection orgId="org-1" canEdit />)
+
+    const toggle = await screen.findByRole('switch', { name: '룸 참여자 프로필 사진' })
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription(/회사 정책.*룸 참여자 프로필 사진/)
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(toggle)
+    expect(api.putOrganization).not.toHaveBeenCalled()
   })
 
   it('lets a company admin turn a feature on', async () => {

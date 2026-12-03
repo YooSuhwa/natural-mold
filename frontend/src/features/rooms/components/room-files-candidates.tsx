@@ -28,6 +28,7 @@ export function RoomCandidateFiles({
           roomId={roomId}
           versions={list.data.items}
           candidate
+          assignmentId={assignmentId}
           onChanged={onChanged}
         />
       ) : (

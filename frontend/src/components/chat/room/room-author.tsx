@@ -66,6 +66,8 @@ export function RoomAuthor({ roomId, author, participant, participants, onMentio
         participantId={author.id}
         kind={author.kind}
         avatarRef={author.avatarRef}
+        avatarInitials={author.avatarInitials}
+        avatarColor={author.avatarColor}
         label={name}
       />
       <span className="min-w-0 break-words font-medium text-foreground">{name}</span>
@@ -92,6 +94,11 @@ export function RoomAuthor({ roomId, author, participant, participants, onMentio
   )
   const metadata = (
     <>
+      {current?.kind === 'agent' && current.description && (
+        <p data-room-profile-description className="truncate text-sm" title={current.description}>
+          {current.description}
+        </p>
+      )}
       {role && (
         <p data-room-profile-role className="text-sm text-muted-foreground">
           {role}

@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 export type { RoomCommand, RoomCommandReceipt } from './room-command'
 
+export class RoomSnapshotRequired extends Error {}
+
 const id = z.guid()
 const version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 function optional<T extends z.ZodType>(schema: T) {
@@ -13,6 +15,8 @@ function optional<T extends z.ZodType>(schema: T) {
 const optionalLabel = optional(z.string().min(1))
 const identityFields = {
   avatarRef: optionalLabel,
+  avatarInitials: optionalLabel,
+  avatarColor: optional(z.enum(['mint', 'sky', 'violet', 'amber', 'rose', 'slate'])),
   roleLabel: optionalLabel,
   ownerDisplayName: optionalLabel,
   publicSuffix: optionalLabel,
@@ -40,17 +44,25 @@ const author = z
     )
   })
 
-const participant = z.strictObject({
-  v: z.literal(1),
-  kind: z.enum(['user', 'agent']),
-  id,
-  displayName: z.string().min(1),
-  currentDisplayName: optionalLabel,
-  ...identityFields,
-  isSelf: z.boolean(),
-  canMention: z.boolean(),
-  canRequest: z.boolean(),
-})
+const participant = z
+  .strictObject({
+    v: z.literal(1),
+    kind: z.enum(['user', 'agent']),
+    id,
+    displayName: z.string().min(1),
+    currentDisplayName: optionalLabel,
+    ...identityFields,
+    isSelf: z.boolean(),
+    canMention: z.boolean(),
+    canRequest: z.boolean(),
+    description: optional(
+      z
+        .string()
+        .min(1)
+        .refine((value) => [...value].length <= 160 && !/[\r\n\u2028\u2029]/u.test(value)),
+    ),
+  })
+  .refine((value) => value.description === undefined || value.kind === 'agent')
 
 export const roomMessage = z
   .strictObject({
@@ -95,12 +107,64 @@ export const roomAssignment = z.strictObject({
   canCancel: z.boolean(),
   canPublish: z.boolean(),
   canRetry: z.boolean(),
+  canFollowup: z.boolean().default(false),
 })
+
+const answerToken = z.string().regex(/^[0-9a-f]{64}$/)
+function answerText(maxCodePoints: number) {
+  return z
+    .string()
+    .min(1)
+    .refine((value) => [...value].length <= maxCodePoints)
+}
+const prompt = answerText(8000)
+const roomWaitAnswer = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('text'), prompt, answerToken }),
+  z.strictObject({
+    kind: z.literal('option'),
+    prompt,
+    answerToken,
+    options: z
+      .array(
+        z.strictObject({
+          index: z.number().int().min(0).max(31),
+          label: answerText(200),
+        }),
+      )
+      .min(1)
+      .max(32),
+  }),
+  z.strictObject({
+    kind: z.literal('connection'),
+    answerToken,
+    attempt: z.number().int().min(1).max(2_147_483_647),
+    actions: z
+      .array(z.enum(['retry', 'skip', 'cancel']))
+      .min(1)
+      .max(3),
+  }),
+])
+
+const waitApproval = z.strictObject({
+  approvalId: id,
+  tool: z.enum(['current_datetime', 'naver_search_news']),
+  decisions: z.tuple([z.literal('approve'), z.literal('reject')]),
+})
+
+export const roomProgress = z
+  .strictObject({
+    v: z.literal(1),
+    id,
+    assignmentId: id,
+    version,
+    text: z.string().min(1),
+  })
+  .refine((value) => value.id !== value.assignmentId)
 
 export const roomItem = z
   .strictObject({
     id,
-    kind: z.enum(['wait', 'result', 'file']),
+    kind: z.enum(['wait', 'result', 'file', 'supplement']),
     assignmentId: id.nullish().transform((value) => value ?? null),
     messageId: id.nullish(),
     version,
@@ -116,8 +180,50 @@ export const roomItem = z
     byteSize: optional(z.number().int().nonnegative()),
     sha256: optional(z.string().regex(/^[a-f0-9]{64}$/i)),
     createdAt: optional(z.iso.datetime({ offset: true })),
-    canPublish: z.boolean().optional(),
+    canPublish: optional(z.boolean()),
+    answer: optional(roomWaitAnswer),
+    canDecide: optional(z.literal(true)),
+    approval: optional(waitApproval),
   })
+  .refine(
+    (value) =>
+      !value.canDecide ||
+      (value.kind === 'wait' &&
+        value.status === 'pending' &&
+        !!value.assignmentId &&
+        !!value.waitReason),
+  )
+  .refine(
+    (value) =>
+      !value.approval ||
+      (value.kind === 'wait' &&
+        value.status === 'pending' &&
+        value.canDecide === true &&
+        !!value.assignmentId &&
+        value.waitReason === 'approval' &&
+        value.approval.approvalId === value.id),
+  )
+  .refine((value) => {
+    if (!value.answer) return true
+    const reason = value.answer.kind === 'connection' ? 'connection' : 'question'
+    return (
+      value.kind === 'wait' &&
+      value.status === 'pending' &&
+      value.waitReason === reason &&
+      !!value.assignmentId
+    )
+  })
+  .refine(
+    (value) =>
+      value.kind !== 'supplement' ||
+      (value.status === 'needs_review' &&
+        !!value.assignmentId &&
+        value.version === 1 &&
+        value.body === null &&
+        !value.messageId &&
+        !value.createdAt &&
+        value.canPublish === undefined),
+  )
   .refine((value) => !value.waitReason || value.kind === 'wait')
   .refine((value) => !value.canPublish || (value.kind === 'result' && value.status === 'preview'))
   .refine(
@@ -141,16 +247,19 @@ export const roomPage = roomScope.extend({
   messages: z.array(roomMessage),
   assignments: z.array(roomAssignment),
   items: z.array(roomItem),
+  progress: z.array(roomProgress).default([]),
   participants: z.array(participant),
   cursor: roomCursor,
   nextCursor: roomCursor.nullish().transform((value) => value ?? null),
 })
 
+export { author as roomTimelineAuthor }
+
 export type RoomTimelineAuthor = z.infer<typeof author>
-export type RoomMessageAuthor = RoomTimelineAuthor
 export type RoomRosterEntry = z.infer<typeof participant>
-export type RoomChatParticipant = RoomRosterEntry
 export type RoomTimelineMessage = z.infer<typeof roomMessage>
 export type RoomTimelineAssignment = z.infer<typeof roomAssignment>
+export type RoomWaitAnswer = z.infer<typeof roomWaitAnswer>
+export type RoomTimelineProgress = z.infer<typeof roomProgress>
 export type RoomTimelineItem = z.infer<typeof roomItem>
 export type RoomPage = z.infer<typeof roomPage>

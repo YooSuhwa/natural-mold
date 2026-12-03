@@ -25,14 +25,8 @@ const newer: RoomFileVersion = {
   sha256: '2'.repeat(64),
 }
 const changed = vi.fn()
-const renderList = (versions: RoomFileVersion[], candidate = true, canRevoke = false) => (
-  <RoomFilesList
-    roomId="room"
-    versions={versions}
-    candidate={candidate}
-    canRevoke={canRevoke}
-    onChanged={changed}
-  />
+const renderList = (versions: RoomFileVersion[], candidate = true) => (
+  <RoomFilesList roomId="room" versions={versions} candidate={candidate} onChanged={changed} />
 )
 beforeEach(() => vi.resetAllMocks())
 
@@ -85,7 +79,16 @@ it('discards a protected preview with the row when the projection withdraws V1',
 it('revalidates and withdraws only the selected public version after explicit confirmation', async () => {
   const page = render(renderList([newer, version], false))
   expect(screen.queryByRole('button', { name: '공개 철회' })).not.toBeInTheDocument()
-  page.rerender(renderList([newer, version], false, true))
+  page.rerender(
+    renderList(
+      [
+        { ...newer, can_revoke: false },
+        { ...version, can_revoke: true },
+      ],
+      false,
+    ),
+  )
+  expect(screen.getAllByRole('button', { name: '공개 철회' })).toHaveLength(1)
   const target = screen
     .getAllByRole('listitem')
     .find((node) => node.getAttribute('data-moldy-file-version-id') === version.id)

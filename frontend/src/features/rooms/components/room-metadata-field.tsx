@@ -12,13 +12,25 @@ import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  PublishedInstructionFiles,
+  SelectInstructionFiles,
+  type InstructionFiles,
+} from './room-metadata-files'
+import { useRoomFileVersions } from '@/lib/hooks/use-room-files'
 import { ApiError } from '@/lib/api/errors'
 import { currentOrgScope, signalForOrgScope } from '@/lib/org-scope/org-scope-signal'
 import type { RoomDetail } from '@/lib/types/room'
 
 type Field = RoomMetadataInput['field']
 type Notice = 'saved' | 'conflict' | 'denied' | 'blocked' | 'retry'
-type Draft = { text: string; version: number; requestId?: string }
+type Draft = {
+  text: string
+  version: number
+  requestId?: string
+  initialPins?: readonly string[]
+  fileVersionIds?: string[]
+}
 const limits = { name: 200, purpose: 2_000, instructions: 16_000 }
 
 interface FieldProps {
@@ -27,7 +39,39 @@ interface FieldProps {
   onRefresh: () => Promise<void>
 }
 
-export function RoomMetadataField({ room, field, onRefresh }: FieldProps) {
+export function RoomMetadataField(props: FieldProps) {
+  const pins = props.room.instruction_file_version_ids
+  if (props.field === 'instructions' && pins !== undefined) {
+    return <InstructionField {...props} pins={pins} />
+  }
+  return <ProtectedField {...props} />
+}
+
+function InstructionField({ pins, onRefresh, ...props }: FieldProps & { pins: string[] }) {
+  const { room } = props
+  const mayEdit =
+    room.textCommandsAvailable === true &&
+    !room.archived_at &&
+    room.permissions.includes('can_edit_room')
+  const enabled = mayEdit || pins.length > 0
+  const list = useRoomFileVersions(room.id, enabled)
+  return (
+    <ProtectedField
+      {...props}
+      files={{ pins, versions: list.data?.items, failed: list.isError }}
+      onRefresh={async () => {
+        await Promise.all([onRefresh(), ...(enabled ? [list.refetch()] : [])])
+      }}
+    />
+  )
+}
+
+function ProtectedField({
+  room,
+  field,
+  onRefresh,
+  files,
+}: FieldProps & { files?: InstructionFiles }) {
   const t = useTranslations('roomMetadata')
   const version = field === 'instructions' ? room.instruction_version : room.metadata_version
   const value = room[field]
@@ -47,6 +91,7 @@ export function RoomMetadataField({ room, field, onRefresh }: FieldProps) {
     return (
       <SettingsSectionCard title={t(`fields.${field}`)}>
         <p className="whitespace-pre-wrap break-words text-sm">{value || t(`empty.${field}`)}</p>
+        {files && <PublishedInstructionFiles files={files} />}
       </SettingsSectionCard>
     )
   }
@@ -56,6 +101,7 @@ export function RoomMetadataField({ room, field, onRefresh }: FieldProps) {
       roomId={room.id}
       field={field}
       value={value ?? ''}
+      files={files}
       version={version}
       onRefresh={onRefresh}
     />
@@ -67,11 +113,13 @@ function EditableRoomField({
   field,
   value,
   version,
+  files,
   onRefresh,
 }: {
   roomId: string
   field: Field
   value: string
+  files?: InstructionFiles
   version: number
   onRefresh: () => Promise<void>
 }) {
@@ -85,15 +133,24 @@ function EditableRoomField({
   const stale = !!draft && !draft.requestId && version !== draft.version
   const conflict = stale || notice === 'conflict'
   const feedback = conflict ? 'conflict' : notice
+  const selectedPins = draft?.fileVersionIds ?? draft?.initialPins ?? []
+  const visiblePins = selectedPins.filter(
+    (pin) =>
+      files?.versions?.some((file) => file.id === pin) &&
+      (draft?.fileVersionIds !== undefined ||
+        draft?.version !== version ||
+        files.pins.includes(pin)),
+  )
+  const missingPins = visiblePins.length !== selectedPins.length
 
   function begin() {
-    setDraft({ text: value, version })
+    setDraft({ text: value, version, initialPins: files?.pins })
     setNotice(null)
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft || pending.current || conflict || !draft.text.trim()) return
+    if (!draft || pending.current || conflict || missingPins || !draft.text.trim()) return
     const requestId = draft.requestId ?? crypto.randomUUID()
     const control = new AbortController()
     pending.current = control
@@ -105,7 +162,12 @@ function EditableRoomField({
     try {
       await submitRoomMetadata(
         roomId,
-        { field, text: draft.text, expectedVersion: draft.version },
+        {
+          field,
+          text: draft.text,
+          expectedVersion: draft.version,
+          ...(draft.fileVersionIds !== undefined && { fileVersionIds: draft.fileVersionIds }),
+        },
         requestId,
         signal,
       )
@@ -142,7 +204,11 @@ function EditableRoomField({
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       const characters = Array.from(event.target.value)
       // Match the server's Unicode code-point limits, including two-unit emoji.
-      setDraft({ text: characters.slice(0, limits[field]).join(''), version: draft.version })
+      setDraft({
+        ...draft,
+        text: characters.slice(0, limits[field]).join(''),
+        requestId: undefined,
+      })
       if (notice !== 'conflict') setNotice(null)
     },
   }
@@ -169,13 +235,25 @@ function EditableRoomField({
             {fieldLabel}
           </label>
           {field === 'name' ? <Input {...fieldProps} /> : <Textarea {...fieldProps} rows={4} />}
+          {files && (
+            <SelectInstructionFiles
+              files={files}
+              selected={visiblePins}
+              busy={busy}
+              missing={!!files.versions && missingPins}
+              onChange={(ids) => {
+                setDraft({ ...draft, fileVersionIds: ids, requestId: undefined })
+                if (notice !== 'conflict') setNotice(null)
+              }}
+            />
+          )}
           <div className="flex flex-wrap gap-2">
             {conflict ? (
               <Button type="button" size="sm" variant="outline" disabled={busy} onClick={begin}>
                 {t('reload')}
               </Button>
             ) : (
-              <Button type="submit" size="sm" disabled={busy || !draft.text.trim()}>
+              <Button type="submit" size="sm" disabled={busy || missingPins || !draft.text.trim()}>
                 {t('save')}
               </Button>
             )}
@@ -196,6 +274,7 @@ function EditableRoomField({
       ) : (
         <p className="whitespace-pre-wrap break-words text-sm">{value || t(`empty.${field}`)}</p>
       )}
+      {!draft && files && <PublishedInstructionFiles files={files} />}
       {feedback && (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
           {t(`notice.${feedback}`)}

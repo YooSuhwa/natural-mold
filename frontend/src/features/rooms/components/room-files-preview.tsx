@@ -13,6 +13,7 @@ interface PreviewProps {
   roomId: string
   version: RoomFileVersion
   candidate?: boolean
+  publishRequestId?: string
   onClose: () => void
   onPublished?: () => void
 }
@@ -32,6 +33,7 @@ function VerifiedPreview({
   roomId,
   version,
   candidate = false,
+  publishRequestId,
   onClose,
   onPublished,
 }: PreviewProps) {
@@ -67,7 +69,7 @@ function VerifiedPreview({
     if (content === null || !candidate || !onPublished || publishController.current) return
     const controller = new AbortController()
     publishController.current = controller
-    requestId.current ??= crypto.randomUUID()
+    requestId.current ??= publishRequestId ?? crypto.randomUUID()
     setPublishing(true)
     setPublishFailed(false)
     try {

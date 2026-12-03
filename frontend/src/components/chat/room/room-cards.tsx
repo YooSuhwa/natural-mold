@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState, type ReactNode } from 'react'
 import { ChevronRightIcon, FileTextIcon, RotateCcwIcon, SquareIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Badge } from '@/components/ui/badge'
@@ -8,6 +8,11 @@ import type {
   RoomTimelineAssignment,
   RoomTimelineItem,
 } from '@/lib/ag-ui/room-types'
+import {
+  RoomCardFollowup,
+  type RoomFollowupAction,
+  type RoomFollowupStatus,
+} from './room-cards-followup'
 import { useRoomParticipantLabel } from './room-author-label'
 
 export interface RoomRequestCardsProps {
@@ -16,10 +21,12 @@ export interface RoomRequestCardsProps {
   messageVersion: number
   assignments: readonly RoomTimelineAssignment[]
   items?: readonly RoomTimelineItem[]
+  renderInlineWait?: (item: RoomTimelineItem) => ReactNode
   participants?: readonly RoomRosterEntry[]
   onOpenAssignment?: (assignmentId: string) => void
   onCancelAssignment?: AssignmentAction
   onRequestAgain?: AssignmentAction
+  onFollowup?: RoomFollowupAction
   onOpenFile?: (fileVersionId: string) => void
   onOpenResultMessage?: (messageId: string) => void
 }
@@ -84,6 +91,12 @@ function AssignmentActionButton({
       )}
     </div>
   )
+}
+
+interface FollowupReceipt {
+  assignmentId: string
+  clientRequestId: string
+  status: RoomFollowupStatus | null
 }
 
 const statusColors = {
@@ -172,6 +185,39 @@ function PublishedItem({
 export function RoomRequestCards({
   requestId,
   messageId,
+  assignments,
+  ...actions
+}: RoomRequestCardsProps) {
+  const t = useTranslations('roomTimeline.assignments')
+  const tasks = new Map<string, RoomTimelineAssignment[]>()
+  for (const assignment of assignments) {
+    if (assignment.requestId !== requestId || assignment.messageId !== messageId) continue
+    const attempts = tasks.get(assignment.taskId)
+    if (attempts) attempts.push(assignment)
+    else tasks.set(assignment.taskId, [assignment])
+  }
+  if (!tasks.size) return null
+  return (
+    <div data-room-request-id={requestId} className="moldy-muted-panel min-w-0">
+      <ul aria-label={t('label')} className="divide-y divide-border">
+        {Array.from(tasks, ([taskId, attempts]) => {
+          const canReadReceipt = Boolean(
+            actions.onFollowup && attempts.some((a) => a.detailAllowed || a.canFollowup),
+          )
+          return (
+            <RoomTaskCards
+              key={`${taskId}:${canReadReceipt}`}
+              {...actions}
+              assignments={attempts}
+            />
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function RoomTaskCards({
   messageVersion,
   assignments,
   items = [],
@@ -179,102 +225,137 @@ export function RoomRequestCards({
   onOpenAssignment,
   onCancelAssignment,
   onRequestAgain,
+  onFollowup,
+  renderInlineWait,
   onOpenFile,
   onOpenResultMessage,
-}: RoomRequestCardsProps) {
+}: Omit<RoomRequestCardsProps, 'requestId' | 'messageId'>) {
   const t = useTranslations('roomTimeline.assignments')
   const label = useRoomParticipantLabel()
-  const matched = assignments.filter(
-    (assignment) => assignment.requestId === requestId && assignment.messageId === messageId,
-  )
-  if (matched.length === 0) return null
+  const [receipt, setReceipt] = useState<FollowupReceipt | null>(null)
+  // A successful follow-up can replace its source attempt before the receipt arrives.
+  // Keep only the verified disposition with its request and task, never the instruction.
+  const receive: RoomFollowupAction | undefined =
+    onFollowup &&
+    (async (source, text, id) => {
+      setReceipt({ assignmentId: source.id, clientRequestId: id, status: null })
+      const status = await onFollowup(source, text, id)
+      setReceipt((current) => (current?.clientRequestId === id ? { ...current, status } : current))
+      return status
+    })
   return (
-    <ul
-      aria-label={t('label')}
-      className="moldy-muted-panel min-w-0 divide-y divide-border"
-      data-room-request-id={requestId}
-    >
-      {matched.map((assignment) => {
+    <li className="min-w-0">
+      {assignments.map((assignment) => {
         const name = label(assignment.assignee, participants)
         const number = assignment.attemptNo
         const status =
           assignment.status === 'running' && assignment.waitReason ? 'waiting' : assignment.status
+        const newAttempt = ['completed', 'failed', 'canceled', 'rejected'].includes(
+          assignment.status,
+        )
         const color = statusColors[status]
         const reason = assignment.waitReason
         return (
-          <li key={assignment.id} className="min-w-0">
-            <article
-              className="grid min-w-0 gap-2 p-3"
-              data-room-assignment-id={assignment.id}
-              data-room-assignment-status={assignment.status}
-            >
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="min-w-0 text-sm font-medium wrap-anywhere">{name}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {t('attempt', { number })}
-                </span>
-                <Badge variant="secondary" className={color && `moldy-status-soft ${color}`}>
-                  {t(`status.${status}`)}
-                </Badge>
-              </div>
-              {reason && localizedReasons.has(reason) && (
-                <p className="text-sm text-muted-foreground">{t(`wait.${reason}`)}</p>
-              )}
-              {items
-                .filter((item) => item.assignmentId === assignment.id)
-                .map((item) => (
+          <article
+            key={assignment.id}
+            className="grid min-w-0 gap-2 p-3"
+            data-room-assignment-id={assignment.id}
+            data-room-assignment-status={assignment.status}
+          >
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="min-w-0 text-sm font-medium wrap-anywhere">{name}</span>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {t('attempt', { number })}
+              </span>
+              <Badge variant="secondary" className={color && `moldy-status-soft ${color}`}>
+                {t(`status.${status}`)}
+              </Badge>
+            </div>
+            {reason && localizedReasons.has(reason) && (
+              <p className="text-sm text-muted-foreground">{t(`wait.${reason}`)}</p>
+            )}
+            {items
+              .filter((item) => item.assignmentId === assignment.id)
+              .map((item) =>
+                item.kind === 'wait' ? (
+                  <Fragment key={`${item.id}:${item.version}`}>{renderInlineWait?.(item)}</Fragment>
+                ) : (
                   <PublishedItem
                     key={item.id}
                     item={item}
                     onOpenFile={onOpenFile}
                     onOpenResultMessage={onOpenResultMessage}
                   />
-                ))}
-              {!assignment.detailAllowed && (
-                <p className="text-xs text-muted-foreground">{t('restricted')}</p>
+                ),
               )}
-              {((assignment.detailAllowed && onOpenAssignment) ||
-                (assignment.canCancel && onCancelAssignment) ||
-                (assignment.canRetry && onRequestAgain)) && (
-                <div className="flex flex-wrap gap-x-3 gap-y-1">
-                  {assignment.detailAllowed && onOpenAssignment && (
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="px-0"
-                      data-room-action="open-assignment"
-                      aria-label={t('details', { name, number })}
-                      onClick={() => onOpenAssignment(assignment.id)}
-                    >
-                      {t('open')}
-                      <ChevronRightIcon aria-hidden="true" />
-                    </Button>
-                  )}
-                  {assignment.canCancel && onCancelAssignment && (
-                    <AssignmentActionButton
-                      key={`cancel:${assignment.id}`}
-                      action="cancel"
-                      assignment={assignment}
-                      name={name}
-                      onAction={onCancelAssignment}
-                    />
-                  )}
-                  {assignment.canRetry && onRequestAgain && (
-                    <AssignmentActionButton
-                      key={`retry:${assignment.id}:${messageVersion}`}
-                      action="retry"
-                      assignment={assignment}
-                      name={name}
-                      onAction={onRequestAgain}
-                    />
-                  )}
-                </div>
-              )}
-            </article>
-          </li>
+            {!assignment.detailAllowed && (
+              <p className="text-xs text-muted-foreground">{t('restricted')}</p>
+            )}
+            {((assignment.detailAllowed && onOpenAssignment) ||
+              (assignment.canCancel && onCancelAssignment) ||
+              (assignment.canRetry && onRequestAgain)) && (
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {assignment.detailAllowed && onOpenAssignment && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="px-0"
+                    data-room-action="open-assignment"
+                    aria-label={t('details', { name, number })}
+                    onClick={() => onOpenAssignment(assignment.id)}
+                  >
+                    {t('open')}
+                    <ChevronRightIcon aria-hidden="true" />
+                  </Button>
+                )}
+                {assignment.canCancel && onCancelAssignment && (
+                  <AssignmentActionButton
+                    key={`cancel:${assignment.id}`}
+                    action="cancel"
+                    assignment={assignment}
+                    name={name}
+                    onAction={onCancelAssignment}
+                  />
+                )}
+                {assignment.canRetry && onRequestAgain && (
+                  <AssignmentActionButton
+                    key={`retry:${assignment.id}:${messageVersion}`}
+                    action="retry"
+                    assignment={assignment}
+                    name={name}
+                    onAction={onRequestAgain}
+                  />
+                )}
+              </div>
+            )}
+            {assignment.canFollowup && receive && (
+              <RoomCardFollowup
+                key={newAttempt ? 'new-attempt' : 'supplement'}
+                assignment={assignment}
+                name={name}
+                newAttempt={newAttempt}
+                onFollowup={receive}
+              />
+            )}
+          </article>
         )
       })}
-    </ul>
+      {receipt?.status && (
+        <p
+          role="status"
+          className="px-3 pb-2 text-xs text-muted-foreground"
+          data-room-followup-status={receipt.status}
+          data-room-followup-client-request-id={receipt.clientRequestId}
+          data-room-followup-assignment-id={
+            assignments.some((a) => a.id === receipt.assignmentId)
+              ? receipt.assignmentId
+              : undefined
+          }
+        >
+          {t(`followup.${receipt.status}`)}
+        </p>
+      )}
+    </li>
   )
 }

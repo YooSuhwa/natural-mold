@@ -69,9 +69,31 @@ export function ApprovalRequestCard({
   const decide = useDecideApproval()
   const pending = request.status === 'pending'
   const room = request.source === 'room'
+  const onlyAction = request.actions.length === 1 ? request.actions[0] : undefined
+  const projectedTool =
+    room &&
+    pending &&
+    request.kind === 'tool' &&
+    request.room_id &&
+    request.assignment_id &&
+    new Date(request.expires_at) > now &&
+    onlyAction &&
+    onlyAction.args === null &&
+    onlyAction.description === null &&
+    onlyAction.allowed_decisions.length === 2 &&
+    onlyAction.allowed_decisions.includes('approve') &&
+    onlyAction.allowed_decisions.includes('reject')
+      ? onlyAction.name
+      : null
+  const toolLabel =
+    projectedTool === 'current_datetime'
+      ? t('roomClockAction')
+      : projectedTool === 'naver_search_news'
+        ? t('roomNewsAction')
+        : null
   const actions: ApprovalAction[] = room
     ? request.actions.map((action, index) => ({
-        name: t('roomAction', { number: index + 1 }),
+        name: toolLabel ?? t('roomAction', { number: index + 1 }),
         description: null,
         args: null,
         allowed_decisions: action.allowed_decisions.filter(
@@ -139,7 +161,13 @@ export function ApprovalRequestCard({
           <span>{t(`reasons.${request.reason}`)}</span>
         ) : null}
       </div>
-      {room ? <p className="mb-3 text-sm text-muted-foreground">{t('roomActionPrivacy')}</p> : null}
+      {room ? (
+        <p className="mb-3 text-sm text-muted-foreground">
+          {projectedTool === 'naver_search_news'
+            ? t('roomNewsPrivacy')
+            : t(toolLabel ? 'roomClockPrivacy' : 'roomActionPrivacy')}
+        </p>
+      ) : null}
       <ol className="space-y-3">
         {actions.map((action, index) => (
           <ActionRow

@@ -10,12 +10,14 @@ import { RoomFilesUpload } from './room-files-upload'
 export function RoomFilesPanel({
   roomId,
   canEdit,
-  canRevoke,
+  onOpenAssignment,
+  canOpenAssignment,
   resetGeneration = 0,
 }: {
   roomId: string
   canEdit: boolean
-  canRevoke: boolean
+  onOpenAssignment?: (id: string) => void
+  canOpenAssignment?: (id: string) => boolean
   resetGeneration?: number
 }) {
   const t = useTranslations('roomFiles')
@@ -28,7 +30,9 @@ export function RoomFilesPanel({
           <RoomFilesList
             roomId={roomId}
             versions={list.data.items}
-            canRevoke={canRevoke}
+            canEdit={canEdit}
+            onOpenAssignment={onOpenAssignment}
+            canOpenAssignment={canOpenAssignment}
             onChanged={onChanged}
           />
           {canEdit && (

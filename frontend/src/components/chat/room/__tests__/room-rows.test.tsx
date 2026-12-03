@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, waitFor, within } from '../../../../../tests/test-utils'
-import type { RoomRosterEntry, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
+import type {
+  RoomRosterEntry,
+  RoomTimelineAssignment,
+  RoomTimelineMessage,
+} from '@/lib/ag-ui/room-types'
 import { RoomMessageRow, type RoomMessageRowProps } from '../room-rows'
 import { RoomAuthor } from '../room-author'
 import { RoomParticipantAvatar } from '../room-author-avatar'
@@ -48,24 +52,39 @@ const basic: RoomMessageRowProps = {
 }
 
 describe('projected room messages', () => {
-  it('loads only the matching room, author kind and participant avatar, and falls back when access expires', () => {
+  it('replaces revoked or failed photos with projected initials and color', () => {
+    const personId = '1c8647f7-abdd-4f1d-a99b-677d68366453'
+    const roomId = '10260a7a-d999-4298-b4c7-f965193f60dc'
     const props = {
-      roomId: 'r',
+      roomId,
       kind: writer.kind,
-      participantId: writer.id,
+      participantId: personId,
       label: writer.displayName,
+      avatarInitials: 'ㄷㅇ',
+      avatarColor: 'violet' as const,
     }
-    const path = `/api/rooms/r/authors/agent/${writer.id}/avatar`
+    const path = '/api/rooms/' + roomId + '/authors/agent/' + personId + '/avatar'
+    const ref = path + '?v=1234567890abcdef'
     const view = render(
-      <RoomParticipantAvatar {...props} avatarRef={path.replace('/r/', '/other/')} />,
+      <RoomParticipantAvatar {...props} avatarRef={ref.replace(roomId, personId)} />,
     )
     expect(document.querySelector('img')).toBeNull()
-    view.rerender(<RoomParticipantAvatar {...props} avatarRef={path} />)
+    view.rerender(<RoomParticipantAvatar {...props} avatarRef={ref} />)
     const avatar = screen.getByRole('img', { name: writer.displayName })
-    expect(avatar.getAttribute('src')).toMatch(/\/api\/rooms\/r\/authors\/agent\/b\/avatar$/)
+    expect(avatar.getAttribute('src')).toEqual(expect.stringContaining(ref))
     fireEvent.error(avatar)
     expect(document.querySelector('img')).toBeNull()
-    expect(screen.getByRole('img', { name: writer.displayName })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: writer.displayName })).toHaveTextContent('ㄷㅇ')
+    expect(screen.getByRole('img')).toHaveClass('moldy-user-avatar-violet')
+    view.rerender(<RoomParticipantAvatar {...props} avatarRef={undefined} />)
+    view.rerender(<RoomParticipantAvatar {...props} avatarRef={ref} />)
+    expect(document.querySelector('img')).toBeInTheDocument()
+    view.rerender(
+      <RoomParticipantAvatar {...props} kind="anonymous" label="익명" avatarRef={ref} />,
+    )
+    expect(screen.getByRole('img', { name: '익명' })).not.toHaveTextContent('ㄷㅇ')
+    expect(screen.getByRole('img')).not.toHaveClass('moldy-user-avatar-violet')
+    expect(document.querySelector('img')).toBeNull()
   })
 
   it('uses the server author and explicit recipients, replacing all previous identity, text and actions for an anonymous tombstone', () => {
@@ -116,7 +135,7 @@ describe('projected room messages', () => {
           currentDisplayName: writer.displayName,
           avatarRef: '/api/auth/me/avatar-image',
         }}
-        participant={writer}
+        participant={{ ...writer, description: '문서의 근거를 확인합니다.' }}
         participants={basic.participants}
         onMention={mention}
       />,
@@ -127,6 +146,10 @@ describe('projected room messages', () => {
     await user.keyboard('{Enter}')
     const profile = await screen.findByRole('dialog')
     expect(within(profile).getByText('게시 당시 이름 · 전 이름')).toBeInTheDocument()
+    expect(profile.querySelector('[data-room-profile-role]')).toHaveTextContent('작성')
+    expect(profile.querySelector('[data-room-profile-description]')).toHaveTextContent(
+      '문서의 근거를 확인합니다.',
+    )
     expect(profile.querySelector('[data-room-profile-name]')).toHaveTextContent('다온 · 작성')
     expect(document.querySelector('img')).toBeNull()
     expect(mention).not.toHaveBeenCalled()
@@ -137,6 +160,36 @@ describe('projected room messages', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: '담당자로 선택' }),
     )
     expect(mention).toHaveBeenCalledWith(writer.id, 'agent')
+  })
+
+  it('sends follow-ups only to the selected attempt in the related row and displays its acknowledged disposition', async () => {
+    const user = userEvent.setup()
+    const onFollowup = vi.fn().mockResolvedValue('held')
+    const target: RoomTimelineAssignment = {
+      id: 'attempt',
+      requestId: 'request',
+      messageId: message.id,
+      taskId: 'task',
+      attemptNo: 1,
+      version: 1,
+      status: 'running',
+      waitReason: null,
+      assignee: writer,
+      detailAllowed: true,
+      canCancel: false,
+      canPublish: false,
+      canRetry: false,
+      canFollowup: true,
+    }
+    const other = { ...target, id: 'another-attempt', messageId: 'another-message' }
+    render(<RoomMessageRow {...basic} assignments={[other, target]} onFollowup={onFollowup} />)
+    const button = screen.getByRole('button', { name: /보충 지시/ })
+    await user.click(button)
+    await user.type(screen.getByRole('textbox'), '새 자료')
+    await user.click(screen.getByRole('button', { name: '지시 보내기' }))
+    expect(onFollowup).toHaveBeenCalledWith(target, '새 자료', expect.any(String))
+    expect(document.querySelector('[data-room-followup-status="held"]')).toBeInTheDocument()
+    expect(screen.queryByText('새 자료')).not.toBeInTheDocument()
   })
 
   it('retains the request identity on a lost edit receipt, keeps unaccepted text out of the timeline, and closes the draft on version change', async () => {

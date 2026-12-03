@@ -8,12 +8,17 @@ import { Button } from '@/components/ui/button'
 import { roomFilesApi } from '@/lib/api/room-files'
 import type { RoomFileVersion } from '@/lib/types/room-file'
 import { formatDisplayBytes } from '@/lib/utils/display-format'
+import { useRoomFileSelection } from './room-file-selection'
+import { RoomFileMetadata, RoomFileRename } from './room-files-metadata'
 import { RoomFilePreview } from './room-files-preview'
 
 interface Actions {
   roomId: string
   candidate?: boolean
-  canRevoke?: boolean
+  assignmentId?: string
+  canEdit?: boolean
+  onOpenAssignment?: (id: string) => void
+  canOpenAssignment?: (id: string) => boolean
   onChanged: () => void
 }
 
@@ -22,10 +27,20 @@ export function RoomFilesList({
   ...actions
 }: Actions & { versions: readonly RoomFileVersion[] }) {
   const t = useTranslations('roomFiles')
+  const heads = new Map<string, number>()
+  if (actions.canEdit)
+    for (const version of versions) {
+      heads.set(version.file_id, Math.max(heads.get(version.file_id) ?? 0, version.version))
+    }
   return versions.length > 0 ? (
     <ul className="divide-y divide-border">
       {versions.map((version) => (
-        <FileRow key={`${version.id}/${version.sha256}`} {...actions} version={version} />
+        <FileRow
+          key={`${version.id}/${version.sha256}`}
+          {...actions}
+          latest={heads.get(version.file_id) === version.version}
+          version={version}
+        />
       ))}
     </ul>
   ) : (
@@ -39,11 +54,22 @@ function FileRow({
   roomId,
   version,
   candidate = false,
-  canRevoke = false,
+  assignmentId,
+  canEdit = false,
+  onOpenAssignment,
+  canOpenAssignment,
+  latest,
   onChanged,
-}: Actions & { version: RoomFileVersion }) {
+}: Actions & { version: RoomFileVersion; latest: boolean }) {
+  const canRevoke = !candidate && version.can_revoke === true
   const t = useTranslations('roomFiles')
+  const selection = useRoomFileSelection()
+  const review = selection?.review
+  const controlledCandidate = Boolean(candidate && assignmentId && selection)
   const [action, setAction] = useState<'preview' | 'withdraw' | null>(null)
+  const selected = controlledCandidate
+    ? review?.assignmentId === assignmentId && review?.versionId === version.id
+    : action === 'preview'
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<'download' | 'withdraw' | null>(null)
   const requestId = useRef<string | null>(null)
@@ -98,9 +124,35 @@ function FileRow({
               size: formatDisplayBytes(version.byte_size),
             })}
           </p>
+          {!candidate && (
+            <RoomFileMetadata
+              version={version}
+              onOpenAssignment={
+                version.related_assignment_id && canOpenAssignment?.(version.related_assignment_id)
+                  ? onOpenAssignment
+                  : undefined
+              }
+            />
+          )}
         </div>
         <div className="flex flex-wrap gap-1">
-          <Button type="button" variant="outline" size="sm" onClick={() => setAction('preview')}>
+          {canEdit && !candidate && (
+            <RoomFileRename
+              roomId={roomId}
+              version={version}
+              latest={latest}
+              onChanged={onChanged}
+            />
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (candidate && assignmentId && selection) selection.open(assignmentId, version.id)
+              else setAction('preview')
+            }}
+          >
             {t('preview')}
           </Button>
           {!candidate && (
@@ -132,12 +184,16 @@ function FileRow({
           {t('downloadFailed')}
         </p>
       )}
-      {action === 'preview' && (
+      {selected && (
         <RoomFilePreview
           roomId={roomId}
           version={version}
           candidate={candidate}
-          onClose={() => setAction(null)}
+          publishRequestId={controlledCandidate ? review?.requestId : undefined}
+          onClose={() => {
+            if (controlledCandidate) selection?.close()
+            else setAction(null)
+          }}
           onPublished={candidate ? onChanged : undefined}
         />
       )}

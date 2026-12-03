@@ -11,13 +11,14 @@ import {
   RoomReadDenied,
   RoomSnapshotRequired,
 } from './room-observation'
-import type { RoomTimelineStore } from './room-store'
+import type { RoomReadScope, RoomTimelineStore } from './room-store'
+import type { RoomTimelineItem } from './room-types'
 
 function roomPath(roomId: string): string {
   return `/api/rooms/${encodeURIComponent(roomId)}`
 }
 
-function observationPath(store: RoomTimelineStore): string {
+function observationPath(store: RoomReadScope): string {
   const path = roomPath(store.roomId)
   return store.assignmentId ? `${path}/assignments/${encodeURIComponent(store.assignmentId)}` : path
 }
@@ -244,12 +245,54 @@ export async function submitRoomCommand(
     const receipt = await readRoomReceipt(
       verifiedStream(response, scoped),
       roomId,
-      command.operation,
+      command,
       clientRequestId,
     )
     scoped.throwIfAborted()
     return receipt
   } finally {
     reader.abort()
+  }
+}
+
+/** An inline action reads one current detail snapshot without opening a second observation. */
+export async function loadRoomInlineWait(
+  roomId: string,
+  assignmentId: string,
+  waitId: string,
+  version: number,
+  lifetime: AbortSignal,
+): Promise<RoomTimelineItem | null> {
+  const scope = { roomId, assignmentId }
+  const path = `${observationPath(scope)}/snapshot`
+  const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
+  signal.throwIfAborted()
+  try {
+    const response = await checkedGet(path, signal, 'application/json')
+    const page = readRoomPage(scope, await response.json())
+    signal.throwIfAborted()
+    if (
+      !page.assignments.some(
+        (assignment) => assignment.id === assignmentId && assignment.detailAllowed,
+      )
+    ) {
+      return null
+    }
+    return (
+      page.items.find(
+        (item) =>
+          item.kind === 'wait' &&
+          item.id === waitId &&
+          item.assignmentId === assignmentId &&
+          item.status === 'pending' &&
+          item.version === version &&
+          item.canDecide === true &&
+          (item.answer !== undefined || item.approval !== undefined),
+      ) ?? null
+    )
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof RoomReadDenied) return null
+    throw error
   }
 }

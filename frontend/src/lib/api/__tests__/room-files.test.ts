@@ -19,6 +19,13 @@ const version: RoomFileVersion = {
   sha256: createHash('sha256').update(body).digest('hex'),
   created_at: '2026-12-03T05:24:30Z',
 }
+const shared = {
+  ...version,
+  source_kind: 'reference',
+  author: null,
+  related_assignment_id: null,
+  can_revoke: false,
+}
 const base = `http://localhost:8001/api/rooms/${room}/files`
 const fetcher = vi.fn<typeof fetch>()
 
@@ -36,7 +43,7 @@ afterEach(() => {
 it('reads only the visible version projection from the selected room or assignment', async () => {
   fetcher.mockResolvedValueOnce(Response.json({ items: [version] }))
   fetcher.mockResolvedValueOnce(
-    Response.json({ items: [{ ...version, source_conversation_id: room }] }),
+    Response.json({ items: [{ ...shared, source_conversation_id: room }] }),
   )
   await expect(roomFilesApi.candidates(room, assignment)).resolves.toEqual({ items: [version] })
   expect(fetcher.mock.calls[0][0]).toBe(`${base}/candidates?assignment_id=${assignment}`)
@@ -46,7 +53,7 @@ it('reads only the visible version projection from the selected room or assignme
 
 it('previews the exact protected candidate bytes and publishes the selected version and hash', async () => {
   fetcher.mockResolvedValueOnce(new Response(body))
-  fetcher.mockResolvedValueOnce(Response.json(version))
+  fetcher.mockResolvedValueOnce(Response.json(shared))
   await expect(roomFilesApi.preview(room, version, true)).resolves.toBe(body)
   await roomFilesApi.publish(room, version, command)
   expect(fetcher.mock.calls[0][0]).toBe(`${base}/candidates/${version.id}/preview`)
@@ -83,7 +90,7 @@ it('registers a successor under a stable command ID, then withdraws just that ve
   const file = Object.assign(new File([body], version.name), {
     arrayBuffer: async () => bytes.buffer,
   })
-  fetcher.mockResolvedValueOnce(Response.json(version))
+  fetcher.mockResolvedValueOnce(Response.json(shared))
   await roomFilesApi.register(room, file, command, version)
   const [path, init] = fetcher.mock.calls[0]
   expect(path).toBe(base)
@@ -116,4 +123,18 @@ it('refuses unsupported uploads and drops a file prepared under a retired organi
     name: 'AbortError',
   })
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('renames the reviewed version under the same file without sending or reading its bytes', async () => {
+  const renamed = { ...shared, id: assignment, name: '수정된 이름.md', version: 3 }
+  fetcher.mockResolvedValueOnce(Response.json(renamed))
+  await expect(roomFilesApi.rename(room, version, '새 이름.md', command)).resolves.toEqual(renamed)
+  const [path, request] = fetcher.mock.calls[0]
+  expect(path).toBe(`${base}/${version.id}/rename`)
+  expect(request?.method).toBe('POST')
+  expect(JSON.parse(String(request?.body))).toEqual({
+    name: '새 이름.md',
+    expected_version: 1,
+    client_request_id: command,
+  })
 })

@@ -14,9 +14,21 @@ import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { ROOM_POST_LIMITS } from '@/lib/ag-ui/room-command-limits'
+import {
+  ROOM_POST_LIMITS,
+  ROOM_FOLLOWUP_TEXT_LIMIT,
+  ROOM_INSTRUCTION_FILE_LIMIT,
+} from '@/lib/ag-ui/room-command-limits'
 import { ApiError } from '@/lib/api/client'
 import { RoomOutputFormatPicker, type RoomOutputFormat } from './room-composer-format'
+import { roomComposerFileLimits } from './room-composer-file-limits'
+import { dispatchRoomReply, planRoomReply, type RoomReplyPlan } from './room-composer-routing'
+import {
+  RoomReplyHint,
+  RoomReplyReceipt,
+  type RoomReplyAcknowledgement,
+} from './room-composer-reply'
+import type { RoomFollowupAction } from './room-cards-followup'
 import { RoomComposerPicker } from './room-composer-picker'
 import {
   composerMentionQuery,
@@ -44,6 +56,8 @@ export interface RoomComposerProps {
   roomId: string
   participants: readonly RoomComposerParticipant[]
   files?: readonly RoomComposerFile[]
+  instructionFileVersionIds?: readonly string[]
+  onFollowup?: RoomFollowupAction
   replyTo: RoomReplyTarget | null
   onClearReply: () => void
   onPost: (draft: RoomPostDraft) => Promise<void>
@@ -65,6 +79,8 @@ export function RoomComposer({
   roomId,
   participants,
   files,
+  instructionFileVersionIds,
+  onFollowup,
   replyTo,
   onClearReply,
   onPost,
@@ -73,6 +89,7 @@ export function RoomComposer({
   ref,
 }: RoomComposerProps) {
   const t = useTranslations('roomComposer')
+  const followupText = useTranslations('roomTimeline.assignments.followup')
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<Selection[]>([])
   const [humansOnly, setHumansOnly] = useState(false)
@@ -88,18 +105,31 @@ export function RoomComposer({
   const online = useRef(connected)
   const busy = useRef(false)
   const composing = useRef(false)
-  const attempt = useRef<{ signature: string; id: string } | null>(null)
+  const [attempt, setAttempt] = useState<{
+    signature: string
+    id: string
+    plan: RoomReplyPlan
+  } | null>(null)
+  const [receipt, setReceipt] = useState<RoomReplyAcknowledgement | null>(null)
   const listId = useId()
   const toggleId = useId()
   const selectedKeys = new Set(selected.map(selectionKey))
-  const selectedFiles = selected.filter((entry) => entry.kind === 'file').length
-  const fullFiles = selectedFiles >= ROOM_POST_LIMITS.files
-  const fullRoster = selected.length - selectedFiles >= ROOM_POST_LIMITS.recipients
+  const fileVersionIds = selected.filter((entry) => entry.kind === 'file').map((entry) => entry.id)
+  const recipientIds = selected.flatMap(({ kind, id }) => (kind === 'file' ? [] : [{ kind, id }]))
+  const hasAgent = recipientIds.some((r) => r.kind === 'agent')
+  const pins = hasAgent && !humansOnly ? instructionFileVersionIds : undefined
+  const material = roomComposerFileLimits(pins, fileVersionIds)
+  const fullRoster = recipientIds.length >= ROOM_POST_LIMITS.recipients
   const options = roomOptions(participants, files ?? [], canRequest, humansOnly).map(
     (option): Option => {
       if (option.disabled || selectedKeys.has(selectionKey(option))) return option
-      if (fullFiles && option.kind === 'file') return { ...option, disabled: 'fileLimit' }
-      if (fullRoster && option.kind !== 'file') return { ...option, disabled: 'recipientLimit' }
+      if (option.kind === 'file') {
+        return {
+          ...option,
+          disabled: roomComposerFileLimits(pins, fileVersionIds, option.id).violation,
+        }
+      }
+      if (fullRoster) return { ...option, disabled: 'recipientLimit' }
       return option
     },
   )
@@ -125,8 +155,22 @@ export function RoomComposer({
     setFormat('none')
     setError('resultUnavailable')
   }
-  const tooLong = text.length > ROOM_POST_LIMITS.text && [...text].length > ROOM_POST_LIMITS.text
-  const warning = connected && stale ? 'staleHint' : tooLong ? 'textLimit' : error
+  const draft: Omit<RoomPostDraft, 'clientRequestId'> = {
+    text,
+    recipientIds,
+    fileVersionIds,
+    audience: humansOnly ? 'humans' : 'room',
+    replyToMessageId: replyTo?.id ?? null,
+    ...(canSelectFormat && format !== 'none' ? { resultFileFormat: format } : {}),
+  }
+  const signature = JSON.stringify(draft)
+  const locked = attempt?.signature === signature ? attempt : null
+  const plan = locked?.plan ?? planRoomReply(draft, replyTo?.routing)
+  const textLimit = plan.kind === 'followup' ? ROOM_FOLLOWUP_TEXT_LIMIT : ROOM_POST_LIMITS.text
+  const tooLong = text.length > textLimit && [...text].length > textLimit
+  const canSend =
+    !!text.trim() && !stale && !tooLong && !material.violation && plan.kind !== 'clarify'
+  const warning = connected && stale ? 'staleHint' : (material.violation ?? error)
 
   useLayoutEffect(() => {
     online.current = connected
@@ -161,30 +205,33 @@ export function RoomComposer({
   }))
 
   async function submit() {
-    if (!online.current || busy.current || stale || tooLong || !text.trim()) return
-    const draft = {
-      text,
-      audience: humansOnly ? ('humans' as const) : ('room' as const),
-      recipientIds: selected.flatMap(({ kind, id }) => (kind === 'file' ? [] : [{ kind, id }])),
-      fileVersionIds: selected.filter((opt) => opt.kind === 'file').map((opt) => opt.id),
-      replyToMessageId: replyTo?.id ?? null,
-      ...(canSelectFormat && format !== 'none' ? { resultFileFormat: format } : {}),
-    }
-    const signature = JSON.stringify(draft)
-    if (attempt.current?.signature !== signature)
-      attempt.current = { signature, id: crypto.randomUUID() }
+    if (!online.current || busy.current || !canSend) return
+    const pending = locked ?? { signature, id: crypto.randomUUID(), plan }
+    setAttempt(pending)
+    setReceipt(null)
     busy.current = true
     setSending(true)
     setError(null)
     setPicker(null)
     try {
-      await onPost({ ...draft, clientRequestId: attempt.current.id })
+      const status = await dispatchRoomReply(
+        { ...draft, clientRequestId: pending.id },
+        pending.plan,
+        onPost,
+        onFollowup,
+      )
       if (!mounted.current || !online.current) return
+      if (pending.plan.kind === 'followup' && status)
+        setReceipt({
+          assignmentId: pending.plan.assignment.id,
+          clientRequestId: pending.id,
+          status,
+        })
       setText('')
       setSelected([])
       setFormat('none')
       onClearReply()
-      attempt.current = null
+      setAttempt(null)
       requestAnimationFrame(() => input.current?.focus())
     } catch (cause) {
       if (!mounted.current || !online.current) return
@@ -262,6 +309,7 @@ export function RoomComposer({
           <ReplyIcon aria-hidden="true" className="size-4 shrink-0" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium">{t('reply', { name: replyTo.label })}</span>
+            <RoomReplyHint plan={plan} newWork={hasAgent && !humansOnly} />
             {replyTo.excerpt && (
               <span className="truncate text-xs text-muted-foreground">{replyTo.excerpt}</span>
             )}
@@ -409,12 +457,28 @@ export function RoomComposer({
           type="submit"
           className="ml-auto"
           size="sm"
-          disabled={!connected || sending || !text.trim() || stale || tooLong}
+          disabled={!connected || sending || !canSend}
         >
           <ArrowUpIcon aria-hidden="true" />
           {t(sending ? 'sending' : 'send')}
         </Button>
       </div>
+      {pins?.length && fileVersionIds.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {t('combinedFiles', {
+            count: material.visibleVersionCount,
+            limit: ROOM_INSTRUCTION_FILE_LIMIT,
+          })}
+        </p>
+      ) : null}
+      {receipt && <RoomReplyReceipt receipt={receipt} />}
+      {tooLong && (
+        <p role="alert" className="text-sm text-destructive">
+          {plan.kind === 'followup'
+            ? followupText('tooLong', { limit: textLimit })
+            : t('textLimit')}
+        </p>
+      )}
       {warning && (
         <p role="alert" className="text-sm text-destructive">
           {t(warning)}

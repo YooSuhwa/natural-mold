@@ -66,6 +66,8 @@ export function RoomComposerPicker({
                   kind={option.kind}
                   label={option.label}
                   avatarRef={option.avatarUrl}
+                  avatarInitials={option.avatarInitials}
+                  avatarColor={option.avatarColor}
                 />
               )}
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">

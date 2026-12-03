@@ -4,14 +4,27 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
+import {
+  RestoreRoomFileReview,
+  RoomFileSelectionProvider,
+  useRoomFileSelection,
+} from '@/features/rooms/components/room-file-selection'
+import { RoomSharedFilePreview } from '@/features/rooms/components/room-files-preview'
 import { RoomFilesPanel } from '@/features/rooms/components/room-files-panel'
 import { useRefreshRoomFiles } from '@/lib/hooks/use-room-files'
-import { loadOlderRoomMessages, observeRoom, submitRoomCommand } from '@/lib/ag-ui/room-client'
+import {
+  loadOlderRoomMessages,
+  loadRoomInlineWait,
+  observeRoom,
+  submitRoomCommand,
+} from '@/lib/ag-ui/room-client'
 import { RoomTimelineStore, type RoomReadStatus } from '@/lib/ag-ui/room-store'
-import type { RoomCommand, RoomTimelineAssignment } from '@/lib/ag-ui/room-types'
+import type { RoomCommand, RoomTimelineAssignment, RoomTimelineItem } from '@/lib/ag-ui/room-types'
 import { currentOrgScope, signalForOrgScope } from '@/lib/org-scope/org-scope-signal'
 import type { RoomDetail } from '@/lib/types/room'
 import { RoomAssignmentDetail } from '../room/room-assignment-detail'
+import { RoomInlineWait } from '../room/room-inline-wait'
+import type { RoomAnswerHandler } from '../room/room-wait-answer'
 import { RoomTimeline } from './room-timeline'
 
 function useRoomObservation(roomId: string, assignmentId: string | null = null) {
@@ -44,15 +57,73 @@ function useRoomObservation(roomId: string, assignmentId: string | null = null) 
     active.current.throwIfAborted()
     return active.current
   }
-  async function submit(command: RoomCommand, id: string) {
+  async function submitReceipt(command: RoomCommand, id: string) {
     const scope = signal()
     const epoch = store.getSnapshot().resetGeneration
-    await submitRoomCommand(roomId, command, id, scope)
+    const receipt = await submitRoomCommand(roomId, command, id, scope)
     scope.throwIfAborted()
     if (store.getSnapshot().resetGeneration !== epoch)
       throw new DOMException('Room visibility changed', 'AbortError')
+    return receipt
   }
-  return { state, retry, submit, loadOlder: () => loadOlderRoomMessages(store, signal()) }
+  async function submit(command: RoomCommand, id: string) {
+    await submitReceipt(command, id)
+  }
+  const answerWait: RoomAnswerHandler = async (item, answer, key) => {
+    if (
+      !item.assignmentId ||
+      !item.answer ||
+      item.kind !== 'wait' ||
+      (assignmentId !== null && item.assignmentId !== assignmentId)
+    )
+      throw new DOMException('The wait is no longer actionable', 'AbortError')
+    await submit(
+      {
+        operation: 'room_answer',
+        waitId: item.id,
+        assignmentId: item.assignmentId,
+        answerToken: item.answer.answerToken,
+        answer,
+      },
+      key,
+    )
+  }
+  async function inspectWait(item: RoomTimelineItem, widgetSignal: AbortSignal) {
+    const initial = store.getSnapshot()
+    const authorized = () =>
+      store
+        .getSnapshot()
+        .items.some(
+          (wait) =>
+            wait.id === item.id &&
+            wait.assignmentId === item.assignmentId &&
+            wait.version === item.version &&
+            wait.canDecide &&
+            wait.status === 'pending',
+        )
+    if (!item.assignmentId || !authorized()) return null
+    const scoped = AbortSignal.any([signal(), widgetSignal])
+    const result = await loadRoomInlineWait(
+      roomId,
+      item.assignmentId,
+      item.id,
+      item.version,
+      scoped,
+    )
+    scoped.throwIfAborted()
+    return initial.resetGeneration === store.getSnapshot().resetGeneration && authorized()
+      ? result
+      : null
+  }
+  return {
+    state,
+    retry,
+    submitReceipt,
+    submit,
+    answerWait,
+    inspectWait,
+    loadOlder: () => loadOlderRoomMessages(store, signal()),
+  }
 }
 
 function ObservationStatus({ status, retry }: { status: RoomReadStatus; retry: () => void }) {
@@ -72,22 +143,18 @@ function ObservationStatus({ status, retry }: { status: RoomReadStatus; retry: (
   )
 }
 
-type SubmitCommand = (command: RoomCommand, clientRequestId: string) => Promise<void>
-
 function ObservedAssignment({
   roomId,
   assignment,
   onClose,
   onOpenFile,
-  submit,
 }: {
   roomId: string
   assignment: RoomTimelineAssignment
   onClose: () => void
   onOpenFile: (id: string) => void
-  submit: SubmitCommand
 }) {
-  const { state } = useRoomObservation(roomId, assignment.id)
+  const { state, submit, retry, answerWait } = useRoomObservation(roomId, assignment.id)
   return (
     <RoomAssignmentDetail
       roomId={roomId}
@@ -95,6 +162,8 @@ function ObservedAssignment({
       state={state}
       onClose={onClose}
       onOpenFile={onOpenFile}
+      onRefresh={retry}
+      onAnswer={answerWait}
       onPublish={(item, id) =>
         submit(
           {
@@ -117,7 +186,27 @@ export function RoomChat({
   room: RoomDetail
   surface?: 'chat' | 'files'
 }) {
-  const { state, retry, submit, loadOlder } = useRoomObservation(room.id)
+  const observation = useRoomObservation(room.id)
+  const status = observation.state.status
+  return (
+    <RoomFileSelectionProvider
+      key={`${room.id}/${surface}/${status === 'denied' || status === 'error' ? 'closed' : 'open'}`}
+    >
+      <RoomChatSurface room={room} surface={surface} observation={observation} />
+    </RoomFileSelectionProvider>
+  )
+}
+
+function RoomChatSurface({
+  room,
+  surface,
+  observation,
+}: {
+  room: RoomDetail
+  surface: 'chat' | 'files'
+  observation: ReturnType<typeof useRoomObservation>
+}) {
+  const { state, retry, submit, submitReceipt, loadOlder, inspectWait, answerWait } = observation
   const fileRevision = JSON.stringify([
     state.resetGeneration,
     state.items
@@ -131,18 +220,7 @@ export function RoomChat({
   if (state.status !== 'ready' && !reconnecting)
     return <ObservationStatus status={state.status} retry={retry} />
   if (surface === 'files')
-    return (
-      <RoomFilesPanel
-        key={state.resetGeneration}
-        roomId={room.id}
-        canEdit={!room.archived_at && room.permissions.includes('can_edit_room')}
-        canRevoke={
-          room.permissions.includes('can_revoke') ||
-          (!room.archived_at && room.permissions.includes('can_edit_room'))
-        }
-        resetGeneration={state.resetGeneration}
-      />
-    )
+    return <ObservedFiles key={state.resetGeneration} room={room} state={state} />
   return (
     <>
       {reconnecting && <ObservationStatus status={state.status} retry={retry} />}
@@ -151,6 +229,31 @@ export function RoomChat({
         room={room}
         state={state}
         submit={submit}
+        onFollowup={async (assignment, text, key) => {
+          const receipt = await submitReceipt(
+            { operation: 'room_followup', assignmentId: assignment.id, text },
+            key,
+          )
+          const status = receipt.workStatus
+          if (
+            receipt.requestId !== assignment.requestId ||
+            receipt.taskId !== assignment.taskId ||
+            (status !== 'applied' && status !== 'waiting' && status !== 'held')
+          )
+            throw new Error('Room follow-up receipt does not match the request')
+          return status
+        }}
+        renderInlineWait={(item) =>
+          state.status === 'ready' && item.canDecide && item.assignmentId ? (
+            <RoomInlineWait
+              key={item.id + ':' + item.version}
+              roomId={room.id}
+              item={item}
+              load={(widget) => inspectWait(item, widget)}
+              onAnswer={answerWait}
+            />
+          ) : null
+        }
         loadOlder={loadOlder}
         renderAssignment={(assignment, onClose, onOpenFile) => (
           <ObservedAssignment
@@ -159,10 +262,66 @@ export function RoomChat({
             assignment={assignment}
             onClose={onClose}
             onOpenFile={onOpenFile}
-            submit={submit}
           />
         )}
       />
+    </>
+  )
+}
+
+function ObservedFiles({
+  room,
+  state,
+}: {
+  room: RoomDetail
+  state: ReturnType<typeof useRoomObservation>['state']
+}) {
+  const [assignmentId, setAssignmentId] = useState<string | null>(null)
+  const [fileId, setFileId] = useState<string | null>(null)
+  const selection = useRoomFileSelection()
+  function openAssignment(id: string | null) {
+    selection?.close()
+    setAssignmentId(id)
+  }
+  const visible = (id: string) =>
+    state.assignments.find((assignment) => assignment.id === id && assignment.detailAllowed)
+  const detail = assignmentId ? visible(assignmentId) : undefined
+  const render = (assignment: RoomTimelineAssignment) => (
+    <ObservedAssignment
+      key={assignment.id}
+      roomId={room.id}
+      assignment={assignment}
+      onClose={() => openAssignment(null)}
+      onOpenFile={setFileId}
+    />
+  )
+  return (
+    <>
+      <RoomFilesPanel
+        roomId={room.id}
+        canEdit={!room.archived_at && room.permissions.includes('can_edit_room')}
+        resetGeneration={state.resetGeneration}
+        canOpenAssignment={(id: string) => Boolean(visible(id))}
+        onOpenAssignment={openAssignment}
+      />
+      {detail ? (
+        render(detail)
+      ) : (
+        <RestoreRoomFileReview
+          roomId={room.id}
+          assignments={state.assignments}
+          generation={state.resetGeneration}
+          onRestore={setAssignmentId}
+        />
+      )}
+      {fileId && (
+        <RoomSharedFilePreview
+          roomId={room.id}
+          versionId={fileId}
+          resetGeneration={state.resetGeneration}
+          onClose={() => setFileId(null)}
+        />
+      )}
     </>
   )
 }

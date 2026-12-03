@@ -1,14 +1,20 @@
 import { act } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '../../../../tests/test-utils'
+import { render, screen, userEvent, waitFor, within } from '../../../../tests/test-utils'
 import { MoldyChat } from '../moldy-chat'
 import { RoomTimelineStore } from '@/lib/ag-ui/room-store'
-import type { RoomPage, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
+import type {
+  RoomPage,
+  RoomTimelineAssignment,
+  RoomTimelineItem,
+  RoomTimelineMessage,
+} from '@/lib/ag-ui/room-types'
 import type { RoomDetail } from '@/lib/types/room'
 
 const transport = vi.hoisted(() => ({
   observeRoom: vi.fn<(store: RoomTimelineStore, signal: AbortSignal) => Promise<void>>(),
   loadOlderRoomMessages: vi.fn(),
+  loadRoomInlineWait: vi.fn(),
   submitRoomCommand: vi.fn(),
 }))
 vi.mock('@/lib/ag-ui/room-client', () => transport)
@@ -64,6 +70,7 @@ const snapshot: RoomPage = {
   assignments: [],
   items: [],
   participants: [],
+  progress: [],
 }
 
 it('routes the two human authors through the common thread and removes the old projection on denial', async () => {
@@ -96,3 +103,92 @@ it('routes the two human authors through the common thread and removes the old p
   page.unmount()
   expect(signal.aborted).toBe(true)
 })
+
+it.each(['timeline', 'detail'] as const)(
+  'allows an authorized wait on the %s while new posting is closed',
+  async (surface) => {
+    const assignment: RoomTimelineAssignment = {
+      id: 'attempt',
+      requestId: 'request',
+      taskId: 'task',
+      messageId: mine.id,
+      attemptNo: 1,
+      version: 3,
+      status: 'waiting',
+      waitReason: 'question',
+      assignee: { v: 1, kind: 'agent', id: 'agent', displayName: '담당', isSelf: false },
+      detailAllowed: true,
+      canPublish: false,
+      canCancel: false,
+      canRetry: false,
+      canFollowup: false,
+    }
+    const token = 'a'.repeat(64)
+    const prompt = '요청자에게만 보이는 질문'
+    const pending: RoomTimelineItem = {
+      id: 'wait',
+      kind: 'wait',
+      assignmentId: assignment.id,
+      version: 1,
+      status: 'pending',
+      body: null,
+      waitReason: 'question',
+      canDecide: true,
+    }
+    const reviewed: RoomTimelineItem = {
+      ...pending,
+      answer: { kind: 'text', prompt, answerToken: token },
+    }
+    transport.loadRoomInlineWait.mockReset().mockResolvedValue(reviewed)
+    transport.observeRoom.mockReset().mockImplementation(async (store) => {
+      store.replace({
+        ...snapshot,
+        assignmentId: store.assignmentId,
+        assignments: [assignment],
+        items: store.assignmentId ? [reviewed] : [pending],
+      })
+    })
+    transport.submitRoomCommand.mockReset().mockResolvedValue({})
+    const page = render(
+      <MoldyChat
+        preset="room"
+        room={{ ...room, permissions: ['can_view'], textCommandsAvailable: false }}
+      />,
+    )
+    await screen.findByText('내가 보낸 글')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText(prompt)).toBeNull()
+    if (surface === 'timeline') {
+      await userEvent.click(screen.getByRole('button', { name: '여기서 답하기' }))
+      expect(transport.loadRoomInlineWait).toHaveBeenCalledOnce()
+      expect(transport.observeRoom).toHaveBeenCalledTimes(1)
+    } else {
+      const open = page.container.querySelector<HTMLButtonElement>(
+        '[data-room-action="open-assignment"]',
+      )
+      if (!open) throw new Error('Expected an authorized detail action')
+      await userEvent.click(open)
+      expect(transport.loadRoomInlineWait).not.toHaveBeenCalled()
+    }
+    const form = await screen.findByRole('form', { name: prompt })
+    await userEvent.type(within(form).getByRole('textbox'), '승인된 응답')
+    await userEvent.click(within(form).getByRole('button'))
+    await waitFor(() => expect(transport.submitRoomCommand).toHaveBeenCalledTimes(1))
+    const [target, command, commandId, signal] = transport.submitRoomCommand.mock.calls[0]
+    expect(target).toBe(room.id)
+    expect(command).toEqual({
+      operation: 'room_answer',
+      assignmentId: 'attempt',
+      waitId: 'wait',
+      answerToken: token,
+      answer: { kind: 'text', text: '승인된 응답' },
+    })
+    expect(commandId).toMatch(/^[0-9a-f-]{36}$/)
+    const reader = transport.observeRoom.mock.calls.find(
+      ([store]) => store.assignmentId === (surface === 'timeline' ? null : assignment.id),
+    )
+    expect(signal).toBe(reader?.[1])
+    page.unmount()
+    expect(signal.aborted).toBe(true)
+  },
+)

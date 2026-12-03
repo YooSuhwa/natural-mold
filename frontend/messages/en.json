@@ -8259,6 +8259,10 @@
     "openConversation": "Open conversation",
     "roomRequest": "Room task approval",
     "roomAction": "Action {number}",
+    "roomClockAction": "Check current time",
+    "roomClockPrivacy": "Execution arguments are hidden in this view.",
+    "roomNewsAction": "Count matching Naver news articles",
+    "roomNewsPrivacy": "Approval sends the search terms to Naver using your connection and returns only the number of matching articles.",
     "roomActionPrivacy": "Tool names and arguments are hidden in this view.",
     "openRoom": "View in room",
     "toast": {
@@ -8953,6 +8957,10 @@
         "rooms": {
           "label": "Project rooms",
           "description": "Create rooms for your work and manage their members and agents in Projects.",
+          "profile_photos": {
+            "label": "Room participant photos",
+            "description": "Show profile photos to members of the same room. Turn this off to show initials and colors instead."
+          },
           "max_assignments": {
             "label": "Assignments per request",
             "description": "Counts each assignment, including reassignments, across all agents working on a request."
@@ -9107,6 +9115,14 @@
     }
   },
   "roomComposer": {
+    "replyConflict": "Remove the selected recipients and files to continue this assignment. Remove the reply target to start a new one.",
+    "replyAmbiguous": "There are multiple possible assignments. Reply to the specific result or send to people only.",
+    "replyRevision": "Start a new attempt based on the result of attempt {attempt}.",
+    "replySupplement": "Send a follow-up to attempt {attempt} of the original assignment.",
+    "replyNewWork": "Start new work in your name with the selected agents.",
+    "replyRecord": "Post a reply to the room without running an agent.",
+    "combinedFileLimit": "Instructions and message attachments can include up to 16 distinct file versions.",
+    "combinedFiles": "Files for this assignment: {count, number} of {limit, number}",
     "form": "Compose a room message",
     "input": "Message to the room",
     "placeholder": "Write a message. Type @ to choose a participant.",
@@ -9142,6 +9158,24 @@
     "fileLimit": "You can select up to 10 files per message."
   },
   "roomFiles": {
+    "rename": {
+      "title": "Rename",
+      "label": "New file name",
+      "version": "Save the contents of version {version} under a new name.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "invalid": "Enter a valid name and keep the {extension} extension.",
+      "failed": "The change could not be confirmed. Retry with the same name.",
+      "conflict": "The file version changed. Check the latest version in the list.",
+      "blocked": "This name cannot be used. Enter another name.",
+      "unavailable": "This version cannot be renamed."
+    },
+    "details": {
+      "reference": "Reference file",
+      "shared_result": "Shared result",
+      "by": "By {name}",
+      "assignment": "Related assignment"
+    },
     "preview": "Preview",
     "publish": "Publish this version",
     "publishFailed": "The file could not be published. You can retry this version.",
@@ -9182,7 +9216,68 @@
     }
   },
   "roomTimeline": {
+    "deleteWork": {
+      "title": "Stop a linked assignment?",
+      "description": "Your message was deleted. Choose an assignment to stop. The others will continue.",
+      "attempt": "{name} · Attempt {number, number}",
+      "stopLabel": "Stop attempt {number, number} for {name}",
+      "stop": "Stop this assignment",
+      "keep": "Keep working",
+      "dismiss": "Dismiss",
+      "verify": "Check deletion receipt",
+      "verifyError": "The deletion could not be confirmed. Please check again.",
+      "stopError": "The stop request could not be confirmed. Please try again."
+    },
+    "inlineDecision": {
+      "reviewTool": "Review tool request",
+      "answer": "Answer here",
+      "close": "Collapse",
+      "approve": "Approve execution",
+      "reject": "Reject execution",
+      "loading": "Checking the current request…",
+      "accepted": "Decision submitted.",
+      "unavailable": "This request is no longer available.",
+      "failed": "Couldn’t confirm the outcome. Check the current request again.",
+      "tools": {
+        "current_datetime": "Get the current time",
+        "naver_search_news": "Count Naver News search results"
+      }
+    },
+    "answer": {
+      "response": "Answer",
+      "submit": "Send response",
+      "connection": "Connection check · Attempt {attempt}",
+      "actions": {
+        "retry": "Retry",
+        "skip": "Skip",
+        "cancel": "Cancel"
+      },
+      "accepted": "Response accepted.",
+      "stale": "The wait changed. Checking its current state…",
+      "blocked": "The publication policy blocked this response. Edit your answer and try again.",
+      "error": "Couldn’t send the response. Try again.",
+      "openApprovals": "Review in approval inbox",
+      "supplementNeedsReview": "A follow-up instruction could not be delivered."
+    },
     "assignments": {
+      "followup": {
+        "open": "Add instructions",
+        "openLabel": "Add instructions to attempt {number} for {name}",
+        "newAttempt": "Request a revision",
+        "newAttemptLabel": "Request a revision of {name}’s result from attempt {number}",
+        "newAttemptHint": "Sending a revision request creates another attempt on this task.",
+        "input": "Instructions",
+        "send": "Send instructions",
+        "cancel": "Cancel",
+        "tooLong": "Instructions can contain up to {limit, number} characters.",
+        "applied": "Your revision was accepted as a new attempt.",
+        "waiting": "Your instructions were accepted for the next model call.",
+        "held": "Your instructions were accepted for delivery when work resumes.",
+        "blocked": "The protection policy blocked these instructions. Edit them before sending again.",
+        "unavailable": "We can’t check these instructions right now. Try again shortly.",
+        "changed": "Check whether this attempt can still receive instructions.",
+        "error": "We couldn’t confirm receipt. You can send the same instructions again."
+      },
       "label": "Assignments for this request",
       "attempt": "Attempt {number}",
       "details": "Open {name}’s work details for attempt {number}",
@@ -9270,6 +9365,7 @@
       "mention": "@{name}"
     },
     "detail": {
+      "inProgress": "Response in progress",
       "title": "Assignment details",
       "summary": "{name} · Attempt {attempt} · {status}",
       "loading": "Loading assignment details…",
@@ -9290,6 +9386,12 @@
     }
   },
   "roomMetadata": {
+    "pins": {
+      "title": "File versions pinned to these instructions",
+      "clear": "Remove all file pins",
+      "changed": "Review your pinned files. Select a currently published version or remove all pins.",
+      "limit": "You can pin up to {count} file versions to these instructions."
+    },
     "fields": {
       "name": "Room name",
       "purpose": "Room purpose",

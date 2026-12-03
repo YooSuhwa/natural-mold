@@ -6,6 +6,10 @@ import { ChevronDownIcon, UsersRoundIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
+import {
+  RestoreRoomFileReview,
+  useRoomFileSelection,
+} from '@/features/rooms/components/room-file-selection'
 import { RoomSharedFilePreview } from '@/features/rooms/components/room-files-preview'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type {
@@ -18,14 +22,18 @@ import type { RoomDetail } from '@/lib/types/room'
 import { MoldyChatView } from '../moldy-chat-view'
 import { RoomAuthor } from '../room/room-author'
 import { useRoomParticipantLabel } from '../room/room-author-label'
+import { roomReplyRouting } from '../room/room-composer-routing'
 import { RoomComposer } from '../room/room-composer'
 import type { RoomComposerHandle, RoomPostDraft } from '../room/room-composer-types'
-import { RoomMessageRow } from '../room/room-rows'
+import { useRoomDeleteWork } from '../room/room-delete-work'
+import { RoomMessageRow, type RoomMessageRowProps } from '../room/room-rows'
 
 interface TimelineProps {
   room: RoomDetail
   state: RoomTimelineState
   submit: (command: RoomCommand, clientRequestId: string) => Promise<void>
+  onFollowup: NonNullable<RoomMessageRowProps['onFollowup']>
+  renderInlineWait: NonNullable<RoomMessageRowProps['renderInlineWait']>
   loadOlder: () => Promise<void>
   renderAssignment: (
     assignment: RoomTimelineAssignment,
@@ -50,19 +58,39 @@ async function rejectUnscopedAppend() {
   throw new Error('Room posts require a structured room command')
 }
 
-export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment }: TimelineProps) {
+export function RoomTimeline({
+  room,
+  state,
+  submit,
+  onFollowup,
+  renderInlineWait,
+  loadOlder,
+  renderAssignment,
+}: TimelineProps) {
   const t = useTranslations('roomChat')
   const label = useRoomParticipantLabel()
   const root = useRef<HTMLDivElement>(null)
   const composer = useRef<RoomComposerHandle>(null)
   const [replyId, setReplyId] = useState<string | null>(null)
   const [assignmentId, setAssignmentId] = useState<string | null>(null)
+  const fileSelection = useRoomFileSelection()
+  function openAssignment(id: string | null) {
+    fileSelection?.close()
+    setAssignmentId(id)
+  }
   const [fileId, setFileId] = useState<string | null>(null)
   const canPost =
     room.textCommandsAvailable === true &&
     !room.archived_at &&
     room.permissions.includes('can_post')
   const canRequest = canPost && room.permissions.includes('can_request')
+  const deleteWork = useRoomDeleteWork({
+    messages: state.messages,
+    assignments: state.assignments,
+    participants: state.participants,
+    enabled: canPost,
+    submit,
+  })
   const files = useRoomFileVersions(room.id, canPost, state.resetGeneration)
   const messageById = useMemo(() => new Map(state.messages.map((m) => [m.id, m])), [state.messages])
   const runtime = useExternalStoreRuntime({
@@ -76,6 +104,8 @@ export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment 
     kind: p.kind,
     label: label(p, state.participants),
     avatarUrl: p.avatarRef,
+    avatarInitials: p.avatarInitials,
+    avatarColor: p.avatarColor,
     canSelect: p.kind === 'agent' ? p.canRequest && canRequest : p.canMention,
   }))
   function mention(id: string, kind: 'agent' | 'user') {
@@ -105,6 +135,7 @@ export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment 
     source && (source.state === 'posted' || source.state === 'edited')
       ? {
           id: source.id,
+          routing: roomReplyRouting(source, canRequest ? state.assignments : []),
           label: label(source.author, state.participants),
           excerpt: source.body?.slice(0, 100),
         }
@@ -192,18 +223,15 @@ export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment 
                 onReply={canPost ? reply : undefined}
                 onMention={canPost ? mention : undefined}
                 onJumpMessage={focusMessage}
-                onOpenAssignment={setAssignmentId}
+                onOpenAssignment={openAssignment}
                 onOpenFile={setFileId}
                 onEdit={
                   canPost
                     ? (_, text, key) => submit({ operation: 'room_edit', ...target, text }, key)
                     : undefined
                 }
-                onDelete={
-                  canPost
-                    ? (_, key) => submit({ operation: 'room_delete', ...target }, key)
-                    : undefined
-                }
+                onDelete={canPost ? deleteWork.removeMessage : undefined}
+                renderInlineWait={renderInlineWait}
                 onHide={
                   canPost
                     ? (_, reason, key) => submit({ operation: 'room_hide', ...target, reason }, key)
@@ -214,6 +242,7 @@ export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment 
                     ? (a, key) => submit({ operation: 'room_cancel', assignmentId: a.id }, key)
                     : undefined
                 }
+                onFollowup={canRequest ? onFollowup : undefined}
                 onRequestAgain={
                   canRequest
                     ? (a, key) =>
@@ -239,6 +268,8 @@ export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment 
                 canRequest={canRequest}
                 connected={state.status === 'ready' && !lostReply}
                 onPost={post}
+                onFollowup={canRequest ? onFollowup : undefined}
+                instructionFileVersionIds={room.instruction_file_version_ids}
                 participants={choices}
                 replyTo={replyTarget}
                 onClearReply={() => setReplyId(null)}
@@ -253,7 +284,17 @@ export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment 
           ),
         }}
       />
-      {assignment && renderAssignment(assignment, () => setAssignmentId(null), setFileId)}
+      {deleteWork.prompt}
+      {assignment ? (
+        renderAssignment(assignment, () => openAssignment(null), setFileId)
+      ) : (
+        <RestoreRoomFileReview
+          roomId={room.id}
+          assignments={state.assignments}
+          generation={state.resetGeneration}
+          onRestore={setAssignmentId}
+        />
+      )}
       {fileId && (
         <RoomSharedFilePreview
           roomId={room.id}

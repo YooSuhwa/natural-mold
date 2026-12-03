@@ -223,7 +223,7 @@ export function buildBackendWebServerCommand(
 export function buildJobWorkerCommand(lane, runWorker = false) {
   getLaneDefaultPorts(lane)
   const scriptedModelEnabled = lane === 'scripted' ? 'true' : 'false'
-  const types = runWorker ? ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,trigger.run,agent_api.run' : ''
+  const types = runWorker ? ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run' : ''
   return `E2E_SCRIPTED_MODEL_ENABLED=${scriptedModelEnabled} "\${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker${types}`
 }
 

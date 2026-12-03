@@ -365,6 +365,172 @@ describe('room observation HTTP client', () => {
     expect(store.getSnapshot().messages).toEqual([])
   })
 
+  it('accepts the three typed pending waits only for the open detail and drops actions on closure', async () => {
+    const token = 'ab'.repeat(32)
+    const detail = { ...scope, assignmentId: another }
+    const wait = {
+      id: messageId,
+      kind: 'wait',
+      status: 'pending',
+      assignmentId: another,
+      version: 1,
+      waitReason: 'question',
+      answer: { kind: 'text', prompt: '답변해 주세요', answerToken: token },
+    }
+    const option = {
+      ...wait,
+      id: member,
+      answer: {
+        kind: 'option',
+        prompt: '하나를 골라 주세요',
+        answerToken: token,
+        options: [{ index: 0, label: '계속' }],
+      },
+    }
+    const connection = {
+      ...wait,
+      id: crypto.randomUUID(),
+      waitReason: 'connection',
+      answer: {
+        kind: 'connection',
+        attempt: 1,
+        actions: ['retry', 'cancel'],
+        answerToken: token,
+      },
+    }
+    const stream = source()
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ ...snapshot, ...detail, items: [wait, option, connection] }),
+        )
+        .mockResolvedValueOnce(stream.response),
+    )
+    const store = new RoomTimelineStore(roomId, another)
+    const close = new AbortController()
+    const done = observeRoom(store, close.signal)
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().items.map((item) => item.answer?.kind)).toEqual([
+        'text',
+        'option',
+        'connection',
+      ]),
+    )
+    const { answer: ignored, ...closed } = wait
+    expect(ignored.answerToken).toBe(token)
+    stream.send(
+      open(),
+      custom('moldy.room.item', { ...detail, item: { ...closed, version: 2, status: 'answered' } }),
+      custom('moldy.room.cursor', { ...detail, cursor: 'closed' }),
+    )
+    await vi.waitFor(() => expect(store.getSnapshot().items[0].answer).toBeUndefined())
+    close.abort()
+    await done
+  })
+
+  it('counts the native prompt limit in Unicode code points', () => {
+    const store = new RoomTimelineStore(roomId, another)
+    function page(length: number) {
+      return {
+        ...snapshot,
+        assignmentId: another,
+        items: [
+          {
+            id: messageId,
+            kind: 'wait',
+            assignmentId: another,
+            version: 1,
+            status: 'pending',
+            waitReason: 'question',
+            answer: { kind: 'text', prompt: '🗂'.repeat(length), answerToken: 'ab'.repeat(32) },
+          },
+        ],
+      }
+    }
+    expect(readRoomPage(store, page(8000)).items[0].answer?.kind).toBe('text')
+    expect(() => readRoomPage(store, page(8001))).toThrow()
+  })
+
+  it('discards unauthorized answer descriptors in snapshots and live room summaries', async () => {
+    const token = '12'.repeat(32)
+    const wait = {
+      id: messageId,
+      kind: 'wait',
+      status: 'pending',
+      assignmentId: another,
+      version: 1,
+      waitReason: 'question',
+      answer: {
+        kind: 'option',
+        prompt: '도움을 요청합니다',
+        answerToken: token,
+        options: [{ index: 1, label: '계속' }],
+      },
+    }
+    const store = new RoomTimelineStore(roomId)
+    expect(() => readRoomPage(store, { ...snapshot, items: [wait] })).toThrow()
+    const safeHandle = { ...wait, answer: undefined, canDecide: true }
+    expect(readRoomPage(store, { ...snapshot, items: [safeHandle] }).items[0].canDecide).toBe(true)
+    expect(() =>
+      readRoomPage(store, { ...snapshot, items: [{ ...safeHandle, body: 'private prompt' }] }),
+    ).toThrow()
+    for (const unsafe of [
+      { ...wait, assignmentId: member },
+      { ...wait, status: 'closed' },
+      { ...wait, waitReason: 'approval' },
+      { ...wait, answer: { ...wait.answer, options: [{ index: 32, label: 'too many' }] } },
+      { ...wait, answer: { ...wait.answer, answerToken: 'invalid' } },
+      { ...wait, answer: { ...wait.answer, redirect: 'https://example.org' } },
+    ]) {
+      expect(() =>
+        readRoomPage(new RoomTimelineStore(roomId, another), {
+          ...snapshot,
+          assignmentId: another,
+          items: [unsafe],
+        }),
+      ).toThrow()
+    }
+    const stream = source()
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(snapshot))
+        .mockResolvedValueOnce(stream.response)
+        .mockResolvedValueOnce(new Response(null, { status: 404 })),
+    )
+    const done = observeRoom(store, new AbortController().signal)
+    stream.send(open(), custom('moldy.room.item', { ...scope, item: wait }), commit('unapproved'))
+    await done
+    expect(store.getSnapshot()).toMatchObject({ status: 'denied', items: [], cursor: null })
+  })
+
+  it('accepts an undelivered supplement status with its assignment and rejects body-bearing variants', () => {
+    const item = {
+      id: messageId,
+      kind: 'supplement',
+      status: 'needs_review',
+      assignmentId: another,
+      version: 1,
+    }
+    const store = new RoomTimelineStore(roomId)
+    expect(readRoomPage(store, { ...snapshot, items: [item] }).items[0]).toMatchObject({
+      ...item,
+      body: null,
+    })
+    for (const extra of [
+      { body: 'sensitive' },
+      { version: 2 },
+      { status: 'done' },
+      { canPublish: true },
+      { name: 'private' },
+    ]) {
+      expect(() => readRoomPage(store, { ...snapshot, items: [{ ...item, ...extra }] })).toThrow()
+    }
+  })
+
   it('normalizes nullable projection fields from a history page to the streamed representation', () => {
     const store = new RoomTimelineStore(roomId)
     const page = readRoomPage(store, {
@@ -401,6 +567,70 @@ describe('room observation HTTP client', () => {
     expect(page.messages[0].author.avatarRef).toBeUndefined()
     expect(page.items[0].waitReason).toBe('question')
     expect(page.items[0].fileVersionId).toBeUndefined()
+  })
+
+  it('accepts only a room-bound avatar with an optional signed version and projected color', () => {
+    const store = new RoomTimelineStore(roomId)
+    const path = `/api/rooms/${roomId}/authors/user/${member}/avatar`
+    const profile = {
+      ...author,
+      avatarColor: 'sky',
+      avatarInitials: '현',
+      avatarRef: path + '?v=0123456789abcdef',
+    }
+    const page = (person: object) => ({
+      ...snapshot,
+      messages: [{ ...message, author: person }],
+      participants: [{ ...person, canMention: true, canRequest: false }],
+    })
+    expect(readRoomPage(store, page(profile)).messages[0].author.avatarRef).toBe(profile.avatarRef)
+    expect(
+      readRoomPage(store, page({ ...profile, avatarRef: path })).participants[0].avatarInitials,
+    ).toBe('현')
+    for (const avatarRef of [
+      path + '?v=0123456789ABCDEF',
+      path + '?v=0123456789abcdef&x=1',
+      path + '?v=0123456789abcdef#fragment',
+      path + '/asset',
+    ]) {
+      expect(() => readRoomPage(store, page({ ...profile, avatarRef }))).toThrow()
+    }
+    expect(() => readRoomPage(store, page({ ...profile, avatarColor: 'not-a-color' }))).toThrow()
+    expect(() =>
+      readRoomPage(store, {
+        ...snapshot,
+        messages: [
+          { ...message, author: { v: 1, kind: 'anonymous', isSelf: false, avatarInitials: '현' } },
+        ],
+      }),
+    ).toThrow()
+  })
+
+  it('shows a checked roster description only for an agent, including an agent in a read-only room', () => {
+    const store = new RoomTimelineStore(roomId)
+    const row = {
+      ...author,
+      kind: 'agent',
+      canMention: false,
+      canRequest: false,
+      description: '승인된 역할 소개',
+    }
+    expect(
+      readRoomPage(store, { ...snapshot, participants: [row] }).participants[0].description,
+    ).toBe(row.description)
+    for (const entry of [
+      { ...row, kind: 'user' },
+      { ...row, description: '두\n줄' },
+      { ...row, description: '한'.repeat(161) },
+    ]) {
+      expect(() => readRoomPage(store, { ...snapshot, participants: [entry] })).toThrow()
+    }
+    expect(() =>
+      readRoomPage(store, {
+        ...snapshot,
+        messages: [{ ...message, author: { ...author, kind: 'agent', description: '설명' } }],
+      }),
+    ).toThrow()
   })
 
   it('rejects forged anonymous identity and a different room avatar endpoint', () => {

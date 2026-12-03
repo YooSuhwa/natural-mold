@@ -25,6 +25,7 @@ export interface RoomDetail extends RoomSummary {
   metadata_version?: number
   instructions?: string | null
   instruction_version?: number
+  instruction_file_version_ids?: string[]
   textCommandsAvailable?: boolean
   owner_user_id: string
   permissions: string[]

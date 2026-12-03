@@ -1,7 +1,9 @@
+import { act, fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, userEvent, within } from '../../../../../tests/test-utils'
 import type { RoomTimelineAssignment, RoomTimelineItem } from '@/lib/ag-ui/room-types'
 import { RoomRequestCards } from '../room-cards'
+import type { RoomFollowupAction, RoomFollowupStatus } from '../room-cards-followup'
 
 const requestId = 'req-1'
 const messageId = 'message-1'
@@ -21,6 +23,7 @@ function assignment(changes: Partial<RoomTimelineAssignment> = {}): RoomTimeline
     canCancel: true,
     canPublish: false,
     canRetry: false,
+    canFollowup: false,
     ...changes,
   }
 }
@@ -145,6 +148,144 @@ describe('RoomRequestCards', () => {
       />,
     )
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['running', 'waiting', '다음 모델 호출에 전달할 보충 지시를 접수했어요.'],
+    ['waiting', 'held', '작업을 재개할 때 전달할 보충 지시를 접수했어요.'],
+    ['completed', 'applied', '수정 요청을 새 회차로 접수했어요.'],
+  ] as const)(
+    'announces only the signed disposition for a %s attempt',
+    async (status, workStatus, label) => {
+      const source = assignment({ status, canFollowup: true })
+      const followup = vi.fn<RoomFollowupAction>().mockResolvedValue(workStatus)
+      const user = userEvent.setup()
+      const view = render(
+        <RoomRequestCards
+          {...{ requestId, messageId }}
+          messageVersion={1}
+          assignments={[source]}
+          onFollowup={followup}
+        />,
+      )
+      const toggle = screen.getByRole('button', { name: /1회차.*(보충 지시|수정 요청)/ })
+      await user.click(toggle)
+      const instructions = screen.getByRole('textbox', { name: '지시 내용' })
+      expect(instructions).toHaveFocus()
+      expect(screen.getByRole('button', { name: '지시 보내기' })).toBeDisabled()
+      fireEvent.change(instructions, { target: { value: '실행 전 확인' } })
+      await user.click(screen.getByRole('button', { name: '지시 보내기' }))
+      const notice = screen.getByRole('status')
+      expect(notice).toHaveTextContent(label)
+      expect(notice).toHaveAttribute('data-room-followup-status', workStatus)
+      const clientId = followup.mock.calls[0][2]
+      expect(followup).toHaveBeenCalledExactlyOnceWith(source, '실행 전 확인', clientId)
+      expect(notice).toHaveAttribute('data-room-followup-client-request-id', clientId)
+      expect(instructions).not.toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent('실행 전 확인')
+      view.rerender(
+        <RoomRequestCards
+          {...{ requestId, messageId }}
+          messageVersion={1}
+          assignments={[{ ...source, canFollowup: false, detailAllowed: false }]}
+          onFollowup={followup}
+        />,
+      )
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.queryByRole('button', { name: /1회차.*(보충 지시|수정 요청)/ })).toBeNull()
+      view.rerender(
+        <RoomRequestCards
+          {...{ requestId, messageId }}
+          messageVersion={1}
+          assignments={[source]}
+          onFollowup={followup}
+        />,
+      )
+      expect(screen.queryByRole('status')).toBeNull()
+    },
+  )
+
+  it('preserves a follow-up UUID for an ambiguous retry, changes it for a new instruction, and counts Unicode code points', async () => {
+    const source = assignment({ canFollowup: true })
+    const followup = vi
+      .fn<RoomFollowupAction>()
+      .mockRejectedValueOnce(new Error())
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValue('waiting')
+    const user = userEvent.setup()
+    render(
+      <RoomRequestCards
+        {...{ requestId, messageId }}
+        messageVersion={1}
+        assignments={[source]}
+        onFollowup={followup}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: /보충 지시/ }))
+    const instructions = screen.getByRole('textbox')
+    const send = screen.getByRole('button', { name: '지시 보내기' })
+    fireEvent.change(instructions, { target: { value: '🪴'.repeat(16_001) } })
+    expect(send).toBeDisabled()
+    fireEvent.change(instructions, { target: { value: '🪴'.repeat(16_000) } })
+    expect(send).toBeEnabled()
+    await user.click(send)
+    expect(screen.getByRole('alert')).toHaveTextContent('접수 결과를 확인하지 못했어요.')
+    await user.click(send)
+    expect(followup.mock.calls[1][2]).toBe(followup.mock.calls[0][2])
+    fireEvent.change(instructions, { target: { value: '종료 전 확인' } })
+    await user.click(send)
+    expect(followup.mock.calls[2][2]).not.toBe(followup.mock.calls[0][2])
+  })
+
+  it('keeps the signed new-attempt receipt after supersession within the same task only', async () => {
+    const source = assignment({ status: 'completed', canFollowup: true })
+    const successor = assignment({ id: 'next', attemptNo: 2, canFollowup: true })
+    const pending = Promise.withResolvers<RoomFollowupStatus>()
+    const followup = vi.fn<RoomFollowupAction>().mockReturnValue(pending.promise)
+    const props = { requestId, messageId, messageVersion: 1, onFollowup: followup }
+    const user = userEvent.setup()
+    const view = render(<RoomRequestCards {...props} assignments={[source]} />)
+    await user.click(screen.getByRole('button', { name: /1회차 결과에 수정 요청/ }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '바뀐 버전만 다시 확인' } })
+    await user.click(screen.getByRole('button', { name: '지시 보내기' }))
+    expect(screen.getByRole('button', { name: '지시 보내기' })).toBeDisabled()
+    view.rerender(<RoomRequestCards {...props} assignments={[successor]} />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await act(async () => pending.resolve('applied'))
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveAttribute('data-room-followup-status', 'applied')
+    expect(notice).toHaveAttribute(
+      'data-room-followup-client-request-id',
+      followup.mock.calls[0][2],
+    )
+    expect(notice).not.toHaveAttribute('data-room-followup-assignment-id')
+    expect(document.body).not.toHaveTextContent('바뀐 버전만 다시 확인')
+    view.rerender(
+      <RoomRequestCards {...props} assignments={[{ ...successor, taskId: 'other-task' }]} />,
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('discards an unsubmitted active supplement when the attempt ends', async () => {
+    const source = assignment({ canFollowup: true })
+    const props = {
+      requestId,
+      messageId,
+      messageVersion: 1,
+      onFollowup: vi.fn<RoomFollowupAction>(),
+    }
+    const user = userEvent.setup()
+    const view = render(<RoomRequestCards {...props} assignments={[source]} />)
+    await user.click(screen.getByRole('button', { name: /보충 지시/ }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '진행 중인 작업 전용' } })
+    view.rerender(
+      <RoomRequestCards {...props} assignments={[{ ...source, status: 'completed' }]} />,
+    )
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await user.click(screen.getByRole('button', { name: /1회차 결과에 수정 요청/ }))
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    expect(screen.getByText('수정 요청을 보내면 같은 작업에 새 회차가 생겨요.')).toBeVisible()
+    expect(props.onFollowup).not.toHaveBeenCalled()
   })
 
   it('renders authorized published results and opens only the pinned recipient-visible file version', async () => {

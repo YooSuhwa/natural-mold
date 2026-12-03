@@ -1,7 +1,11 @@
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { lastValueFrom, take, timeout, toArray, type Observable } from 'rxjs'
 import { z } from 'zod'
-import { ROOM_POST_LIMITS } from './room-command-limits'
+import {
+  ROOM_FOLLOWUP_TEXT_LIMIT,
+  ROOM_INSTRUCTION_FILE_LIMIT,
+  ROOM_POST_LIMITS,
+} from './room-command-limits'
 
 const id = z.guid().toLowerCase()
 
@@ -15,6 +19,14 @@ const metadataVersion = z.int().min(0).max(2_147_483_646)
 const revision = z.int().positive()
 const versionedMessage = { messageId: id, expectedVersion: revision }
 const recipient = z.strictObject({ kind: z.enum(['user', 'agent']), id })
+function fileVersionIds(limit: number) {
+  return z
+    .array(id)
+    .max(limit)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional()
+}
+
 const commandSchema = z.discriminatedUnion('operation', [
   z
     .strictObject({
@@ -23,14 +35,13 @@ const commandSchema = z.discriminatedUnion('operation', [
       recipientIds: z.array(recipient).max(ROOM_POST_LIMITS.recipients).optional(),
       replyToMessageId: id.nullable().optional(),
       audience: z.enum(['room', 'humans']).optional(),
-      fileVersionIds: z.array(id).max(ROOM_POST_LIMITS.files).optional(),
+      fileVersionIds: fileVersionIds(ROOM_POST_LIMITS.files),
       resultFileFormat: z.enum(['text', 'markdown']).nullable().optional(),
     })
     .refine(
       ({ recipientIds = [] }) =>
         new Set(recipientIds.map(({ kind, id }) => `${kind}:${id}`)).size === recipientIds.length,
     )
-    .refine(({ fileVersionIds = [] }) => new Set(fileVersionIds).size === fileVersionIds.length)
     .refine(
       (post) =>
         !post.resultFileFormat ||
@@ -45,6 +56,26 @@ const commandSchema = z.discriminatedUnion('operation', [
     operation: z.literal('room_hide'),
     ...versionedMessage,
     reason: z.enum(['personal_data', 'inappropriate', 'other']),
+  }),
+  z.strictObject({
+    operation: z.literal('room_answer'),
+    assignmentId: id,
+    waitId: id,
+    answerToken: z.string().regex(/^[0-9a-f]{64}$/),
+    answer: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('text'), text: body }),
+      z.strictObject({ kind: z.literal('option'), optionIndex: z.int().min(0).max(31) }),
+      z.strictObject({
+        kind: z.literal('connection'),
+        action: z.enum(['retry', 'skip', 'cancel']),
+        attempt: revision.max(2_147_483_647),
+      }),
+    ]),
+  }),
+  z.strictObject({
+    operation: z.literal('room_followup'),
+    assignmentId: id,
+    text: nonblankText(ROOM_FOLLOWUP_TEXT_LIMIT),
   }),
   z.strictObject({ operation: z.literal('room_cancel'), assignmentId: id }),
   z.strictObject({
@@ -89,6 +120,7 @@ const commandSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     operation: z.literal('room_instructions'),
     text: nonblankText(16_000),
+    fileVersionIds: fileVersionIds(ROOM_INSTRUCTION_FILE_LIMIT),
     expectedVersion: metadataVersion,
   }),
 ])
@@ -118,11 +150,32 @@ export function roomCommandInput(
   }
 }
 
+const commonReceipt = { clientRequestId: id, receiptId: id, status: z.literal('accepted') }
+const taskReferences = { requestId: id, taskId: id, assignmentId: id }
+const workStatus = z.enum([
+  'applied',
+  'proposed',
+  'rejected',
+  'stopping',
+  'result_unknown',
+  'held',
+  'waiting',
+])
+const answerReceipt = z.strictObject({
+  ...commonReceipt,
+  operation: z.literal('room_answer'),
+  ...taskReferences,
+  waitId: id,
+})
+const followupReceipt = z.strictObject({
+  ...commonReceipt,
+  operation: z.literal('room_followup'),
+  ...taskReferences,
+  workStatus: z.enum(['waiting', 'held', 'applied']),
+})
 const receiptSchema = z.strictObject({
+  ...commonReceipt,
   operation: z.string(),
-  clientRequestId: id,
-  receiptId: id,
-  status: z.literal('accepted'),
   messageId: id.optional(),
   messageVersion: revision.optional(),
   threadId: id.optional(),
@@ -132,13 +185,12 @@ const receiptSchema = z.strictObject({
   taskId: id.optional(),
   assignmentId: id.optional(),
   proposalId: id.optional(),
-  workStatus: z
-    .enum(['applied', 'proposed', 'rejected', 'stopping', 'result_unknown', 'held', 'waiting'])
-    .optional(),
+  workStatus: workStatus.optional(),
   version: revision.optional(),
 })
 export type RoomCommandReceipt = z.output<typeof receiptSchema> & {
   operation: RoomCommand['operation']
+  waitId?: string
 }
 const boundary = { threadId: id, runId: z.string(), timestamp: z.int().optional() }
 const acknowledgement = z.tuple([
@@ -151,7 +203,7 @@ const acknowledgement = z.tuple([
     type: z.literal('CUSTOM'),
     name: z.literal('moldy.command_receipt'),
     timestamp: z.int().optional(),
-    value: receiptSchema,
+    value: z.unknown(),
   }),
   z.strictObject({
     type: z.literal('RUN_FINISHED'),
@@ -160,20 +212,117 @@ const acknowledgement = z.tuple([
   }),
 ])
 
+// Rotations report the successor only once applied. A pending/rejected operation
+// keeps its original assignment, including the absence of one on an unassigned task.
+function matchesRotation(receipt: RoomCommandReceipt, originalId: string | null): boolean {
+  if (!receipt.workStatus) return false
+  const original = originalId?.toLowerCase()
+  return receipt.workStatus === 'applied'
+    ? receipt.assignmentId !== undefined && receipt.assignmentId !== original
+    : receipt.assignmentId === original
+}
+
+function matchesTarget(command: RoomCommand, receipt: RoomCommandReceipt): boolean {
+  switch (command.operation) {
+    case 'room_edit':
+    case 'room_delete':
+    case 'room_hide':
+      return (
+        receipt.messageId === command.messageId.toLowerCase() &&
+        receipt.messageVersion === command.expectedVersion + 1 &&
+        receipt.threadId !== undefined
+      )
+    case 'room_post': {
+      const agents =
+        command.recipientIds?.filter((recipient) => recipient.kind === 'agent').length ?? 0
+      const assignments = receipt.assignmentIds
+      const correctTargets =
+        agents === 0
+          ? receipt.requestId === undefined && assignments === undefined
+          : receipt.requestId !== undefined &&
+            assignments?.length === agents &&
+            new Set(assignments).size === agents
+      return (
+        correctTargets &&
+        receipt.messageVersion === 1 &&
+        receipt.messageId !== undefined &&
+        receipt.threadId !== undefined &&
+        (Boolean(command.replyToMessageId) || receipt.threadId === receipt.messageId)
+      )
+    }
+    case 'room_metadata':
+    case 'room_instructions':
+      return receipt.version === command.expectedVersion + 1
+    case 'room_publish':
+      return (
+        receipt.assignmentId === command.assignmentId.toLowerCase() &&
+        receipt.resultId === command.resultId.toLowerCase() &&
+        receipt.requestId !== undefined &&
+        receipt.threadId !== undefined
+      )
+    case 'room_answer':
+      return (
+        receipt.waitId === command.waitId.toLowerCase() &&
+        receipt.assignmentId === command.assignmentId.toLowerCase()
+      )
+    case 'room_followup':
+      return matchesRotation(receipt, command.assignmentId)
+    case 'room_cancel':
+      return (
+        receipt.taskId !== undefined &&
+        receipt.workStatus !== undefined &&
+        receipt.assignmentId === command.assignmentId.toLowerCase()
+      )
+    case 'room_retry':
+      return receipt.taskId !== undefined && matchesRotation(receipt, command.assignmentId)
+    case 'room_confirm':
+      if (receipt.taskId !== command.taskId.toLowerCase()) return false
+      if (command.decision === 'failure')
+        return (
+          receipt.workStatus === 'applied' &&
+          receipt.assignmentId === command.expectedAssignmentId.toLowerCase()
+        )
+      return matchesRotation(receipt, command.expectedAssignmentId)
+    case 'room_assign':
+      return (
+        receipt.taskId === command.taskId.toLowerCase() &&
+        (receipt.workStatus !== 'proposed' || receipt.proposalId !== undefined) &&
+        matchesRotation(receipt, command.expectedAssignmentId)
+      )
+    case 'room_decide_assignment':
+      return (
+        receipt.taskId === command.taskId.toLowerCase() &&
+        receipt.proposalId === command.proposalId.toLowerCase() &&
+        (command.decision === 'reject') === (receipt.workStatus === 'rejected') &&
+        matchesRotation(receipt, command.expectedAssignmentId)
+      )
+  }
+}
+
 /** The source has passed the SDK's verifyEvents. Correlate the room-specific acknowledgement. */
 export async function readRoomReceipt(
   events: Observable<BaseEvent>,
   roomId: string,
-  operation: RoomCommand['operation'],
+  command: RoomCommand,
   clientRequestId: string,
 ): Promise<RoomCommandReceipt> {
+  const operation = command.operation
   const requestId = id.parse(clientRequestId)
   const threadId = id.parse(roomId)
   const runId = commandRunId(operation, requestId)
   const frames = await lastValueFrom(events.pipe(timeout({ each: 15_000 }), take(4), toArray()))
   const parsed = acknowledgement.safeParse(frames)
   if (!parsed.success) throw new Error('Invalid room command acknowledgement.')
-  const [open, { value: receipt }, finish] = parsed.data
+  const [open, { value }, finish] = parsed.data
+  const schema =
+    operation === 'room_answer'
+      ? answerReceipt
+      : operation === 'room_followup'
+        ? followupReceipt
+        : receiptSchema
+  const checked = schema.safeParse(value)
+  if (!checked.success) throw new Error('Invalid room command receipt.')
+  const receipt = checked.data
   if (
     open.threadId !== threadId ||
     finish.threadId !== threadId ||
@@ -184,5 +333,8 @@ export async function readRoomReceipt(
   ) {
     throw new Error('Room command acknowledgement belongs to another request.')
   }
-  return { ...receipt, operation }
+  const accepted: RoomCommandReceipt = { ...receipt, operation }
+  if (!matchesTarget(command, accepted))
+    throw new Error('Room command acknowledged an unexpected target or revision.')
+  return accepted
 }

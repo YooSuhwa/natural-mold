@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { roomTimelineAuthor } from '@/lib/ag-ui/room-types'
 
 export const ROOM_FILE_MAX_BYTES = 256 * 1024
 
@@ -13,8 +14,17 @@ export const roomFileVersion = z.strictObject({
   created_at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
 })
 
-export const roomFileList = z.strictObject({ items: z.array(roomFileVersion) })
-export type RoomFileVersion = z.infer<typeof roomFileVersion>
+export const roomCandidateFileList = z.strictObject({ items: z.array(roomFileVersion) })
+const fileProvenance = z.strictObject({
+  source_kind: z.enum(['reference', 'shared_result']),
+  author: roomTimelineAuthor.nullable(),
+  related_assignment_id: z.guid().nullable(),
+  can_revoke: z.boolean(),
+})
+export const publicRoomFileVersion = roomFileVersion.extend(fileProvenance.shape)
+export const roomFileList = z.strictObject({ items: z.array(publicRoomFileVersion) })
+export type RoomFileVersion = z.infer<typeof roomFileVersion> &
+  Partial<z.infer<typeof fileProvenance>>
 export type RoomFileList = z.infer<typeof roomFileList>
 
 export function isRoomFileName(name: string): boolean {

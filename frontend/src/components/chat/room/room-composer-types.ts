@@ -1,4 +1,10 @@
-export interface RoomComposerParticipant {
+import type { RoomRosterEntry } from '@/lib/ag-ui/room-types'
+
+import type { RoomReplyRouting } from './room-composer-routing'
+
+type ComposerAvatar = Pick<RoomRosterEntry, 'avatarInitials' | 'avatarColor'>
+
+export interface RoomComposerParticipant extends ComposerAvatar {
   id: string
   kind: 'user' | 'agent'
   label: string
@@ -30,14 +36,16 @@ export interface RoomReplyTarget {
   id: string
   label: string
   excerpt?: string
+  routing?: RoomReplyRouting
 }
 
 export type Selection = { kind: 'user' | 'agent' | 'file'; id: string }
-export type Option = Selection & {
-  label: string
-  avatarUrl?: string | null
-  disabled?: 'humansReason' | 'forbidden' | 'fileLimit' | 'recipientLimit'
-}
+export type Option = Selection &
+  ComposerAvatar & {
+    label: string
+    avatarUrl?: string | null
+    disabled?: 'humansReason' | 'forbidden' | 'fileLimit' | 'combinedFileLimit' | 'recipientLimit'
+  }
 
 export function selectionKey(option: Selection) {
   return `${option.kind}:${option.id}`

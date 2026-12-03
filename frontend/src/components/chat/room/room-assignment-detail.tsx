@@ -1,13 +1,16 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { DialogShell } from '@/components/shared/dialog-shell'
 import { Button } from '@/components/ui/button'
 import { RoomCandidateFiles } from '@/features/rooms/components/room-files-candidates'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type { RoomTimelineAssignment, RoomTimelineItem } from '@/lib/ag-ui/room-types'
+import { RoomAssignmentProgress } from './room-assignment-progress'
 import { useRoomParticipantLabel } from './room-author-label'
+import { RoomWaitAnswerForm, type RoomAnswerHandler } from './room-wait-answer'
 
 interface Props {
   roomId: string
@@ -16,6 +19,8 @@ interface Props {
   onClose: () => void
   onPublish: (item: RoomTimelineItem, clientRequestId: string) => Promise<void>
   onOpenFile: (versionId: string) => void
+  onAnswer?: RoomAnswerHandler
+  onRefresh?: () => void
 }
 
 function DetailResult({
@@ -108,11 +113,14 @@ export function RoomAssignmentDetail({
   onClose,
   onPublish,
   onOpenFile,
+  onAnswer,
+  onRefresh,
 }: Props) {
   const t = useTranslations('roomTimeline.detail')
   const status = useTranslations('roomTimeline.assignments.status')
   const waitReason = useTranslations('roomTimeline.assignments.wait')
   const label = useRoomParticipantLabel()
+  const answer = useTranslations('roomTimeline.answer')
   const current = state.assignments.find((row) => row.id === assignment.id)
   const ready =
     state.status === 'ready' && assignment.detailAllowed && current?.detailAllowed === true
@@ -136,6 +144,9 @@ export function RoomAssignmentDetail({
   const waits = items.filter(
     (item) => item.kind === 'wait' && (item.status === 'pending' || closedWaits.has(item.status)),
   )
+  const supplements = items.filter(
+    (item) => item.kind === 'supplement' && item.status === 'needs_review',
+  )
   const resultMessageIds = new Set(results.map((item) => item.messageId))
   const messages = ready
     ? state.messages.filter(
@@ -146,6 +157,14 @@ export function RoomAssignmentDetail({
           message.body,
       )
     : []
+  const active =
+    ready &&
+    current.status === 'running' &&
+    (assignment.version < current.version || assignment.status === 'running')
+  const progress =
+    active && !messages.length && !items.some((item) => item.kind === 'result')
+      ? state.progress.filter((entry) => entry.assignmentId === assignment.id)
+      : []
   const canPublish = ready && current.canPublish && assignment.canPublish
 
   return (
@@ -171,6 +190,9 @@ export function RoomAssignmentDetail({
       <DialogShell.Body>
         {ready ? (
           <div key={state.resetGeneration} className="space-y-5">
+            {progress.map((entry) => (
+              <RoomAssignmentProgress key={entry.id} progress={entry} />
+            ))}
             {messages.map((message) => (
               <section key={message.id} className="space-y-1" data-moldy-message-id={message.id}>
                 <h3 className="text-sm font-medium">{t('message')}</h3>
@@ -178,10 +200,35 @@ export function RoomAssignmentDetail({
               </section>
             ))}
             {waits.map((item) => (
-              <p key={item.id} className="text-sm text-muted-foreground">
-                {item.status === 'pending' && item.waitReason
-                  ? waitReason(item.waitReason)
-                  : t(item.status === 'pending' ? 'waitPending' : 'waitClosed')}
+              <div key={item.id} className="space-y-2">
+                <p className="text-sm text-muted-foreground">
+                  {item.status === 'pending' && item.waitReason
+                    ? waitReason(item.waitReason)
+                    : t(item.status === 'pending' ? 'waitPending' : 'waitClosed')}
+                </p>
+                {item.status === 'pending' && item.answer && onAnswer && onRefresh && (
+                  <RoomWaitAnswerForm
+                    key={`${item.version}:${item.answer.answerToken}`}
+                    item={item}
+                    slot={item.answer}
+                    onAnswer={onAnswer}
+                    onRefresh={onRefresh}
+                  />
+                )}
+                {item.status === 'pending' && item.waitReason === 'approval' && (
+                  <Link
+                    href="/approvals"
+                    prefetch={false}
+                    className="text-sm font-medium underline underline-offset-4"
+                  >
+                    {answer('openApprovals')}
+                  </Link>
+                )}
+              </div>
+            ))}
+            {supplements.map((item) => (
+              <p key={item.id} className="moldy-muted-panel p-3 text-sm">
+                {answer('supplementNeedsReview')}
               </p>
             ))}
             {results.map((item) => (
@@ -202,9 +249,12 @@ export function RoomAssignmentDetail({
                 {t('openFile', { name })}
               </Button>
             ))}
-            {!messages.length && !results.length && !files.length && !waits.length && (
-              <p className="text-sm text-muted-foreground">{t('empty')}</p>
-            )}
+            {!progress.length &&
+              !messages.length &&
+              !results.length &&
+              !files.length &&
+              !waits.length &&
+              !supplements.length && <p className="text-sm text-muted-foreground">{t('empty')}</p>}
             {canPublish && (
               <RoomCandidateFiles
                 roomId={roomId}

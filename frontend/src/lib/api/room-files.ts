@@ -2,7 +2,8 @@ import {
   ROOM_FILE_MAX_BYTES,
   isRoomFileName,
   roomFileList,
-  roomFileVersion,
+  roomCandidateFileList,
+  publicRoomFileVersion,
   type RoomFileVersion,
 } from '@/lib/types/room-file'
 import { withOrgScopeSignal } from '@/lib/org-scope/org-scope-signal'
@@ -54,7 +55,7 @@ export const roomFilesApi = {
   },
   async candidates(roomId: string, assignmentId: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ assignment_id: assignmentId })
-    return roomFileList.parse(
+    return roomCandidateFileList.parse(
       await readJson(`${filesPath(roomId)}/candidates?${params}`, { signal }),
     )
   },
@@ -84,7 +85,7 @@ export const roomFilesApi = {
     clientRequestId: string,
     previous?: RoomFileVersion,
     signal?: AbortSignal,
-  ) {
+  ): Promise<RoomFileVersion> {
     const path = filesPath(roomId)
     const scoped = withOrgScopeSignal(path, signal)
     const name = file.name.normalize('NFC')
@@ -116,7 +117,7 @@ export const roomFilesApi = {
       headers.set('X-Room-File-Id', previous.file_id)
       headers.set('X-Expected-Version', String(previous.version))
     }
-    return roomFileVersion.parse(
+    return publicRoomFileVersion.parse(
       await readJson(path, { method: 'POST', body, headers, signal: scoped }),
     )
   },
@@ -125,10 +126,25 @@ export const roomFilesApi = {
     reviewed: RoomFileVersion,
     clientRequestId: string,
     signal?: AbortSignal,
-  ) {
+  ): Promise<RoomFileVersion> {
     const path = `${filesPath(roomId)}/candidates/${encodeURIComponent(reviewed.id)}/publish`
     const body = JSON.stringify({ client_request_id: clientRequestId, sha256: reviewed.sha256 })
-    return roomFileVersion.parse(await readJson(path, { method: 'POST', body, signal }))
+    return publicRoomFileVersion.parse(await readJson(path, { method: 'POST', body, signal }))
+  },
+  async rename(
+    roomId: string,
+    previous: RoomFileVersion,
+    name: string,
+    clientRequestId: string,
+    signal?: AbortSignal,
+  ): Promise<RoomFileVersion> {
+    const path = `${filesPath(roomId)}/${encodeURIComponent(previous.id)}/rename`
+    const body = JSON.stringify({
+      client_request_id: clientRequestId,
+      expected_version: previous.version,
+      name: name.normalize('NFC'),
+    })
+    return publicRoomFileVersion.parse(await readJson(path, { method: 'POST', body, signal }))
   },
   async withdraw(roomId: string, versionId: string, clientRequestId: string, signal?: AbortSignal) {
     const path = `${filesPath(roomId)}/${encodeURIComponent(versionId)}`
