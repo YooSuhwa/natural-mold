@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { browserSession, openRoom, roomRow } from './timeline_browser_session.mjs'
+import { browserFailureSite, browserSession, openRoom, roomRow } from './timeline_browser_session.mjs'
 
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const { chromium, expect } = frontend('@playwright/test')
@@ -174,9 +174,9 @@ export async function verifyBrowserAnswer(state) {
     assert.ok(sessions.every((s) => s.browserErrors.length === 0), 'Unexpected browser page error')
     return { receipt: receipt.receiptId, command: key, stale_command: staleKey, accepted: 200, stale: 409,
       manager_detail: denied, manager_forms: 0, requester_posts: 2, refreshed: 1, winner_surface: first.surface }
-  } catch {
+  } catch (error) {
     // Keep the question, answer, slot and browser credentials out of captured logs.
-    throw Error('Room answer browser failed during ' + phase)
+    throw Error('Room answer browser failed during ' + phase + ' at ' + browserFailureSite(error))
   } finally {
     releaseCommand.release()
     releaseObservations.release()

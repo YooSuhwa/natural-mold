@@ -6,6 +6,10 @@ const frontend = createRequire(new URL('../../frontend/package.json', import.met
 const { expect } = frontend('@playwright/test')
 const timing = { timeout: 45_000 }
 
+export function browserFailureSite(error) {
+  return String(error?.stack).match(/(?:^|[/\\])([\w-]+\.mjs:\d+):\d+/m)?.[1] ?? 'unknown'
+}
+
 export const roomPath = (id) => '/projects/' + id
 export const roomRegion = (page) => page.getByRole('region', { name: '룸 대화', exact: true })
 export const roomRow = (page, id) => roomRegion(page).locator(`[data-moldy-message-id="${id}"]`)

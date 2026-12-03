@@ -251,6 +251,8 @@ try {
     restoredPhotos: 4,
     configuredInitials: 4,
   }
+} catch (error) {
+  throw new Error('Room photo verification failed at ' + browserFailureSite(error))
 } finally {
   try {
     const restores = await Promise.allSettled(

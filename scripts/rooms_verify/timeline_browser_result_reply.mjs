@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { browserSession, openRoom, roomForm, roomRow } from './timeline_browser_session.mjs'
+import { browserFailureSite, browserSession, openRoom, roomForm, roomRow } from './timeline_browser_session.mjs'
 
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const { chromium, expect } = frontend('@playwright/test')
@@ -166,9 +166,9 @@ try {
     posts, followup: { receipt: receipt.receiptId, command: command.clientRequestId, successor: receipt.assignmentId },
     observations, commands: commands.reduce((count, n) => count + n, 0),
   }), { mode: 0o600 })
-} catch {
+} catch (error) {
   if (state.evidence) {
-    await writeFile(state.evidence, JSON.stringify({ status: 'failed', phase }) + '\n', { mode: 0o600 })
+    await writeFile(state.evidence, JSON.stringify({ status: 'failed', phase, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
   }
   throw new Error('R13 contextual result reply failed during ' + phase)
 } finally {

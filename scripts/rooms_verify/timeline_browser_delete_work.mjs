@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { browserSession, openRoom, roomRow } from './timeline_browser_session.mjs'
+import { browserFailureSite, browserSession, openRoom, roomRow } from './timeline_browser_session.mjs'
 
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const { chromium, expect } = frontend('@playwright/test')
@@ -166,11 +166,11 @@ try {
     upstream_deletes: 2, verified_deletes: 1, explicit_cancels: 1, remain_active: 1, peer_prompts: 0,
     observations: viewers.reduce((count, v) => count + v.wire.report().startedObservations, 0),
   }), { mode: 0o600 })
-} catch {
+} catch (error) {
   const statuses = viewers.map((viewer) => viewer.roomResponses.slice(-6).map((r) => r.status))
   const writes = requests.reduce((count, { data }) => count + Number(data.operation === 'room_delete'), 0)
   throw new Error('R19 two-browser verification failed: ' + JSON.stringify({
-    phase, committedDelete: Boolean(firstAck), interceptionFailed, deletesSent: writes,
+    phase, site: browserFailureSite(error), committedDelete: Boolean(firstAck), interceptionFailed, deletesSent: writes,
     cancelsSent: requests.filter(({ data }) => data.operation === 'room_cancel').length,
     recentHttpStatuses: statuses,
   }))

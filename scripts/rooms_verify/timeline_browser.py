@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import tempfile
 from collections import Counter
 from io import BytesIO
@@ -227,6 +228,7 @@ async def verify(fixture: WorkFixture, stack: BrowserStack, output: Path) -> dic
         evidence = {"browser": browser, "database": database}
         statuses: dict[str, str] = {}
         failures = []
+        sites: dict[str, list[str]] = {}
         for name, check in (
             ("r13_followup", verify_browser_followup),
             ("r13_result_reply", verify_browser_result_reply),
@@ -243,6 +245,8 @@ async def verify(fixture: WorkFixture, stack: BrowserStack, output: Path) -> dic
             except Exception as exc:
                 failures.append(exc)
                 statuses[name] = type(exc).__name__
+                sites[name] = sorted(set(re.findall(r"[\w-]+\.mjs:\d+", str(exc))))
+                (folder / "browser-failure-sites.json").write_text(json.dumps(sites, indent=2) + "\n")
             (folder / "additional-checks.json").write_text(json.dumps(statuses, indent=2) + "\n")
         if failures:
             raise ExceptionGroup("Room browser acceptance checks failed", failures)

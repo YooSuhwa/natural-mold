@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { browserSession, openRoom, roomForm, roomRegion } from './timeline_browser_session.mjs'
+import { browserFailureSite, browserSession, openRoom, roomForm, roomRegion } from './timeline_browser_session.mjs'
 
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const { chromium, expect } = frontend('@playwright/test')
@@ -25,9 +25,11 @@ async function watch(actor, isRequester) {
       const summaryText = summary?.textContent ?? ''
       const outputOpening = expected.slice(0, 32)
       observations.unsafe ||= (document.body.textContent ?? '').includes(sensitivePart)
-      // A complete final may enter the requester's summary once the run finishes.
+      // Only a complete, published final may appear in either authorized member's timeline.
       observations.wrongScope ||= Boolean(summary?.querySelector(preview)) ||
-        (summaryText.includes(outputOpening) && (!isRequester || !summaryText.includes(expected)))
+        (summaryText.includes(outputOpening) && ![...summary.querySelectorAll(
+          '[data-moldy-author-kind="agent"][data-room-assignment-id] p',
+        )].some((node) => node.textContent === expected))
       observations.duplicate ||= rows.length > 1
       for (const row of rows) {
         const text = row.querySelector('[data-room-progress-body]')?.textContent ?? ''
@@ -128,6 +130,21 @@ try {
     (paragraphs, expected) => paragraphs.filter((p) => p.textContent === expected).length, config.expected,
   ), timing).toBe(1)
   await expect(detail.locator(preview)).toHaveCount(0, timing)
+  // Reconcile each displayed final with a new snapshot from that same reader's API replica.
+  for (const actor of sessions) {
+    const finalRows = roomRegion(actor.page).locator(
+      '[data-moldy-author-kind="agent"][data-room-assignment-id="' + assignment + '"]',
+    )
+    const snapshot = await actor.context.request.get(actor.base + basePath + '/snapshot')
+    assert.equal(snapshot.status(), 200)
+    const permitted = (await snapshot.json()).messages.filter((message) =>
+      message.author.kind === 'agent' && message.assignmentId === assignment && message.body === config.expected)
+    await expect(finalRows).toHaveCount(permitted.length, timing)
+    for (const message of permitted) {
+      const row = roomRegion(actor.page).locator('[data-moldy-message-id="' + message.id + '"]')
+      await expect(row.getByText(config.expected, { exact: true })).toBeVisible(timing)
+    }
+  }
   const [own, other] = await Promise.all(sessions.map((actor) =>
     actor.page.evaluate(() => window.roomProgressObservation)))
   for (const observed of [own, other]) {
@@ -154,7 +171,7 @@ try {
   const observations = await Promise.allSettled(sessions.map((actor) =>
     actor.page.evaluate(() => window.roomProgressObservation)))
   await writeFile(config.evidence, JSON.stringify({
-    status: 'failed', phase, observations: observations.map((r) => r.status === 'fulfilled' ? r.value : undefined),
+    status: 'failed', phase, site: browserFailureSite(error), observations: observations.map((r) => r.status === 'fulfilled' ? r.value : undefined),
   }, null, 2) + '\n')
   throw new Error(`R11 browser progress failed during ${phase} (${error.name})`)
 } finally {
