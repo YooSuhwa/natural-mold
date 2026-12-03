@@ -16,6 +16,11 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from alembic import command
 from app.config import settings
 from app.database import platform_session
+from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
+from app.models.conversation_run_input import ConversationRunInput
+from app.models.guardrail_event import GuardrailEvent
+from app.models.message_attachment import MessageAttachment
 from app.models.organization import OrganizationMember, TenantMember
 from app.models.room import RoomMemberPeriod
 from app.models.user import User
@@ -337,6 +342,113 @@ def exportable_rooms(
     return lab, graphs
 
 
+def _seed_export_settings(db: Connection, ids: dict[str, UUID]) -> None:
+    room_id = ids["rooms"]
+    rooms, roster = _table(db, "rooms"), _table(db, "room_agents")
+    db.execute(
+        rooms.update()
+        .where(rooms.c.id == room_id)
+        .values(name=f"Title {room_id.hex}", purpose=f"Purpose {room_id.hex}", metadata_version=1)
+    )
+    db.execute(
+        roster.update()
+        .where(roster.c.id == ids["room_agents"])
+        .values(agent_name_snapshot=f"Roster label {room_id.hex}")
+    )
+    receipts = _table(db, "room_command_receipts")
+    receipt_id = db.scalar(
+        _receipt(receipts, ids).values(operation="room_instructions").returning(receipts.c.id)
+    )
+    db.execute(
+        _table(db, "room_instruction_versions")
+        .insert()
+        .values(
+            id=uuid4(),
+            room_id=room_id,
+            org_id=ids["organizations"],
+            tenant_id=ids["tenants"],
+            version=1,
+            body=f"Instruction {room_id.hex}",
+            receipt_id=receipt_id,
+            body_digest=room_id.hex * 2,
+            policy_version="test-policy",
+            policy_semantic_digest="f" * 64,
+            detector_version="test-detector",
+            created_by=ids["users"],
+        )
+    )
+
+
+def _seed_export_conversations(db: Connection, ids: dict[str, UUID], *, blocked: bool) -> None:
+    room_id = ids["rooms"]
+    db.execute(
+        sa.update(Conversation)
+        .where(Conversation.id == ids["conversations"])
+        .values(
+            title=f"Worker title {room_id.hex}", agent_name_snapshot=f"Worker label {room_id.hex}"
+        )
+    )
+    db.execute(
+        sa.update(ConversationRun)
+        .where(ConversationRun.id == ids["conversation_runs"])
+        .values(status="completed", is_active=False, input_preview=f"Worker preview {room_id.hex}")
+    )
+    db.execute(
+        sa.update(ConversationRunInput)
+        .where(ConversationRunInput.id == ids["conversation_run_inputs"])
+        .values(input_payload={"text": f"Worker input {room_id.hex}"})
+    )
+    ordinary = uuid4()
+    db.execute(
+        sa.insert(Conversation).values(
+            id=ordinary,
+            tenant_id=ids["tenants"],
+            org_id=ids["organizations"],
+            user_id=ids["users"],
+            agent_id=ids["agents"],
+            source="ui",
+            agent_name_snapshot="Assistant",
+            title="Ordinary exported conversation",
+            last_activity_at=datetime.now(UTC),
+        )
+    )
+    if blocked:
+        db.execute(
+            sa.insert(GuardrailEvent).values(
+                tenant_id=ids["tenants"],
+                conversation_id=ids["conversations"],
+                template="test",
+                template_version=1,
+                stage="llm_send",
+                rule="secrets",
+                entity="test",
+                action="block",
+                count=1,
+            )
+        )
+    uploads = Path(settings.upload_dir) / "tenants" / str(ids["tenants"])
+    uploads.mkdir(parents=True)
+    for conversation_id, content in (
+        (ids["conversations"], f"Worker file data {room_id.hex}"),
+        (ordinary, "Ordinary export file"),
+    ):
+        path = uploads / str(conversation_id)
+        path.write_text(content)
+        db.execute(
+            sa.insert(MessageAttachment).values(
+                user_id=ids["users"],
+                tenant_id=ids["tenants"],
+                org_id=ids["organizations"],
+                conversation_id=conversation_id,
+                filename="input.txt",
+                mime_type="text/plain",
+                size_bytes=path.stat().st_size,
+                storage_path=str(path),
+                url="/files/input",
+            )
+        )
+
+
 async def test_i73_company_export_and_purge_keep_journal_rows_with_their_company(
     exportable_rooms: tuple[RlsLab, list[dict[str, UUID]]],
     tmp_path: Path,
@@ -345,6 +457,10 @@ async def test_i73_company_export_and_purge_keep_journal_rows_with_their_company
     lab, graphs = exportable_rooms
     for setting in ("data_root", "artifact_storage_dir", "upload_dir"):
         monkeypatch.setattr(settings, setting, str(tmp_path / setting))
+    with lab.admin.begin() as db:
+        for ids in graphs:
+            _seed_export_settings(db, ids)
+            _seed_export_conversations(db, ids, blocked=ids["tenants"] == lab.tenant_b)
     engine = create_async_engine(async_url(lab.app_url))
     maker = async_sessionmaker(engine, expire_on_commit=False)
     try:
@@ -361,12 +477,56 @@ async def test_i73_company_export_and_purge_keep_journal_rows_with_their_company
                     "Synthetic task",
                     f"Edited {ids['room_messages'].hex}",
                     f"Author {ids['room_messages'].hex}",
+                    f"Title {ids['rooms'].hex}",
+                    f"Purpose {ids['rooms'].hex}",
+                    f"Roster label {ids['rooms'].hex}",
+                    f"Instruction {ids['rooms'].hex}",
+                    f"Worker title {ids['rooms'].hex}",
+                    f"Worker label {ids['rooms'].hex}",
+                    f"Worker preview {ids['rooms'].hex}",
+                    f"Worker input {ids['rooms'].hex}",
+                    f"Worker file data {ids['rooms'].hex}",
+                    ids["rooms"].hex * 2,
                     "a" * 64,
                     "b" * 64,
                 )
                 for name in archive.namelist():
                     entry = archive.read(name)
                     assert all(value.encode() not in entry for value in excluded), name
+                assert manifest["withheld_conversation_count"] == 1
+                [ordinary] = archive.read("tables/conversations.jsonl").splitlines()
+                assert json.loads(ordinary)["title"] == "Ordinary exported conversation"
+                assert not archive.read("tables/conversation_run_inputs.jsonl")
+                assert any(
+                    archive.read(name) == b"Ordinary export file"
+                    for name in archive.namelist()
+                    if name.startswith("files/")
+                )
+                fields = {
+                    "rooms": (
+                        {"name", "purpose"},
+                        {"id": str(ids["rooms"]), "metadata_version": 1},
+                    ),
+                    "room_agents": (
+                        {"agent_name_snapshot"},
+                        {"agent_id_snapshot": str(ids["agents"]), "role": "member"},
+                    ),
+                    "room_instruction_versions": (
+                        {"body", "body_digest"},
+                        {"version": 1, "policy_version": "test-policy"},
+                    ),
+                    "room_messages": (
+                        {"body", "author_name_snapshot"},
+                        {"id": str(ids["room_messages"]), "current_version": 2},
+                    ),
+                }
+                for table, (hidden, visible) in fields.items():
+                    rows = archive.read(f"tables/{table}.jsonl").splitlines()
+                    assert len(rows) == manifest["row_counts"][table] == 1
+                    row = json.loads(rows[0])
+                    assert hidden <= set(manifest["redacted_columns"][table]) <= row.keys()
+                    assert all(row[key] == REDACTED for key in hidden)
+                    assert all(row[key] == value for key, value in visible.items())
                 for name in JOURNAL_TABLES:
                     content = archive.read(f"tables/{name}.jsonl")
                     rows = [json.loads(line) for line in content.splitlines()]
@@ -374,8 +534,15 @@ async def test_i73_company_export_and_purge_keep_journal_rows_with_their_company
                     assert {row["room_id"] for row in rows} == {str(ids["rooms"])}
                     if name == "room_message_versions":
                         assert [row["body"] for row in rows] == [REDACTED, REDACTED]
+                        edited = next(row for row in rows if row["version"] == 2)
+                        assert edited["body_digest"] == REDACTED
+                        assert set(manifest["redacted_columns"][name]) <= edited.keys()
                     if name == "room_command_receipts":
-                        assert rows[0]["request_digest"] == REDACTED
+                        assert {row["operation"] for row in rows} == {
+                            "room_edit",
+                            "room_instructions",
+                        }
+                        assert all(row["request_digest"] == REDACTED for row in rows)
 
         now = datetime.now(UTC)
         with lab.admin.begin() as db:
@@ -391,11 +558,12 @@ async def test_i73_company_export_and_purge_keep_journal_rows_with_their_company
         async with platform_session("tenant_lifecycle.purge", maker=maker) as db:
             assert await delete_company(db, lab.tenant_a, now) is not None
         with lab.admin.connect() as db:
-            for name in JOURNAL_TABLES:
+            for name in JOURNAL_TABLES | {"room_instruction_versions"}:
                 table = _table(db, name)
                 assert set(db.scalars(sa.select(table.c.tenant_id))) == {lab.tenant_b}
                 own = list(db.scalars(sa.select(table.c.room_id)))
-                assert own == [graphs[1]["rooms"]] * (2 if name == "room_message_versions" else 1)
+                count = 2 if name in {"room_message_versions", "room_command_receipts"} else 1
+                assert own == [graphs[1]["rooms"]] * count
     finally:
         await engine.dispose()
 

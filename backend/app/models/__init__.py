@@ -113,9 +113,11 @@ from app.models.room_file import (
     RoomMessageFile,
     RoomMessageFileOutput,
 )
+from app.models.room_instruction_file import RoomInstructionFile
 from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
 from app.models.room_result import RoomAssignmentResult
 from app.models.room_router_call import RoomRouterCall
+from app.models.room_supplement import RoomSupplement
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
 from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
@@ -255,6 +257,7 @@ __all__ = [
     "RoomMessageFile",
     "RoomMessageFileOutput",
     "RoomInstructionVersion",
+    "RoomInstructionFile",
     "RoomMemberPeriod",
     "RoomAssignment",
     "RoomAssignmentRun",
@@ -269,6 +272,7 @@ __all__ = [
     "RoomEvent",
     "RoomMessageVersion",
     "RoomRouterCall",
+    "RoomSupplement",
     "RoomTask",
     "RoomWorkCommand",
     "ShareLink",

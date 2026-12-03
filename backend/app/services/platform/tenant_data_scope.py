@@ -48,10 +48,18 @@ REDACTED: Final = "<redacted>"
 SECRET_COLUMNS: Final[Mapping[str, frozenset[str]]] = {
     "conversation_runs": frozenset({"owner_token"}),
     # Company export has no recipient-specific room content authorization.
+    "rooms": frozenset({"name", "purpose"}),
+    "room_agents": frozenset({"agent_name_snapshot"}),
+    "room_instruction_versions": frozenset({"body", "body_digest"}),
     "room_assignment_results": frozenset({"body", "approved_body"}),
     "room_message_versions": frozenset({"body", "body_digest"}),
+    "room_supplements": frozenset({"body", "body_digest"}),
     "room_messages": frozenset({"body", "author_name_snapshot", "body_digest"}),
     "room_command_receipts": frozenset({"request_digest"}),
+    "room_file_versions": frozenset({"name", "storage_key", "media_type", "byte_size"}),
+    "room_file_publications": frozenset(
+        {"object_id", "sha256", "source_candidate_id", "source_assignment_id"}
+    ),
     "credentials": frozenset({"data_encrypted"}),
     "mcp_servers": frozenset({"env_vars", "headers"}),
     "agent_api_keys": frozenset({"key_hash"}),
@@ -200,6 +208,9 @@ def cycle_breaks(tables: list[CompanyTable]) -> list[Detach]:
         if table is not None:
             continue
         for constraint in constraints:
+            # A deferred Room supplement pin stays immutable through the deletion transaction.
+            if constraint.name == "fk_room_assignment_supplement":
+                continue
             owner = constraint.table
             if owner.name not in known:
                 continue

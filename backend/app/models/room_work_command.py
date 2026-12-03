@@ -69,7 +69,7 @@ class RoomWorkCommand(_RoomChild, Created, Base):
         ),
         CheckConstraint(
             "operation IN ('cancel','retry','reassign','confirm_proposal','reject_proposal',"
-            "'confirm_retry','confirm_failure')",
+            "'confirm_retry','confirm_failure','followup')",
             name="ck_room_work_command_operation",
         ),
         CheckConstraint(

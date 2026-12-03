@@ -21,13 +21,21 @@ from app.services.platform.tenant_files import CompanyFiles, export_entries, loc
 
 
 def safe_sources(
-    sources: Iterable[tuple[Table, ColumnElement[bool]]], protected: Select[tuple[UUID]]
+    sources: Iterable[tuple[Table, ColumnElement[bool]]],
+    protected: Select[tuple[UUID]],
+    *,
+    retain_room_records: bool = False,
 ) -> list[tuple[Table, ColumnElement[bool]]]:
     """Follow primary-key references so opaque derived rows cannot reintroduce a body."""
     sources = list(sources)
     excluded: dict[str, CTE] = {}
     safe = []
     for table, scope in sources:
+        if retain_room_records and table.name.startswith("room_"):
+            # Room business records have their own export redactions. Their backing
+            # conversation has raw inbox, trace and file copies scoped to the requester.
+            safe.append((table, scope))
+            continue
         if table.name == "conversations":
             denied = table.c.id.in_(protected)
         else:
@@ -43,7 +51,7 @@ def safe_sources(
         # SQL NOT IN returns UNKNOWN for a NULL FK. IS NOT TRUE keeps unrelated rows.
         safe.append((table, scope & denied.is_not(True)))
         if "id" in table.c:
-            excluded[table.name] = select(table.c.id).where(denied).cte(f"excluded_{table.name}")
+            excluded[table.name] = select(table.c.id).where(denied).cte()
     return safe
 
 

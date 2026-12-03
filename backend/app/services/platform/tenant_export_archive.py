@@ -21,10 +21,11 @@ from typing import IO
 from uuid import UUID
 
 from anyio.to_thread import run_sync
-from sqlalchemy import ColumnElement, Table, and_, select
+from sqlalchemy import ColumnElement, Table, and_, false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.guardrails.conversation_copies import protected_conversations
+from app.models.conversation import Conversation
 from app.models.organization import TenantMember
 from app.services.platform.tenant_data_scope import company_tables, metadata, secret_columns
 from app.services.platform.tenant_export_conversations import (
@@ -66,6 +67,9 @@ def _sources(tenant_id: UUID) -> list[Source]:
     found: list[Source] = [(tenants, tenants.c.id == tenant_id), (users, users.c.id.in_(members))]
     for item in company_tables(tenant_id):
         where = item.where
+        if item.table.name in {"room_file_objects", "room_file_candidates"}:
+            # Company exports have no requester identity for private previews or staged objects.
+            where = false()
         if item.table is acl:  # never another company's user ids
             where = and_(where, acl.c.user_id.in_(members))
         found.append((item.table, where))
@@ -96,10 +100,17 @@ async def _write(
     tenant_id: UUID,
     progress: Progress | None,
 ) -> tuple[dict[str, int], int]:
-    protected_query = protected_conversations(tenant_id)
-    protected = set(await db.scalars(protected_query))
+    refused_query = protected_conversations(tenant_id)
+    protected = set(await db.scalars(refused_query))
     if protected:
-        sources = safe_sources(sources, protected_query)
+        sources = safe_sources(sources, refused_query)
+    rooms = select(Conversation.id).where(
+        Conversation.tenant_id == tenant_id, Conversation.source == "room"
+    )
+    if room_ids := set(await db.scalars(rooms)):
+        sources = safe_sources(sources, rooms, retain_room_records=True)
+        protected.update(room_ids)
+    protected_query = select(refused_query.union(rooms).subquery().c.id)
     counts: dict[str, int] = {}
     redacted: dict[str, list[str]] = {}
     with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED) as archive:

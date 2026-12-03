@@ -197,6 +197,19 @@ class RoomAssignment(_RoomChild, Timestamps, Base):
     __table_args__ = (
         _room_fk("room_assignments"),
         ForeignKeyConstraint(
+            ["supplement_id", "room_id", "request_id", "task_id"],
+            [
+                "room_supplements.id",
+                "room_supplements.room_id",
+                "room_supplements.request_id",
+                "room_supplements.task_id",
+            ],
+            name="fk_room_assignment_supplement",
+            use_alter=True,
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
             ["room_id", "instruction_version_id"],
             ["room_instruction_versions.room_id", "room_instruction_versions.id"],
             name="fk_room_assignment_instructions",
@@ -302,6 +315,8 @@ class RoomAssignment(_RoomChild, Timestamps, Base):
 
     request_id: Mapped[UUID] = mapped_column()
     task_id: Mapped[UUID] = mapped_column()
+    supplement_id: Mapped[UUID | None] = mapped_column()
+    requester_supplement_consumed: Mapped[bool] = mapped_column(Boolean, server_default=false())
     input_message_id: Mapped[UUID | None] = mapped_column()
     input_version: Mapped[int | None] = mapped_column()
     room_work_generation: Mapped[int] = mapped_column(server_default="0")
