@@ -422,6 +422,7 @@ approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: Appro
 approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: ConversationRun.id == child.parent_run_id	room-audit
 approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: RoomAssignment.binding_id == context.binding_id	room-audit
 approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: RoomAssignment.id == context.assignment_id	room-audit
+approvals/room_native_peer.py	peer_wait_reason	context.control_version != ROOM_CONTROL_VERSION or context.run_id is None	room-resume
 approvals/room_product_tool_resume.py	_check_native_tool	require_run_news_connection(db, context, run, selection.credential_id, active=True)	room-audit
 approvals/room_product_tool_resume.py	_require_registered_clock	actor is None or (actor.user_id, actor.identity_mode) != (context.agent_owner_user_id, context.identity_mode)	room-audit
 approvals/room_product_tool_resume.py	_require_registered_clock	clock_id is None	room-audit

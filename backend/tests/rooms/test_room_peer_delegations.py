@@ -188,7 +188,10 @@ def test_named_legacy_company_ask_matches_the_agent_label_not_only_its_runtime_n
 
 
 async def test_child_receives_only_its_authenticated_question_in_a_new_automatic_turn(
-    scene: DirectWork, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    room_share_sessions: None,
+    scene: DirectWork,
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.authz.room_execution_scope import room_context_for_input
     from app.models.conversation_run import ConversationRun
@@ -219,23 +222,52 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
                 authz=scene.authz,
             )
             await db.commit()
-    # Seed the parked parent to exercise the child queue and physical claim.
+    from langgraph.types import Interrupt
+
+    from app.approvals.room_native_peer import from_native_peer
+
+    task = str(uuid4())
+    native = {"type": "room_peer_wait", "receipt_id": str(receipt.id)}
+    marker = {"type": "room_peer_wait"}
+    slot_id = Interrupt.from_ns(None, f"tools:{task}").id
+    assert from_native_peer(slot_id, marker, (), native, task) is not None
+    assert from_native_peer(slot_id, marker, ("nested",), native, task) is None
+    assert from_native_peer(slot_id, marker, (), {**native, "question": question}, task) is None
+    assert from_native_peer(slot_id, marker, (), native, str(uuid4())) is None
+
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from app.models.conversation import Conversation
+    from app.services.conversation_run_state import transition_run
+    from tests.test_ag_ui_pending_checkpoint import PausedChat, ask
+
+    saver = InMemorySaver()
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: saver)
     async with TestSession() as db:
-        current = await db.get_one(RoomAssignment, room.assignment_id)
         run = await db.get_one(ConversationRun, fence.run_id)
-        slot = uuid4().hex
-        run.status, run.is_active, run.interrupt_id = "interrupted", False, slot
-        current.status, current.wait_reason = "waiting", "peer_reply"
-        run.metadata_json = {
-            **(run.metadata_json or {}),
-            "room_peer_wait": {
-                "receipt": str(receipt.id),
-                "interrupt": slot,
-            },
-        }
+        conversation = await db.get_one(Conversation, room.conversation_id)
+        paused = PausedChat(db, run, conversation, room, saver)
+        graph = paused.graph(tools=ask({"type": "room_peer_wait", "receipt_id": str(receipt.id)}))
+        state = await graph.ainvoke({"answers": []}, paused.config())
+        [slot] = state["__interrupt__"]
+        await transition_run(db, run, "interrupted", interrupt_id=slot.id)
         await db.commit()
+        current = await db.get_one(RoomAssignment, room.assignment_id, populate_existing=True)
+        assert (current.status, current.wait_reason) == ("waiting", "peer_reply")
+        await db.refresh(run)
+        assert (run.metadata_json or {})["room_peer_wait"] == {
+            "receipt": str(receipt.id),
+            "interrupt": slot.id,
+        }
+    from app.services import room_peer_recovery
+
+    monkeypatch.setattr(room_peer_recovery, "current_authz", lambda: scene.authz)
+    await room_peer_recovery.recover_parked_peer_children()
+    await room_peer_recovery.recover_parked_peer_children()
     async with TestSession() as db:
-        child = await start_parked_peer_child(db, scene.actor, receipt.id, authz=scene.authz)
+        row = await db.get_one(RoomPeerDelegation, receipt.id)
+        assert row.child_assignment_id is not None
+        child = await db.get_one(RoomAssignment, row.child_assignment_id)
         assert child.room_id == room.room_id and child.request_id == room.request_id
         assert child.task_id != room.task_id and child.agent_id == scene.agents[1].id
         child_id = child.id
@@ -284,8 +316,6 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             )
         ).one()
         assert link.turn_kind == "automatic" and not link.room_output_public_eligible
-        from app.services.conversation_run_state import transition_run
-
         await transition_run(db, claim.run, "running")
         await db.commit()
 

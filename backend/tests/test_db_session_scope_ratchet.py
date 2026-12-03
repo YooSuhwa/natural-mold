@@ -40,6 +40,8 @@ PLATFORM_REASONS: dict[str, str] = {
     "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",
     "rooms.command_recovery": "Rooms 3-2: scan due command routing IDs across companies, "
     "then advance each command in its actor's tenant session",
+    "rooms.peer_recovery": "List receipt and actor IDs for parked parents; "
+    "admit each child in its requester tenant.",
     "rooms.assignment_recovery": "Rooms 3-2: scan assignment routing ids across tenants; "
     "dispatch in each requester's tenant session",
     "scheduler.trigger_dispatch": "8.9 scheduler: resolve the trigger row's company",

@@ -54,6 +54,8 @@ ROOM_HANDOFFS = frozenset(
         "require_admitted_room_message",
         "check_deferred_room_message",
         "assignment_message_policy",
+        "recover_parked_peer_children",
+        "start_parked_peer_child",
         "dispatch_room_assignment",
         "deliver_room_input",
         "bind_room_queue_run",

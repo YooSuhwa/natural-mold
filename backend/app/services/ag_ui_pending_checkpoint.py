@@ -106,11 +106,18 @@ async def _selected_head(
     return None
 
 
-def _interrupt_value(ident: str, raw: Any, *, builder: bool = False) -> tuple[str, dict[str, Any]]:
+def _interrupt_value(
+    ident: str, raw: Any, *, builder: bool = False, room: bool = False
+) -> tuple[str, dict[str, Any]]:
     if isinstance(raw, dict):
         if builder and (review := builder_review_payload(raw)) is not None:
             return "builder", {"interrupt_id": ident, **review}
         native = raw.get("type")
+        if room and native == "room_peer_wait":
+            from app.approvals.room_native_peer import peer_wait_receipt
+
+            if peer_wait_receipt(raw) is not None:
+                return "room_peer_wait", {"type": "room_peer_wait"}
         if native == "workflow_wait":
             return "workflow_wait", {"type": "workflow_wait"}
         action_shape = "action_requests" in raw or "review_configs" in raw
@@ -124,7 +131,7 @@ def _interrupt_value(ident: str, raw: Any, *, builder: bool = False) -> tuple[st
 
 
 def decode_pending_checkpoint(
-    saved: CheckpointTuple, *, builder: bool = False
+    saved: CheckpointTuple, *, builder: bool = False, room: bool = False
 ) -> PendingCheckpoint | None:
     items: list[ThreadInterrupt] = []
     kinds: dict[str, str] = {}
@@ -138,7 +145,7 @@ def decode_pending_checkpoint(
             if not isinstance(ident, str) or ident in ("", _DEFAULT_INTERRUPT_ID) or ident in kinds:
                 return None
             tasks[ident] = task_id
-            kind, value = _interrupt_value(ident, interrupt.value, builder=builder)
+            kind, value = _interrupt_value(ident, interrupt.value, builder=builder, room=room)
             kinds[ident] = kind
             if kind in ("ask_user", "auth_required"):
                 fields = interrupt_fields(interrupt.value)

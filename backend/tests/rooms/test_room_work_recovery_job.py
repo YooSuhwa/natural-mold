@@ -35,7 +35,7 @@ async def recovery_jobs(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[
         store.shutdown(wait=False)
 
 
-@pytest.mark.parametrize("failing_step", [None, "lifecycle", "commands", "rooms"])
+@pytest.mark.parametrize("failing_step", [None, "lifecycle", "commands", "peer", "rooms"])
 async def test_room_job_is_fenced_and_reconciles_each_kind_of_work(
     monkeypatch: pytest.MonkeyPatch, recovery_jobs: tuple[Job, Job], failing_step: str | None
 ) -> None:
@@ -52,6 +52,7 @@ async def test_room_job_is_fenced_and_reconciles_each_kind_of_work(
 
     observe("lifecycle", "room_work_lifecycle.recover_room_assignment_lifecycle")
     observe("commands", "room_work_command_recovery.recover_room_commands")
+    observe("peer", "room_peer_recovery.recover_parked_peer_children")
     observe("rooms", "room_work_recovery.recover_waiting_room_assignments")
     observe("conversations", "conversation_run_queue_worker.recover_conversation_queue")
     monkeypatch.setattr(
@@ -64,7 +65,7 @@ async def test_room_job_is_fenced_and_reconciles_each_kind_of_work(
     await native_job.func(*native_job.args)
     assert calls == []
     await room_job.func(*room_job.args)
-    assert calls == ["lifecycle", "commands", "rooms"]
+    assert calls == ["lifecycle", "commands", "peer", "rooms"]
 
 
 async def test_native_queue_recovers_while_room_admission_is_blocked(
@@ -89,6 +90,7 @@ async def test_native_queue_recovers_while_room_admission_is_blocked(
     monkeypatch.setattr(
         "app.services.room_work_recovery.recover_waiting_room_assignments", blocked_admission
     )
+    monkeypatch.setattr("app.services.room_peer_recovery.recover_parked_peer_children", AsyncMock())
     recover_conversations = AsyncMock()
     monkeypatch.setattr(
         "app.services.conversation_run_queue_worker.recover_conversation_queue",

@@ -50,7 +50,8 @@ ENTRIES = {
     "scheduler.recover_conversation_queue": ("dispatch", "recover_conversation_queue"),
     "scheduler.recover_room_work": (
         "dispatch",
-        "recover_room_assignment_lifecycle recover_room_commands recover_waiting_room_assignments",
+        "recover_room_assignment_lifecycle recover_room_commands recover_parked_peer_children "
+        "recover_waiting_room_assignments",
     ),
     "scheduler.sweep_stale_conversation_runs": ("dispatch", "sweep_stale_conversation_runs"),
     "scheduler.sweep_recoverable_chat_runs": ("dispatch", "sweep_recoverable_chat_runs"),
@@ -310,6 +311,10 @@ ENTRIES = {
     "services.room_work_command_scope.active_period": (
         "assignment",
         "room_execution_period rooms_multiplayer room_not_found",
+    ),
+    "services.room_peer_recovery.recover_parked_peer_children": (
+        "dispatch",
+        "platform_session tenant_session start_parked_peer_child",
     ),
     "services.room_work_recovery.recover_waiting_room_assignments": (
         "dispatch",

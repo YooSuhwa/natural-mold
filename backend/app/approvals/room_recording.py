@@ -21,6 +21,7 @@ from app.agent_runtime.conversation_checkpointer import conversation_checkpointe
 from app.approvals import service
 from app.approvals.room_native_connection import from_native_connection, require_product_connection
 from app.approvals.room_native_news_approval import from_native_news_approval
+from app.approvals.room_native_peer import RoomNativePeerWait, from_native_peer, peer_wait_reason
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.room_execution_context import RoomExecutionContext
@@ -42,7 +43,7 @@ from app.services.ag_ui_pending_checkpoint import (
 )
 from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
 
-type RoomWaitKind = Literal["approval", "question", "connection"]
+type RoomWaitKind = Literal["approval", "question", "connection", "peer_approval", "peer_reply"]
 
 
 def matches_room_run(run: ConversationRun, context: RoomExecutionContext) -> bool:
@@ -131,7 +132,7 @@ async def _paused_cells(
     ):
         return []
     try:
-        pending = decode_pending_checkpoint(saved)
+        pending = decode_pending_checkpoint(saved, room=True)
     except (TypeError, ValueError, AttributeError):
         return []
     if pending is None or run.interrupt_id not in pending.native_kinds:
@@ -162,11 +163,18 @@ async def _paused_cells(
                 ),
                 None,
             )
-            if task and pending.native_kinds.get(ident) in ("ask_user", "auth_required", "approval")
+            if task
+            and pending.native_kinds.get(ident)
+            in ("ask_user", "auth_required", "approval", "room_peer_wait")
             else None
         )
         native = origin.value if origin is not None else None
         namespace = namespaces.get(ident, [])
+        if pending.native_kinds.get(ident) == "room_peer_wait":
+            peer = from_native_peer(ident, item["value"], namespace, native, task_id)
+            if peer is not None:
+                result.append(peer)
+                continue
         if pending.native_kinds.get(ident) == "approval":
             news = from_native_news_approval(ident, item["value"], namespace, native, task_id)
             if news is not None:
@@ -252,6 +260,20 @@ async def record_room_wait(
     if room_context.access != "execute":
         return None
     interrupts = await room_checkpoint_interrupts(db, run, room_context)
+    if len(interrupts) == 1 and isinstance(cell := interrupts[0], RoomNativePeerWait):
+        reason = await peer_wait_reason(db, room_context, cell)
+        if reason is not None:
+            marker = {"receipt": str(cell.receipt_id), "interrupt": cell.interrupt_id}
+            current = await db.scalar(
+                select(ConversationRun.metadata_json["room_peer_wait"]).where(
+                    ConversationRun.id == run.id
+                )
+            )
+            if current is not None and current != marker:
+                return None
+            await _stamp_run_member(db, run.id, "room_peer_wait", marker)
+            await _stamp_run_member(db, run.id, "room_interrupts", {cell.interrupt_id: True})
+        return reason
     kinds: dict[str, RoomWaitKind | None] = {
         item.interrupt_id: room_wait_kind(item) for item in interrupts
     }
@@ -325,7 +347,7 @@ async def record_room_wait(
             return None
     # Retain only the slot identifiers, so a reader can authenticate siblings of the
     # run's primary interrupt without opening the checkpointer or exposing its cells.
-    await _stamp_room_interrupts(db, run.id, sorted(kinds))
+    await _stamp_run_member(db, run.id, "room_interrupts", dict.fromkeys(sorted(kinds), True))
     if approvals:
         rows = await service.record_pending(
             db,
@@ -361,9 +383,14 @@ async def record_room_wait(
     return primary
 
 
-async def _stamp_room_interrupts(db: AsyncSession, run_id: UUID, identifiers: list[str]) -> None:
+async def _stamp_run_member(
+    db: AsyncSession,
+    run_id: UUID,
+    key: Literal["room_interrupts", "room_peer_wait"],
+    value: Mapping[str, str | bool],
+) -> None:
     """Merge one safe JSON member without hydrating the run's private command metadata."""
-    values = json.dumps(dict.fromkeys(identifiers, True))
+    values = json.dumps(value)
     column = ConversationRun.metadata_json
     if db.get_bind().dialect.name == "postgresql":
         base = func.coalesce(
@@ -371,14 +398,14 @@ async def _stamp_room_interrupts(db: AsyncSession, run_id: UUID, identifiers: li
             cast(literal("{}"), JSONB),
         )
         stamped = func.jsonb_set(
-            base, literal(["room_interrupts"], type_=ARRAY(Text)), cast(literal(values), JSONB)
+            base, literal([key], type_=ARRAY(Text)), cast(literal(values), JSONB)
         )
     else:
         base = func.coalesce(func.nullif(column, "null"), "{}")
-        stamped = func.json_set(base, "$.room_interrupts", func.json(values))
+        stamped = func.json_set(base, f"$.{key}", func.json(values))
     await db.execute(
         update(ConversationRun)
-        .where(ConversationRun.id == run_id, column["room_interrupts"].as_string().is_(None))
+        .where(ConversationRun.id == run_id, column[key].as_string().is_(None))
         .values(metadata_json=stamped)
         .execution_options(synchronize_session=False)
     )

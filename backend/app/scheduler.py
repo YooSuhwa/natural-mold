@@ -879,6 +879,7 @@ async def recover_conversation_queue() -> None:
 
 
 async def recover_room_work() -> None:
+    from app.services.room_peer_recovery import recover_parked_peer_children
     from app.services.room_work_command_recovery import recover_room_commands
     from app.services.room_work_lifecycle import recover_room_assignment_lifecycle
     from app.services.room_work_recovery import recover_waiting_room_assignments
@@ -888,6 +889,7 @@ async def recover_room_work() -> None:
     for name, sweep in (
         ("assignment lifecycle", recover_room_assignment_lifecycle),
         ("commands", recover_room_commands),
+        ("peer children", recover_parked_peer_children),
         ("waiting assignments", recover_waiting_room_assignments),
     ):
         try:
