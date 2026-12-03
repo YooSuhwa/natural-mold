@@ -121,16 +121,6 @@ test('opens short and long histories and restores every message across history p
               expect(ids.every(Boolean)).toBe(true)
               expect(new Set(ids).size).toBe(index)
             }
-            if (index === 100) {
-              // Once the reader returns to the bottom, a new 1:1 turn follows the live tail.
-              await assistants.last().scrollIntoViewIfNeeded()
-              const next = prompt(index + 1)
-              const run = await sendMessageForRun(page, conversation.id, next)
-              await waitForRunStatus(request, conversation.id, run, 'completed')
-              await expect(users.last()).toContainText(next)
-              await expect(assistants).toHaveCount(index + 1)
-              await expect(assistants.last()).toBeInViewport()
-            }
           }
         } finally {
           await page.close()
@@ -158,6 +148,16 @@ test('opens short and long histories and restores every message across history p
         await expect(users.first()).toContainText(prompt(1))
         await expect(users).toHaveCount(100)
         await expect(page.getByRole('search').getByText(/^1\/[1-9]\d*$/)).toBeVisible()
+        await search.press('Escape')
+        await expect(search).toBeHidden()
+        const assistants = page.locator('[data-moldy-message-role="assistant"]')
+        await assistants.last().scrollIntoViewIfNeeded()
+        const next = 'Continue after reading the history'
+        const run = await sendMessageForRun(page, conversation.id, next)
+        await waitForRunStatus(request, conversation.id, run, 'completed')
+        await expect(users.last()).toContainText(next)
+        await expect(assistants).toHaveCount(101)
+        await expect(assistants.last()).toBeInViewport()
       } finally {
         await page.close()
       }
