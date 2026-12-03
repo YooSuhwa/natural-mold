@@ -601,10 +601,28 @@
           "name": "archive_owner_user_id"
         },
         {
+          "annotation": "tuple[RoomSkillConnection, ...]",
+          "default": "value:tuple",
+          "kind": "keyword_only",
+          "name": "room_skill_connections"
+        },
+        {
           "annotation": "str | None",
           "default": "none",
           "kind": "keyword_only",
           "name": "resolved_model_credential_id"
+        },
+        {
+          "annotation": "str | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "resolved_model_credential_version"
+        },
+        {
+          "annotation": "str | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "model_default_credential_id"
         },
         {
           "annotation": "str",
@@ -1054,6 +1072,12 @@
           "default": "none",
           "kind": "keyword_only",
           "name": "base_urls"
+        },
+        {
+          "annotation": "RoomAuxiliaryModels | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "room_models"
         }
       ],
       "return": "list[dict[str, Any]]"

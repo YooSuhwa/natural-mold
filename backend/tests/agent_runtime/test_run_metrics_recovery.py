@@ -1,5 +1,6 @@
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.agent_runtime.protocol_events import StoredProtocolEvent, stored_protocol_event
@@ -26,7 +27,14 @@ def usage(message_id: str, prompt: int, completion: int) -> StoredProtocolEvent:
     )
 
 
-def test_recovery_restores_only_current_measured_turn_and_deduplicates_continuation() -> None:
+@pytest.mark.parametrize(
+    ("priced_prompt_tokens", "expected_cost"),
+    [(9, None), (10, 0.03)],
+    ids=["unpriced-checkpoint-growth", "fully-priced-checkpoint"],
+)
+def test_recovery_restores_only_current_measured_turn_and_deduplicates_continuation(
+    priced_prompt_tokens: int, expected_cost: float | None
+) -> None:
     old = AIMessage(
         id="previous",
         content="older answer",
@@ -56,7 +64,7 @@ def test_recovery_restores_only_current_measured_turn_and_deduplicates_continuat
             dict(usage("previous", 50, 20)),
             dict(usage("unattributed", 70, 35)),
             dict(started),
-            dict(usage("current", 9, 2)),
+            dict(usage("current", priced_prompt_tokens, 2)),
         ],
     )
     metrics.observe(event("values", {"messages": [old.model_dump(), before_crash.model_dump()]}))
@@ -66,7 +74,7 @@ def test_recovery_restores_only_current_measured_turn_and_deduplicates_continuat
     metrics.finish_model_generation("after-recovery")
     result = metrics.finalize("completed")
     assert (result.prompt_tokens, result.completion_tokens) == (17, 5)
-    assert result.estimated_cost == 0.03
+    assert result.estimated_cost == expected_cost
     assert not result.usage_complete
     assert (
         result.elapsed_ms

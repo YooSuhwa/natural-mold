@@ -17,13 +17,13 @@ import uuid
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.skill_builder.eval_case_generator import generate_eval_cases
 from app.agent_runtime.skill_builder.eval_schema import (
     SkillEvalFile,
@@ -212,9 +212,14 @@ def build_skill_builder_tools(
         # 고정하면 재실행이 같은 마운트를 wipe+copy 로 재사용하고, mtime 기반
         # runtime-root GC 가 자동으로 청소한다.
         sandbox_thread_id = f"skill-draft-{session_id}"
-        fabricated_cfg = SimpleNamespace(
+        draft_cfg = AgentConfig(
+            provider="evaluation",
+            model_name="evaluation",
+            api_key=None,
+            base_url=None,
+            system_prompt="",
+            tools_config=[],
             thread_id=sandbox_thread_id,
-            agent_runtime_name=None,
             agent_skills=[
                 {
                     "id": session_id,
@@ -233,7 +238,7 @@ def build_skill_builder_tools(
         try:
             data_dir = Path(settings.data_root)
             ctx = build_skill_runtime_context(
-                fabricated_cfg,  # type: ignore[arg-type] — duck-typed cfg (선례 동일)
+                draft_cfg,
                 data_dir=data_dir,
                 output_root=data_dir / "skill-draft-runs",
             )

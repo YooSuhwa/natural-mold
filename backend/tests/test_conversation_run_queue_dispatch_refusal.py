@@ -2,55 +2,39 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
-from typing import Any
-from uuid import uuid4
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 
-from app.database import SessionTenant
 from app.services import conversation_run_queue_worker as worker
+from tests.integration._seed import seed_conversation_with_agent
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, error: HTTPException) -> list[Any]:
-    launched: list[Any] = []
-
-    async def company_of(_query: Any) -> SessionTenant:
-        return SessionTenant(uuid4(), uuid4())
-
-    @asynccontextmanager
-    async def company_session(_scope: SessionTenant):  # type: ignore[no-untyped-def]
-        yield object()
-
-    async def actor(*_args: Any) -> object:
-        return object()
-
-    async def claim(*_args: Any, **_kwargs: Any) -> None:
-        raise error
-
-    async def launch(input_id: Any) -> None:
-        launched.append(input_id)
-
-    monkeypatch.setattr(worker, "_company_of", company_of)
-    monkeypatch.setattr(worker, "_company_session", company_session)
-    monkeypatch.setattr(worker, "resolve_conversation_actor", actor)
+def _install(monkeypatch: pytest.MonkeyPatch, error: HTTPException) -> tuple[AsyncMock, AsyncMock]:
+    claim = AsyncMock(side_effect=error)
+    launch = AsyncMock()
     monkeypatch.setattr(worker.conversation_run_queue_service, "claim_next_input", claim)
     monkeypatch.setattr(worker, "launch_claimed_input", launch)
-    return launched
+    return claim, launch
 
 
 async def test_archived_conversation_dispatches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     # Given: the claim refuses the conversation with the queue's opaque 404 (org archived).
-    launched = _install(monkeypatch, HTTPException(status_code=404, detail="gone"))
+    claim, launch = _install(monkeypatch, HTTPException(status_code=404, detail="gone"))
+    conversation_id = await seed_conversation_with_agent()
     # When: a finished run's teardown dispatches the next queued input.
     # Then: nothing is launched and the teardown does not raise.
-    assert await worker.dispatch_next_for_conversation(uuid4()) is None
-    assert launched == []
+    assert await worker.dispatch_next_for_conversation(conversation_id) is None
+    claim.assert_awaited_once()
+    launch.assert_not_awaited()
 
 
 async def test_other_claim_errors_still_propagate(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install(monkeypatch, HTTPException(status_code=409, detail="conflict"))
+    claim, launch = _install(monkeypatch, HTTPException(status_code=409, detail="conflict"))
+    conversation_id = await seed_conversation_with_agent()
     with pytest.raises(HTTPException) as error:
-        await worker.dispatch_next_for_conversation(uuid4())
+        await worker.dispatch_next_for_conversation(conversation_id)
     assert error.value.status_code == 409
+    claim.assert_awaited_once()
+    launch.assert_not_awaited()
