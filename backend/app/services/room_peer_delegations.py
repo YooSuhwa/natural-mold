@@ -34,6 +34,7 @@ from app.conversation_gate.stream_text import checked_message_text
 from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
 from app.guardrails.pinning import admission_policy_for_run
 from app.guardrails.policy import tool_risk_from_settings
+from app.models.agent import Agent
 from app.models.organization import Tenant
 from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment, RoomRequest
@@ -46,18 +47,18 @@ _MAX_DEPTH = 2
 
 
 def peer_decision(
-    plan: ToolApprovalPlan, target_id: UUID, name: str, question: str
+    plan: ToolApprovalPlan, agent: Agent, question: str
 ) -> Literal["hidden", "ask", "auto"]:
-    target = agent_ref(target_id, name)
+    target = agent_ref(agent.id, agent.name)
     if plan.company and (
         plan.company.switched_off(DELEGATION) or plan.company.switched_off(target)
     ):
         return "hidden"
     return plan.decide_child(target).for_arguments(
         {
-            "subagent_type": name,
+            "subagent_type": agent.runtime_name,
             "description": question,
-            "target_agent_id": str(target_id),
+            "target_agent_id": str(agent.id),
             "question": question,
         }
     )
@@ -110,6 +111,7 @@ async def admit_peer_question(
         or audit is None
         or (audit.tenant_id, audit.org_id, audit.user_id, audit.agent_id)
         != (room.tenant_id, room.org_id, room.user_id, str(room.agent_id))
+        or audit.thread_id != str(room.conversation_id)
         or not room_question_runtime_enabled(policy)
         or policy.tenant_id != room.tenant_id
         or not _CALL_ID.fullmatch(call_id)
@@ -154,7 +156,6 @@ async def admit_peer_question(
     pin = admission_policy_for_run(run.metadata_json, room.tenant_id)
     if pin is None or room_policy_semantic_digest(pin) != room_policy_semantic_digest(policy):
         raise GateRejected(GateReason.STALE_POLICY)
-    target_name = fresh.agent.runtime_name
     settings = await db.scalar(select(Tenant.settings).where(Tenant.id == room.tenant_id))
     live = replace(
         plan,
@@ -162,12 +163,12 @@ async def admit_peer_question(
             db,
             room.tenant_id,
             settings,
-            resource_key=(DELEGATION.key, agent_ref(target_id, target_name).key),
+            resource_key=(DELEGATION.key, agent_ref(target_id, fresh.agent.name).key),
         ),
     )
     decisions = (
-        peer_decision(plan, target_id, target_name, checked),
-        peer_decision(live, target_id, target_name, checked),
+        peer_decision(plan, fresh.agent, checked),
+        peer_decision(live, fresh.agent, checked),
     )
     if "hidden" in decisions:
         raise GateRejected(GateReason.POLICY_BLOCKED)

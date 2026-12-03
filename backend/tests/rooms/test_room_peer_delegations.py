@@ -175,3 +175,13 @@ async def test_current_company_policy_parks_before_any_child_and_blocks_a_disabl
                 )
             assert await db.scalar(select(func.count()).select_from(RoomPeerDelegation)) == 2
             assert await db.scalar(select(func.count()).select_from(RoomAssignment)) == 1
+
+
+def test_named_legacy_company_ask_matches_the_agent_label_not_only_its_runtime_name() -> None:
+    from app.guardrails.tool_risk import ToolRiskPolicy
+    from app.models.agent import Agent
+    from app.services.room_peer_delegations import peer_decision
+
+    agent = Agent(id=uuid4(), name="조사 담당", runtime_name="researcher")
+    plan = ToolApprovalPlan("chat", company=ToolRiskPolicy({}, frozenset({agent.name})))
+    assert peer_decision(plan, agent, "check the source") == "ask"
