@@ -107,7 +107,7 @@ async def inspect_display_names(policy: GatePolicy, values: Iterable[str]) -> di
         try:
             names[value] = await inspect_text(policy, value, direction="egress")
         except GateRejected as exc:
-            if exc.reason != GateReason.POLICY_BLOCKED:
+            if exc.reason not in (GateReason.POLICY_BLOCKED, GateReason.LIMIT_EXCEEDED):
                 raise
             names[value] = None
     return names
