@@ -58650,6 +58650,80 @@
       "title": "RoomParticipants",
       "type": "object"
     },
+    "RoomProposalExecution": {
+      "properties": {
+        "identity_mode": {
+          "enum": [
+            "fixed",
+            "per_user"
+          ],
+          "title": "Identity Mode",
+          "type": "string"
+        },
+        "mcp_servers": {
+          "title": "Mcp Servers",
+          "type": "integer"
+        },
+        "models": {
+          "title": "Models",
+          "type": "integer"
+        },
+        "skills": {
+          "title": "Skills",
+          "type": "integer"
+        },
+        "tools": {
+          "title": "Tools",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "identity_mode",
+        "models",
+        "tools",
+        "mcp_servers",
+        "skills"
+      ],
+      "title": "RoomProposalExecution",
+      "type": "object"
+    },
+    "RoomProposalPreview": {
+      "properties": {
+        "execution": {
+          "items": {
+            "$ref": "#/components/schemas/RoomProposalExecution"
+          },
+          "title": "Execution",
+          "type": "array"
+        },
+        "max_cost_usd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Cost Usd"
+        },
+        "target": {
+          "$ref": "#/components/schemas/RoomTimelineAuthor"
+        },
+        "zero_cost": {
+          "title": "Zero Cost",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target",
+        "execution",
+        "zero_cost",
+        "max_cost_usd"
+      ],
+      "title": "RoomProposalPreview",
+      "type": "object"
+    },
     "RoomPublishedFilePage": {
       "properties": {
         "items": {
@@ -59988,6 +60062,11 @@
           ],
           "title": "Attempt No"
         },
+        "can_retry": {
+          "default": false,
+          "title": "Can Retry",
+          "type": "boolean"
+        },
         "detail_allowed": {
           "default": false,
           "title": "Detail Allowed",
@@ -60017,6 +60096,16 @@
         "message_label": {
           "title": "Message Label",
           "type": "string"
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomProposalPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "request_id": {
           "format": "uuid",

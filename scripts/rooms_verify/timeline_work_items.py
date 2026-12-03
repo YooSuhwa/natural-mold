@@ -1,5 +1,6 @@
 """Read the same work queues on two replicas and decide a real manager proposal."""
 
+import asyncio
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -77,6 +78,15 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _output: Path) -> dict:
         fx.agent_grants[fx.agent_b] = await give(
             manager, "agent", str(fx.agent_b), "user", str(fx.requester_id), "consumer"
         )
+        # Agent sharing can return while its OpenFGA projection is still pending.
+        async with asyncio.timeout(30):
+            while True:
+                roster = (await checked(requester, "GET", f"/api/rooms/{room}/authors", 200)).json()
+                if any(
+                    p["id"] == str(fx.agent_b) and p["canRequest"] for p in roster["participants"]
+                ):
+                    break
+                await asyncio.sleep(0.25)
         await check_decisions(requester, [("proposal", proposal)])
         await command(
             requester,

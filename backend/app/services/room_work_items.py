@@ -1,8 +1,10 @@
 """Project work queues and their counts through the recipient's current Room permissions."""
 
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +15,14 @@ from app.exceptions import AppError
 from app.models.room import Room
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
-from app.schemas.room_work_items import RoomWorkItem, RoomWorkItemPage, WorkGroup, WorkKind
+from app.schemas.room_work_items import (
+    RoomProposalExecution,
+    RoomProposalPreview,
+    RoomWorkItem,
+    RoomWorkItemPage,
+    WorkGroup,
+    WorkKind,
+)
 from app.services.room_file_publications import publishable_file_ids
 from app.services.room_journal import journal_watermark
 from app.services.room_result_projection import publishable_result_ids
@@ -24,6 +33,44 @@ from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 from app.services.room_timeline_work_scope import assignment_detail_authority, timeline_work_source
 from app.services.room_work_command_scope import WorkScope
 from app.services.room_work_commands import current_proposal_terms
+
+
+class _Connection(BaseModel):
+    kind: Literal["tool", "mcp_server", "skill"]
+
+
+class _ActorTerms(BaseModel):
+    identity_mode: Literal["fixed", "per_user"]
+    models: list[dict]
+    connections: list[_Connection]
+
+
+class _ProposalTerms(BaseModel):
+    actors: list[_ActorTerms]
+    estimated_cost_usd: Literal[0] | None
+    request_max_cost_usd: str | None
+
+
+def _proposal_preview(scope: RoomTimelineScope, agent_id: UUID, terms: dict) -> RoomProposalPreview:
+    consent = _ProposalTerms.model_validate(terms)
+    execution = []
+    for actor in consent.actors:
+        kinds = [resource.kind for resource in actor.connections]
+        execution.append(
+            RoomProposalExecution(
+                identity_mode=actor.identity_mode,
+                models=len(actor.models),
+                tools=kinds.count("tool"),
+                mcp_servers=kinds.count("mcp_server"),
+                skills=kinds.count("skill"),
+            )
+        )
+    return RoomProposalPreview(
+        target=scope.directory.author("agent", agent_id),
+        execution=execution,
+        zero_cost=consent.estimated_cost_usd == 0,
+        max_cost_usd=consent.request_max_cost_usd,
+    )
 
 
 async def work_items(
@@ -150,7 +197,27 @@ async def _task_items(
             authz=scope.authz,
             replay=False,
         )
-        choices.append(item("result_unknown", attempt.id))
+        unknown = item("result_unknown", attempt.id)
+        try:
+            await authorize_task_control(
+                db,
+                actor,
+                room,
+                RoomConfirm(
+                    operation="room_confirm",
+                    clientRequestId=attempt.id,
+                    taskId=task.id,
+                    expectedAssignmentId=attempt.id,
+                    decision="retry",
+                ),
+                authz=scope.authz,
+                replay=False,
+            )
+            unknown.can_retry = True
+        except AppError as exc:
+            if exc.status not in (403, 404, 409, 422):
+                raise
+        choices.append(unknown)
     if attempt and detail:
         if attempt.status == "waiting":
             private = await timeline_scope(
@@ -187,10 +254,13 @@ async def _task_items(
         )
         for proposal in proposals:
             try:
-                await current_proposal_terms(db, work, proposal, scope.authz)
+                terms = await current_proposal_terms(db, work, proposal, scope.authz)
             except AppError as exc:
                 if exc.status in (403, 404, 409, 422):
                     continue
                 raise
-            choices.append(item("proposal", proposal.id))
+            if proposal.target_agent_id is not None:
+                decision = item("proposal", proposal.id)
+                decision.proposal = _proposal_preview(scope, proposal.target_agent_id, terms)
+                choices.append(decision)
     return choices

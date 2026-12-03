@@ -37,6 +37,30 @@ export function changeRoomLayer(roomId: string, layer: Layer, target: string | n
     )
 }
 
+/** A selected work row keeps the queue as its immediate Back destination. */
+export function openRoomWorkTarget(
+  roomId: string,
+  threadId: string,
+  messageId: string,
+  assignmentId: string | null,
+) {
+  const url = new URL(window.location.href)
+  if (url.pathname !== '/projects/' + roomId || url.searchParams.get('panel') !== 'work') return
+  url.searchParams.delete('assignment')
+  url.searchParams.set('thread', threadId)
+  url.searchParams.set('msg', messageId)
+  if (assignmentId) url.searchParams.set('panel', 'assignment:' + assignmentId)
+  else url.searchParams.delete('panel')
+  window.history.pushState(
+    {
+      moldyRoomVisit: window.history.state?.moldyRoomVisit,
+      [entryKey]: { room: roomId, layer: assignmentId ? 'panel' : 'thread' },
+    },
+    '',
+    url.pathname + url.search + url.hash,
+  )
+}
+
 export function useRoomPanelLocation() {
   const params = useSearchParams()
   const thread = params?.get('thread')
@@ -45,6 +69,7 @@ export function useRoomPanelLocation() {
   const message = params?.get('msg')
   return {
     thread: thread ? canonicalRoomId(thread) : null,
+    work: panel === 'work',
     assignment: panel?.startsWith('assignment:') ? canonicalRoomId(panel.slice(11)) : null,
     message: message ? canonicalRoomId(message) : null,
   }

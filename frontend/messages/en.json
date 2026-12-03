@@ -9420,6 +9420,46 @@
       "retry": "We couldn’t confirm the save. Try saving again."
     }
   },
+  "roomWork": {
+    "title": "Room work",
+    "group": {
+      "unassigned": "Unassigned requests",
+      "waiting": "Waiting assignments",
+      "decisions": "Awaiting my response"
+    },
+    "kind": {
+      "unassigned": "No assignee",
+      "queued": "Queued for execution",
+      "waiting": "Execution waiting",
+      "question": "Answer a question",
+      "approval": "Approve tool use",
+      "connection": "Review connection",
+      "result_unknown": "Confirm the execution outcome",
+      "result_review": "Review result for publication",
+      "file_review": "Review file for publication",
+      "proposal": "Assignee change proposed"
+    },
+    "assignee": "{name} · Attempt {attempt}",
+    "target": "Proposed assignee · {name}",
+    "execution": "{mode} · Models {models}, tools {tools}, MCP servers {servers}, skills {skills}",
+    "fixed": "Uses the agent owner’s connections",
+    "per_user": "Uses my connections",
+    "zeroCost": "Estimated cost $0",
+    "unknownCost": "Estimated cost unavailable",
+    "budget": "Request spending limit USD {limit}",
+    "thread": "Open request thread",
+    "detail": "Open work details",
+    "accept": "Accept assignee change",
+    "reject": "Decline proposal",
+    "failure": "Confirm failure",
+    "retry": "Request another attempt",
+    "decisionFailed": "Could not confirm the outcome. Check the refreshed list.",
+    "count": "{name} ({count})",
+    "loading": "Loading work…",
+    "empty": "No matching work.",
+    "previous": "Previous page",
+    "next": "Next page"
+  },
   "roomThread": {
     "missingMessage": "This message is unavailable. Your reading position has been restored.",
     "firstUnread": "Unread messages start here",

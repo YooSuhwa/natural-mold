@@ -7,6 +7,7 @@ const PROJECTS_NAMESPACES = [
   'roomChat',
   'roomTimeline',
   'roomThread',
+  'roomWork',
   'roomComposer',
   'roomFiles',
   'roomMetadata',

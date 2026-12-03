@@ -22,6 +22,21 @@ WorkKind = Literal[
 ]
 
 
+class RoomProposalExecution(BaseModel):
+    identity_mode: Literal["fixed", "per_user"]
+    models: int
+    tools: int
+    mcp_servers: int
+    skills: int
+
+
+class RoomProposalPreview(BaseModel):
+    target: RoomTimelineAuthor
+    execution: list[RoomProposalExecution]
+    zero_cost: bool
+    max_cost_usd: str | None
+
+
 class RoomWorkItem(BaseModel):
     kind: WorkKind
     target_id: UUID
@@ -34,6 +49,8 @@ class RoomWorkItem(BaseModel):
     assignee: RoomTimelineAuthor | None = None
     attempt_no: int | None = None
     detail_allowed: bool = False
+    proposal: RoomProposalPreview | None = None
+    can_retry: bool = False
 
 
 class RoomWorkItemPage(BaseModel):

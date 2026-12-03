@@ -23,6 +23,7 @@ import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import type { MySettings } from '@/lib/types/feature-settings'
 import type { OrganizationSummary } from '@/lib/types/organization'
 import type { User } from '@/lib/types/user'
+import type { RoomWorkGroup } from '@/lib/types/room-work'
 import type { RoomAgentInvite, RoomListFilter, RoomPage, RoomUpdate } from '@/lib/types/room'
 import { featureSettingKeys, useMySettings } from './use-feature-settings'
 import { useActiveOrganization } from './use-organizations'
@@ -160,6 +161,20 @@ export function useRoom(roomId: string) {
         void client.invalidateQueries(exactList)
       }
     },
+  )
+}
+
+export function useRoomWorkItems(
+  roomId: string,
+  group: RoomWorkGroup,
+  offset: number,
+  limit: number,
+) {
+  return useRoomQuery(
+    ['work', roomId, group, offset, limit],
+    (signal) => roomsApi.workItems(roomId, group, offset, limit, signal),
+    !!roomId,
+    refreshRoomPermissions(roomId),
   )
 }
 

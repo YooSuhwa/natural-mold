@@ -35,6 +35,7 @@ SCENARIOS = (
     "preflight",
     "history",
     "work_items",
+    "work_browser",
     "reads",
     "read_browser",
     "restore_browser",

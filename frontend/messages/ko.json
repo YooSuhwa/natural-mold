@@ -9420,6 +9420,46 @@
       "retry": "저장을 확인하지 못했습니다. 다시 저장해 주세요."
     }
   },
+  "roomWork": {
+    "title": "업무 현황",
+    "group": {
+      "unassigned": "미배정 요청",
+      "waiting": "배정 후 대기",
+      "decisions": "내 응답 대기"
+    },
+    "kind": {
+      "unassigned": "담당자 미정",
+      "queued": "실행 순서 대기",
+      "waiting": "실행 대기",
+      "question": "질문에 답변",
+      "approval": "도구 실행 승인",
+      "connection": "연결 확인",
+      "result_unknown": "실행 결과 확인 필요",
+      "result_review": "결과 공개 승인",
+      "file_review": "파일 공개 승인",
+      "proposal": "담당 변경 제안"
+    },
+    "assignee": "{name} · {attempt}회차",
+    "target": "제안받은 담당자 · {name}",
+    "execution": "{mode} · 모델 {models}개, 도구 {tools}개, MCP 서버 {servers}개, 스킬 {skills}개",
+    "fixed": "담당자 소유자의 연결 사용",
+    "per_user": "내 연결 사용",
+    "zeroCost": "예상 비용 0달러",
+    "unknownCost": "예상 비용 미정",
+    "budget": "요청 예산 상한 {limit}달러",
+    "thread": "요청 스레드 열기",
+    "detail": "작업 내역 열기",
+    "accept": "담당 변경 수락",
+    "reject": "제안 거절",
+    "failure": "실패로 확정",
+    "retry": "재실행 요청",
+    "decisionFailed": "처리 상태를 확인할 수 없습니다. 새로 표시된 목록을 확인해 주세요.",
+    "count": "{name} {count}건",
+    "loading": "업무를 불러오는 중…",
+    "empty": "해당하는 업무가 없습니다.",
+    "previous": "이전 목록",
+    "next": "다음 목록"
+  },
   "roomThread": {
     "missingMessage": "이 글을 열 수 없어 다른 읽기 위치로 이동했습니다.",
     "firstUnread": "여기부터 안 읽은 글",

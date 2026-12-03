@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { changeRoomLayer, useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
+import { RoomWorkPanel } from '../room/room-work-panel'
 import { RoomThreadPanel } from '../room/room-thread-panel'
 import {
   RestoreRoomFileReview,
@@ -86,6 +87,7 @@ export function RoomTimeline({
   const [loadingNewer, setLoadingNewer] = useState(false)
   const [newerFailed, setNewerFailed] = useState(false)
   const navigation = useTranslations('roomThread')
+  const work = useTranslations('roomWork')
   useRoomReadVisibility(root, room.id, state.cursor, state.status === 'ready')
   const windowed = useRoomMessageWindow(state.messages, root)
   const composer = useRef<RoomComposerHandle>(null)
@@ -205,46 +207,55 @@ export function RoomTimeline({
                 </p>
               ),
               threadHeader: (
-                <details className="border-b">
-                  <summary
-                    data-room-action="roster"
-                    aria-label={t('roster')}
-                    className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm"
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => changeRoomLayer(room.id, 'panel', 'work')}
                   >
-                    <UsersRoundIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-                    <span data-room-count="user">{t('people', { count: people })}</span>
-                    <span aria-hidden="true" className="text-muted-foreground">
-                      ·
-                    </span>
-                    <span data-room-count="agent">
-                      {t('agents', { count: state.participants.length - people })}
-                    </span>
-                    <ChevronDownIcon
-                      aria-hidden="true"
-                      className="ml-auto size-4 text-muted-foreground"
-                    />
-                  </summary>
-                  <ul
-                    aria-label={t('roster')}
-                    className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-auto px-4 pb-3"
-                  >
-                    {state.participants.map((p) => (
-                      <li
-                        key={p.kind + p.id}
-                        data-room-participant-id={p.id}
-                        data-room-participant-kind={p.kind}
-                      >
-                        <RoomAuthor
-                          roomId={room.id}
-                          author={p}
-                          participant={p}
-                          participants={state.participants}
-                          onMention={canPost ? mention : undefined}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                </details>
+                    {work('title')}
+                  </Button>
+                  <details className="border-b">
+                    <summary
+                      data-room-action="roster"
+                      aria-label={t('roster')}
+                      className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm"
+                    >
+                      <UsersRoundIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+                      <span data-room-count="user">{t('people', { count: people })}</span>
+                      <span aria-hidden="true" className="text-muted-foreground">
+                        ·
+                      </span>
+                      <span data-room-count="agent">
+                        {t('agents', { count: state.participants.length - people })}
+                      </span>
+                      <ChevronDownIcon
+                        aria-hidden="true"
+                        className="ml-auto size-4 text-muted-foreground"
+                      />
+                    </summary>
+                    <ul
+                      aria-label={t('roster')}
+                      className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-auto px-4 pb-3"
+                    >
+                      {state.participants.map((p) => (
+                        <li
+                          key={p.kind + p.id}
+                          data-room-participant-id={p.id}
+                          data-room-participant-kind={p.kind}
+                        >
+                          <RoomAuthor
+                            roomId={room.id}
+                            author={p}
+                            participant={p}
+                            participants={state.participants}
+                            onMention={canPost ? mention : undefined}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </>
               ),
               renderRoomMessage: (id) => {
                 const message = messageById.get(id)
@@ -411,6 +422,14 @@ export function RoomTimeline({
         )}
       </div>
       {deleteWork.prompt}
+      {location.work && (
+        <RoomWorkPanel
+          roomId={room.id}
+          participants={state.participants}
+          submit={submit}
+          close={() => changeRoomLayer(room.id, 'panel', null)}
+        />
+      )}
       {assignmentId ? (
         renderAssignment(assignmentId, assignment, () => openAssignment(null), setFileId)
       ) : (
