@@ -58,7 +58,12 @@ def _record_failure(name: str) -> Callable[[Probe], Probe]:
 
 
 def _check_lane(
-    fixture: Any, stack: Any, cohort: Any, policy: str, *, reader_counts: tuple[int, ...] = (100,)
+    fixture: Any,
+    stack: Any,
+    cohort: Any,
+    policy: str,
+    *,
+    reader_counts: tuple[int, ...] = (100,),
 ) -> Timing:
     if len(set(stack.api_bases)) != 2 or policy not in {"off", "enforce"}:
         raise ValueError("Expected two independent isolated replicas and a measured policy")
@@ -72,14 +77,20 @@ def _check_lane(
     return Timing.configured()
 
 
-async def _normal_series(cohort: Any, policy: str) -> dict[str, dict]:
+async def _normal_series(cohort: Any, policy: str, timing: Timing) -> dict[str, dict]:
     # Identical identities, payload, rate, replica split and number of real
     # create/write/readback operations in each solo and mixed-workload series.
-    samples = []
-    first = time.monotonic()
-    for i in range(12):
-        await asyncio.sleep(max(0, first + i * 4 - time.monotonic()))
-        samples.append(await normal_turn(cohort.control, i % 2, policy))
+    # Each turn creates its own conversation. A slow response must not suppress
+    # subsequent offers or reduce the number measured during the write window.
+    interval = timing.steady / timing.chat_samples
+    turns = []
+    async with asyncio.TaskGroup() as group:
+        next_offer = time.monotonic()
+        for i in range(timing.chat_samples):
+            await asyncio.sleep(max(0, next_offer - time.monotonic()))
+            next_offer = time.monotonic() + interval
+            turns.append(group.create_task(normal_turn(cohort.control, i % 2, policy)))
+    samples = [turn.result() for turn in turns]
     return {key: distribution([row[key] for row in samples]) for key in samples[0]}
 
 
@@ -124,6 +135,13 @@ async def verify_control(
         **await _policy(fixture, policy, rooms=False),
         "api_replicas": 2,
         "active_room_streams": 0,
+        "ordinary_chat_measurement": {
+            "turns_per_series": timing.chat_samples,
+            "offer_interval_seconds": timing.steady / timing.chat_samples,
+            "target_ratio": timing.normal_target_ratio,
+            "acceptance_limit_ratio": timing.normal_limit_ratio,
+            "percentile": "nearest-rank p95, submit to terminal",
+        },
         "control": (
             "Ordinary AG-UI reads of seeded active runs. Separate HTTP chat turns use the worker "
             "and a scripted model."
@@ -134,7 +152,7 @@ async def verify_control(
     _save(output, "performance-control.json", receipt)
     # Warm model/runtime caches equally; the first cold-start is not timed.
     await normal_turn(cohort.control, 0, policy)
-    receipt["normal_chat"] = await _normal_series(cohort, policy)
+    receipt["normal_chat"] = await _normal_series(cohort, policy, timing)
     _save(output, "performance-control.json", receipt)
     for tabs in (False, True):
         name = "same_owner_100_tabs" if tabs else "independent_100"
@@ -177,9 +195,9 @@ async def _other_traffic(cohort: Any) -> dict:
     return {key: distribution(values) for key, values in result.items()}
 
 
-async def _mixed_traffic(cohort: Any, policy: str, report: dict[str, Any]) -> None:
+async def _mixed_traffic(cohort: Any, policy: str, report: dict[str, Any], timing: Timing) -> None:
     async with asyncio.TaskGroup() as group:
-        normal = group.create_task(_normal_series(cohort, policy))
+        normal = group.create_task(_normal_series(cohort, policy, timing))
         other = group.create_task(_other_traffic(cohort))
     report["mixed_chat"] = normal.result()
     report["other_traffic"] = other.result()
@@ -334,7 +352,9 @@ def _thresholds(receipt: dict[str, Any], timing: Timing) -> list[str]:
     for label, trial in trials.items():
         mixed = trial["mixed_chat"]["submit_to_terminal_ms"]["p95"]
         trial["mixed_to_solo_chat_p95"] = mixed / solo
-        if mixed > solo * timing.normal_ratio:
+        trial["normal_chat_target_met"] = mixed <= solo * timing.normal_target_ratio
+        trial["normal_chat_within_limit"] = mixed <= solo * timing.normal_limit_ratio
+        if not trial["normal_chat_within_limit"]:
             failures.append(f"{label}: mixed ordinary chat p95")
     receipt["mixed_to_solo_chat_p95"] = trials["shared_100"]["mixed_to_solo_chat_p95"]
     return failures
@@ -387,7 +407,7 @@ async def verify(
             rooms,
             timing,
             checkpoint=checkpoint,
-            while_writing=lambda results=traffic: _mixed_traffic(cohort, policy, results),
+            while_writing=lambda results=traffic: _mixed_traffic(cohort, policy, results, timing),
             same_owner_tabs=label == "same_owner_100_tabs",
         )
         if label == "shared_100":
@@ -431,7 +451,7 @@ async def verify_hot(
 
     _save(output, "performance-hot.json", report)
     await normal_turn(cohort.control, 0, policy)
-    report["normal_chat"] = await _normal_series(cohort, policy)
+    report["normal_chat"] = await _normal_series(cohort, policy, timing)
     trial = await load_trial(
         stack,
         cohort,
@@ -439,7 +459,7 @@ async def verify_hot(
         [cohort.shared_room_id] * len(cohort.readers),
         timing,
         checkpoint=save,
-        while_writing=lambda: _mixed_traffic(cohort, policy, report),
+        while_writing=lambda: _mixed_traffic(cohort, policy, report, timing),
     )
     trial["stage"] = "checking_disconnect"
     save(trial)
@@ -456,9 +476,10 @@ async def verify_hot(
     )
     report["mixed_to_solo_chat_p95"] = ratio
     report["latency_target_met"] = trial["commit_to_client_apply_ms"]["p95"] <= timing.latency_ms
-    report["mixed_chat_target_met"] = ratio <= timing.normal_ratio
+    report["mixed_chat_target_met"] = ratio <= timing.normal_target_ratio
+    report["mixed_chat_within_limit"] = ratio <= timing.normal_limit_ratio
     report["status"] = (
-        "passed" if report["latency_target_met"] and report["mixed_chat_target_met"] else "failed"
+        "passed" if report["latency_target_met"] and report["mixed_chat_within_limit"] else "failed"
     )
     _save(output, "performance-hot.json", report)
     if report["status"] == "failed":

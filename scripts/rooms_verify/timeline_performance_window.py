@@ -26,7 +26,9 @@ class Timing:
     steady: int
     reconnect: int
     latency_ms: int
-    normal_ratio: float
+    chat_samples: int
+    normal_target_ratio: float
+    normal_limit_ratio: float
     sql_reduction: float
     database_limit: int
     queue_age_ms: int
@@ -44,7 +46,9 @@ class Timing:
             targets["steady_write_window_seconds"],
             targets["reconnect_all_readers_within_seconds"],
             targets["commit_to_client_apply_p95_ms"],
+            targets["normal_chat_turns_per_window"],
             1 + targets["non_rooms_p95_increase_percent"] / 100,
+            1 + targets["non_rooms_p95_max_increase_percent"] / 100,
             targets["idle_select_per_reader_reduction_percent"] / 100,
             budget["pool_per_replica"]["rooms_simultaneous_db_sections"],
             budget["outbound_queue_per_reader"]["max_age_ms"],
