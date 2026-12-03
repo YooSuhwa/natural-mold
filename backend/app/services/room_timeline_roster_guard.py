@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.revocations import ORG_WIDE_SCOPES
 from app.authz.room_agent_scope import live_room_agent_predicate
-from app.authz.room_membership import active_room_periods, room_member_paths, source_confirmed
+from app.authz.room_membership import (
+    ROOM_ROLE_ORDER,
+    active_room_periods,
+    room_member_paths,
+    source_confirmed,
+)
 from app.conversation_gate.room_text import room_text_commands_available
 from app.feature_settings import FEATURES_KEY, PROJECTS_ROOMS, ROOM_PROFILE_PHOTOS
 from app.models.agent import Agent
@@ -36,6 +41,13 @@ async def roster_guard_snapshot(db: AsyncSession) -> None:
 async def room_roster_hint(
     db: AsyncSession, key: RoomStreamKey, *, multiplayer: bool, now: datetime | None = None
 ) -> str | None:
+    hint, _ = await read_room_roster_guard(db, key, multiplayer=multiplayer, now=now)
+    return hint
+
+
+async def read_room_roster_guard(
+    db: AsyncSession, key: RoomStreamKey, *, multiplayer: bool, now: datetime | None = None
+) -> tuple[str | None, dict[UUID, tuple[UUID, str, bool]]]:
     """One bounded query per Room batch. A difference only requests exact re-projection."""
     stamp = now or datetime.now(UTC)
     row = func.json_build_array if db.get_bind().dialect.name == "postgresql" else func.json_array
@@ -50,15 +62,16 @@ async def room_roster_hint(
                 row(
                     literal("person"),
                     paths.c.user_id,
+                    periods.c.id,
+                    paths.c.role,
+                    User.is_super_user,
                     User.display_name,
                     User.name,
-                    paths.c.role,
                     User.avatar_mode,
                     User.avatar_color,
                     User.avatar_initials,
                     User.avatar_updated_at,
                     User.avatar_image_path,
-                    periods.c.id,
                     paths.c.source,
                     paths.c.source_id,
                     cast(periods.c.confirmed_sources, String) if multiplayer else literal("null"),
@@ -199,7 +212,8 @@ async def room_roster_hint(
         queries.extend((grants, groups, markers, pending))
     rows = (await db.scalars(union_all(*queries).limit(_MAX_INPUTS + 1))).all()
     if len(rows) > _MAX_INPUTS:
-        return None
+        return None, {}
+    roles: dict[UUID, tuple[UUID, str, bool]] = {}
     atoms: list[str] = []
     for encoded in rows:
         data = json.loads(encoded)
@@ -209,9 +223,17 @@ async def room_roster_hint(
                 confirmed_sources or {}, data[-2], UUID(data[-1]), stamp
             ):
                 continue
+            user, period, role, operator = data[1:5]
+            if period:
+                user_id = UUID(user)
+                previous = roles.get(user_id)
+                if previous is None or ROOM_ROLE_ORDER.index(role) < ROOM_ROLE_ORDER.index(
+                    previous[1]
+                ):
+                    roles[user_id] = UUID(period), role, bool(operator)
         elif data[0] == "pending" or (data[0] == "grant" and data[6] is not None):
             # An arbitrary FGA condition may change as wall time advances.
-            return None
+            return None, {}
         atoms.append(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     atoms.sort()
     digest = hashlib.sha256()
@@ -219,4 +241,4 @@ async def room_roster_hint(
     for atom in atoms:
         digest.update(atom.encode())
         digest.update(b"\n")
-    return digest.hexdigest()
+    return digest.hexdigest(), roles

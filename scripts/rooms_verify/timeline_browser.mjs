@@ -162,6 +162,11 @@ try {
     await actor.wire.close()
   }
   report.status = 'passed'
+} catch (error) {
+  report.assertionLocations = Array.from(String(error.stack ?? '').matchAll(
+    /\b(timeline_browser[\w-]*\.mjs):(\d+):(\d+)/g
+  ), ([, file, line, column]) => ({ file, line, column }))
+  throw error
 } finally {
   if (report.status !== 'passed') {
     report.failedStep = step
@@ -170,6 +175,8 @@ try {
       errors: actor.browserErrors.slice(-4),
       visibleRegion: await roomRegion(actor.page).count(),
       messageRows: await roomRegion(actor.page).locator('[data-moldy-message-id]').count(),
+      assignmentStates: await roomRegion(actor.page).locator('[data-room-assignment-status]')
+        .evaluateAll((cards) => cards.map((card) => card.getAttribute('data-room-assignment-status'))),
       retryBanner: await actor.page.getByText('룸에 다시 연결하는 중…', { exact: true }).count(),
       draftCharacters: await roomForm(actor.page).locator('textarea').evaluateAll((els) =>
         els.map((el) => el.value.length)),

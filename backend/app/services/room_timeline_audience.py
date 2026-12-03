@@ -34,7 +34,11 @@ from app.models.authz import AuthzRevocation
 from app.models.room import Room, RoomMemberPeriod
 from app.models.user import User
 from app.services.room_timeline_detail_guard import RoomDetailHint, room_detail_hints
-from app.services.room_timeline_roster_guard import room_roster_hint, roster_guard_snapshot
+from app.services.room_timeline_roster_guard import (
+    read_room_roster_guard,
+    room_roster_hint,
+    roster_guard_snapshot,
+)
 from app.services.room_timeline_stream import RoomStreamKey, RoomStreamMember
 from app.services.room_timeline_stream_capacity import RoomStreamCapacity
 
@@ -187,11 +191,12 @@ class RoomTimelineAudience:
         representative = next(iter(audience.values())).actor
         async with tenant_session(representative) as db:
             await roster_guard_snapshot(db)
-            hint = await room_roster_hint(db, key, multiplayer=multiplayer)
+            hint, allowed = await read_room_roster_guard(db, key, multiplayer=multiplayer)
             details = await room_detail_hints(db, key, detail_ids)
-            allowed = await _live_roles(
-                db, key, {v.actor.user_id for v in audience.values()}, multiplayer=multiplayer
-            )
+            if hint is None:
+                allowed = await _live_roles(
+                    db, key, {v.actor.user_id for v in audience.values()}, multiplayer=multiplayer
+                )
             markers = (
                 (
                     await db.execute(

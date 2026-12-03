@@ -32,7 +32,7 @@ from app.services.room_timeline_audience import (
     RoomTimelineAudience,
     TimelineViewer,
 )
-from app.services.room_timeline_roster_guard import room_roster_hint
+from app.services.room_timeline_roster_guard import read_room_roster_guard, room_roster_hint
 from app.services.room_timeline_stream import RoomStreamKey, RoomStreamMember
 from app.services.room_timeline_stream_capacity import RoomStreamCapacity
 from tests.authz.d04_support import allow
@@ -142,8 +142,12 @@ async def test_confirmation_and_agent_grant_expiry_change_the_hint_without_a_wri
     )
     await db.execute(update(AuthzOutbox).values(processed_at=start))
     await db.commit()
-    baseline = await room_roster_hint(db, key, multiplayer=True, now=start)
-    expired_member = await room_roster_hint(db, key, multiplayer=True, now=direct_end)
+    baseline, members = await read_room_roster_guard(db, key, multiplayer=True, now=start)
+    assert members[actor.user_id] == (work.period.id, "owner", actor.is_super_user)
+    expired_member, members = await read_room_roster_guard(
+        db, key, multiplayer=True, now=direct_end
+    )
+    assert actor.user_id not in members
     expired_agent = await room_roster_hint(db, key, multiplayer=True, now=agent_end)
     assert None not in (baseline, expired_member, expired_agent)
     assert len({baseline, expired_member, expired_agent}) == 3
