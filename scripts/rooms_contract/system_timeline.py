@@ -75,10 +75,11 @@ ENTRIES = {
         "assignment",
         "assignment_detail_authority timeline_work_source read_approved_room_progress allows_progressive_text",
     ),
-    "services.room_timeline_roster_guard.read_room_roster_guard": (
+    "services.room_timeline_roster_guard.read_room_roster_guard": ("journal", "_roster_query source_confirmed"),
+    "services.room_timeline_roster_guard._roster_query": (
         "journal",
         "room_member_paths active_room_periods live_room_agent_predicate ResourceGrant "
-        "GroupMember AuthzRevocation AuthzOutbox source_confirmed",
+        "GroupMember AuthzRevocation AuthzOutbox",
     ),
     "services.room_timeline_detail_guard.room_detail_hints": (
         "assignment",
@@ -283,8 +284,8 @@ FORWARDED = {
         "[[str(user_id), str(period_id)] for user_id, period_id in "
         "sorted(directory.member_periods.items()) if directory.get('user', user_id) is not None]",
     ),
-    "services.room_timeline_roster_guard.read_room_roster_guard": (
-        "active_room_periods(key.tenant_id, key.org_id, key.room_id, stamp)",
+    "services.room_timeline_roster_guard._roster_query": (
+        "active_room_periods(tenant_id, org_id, room_id, stamp)",
     ),
     "services.room_timeline_messages.message_author": (
         "directory.member_periods.get(author_user_id) != member_period_id",

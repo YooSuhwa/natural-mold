@@ -20,11 +20,11 @@ ROOM_ROLE_ORDER: Final[tuple[RoomRole, ...]] = ("owner", "manager", "editor", "m
 
 
 def room_member_paths(
-    tenant_id: UUID,
-    org_id: UUID,
-    now: datetime,
+    tenant_id: UUID | ColumnElement[UUID],
+    org_id: UUID | ColumnElement[UUID],
+    now: datetime | ColumnElement[datetime],
     *,
-    room_id: UUID | None = None,
+    room_id: UUID | ColumnElement[UUID] | None = None,
     include_shared: bool = True,
 ) -> Select[tuple[UUID, UUID, str, str, str, datetime | None, UUID]]:
     """Each row is one live source. An org/tenant admin role alone yields no participant."""
@@ -155,7 +155,10 @@ def source_confirmed(
 
 
 def active_room_periods(
-    tenant_id: UUID, org_id: UUID, room_id: UUID, stamp: datetime
+    tenant_id: UUID | ColumnElement[UUID],
+    org_id: UUID | ColumnElement[UUID],
+    room_id: UUID | ColumnElement[UUID],
+    stamp: datetime | ColumnElement[datetime],
 ) -> Select[tuple[UUID, UUID, dict[str, str | None] | None]]:
     period = RoomMemberPeriod
     return select(period.id, period.user_id, period.confirmed_sources).where(

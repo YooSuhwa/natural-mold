@@ -5,10 +5,24 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from functools import lru_cache
 from uuid import UUID
 
-from sqlalchemy import String, and_, cast, func, literal, or_, select, union_all
+from sqlalchemy import (
+    DateTime,
+    String,
+    Uuid,
+    and_,
+    bindparam,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import CompoundSelect
 
 from app.authz.revocations import ORG_WIDE_SCOPES
 from app.authz.room_agent_scope import live_room_agent_predicate
@@ -45,17 +59,19 @@ async def room_roster_hint(
     return hint
 
 
-async def read_room_roster_guard(
-    db: AsyncSession, key: RoomStreamKey, *, multiplayer: bool, now: datetime | None = None
-) -> tuple[str | None, dict[UUID, tuple[UUID, str, bool]]]:
-    """One bounded query per Room batch. A difference only requests exact re-projection."""
-    stamp = now or datetime.now(UTC)
-    row = func.json_build_array if db.get_bind().dialect.name == "postgresql" else func.json_array
+@lru_cache(maxsize=4)
+def _roster_query(postgres: bool, multiplayer: bool) -> CompoundSelect[tuple[str]]:
+    """Reuse the SQL expression tree. Every execution binds its own scope and current time."""
+    tenant_id = bindparam("guard_tenant", type_=Uuid)
+    org_id = bindparam("guard_org", type_=Uuid)
+    room_id = bindparam("guard_room", type_=Uuid)
+    stamp = bindparam("guard_at", type_=DateTime(timezone=True))
+    row = func.json_build_array if postgres else func.json_array
     paths = room_member_paths(
-        key.tenant_id, key.org_id, stamp, room_id=key.room_id, include_shared=multiplayer
+        tenant_id, org_id, stamp, room_id=room_id, include_shared=multiplayer
     ).subquery()
     # Use native SQL types for filtering. Serialize only the narrow change inputs.
-    periods = active_room_periods(key.tenant_id, key.org_id, key.room_id, stamp).subquery()
+    periods = active_room_periods(tenant_id, org_id, room_id, stamp).subquery()
     people = (
         select(
             cast(
@@ -96,9 +112,9 @@ async def read_room_roster_guard(
         )
         .join(Agent, live_room_agent_predicate())
         .where(
-            RoomAgent.tenant_id == key.tenant_id,
-            RoomAgent.org_id == key.org_id,
-            RoomAgent.room_id == key.room_id,
+            RoomAgent.tenant_id == tenant_id,
+            RoomAgent.org_id == org_id,
+            RoomAgent.room_id == room_id,
             RoomAgent.member_kind == "moldy_agent",
         )
         .cte()
@@ -120,7 +136,7 @@ async def read_room_roster_guard(
             )
         )
         .join_from(Organization, Tenant, Tenant.id == Organization.tenant_id)
-        .where(Organization.id == key.org_id, Tenant.id == key.tenant_id)
+        .where(Organization.id == org_id, Tenant.id == tenant_id)
     )
     queries = [people, agents, org]
     if multiplayer:
@@ -137,8 +153,8 @@ async def read_room_roster_guard(
                 g.expires_at,
             )
             .where(
-                g.tenant_id == key.tenant_id,
-                g.org_id == key.org_id,
+                g.tenant_id == tenant_id,
+                g.org_id == org_id,
                 g.resource_type == "agent",
                 g.resource_id.in_(select(room_agents.c.agent_id)),
                 g.state == "active",
@@ -158,8 +174,8 @@ async def read_room_roster_guard(
                 String,
             )
         ).where(
-            GroupMember.tenant_id == key.tenant_id,
-            GroupMember.org_id == key.org_id,
+            GroupMember.tenant_id == tenant_id,
+            GroupMember.org_id == org_id,
             GroupMember.group_id.in_(
                 select(candidates.c.principal_id).where(candidates.c.principal_type == "group")
             ),
@@ -170,6 +186,7 @@ async def read_room_roster_guard(
         people_refs = select(
             literal("user:") + func.replace(cast(paths.c.user_id, String), "-", "")
         )
+        room_ref = bindparam("guard_room_ref", type_=String)
         markers = select(
             cast(
                 row(
@@ -182,11 +199,11 @@ async def read_room_roster_guard(
                 String,
             )
         ).where(
-            AuthzRevocation.tenant_id == key.tenant_id,
-            AuthzRevocation.org_id == key.org_id,
+            AuthzRevocation.tenant_id == tenant_id,
+            AuthzRevocation.org_id == org_id,
             AuthzRevocation.finalized_at.is_(None),
             or_(
-                AuthzRevocation.object == f"room:{key.room_id}",
+                AuthzRevocation.object == room_ref,
                 func.replace(AuthzRevocation.object, "-", "").in_(agent_refs),
                 and_(
                     AuthzRevocation.scope.in_(ORG_WIDE_SCOPES),
@@ -203,14 +220,36 @@ async def read_room_roster_guard(
             AuthzOutbox.processed_at.is_(None),
             or_(
                 target.in_(
-                    (f"room:{key.room_id}", f"organization:{key.org_id}", f"tenant:{key.tenant_id}")
+                    (
+                        room_ref,
+                        bindparam("guard_org_ref", type_=String),
+                        bindparam("guard_tenant_ref", type_=String),
+                    )
                 ),
                 func.replace(target, "-", "").in_(agent_refs),
                 func.replace(target, "-", "").in_(group_refs),
             ),
         )
         queries.extend((grants, groups, markers, pending))
-    rows = (await db.scalars(union_all(*queries).limit(_MAX_INPUTS + 1))).all()
+    return union_all(*queries).limit(_MAX_INPUTS + 1)
+
+
+async def read_room_roster_guard(
+    db: AsyncSession, key: RoomStreamKey, *, multiplayer: bool, now: datetime | None = None
+) -> tuple[str | None, dict[UUID, tuple[UUID, str, bool]]]:
+    """One bounded query per Room batch. A difference only requests exact re-projection."""
+    stamp = now or datetime.now(UTC)
+    params = {
+        "guard_tenant": key.tenant_id,
+        "guard_org": key.org_id,
+        "guard_room": key.room_id,
+        "guard_at": stamp,
+        "guard_room_ref": f"room:{key.room_id}",
+        "guard_org_ref": f"organization:{key.org_id}",
+        "guard_tenant_ref": f"tenant:{key.tenant_id}",
+    }
+    statement = _roster_query(db.get_bind().dialect.name == "postgresql", multiplayer)
+    rows = (await db.scalars(statement, params)).all()
     if len(rows) > _MAX_INPUTS:
         return None, {}
     roles: dict[UUID, tuple[UUID, str, bool]] = {}

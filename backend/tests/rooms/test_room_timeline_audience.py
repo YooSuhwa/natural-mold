@@ -144,6 +144,13 @@ async def test_confirmation_and_agent_grant_expiry_change_the_hint_without_a_wri
     await db.commit()
     baseline, members = await read_room_roster_guard(db, key, multiplayer=True, now=start)
     assert members[actor.user_id] == (work.period.id, "owner", actor.is_super_user)
+    for other in (
+        RoomStreamKey(key.tenant_id, key.org_id, uuid4()),
+        RoomStreamKey(key.tenant_id, uuid4(), key.room_id),
+        RoomStreamKey(uuid4(), key.org_id, key.room_id),
+    ):
+        _, other_members = await read_room_roster_guard(db, other, multiplayer=True, now=start)
+        assert other_members == {}
     expired_member, members = await read_room_roster_guard(
         db, key, multiplayer=True, now=direct_end
     )
