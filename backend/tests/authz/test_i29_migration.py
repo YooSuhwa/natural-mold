@@ -29,11 +29,12 @@ def test_chain_and_checks_match_the_model() -> None:
     i29, i38 = _load("i29_workflow_approvals"), _load("i38_registration_review")
     assert (i29.revision, i29.down_revision) == ("i29_workflow_approvals", "i28_workflow_runs")
     assert (i38.revision, i38.down_revision) == ("i38_registration_review", "i37_resource_policies")
-    # i38 starts from what i29 left and ends at what the model declares.
+    # Registration was added at i38. Rooms added its approval category at i72.
     assert i38._SOURCES_BEFORE == i29._SOURCES_AFTER
     assert i38._SHAPE_BEFORE == i29._SHAPE
-    assert i38._SOURCES_AFTER == APPROVAL_SOURCES
+    assert (*i29._SOURCES_AFTER, "registration") == i38._SOURCES_AFTER
+    assert (*i38._SOURCES_AFTER, "room") == APPROVAL_SOURCES
     assert i38._SHAPE_AFTER == SHAPE_CHECK
-    assert i38._in("source", i38._SOURCES_AFTER) == _in("source", APPROVAL_SOURCES)
+    assert i38._in("source", i38._SOURCES_AFTER) == _in("source", i38._SOURCES_AFTER)
     assert APPROVAL_KINDS == ("tool", "business", "registration")
     assert KIND_CHECK == "kind IN ('tool','business','registration')"
