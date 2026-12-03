@@ -23,7 +23,7 @@ from app.conversation_gate.room_text import (
 )
 from app.models.agent import Agent
 from app.models.room_journal import RoomCommandReceipt
-from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest
+from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.user import User
 from app.schemas.room_message_commands import RoomEdit, RoomHide, RoomMessageCommand, RoomPost
 from app.services.ag_ui_request_digest import ag_ui_request_digest
@@ -31,7 +31,7 @@ from app.services.room_authors import inspect_display_names
 from app.services.room_journal import append_event
 from app.services.room_message_command_access import MessageAccess, require_message_writable
 from app.services.room_message_versions import append_message_version
-from app.services.room_work import admit_room_request
+from app.services.room_work import admit_room_request, create_room_request
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,7 +282,7 @@ async def apply_message(
     )
     files = await _files(db, actor, authz, message, revision.version, command)
     if isinstance(command, RoomPost):
-        request_id = uuid5(message.id, "request") if agents else None
+        request_id = uuid5(message.id, "request") if agents or command.request_agent else None
     else:
         request_id = await db.scalar(
             select(RoomRequest.id).where(
@@ -316,6 +316,18 @@ async def apply_message(
         "messageVersion": revision.version,
         "threadId": str(message.thread_id),
     }
+    if isinstance(command, RoomPost) and command.request_agent:
+        request = await create_room_request(db, actor, message, access.period_id)
+        task = RoomTask(
+            id=uuid5(request.id, "unassigned"),
+            tenant_id=actor.tenant_id,
+            org_id=actor.org_id,
+            room_id=room_id,
+            request_id=request.id,
+        )
+        db.add(task)
+        await db.flush()
+        result.update(requestId=str(request.id), taskId=str(task.id))
     if isinstance(command, RoomPost) and agents:
         request = await admit_room_request(
             db, actor, message_id=message.id, agent_ids=agents, authz=authz

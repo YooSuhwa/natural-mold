@@ -122,6 +122,9 @@ def _payload(command: Command) -> dict[str, object]:
         # Missing keeps the previous version's material. An explicit [] removes it.
         fields.pop("fileVersionIds")
     if isinstance(command, RoomPost):
+        if not command.request_agent:
+            # Existing post receipts were signed before this optional intent existed.
+            fields.pop("requestAgent")
         fields["recipientIds"] = [
             r.model_dump(mode="json")
             for r in sorted(command.recipient_ids, key=lambda r: (r.kind, r.id))

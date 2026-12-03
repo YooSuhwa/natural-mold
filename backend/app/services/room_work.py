@@ -203,6 +203,26 @@ async def _new_attempt(
     return assignment
 
 
+async def create_room_request(
+    db: AsyncSession, actor: OrgContext, message: RoomMessage, period_id: UUID
+) -> RoomRequest:
+    """Freeze the budget of a newly admitted post inside its command transaction."""
+    request = RoomRequest(
+        id=uuid5(message.id, "request"),
+        tenant_id=actor.tenant_id,
+        org_id=actor.org_id,
+        room_id=message.room_id,
+        message_id=message.id,
+        input_version=message.current_version,
+        requester_user_id=actor.user_id,
+        member_period_id=period_id,
+    )
+    db.add(request)
+    await db.flush()
+    await freeze_request_budget(db, request)
+    return request
+
+
 async def admit_room_request(
     db: AsyncSession,
     actor: OrgContext,
@@ -240,19 +260,7 @@ async def admit_room_request(
     if message.current_version not in {None, 1}:
         raise _changed()
 
-    request = RoomRequest(
-        id=uuid5(message.id, "request"),
-        tenant_id=actor.tenant_id,
-        org_id=actor.org_id,
-        room_id=room_id,
-        message_id=message.id,
-        input_version=message.current_version,
-        requester_user_id=actor.user_id,
-        member_period_id=message.member_period_id,
-    )
-    db.add(request)
-    await db.flush()
-    await freeze_request_budget(db, request)
+    request = await create_room_request(db, actor, message, message.member_period_id)
     await check_assignment_budget(db, request, additional=len(targets))
     for invitation, agent in vetted:
         task = RoomTask(

@@ -104,6 +104,7 @@ def receipt(response: Response, room: str, operation: str) -> dict:
         "threadId",
         "requestId",
         "assignmentIds",
+        "taskId",
     }
     return value
 
@@ -168,6 +169,29 @@ async def test_human_posts_and_replies_have_one_receipt_and_no_work(
     assert await db.scalar(select(func.count()).select_from(RoomCommandReceipt)) == 2
     assert await db.scalar(select(func.count()).select_from(RoomMessageVersion)) == 2
     for model in (RoomRequest, RoomTask, RoomAssignment, Conversation, ConversationRun):
+        assert await db.scalar(select(func.count()).select_from(model)) == 0
+
+
+async def test_untargeted_request_reserves_one_task_without_starting_work(
+    raw_client: AsyncClient, db: AsyncSession, member: AuthSession
+) -> None:
+    room = await new_room(raw_client, member)
+    writer = RoomWriter(raw_client, room, member)
+    key = str(uuid4())
+    args = {"text": "지난달 환불 사유를 정리해 주세요", "requestAgent": True}
+    saved = await writer.accept("room_post", key=key, **args)
+    assert saved == await writer.accept("room_post", key=key, **args)
+    assert "assignmentIds" not in saved
+    task = await db.get(RoomTask, UUID(saved["taskId"]))
+    assert (
+        task and task.initial_room_agent_id is None and str(task.request_id) == saved["requestId"]
+    )
+    assert (await writer.send("room_post", key=key, text=args["text"])).status_code == 409
+    for extra in ({"audience": "humans"}, {"replyToMessageId": saved["messageId"]}):
+        assert (await writer.send("room_post", **args, **extra)).status_code == 422
+    for model in (RoomRequest, RoomTask):
+        assert await db.scalar(select(func.count()).select_from(model)) == 1
+    for model in (RoomAssignment, Conversation, ConversationRun):
         assert await db.scalar(select(func.count()).select_from(model)) == 0
 
 

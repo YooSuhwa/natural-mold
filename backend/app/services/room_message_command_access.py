@@ -97,6 +97,8 @@ async def authorize_message_command(
     )
     period = await command_period(db, actor, room_id, authz)
     if isinstance(command, RoomPost):
+        if command.request_agent:
+            await authorize_room(db, actor, room_id, "can_request", authz=authz)
         if user_ids := command.ids("user"):
             actors = await room_people(db, room, include_shared=rooms_multiplayer(authz))
             if not set(user_ids).issubset(member.user_id for member in actors):

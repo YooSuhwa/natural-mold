@@ -20,6 +20,7 @@ class RoomRecipient(BaseModel):
 class RoomPost(RoomCommandBase):
     operation: Literal["room_post"]
     text: RoomBody
+    request_agent: bool = Field(default=False, strict=True, alias="requestAgent")
     audience: Literal["room", "humans"] = "room"
     recipient_ids: list[RoomRecipient] = Field(
         default_factory=list, max_length=32, alias="recipientIds"
@@ -35,6 +36,10 @@ class RoomPost(RoomCommandBase):
 
     @model_validator(mode="after")
     def check_recipients(self) -> Self:
+        if self.request_agent and (
+            self.audience != "room" or self.recipient_ids or self.reply_to_message_id is not None
+        ):
+            raise ValueError("An untargeted request must be a top-level room post")
         if len(set(self.recipient_ids)) != len(self.recipient_ids):
             raise ValueError("Duplicate recipients")
         if self.audience == "humans" and any(r.kind == "agent" for r in self.recipient_ids):
