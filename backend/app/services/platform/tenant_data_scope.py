@@ -15,7 +15,7 @@ Derived from the ORM metadata, so a new table is covered without a list to maint
 ``company_tables`` is parents-first (export order); its reverse is the FK-safe delete
 order. ``inbound_references`` lists every reference from a row outside the company
 (``users``, platform rows, *other companies' rows*) to a company row: the purge detaches
-the nullable ones and refuses to start while a non-nullable one exists. Intra-company FK
+nullable writable columns and refuses to start while a reference cannot be cleared. Intra-company FK
 cycles (``marketplace_items.latest_version_id``) are broken by ``cycle_breaks``.
 """
 
@@ -24,7 +24,19 @@ from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import Column, ColumnElement, MetaData, Table, and_, not_, or_, select, true
+from sqlalchemy import (
+    Column,
+    ColumnElement,
+    ForeignKeyConstraint,
+    MetaData,
+    Table,
+    and_,
+    not_,
+    or_,
+    select,
+    true,
+    tuple_,
+)
 from sqlalchemy.schema import sort_tables_and_constraints
 
 ROOT: Final = "tenants"
@@ -68,7 +80,7 @@ class Inbound:
     table: Table
     column: Column[Any]
     where: ColumnElement[bool]
-    nullable: bool
+    detachable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,21 +99,26 @@ def metadata() -> MetaData:
     return Base.metadata
 
 
-def _link(
-    column: Column[Any], parent: Column[Any], where: ColumnElement[bool]
-) -> ColumnElement[bool]:
-    return and_(column.is_not(None), column.in_(select(parent).where(where)))
+def _link(fk: ForeignKeyConstraint, where: ColumnElement[bool]) -> ColumnElement[bool]:
+    # MATCH SIMPLE requires all columns to identify one parent row. In particular,
+    # a shared source value such as "room" cannot identify a company's conversation.
+    columns = [element.parent for element in fk.elements]
+    parents = [element.column for element in fk.elements]
+    return and_(
+        *(column.is_not(None) for column in columns),
+        tuple_(*columns).in_(select(*parents).where(where)),
+    )
 
 
 def _links(
     table: Table, known: Mapping[str, ColumnElement[bool]], *, owning: bool = False
 ) -> list[ColumnElement[bool]]:
     return [
-        _link(fk.parent, fk.column, known[fk.column.table.name])
-        for fk in sorted(table.foreign_keys, key=lambda fk: fk.parent.name)
-        if fk.column.table is not table
-        and fk.column.table.name in known
-        and (not owning or fk.ondelete == "CASCADE" or not fk.parent.nullable)
+        _link(fk, known[fk.referred_table.name])
+        for fk in sorted(table.foreign_key_constraints, key=lambda fk: tuple(fk.column_keys))
+        if fk.referred_table is not table
+        and fk.referred_table.name in known
+        and (not owning or fk.ondelete == "CASCADE" or all(not c.nullable for c in fk.columns))
     ]
 
 
@@ -139,6 +156,8 @@ def _outside_rows(
     if "tenant_id" not in table.c:
         return None  # reached through a company parent: deleted with the company
     column = table.c.tenant_id
+    if not column.nullable:
+        return column != tenant_id
     others = and_(column.is_not(None), column != tenant_id)
     owning = _links(table, known, owning=True)
     platform = and_(column.is_(None), not_(or_(*owning))) if owning else column.is_(None)
@@ -156,15 +175,15 @@ def inbound_references(tenant_id: UUID, tables: list[CompanyTable]) -> list[Inbo
         outside = _outside_rows(table, tenant_id, known)
         if outside is None:
             continue
-        for column in table.c:
-            if column.name == "tenant_id":
+        for fk in table.foreign_key_constraints:
+            parent = fk.referred_table
+            if parent is table or parent.name not in known:
                 continue
-            for fk in column.foreign_keys:
-                parent = fk.column.table
-                if parent is table or parent.name not in known:
-                    continue
-                target = _link(column, fk.column, known[parent.name])
-                found.append(Inbound(table, column, and_(target, outside), bool(column.nullable)))
+            matches = and_(_link(fk, known[parent.name]), outside)
+            for column in fk.columns:
+                if column.name != "tenant_id":
+                    detachable = bool(column.nullable) and column.computed is None
+                    found.append(Inbound(table, column, matches, detachable))
     return found
 
 
@@ -180,7 +199,7 @@ def cycle_breaks(tables: list[CompanyTable]) -> list[Detach]:
             if owner.name not in known:
                 continue
             for column in constraint.columns:
-                if column.nullable and column.name != "tenant_id":
+                if column.nullable and column.computed is None and column.name != "tenant_id":
                     found.append(Detach(owner, column, known[owner.name]))
     return found
 

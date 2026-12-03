@@ -3,9 +3,9 @@
 Another company's installation of the purged company's marketplace item keeps its local
 copy: ``item_id``/``version_id`` are cleared and ``install_status`` becomes
 ``source_removed``, audited once per installing organization
-(``marketplace.installation_source_removed``, in the installer's company). Every other
-nullable reference from outside rows is cleared by ``detach_outside``; a non-nullable
-one makes ``blocking_references`` name it so the purge refuses before any change.
+(``marketplace.installation_source_removed``, in the installer's company).
+``detach_outside`` clears nullable, writable references from outside rows.
+``blocking_references`` names any other outside references before the purge can proceed.
 """
 
 from collections import defaultdict
@@ -29,10 +29,10 @@ _INSTALL = MarketplaceInstallation
 async def blocking_references(
     db: AsyncSession, tenant_id: UUID, tables: list[CompanyTable]
 ) -> list[str]:
-    """``table.column=count`` for each non-nullable outside reference to a company row."""
+    """``table.column=count`` for each outside reference that cannot be cleared."""
     found: list[str] = []
     for ref in inbound_references(tenant_id, tables):
-        if ref.nullable:
+        if ref.detachable:
             continue
         count = await db.scalar(select(func.count()).select_from(ref.table).where(ref.where))
         if count:
@@ -86,6 +86,6 @@ async def detach_foreign_installations(
 
 
 async def detach_outside(db: AsyncSession, tenant_id: UUID, tables: list[CompanyTable]) -> None:
-    refs = [ref for ref in inbound_references(tenant_id, tables) if ref.nullable]
+    refs = [ref for ref in inbound_references(tenant_id, tables) if ref.detachable]
     for ref in [*refs, *cycle_breaks(tables)]:
         await db.execute(update(ref.table).where(ref.where).values({ref.column.name: None}))
