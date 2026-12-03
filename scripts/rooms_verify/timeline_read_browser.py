@@ -22,8 +22,32 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, folder: Path) -> di
             (await post(owner, fixture.room_id, text))["messageId"]
             for text in ("첫 검토", "다음 검토")
         ]
+    result = await browser_probe(fixture, stack, folder, "read_browser", ids)
+    async with fixture.db() as db:
+        actual = (
+            await db.scalars(
+                select(RoomReadPosition).where(
+                    RoomReadPosition.room_id == fixture.room_id,
+                    RoomReadPosition.thread_id.is_(None),
+                )
+            )
+        ).one()
+        assert actual.thread_id is None and not actual.pending
+        assert actual.last_read_seq == await db.scalar(
+            select(Room.journal_seq).where(Room.id == fixture.room_id)
+        )
+    return {**result, "durable_room_frontier_verified": True}
+
+
+async def browser_probe(
+    fixture: WorkFixture,
+    stack: TimelineStack,
+    folder: Path,
+    scenario: str,
+    ids: list[str],
+) -> dict:
     async with production_web() as server:
-        evidence = folder / "read-browser.json"
+        evidence = folder / (scenario + ".json")
         with tempfile.NamedTemporaryFile(mode="w", dir=server.logs) as private:
             json.dump(
                 {
@@ -41,25 +65,11 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, folder: Path) -> di
             private.flush()
             await asyncio.to_thread(
                 command,
-                "read-browser",
-                ["node", str(Path(__file__).with_suffix(".mjs")), private.name],
+                scenario,
+                ["node", str(Path(__file__).with_name(f"timeline_{scenario}.mjs")), private.name],
                 server.web,
                 server.env,
                 server.logs,
                 timeout=180,
             )
-        result = json.loads(evidence.read_bytes())
-    async with fixture.db() as db:
-        actual = (
-            await db.scalars(
-                select(RoomReadPosition).where(
-                    RoomReadPosition.room_id == fixture.room_id,
-                    RoomReadPosition.thread_id.is_(None),
-                )
-            )
-        ).one()
-        assert actual.thread_id is None and not actual.pending
-        assert actual.last_read_seq == await db.scalar(
-            select(Room.journal_seq).where(Room.id == fixture.room_id)
-        )
-    return {**result, "durable_room_frontier_verified": True}
+        return json.loads(evidence.read_bytes())

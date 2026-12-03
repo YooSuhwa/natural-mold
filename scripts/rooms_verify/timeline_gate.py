@@ -36,6 +36,7 @@ SCENARIOS = (
     "history",
     "reads",
     "read_browser",
+    "restore_browser",
     "cohort",
     "browser",
     "faults",
