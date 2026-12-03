@@ -27,6 +27,33 @@ HANDOFFS = frozenset(
 )
 
 ENTRIES = {
+    "services.room_activity._activity": ("journal", "timeline_scope timeline_work_source"),
+    "services.room_notifications.notice_links": ("journal", "timeline_scope"),
+    "services.room_notifications._work_link": (
+        "journal",
+        "assignment_detail_authority project_current_wait timeline_scope timeline_work_source",
+    ),
+    "services.room_builder_return.builder_target": (
+        "assignment",
+        "authorize_room require_room_work_audience timeline_scope routing_request_text",
+    ),
+    "services.room_read_positions.record_room_read": ("journal", "timeline_scope"),
+    "services.room_request_routing.route_request": (
+        "assignment",
+        "pending_request timeline_scope reserve_room_router_call settle_room_router_call",
+    ),
+    "services.room_request_routing._assign_selected": (
+        "assignment",
+        "require_room_control_workers timeline_scope pending_request execute_task_control",
+    ),
+    "services.room_timeline_transport.RoomTimelineTransport._work_reader": (
+        "journal",
+        "timeline_scope",
+    ),
+    "services.room_work_items._task_items": (
+        "journal",
+        "assignment_detail_authority project_current_wait timeline_scope timeline_work_source",
+    ),
     "services.room_timeline_stream_db.create_room_timeline_hub": (
         "journal",
         "journal_keys journal_watermarks RoomTimelineHub",

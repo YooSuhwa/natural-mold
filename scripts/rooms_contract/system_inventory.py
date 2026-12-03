@@ -339,10 +339,11 @@ ENTRIES = {
         "Debit and persist one physical run link under the request and room limits.",
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
+    "services.room_work.create_room_request": ("assignment", "freeze_request_budget"),
     "services.room_work.admit_room_request": (
         "assignment",
         "lock_room_command _target require_admitted_room_message "
-        "freeze_request_budget check_assignment_budget _new_attempt dispatch_room_assignment",
+        "create_room_request check_assignment_budget _new_attempt dispatch_room_assignment",
     ),
     "services.room_work._target": ("assignment", "load_room_work_actor require_room_writable"),
     "services.room_work.rotate_attempt": (
