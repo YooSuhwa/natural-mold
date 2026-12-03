@@ -61,6 +61,7 @@ class _BuilderSessionDetails(BaseModel):
 
     id: uuid.UUID
     status: BuilderStatus
+    has_room_return: bool = False
     current_phase: int = 0
     user_request: str
     intent: AgentCreationIntent | None = None
@@ -226,7 +227,6 @@ class BuilderStateSchema(BaseModel):
     user_id: str
     user_request: str
     session_id: str = ""
-    has_room_return: bool = False
     project_path: str = ""
     intent: dict[str, Any] | None = None
     tools: list[dict[str, Any]] = Field(default_factory=list)

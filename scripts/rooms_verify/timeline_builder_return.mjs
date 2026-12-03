@@ -23,6 +23,8 @@ try {
   const url = new URL(page.url())
   assert.deepEqual([...url.searchParams.keys()], ['sessionId'])
   const session = url.searchParams.get('sessionId')
+  const status = await actor.context.request.get(actor.base + '/api/builder/' + session)
+  assert.equal((await status.json()).has_room_return, true)
   const dto = await actor.context.request.get(actor.base + '/api/builder/' + session + '/room-return')
   assert.equal(dto.status(), 200)
   const target = await dto.json()

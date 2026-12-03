@@ -50,6 +50,7 @@ async def test_start_build(client: AsyncClient, db: AsyncSession):
     assert resp.status_code == 201
     body = resp.json()
     assert body["status"] == "building"
+    assert body["has_room_return"] is False
     assert body["user_request"] == "날씨 봇 만들어줘"
     assert body["id"] is not None
 
