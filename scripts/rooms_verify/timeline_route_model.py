@@ -17,7 +17,9 @@ from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.system_llm_setting import SystemLlmSetting
 from app.models.token_usage import TokenUsage
-from room_http import checked
+from app.services.room_routing_model import routing_profile
+from app.services.system_credential_resolver import ResolvedSystemModel
+from room_http import checked, give
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from timeline_client import command, command_input, post
@@ -73,6 +75,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         assert target in {row["id"] for row in data["candidates"]}
         calls.append(body["model"])
         verdict = {"kind": "suggest", "candidate_id": target, "task_id": None, "confidence": "high"}
+        if data["request"] == "검증된 분석 담당자에게 맡길 작업":
+            verdict["kind"] = "assign"
         raw = json.dumps(verdict)
         if data["request"] == "앞선 작업의 같은 표를 수정해 주세요":
             prior = next(row for row in data["existing_tasks"] if row["agent_id"] == target)
@@ -111,7 +115,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
     try:
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
-        await _configure(fx, f"http://127.0.0.1:{runner.addresses[0][1]}/v1", model_name)
+        origin = f"http://127.0.0.1:{runner.addresses[0][1]}/v1"
+        await _configure(fx, origin, model_name)
         room = fx.room_id
         peer = replace(fx, api_base=stack.api_bases[1])
         async with (
@@ -219,14 +224,75 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                     assert choices["existing_task_id"] == accepted["taskId"]
                     assert choices["existing_thread"]["message_id"] == accepted["messageId"]
             assert calls == [model_name] * 7
+            solo = (
+                await checked(manager, "POST", "/api/rooms", 201, json={"request_id": str(uuid4())})
+            ).json()["id"]
+            await checked(
+                manager, "PATCH", f"/api/rooms/{solo}", 200, json={"response_mode": "automatic"}
+            )
+            for agent in (fx.agent_a, fx.agent_b):
+                await checked(
+                    manager,
+                    "POST",
+                    f"/api/rooms/{solo}/agents",
+                    201,
+                    json={"agent_id": str(agent), "role": "member"},
+                )
+
+            def select_request() -> dict:
+                return command_input(
+                    solo,
+                    "room_post",
+                    uuid4(),
+                    text="검증된 분석 담당자에게 맡길 작업",
+                    requestAgent=True,
+                )
+
+            no_profile, _ = await command(manager, solo, select_request())
+            evaluated = routing_profile(
+                ResolvedSystemModel("openai_compatible", model_name, None, origin)
+            )
+            stack.worker.env["ROOMS_EVALUATED_ROUTING_PROFILES"] = json.dumps(
+                {str(fx.tenant_id): evaluated}
+            )
+            await stack.restart_replica(1)
+            async with peer.client("manager") as eligible:
+                payload = select_request()
+                applied, _ = await command(eligible, solo, payload)
+                replayed, _ = await command(manager, solo, payload)
+                assert applied == replayed
+                await give(manager, "room", solo, "user", str(fx.requester_id), "member")
+                multiplayer, _ = await command(eligible, solo, select_request())
+            async with fx.db() as db:
+                for receipt in (no_profile, multiplayer):
+                    assert not await db.scalar(
+                        select(RoomAssignment.id).where(
+                            RoomAssignment.request_id == UUID(receipt["requestId"])
+                        )
+                    )
+                assigned = (
+                    await db.scalars(
+                        select(RoomAssignment).where(
+                            RoomAssignment.request_id == UUID(applied["requestId"])
+                        )
+                    )
+                ).one()
+                assert assigned.agent_id == fx.agent_a
+                chosen = await db.get(RoomRequest, UUID(applied["requestId"]))
+                assert chosen and chosen.routing_verdict
+                assert chosen.routing_verdict["assignment"] == str(assigned.id)
+            assert calls == [model_name] * 10
             return {
+                "profiled_single_person_assignments": 1,
+                "unprofiled_assignments": 0,
+                "profiled_multi_person_assignments": 0,
                 "physical_provider_calls": len(calls),
                 "fixed_responses": outcomes,
                 "ordinary_post_router_calls": 0,
                 "first_request_provider_calls": 1,
                 "replayed_receipt": True,
                 "observed_tokens": 28,
-                "automatic_assignments": 0,
+                "suggestion_mode_automatic_assignments": 0,
                 "elapsed_ms": verdict["elapsed_ms"],
             }
     finally:

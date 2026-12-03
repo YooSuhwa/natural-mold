@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command
 from app.authz.service import AuthzService
+from app.config import settings
 from app.conversation_gate.room_text import require_room_control_workers
 from app.database import async_session, platform_session
 from app.exceptions import AppError, RoomBudgetExceeded
@@ -21,6 +22,7 @@ from app.services.room_routing_model import (
     MAX_REQUEST_CHARS,
     ModelResult,
     ask_router,
+    routing_profile,
 )
 from app.services.room_task_controls import RoomAssign, execute_task_control
 from app.services.room_timeline_messages import room_work_message_label, routing_request_text
@@ -71,6 +73,59 @@ async def _tasks(
     return result
 
 
+async def _assign_selected(
+    db: AsyncSession,
+    actor: OrgContext,
+    authz: AuthzService,
+    scope: RoomTimelineScope,
+    task_id: UUID,
+    candidate: UUID,
+    *,
+    profile: str | None = None,
+) -> None:
+    # A worker or membership change leaves the committed decision available for confirmation.
+    await db.commit()
+    await require_room_control_workers()
+    room = await lock_room_command(db, actor, scope.room_id)
+    fresh = await pending_request(db, actor, authz, scope.room_id, task_id)
+    current = await timeline_scope(db, actor, room_id=scope.room_id, authz=authz)
+    verdict = fresh.routing_verdict or {}
+    if (
+        room.response_mode != "automatic"
+        or fresh.routing_disposition != "open"
+        or current.visibility_digest != scope.visibility_digest
+        or current.policy.mode != "off"
+        or set(current.directory.member_periods) != {actor.user_id}
+        or verdict.get("candidate") != str(candidate)
+        or await routing_request_text(db, current, fresh.message_id, fresh.input_version) is None
+    ):
+        return
+    if profile is not None:
+        if settings.rooms_evaluated_routing_profiles.get(actor.tenant_id) != profile:
+            return
+        async with platform_session("system_llm.resolve", maker=async_session) as platform:
+            try:
+                system = await resolve_system_model(
+                    platform, "text_primary", tenant_id=actor.tenant_id
+                )
+            except SystemModelNotConfiguredError:
+                return
+        if routing_profile(system) != profile:
+            return
+    command = RoomAssign.model_validate(
+        {
+            "operation": "room_assign",
+            "clientRequestId": uuid5(fresh.id, "automatic-assignment"),
+            "taskId": task_id,
+            "expectedAssignmentId": None,
+            "agentId": candidate,
+        }
+    )
+    receipt = await execute_task_control(db, actor, scope.room_id, command, authz=authz)
+    fresh.routing_verdict = {**verdict, "kind": "assign", "assignment": receipt["assignmentId"]}
+    await db.commit()
+
+
 async def route_request(
     db: AsyncSession, actor: OrgContext, authz: AuthzService, room_id: UUID, task_id: UUID
 ) -> None:
@@ -94,37 +149,7 @@ async def route_request(
         and len(candidates) == 1
         and [p.id for p in scope.directory.roster if p.kind == "user"] == [actor.user_id]
     ):
-        # Persist the suggestion first. A crash or fleet change leaves a confirmable task.
-        candidate = candidates[0].id
-        digest = scope.visibility_digest
-        request_id = request.id
-        await db.commit()
-        await require_room_control_workers()
-        room = await lock_room_command(db, actor, room_id)
-        fresh = await pending_request(db, actor, authz, room_id, task_id)
-        current = await timeline_scope(db, actor, room_id=room_id, authz=authz)
-        if (
-            room.response_mode == "automatic"
-            and fresh.routing_disposition == "open"
-            and current.visibility_digest == digest
-            and await routing_request_text(db, current, fresh.message_id, fresh.input_version)
-            is not None
-        ):
-            command = RoomAssign.model_validate(
-                {
-                    "operation": "room_assign",
-                    "clientRequestId": uuid5(request_id, "single-candidate"),
-                    "taskId": task_id,
-                    "expectedAssignmentId": None,
-                    "agentId": candidate,
-                }
-            )
-            receipt = await execute_task_control(db, actor, room_id, command, authz=authz)
-            fresh.routing_verdict = {
-                **_verdict(ModelResult("assign", "role_match", candidate), current),
-                "assignment": receipt["assignmentId"],
-            }
-        await db.commit()
+        await _assign_selected(db, actor, authz, scope, task_id, candidates[0].id)
         return
     if (
         room.response_mode not in ("suggest", "automatic")
@@ -208,7 +233,22 @@ async def route_request(
             select(RoomAssignment.id).where(RoomAssignment.task_id == task_id).limit(1)
         )
     ):
-        fresh.routing_verdict = _verdict(result, current, model=system.model_name, elapsed=elapsed)
+        profile = routing_profile(system)
+        fresh.routing_verdict = {
+            **_verdict(result, current, model=system.model_name, elapsed=elapsed),
+            "profile": profile,
+        }
+        if (
+            room.response_mode == "automatic"
+            and result.kind == "assign"
+            and result.candidate
+            and set(current.directory.member_periods) == {actor.user_id}
+            and settings.rooms_evaluated_routing_profiles.get(actor.tenant_id) == profile
+        ):
+            await _assign_selected(
+                db, actor, authz, current, task_id, result.candidate, profile=profile
+            )
+            return
     await db.commit()
 
 

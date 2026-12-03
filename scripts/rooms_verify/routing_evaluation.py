@@ -13,7 +13,7 @@ from pathlib import Path
 from uuid import UUID
 
 from app.schemas.room_authors import RoomRosterEntry
-from app.services.room_routing_model import MAX_CANDIDATES, ask_router
+from app.services.room_routing_model import MAX_CANDIDATES, ask_router, routing_profile
 from app.services.system_credential_resolver import ResolvedSystemModel
 
 
@@ -155,6 +155,8 @@ def main() -> None:
     model = ResolvedSystemModel("openai_compatible", name, key, base)
     with output.open("x") as file:
         report = asyncio.run(evaluate(model))
+        if report["correct"] == report["total"]:
+            report["evaluated_profile"] = routing_profile(model)
         json.dump(report, file, indent=2, ensure_ascii=False)
         file.write("\n")
     if report["correct"] < report["total"]:

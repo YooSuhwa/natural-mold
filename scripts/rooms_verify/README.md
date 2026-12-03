@@ -149,3 +149,5 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/rooms_verify/routing_evaluat
 ```
 
 평가기는 `E2E_LLM_BASE_URL`, `E2E_LLM_API_KEY`, `E2E_LLM_MODEL`을 사용한다. 결과에는 기대 후보, 실제 판정, 오선택 건수, 되묻기 건수와 지연 p95가 남는다. 시간 초과를 포함해 합성 사례 중 하나라도 예상과 다르면 종료 코드 1을 반환한다.
+
+평가의 모든 사례가 일치하면 결과에 `evaluated_profile`이 생긴다. 자동 배정을 허용할 회사 ID와 이 값을 API의 `ROOMS_EVALUATED_ROUTING_PROFILES` JSON 설정에 연결한다. 이 값은 키를 포함하지 않으며 공급자·접속 주소·모델명·프롬프트·판정 스키마·입력 및 시간 상한에 귀속된다. 모델 재지정이나 프롬프트 변경 뒤에는 다시 평가한다. 실행 시 룸 응답 방식이 ‘1인 룸에서 자동 배정’이고 사람이 요청자 한 명이며 PII 보호가 꺼져 있어야 한다. ‘추천’, 후보 동률, 기존 작업 또는 무응답 판정은 자동 배정을 시작하지 않는다.
