@@ -19,6 +19,7 @@ from app.models.organization import Tenant
 from app.models.room_journal import RoomEvent
 from app.models.room_progress import RoomProgressSource
 from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.services.room_assignment_status_journal import project_room_statuses
 from app.services.room_progress_projection import (
     checked_room_progress_text,
     progress_source_digest,
@@ -73,6 +74,7 @@ async def _record(
     )
     await bind_request_authz(authz)
     await admit_room_execution_text(db, rows)
+    assert await project_room_statuses(db, rows.actor, rows.room.id) > 0
     await db.commit()
     policy = await read_room_publication_policy(db, rows.actor.tenant_id)
     async with _open(db, policy, rows=rows) as stream:

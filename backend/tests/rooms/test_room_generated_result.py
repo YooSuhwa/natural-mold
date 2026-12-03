@@ -7,10 +7,8 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from app.services.room_result_recovery import recover_room_result
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.rooms.test_room_result_publication import _envelope, _finish, _publish
 
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.database import tenant_session
@@ -28,9 +26,11 @@ from app.services.room_file_publications import (
     revoke_file,
 )
 from app.services.room_generated_result import FILE_RESULT_JOB
+from app.services.room_result_recovery import recover_room_result
 from app.storage.object_store import LocalObjectStore
 from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import direct_work_authz
+from tests.rooms.test_room_result_publication import _envelope, _finish, _publish
 
 
 @pytest.mark.usefixtures("room_share_sessions")

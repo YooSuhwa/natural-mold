@@ -7,11 +7,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.rooms.test_room_metadata_reads import (
-    PRIVATE,
-    _created_room,
-    _policy,
-)
 
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -22,6 +17,11 @@ from app.models.room import RoomAgent
 from app.services import rooms_participants
 from tests.conftest import AuthSession, make_agent, make_model
 from tests.rooms.management_api_fixture import ROOMS, member
+from tests.rooms.test_room_metadata_reads import (
+    PRIVATE,
+    _created_room,
+    _policy,
+)
 
 __all__ = ["member"]
 

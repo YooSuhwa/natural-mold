@@ -17,7 +17,9 @@ from app.chat_recovery.fence import fence_for_run, run_fence_scope
 from app.conversation_gate.room_text import read_room_publication_policy
 from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
+from app.services.conversation_stream_persistence import build_persist_callback
 from app.tenancy.checkpoint_audit import run_configurable
+from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import DirectWork
 from tests.rooms.test_room_held_connection import REQUEST, _accept_news_run
 from tests.rooms.test_room_native_connection import _respond
@@ -43,6 +45,8 @@ async def test_native_journal_keeps_requester_query_and_connection_out_of_both_w
     credential = await db.get_one(Credential, credential_id)
     policy = await read_room_publication_policy(db, room.tenant_id)
     query = "Personal connection protocol query"
+    monkeypatch.setattr("app.services.conversation_stream_service.async_session", TestSession)
+    persist = build_persist_callback(room.conversation_id, str(run), tenant=accepted.actor)
     call = {"name": NEWS, "id": "journal-news", "args": {"query": query}}
     model = _RecordingModel(responses=[AIMessage("", tool_calls=[call]), AIMessage("Done")])
     graph = await compile_news_graph(db, room, policy, model, InMemorySaver(), monkeypatch)
@@ -66,6 +70,7 @@ async def test_native_journal_keeps_requester_query_and_connection_out_of_both_w
                     output_policy=policy,
                     room_controls_enabled=True,
                     trace_sink=trace,
+                    persist_callback=persist,
                     error_sink=errors,
                 )
             ]

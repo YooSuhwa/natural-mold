@@ -5,7 +5,6 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from app.services.room_result_grade import assignment_output_eligible
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
 from sqlalchemy import func, select
@@ -28,6 +27,7 @@ from app.services.room_file_materials import (
     read_assignment_file,
     room_result_sources_public,
 )
+from app.services.room_result_grade import assignment_output_eligible
 from app.storage.object_store import LocalObjectStore
 from tests.authz.d04_support import allow
 from tests.rooms.direct_work_fixture import direct_work_authz, make_direct_work

@@ -169,6 +169,7 @@ EXPECTED: dict[str, set[str]] = {
     },
     "verify_room_message_version": {
         "conversation_gate/room_message_source:read_execution_text",
+        "services/room_assignment_status_journal:project_initial_room_statuses",
         "services/room_timeline_messages:_admitted_text",
     },
     "_admitted_text": {
