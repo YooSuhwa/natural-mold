@@ -40,7 +40,7 @@ CALLERS = {
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
     "admit_private_delivery": {
         "approvals/room_waits:decide_room_approval",
-        "approvals/room_questions:answer_room_connection",
+        "approvals/room_questions:_answer",
         "conversation_runs/commands:store_command",
         "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
         "services/room_work_resume:admit_room_resume",
