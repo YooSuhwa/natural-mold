@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { unlink, writeFile } from 'node:fs/promises'
+import { access, unlink, writeFile } from 'node:fs/promises'
 
 const ui = { timeout: 45_000 }
 const completion = { timeout: 120_000 }
@@ -125,6 +125,7 @@ export async function assignments({ requester, manager, state, expect, roomRow, 
     send(requester, 'E2E_VISUAL_SLOW_STREAM 자료 조사 요청', { agentId: state.agent_a }),
     send(manager, 'E2E_ROOM_LITERAL_MENTION 검토 요청', { agentId: state.agent_b }),
   ])
+  await expect.poll(() => access(state.edit_started).then(() => true, () => false), completion).toBe(true)
   assert.notEqual(...directMessageIds)
   const links = await Promise.all(directMessageIds.map((id, index) =>
     linkFor(roomRow(sessions[index].page, id), expect)))

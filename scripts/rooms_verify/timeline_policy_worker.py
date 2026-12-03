@@ -101,11 +101,13 @@ def observe(directory: Path) -> Iterator[None]:
             record(kind)
             if kind in {"model_stream", "model_generate"}:
                 messages = sys._getframe(1).f_locals["messages"]
-                if kind == "model_stream" and any(
-                    m.type == "human" and "E2E_VISUAL_SLOW_STREAM 자료 조사 요청" in str(m.content)
-                    for m in messages
+                if model.VISUAL_SLOW_STREAM_MARKER in model.E2EScriptedChatModel._latest_human_text(
+                    sys._getframe(1).f_locals["self"], messages
                 ):
                     barrier = directory / "hold-browser-edit"
+                    if barrier.exists():
+                        (directory / "browser-model-entered").touch(mode=0o600)
+                        record("browser_edit_model_held")
                     deadline = time.monotonic() + 120
                     while barrier.exists():
                         if time.monotonic() >= deadline:

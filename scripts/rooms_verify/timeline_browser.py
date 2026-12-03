@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import tempfile
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 
 
 class BrowserStack(Protocol):
+    logs: Path
+
     @property
     def api_bases(self) -> tuple[str, str]: ...
 
@@ -190,6 +193,7 @@ async def verify(fixture: WorkFixture, stack: BrowserStack, output: Path) -> dic
         "literal_target_id": str(fixture.agent_c),
         "output": str(folder),
         "edit_barrier": str(stack.logs / "observations" / "hold-browser-edit"),
+        "edit_started": str(stack.logs / "observations" / "browser-model-entered"),
         **fixture.identities.accounts,
     }
     async with production_web() as server:
@@ -199,15 +203,21 @@ async def verify(fixture: WorkFixture, stack: BrowserStack, output: Path) -> dic
         ) as private:
             json.dump(state, private)
             private.flush()
-            await asyncio.to_thread(
-                command,
-                "timeline-browser",
-                ["node", str(Path(__file__).with_suffix(".mjs")), private.name],
-                server.web,
-                server.env,
-                server.logs,
-                timeout=480,
-            )
+            try:
+                await asyncio.to_thread(
+                    command,
+                    "timeline-browser",
+                    ["node", str(Path(__file__).with_suffix(".mjs")), private.name],
+                    server.web,
+                    server.env,
+                    server.logs,
+                    timeout=480,
+                )
+            finally:
+                from timeline_policy_worker import observed
+
+                counts = Counter(row["kind"] for row in observed(stack.logs / "observations"))
+                (folder / "worker-counts.json").write_text(json.dumps(counts, indent=2) + "\n")
         browser = json.loads((folder / "timeline-browser.json").read_bytes())
         assert browser["status"] == "passed"
         database = await _reconcile(fixture, browser, agent_b)
