@@ -186,10 +186,15 @@ def test_work_tables_force_tenant_isolation_on_reads_and_writes() -> None:
                     for name, table in tables.items():
                         assert set(db.scalars(sa.select(table.c.id))) == {rows[i][name]}
                         foreign = table.c.id == rows[1 - i][name]
-                        assert (
-                            db.execute(table.update().where(foreign).values(id=table.c.id)).rowcount
-                            == 0
-                        )
+                        change = table.update().where(foreign).values(id=table.c.id)
+                        if name == "room_execution_bindings":
+                            # i80 makes bindings immutable for the application role.
+                            with pytest.raises(ProgrammingError) as error, db.begin_nested():
+                                db.execute(change)
+                            assert getattr(error.value.orig, "sqlstate", None) == "42501"
+                            assert db.execute(table.delete().where(foreign)).rowcount == 0
+                        else:
+                            assert db.execute(change).rowcount == 0
                     messages = tables["room_messages"]
                     with pytest.raises(ProgrammingError) as error, db.begin_nested():
                         db.execute(
