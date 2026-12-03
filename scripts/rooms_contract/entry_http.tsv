@@ -1,6 +1,8 @@
 method	path	inputs	room
+GET	/api/agents	related	omit-room
 POST	/api/agents/manual-handoff	related	separate-resource
 GET	/api/agents/summary	related	omit-room
+GET	/api/agents/{agent_id}	related	omit-room
 PUT	/api/agents/{agent_id}/assistant/conversation/{panel}	related	separate-resource
 GET	/api/agents/{agent_id}/conversations	related	omit-room
 POST	/api/agents/{agent_id}/conversations	related	separate-resource
@@ -16,7 +18,7 @@ DELETE	/api/agents/{agent_id}/triggers/{trigger_id}	related	separate-resource
 PUT	/api/agents/{agent_id}/triggers/{trigger_id}	body.target_conversation_id,related	deny-room-id
 GET	/api/approvals	query.parent_conversation_id,related	decider-list
 GET	/api/approvals/pending-count	related	decider-count
-GET	/api/approvals/runs	related	recipient-projection
+GET	/api/approvals/runs	related	omit-room
 POST	/api/approvals/{approval_id}/decision	related	decider-bound-resume
 GET	/api/artifacts	query.conversation_id,related	deny-filter-and-omit
 GET	/api/artifacts/recent	related	omit-room
@@ -25,6 +27,7 @@ PATCH	/api/artifacts/{artifact_id}	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/content	related	deny-related-row
 GET	/api/artifacts/{artifact_id}/download	related	deny-related-row
 POST	/api/artifacts/{artifact_id}/opened	related	deny-related-row
+GET	/api/audit-events	query.run_id,related	safe-room-audit
 POST	/api/builder	related	separate-resource
 GET	/api/builder/{session_id}	related	separate-resource
 PUT	/api/builder/{session_id}/conversation	related	separate-resource
@@ -123,6 +126,8 @@ DELETE	/api/notifications/{notification_id}	related	recipient-projection
 GET	/api/notifications/{notification_id}/destination	related	recipient-projection
 POST	/api/notifications/{notification_id}/read	related	recipient-projection
 GET	/api/notifications/{notification_id}/result	related	recipient-projection
+GET	/api/orgs/{org_id}/audit-events	query.run_id,related	safe-room-audit
+GET	/api/rooms/{room_id}/usage	related	requester-usage
 GET	/api/shares/{share_token}	related	deny-related-row
 GET	/api/shares/{share_token}/artifacts	related	deny-related-row
 GET	/api/shares/{share_token}/artifacts/{artifact_id}	related	deny-related-row
@@ -134,6 +139,7 @@ POST	/api/skill-builder	related	separate-resource
 GET	/api/skill-builder/{session_id}	related	separate-resource
 POST	/api/skill-builder/{session_id}/trigger-eval/run	related	separate-resource
 POST	/api/skill-builder/{session_id}/validate	related	separate-resource
+GET	/api/tenants/{tenant_id}/audit-events	query.run_id,related	safe-room-audit
 GET	/api/triggers	related	separate-resource
 GET	/api/triggers/summary	related	separate-resource
 DELETE	/api/triggers/{trigger_id}	related	separate-resource

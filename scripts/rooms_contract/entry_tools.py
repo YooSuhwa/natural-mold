@@ -1,7 +1,8 @@
-"""Rooms 3-0 review of conversation selectors in model tools, including implicit scopes.
+"""Review of conversation selectors in model tools, including implicit assignment scopes.
 
 Run from the root with `python3 scripts/rooms_contract/entry_tools.py`. Entries describe
-required room behavior. Runtime enforcement and acceptance of the room path follow in 3-2.
+the required room behavior. Review any model tool that selects a hidden conversation
+through an assignment or captures its server-side execution context.
 Remote MCP/registry and linked-workflow payloads are provider data. Their Moldy conversation
 binding comes from the server, never from a remote schema property with a similar name.
 Assistant write tools bind the dedicated editor session in build_write_tools; their cron
@@ -56,7 +57,14 @@ REVIEW = {
     },
     "Reject a selected room conversation in the schedule service": {
         Entry(CRON, "create_cron_schedule", ("target_conversation_id",)),
-        Entry(CRON, "update_cron_schedule", ("target_conversation_id",)),
+    },
+    "Hide schedules bound to a room on private writes by ID or name, and reject room targets": {
+        Entry(
+            CRON, "update_cron_schedule", ("schedule_id", "schedule_name", "target_conversation_id")
+        ),
+        Entry(CRON, "delete_cron_schedule", ("schedule_id", "schedule_name")),
+        Entry(CRON, "enable_cron_schedule", ("schedule_id", "schedule_name")),
+        Entry(CRON, "disable_cron_schedule", ("schedule_id", "schedule_name")),
     },
     "Keep internal conversation IDs out of serialized schedule results": {
         Entry(SCHEDULE_READ, "list_cron_schedules"),
@@ -93,8 +101,20 @@ REVIEW = {
 
 # Every registration in these families can implicitly use the server's current run.
 SCOPED_FAMILIES = {REFERENCE, MESSAGES, ASYNC_TASKS, MEMORY, MEMO, WORKFLOW, QUESTIONS, SKILLS}
-IDENTIFIER = re.compile(r"(?:conversation|thread|artifact|task)ids?$", re.IGNORECASE)
-CONVERSATION_KEY = re.compile(r"(?:conversation|thread)id$", re.IGNORECASE)
+IDENTIFIER = re.compile(
+    r"(?:conversation|thread|artifact|task|roomassignment|roomexecutionbinding)ids?$", re.IGNORECASE
+)
+CONVERSATION_KEY = re.compile(
+    r"(?:conversation|thread|roomassignment|roomexecutionbinding)id$", re.IGNORECASE
+)
+ROOM_EXECUTION = {
+    "room_execution",
+    "RoomExecutionContext",
+    "RoomExecutionBinding",
+    "RoomAssignment",
+    "RoomAssignmentRun",
+    "RoomDelivery",
+}
 Function = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -135,8 +155,9 @@ def _model_fields(
     return result
 
 
-def _uses_conversation_key(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Also flag a new tool that selects a conversation via captured run state."""
+def _runtime_keys(fn: ast.FunctionDef | ast.AsyncFunctionDef, aliases: dict[str, str]) -> set[str]:
+    """Includes selectors supplied by server-side run state instead of tool arguments."""
+    keys = set()
     for node in ast.walk(fn):
         key = _symbol(node)
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
@@ -148,9 +169,16 @@ def _uses_conversation_key(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
             and isinstance(node.args[0], ast.Constant)
         ):
             key = str(node.args[0].value)
-        if CONVERSATION_KEY.search(key.replace("_", "")):
-            return True
-    return False
+        if (
+            isinstance(node, ast.Call)
+            and _symbol(node.func) == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+        ):
+            key = str(node.args[1].value)
+        if key:
+            keys.add(aliases.get(key, key))
+    return keys
 
 
 def scan_module(module: str, source: str) -> set[Entry]:
@@ -216,16 +244,30 @@ def scan_module(module: str, source: str) -> set[Entry]:
             fields = {arg.arg for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
         else:
             fields = _model_fields(model, schemas)
+        keys = _runtime_keys(fn, aliases)
+        room_execution = bool(keys & ROOM_EXECUTION)
         ids = {field for field in fields if IDENTIFIER.search(field.replace("_", ""))}
+        if room_execution:
+            # Only a room execution binding can turn these unqualified IDs into a hidden
+            # conversation. Ordinary room metadata and MCP binding IDs are separate.
+            ids.update(
+                field
+                for field in fields
+                if field.rsplit(".", 1)[-1].replace("_", "").lower()
+                in {"assignmentid", "bindingid"}
+            )
         if module == SKILLS:
             ids.update(field for field in fields if field == "skill_directory")
         read_schedule = module == SCHEDULE_READ and tool in {
             "get_cron_schedule",
             "list_cron_schedules",
         }
-        if read_schedule:
-            ids.update(field for field in fields if field == "schedule_id")
-        if ids or read_schedule or module in SCOPED_FAMILIES or _uses_conversation_key(fn):
+        if read_schedule or module == CRON:
+            ids.update(fields & {"schedule_id", "schedule_name"})
+        captured = room_execution or any(
+            CONVERSATION_KEY.search(key.replace("_", "")) for key in keys
+        )
+        if ids or read_schedule or module in SCOPED_FAMILIES or captured:
             found.add(Entry(module, tool, tuple(sorted(ids))))
 
     for n in nodes:

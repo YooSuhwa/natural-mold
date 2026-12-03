@@ -35,7 +35,13 @@ CONVERSATION_SOURCES = {
     "SETTINGS_TEST_SOURCE",
     "WORKFLOW_EDIT_SOURCE",
 }
-PROVENANCE_NAMES = {
+ROOM_JOB_TYPES = {
+    "ROOM_RUN_JOB",
+    "LEGACY_GATED_ROOM_RUN_JOB",
+    "GATED_ROOM_RUN_JOB",
+    "ROOM_JOBS",
+}
+PROVENANCE_NAMES = ROOM_JOB_TYPES | {
     "run_source",
     "run_path",
     "conversation_source",
@@ -43,6 +49,69 @@ PROVENANCE_NAMES = {
     "_HUMAN_STARTED",
     "RUN_SOURCES",
     "_RUN_SOURCES",
+    "CHAT_JOBS",
+}
+ROOM_CONTEXT_MARKERS = {
+    "RoomExecutionContext",
+    "RoomRunAdmission",
+    "room_admission",
+    "room_context",
+    "room_execution",
+}
+ROOM_AUTHORITY_CALLS = {
+    "RoomExecutionContext",
+    "RoomRunAdmission",
+    "claimed_room_input_source",
+    "confirmed_work_period",
+    "issue_room_run_admission",
+    "load_execution_conversation",
+    "load_execution_rows",
+    "load_room_answer",
+    "load_room_resume",
+    "load_room_work_actor",
+    "recheck_room_execution",
+    "recheck_room_execution_locked",
+    "references_room_execution",
+    "require_room_work_actor",
+    "require_room_run_admission",
+    "require_room_revocations_clear",
+    "require_room_writable",
+    "room_approval_decision_audited",
+    "room_context_for_approval",
+    "room_context_for_assignment",
+    "room_context_for_input",
+    "room_context_for_question",
+    "room_context_for_run",
+    "room_execution_preflight_current",
+}
+ROOM_AUTHORITY_MODULES = {
+    "authz/room_execution_actor.py",
+    "authz/room_execution_provenance.py",
+    "authz/room_execution_scope.py",
+    "authz/room_execution_wait.py",
+    "authz/room_work_audience.py",
+    "authz/room_work_provenance_scope.py",
+}
+ROOM_AUTHORITY_FUNCTIONS = {
+    ("guardrails/pinning.py", "_latest_pinned"),
+    ("services/audit_org_scope.py", "references_room_execution"),
+    ("services/room_work_resume.py", "_resume_pair"),
+}
+ROOM_LINK_CALLS = {
+    "ExecutionEntry",
+    "RoomAudienceGrant",
+    "_public_post",
+    "_require_run_detail",
+    "_require_wait",
+    "authorize_room",
+    "batch_check",
+    "check_resumed_room_intent",
+    "check_room_call_budget",
+    "check_room_question_wait",
+    "confirmed_periods",
+    "live_room_agent_predicate",
+    "private_run_predicate",
+    "private_scope_predicate",
 }
 CONVERSATION_VALUES = {"ui", "room", "draft", "independent_job", "side_chat"}
 PATH_VALUES = {"chat", "trigger", "workflow", "channel", "subagent", "api"}
@@ -89,6 +158,8 @@ SQL_PREDICATES = {
     "isnot",
     "any_",
     "contains",
+    "is_distinct_from",
+    "is_not_distinct_from",
 }
 
 
@@ -180,23 +251,60 @@ def contextual_predicate(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.
     return node
 
 
+def authority_sql_slot(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str | None:
+    # A predicate projected as a SELECT column does not filter the bound rows.
+    while parent := parents.get(node):
+        if isinstance(parent, ast.Call) and node in parent.args:
+            slot = name(parent.func)
+            if slot in {
+                "select",
+                "join",
+                "join_from",
+                "outerjoin",
+                "where",
+                "filter",
+                "having",
+            }:
+                return slot
+        node = parent
+    return None
+
+
 def source_collection(node: ast.AST | None) -> bool:
     if not isinstance(node, (ast.Tuple, ast.List, ast.Set)):
         return False
     names, values = selectors(node)
-    return bool(names & CONVERSATION_SOURCES or values & {"ui", "CHAT"})
+    return bool(names & (CONVERSATION_SOURCES | ROOM_JOB_TYPES) or values & {"ui", "CHAT"})
 
 
 def discover_file(file: str, source: str, switches: dict | None = None) -> list[Site]:
     tree = ast.parse(source)
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     aliases: set[str] = set()
+    imported_calls = ROOM_AUTHORITY_CALLS.copy()
+    imported_markers = ROOM_CONTEXT_MARKERS.copy()
+    local_markers: dict[ast.AST, set[str]] = {}
+    local_calls: dict[ast.AST, set[str]] = {}
+
+    def owner(node: ast.AST) -> ast.AST:
+        while node in parents and not isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
+            node = parents[node]
+        return node
+
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             aliases.update(
                 a.asname
                 for a in node.names
                 if a.asname and a.name in CONVERSATION_SOURCES | PROVENANCE_NAMES
+            )
+            imported_calls.update(
+                a.asname for a in node.names if a.asname and a.name in ROOM_AUTHORITY_CALLS
+            )
+            imported_markers.update(
+                a.asname for a in node.names if a.asname and a.name in ROOM_CONTEXT_MARKERS
             )
         elif isinstance(node, ast.Assign) and (
             source_collection(node.value)
@@ -213,27 +321,73 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 for target in node.targets
                 if isinstance(target, ast.Name) and name(target) != "source"
             )
+    # A local variable named "room" can stand for a verified execution context
+    # in one function and an ordinary Room row in another.
+    assignable_markers = any(marker in source for marker in ROOM_CONTEXT_MARKERS)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            target_nodes = node.targets if isinstance(node, ast.Assign) else [node.target]
+            targets = {target.id for target in target_nodes if isinstance(target, ast.Name)}
+            if assignable_markers and (
+                name(node.value) in imported_markers
+                or (
+                    (
+                        isinstance(node.value, (ast.Compare, ast.BoolOp, ast.UnaryOp))
+                        or isinstance(node.value, ast.Call)
+                        and name(node.value.func) in {"isinstance", "getattr", "bool"}
+                    )
+                    and selectors(node.value)[0] & imported_markers
+                )
+            ):
+                local_markers.setdefault(owner(node), set()).update(targets)
+            if name(node.value) in imported_calls:
+                local_calls.setdefault(owner(node), set()).update(targets)
 
     sites: dict[ast.AST, Site] = {}
     switches = switches or {}
 
-    def visit(node: ast.AST, scope: tuple[str, ...]) -> None:
+    def visit(
+        node: ast.AST,
+        scope: tuple[str, ...],
+        room_markers: set[str],
+        authority_calls: set[str],
+    ) -> None:
         qualified = ".".join(scope) or "<module>"
+        authority_scope = (
+            file in ROOM_AUTHORITY_MODULES or (file, qualified) in ROOM_AUTHORITY_FUNCTIONS
+        )
         selected = None
         override = None
         expected = None
+        if node in local_markers:
+            room_markers = room_markers | local_markers[node]
+        if node in local_calls:
+            authority_calls = authority_calls | local_calls[node]
+        origin_aliases = aliases | room_markers | authority_calls
         if (
             isinstance(node, ast.Subscript)
             and name(node.value) == "Literal"
             and selectors(node)[1] & {"ui", "CHAT"}
         ):
             selected = node
-        elif isinstance(node, ast.Compare) and concerns_origin(node, file, aliases):
+        elif isinstance(node, ast.Compare) and (
+            authority_scope or concerns_origin(node, file, origin_aliases)
+        ):
             selected = contextual_predicate(node, parents)
+        elif (
+            isinstance(node, ast.GeneratorExp)
+            and authority_scope
+            and authority_sql_slot(node, parents)
+        ):
+            selected = node
         elif isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Assert)):
             # A helper may decide the path without an inline equality (e.g.
             # `not protects_storage_path(cfg.run_path)`).
-            if concerns_origin(node.test, file, aliases):
+            if isinstance(node, ast.IfExp) and (
+                selectors(node.test)[0] & room_markers or selectors(node)[0] & ROOM_JOB_TYPES
+            ):
+                selected = node
+            elif authority_scope or concerns_origin(node.test, file, origin_aliases):
                 selected = node.test
             elif (
                 isinstance(node, ast.IfExp)
@@ -248,14 +402,23 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 "chat",
             }:
                 selected = node
-        elif isinstance(node, ast.Call) and any(
-            isinstance(arg, ast.Constant) and arg.value == "CHAT" for arg in node.args
+        elif isinstance(node, ast.Call) and (
+            name(node.func) in authority_calls
+            or authority_scope
+            and name(node.func) in ROOM_LINK_CALLS
+            or any(isinstance(arg, ast.Constant) and arg.value == "CHAT" for arg in node.args)
         ):
             selected = node
+        elif isinstance(node, (ast.For, ast.comprehension)) and name(node.iter) in (
+            ROOM_JOB_TYPES | {"CHAT_JOBS"}
+        ):
+            selected = node.iter
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             if node.func.attr == "require" and name(node.func.value) == "AgentRunSource":
                 selected = node
-            elif node.func.attr in SQL_PREDICATES and concerns_origin(node, file, aliases):
+            elif node.func.attr in SQL_PREDICATES and (
+                authority_scope or concerns_origin(node, file, origin_aliases)
+            ):
                 selected = contextual_predicate(node, parents)
             elif node.func.attr == "get" and (
                 name(node.func.value) in MAPPING_NAMES
@@ -273,7 +436,18 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 else (node.name if isinstance(node, ast.TypeAlias) else node.target)
             )
             if (
+                node.value is not None
+                and isinstance(node.value, (ast.Compare, ast.BoolOp, ast.UnaryOp))
+                and name(target) in room_markers
+            ):
+                selected = node.value
+            elif (
                 name(target) in CONVERSATION_SOURCES
+                or authority_scope
+                and name(target) == "required"
+                or name(target) in ROOM_JOB_TYPES
+                or node.value is not None
+                and name(node.value) in ROOM_JOB_TYPES
                 or isinstance(node, ast.Assign)
                 and name(target) == "run_path"
                 or source_collection(node.value)
@@ -285,6 +459,14 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 and selectors(node.value)[1] & (CONVERSATION_VALUES | {"CHAT", "chat"})
             ):
                 selected = node
+        elif isinstance(node, ast.keyword) and (
+            node.arg in {"room_context", "room_execution", "execution_conversation_id"}
+            or name(node.value) in room_markers
+            or name(node.value) in ROOM_JOB_TYPES
+            or isinstance(node.value, ast.UnaryOp)
+            and name(node.value.operand) in room_markers
+        ):
+            selected = node
         elif isinstance(node, ast.keyword) and node.arg in {
             "source",
             "run_source",
@@ -300,6 +482,8 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
         elif isinstance(node, ast.Return) and (
             isinstance(node.value, ast.Attribute)
             and node.value.attr == "CHAT"
+            or node.value is not None
+            and name(node.value) in ROOM_JOB_TYPES
             or isinstance(node.value, ast.Constant)
             and node.value.value in PATH_VALUES | {"CHAT"}
             and (file in SOURCE_MODULES or "source" in qualified or "path" in qualified)
@@ -309,8 +493,8 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
             match_owner := parents.get(node), ast.Match
         ):
             subject = match_owner.subject
-            if concerns_origin(subject, file, aliases) or concerns_origin(
-                node.pattern, file, aliases
+            if concerns_origin(subject, file, origin_aliases) or concerns_origin(
+                node.pattern, file, origin_aliases
             ):
                 selected = node.pattern
                 override = f"match {ast.unparse(subject)} case {ast.unparse(node.pattern)}"
@@ -330,6 +514,10 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 )
         if selected is not None and (selected not in sites or expected):
             expression = override or ast.unparse(selected)
+            if authority_scope and not expected:
+                slot = authority_sql_slot(selected, parents)
+                if slot:
+                    expression = f"{slot}: {expression}"
             sites[selected] = Site(file, qualified, expression, selected, expected)
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = (*scope, node.name)
@@ -339,9 +527,10 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                     zip(
                         positional[len(positional) - len(node.args.defaults) :],
                         node.args.defaults,
+                        strict=True,
                     )
                 )
-                defaults += list(zip(node.args.kwonlyargs, node.args.kw_defaults))
+                defaults += list(zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True))
                 for arg, default in defaults:
                     if arg.arg not in {"run_source", "run_path", "source"} or default is None:
                         continue
@@ -353,9 +542,9 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                             default,
                         )
         for child in ast.iter_child_nodes(node):
-            visit(child, scope)
+            visit(child, scope, room_markers, authority_calls)
 
-    visit(tree, ())
+    visit(tree, (), imported_markers, imported_calls)
     return sorted(sites.values(), key=lambda site: site.key)
 
 
@@ -366,7 +555,7 @@ def discover(root: Path, switches: dict | None = None) -> list[Site]:
     # These terms cover every grammar rule above. Most application modules have
     # neither a conversation selector nor a run origin, so avoid parsing those.
     relevant = re.compile(
-        r"source|run_path|['\"](?:ui|CHAT|chat|room)['\"]|CHAT_SOURCES|JOB_SOURCE",
+        r"source|run_path|['\"](?:ui|chat)['\"]|room|CHAT_JOBS|load_execution_conversation|execution_conversation_id",
         re.IGNORECASE,
     )
     sites: list[Site] = []
@@ -454,7 +643,8 @@ def main() -> None:
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")
     print(
-        f"Reviewed {len(sites)} Python sites in {len({s.file for s in sites})} files and {len(frontend)} frontend entries."
+        f"Reviewed {len(sites)} Python sites in {len({s.file for s in sites})} files "
+        f"and {len(frontend)} frontend entries."
     )
 
 

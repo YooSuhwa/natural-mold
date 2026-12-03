@@ -1,0 +1,41 @@
+owner	function	arguments	result and room branch
+agent_runtime.lease_dispatch_permit.open_dispatch_permit	recheck_room_execution	db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id	validate | if (room := binding.room_context) is not None
+agent_runtime.room_call_guard.RoomCallGuard.verify	recheck_room_execution	db, self.context, before_model=before_model, before_tool=before_tool, model_id=model_id	validate
+approvals.room_questions.answer_room_connection	room_context_for_question	db, row.id, actor=actor, stage='decision'	context
+approvals.room_questions.load_room_answer	room_context_for_question	db, ids[0], stage='resume'	context
+approvals.room_recording.record_parked_room_run	room_context_for_run	db, run_id, actor=context	room_context
+approvals.room_visibility.authorized_room_approval_ids	room_context_for_approval	db, approval_id, actor=context, stage='decision' if status == 'pending' else 'history'	validate
+approvals.room_waits.decide_room_approval	room_context_for_approval	db, row.id, actor=actor, stage='decision'	context
+approvals.room_waits.load_room_resume	room_context_for_approval	db, row.id, stage='resume'	context
+authz.conversation_scope.readable_conversation	recheck_room_execution	db, context	validate | if isinstance(context, RoomExecutionContext)
+authz.conversation_scope.readable_conversation	recheck_room_execution_locked	db, context	validate | if isinstance(context, RoomExecutionContext)
+authz.organization_execution_gateway._acquire	recheck_room_execution	db, context	validate | if isinstance(context, RoomExecutionContext) | if not room_execution_preflight_current(db, context)
+authz.organization_execution_gateway._acquire	recheck_room_execution_locked	db, context	validate | if isinstance(context, RoomExecutionContext)
+authz.room_execution_scope._resolve	load_room_work_actor	db, requester, assignment.room_id, assignment.agent_id, service, include_policy=False, local_only=local_only	state
+authz.room_execution_scope.require_room_work_actor	load_room_work_actor	db, actor, room_id, agent_id, authz or current_authz()	state
+authz.room_work_audience._require_run_detail	load_room_work_actor	db, actor, room_id, agent_id, authz, include_policy=False	state
+authz.room_work_audience._require_wait	room_context_for_approval	db, target.wait_id, actor=actor, authz=authz, stage='decision'	proof | if target.kind == 'approval'
+authz.room_work_audience._require_wait	room_context_for_question	db, target.wait_id, actor=actor, authz=authz, stage='decision'	proof | unless target.kind == 'approval' | if target.kind in ('question', 'connection')
+conversation_gate.room_delivery._delivery_value	assignment_message_policy	db, context, assignment, task, message, room_preflight_authz(db, context)	(policy, command_id)
+conversation_gate.room_delivery._delivery_value	recheck_room_execution_locked	db, context	validate
+guardrails.pinning._latest_pinned	recheck_room_execution	db, context	validate | if isinstance(context, RoomExecutionContext)
+services.conversation_run_prepared_recovery._terminalize	room_context_for_run	db, row.id, conversation_id=row.conversation_id	context | if row.conversation_source == ROOM_SOURCE
+services.conversation_run_queue_worker.dispatch_next_for_conversation	room_context_for_input	db, room_input_id, conversation_id=conversation_id	context | if room_input_id is not None
+services.conversation_run_queue_worker_metadata.authorize_queue_target	room_context_for_run	db, run.id, conversation_id=identity.conversation_id, input_id=identity.id	context | if identity.conversation_source == ROOM_SOURCE
+services.conversation_run_recovery._recover	room_context_for_run	db, row.id, conversation_id=row.conversation_id	context | if room
+services.room_assignment_inbox.deliver_room_input	require_room_work_actor	db, actor, room_id, assignment.agent_id, authz=authz	(_, period, agent)
+services.room_assignment_inbox.deliver_room_input	room_context_for_assignment	db, assignment.id, actor=actor, authz=authz, conversation_id=binding.conversation_id	execution
+services.room_assignment_interrupt.park_room_interrupt	room_context_for_run	db, run.id, conversation_id=run.conversation_id	context
+services.room_input_denial.settle_room_queue_denial	room_context_for_input	db, input_id	validate
+services.room_work._target	load_room_work_actor	db, actor, room_id, agent_id, authz or current_authz(), include_policy=False	state
+services.room_work.admit_room_request	require_admitted_room_message	db, message, actor=actor, agent_ids=targets, authz=authz	validate
+services.room_work.dispatch_room_assignment	room_context_for_assignment	db, assignment.id, actor=actor, authz=authz, conversation_id=delivery.conversation_id	execution
+services.room_work_commands._terms	require_room_work_actor	db, requester, command.room_id, command.target_agent_id, authz=authz, retained=retained	(_, period, agent)
+services.room_work_commands.advance_room_work_command	check_deferred_room_message	db, scope.request, command, actor, authz	validate | if command.status in {'held', 'ready'}
+services.room_work_consent.recheck_room_command_consent	require_room_work_actor	db, context, assignment.room_id, assignment.agent_id, authz=authz	(_, period, target)
+services.room_work_dispatch_denial.settle_queued_dispatch_denial	assignment_message_policy	db, actor, assignment, task, message, service	validate | unless assignment.queue_priority > 0
+services.room_work_dispatch_denial.settle_queued_dispatch_denial	load_room_work_actor	db, actor, room_id, assignment.agent_id, service	state
+services.room_work_lifecycle._check_lifecycle	load_room_work_actor	db, actor, request.room_id, assignment.agent_id, authz or current_authz()	state
+services.room_work_resume.admit_room_resume	room_context_for_approval	db, intent.id, actor=context, stage='resume'	target
+services.room_work_resume.admit_room_resume	room_context_for_question	db, intent.id, actor=context, stage='resume'	target
+services.room_work_resume.admit_room_resume	room_context_for_run	db, run.id, actor=context, input_id=queued.id	child

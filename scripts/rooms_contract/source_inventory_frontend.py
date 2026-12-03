@@ -24,6 +24,8 @@ SENTINEL = re.compile(
              independentJobSource|dedicatedChatSources|privateChatSources|roomSource)\b
         |['"](?:CHAT|ui|independent_job|agent_builder|assistant_edit|workflow_editor|settings_test)['"]
         |[?&]source=CHAT\b
+        |(?<!function\ )\bisRoomApprovalNotification(?=\s*[()])
+        |/projects\\?/[^\n]*[?&]assignment=
         |\b(?:conversation|run|history|envelope|trace|request)\s*(?:\?\.|\.)\s*source\b""",
     re.VERBOSE,
 )
@@ -37,9 +39,28 @@ SOURCE_BRANCH = re.compile(
     r"|\b(?:type|const)\s+\w*(?:sources?|origins?|runpaths?)\s*=",
     re.IGNORECASE,
 )
+ORIGIN_TYPE = re.compile(
+    r"^(?:export\s+)?type\s+(?:ApprovalSource|RunSource|ConversationSource|RunPath)\s*=",
+    re.MULTILINE,
+)
 CONTEXT_VALUE = re.compile(
     r"""['"](?:chat|room|draft|side_chat|api|trigger|subagent|channel|workflow)['"]"""
 )
+# A room component can reach ordinary chat using a client or URL without spelling
+# the origin. Also cover shared navigation, approval cards and adapters with a room ID.
+ROOM_MODULE = re.compile(r"(?:^|/)(?:projects|rooms?)(?:/|[-.])|/use-rooms?(?:[-.])")
+ROOM_CONTEXT = re.compile(r"\b(?:roomId|room_id)\b|/api/rooms\b")
+PRIVATE_CHAT = re.compile(
+    r"\b(?:conversationId|conversation_id|\w*ConversationId|\w+_conversation_id)\b"
+    r"|/conversations\b|/ag-ui/(?:commands|runs|stream)\b"
+    r"|(?:/|\buse-)conversation-(?:inbox|run-inputs|runs|run-steers)\b"
+    r"|\b(?:conversationsApi|MoldyAgUiAgent|useAgUiChatActions|submitQueuedInput|retryFailedInput)\b"
+)
+ROOM_PROVENANCE = re.compile(
+    r"\b(?:source|origin|submissionSource|submission_source|executionSource|execution_source)"
+    r"\s*(?:\??:|[!=]=|\?\?)"
+)
+ROOM_APPROVAL_LINK = re.compile(r"\b(?:request|approval)\??\.(?:room_id|assignment_id)\b")
 WIRE_SOURCE = re.compile(
     r"\binterface\s+(ConversationRun|RunStatusView|DebugTraceSummary|ApprovalView)\s*\{"
     r"[^}]*?^\s*(source\??:[^\n]+)",
@@ -53,12 +74,16 @@ OPERATOR_EDGE = re.compile(r"(?:[!=]==?|\?\?|\?\.|\.)\s*$")
 OPERATOR_START = re.compile(r"^(?:[!=]==?|\?\?|\?\.|\.)")
 
 
-def scan_source(source: str) -> Counter[str]:
+def scan_source(source: str, *, file: str = "") -> Counter[str]:
     """Snapshot source expressions. Preserve both operand and operator across line breaks."""
+    room_module = bool(ROOM_MODULE.search(file))
     if (
         not SENTINEL.search(source)
         and not CONTEXT_VALUE.search(source)
         and not WIRE_SOURCE.search(source)
+        and not ORIGIN_TYPE.search(source)
+        and not room_module
+        and not ROOM_CONTEXT.search(source)
     ):
         return Counter()
     code = STRINGS_AND_COMMENTS.sub(
@@ -71,17 +96,27 @@ def scan_source(source: str) -> Counter[str]:
         line = line.strip()
         if not line:
             continue
-        if lines and (OPERATOR_EDGE.search(lines[-1]) or OPERATOR_START.match(line)):
+        if lines and (
+            OPERATOR_EDGE.search(lines[-1])
+            or OPERATOR_START.match(line)
+            or (line.startswith("|") and ORIGIN_TYPE.match(lines[-1]))
+        ):
             lines[-1] += " " + line
         else:
             lines.append(line)
     expressions = [f"{name}.{field.strip()}" for name, field in WIRE_SOURCE.findall(code)]
     aliases = set(SOURCE_ALIAS.findall(code))
+    room_aware = room_module or ROOM_CONTEXT.search(code)
     declaration = ""
     for line in lines:
         if not line.startswith(("| ", "'", '"')):
             declaration = line
-        if SENTINEL.search(line):
+        if (
+            SENTINEL.search(line)
+            or ORIGIN_TYPE.match(declaration)
+            or (room_aware and (PRIVATE_CHAT.search(line) or ROOM_APPROVAL_LINK.search(line)))
+            or (room_module and ROOM_PROVENANCE.search(line))
+        ):
             expressions.append(line)
             continue
         if not CONTEXT_VALUE.search(line):
@@ -106,7 +141,7 @@ def discover(root: Path) -> Counter[str]:
         if ".test." in path.name or ".spec." in path.name:
             continue
         name = path.relative_to(root).as_posix()
-        for expression, count in scan_source(path.read_text()).items():
+        for expression, count in scan_source(path.read_text(), file=name).items():
             counts[f"{name} :: {expression}"] = count
     return counts
 

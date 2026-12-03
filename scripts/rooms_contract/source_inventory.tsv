@@ -7,6 +7,7 @@
 @attachment-model	Shared room media needs file and recipient clearance before reading or invoking a provider; CHAT and a credential subject alone are insufficient.
 @billing	Attribute human chat to the original requester and track the room, request and applicable assignment separately, including unpriced usage.
 @cache	Never use private chat cache context as room authority; bind any enabled cache to the isolated internal conversation and its authorized scope.
+@capable-worker	Dispatch using the room job capability pinned to the admitted input's detector revision. A personal chat worker cannot claim it; a committed worker job waits for a compatible worker.
 @credential	Resolve the verified initiating principal, organization and credential subject. Recheck room and agent authority before use; never substitute a room viewer.
 @display-label	Display-only trace metadata may retain its legacy label after a fresh access check. Never use it as room execution, disclosure, or credential authority.
 @envelope	Keep the chat execution envelope rules for Rooms. Validate room binding separately; do not masquerade as API, workflow or trigger jobs.
@@ -34,19 +35,41 @@
 @private-write	Reject room on this private chat command before writing or running. A verified room assignment uses a separate authority context.
 @retain	Exclude room from private draft/side-chat promotion or cleanup. Apply room retention to internal data and projected copies with their own bindings.
 @retry	Retry only within the same checked room assignment, preserving side-effect and budget fencing.
+@room-actor	Require the current requester, confirmed membership period, live agent invitation and agent rights in the same organization. Compare the saved fixed or per-user credential subject, owner, and current rollout before dispatch.
+@room-audience	Authorize the stored fact against the current viewer, room and membership period. A public post or assignment summary grants no private wait, run detail, or underlying conversation access.
+@room-audit	Correlate a recorded decision by its approval, requester, period, organization and decision number. Keep hidden run, interrupt, tool names and private arguments out of personal audit responses.
+@room-audit-feed	Classify internal audit events by the persisted hidden conversation or its physical run before writing. Exclude those events before paginating account activity and retain safe requester approval receipts.
+@room-cost	Charge the root request's shared attempt, time, token and spend limits using the persisted input origin. Preserve unmeasured and pending spend, and prevent duplicate charges and automatic-turn resets on replay.
+@room-lineage	Restore only the room's bound hidden conversation and matching CHAT run, input, origin, parent, policy pins and requester. Keep distinct assignee attempts and interrupted lineage separate.
+@room-proof	Authorize the exact persisted room, request, task, attempt and binding before issuing or reusing execution authority. Lock-time checks must use the same preflight, membership epoch and transaction.
 @room-recovery	Restore and reauthorize the assignment and its checked input before recovery. An indeterminate side effect waits for a decision without automatic replay.
+@room-resume	Accept only the recorded decision for this requester, assignment, interrupted parent and interrupt. Recheck current rights, turn and budget before creating its unique sealed resume.
+@room-runtime	A room run uses the standard chat runtime with verified room authority. Exclude personal prompts, tools and callbacks, and pass the room's bound context to model, child and tool execution.
+@room-sandbox	Keep room files inside the pinned execution binding and require the configured room sandbox at skill dispatch for the root and each child.
+@room-state	Honor the room work generation and the current request, assignment and slot across holds, cancellations, archived rooms and owner-approved changes.
 @room-steer	Keep private steer and agent delivery out of rooms. Enable room supplements only with validated author, assignment, policy, budget and origin.
 @room-worker	Restore room, original requester, task, current assignment and authority from persisted binding before internal work; otherwise stop without starting a run.
 @separate-queue	Reject generic private enqueue for room. Restore a verified current assignment, input proof, budget and authority before exactly-once room claim/launch.
 @sets	Keep room outside DEDICATED_CHAT_SOURCES. Private exclusions at individual callers close room separately, preserving the bound approval-inbox exception.
 @switch	See the exact expression and its Rooms expectation in source_inventory_switches.py.
 @web	Keep ui/draft private web policy separate. Resolve room_ingress/room_output and a matching checked first-write proof; private web compatibility cannot attest a room payload.
+agent_api/run_acceptance.py	create_run_row	Conversation.source != ROOM_SOURCE	private-only
 agent_runtime/archive_summarization.py	chat_archive_build	backend.archive_days = retention_days if writes_enabled else 0	switch
-agent_runtime/chat_steer_middleware.py	root_steer_middleware	(settings.chat_steer_enabled or settings.inbox_agent_sources_enabled) and cfg.steer_store is not None and (run_id is not None) and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	room-steer
+agent_runtime/chat_steer_middleware.py	root_steer_middleware	(settings.chat_steer_enabled or settings.inbox_agent_sources_enabled) and cfg.room_execution is None and (cfg.steer_store is not None) and (run_id is not None) and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	room-steer
+agent_runtime/deep_agent_factory.py	build_agent_impl	compatible_middleware = text_model_stack(compatible_middleware, conversation_gate, guard)	switch
+agent_runtime/deep_agent_factory.py	build_agent_impl	compatible_subagents = guard_room_children(compatible_middleware, compatible_subagents)	switch
 agent_runtime/identity.py	<module>	_HUMAN_STARTED = frozenset({AgentRunSource.CHAT, AgentRunSource.WORKFLOW})	origin
 agent_runtime/identity.py	AgentRunSource	CHAT = 'chat'	origin
 agent_runtime/identity.py	resolve_agent_run_identity	AgentRunSource.require(source)	mapper
 agent_runtime/identity.py	resolve_agent_run_identity	source in _HUMAN_STARTED and caller_user_id is not None	origin
+agent_runtime/langgraph_stream_execution.py	_stream_langgraph_with_secrets	isinstance(stream_input, Command) and (isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) or (moldy_source == 'resume' and cfg.room_execution is not None and (str(cfg.room_execution.run_id) == run_id)))	room-resume
+agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.__init__	RecoveryToolMiddleware() if lease.binding.room_context else None	room-recovery
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	(room := binding.room_context) is not None	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	None if binding.independent_job or room is not None else lease	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	binding.independent_job or room is not None	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)	switch
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id)	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None	room-actor
 agent_runtime/mcp_auth_context.py	McpAuthContext.from_config	config.get('run_source')	credential
 agent_runtime/mcp_auth_context.py	budget_scope	context.conversation_id and context.run_source != 'trigger'	credential
 agent_runtime/memory_paths.py	<module>	RunPath = Literal['chat', 'trigger', 'api', 'channel', 'subagent', 'workflow']	origin
@@ -63,70 +86,169 @@ agent_runtime/memory_paths.py	origin_run_path	return 'channel'	mapper
 agent_runtime/memory_paths.py	origin_run_path	return 'chat'	mapper
 agent_runtime/memory_paths.py	origin_run_path	return 'trigger'	mapper
 agent_runtime/openai_prompt_cache.py	conversation_prompt_cache	run_path == 'chat' and enabled	cache
+agent_runtime/prepared_child_launch.py	PreparedChildLaunchAdmission.reserve_child_launch	self._lease.binding.room_context is not None	room-recovery
 agent_runtime/prepared_child_stack.py	prepared_child_spec	private_chat_summarizer if private_summary_history else create_summarization_middleware	switch
 agent_runtime/prepared_run_compile.py	compile_root	private_chat_summarizer(model, backend)	switch
+agent_runtime/prepared_run_digest.py	canonical_digest_bytes	room is not None	room-lineage
+agent_runtime/prepared_run_digest.py	canonical_digest_bytes	{'room': room_execution_identity(room)} if room is not None else {}	room-lineage
 agent_runtime/prepared_run_input_builder.py	_freeze_agents_md	not cfg.agent_id or memo_governed()	switch
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	allow_children = not (cfg.goal_followup or cfg.independent_job)	switch
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.room_execution is not None or (isinstance(cfg, OrganizationChatConfig) and cfg.run_path == 'chat')	archive
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path == 'chat'	media
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	cfg.run_path in ('chat', 'channel')	privacy
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive = not (trigger or cfg.independent_job)	switch
-agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	isinstance(cfg, OrganizationChatConfig) and cfg.run_path == 'chat'	archive
+agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_context=cfg.room_execution	room-proof
+agent_runtime/prepared_run_transaction.py	_binding	context if isinstance(context, RoomExecutionContext) else None	room-proof
+agent_runtime/prepared_run_transaction.py	_binding	room != (context if isinstance(context, RoomExecutionContext) else None)	room-proof
+agent_runtime/prepared_run_transaction.py	_binding	room is not None and ((room.tenant_id, room.org_id, room.user_id) != (context.tenant_id, context.org_id, context.user_id) or room.agent_id != conversation.agent_id or room.conversation_id != conversation.conversation_id or (room.run_id != target.run_id) or (inputs.thread_id != str(room.conversation_id)))	room-proof
+agent_runtime/prepared_run_transaction.py	_binding	room_context=room	room-proof
+agent_runtime/room_actor_access.py	_require_child	Principal('agent', root.agent_id, ctx.org_id, 'CHAT', acting_user_id=ctx.user_id)	room-actor
+agent_runtime/room_actor_access.py	_require_pins	ConversationRun.run_source == 'CHAT'	room-actor
+agent_runtime/room_actor_access.py	_root_identity	source=AgentRunSource.CHAT	room-actor
+agent_runtime/room_actor_access.py	room_actor_access	not isinstance(context, RoomExecutionContext) or context.access != 'execute' or identity.caller_user_id != context.user_id	room-actor
+agent_runtime/room_call_guard.py	RoomCallGuard.for_config	room is None	room-actor
+agent_runtime/room_call_guard.py	RoomCallGuard.verify	recheck_room_execution(db, self.context, before_model=before_model, before_tool=before_tool, model_id=model_id)	room-actor
+agent_runtime/room_credentials.py	prepared_actor_policies	cfg.room_execution is None	credential
+agent_runtime/room_credentials.py	room_actor_policy	AgentRunSource.CHAT if agent_id == ctx.agent_id else AgentRunSource.SUBAGENT	credential
+agent_runtime/room_credentials.py	room_actor_policy	agent_id == ctx.agent_id	credential
+agent_runtime/room_credentials.py	room_actor_policy	ctx is None	credential
+agent_runtime/room_credentials.py	room_actor_policy	not (cfg.agent_id and cfg.agent_owner_user_id and cfg.credential_subject_user_id and (cfg.caller_user_id == str(ctx.user_id)) and cfg.identity_mode and cfg.agent_runtime_name)	credential
+agent_runtime/room_model_connections.py	require_room_model_catalog	'SUBAGENT' if access.identity.source == AgentRunSource.SUBAGENT else 'CHAT'	credential
+agent_runtime/room_model_connections.py	require_room_model_catalog	len(admitted) != len(ids) or access.identity.source not in {AgentRunSource.CHAT, AgentRunSource.SUBAGENT}	credential
+agent_runtime/room_resource_connections.py	room_connection_fields	not isinstance(context, RoomExecutionContext)	credential
+agent_runtime/runtime/connection_guard_policy.py	build_connection_guard_policy	cfg.room_execution is None	credential
 agent_runtime/runtime/direct_stream_retry.py	direct_stream_retry_for	cfg.run_path not in {'chat', 'subagent'}	retry
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	allowed_scopes_for(cfg.run_path, policy.allowed_scopes)	switch
-agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_recall_block = recall.block or None	switch
-agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_search_scopes = scopes	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_recall_block = None	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.memory_search_scopes = None	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.recalled_memories = None	switch
+agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.room_execution is not None	no-personal
 agent_runtime/runtime/memory_context.py	_user_memory_context_in	cfg.run_path == 'trigger'	no-personal
 agent_runtime/runtime/memory_context.py	load_memory_context_in	render_shared_memo_prompt(await load_shared_memo(cfg, db))	switch
+agent_runtime/runtime/memory_context.py	memory_write_policy_in	cfg.room_execution is not None or (isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)) or user_uuid is None or (not memory_access(cfg.run_path).write_tools)	no-personal
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	is_trigger_mode or cfg.run_path == 'trigger'	no-personal
 agent_runtime/runtime/memory_context.py	memory_write_policy_in	isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed)	switch
-agent_runtime/runtime/memory_context.py	memory_write_policy_in	isinstance(cfg, OrganizationChatConfig) and (not cfg.memory_writes_allowed) or user_uuid is None or (not memory_access(cfg.run_path).write_tools)	no-personal
+agent_runtime/runtime/models.py	_model_constructor_params	cfg.room_execution is not None	credential
+agent_runtime/runtime/models.py	_model_constructor_params	direct_stream_retry_for(cfg) or cfg.room_execution is not None	credential
+agent_runtime/runtime/models.py	_model_constructor_params	params['allow_env_fallback'] = False	switch
+agent_runtime/runtime/models.py	single_send_candidate	cfg.room_execution is not None	credential
+agent_runtime/runtime/room_quota_stop.py	record_room_quota_stop	run.run_source == 'CHAT'	room-cost
+agent_runtime/runtime/shared_memo.py	memo_proposals_enabled	cfg.room_execution is not None or not cfg.agent_id	no-personal
+agent_runtime/runtime/usage_guard.py	with_usage_guard	context if isinstance(context, RoomExecutionContext) and is_root else None	room-cost
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.room_execution is not None	room-runtime
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path == 'chat'	media
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path in ('chat', 'channel')	privacy
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.run_path in ('chat', 'channel') and cfg.runtime_profile == 'standard'	privacy
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	cfg.subagents_config and cfg.run_path == 'chat' and (not is_trigger_mode)	no-child
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	chat_archive_build(components.backend, writes_enabled=False, retention_days=0)	switch
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	include_ask_user=not is_trigger_mode	switch
 agent_runtime/runtime_agent_preparation.py	_prepare_agent	isinstance(components.backend, ScopedOffloadBackend) and cfg.archive_owner_user_id is not None and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not is_trigger_mode)	archive
-agent_runtime/runtime_agent_preparation.py	_prepare_agent	retention_days=cfg.archive_days if isinstance(cfg, OrganizationChatConfig) else None	switch
+agent_runtime/runtime_agent_preparation.py	_prepare_agent	room is not None and (is_trigger_mode or cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or (cfg.agent_id != str(room.agent_id)) or (cfg.thread_id != str(room.conversation_id)) or (room.run_id is None) or (run_id != str(room.run_id)))	room-runtime
 agent_runtime/runtime_config.py	AgentConfig	run_path: str = field(default='chat', kw_only=True)	local-origin
+agent_runtime/runtime_config.py	AgentConfig.__post_init__	room is not None and self.thread_id != str(room.conversation_id)	room-proof
+agent_runtime/runtime_config.py	AgentConfig.room_execution	self.org_context if isinstance(self.org_context, RoomExecutionContext) else None	room-proof
+agent_runtime/runtime_config.py	AgentConfig.stream_token_rates	self.room_execution is not None	billing
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	MemoryRecallMiddleware(cfg.memory_recall_block)	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.memory_search_scopes is not None	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id and execute_skills	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	cfg.user_id is not None and memory_write_policy != 'off'	switch
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not execute_skills	room-sandbox
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not governed and memory_access(cfg.run_path).memo_mount	switch
-agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not stored_policy and (not is_trigger_mode) and (cfg.run_path == 'chat') and (cfg.usage_root_agent_id is None)	no-goal
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not stored_policy and (cfg.room_execution is None or settings.skill_sandbox_enabled)	room-sandbox
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	not stored_policy and cfg.room_execution is None and (not is_trigger_mode) and (cfg.run_path == 'chat') and (cfg.usage_root_agent_id is None)	room-runtime
+agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	room_guard = RoomCallGuard.for_config(cfg)	switch
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	run_path=cfg.run_path	no-personal
 agent_runtime/runtime_preparation.py	prepare_runtime_components_impl	workflow_tools_for_run(cfg, run_id)	switch
 agent_runtime/runtime_preparation_support.py	BuildMemoryTools.__call__	run_path='chat'	no-personal
+agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	(room := cfg.room_execution) is not None	room-sandbox
+agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	room.run_id is None or run_id != str(room.run_id)	room-sandbox
 agent_runtime/runtime_subagent_normalization.py	_with_actor_summarization	isinstance(backend, ScopedOffloadBackend) and backend.archive_days is not None	switch
+agent_runtime/skill_executor.py	_create_skill_execute_tool.dispatch	ctx.requires_sandbox and (not sandboxed)	switch
+agent_runtime/skill_executor_audit.py	_write_sandbox_denial	execution_conversation_id=ctx.thread_id	room-audit-feed
+agent_runtime/skill_executor_audit.py	_write_sandbox_run	execution_conversation_id=ctx.thread_id	room-audit-feed
 agent_runtime/subagents.py	_child_source	AgentRunSource.require(cfg.run_path)	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'api'	mapper
 agent_runtime/subagents.py	_child_source	cfg.run_path == 'chat' and is_trigger_mode	mapper
-agent_runtime/subagents.py	build_subagents_config	links and parent_cfg.run_path == 'chat' and (not is_trigger_mode)	no-child
+agent_runtime/subagents.py	build_subagents_config	links and parent_cfg.run_path == 'chat' and (not is_trigger_mode) and (not parent_cfg.room_execution)	no-child
 agent_runtime/subagents.py	build_subagents_config	run_path='subagent'	mapper
 agent_runtime/tools/memory.py	build_memory_tools	is_trigger_mode or run_path == 'trigger'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools	run_path='chat'	no-personal
+agent_runtime/tools/memory.py	build_memory_tools	user_uuid is None or isinstance(context, RoomExecutionContext)	no-personal
 agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	'trigger' if trigger else 'chat'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	is_trigger_mode or run_path == 'trigger'	no-personal
 agent_runtime/tools/memory.py	build_memory_tools.apply_memory_request	run_path=path	no-personal
 agent_runtime/trigger_agent_config.py	build_trigger_agent_config	run_path='trigger'	origin
+approvals/inbox.py	_expire_one	row.source == 'room'	approval
+approvals/inbox.py	decide	row.source == 'room'	approval
+approvals/inbox.py	notify_expiring	row.source == 'room'	approval
 approvals/independent_visibility.py	chat_approval_source	binding.id is None and binding.source in PRIVATE_CHAT_SOURCES | {'ui', 'draft', 'side_chat'}	approval
 approvals/independent_visibility.py	chat_approval_source	binding.source != INDEPENDENT_JOB_SOURCE or binding.id is None	approval
+approvals/independent_visibility.py	chat_approval_source	binding.source == ROOM_SOURCE and binding.id is None and (room_context.access == 'execute') and room_execution_preflight_current(db, room_context) and matches_room_run(run, room_context)	approval
 approvals/independent_visibility.py	chat_approval_source	return 'chat'	approval
 approvals/independent_visibility.py	chat_approval_source	return 'subagent'	approval
+approvals/independent_visibility.py	chat_approval_source	room_context is not None	approval
+approvals/independent_visibility.py	chat_approval_source	room_execution_preflight_current(db, room_context)	approval
+approvals/independent_visibility.py	independent_job_approval_is_current	row.room_assignment_id is not None or row.source == ROOM_SOURCE	approval
 approvals/independent_visibility.py	independent_job_approval_is_current	source != INDEPENDENT_JOB_SOURCE	approval
 approvals/independent_visibility.py	independent_job_approval_is_current	source == ROOM_SOURCE or source in DEDICATED_CHAT_SOURCES	approval
 approvals/independent_visibility.py	readable_approval	Conversation.source == INDEPENDENT_JOB_SOURCE	approval
 approvals/independent_visibility.py	readable_approval	Conversation.source.in_(DEDICATED_CHAT_SOURCES | {ROOM_SOURCE})	approval
+approvals/independent_visibility.py	readable_approval	and_(ApprovalRequest.room_assignment_id.is_(None), ApprovalRequest.source != ROOM_SOURCE, ~source.where(Conversation.source.in_(DEDICATED_CHAT_SOURCES | {ROOM_SOURCE})).exists())	approval
 approvals/recording.py	_record_requests	row.source != 'chat'	approval
 approvals/recording.py	record_independent_approvals	Conversation.source == INDEPENDENT_JOB_SOURCE	approval
 approvals/recording.py	record_interrupted_run	Conversation.source == target.source	approval
 approvals/recording.py	record_interrupted_run	target.source == AGENT_BUILDER_SOURCE	approval
 approvals/recording.py	record_interrupted_run	target.source == INDEPENDENT_JOB_SOURCE	approval
+approvals/recording.py	record_interrupted_run	target.source == ROOM_SOURCE	approval
+approvals/room_questions.py	_identity	source='room'	room-resume
+approvals/room_questions.py	answer_room_connection	room_context_for_question(db, row.id, actor=actor, stage='decision')	room-resume
+approvals/room_questions.py	link_room_answer	ConversationRun.source == 'resume'	room-resume
+approvals/room_questions.py	load_room_answer	room_context_for_question(db, ids[0], stage='resume')	room-resume
+approvals/room_recording.py	_paused_cells	Conversation.agent_id == room_context.agent_id	room-resume
+approvals/room_recording.py	_paused_cells	Conversation.source == ROOM_SOURCE	room-resume
+approvals/room_recording.py	_paused_cells	saved is None or saved.metadata.get('moldy_run_id') != str(run.id) or saved.metadata.get(CHECKPOINT_TENANT_KEY) != str(room_context.tenant_id)	room-resume
+approvals/room_recording.py	matches_room_run	context.access in ('execute', 'decision') and run.run_source == 'CHAT' and ((run.id, run.conversation_id, run.agent_id, run.tenant_id, run.org_id, run.user_id) == (context.run_id, context.conversation_id, context.agent_id, context.tenant_id, context.org_id, context.user_id))	room-resume
+approvals/room_recording.py	record_parked_room_run	room_context_for_run(db, run_id, actor=context)	room-resume
+approvals/room_recording.py	record_room_wait	approval is not None and (kinds[ident] != 'approval' or approval.status != 'pending' or approval.source != ROOM_SOURCE or (approval.room_assignment_id != room_context.assignment_id) or (approval.args_digest != service.args_digest(item.payload)) or (list(item.namespace) != approval.namespace))	room-resume
+approvals/room_recording.py	record_room_wait	room_context.access != 'execute'	room-resume
+approvals/room_recording.py	record_room_wait	room_context=room_context	room-resume
+approvals/room_recording.py	record_room_wait	source=ROOM_SOURCE	room-resume
+approvals/room_recording.py	record_room_wait	wait is not None and (kinds[ident] != wait.kind or wait.status != 'pending' or wait.assignment_id != room_context.assignment_id)	room-resume
+approvals/room_recording.py	room_checkpoint_interrupts	not matches_room_run(run, room_context) or not room_execution_preflight_current(db, room_context)	room-resume
+approvals/room_recording.py	room_checkpoint_interrupts	room_execution_preflight_current(db, room_context)	room-resume
+approvals/room_recording.py	room_resume_checkpoint_interrupts	context.access != 'execute' or not matches_room_run(child, context) or (not room_execution_preflight_current(db, context))	room-resume
+approvals/room_recording.py	room_resume_checkpoint_interrupts	room_execution_preflight_current(db, context)	room-resume
+approvals/room_visibility.py	approval_views	row.source == ROOM_SOURCE or row.room_assignment_id is not None	approval
+approvals/room_visibility.py	authorized_room_approval_ids	ApprovalRequest.source == ROOM_SOURCE	approval
+approvals/room_visibility.py	authorized_room_approval_ids	room_context_for_approval(db, approval_id, actor=context, stage='decision' if status == 'pending' else 'history')	approval
+approvals/room_visibility.py	room_approval_locations	ApprovalRequest.source == ROOM_SOURCE	approval
+approvals/room_waits.py	_identity	source='room'	room-resume
+approvals/room_waits.py	decide_room_approval	room_context_for_approval(db, row.id, actor=actor, stage='decision')	room-resume
+approvals/room_waits.py	decide_room_approval	row.source != 'room' or row.room_assignment_id is None or row.run_id is None or ((row.tenant_id, row.org_id, row.decider_user_id) != (actor.tenant_id, actor.org_id, actor.user_id))	room-resume
+approvals/room_waits.py	link_room_resume	ConversationRun.source == 'resume'	room-resume
+approvals/room_waits.py	link_room_resume	row is None or row.source != 'room' or row.run_id is None or (row.room_assignment_id is None)	room-resume
+approvals/room_waits.py	load_room_resume	ApprovalRequest.source == 'room'	room-resume
+approvals/room_waits.py	load_room_resume	room_context_for_approval(db, row.id, stage='resume')	room-resume
 approvals/service.py	<module>	_TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(('registration',))	mapper
-approvals/service.py	_inherited	(row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id) != (source, run.conversation_id, run.org_id, run.tenant_id, run.user_id)	mapper
+approvals/service.py	_audit	row.room_assignment_id is None and row.source != ROOM_SOURCE	room-audit
+approvals/service.py	_inherited	(row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id, row.room_assignment_id) != (source, run.conversation_id, run.org_id, run.tenant_id, run.user_id, room_assignment_id)	approval
+approvals/service.py	record_pending	Conversation.source == ROOM_SOURCE	approval
+approvals/service.py	record_pending	ConversationRun.conversation_id == room_context.conversation_id	approval
+approvals/service.py	record_pending	await recorded_approval_displays(db, run) if secrets is None and room_context is None else {}	approval
 approvals/service.py	record_pending	origin.source is not None and origin.source != source	mapper
 approvals/service.py	record_pending	path == 'chat'	mapper
 approvals/service.py	record_pending	path not in _TOOL_SOURCES	mapper
+approvals/service.py	record_pending	room_context is not None	approval
+approvals/service.py	record_pending	room_context is not None	approval
+approvals/service.py	record_pending	room_context is not None	approval
+approvals/service.py	record_pending	room_context is not None	approval
+approvals/service.py	record_pending	room_context is not None	approval
+approvals/service.py	record_pending	room_context is not None or await db.scalar(select(Conversation.id).where(Conversation.id == run.conversation_id, Conversation.source == ROOM_SOURCE))	approval
+approvals/service.py	record_pending	room_context.assignment_id if room_context is not None else None	approval
+approvals/service.py	record_pending	room_context.user_id if room_context is not None else run.on_behalf_of_user_id or run.user_id	approval
+approvals/service.py	record_pending	room_context=room_context	approval
+approvals/service.py	record_pending	secrets is None and room_context is None	approval
 approvals/tool_modes.py	<module>	PATHS: Final[tuple[Path, ...]] = ('chat', 'trigger', 'workflow', 'api')	approval-plan
 approvals/tool_modes.py	<module>	Path = Literal['chat', 'trigger', 'workflow', 'api']	approval-plan
 approvals/tool_modes.py	ToolApprovalPlan.relaxes	has_settings or (self.path == 'chat' and bool(self.grants))	approval-plan
@@ -137,22 +259,39 @@ approvals/tool_modes.py	plan_for	path is None	approval-plan
 async_tasks/results.py	_running_initial_tasks	run.source == 'start'	no-child
 async_tasks/slots.py	_order	run.source != 'resume'	no-child
 async_tasks/tools.py	async_task_tools_for_run	not cfg.async_subagents or cfg.run_path != 'chat'	no-child
+authz/agent_api_scope.py	api_run_of_key_owner	Conversation.source != ROOM_SOURCE	private-only
+authz/agent_api_scope.py	private_api_thread_parents_predicate	Conversation.source != ROOM_SOURCE	private-only
 authz/agent_delegations.py	delegation_request	condition_context={'allowed_sources': list(RUN_SOURCES)} if mcp else None	switch
+authz/agent_execution_scope.py	_executable_agents	proof is None and isinstance(target.context, RoomExecutionContext)	room-proof
+authz/agent_projection_scope.py	personal_agent_activity_scope	and_(private_scope_predicate(Conversation, context), Conversation.source != ROOM_SOURCE)	private-only
+authz/approval_scope.py	runs_started_or_owned	Conversation.source == ROOM_SOURCE	private-read
 authz/artifact_scope.py	private_artifact_predicate	Conversation.source.not_in((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE))	hide-files
 authz/artifact_scope.py	readable_artifact_predicate	Conversation.source != ROOM_SOURCE	hide-files
 authz/artifact_scope.py	readable_artifact_predicate	Conversation.source == INDEPENDENT_JOB_SOURCE	hide-files
 authz/artifact_scope.py	readable_artifact_predicate	conversation is not None and conversation.source != INDEPENDENT_JOB_SOURCE	hide-files
 authz/attachment_scope.py	_personal_conversation	and_(private_scope_predicate(Conversation, context), Conversation.source != ROOM_SOURCE)	hide-files
 authz/attachment_scope.py	load_private_attachment	source == INDEPENDENT_JOB_SOURCE and attachment.conversation_id is not None	hide-files
+authz/builder_scope.py	private_builder_session	Conversation.source == AGENT_BUILDER_SOURCE	panel
 authz/child_task_authorization.py	_target	ConversationRun.run_source == 'CHAT'	no-child
+authz/conversation_run_scope.py	lock_executable_run	isinstance(context, RoomExecutionContext) and context.run_id != target.run_id	room-proof
+authz/conversation_run_scope.py	lock_run_conversation	isinstance(target.context, RoomExecutionContext) and (error.code == 'ROOM_READ_ONLY' or error.status == 409 or error.status == 503)	room-proof
+authz/conversation_run_scope.py	private_run_predicate	isinstance(context, RoomExecutionContext)	room-proof
 authz/conversation_scope.py	can_read_conversation_run_id	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
 authz/conversation_scope.py	can_read_conversation_run_id	conversation.source == ROOM_SOURCE	private-read
+authz/conversation_scope.py	can_read_conversation_run_id	isinstance(context, RoomExecutionContext)	room-proof
 authz/conversation_scope.py	conversation_read_predicate	Conversation.source.not_in(DEDICATED_CHAT_SOURCES | {INDEPENDENT_JOB_SOURCE, ROOM_SOURCE})	private-read
-authz/conversation_scope.py	lock_private_conversation	row is None or row.source == ROOM_SOURCE	private-read
-authz/conversation_scope.py	readable_conversation	conversation is None or conversation.source == ROOM_SOURCE	private-read
+authz/conversation_scope.py	conversation_read_predicate	isinstance(context, RoomExecutionContext)	room-proof
+authz/conversation_scope.py	lock_private_conversation	isinstance(context, RoomExecutionContext)	room-proof
 authz/conversation_scope.py	readable_conversation	conversation.id == context.published_conversation_id and conversation.user_id == context.user_id and (conversation.org_id == context.org_id) and (conversation.tenant_id == context.tenant_id) and (conversation.source not in DEDICATED_CHAT_SOURCES)	private-read
 authz/conversation_scope.py	readable_conversation	conversation.source == INDEPENDENT_JOB_SOURCE	private-read
+authz/conversation_scope.py	readable_conversation	conversation.source == ROOM_SOURCE	private-read
 authz/conversation_scope.py	readable_conversation	conversation.source in DEDICATED_CHAT_SOURCES	private-read
+authz/conversation_scope.py	readable_conversation	isinstance(context, RoomExecutionContext)	room-proof
+authz/conversation_scope.py	readable_conversation	recheck_room_execution(db, context)	room-proof
+authz/conversation_scope.py	readable_conversation	recheck_room_execution_locked(db, context)	room-proof
+authz/conversation_scope.py	resolve_conversation_actor	Conversation.source != ROOM_SOURCE	private-read
+authz/goal_approval_notifications.py	accessible_goal_approvals	Conversation.source != ROOM_SOURCE	notification
+authz/goal_approval_notifications.py	accessible_goal_approvals	request.source == 'chat'	notification
 authz/independent_job_authority.py	_admitted_targets	source=AgentRunSource.CHAT	independent
 authz/independent_job_authority.py	_lock_targets	not isinstance(destination, Conversation) or destination.source != INDEPENDENT_JOB_SOURCE or child.conversation_id != job.child_conversation_id or (child.agent_id != job.child_agent_id) or (not _same_identity(child, attribute_run('chat', context, targets[0])))	independent
 authz/independent_job_authority.py	_lock_targets	not isinstance(origin, Conversation) or origin.source in (INDEPENDENT_JOB_SOURCE, ROOM_SOURCE) or parent.agent_id is None	independent
@@ -163,14 +302,434 @@ authz/independent_job_history.py	job_history_candidates	Conversation.source.not_
 authz/independent_job_history.py	job_history_candidates	ConversationRun.run_source == 'CHAT'	independent
 authz/independent_job_history.py	job_history_candidates	child.source == INDEPENDENT_JOB_SOURCE	independent
 authz/independent_job_history.py	readable_job_conversations	Principal('agent', parent_id, context.org_id, 'CHAT', acting_user_id=context.user_id)	independent
-authz/notifications.py	notify	request.source == INDEPENDENT_JOB_SOURCE	notification
+authz/memory_scope.py	private_memory_source_conversation_predicate	and_(private_scope_predicate(Conversation, context), Conversation.source != ROOM_SOURCE, _agent_parent(Conversation.agent_id, Conversation, context, shared))	no-personal
+authz/notifications.py	notify	source == INDEPENDENT_JOB_SOURCE	notification
+authz/notifications.py	notify	source == ROOM_SOURCE or row.source == ROOM_SOURCE or row.room_assignment_id is not None	notification
+authz/organization_execution_gateway.py	_acquire	archived_bypass=archived_bypass	room-proof
+authz/organization_execution_gateway.py	_acquire	isinstance(context, RoomExecutionContext)	room-proof
+authz/organization_execution_gateway.py	_acquire	isinstance(context, RoomExecutionContext)	room-proof
+authz/organization_execution_gateway.py	_acquire	not archived_bypass	room-proof
+authz/organization_execution_gateway.py	_acquire	not isinstance(context, RoomExecutionContext) and organization.status == 'archived' and _lease_admits_archive(lease, context, root_agent_id, conversation_ids)	room-proof
+authz/organization_execution_gateway.py	_acquire	not isinstance(context, RoomExecutionContext) or room_id != context.room_id or (captured.user_id, captured.org_id, captured.tenant_id) != (context.user_id, context.org_id, context.tenant_id)	room-proof
+authz/organization_execution_gateway.py	_acquire	not room_execution_preflight_current(db, context)	room-proof
+authz/organization_execution_gateway.py	_acquire	recheck_room_execution(db, context)	room-proof
+authz/organization_execution_gateway.py	_acquire	recheck_room_execution_locked(db, context)	room-proof
+authz/organization_execution_gateway.py	_acquire	room_execution_preflight_current(db, context)	room-proof
+authz/organization_execution_gateway.py	acquire_execution_proof	isinstance(context, RoomExecutionContext) and (context.access != 'execute' or (root_agent_id is not None and root_agent_id != context.agent_id) or any((conversation_id != context.conversation_id for conversation_id in conversation_ids)))	room-proof
+authz/organization_execution_gateway.py	lock_room_command	isinstance(context, RoomExecutionContext) and context.room_id != room_id	room-proof
+authz/organization_execution_gateway.py	require_execution_prefix	(captured.tenant_id, captured.org_id, captured.user_id) != (context.tenant_id, context.org_id, context.user_id) or (isinstance(context, RoomExecutionContext) and context.room_id != room_id)	room-proof
+authz/organization_execution_locks.py	execution_conversation_predicate	and_(scope, Conversation.id == context.conversation_id, Conversation.agent_id == context.agent_id, Conversation.source == ROOM_SOURCE)	room-proof
+authz/organization_execution_locks.py	execution_conversation_predicate	and_(scope, Conversation.source != ROOM_SOURCE)	room-proof
+authz/organization_execution_locks.py	execution_conversation_predicate	isinstance(context, RoomExecutionContext)	room-proof
+authz/organization_execution_locks.py	held_conversation	proof.scope.room_execution is None and row.source != ROOM_SOURCE	room-proof
+authz/organization_execution_locks.py	held_conversation	row if proof.scope.room_execution is None and row.source != ROOM_SOURCE else None	room-proof
+authz/organization_execution_locks.py	matches_execution_conversation	context.access == 'execute' and row.id == context.conversation_id and (row.agent_id == context.agent_id) and (row.source == ROOM_SOURCE)	room-proof
+authz/organization_execution_locks.py	matches_execution_conversation	isinstance(context, RoomExecutionContext)	room-proof
+authz/organization_execution_locks.py	matches_execution_conversation	row.source != ROOM_SOURCE	room-proof
+authz/organization_execution_proof.py	execution_scope	context if isinstance(context, RoomExecutionContext) else None	room-proof
 authz/principal.py	<module>	Literal['CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW']	origin
 authz/principal.py	<module>	RunSource = Literal['CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW']	origin
 authz/principal.py	Principal	run_source: RunSource = 'CHAT'	origin
+authz/room_approval_notifications.py	readable_room_approval_notices	or_(ApprovalRequest.source == ROOM_SOURCE, ApprovalRequest.room_assignment_id.is_not(None), Conversation.source == ROOM_SOURCE)	notification
+authz/room_execution_actor.py	_require_rights	agent.user_id != actor.user_id	room-actor
+authz/room_execution_actor.py	_require_rights	await effective_room_role(db, actor, room.id, confirmed_only=True) is None	room-actor
+authz/room_execution_actor.py	_require_rights	local_only	room-actor
+authz/room_execution_actor.py	_require_rights	not all((answers.get(item, False) for item in required))	room-actor
+authz/room_execution_actor.py	_require_rights	not await db.scalar(select(active_agent_grants.exists()))	room-actor
+authz/room_execution_actor.py	_require_rights	not rooms_multiplayer(service)	room-actor
+authz/room_execution_actor.py	_require_rights	require_room_revocations_clear(db, actor, objects)	room-actor
+authz/room_execution_actor.py	_require_rights	require_room_revocations_clear(db, actor, objects)	room-actor
+authz/room_execution_actor.py	_require_rights	required = [('can_view', room_object), ('can_request', room_object), ('can_run', agent_object)]	room-actor
+authz/room_execution_actor.py	_require_rights	room.user_id != actor.user_id or agent.user_id != actor.user_id	room-actor
+authz/room_execution_actor.py	_require_rights	service.batch_check(principal, required, consistency='HIGHER_CONSISTENCY')	room-actor
+authz/room_execution_actor.py	_require_rights	where: grant.org_id == actor.org_id	room-actor
+authz/room_execution_actor.py	_require_rights	where: grant.relation.in_(('consumer', 'viewer', 'editor', 'manager'))	room-actor
+authz/room_execution_actor.py	_require_rights	where: grant.resource_id == agent.id	room-actor
+authz/room_execution_actor.py	_require_rights	where: or_(grant.condition_name.is_(None), grant.condition_name == 'non_expired_grant')	room-actor
+authz/room_execution_actor.py	_require_rights	where: or_(grant.expires_at.is_(None), grant.expires_at > datetime.now(UTC))	room-actor
+authz/room_execution_actor.py	load_room_work_actor	await stop_for_agent(db, tenant_id=current.tenant_id, agent_id=agent_id)	room-actor
+authz/room_execution_actor.py	load_room_work_actor	error.status in (403, 404)	room-actor
+authz/room_execution_actor.py	load_room_work_actor	include_policy	room-actor
+authz/room_execution_actor.py	load_room_work_actor	join: Organization.id == Room.org_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	join: RoomAgent.room_id == Room.id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	join: RoomMemberPeriod.room_id == Room.id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	join: live_room_agent_predicate()	room-actor
+authz/room_execution_actor.py	load_room_work_actor	row is None	room-actor
+authz/room_execution_actor.py	load_room_work_actor	setting.reason == 'operator_stop'	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: Room.deleted_at.is_(None)	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: Room.id == room_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: Room.org_id == current.org_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: Room.tenant_id == current.tenant_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomAgent.agent_id_snapshot == agent_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomAgent.member_kind == 'moldy_agent'	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomAgent.org_id == current.org_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomAgent.remote_ref.is_(None)	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomAgent.tenant_id == current.tenant_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomMemberPeriod.ended_at.is_(None)	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomMemberPeriod.joined_at <= stamp	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomMemberPeriod.org_id == current.org_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomMemberPeriod.tenant_id == current.tenant_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: RoomMemberPeriod.user_id == current.user_id	room-actor
+authz/room_execution_actor.py	load_room_work_actor	where: or_(RoomMemberPeriod.valid_until.is_(None), RoomMemberPeriod.valid_until > stamp)	room-actor
+authz/room_execution_actor.py	require_room_revocations_clear	blocked_objects(markers.tuples().all(), principal, objects)	room-actor
+authz/room_execution_actor.py	require_room_revocations_clear	where: AuthzRevocation.finalized_at.is_(None)	room-actor
+authz/room_execution_actor.py	require_room_revocations_clear	where: AuthzRevocation.org_id == actor.org_id	room-actor
+authz/room_execution_actor.py	require_room_revocations_clear	where: or_(AuthzRevocation.subject == principal.fga(), AuthzRevocation.object.in_(objects))	room-actor
+authz/room_execution_actor.py	require_room_writable	state.room.archived_at or (state.setting.value is not True and (not draining))	room-actor
+authz/room_execution_provenance.py	_assignment	join: and_(b.id == a.binding_id, b.task_id == t.id, b.request_id == r.id, b.room_id == a.room_id, b.room_agent_id == a.room_agent_id, b.agent_id == a.agent_id, b.requester_user_id == r.requester_user_id)	room-lineage
+authz/room_execution_provenance.py	_assignment	join: and_(c.id == b.conversation_id, c.source == ROOM_SOURCE, c.user_id == r.requester_user_id, c.agent_id == a.agent_id)	room-lineage
+authz/room_execution_provenance.py	_assignment	join: and_(r.id == t.request_id, r.room_id == t.room_id)	room-lineage
+authz/room_execution_provenance.py	_assignment	join: and_(t.id == a.task_id, t.request_id == a.request_id, t.room_id == a.room_id)	room-lineage
+authz/room_execution_provenance.py	_assignment	row is None	room-lineage
+authz/room_execution_provenance.py	_assignment	where: (model.org_id == a.org_id for model in (t, r, b, c))	room-lineage
+authz/room_execution_provenance.py	_assignment	where: (model.tenant_id == a.tenant_id for model in (t, r, b, c))	room-lineage
+authz/room_execution_provenance.py	_assignment	where: a.id == assignment_id	room-lineage
+authz/room_execution_provenance.py	_assignment	where: b.conversation_source == ROOM_SOURCE	room-lineage
+authz/room_execution_provenance.py	_assignment	where: model.org_id == a.org_id	room-lineage
+authz/room_execution_provenance.py	_assignment	where: model.tenant_id == a.tenant_id	room-lineage
+authz/room_execution_provenance.py	_check_approval	assignment.wait_reason == 'held'	room-resume
+authz/room_execution_provenance.py	_check_approval	row.resumed_run_id is not None	room-resume
+authz/room_execution_provenance.py	_check_approval	row.room_assignment_id != assignment.id or (row.conversation_id, row.tenant_id, row.org_id, row.agent_id) != (run.conversation_id, run.tenant_id, run.org_id, run.agent_id) or (row.policy_version, row.policy_hash) != (run.runtime_policy_version, run.runtime_policy_hash) or ((row.subject_user_id, row.requester_user_id, row.decider_user_id) != (requester,) * 3) or (not row.interrupt_id) or (run.status != 'interrupted') or (not run.interrupt_id)	room-resume
+authz/room_execution_provenance.py	_check_approval	row.status != 'pending' or assignment.status != 'waiting' or reason not in ('approval', 'question', 'connection')	room-resume
+authz/room_execution_provenance.py	_check_approval	stage != 'resume' or row.status not in ('approved', 'edited', 'rejected', 'expired')	room-resume
+authz/room_execution_provenance.py	_check_approval	stage == 'decision'	room-resume
+authz/room_execution_provenance.py	_check_approval	stage == 'history'	room-resume
+authz/room_execution_provenance.py	_delivery	queued.source != 'chat' or queued.client_request_id != f'room:{queued.id}' or queued.sender_conversation_id is not None or (queued.sender_run_id is not None)	room-lineage
+authz/room_execution_provenance.py	_delivery	row is None	room-lineage
+authz/room_execution_provenance.py	_delivery	where: d.conversation_id == queued.conversation_id	room-lineage
+authz/room_execution_provenance.py	_delivery	where: d.delivery_key == queued.delivery_key	room-lineage
+authz/room_execution_provenance.py	_delivery	where: d.id == queued.id	room-lineage
+authz/room_execution_provenance.py	_delivery	where: d.input_id == queued.id	room-lineage
+authz/room_execution_provenance.py	_delivery	where: d.status == 'accepted'	room-lineage
+authz/room_execution_provenance.py	_delivery	where: d.task_id == queued.sender_task_id	room-lineage
+authz/room_execution_provenance.py	_input	row is None	room-lineage
+authz/room_execution_provenance.py	_input	where: q.id == input_id	room-lineage
+authz/room_execution_provenance.py	_input	where: q.status.in_(('pending', 'claimed', 'failed'))	room-lineage
+authz/room_execution_provenance.py	_lookup_approval	row is None	room-resume
+authz/room_execution_provenance.py	_lookup_approval	stage == 'history'	room-resume
+authz/room_execution_provenance.py	_lookup_approval	stage == 'resume'	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.api_run_id.is_(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.id == approval_id	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.kind == 'tool'	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.resource_type.is_(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.room_assignment_id.is_not(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.room_resume_encrypted != ''	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.room_resume_encrypted.is_not(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.run_id.is_not(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.source == ROOM_SOURCE	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.status != 'pending'	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.trigger_id.is_(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.trigger_run_id.is_(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.workflow_run_id.is_(None)	room-resume
+authz/room_execution_provenance.py	_lookup_approval	where: p.workflow_step_run_id.is_(None)	room-resume
+authz/room_execution_provenance.py	_matches_attempt	(link.assignment_id, link.binding_id, link.tenant_id, link.org_id, link.room_id, link.request_id, link.task_id) == (assignment.id, assignment.binding_id, assignment.tenant_id, assignment.org_id, assignment.room_id, assignment.request_id, assignment.task_id)	room-lineage
+authz/room_execution_provenance.py	_physical	join: ConversationRun.id == RoomAssignmentRun.run_id	room-lineage
+authz/room_execution_provenance.py	_physical	row is None	room-lineage
+authz/room_execution_provenance.py	_physical	where: ConversationRun.conversation_id == RoomAssignmentRun.conversation_id	room-lineage
+authz/room_execution_provenance.py	_physical	where: ConversationRun.org_id == RoomAssignmentRun.org_id	room-lineage
+authz/room_execution_provenance.py	_physical	where: ConversationRun.run_source == 'CHAT'	room-lineage
+authz/room_execution_provenance.py	_physical	where: ConversationRun.tenant_id == RoomAssignmentRun.tenant_id	room-lineage
+authz/room_execution_provenance.py	_physical	where: RoomAssignmentRun.run_id == run_id	room-lineage
+authz/room_execution_provenance.py	_require_recorded_interrupt	not await db.scalar(select(recorded))	room-resume
+authz/room_execution_provenance.py	_require_recorded_interrupt	not run.interrupt_id or not interrupt_id	room-resume
+authz/room_execution_provenance.py	_require_recorded_interrupt	run.interrupt_id == interrupt_id	room-resume
+authz/room_execution_provenance.py	_require_recorded_interrupt	where: ConversationRun.id == run.id	room-resume
+authz/room_execution_provenance.py	_require_recorded_interrupt	where: marks[interrupt_id].as_boolean().is_(True)	room-resume
+authz/room_execution_provenance.py	_require_recorded_interrupt	where: marks[run.interrupt_id].as_boolean().is_(True)	room-resume
+authz/room_execution_provenance.py	_require_run_lineage	await db.scalar(select(newer))	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	check_resumed_room_intent(db, run, parent, assignment)	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	link.parent_run_id != run.parent_run_id	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	not _matches_attempt(parent_link, assignment) or parent_link.request_run_number >= link.request_run_number	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	not history	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	run.parent_run_id is None or run.parent_run_id == run.id or delivered	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	run.source != 'chat' or run.parent_run_id is not None or (not delivered)	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	run.source == 'resume'	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	where: RoomAssignmentRun.assignment_id == assignment.id	room-lineage
+authz/room_execution_provenance.py	_require_run_lineage	where: RoomAssignmentRun.request_run_number > link.request_run_number	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	(queued.id, queued.run_id, queued.conversation_id) != (physical.input_id, run.id, run.conversation_id)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	(run.agent_id, run.user_id) != (assignment.agent_id, request.requester_user_id)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	None in pinned or pinned != (conversation.runtime_policy_version, conversation.runtime_policy_hash)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	approval	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	check_room_question_wait(question, run, assignment, request.requester_user_id, entry.stage)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	delivery	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	delivery is not None	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind != 'assignment'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'approval'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'approval' and entry.stage == 'history'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'assignment'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'input'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'question'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'run'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	link and (not _matches_attempt(link, assignment) or link.conversation_id != conversation.id)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	not history and (not assignment.is_current or assignment.status not in ('queued', 'running', 'waiting'))	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	physical	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	question	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	queued and (queued.agent_id, queued.user_id) != (assignment.agent_id, request.requester_user_id)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	queued is None	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	queued is not None	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	queued.source == 'resume'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	queued.status == 'failed'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	run and physical	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	run and pinned != (run.runtime_policy_version, run.runtime_policy_hash)	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	run is None or run.source != 'resume' or queued.status != 'claimed'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	run.is_active and queued.status != 'claimed'	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	run_id is not None	room-lineage
+authz/room_execution_scope.py	_current_preflights	isinstance(checks, _Preflights) and checks.transaction is transaction	room-proof
+authz/room_execution_scope.py	_current_preflights	state is not None and state.savepoint_generation == checks.savepoint_generation	room-proof
+authz/room_execution_scope.py	_entry	ExecutionEntry('approval', context.approval_id, stage)	room-proof
+authz/room_execution_scope.py	_entry	ExecutionEntry('assignment', context.assignment_id)	room-proof
+authz/room_execution_scope.py	_entry	ExecutionEntry('input', context.input_id)	room-proof
+authz/room_execution_scope.py	_entry	ExecutionEntry('question', context.question_id, stage)	room-proof
+authz/room_execution_scope.py	_entry	ExecutionEntry('run', context.run_id)	room-proof
+authz/room_execution_scope.py	_entry	context.access == 'execute'	room-proof
+authz/room_execution_scope.py	_entry	context.approval_id is not None	room-proof
+authz/room_execution_scope.py	_entry	context.input_id is not None	room-proof
+authz/room_execution_scope.py	_entry	context.question_id is not None	room-proof
+authz/room_execution_scope.py	_entry	context.run_id is not None	room-proof
+authz/room_execution_scope.py	_remember	checks is None	room-proof
+authz/room_execution_scope.py	_remember	transaction is None or state is None	room-proof
+authz/room_execution_scope.py	_resolve	(before_model or before_tool) and (not draining or assignment.wait_reason is not None or assignment.hold_reason is not None)	room-proof
+authz/room_execution_scope.py	_resolve	RoomExecutionContext(issuer=_ISSUER, org_id=state.actor.org_id, tenant_id=state.actor.tenant_id, user_id=state.actor.user_id, is_super_user=state.actor.is_super_user, room_id=state.room.id, request_id=request.id, task_id=assignment.task_id, assignment_id=assignment.id, attempt_no=assignment.attempt_no, binding_id=binding.id, conversation_id=binding.conversation_id, agent_id=assignment.agent_id, room_agent_id=state.roster.id, member_period_id=state.period.id, agent_owner_user_id=identity.agent_owner_user_id, identity_mode=identity.identity_mode, credential_subject_user_id=identity.credential_subject_user_id, policy_version=assignment.policy_version, policy_hash=assignment.policy_hash, input_id=rows.input_id, run_id=run.id if run else None, approval_id=rows.approval.id if rows.approval else None, question_id=entry.id if entry.kind == 'question' else None, access=access)	room-proof
+authz/room_execution_scope.py	_resolve	access == 'execute'	room-proof
+authz/room_execution_scope.py	_resolve	actor is not None and (actor.org_id, actor.tenant_id, actor.user_id) != (requester.org_id, requester.tenant_id, requester.user_id)	room-proof
+authz/room_execution_scope.py	_resolve	assignment.identity_mode != identity.identity_mode or assignment.credential_subject_user_id != identity.credential_subject_user_id	room-proof
+authz/room_execution_scope.py	_resolve	check_room_call_budget(db, room_id=state.room.id, request_id=request.id, run_id=run.id if run else None, before_model=before_model, model_id=model_id)	room-proof
+authz/room_execution_scope.py	_resolve	conversation_id is not None and conversation_id != binding.conversation_id	room-proof
+authz/room_execution_scope.py	_resolve	entry.kind == 'question'	room-proof
+authz/room_execution_scope.py	_resolve	entry.kind == 'run' and assignment.status == 'running' and (run is not None) and (run.status == 'running') and run.is_active	room-proof
+authz/room_execution_scope.py	_resolve	entry.kind in ('approval', 'question') and entry.stage in ('decision', 'history')	room-proof
+authz/room_execution_scope.py	_resolve	input_id is not None and input_id != rows.input_id	room-proof
+authz/room_execution_scope.py	_resolve	isinstance(actor, RoomExecutionContext) and (actor.assignment_id != assignment.id or actor.binding_id != binding.id or actor.conversation_id != binding.conversation_id)	room-proof
+authz/room_execution_scope.py	_resolve	load_execution_rows(db, entry)	room-proof
+authz/room_execution_scope.py	_resolve	load_room_work_actor(db, requester, assignment.room_id, assignment.agent_id, service, local_only=local_only, include_policy=False)	room-proof
+authz/room_execution_scope.py	_resolve	not local_only	room-proof
+authz/room_execution_scope.py	_resolve	require_room_writable(state, draining=draining)	room-proof
+authz/room_execution_scope.py	_resolve	rows.approval	room-proof
+authz/room_execution_scope.py	_resolve	run	room-proof
+authz/room_execution_scope.py	_resolve	run	room-proof
+authz/room_execution_scope.py	_resolve	run is not None and (run.run_source != 'CHAT' or run.invoker_type != 'user' or run.on_behalf_of_user_id != identity.credential_subject_user_id or (run.resource_owner_user_id != identity.agent_owner_user_id) or (run.credential_subject_user_id != identity.credential_subject_user_id))	room-proof
+authz/room_execution_scope.py	_resolve	source=AgentRunSource.CHAT	room-proof
+authz/room_execution_scope.py	_resolve	state.period.id != request.member_period_id or state.roster.id != assignment.room_agent_id or (expected_epoch is not None and expected_epoch != state.authz_epoch) or (entry.stage != 'history' and assignment.room_work_generation != state.room.work_generation)	room-proof
+authz/room_execution_scope.py	recheck_room_execution	fresh != context	room-proof
+authz/room_execution_scope.py	recheck_room_execution	not isinstance(context, RoomExecutionContext) or context.access != 'execute'	room-proof
+authz/room_execution_scope.py	recheck_room_execution_locked	checks is None or context.access != 'execute' or context not in checks.services	room-proof
+authz/room_execution_scope.py	recheck_room_execution_locked	fresh != context	room-proof
+authz/room_execution_scope.py	require_room_work_actor	load_room_work_actor(db, actor, room_id, agent_id, authz or current_authz())	room-proof
+authz/room_execution_scope.py	require_room_work_actor	not retained	room-proof
+authz/room_execution_scope.py	require_room_work_actor	require_room_writable(state)	room-proof
+authz/room_execution_scope.py	room_context_for_approval	ExecutionEntry('approval', approval_id, stage)	room-proof
+authz/room_execution_scope.py	room_context_for_assignment	ExecutionEntry('assignment', assignment_id)	room-proof
+authz/room_execution_scope.py	room_context_for_input	ExecutionEntry('input', input_id)	room-proof
+authz/room_execution_scope.py	room_context_for_question	ExecutionEntry('question', wait_id, stage)	room-proof
+authz/room_execution_scope.py	room_context_for_run	ExecutionEntry('run', run_id)	room-proof
+authz/room_execution_scope.py	room_execution_preflight_current	checks is not None and context in checks.services	room-proof
+authz/room_execution_scope.py	room_preflight_authz	checks is None or context.access != 'execute' or context not in checks.services	room-proof
+authz/room_execution_wait.py	_submitted_interrupt	and_(length == 1, typeof(submitted[0]) == ('string' if postgres else 'text'), submitted[0].as_string() == interrupt)	room-resume
+authz/room_execution_wait.py	_submitted_interrupt	db.get_bind().dialect.name == 'postgresql'	room-resume
+authz/room_execution_wait.py	_submitted_interrupt	postgres	room-resume
+authz/room_execution_wait.py	_submitted_interrupt	postgres	room-resume
+authz/room_execution_wait.py	_submitted_interrupt	typeof(submitted) == 'array'	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	await db.scalar(command.execution_options(autoflush=False)) is None	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	join: ConversationRun.id == a.resumed_run_id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	join: ConversationRun.id == w.resumed_run_id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	join_from: link.input_id == queued.id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	list(linked) != [True]	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	run.source != 'resume' or run.id == parent.id or run.parent_run_id != parent.id or (parent.status != 'interrupted') or ((run.user_id, run.conversation_id, run.agent_id, run.org_id, run.tenant_id) != (parent.user_id, parent.conversation_id, parent.agent_id, parent.org_id, parent.tenant_id)) or ((assignment.tenant_id, assignment.org_id, assignment.agent_id) != (run.tenant_id, run.org_id, run.agent_id))	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	run.status in RUN_ACTIVE_STATUSES	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	select: and_(a.room_assignment_id == assignment.id, a.tenant_id == assignment.tenant_id, a.org_id == assignment.org_id, a.run_id == parent.id, a.conversation_id == run.conversation_id, a.agent_id == run.agent_id, a.source == ROOM_SOURCE, a.kind == 'tool', a.decider_user_id == run.user_id, a.requester_user_id == run.user_id, a.subject_user_id == run.user_id, or_(and_(a.status.in_(('approved', 'edited', 'rejected')), a.decided_by == run.user_id), and_(a.status == 'expired', a.channel == 'expiry', a.decided_by.is_(None))), a.decided_at.is_not(None), a.room_resume_encrypted.is_(None), _submitted_interrupt(db, a.interrupt_id.expression))	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	select: and_(w.assignment_id == assignment.id, w.tenant_id == assignment.tenant_id, w.org_id == assignment.org_id, w.room_id == assignment.room_id, w.request_id == assignment.request_id, w.task_id == assignment.task_id, w.run_id == parent.id, w.conversation_id == run.conversation_id, w.target_user_id == run.user_id, w.kind.in_(('question', 'connection')), w.status == 'resumed', w.decided_at.is_not(None), w.answer_encrypted.is_(None), _submitted_interrupt(db, w.interrupt_id.expression))	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: a.resumed_run_id == run.id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: link.assignment_id == assignment.id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: link.conversation_id == run.conversation_id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: link.parent_run_id == parent.id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: link.run_id == run.id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.agent_id == run.agent_id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.client_request_id == f'command:{run.id}'	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.conversation_id == run.conversation_id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.input_payload['sealed'].as_string() != ''	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.run_id == run.id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.sender_conversation_id.is_(None)	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.sender_run_id.is_(None)	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.sender_task_id.is_(None)	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.source == 'resume'	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.status == 'claimed'	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: queued.user_id == run.user_id	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	where: w.resumed_run_id == run.id	room-resume
+authz/room_execution_wait.py	check_room_question_wait	(row.tenant_id, row.org_id, row.room_id, row.request_id, row.task_id, row.assignment_id) != (assignment.tenant_id, assignment.org_id, assignment.room_id, assignment.request_id, assignment.task_id, assignment.id) or (row.tenant_id, row.org_id, row.conversation_id, row.run_id, row.target_user_id) != (run.tenant_id, run.org_id, run.conversation_id, run.id, requester) or run.user_id != requester or (row.kind not in ('question', 'connection')) or (not row.interrupt_id) or (run.status != 'interrupted') or (not run.interrupt_id) or (not assignment.is_current) or (row.resumed_run_id is not None)	room-resume
+authz/room_execution_wait.py	check_room_question_wait	assignment.wait_reason == 'held'	room-resume
+authz/room_execution_wait.py	check_room_question_wait	row.status == 'pending' and row.decided_at is None and (assignment.status == 'waiting') and (reason in ('approval', 'question', 'connection'))	room-resume
+authz/room_execution_wait.py	check_room_question_wait	stage == 'decision'	room-resume
+authz/room_execution_wait.py	check_room_question_wait	stage == 'resume' and row.status == 'answered' and (row.decided_at is not None) and (assignment.status == 'running')	room-resume
+authz/room_execution_wait.py	load_room_question_wait	row is None	room-resume
+authz/room_execution_wait.py	load_room_question_wait	where: or_(wait.status != 'answered', and_(wait.answer_encrypted.is_not(None), wait.answer_encrypted != ''))	room-resume
+authz/room_execution_wait.py	load_room_question_wait	where: wait.id == wait_id	room-resume
+authz/room_execution_wait.py	room_approval_decision_audited	approval.status == 'expired'	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	approval.status.in_(('approved', 'rejected')) & (approval.channel == 'inbox') & (approval.decided_by == context.user_id) & (event.actor_type == 'user') & (event.actor_user_id == context.user_id) & (event.action == APPROVAL_DECIDED)	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	expired & (approval.channel == 'expiry') & approval.decided_by.is_(None) & (event.actor_type == 'system') & event.actor_user_id.is_(None) & (event.action == APPROVAL_EXPIRED)	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	join: event.target_id == str(context.approval_id)	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.conversation_id == context.conversation_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.decided_at.is_not(None)	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.decider_user_id == context.user_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.decision_no > 0	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.id == context.approval_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.room_assignment_id == context.assignment_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.run_id == context.run_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: approval.source == ROOM_SOURCE	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.event_metadata['channel'].as_string() == approval.channel	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.event_metadata['decision_no'].as_integer() == approval.decision_no	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.event_metadata['source'].as_string() == approval.source	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.event_metadata['status'].as_string() == approval.status	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.org_id == context.org_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.owner_user_id == context.user_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.target_owner_user_id == context.user_id	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.target_type == 'approval_request'	room-audit
+authz/room_execution_wait.py	room_approval_decision_audited	where: event.tenant_id == context.tenant_id	room-audit
+authz/room_work_audience.py	_public_post	join: and_(author_period.id == message.member_period_id, author_period.room_id == message.room_id, author_period.tenant_id == message.tenant_id, author_period.org_id == message.org_id, author_period.user_id == message.author_user_id)	room-audience
+authz/room_work_audience.py	_public_post	where: func.length(message.body_digest) == 64	room-audience
+authz/room_work_audience.py	_public_post	where: func.length(message.detector_version) > 0	room-audience
+authz/room_work_audience.py	_public_post	where: func.length(message.policy_version) > 0	room-audience
+authz/room_work_audience.py	_public_post	where: message.org_id == actor.org_id	room-audience
+authz/room_work_audience.py	_public_post	where: message.room_id == room_id	room-audience
+authz/room_work_audience.py	_public_post	where: message.tenant_id == actor.tenant_id	room-audience
+authz/room_work_audience.py	_require_run_detail	(state.period.id, state.roster.id, identity.identity_mode, identity.credential_subject_user_id, identity.agent_owner_user_id) != (period_id, roster_id, mode, subject_id, owner_id)	room-audience
+authz/room_work_audience.py	_require_run_detail	join: and_(a.id == link.assignment_id, a.binding_id == link.binding_id)	room-audience
+authz/room_work_audience.py	_require_run_detail	join: b.id == link.binding_id	room-audience
+authz/room_work_audience.py	_require_run_detail	join: c.id == b.conversation_id	room-audience
+authz/room_work_audience.py	_require_run_detail	join: r.id == a.request_id	room-audience
+authz/room_work_audience.py	_require_run_detail	join: run.id == link.run_id	room-audience
+authz/room_work_audience.py	_require_run_detail	load_room_work_actor(db, actor, room_id, agent_id, authz, include_policy=False)	room-audience
+authz/room_work_audience.py	_require_run_detail	record is None	room-audience
+authz/room_work_audience.py	_require_run_detail	source=AgentRunSource.CHAT	origin
+authz/room_work_audience.py	_require_run_detail	where: (m.org_id == actor.org_id for m in (a, r, b, link, c, run))	room-audience
+authz/room_work_audience.py	_require_run_detail	where: (m.room_id == room_id for m in (a, r, b, link))	room-audience
+authz/room_work_audience.py	_require_run_detail	where: (m.tenant_id == actor.tenant_id for m in (a, r, b, link, c, run))	room-audience
+authz/room_work_audience.py	_require_run_detail	where: (run.source == 'chat') & run.parent_run_id.is_(None) | (run.source == 'resume') & run.parent_run_id.is_not(None)	room-audience
+authz/room_work_audience.py	_require_run_detail	where: a.id == target.assignment_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: b.agent_id == a.agent_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: b.conversation_source == ROOM_SOURCE	room-audience
+authz/room_work_audience.py	_require_run_detail	where: b.request_id == r.id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: b.requester_user_id == actor.user_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: b.room_agent_id == a.room_agent_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: b.task_id == a.task_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: c.agent_id == a.agent_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: c.runtime_policy_hash == a.policy_hash	room-audience
+authz/room_work_audience.py	_require_run_detail	where: c.runtime_policy_version == a.policy_version	room-audience
+authz/room_work_audience.py	_require_run_detail	where: c.source == ROOM_SOURCE	room-audience
+authz/room_work_audience.py	_require_run_detail	where: c.user_id == actor.user_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: link.conversation_id == c.id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: link.request_id == r.id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: link.run_id == target.run_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: link.task_id == a.task_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: m.org_id == actor.org_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: m.room_id == room_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: m.tenant_id == actor.tenant_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: r.id == target.request_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: r.member_period_id == period_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: r.requester_user_id == actor.user_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.agent_id == a.agent_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.conversation_id == c.id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.credential_subject_user_id == a.credential_subject_user_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.invoker_type == 'user'	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.on_behalf_of_user_id == a.credential_subject_user_id	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.parent_run_id.is_not_distinct_from(link.parent_run_id)	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.run_source == 'CHAT'	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.runtime_policy_hash == a.policy_hash	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.runtime_policy_version == a.policy_version	room-audience
+authz/room_work_audience.py	_require_run_detail	where: run.user_id == actor.user_id	room-audience
+authz/room_work_audience.py	_require_wait	(proof.room_id, proof.request_id, proof.assignment_id, proof.member_period_id) != (room_id, target.request_id, target.assignment_id, period_id)	room-audience
+authz/room_work_audience.py	_require_wait	not await db.scalar(select(live.exists()))	room-audience
+authz/room_work_audience.py	_require_wait	resolve(db, target.wait_id, actor=actor, stage='decision', authz=authz)	room-audience
+authz/room_work_audience.py	_require_wait	target.kind == 'approval'	room-audience
+authz/room_work_audience.py	_require_wait	target.kind in ('question', 'connection')	room-audience
+authz/room_work_audience.py	_require_wait	where: row.decided_at.is_(None)	room-audience
+authz/room_work_audience.py	_require_wait	where: row.decider_user_id == actor.user_id	room-audience
+authz/room_work_audience.py	_require_wait	where: row.expires_at > datetime.now(UTC)	room-audience
+authz/room_work_audience.py	_require_wait	where: row.id == target.wait_id	room-audience
+authz/room_work_audience.py	_require_wait	where: row.org_id == actor.org_id	room-audience
+authz/room_work_audience.py	_require_wait	where: row.room_assignment_id == target.assignment_id	room-audience
+authz/room_work_audience.py	_require_wait	where: row.status == 'pending'	room-audience
+authz/room_work_audience.py	_require_wait	where: row.tenant_id == actor.tenant_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.assignment_id == target.assignment_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.decided_at.is_(None)	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.expires_at > datetime.now(UTC)	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.id == target.wait_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.kind == target.kind	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.org_id == actor.org_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.request_id == target.request_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.room_id == room_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.status == 'pending'	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.target_user_id == actor.user_id	room-audience
+authz/room_work_audience.py	_require_wait	where: wait.tenant_id == actor.tenant_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	RoomAudienceGrant('assignment_summary', period_id)	room-audience
+authz/room_work_audience.py	require_room_work_audience	RoomAudienceGrant('post', period_id)	room-audience
+authz/room_work_audience.py	require_room_work_audience	RoomAudienceGrant('run_detail', period_id)	room-audience
+authz/room_work_audience.py	require_room_work_audience	RoomAudienceGrant('wait', period_id)	room-audience
+authz/room_work_audience.py	require_room_work_audience	_public_post(actor, room_id)	room-audience
+authz/room_work_audience.py	require_room_work_audience	_public_post(actor, room_id)	room-audience
+authz/room_work_audience.py	require_room_work_audience	_require_run_detail(db, actor, room_id, period_id, target, service)	room-audience
+authz/room_work_audience.py	require_room_work_audience	_require_wait(db, actor, room_id, period_id, target, service)	room-audience
+authz/room_work_audience.py	require_room_work_audience	authorize_room(db, actor, room_id, access='read', authz=service)	room-audience
+authz/room_work_audience.py	require_room_work_audience	await db.scalar(select(query.exists()))	room-audience
+authz/room_work_audience.py	require_room_work_audience	await db.scalar(select(query.exists()))	room-audience
+authz/room_work_audience.py	require_room_work_audience	error.status in (403, 404)	room-audience
+authz/room_work_audience.py	require_room_work_audience	isinstance(target, RoomAssignmentSummaryAudience)	room-audience
+authz/room_work_audience.py	require_room_work_audience	isinstance(target, RoomPostAudience)	room-audience
+authz/room_work_audience.py	require_room_work_audience	isinstance(target, RoomRunDetailAudience)	room-audience
+authz/room_work_audience.py	require_room_work_audience	isinstance(target, RoomWaitAudience)	room-audience
+authz/room_work_audience.py	require_room_work_audience	join: a.task_id == t.id	room-audience
+authz/room_work_audience.py	require_room_work_audience	join: r.message_id == m.id	room-audience
+authz/room_work_audience.py	require_room_work_audience	join: t.request_id == r.id	room-audience
+authz/room_work_audience.py	require_room_work_audience	multiplayer and isinstance(target, (RoomPostAudience, RoomAssignmentSummaryAudience))	room-audience
+authz/room_work_audience.py	require_room_work_audience	period_id is None	room-audience
+authz/room_work_audience.py	require_room_work_audience	require_room_revocations_clear(db, actor, (f'room:{room_id}',))	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: (model.org_id == actor.org_id for model in (r, t, a))	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: (model.room_id == room_id for model in (r, t, a))	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: (model.tenant_id == actor.tenant_id for model in (r, t, a))	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: RoomMessage.id == target.message_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: a.id == target.assignment_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: a.request_id == r.id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: model.org_id == actor.org_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: model.room_id == room_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: model.tenant_id == actor.tenant_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: r.id == target.request_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: r.member_period_id == m.member_period_id	room-audience
+authz/room_work_audience.py	require_room_work_audience	where: r.requester_user_id == m.author_user_id	room-audience
+authz/room_work_provenance_scope.py	claimed_room_input_source	join: RoomDelivery.input_id == ConversationRunInput.id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	run.source == 'resume'	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: ConversationRunInput.conversation_id == run.conversation_id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: ConversationRunInput.id == input_id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: ConversationRunInput.run_id == run.id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: ConversationRunInput.status == 'claimed'	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: ConversationRunInput.user_id == request.requester_user_id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: RoomAssignmentRun.assignment_id == assignment.id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: RoomAssignmentRun.conversation_id == run.conversation_id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: RoomAssignmentRun.run_id == run.parent_run_id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: RoomDelivery.assignment_id == assignment.id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: RoomDelivery.binding_id == assignment.binding_id	room-lineage
+authz/room_work_provenance_scope.py	claimed_room_input_source	where: RoomDelivery.status == 'accepted'	room-lineage
+authz/room_work_provenance_scope.py	confirmed_work_period	confirmed_periods(actor.tenant_id, actor.org_id, room_id, datetime.now(UTC))	room-actor
+authz/room_work_provenance_scope.py	confirmed_work_period	where: RoomMemberPeriod.user_id == actor.user_id	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	confirmed_work_period(actor, room_id)	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	multiplayer	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: Room.deleted_at.is_(None)	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: Room.id == room_id	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: Room.user_id == actor.user_id	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: RoomMemberPeriod.ended_at.is_(None)	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: RoomMemberPeriod.joined_at <= stamp	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: RoomMemberPeriod.room_id == room_id	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: or_(RoomMemberPeriod.valid_until.is_(None), RoomMemberPeriod.valid_until > stamp)	room-actor
+authz/room_work_provenance_scope.py	room_execution_period	where: private_scope_predicate(RoomMemberPeriod, actor)	room-actor
 authz/runtime_access_planner.py	RuntimeAccessPlanner._assess	agent.model is not None and self.authz.enforces('llm_model')	switch
 authz/runtime_access_planner.py	RuntimeAccessPlanner._assess	require_runnable_agent(agent, self.context, self.identity, self.authz)	switch
+authz/skill_builder_scope.py	private_skill_builder_predicate	Conversation.source != ROOM_SOURCE	panel
+authz/trigger_scope.py	personal_trigger_predicate	Conversation.source == ROOM_SOURCE	private-only
+authz/trigger_scope.py	schedule_conversation_predicate	and_(private_scope_predicate(Conversation, context), Conversation.agent_id == agent_id, Conversation.source != ROOM_SOURCE)	private-only
+authz/trigger_scope.py	trigger_runs_of_owner	Conversation.source == ROOM_SOURCE	private-only
+authz/trigger_scope.py	trigger_runs_of_owner	Conversation.source == ROOM_SOURCE	private-only
 authz/tuple_types.py	<module>	RUN_SOURCES: Final = ('CHAT', 'TRIGGER', 'CHANNEL', 'SUBAGENT', 'API', 'WORKFLOW')	fga
+chat_recovery/identity.py	recovery_runtime_digest	(room := cfg.room_execution)	room-recovery
 chat_recovery/identity.py	recovery_runtime_digest	cfg.runtime_profile != 'standard' or cfg.run_path != 'chat' or (not cfg.guardrail_resolved) or (not cfg.agent_id) or (cfg.user_id != str(cfg.org_context.user_id)) or (not cfg.model_id) or (not cfg.resolved_model_credential_id) or (not cfg.api_key) or (attachments is not None and (attachments.files or attachments.load is None)) or cfg.subagents_config or cfg.agent_skills or cfg.workflow_tools or cfg.past_conversations or cfg.conversation_messages or any((not never_runs(str(config.get('type'))) for config in cfg.middleware_configs or ())) or cfg.model_fallback_chain or any((t.get('definition_key') == 'mcp' or t.get('mcp_server_url') for t in cfg.tools_config))	origin
+chat_recovery/identity.py	verify_prepared_recovery_inputs	cfg.thread_id != str(fence.conversation_id) or cfg.org_context.tenant_id != fence.tenant.tenant_id or cfg.org_context.org_id != fence.tenant.org_id or (cfg.org_context.user_id != fence.tenant.user_id) or (cfg.room_execution is not None and cfg.room_execution.run_id != fence.run_id)	room-recovery
 child_tasks/persistence.py	_locked_child	Conversation.source != INDEPENDENT_JOB_SOURCE	no-child
 child_tasks/persistence.py	_resume_lineage	lineage.c.source == 'resume'	no-child
 child_tasks/persistence.py	begin_child_task	Conversation.source != INDEPENDENT_JOB_SOURCE	no-child
@@ -183,38 +742,121 @@ conversation_gate/ingress.py	admit	scope.purpose != 'inbox' or scope.source != '
 conversation_gate/metadata.py	VisibleTitles.for_list	web_input_path('ui', profile) != 'web_ingress'	web
 conversation_gate/model_middleware.py	_request	request.override(messages=messages, system_message=system, tools=[], tool_choice=None)	switch
 conversation_gate/model_middleware.py	text_model_stack	middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME	switch
+conversation_gate/room_delivery.py	_check_stored_input	row.id != value.delivery.id or row.conversation_id != context.conversation_id or row.user_id != context.user_id or (row.agent_id != context.agent_id) or (row.client_request_id != f'room:{row.id}') or (row.source != 'chat') or (row.delivery_key != value.delivery.delivery_key) or (row.sender_task_id != context.task_id) or (row.input_payload != value.payload) or (row.attachment_ids != []) or (row.checkpoint_id is not None) or (row.sender_run_id is not None) or (row.sender_conversation_id is not None) or (row.image_description_admission is not None) or (row.reply_state is not None) or (admission_policy_for_input(row, context) != value.policy)	separate-queue
+conversation_gate/room_delivery.py	_delivery_value	not isinstance(context, RoomExecutionContext) or context.access != 'execute'	separate-queue
+conversation_gate/room_delivery.py	_delivery_value	recheck_room_execution_locked(db, context)	separate-queue
+conversation_gate/room_delivery.py	record_room_input	source='chat'	separate-queue
+conversation_gate/room_delivery.py	verify_room_input	not isinstance(context, RoomExecutionContext) or row.id != context.input_id or row.run_id != context.run_id or (row.status not in {'pending', 'claimed'})	separate-queue
 conversation_gate/snapshot.py	_HistoryProjection.display	envelope.conversation_source in ('ui', 'draft')	web
 conversation_gate/snapshot.py	protect_run_metadata	run is None or run.status not in RUN_STATUS_VALUES or run.source not in ('chat', 'start')	web
 conversation_messages/service.py	_resume_chain	chain.c.source == 'resume'	private-only
 conversation_messages/service.py	_resume_chain	run.source != 'resume' or run.parent_run_id is None	private-only
+conversation_messages/service.py	recover_replies	Conversation.source == 'ui'	private-only
 conversation_messages/service.py	recover_replies	run.source == 'resume'	private-only
+conversation_messages/service.py	reply_for_run	Conversation.source == 'ui'	private-only
+conversation_messages/service.py	reply_for_run	isinstance(context, RoomExecutionContext)	private-only
+conversation_messages/service.py	send	isinstance(scope.context, RoomExecutionContext)	private-only
 conversation_messages/tools.py	send_tools_for_run	not cfg.conversation_messages or cfg.run_path != 'chat'	private-only
 conversation_reference/queries.py	_ordinary	Conversation.source == 'ui'	private-only
 conversation_runs/automatic.py	_streak	ConversationRun.source != 'resume'	room-worker
+conversation_runs/commands.py	_respond_input	cfg.run_path != 'chat' or cfg.org_context != context	room-resume
 conversation_runs/commands.py	_respond_input	cfg.run_path = await origin_run_path(db, parent)	mapper
+conversation_runs/commands.py	_respond_input	isinstance(context, RoomExecutionContext)	room-resume
+conversation_runs/commands.py	command_identity	isinstance(context, RoomExecutionContext)	room-resume
+conversation_runs/commands.py	command_identity	source != 'resume' or parent_run_id is None or conversation_id != context.conversation_id	room-resume
+conversation_runs/commands.py	load_command	isinstance(context, RoomExecutionContext)	room-resume
+conversation_runs/commands.py	load_command	isinstance(context, RoomExecutionContext)	room-resume
+conversation_runs/commands.py	load_command	row is None or row.source != 'resume' or run_id != context.run_id	room-resume
 conversation_runs/commands.py	store_command	not is_command(run.source) or (run.source == 'resume') != (run.parent_run_id is not None)	room-worker
 conversation_runs/commands.py	store_command	run.source == 'resume'	room-worker
 conversation_runs/inbox.py	StartedInput	source: str = 'chat'	separate-queue
 conversation_runs/inbox.py	_record_post	source='chat'	separate-queue
+conversation_runs/inbox.py	_require_sender	Conversation.source != ROOM_SOURCE	separate-queue
 conversation_runs/inbox.py	_require_sender	target.source == INDEPENDENT_JOB_SOURCE or sender.conversation_id in (None, target.id)	separate-queue
+conversation_runs/inbox.py	_require_sender	target.source == ROOM_SOURCE	separate-queue
+conversation_runs/inbox.py	inbox_gate_value	isinstance(post.context, RoomExecutionContext)	separate-queue
 conversation_runs/inbox.py	list_inbox	conversation.source == INDEPENDENT_JOB_SOURCE	separate-queue
 conversation_runs/inbox.py	list_inbox	queued.source == 'chat'	separate-queue
-conversation_runs/jobs.py	_hold_run	source == 'resume' and context.actor_id is not None	separate-queue
+conversation_runs/inbox.py	post_to_inbox	isinstance(post.context, RoomExecutionContext)	separate-queue
+conversation_runs/jobs.py	_bound_job_type	policy is None or policy != run_policy	switch
+conversation_runs/jobs.py	_bound_job_type	return room_job_type(row.admission_detector_version)	switch
+conversation_runs/jobs.py	_bound_job_type	row.conversation_source == ROOM_SOURCE	capable-worker
+conversation_runs/jobs.py	_hold_run	source == 'resume' and (not is_room) and (context.actor_id is not None)	capable-worker
+conversation_runs/jobs.py	_job_input_matches_room	row.conversation_source != ROOM_SOURCE	capable-worker
+conversation_runs/jobs.py	_state	context.type not in CHAT_JOBS or context.actor_id is None	capable-worker
+conversation_runs/jobs.py	_state	row.conversation_source == ROOM_SOURCE	capable-worker
+conversation_runs/jobs.py	_state	row.is_active or row.conversation_source == ROOM_SOURCE	capable-worker
+conversation_runs/jobs.py	enqueue_run	context.assignment_id if isinstance(context, RoomExecutionContext) else None	capable-worker
+conversation_runs/jobs.py	enqueue_run	isinstance(context, RoomExecutionContext) and (context.access != 'execute' or (context.run_id is not None and context.run_id != run_id) or (context.input_id is not None and context.input_id != input_id))	capable-worker
+conversation_runs/jobs.py	enqueue_run	not _job_input_matches_room(binding, input_id) or binding.room_assignment_id != (context.assignment_id if isinstance(context, RoomExecutionContext) else None)	capable-worker
+conversation_runs/jobs.py	register_jobs	CHAT_JOBS	capable-worker
+conversation_runs/jobs.py	room_job_type	LEGACY_GATED_ROOM_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_ROOM_RUN_JOB	capable-worker
+conversation_runs/jobs.py	room_job_type	return ROOM_RUN_JOB	capable-worker
+conversation_runs/site.py	<module>	CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)	capable-worker
+conversation_runs/site.py	<module>	GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v3'	capable-worker
+conversation_runs/site.py	<module>	LEGACY_GATED_ROOM_RUN_JOB: Final = 'conversation.room.run@v2'	capable-worker
+conversation_runs/site.py	<module>	ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB)	capable-worker
+conversation_runs/site.py	<module>	ROOM_RUN_JOB: Final = 'conversation.room.run@v1'	capable-worker
 conversation_runs/site.py	requires_task_worker	source != INDEPENDENT_JOB_SOURCE	room-worker
+conversation_runs/site.py	run_worker_alive	job_type in CHAT_JOBS	capable-worker
+conversation_runs/site.py	runs_held_by_workers	job_type in CHAT_JOBS	capable-worker
+conversation_runs/site.py	runs_held_by_workers	or_(and_(Job.type.in_(CHAT_JOBS), Job.idempotency_key.in_(keys)), and_(Job.type == API_JOB, Job.resource_id.in_(keys)))	capable-worker
+conversation_runs/site.py	runs_held_by_workers	run_key and (job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS) or leased or await run_worker_alive(platform, job_type))	capable-worker
 conversation_runs/sources.py	web_input_path	conversation_source == ROOM_SOURCE	web
 conversation_runs/sources.py	web_input_path	conversation_source in ('ui', 'draft') and runtime_profile == 'standard'	web
 credentials/company_use.py	company_credential_usable	run_source='CHAT'	credential
 credentials/run_resolution.py	RunCredentialResolver._company	self.db is None or not await company_credential_usable(self.db, credential, user_id=self.subject.account_user_id, org_id=ctx.org_id, tenant_id=ctx.tenant_id, run_source=self.subject.principal.run_source, authz=self.authz)	credential
+credentials/run_resolution.py	RunCredentialResolver._resolved	credential.updated_at.isoformat() if isinstance(self.subject.context, RoomExecutionContext) else None	credential
 credentials/run_subject.py	<module>	_SOURCES: dict[str, RunSource] = {'chat': 'CHAT', 'trigger': 'TRIGGER', 'channel': 'CHANNEL', 'subagent': 'SUBAGENT', 'workflow': 'WORKFLOW'}	credential
 credentials/run_subject.py	subject_for_agent	AgentRunSource.require(identity.source)	mapper
 credentials/run_subject.py	subject_for_agent	_SOURCES[AgentRunSource.require(identity.source)]	mapper
 credentials/service.py	write_audit_log	source='api'	other
+guardrails/pinning.py	_latest_pinned	admission_policy_for_run(parent.metadata_json, context.tenant_id) is not None	room-lineage
+guardrails/pinning.py	_latest_pinned	admitted is None or admitted != pinned.conversation_gate	room-lineage
+guardrails/pinning.py	_latest_pinned	isinstance(context, RoomExecutionContext)	room-lineage
+guardrails/pinning.py	_latest_pinned	isinstance(record, dict)	room-lineage
+guardrails/pinning.py	_latest_pinned	isinstance(record, dict)	room-lineage
+guardrails/pinning.py	_latest_pinned	join: RoomAssignmentRun.parent_run_id == ConversationRun.id	room-lineage
+guardrails/pinning.py	_latest_pinned	not isinstance(record, dict)	room-lineage
+guardrails/pinning.py	_latest_pinned	parent is None	room-lineage
+guardrails/pinning.py	_latest_pinned	parent_gate is not None	room-lineage
+guardrails/pinning.py	_latest_pinned	parent_run_id is None or context.run_id != run_id or context.conversation_id != conversation_id	room-lineage
+guardrails/pinning.py	_latest_pinned	parent_run_id is not None	room-lineage
+guardrails/pinning.py	_latest_pinned	parent_run_id is not None	room-lineage
+guardrails/pinning.py	_latest_pinned	recheck_room_execution(db, context)	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.conversation_id == conversation_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.conversation_id == conversation_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.conversation_id == conversation_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.id != run_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.id == parent_run_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.id == parent_run_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: ConversationRun.status == 'interrupted'	room-lineage
+guardrails/pinning.py	_latest_pinned	where: RoomAssignmentRun.assignment_id == context.assignment_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: RoomAssignmentRun.binding_id == context.binding_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: RoomAssignmentRun.run_id == run_id	room-lineage
+guardrails/pinning.py	_latest_pinned	where: private_run_predicate(context)	room-lineage
+guardrails/pinning.py	_latest_pinned	where: private_run_predicate(context)	room-lineage
+guardrails/pinning.py	queue_admission_policy	conversation_source != 'room' or not isinstance(context, RoomExecutionContext)	separate-queue
+guardrails/pinning.py	queue_admission_policy	conversation_source == 'room' or isinstance(context, RoomExecutionContext)	separate-queue
 guardrails/pinning.py	queue_admission_policy	row.source == 'chat' and conversation_source in {'draft', 'ui'}	web
+guardrails/pinning.py	queue_admission_policy	row.source == 'resume' and row.status == 'claimed'	separate-queue
 guardrails/pinning.py	queue_admission_policy	web_input_path(conversation_source, profile) == 'web_ingress' and (await current_web_ingress_policy(db, context.tenant_id)).mode != 'off'	web
+jobs/service.py	owned_job	Conversation.source != ROOM_SOURCE	private-read
+jobs/service.py	owned_job	Job.type.not_in(ROOM_JOBS)	private-read
+jobs/service.py	owned_job	ref.type in CHAT_JOBS	capable-worker
+jobs/worker.py	Worker._run.watch_deadline	claim.type in CHAT_JOBS	capable-worker
+marketplace/skill_runtime.py	build_skill_runtime_context	cfg.room_execution is not None	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	cfg.room_execution is not None	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	room	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	room	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	room	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	room and (plan is None or plan.subject.context != cfg.org_context or plan.subject.account_user_id != user_uuid or (str(plan.agent.id) != cfg.agent_id))	credential
+marketplace/skill_runtime.py	resolve_runtime_credentials	room and plan is not None	credential
 mcp/apps.py	is_ui_resource_uri	parsed.scheme == 'ui' and bool(parsed.netloc or parsed.path)	other
 mcp/apps_binding_store.py	authorize_binding	current_meta is None or current_meta['ui'].get('resourceUri') != binding.resource_uri	other
 mcp/apps_binding_store.py	mint_invocation_binding	tool_meta is None or not is_ui_resource_uri(draft.resource_uri) or tool_meta['ui'].get('resourceUri') != draft.resource_uri or (not tool_allows_visibility(tool_meta, 'model'))	other
-models/approval_request.py	<module>	APPROVAL_SOURCES: Final = ('chat', 'trigger', 'api', 'subagent', 'workflow', 'registration')	approval
+mcp/decisions.py	record	execution_conversation_id=context.conversation_id	room-audit-feed
+models/approval_request.py	<module>	APPROVAL_SOURCES: Final = ('chat', 'trigger', 'api', 'subagent', 'workflow', 'registration', 'room')	approval
 models/approval_request.py	<module>	_in('source', APPROVAL_SOURCES)	switch
 models/approval_request.py	ApprovalRequest	CheckConstraint(SOURCE_CHECK, name='ck_approval_requests_source')	switch
 models/conversation.py	<module>	AGENT_BUILDER_SOURCE = 'agent_builder'	panel
@@ -326,15 +968,22 @@ services/ag_ui_web_gate.py	prepare_web_intake	conversation.source not in ('ui', 
 services/ag_ui_web_gate.py	prepare_web_intake	profile is None or web_input_path(conversation.source, profile) != 'web_ingress'	web
 services/ag_ui_web_gate.py	recheck_web_intake	intake.agent_id != conversation.agent_id or web_input_path(conversation.source, runtime_profile) != intake.scope.path	web
 services/agent_execution_acceptance.py	<module>	type EnvelopeKind = Literal['api', 'trigger', 'workflow']	envelope
+services/agent_execution_acceptance.py	_accept_execution	operation is None	room-proof
+services/agent_execution_acceptance.py	_accept_execution	request.source == 'chat'	room-proof
+services/agent_execution_acceptance.py	_accept_execution	request.source == 'chat'	room-proof
+services/agent_execution_acceptance.py	_accept_execution	room_admission is not None	room-proof
+services/agent_execution_acceptance.py	_accept_execution	room_admission=room_admission	room-proof
+services/agent_execution_acceptance.py	_accept_execution	run.source == 'resume'	room-proof
+services/agent_execution_acceptance.py	_admit_room_execution	issue_room_run_admission(db, proof, context, operation)	room-proof
+services/agent_execution_acceptance.py	_admit_room_execution	not isinstance(context, RoomExecutionContext)	room-proof
+services/agent_execution_acceptance.py	_admit_room_execution	source='chat'	room-proof
 services/agent_execution_acceptance.py	_validated_envelope	envelope is None or envelope.kind != request.source	envelope
 services/agent_execution_acceptance.py	_validated_envelope	request.source == 'api'	envelope
 services/agent_execution_acceptance.py	_validated_envelope	request.source == 'chat'	envelope
 services/agent_execution_acceptance.py	_validated_envelope	request.source == 'workflow'	envelope
-services/agent_execution_acceptance.py	accept_owned_execution	operation is None	envelope
-services/agent_execution_acceptance.py	accept_owned_execution	request.source == 'chat'	envelope
-services/agent_execution_acceptance.py	accept_owned_execution	request.source == 'chat'	envelope
+services/agent_execution_acceptance.py	accept_owned_execution	isinstance(request.context, RoomExecutionContext)	room-proof
 services/agent_execution_acceptance.py	accept_owned_execution	request.source in ('chat', 'channel')	envelope
-services/agent_execution_acceptance.py	accept_owned_execution	run.source == 'resume'	envelope
+services/agent_execution_acceptance.py	admit_chat_execution	isinstance(request.context, RoomExecutionContext)	room-proof
 services/agent_execution_acceptance.py	admit_chat_execution	request.source != 'chat'	envelope
 services/agent_invocation_service.py	<module>	InvocationSource = Literal['chat', 'trigger', 'api', 'workflow']	origin
 services/agent_invocation_service.py	_source_to_agent_run_source	source == 'api'	mapper
@@ -346,6 +995,19 @@ services/agent_invocation_service.py	build_agent_config_for_loaded_agent	source 
 services/assistant_conversation.py	_create_conversation	source=ASSISTANT_EDIT_SOURCE	panel
 services/assistant_conversation.py	require_assistant_conversation	conversation.source != ASSISTANT_EDIT_SOURCE or conversation.agent_id != carrier_id(context, 'assistant-edit') or target is None or (panel not in ('settings', 'global')) or (conversation.id != _conversation_id(context, target, panel))	panel
 services/assistant_conversation.py	resolve_assistant_graph_config	run_path='assistant_edit'	panel
+services/audit_org_scope.py	references_room_execution	(conversation := _uuid(conversation_id)) is not None	room-audit-feed
+services/audit_org_scope.py	references_room_execution	(run := _uuid(run_id)) is not None	room-audit-feed
+services/audit_org_scope.py	references_room_execution	await db.scalar(select(or_(*candidates)).execution_options(autoflush=False)) is True	room-audit-feed
+services/audit_org_scope.py	references_room_execution	join: ConversationRun.conversation_id == Conversation.id	room-audit-feed
+services/audit_org_scope.py	references_room_execution	not candidates	room-audit-feed
+services/audit_org_scope.py	references_room_execution	where: Conversation.id == conversation	room-audit-feed
+services/audit_org_scope.py	references_room_execution	where: Conversation.source == ROOM_SOURCE	room-audit-feed
+services/audit_org_scope.py	references_room_execution	where: ConversationRun.id == run	room-audit-feed
+services/audit_service.py	list_events	stmt = stmt.where(AuditEvent.target_type != ROOM_EXECUTION_TARGET, *conditions)	switch
+services/audit_service.py	record_event	await references_room_execution(db, conversation, run_id)	room-audit-feed
+services/audit_service.py	record_event	conversation = target_id if target_type == 'conversation' else execution_conversation_id	switch
+services/audit_service.py	record_event	references_room_execution(db, conversation, run_id)	room-audit-feed
+services/audit_service.py	record_event	target_type = ROOM_EXECUTION_TARGET	switch
 services/authorized_runtime.py	<module>	RunPath = Literal['chat', 'trigger', 'api', 'subagent']	origin
 services/builder_conversation.py	bind_builder_conversation	source=AGENT_BUILDER_SOURCE	panel
 services/builder_conversation.py	require_builder_conversation	conversation.source != AGENT_BUILDER_SOURCE or conversation.agent_id != carrier_id	panel
@@ -370,9 +1032,15 @@ services/chat/messages.py	list_messages_from_checkpointer	conversation.source ==
 services/chat/secrets.py	collect_conversation_secret_values	source=AgentRunSource.CHAT	credential
 services/chat/transcript.py	read_transcript	conv.source in DEDICATED_CHAT_SOURCES	private-read
 services/chat/transcript.py	read_transcript	conv.source in PRIVATE_CHAT_SOURCES	private-read
+services/chat_notification_access.py	_authorized_destinations	Conversation.source != ROOM_SOURCE	notification
 services/chat_notification_access.py	_authorized_destinations	or_(and_(goal.conversation_id == ref.conversation_id, same_private_scope(goal, ref), goal.version == ref.goal_version, goal.revision == ref.goal_revision, intent.goal_id == ref.goal_id, intent.goal_version == ref.goal_version, intent.goal_revision == ref.goal_revision, intent.run_id == ref.run_id, intent.kind == goal.status, or_(and_(ref.kind == 'chat_goal.completed', goal.status == 'completed'), and_(ref.kind == 'chat_goal.blocked', goal.status == 'blocked'))), and_(ref.kind == 'chat_task.completed', Conversation.source == 'independent_job', ConversationRun.status == 'completed', or_(ref.artifact_id.is_(None), and_(artifact.agent_id == ConversationRun.agent_id, artifact_authored_by_run(ConversationRun.id)))))	notification
-services/chat_notification_approval.py	publish_goal_approval	Conversation.source != 'independent_job'	notification
-services/chat_notification_approval.py	publish_goal_approval	request is None or request.kind != 'tool' or request.source != 'chat' or (request.status != 'pending') or (service.aware(request.expires_at) <= service.now()) or (request.tenant_id != ref.tenant_id) or (request.org_id != ref.org_id) or (request.conversation_id != ref.conversation_id) or (request.subject_user_id != ref.user_id) or (request.decider_user_id != ref.user_id)	notification
+services/chat_notification_access.py	personal_work_notice_scope	Conversation.source != ROOM_SOURCE	notification
+services/chat_notification_access.py	personal_work_notice_scope	parent.source != ROOM_SOURCE	notification
+services/chat_notification_access.py	resolve_work_destination	Conversation.source != ROOM_SOURCE	notification
+services/chat_notification_approval.py	publish_goal_approval	Conversation.source.not_in((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE))	notification
+services/chat_notification_approval.py	publish_goal_approval	request is None or request.kind != 'tool' or request.source != 'chat' or (request.room_assignment_id is not None) or (request.status != 'pending') or (service.aware(request.expires_at) <= service.now()) or (request.tenant_id != ref.tenant_id) or (request.org_id != ref.org_id) or (request.conversation_id != ref.conversation_id) or (request.subject_user_id != ref.user_id) or (request.decider_user_id != ref.user_id)	notification
+services/chat_notification_outbox.py	_enqueue	source == ROOM_SOURCE	notification
+services/chat_resource_context.py	ChatResourceContextResolver._require_personal_destination	destination.source == ROOM_SOURCE	private-only
 services/child_task_read_bindings.py	_page_epoch	Conversation.source == conversation.source	no-child
 services/child_task_read_bindings.py	_page_epoch	or_(ConversationRun.run_source == 'CHAT', and_(ConversationRun.run_source.is_(None), Conversation.source == 'ui', ConversationRun.source.in_(('chat', 'start', 'edit', 'regenerate', 'resume'))))	no-child
 services/child_task_read_bindings.py	_resume_relatives	chain.c.source == 'resume'	no-child
@@ -385,7 +1053,8 @@ services/child_tasks_api.py	allow_legacy_child_details	ConversationRun.run_sourc
 services/child_tasks_api.py	allow_legacy_child_details	conversation.source == INDEPENDENT_JOB_SOURCE or await child_instructions_allowed(db, context)	no-child
 services/conversation_agent_context.py	_resolve_skill_builder_agent_context	source=AgentRunSource.CHAT	origin
 services/conversation_agent_context.py	async_subagent_targets	not chosen or not subagents or conv.source not in {'ui', 'draft'} or (conv.side_chat_parent_id is not None) or (not settings.inbox_agent_sources_enabled) or ((await effective_setting(db, AGENTS_ASYNC_SUBAGENTS, context)).value is not True)	no-child
-services/conversation_agent_context.py	resolve_agent_context	archive_days=archive_days	switch
+services/conversation_agent_context.py	resolve_agent_context	agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD)	room-actor
+services/conversation_agent_context.py	resolve_agent_context	archive_days = 0	switch
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.conversation_messages and settings.inbox_agent_sources_enabled and ((await effective_setting(db, CONVERSATION_MESSAGES, context)).value is True)	private-only
 services/conversation_agent_context.py	resolve_agent_context	conv.source == 'ui' and runtime_policy.effective.past_conversations and ((await effective_setting(db, CHAT_PAST_CONVERSATIONS, context)).value is True)	private-only
 services/conversation_agent_context.py	resolve_agent_context	conv.source == AGENT_BUILDER_SOURCE or agent.runtime_profile == AGENT_RUNTIME_PROFILE_BUILDER	panel
@@ -393,13 +1062,22 @@ services/conversation_agent_context.py	resolve_agent_context	conv.source == ASSI
 services/conversation_agent_context.py	resolve_agent_context	conv.source == INDEPENDENT_JOB_SOURCE	independent
 services/conversation_agent_context.py	resolve_agent_context	conv.source == INDEPENDENT_JOB_SOURCE	independent
 services/conversation_agent_context.py	resolve_agent_context	conv.source == WORKFLOW_EDIT_SOURCE or agent.runtime_profile == AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT	panel
-services/conversation_agent_context.py	resolve_agent_context	conv.source not in PRIVATE_CHAT_SOURCES	no-personal
 services/conversation_agent_context.py	resolve_agent_context	include_subagents and (not cfg.independent_job)	switch
 services/conversation_agent_context.py	resolve_agent_context	live_tool_grants(db, conversation_id)	switch
-services/conversation_agent_context.py	resolve_agent_context	settings.inbox_agent_sources_enabled or (conv.source != INDEPENDENT_JOB_SOURCE and (await effective_setting(db, CHAT_STEER, context)).value is True)	room-steer
+services/conversation_agent_context.py	resolve_agent_context	load_execution_conversation(db, conversation_id, context)	room-proof
+services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
+services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
+services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
+services/conversation_agent_context.py	resolve_agent_context	not room	room-runtime
+services/conversation_agent_context.py	resolve_agent_context	not room and (settings.inbox_agent_sources_enabled or (conv.source != INDEPENDENT_JOB_SOURCE and (await effective_setting(db, CHAT_STEER, context)).value is True))	room-steer
+services/conversation_agent_context.py	resolve_agent_context	not room and conv.source not in PRIVATE_CHAT_SOURCES	no-personal
+services/conversation_agent_context.py	resolve_agent_context	record_credential_ids=room	credential
+services/conversation_agent_context.py	resolve_agent_context	resolved_llm_credential_version() if room else None	credential
+services/conversation_agent_context.py	resolve_agent_context	room and user.id != context.user_id	room-actor
 services/conversation_agent_context.py	resolve_agent_context	source=AgentRunSource.CHAT	origin
 services/conversation_agent_context.py	resolve_agent_context	specs_for_agent(db, context, agent.id)	switch
-services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')(chat_service.build_effective_prompt(agent), user)	switch
+services/conversation_agent_context.py	resolve_agent_context	str(agent.model.default_credential_id) if room and agent.model.default_credential_id else None	credential
+services/conversation_agent_context.py	resolve_agent_context	stream_attr('with_user_display_name_context')(effective_prompt, user)	switch
 services/conversation_archive_public_text.py	load_archive_public_text	ConversationRun.source.in_(('start', 'chat', 'edit'))	retain
 services/conversation_continuation_gate.py	_require_unprotected_web_policy	web_input_path(conversation.source, profile) != 'web_ingress'	web
 services/conversation_continuation_gate.py	protected_fork_producers	conversation.source not in {'ui', 'draft'}	web
@@ -420,13 +1098,21 @@ services/conversation_goal_worker.py	capture_new_run	run.run_source == 'CHAT' an
 services/conversation_goal_worker.py	capture_new_run	run.source != 'resume'	no-goal
 services/conversation_goal_worker.py	capture_new_run	run.source in {'chat', 'start', 'resume'} and await goal_enabled(db, conversation)	no-goal
 services/conversation_goal_worker.py	capture_new_run	run.source in {'edit', 'regenerate'}	no-goal
+services/conversation_goal_worker.py	configure_goal_runtime	cfg.room_execution is not None	no-goal
 services/conversation_resume_execution.py	resume_conversation	cfg.run_path = await origin_run_path(db, parent_run)	mapper
 services/conversation_resume_execution.py	resume_conversation	source='chat'	room-worker
+services/conversation_run_cancellation_recovery.py	finalize_workerless_cancel_before_start	bound_input is not None and conversation.source != ROOM_SOURCE	room-recovery
+services/conversation_run_creation.py	create_run	isinstance(context, RoomExecutionContext)	room-proof
 services/conversation_run_creation.py	create_run_from_locked_proof	ConversationRun.source == 'resume'	fresh-room
 services/conversation_run_creation.py	create_run_from_locked_proof	attribution is None or attribution.run_source == 'CHAT'	fresh-room
 services/conversation_run_creation.py	create_run_from_locked_proof	conversation.source == INDEPENDENT_JOB_SOURCE	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	conversation.source == ROOM_SOURCE	room-proof
+services/conversation_run_creation.py	create_run_from_locked_proof	isinstance(context, RoomExecutionContext) or room_admission is not None	room-proof
 services/conversation_run_creation.py	create_run_from_locked_proof	not new_child and (not follow_up) and (source != 'resume' or parent_run_id is None)	fresh-room
 services/conversation_run_creation.py	create_run_from_locked_proof	parent_run_id is not None and source == 'resume'	fresh-room
+services/conversation_run_creation.py	create_run_from_locked_proof	require_room_run_admission(room_admission, proof, context, conversation_id=conversation.id, agent_id=agent_id, source=source, input_preview=input_preview, parent_run_id=parent_run_id, interrupt_id=interrupt_id, metadata=metadata, allow_legacy_resume=allow_legacy_resume, attribution=attribution)	room-proof
+services/conversation_run_creation.py	create_run_from_locked_proof	room_admission is None and latest.interrupt_id and (latest.interrupt_id != interrupt_id)	room-proof
+services/conversation_run_creation.py	create_run_from_locked_proof	room_admission is not None	room-proof
 services/conversation_run_creation.py	create_run_from_locked_proof	source != 'resume'	fresh-room
 services/conversation_run_creation.py	create_run_from_locked_proof	source == 'chat' and (metadata or {}).get(INBOX_SOURCE_KEY) == PARENT_INSTRUCTION and ('queue_input_id' in (metadata or {}))	fresh-room
 services/conversation_run_creation.py	create_run_from_locked_proof	source == 'resume'	fresh-room
@@ -435,24 +1121,65 @@ services/conversation_run_creation.py	create_run_from_locked_proof	source in {'c
 services/conversation_run_creation_persistence.py	_unstarted_independent_handoff	Conversation.source == INDEPENDENT_JOB_SOURCE	room-worker
 services/conversation_run_creation_persistence.py	_unstarted_independent_handoff	and_(run.status == 'queued', run.source == 'start', run.run_source == 'CHAT', run.parent_run_id.is_(None), run.worker_instance_id.is_(None), run.owner_generation == 0, run.owner_token.is_(None), run.started_at.is_(None), run.heartbeat_at.is_(None), run.completed_at.is_(None), run.cancel_requested_at.is_(None), run.runtime_materialized_at.is_(None), run.runtime_materialization_sha256.is_(None), run.recovery_model_attempts.is_(None), run.last_event_id.is_(None), ~tool_receipt, accepted)	room-worker
 services/conversation_run_creation_persistence.py	_unstarted_independent_handoff	item.source == 'chat'	room-worker
+services/conversation_run_creation_persistence.py	_worker_job_for_run	Job.type.in_(CHAT_JOBS)	capable-worker
+services/conversation_run_creation_persistence.py	finalize_run_outputs_for_status	conversation is None or conversation.source == ROOM_SOURCE	hide-files
 services/conversation_run_creation_persistence.py	mark_stale_active_runs	stale_resumes is not None and run.source == 'resume' and (run.tenant_id is not None) and (run.org_id is not None)	room-worker
 services/conversation_run_delivery.py	_forget_refused_input	run.source == 'regenerate' and refused_preview	private-write
 services/conversation_run_execution.py	_run_conversation	cfg.conversation_gate is not None and cfg.conversation_gate.mode != 'off' and (cfg.run_path == 'chat')	privacy
+services/conversation_run_execution.py	_run_conversation	cfg.room_execution is None	privacy
+services/conversation_run_execution.py	_run_conversation	private_callbacks and moldy_source == 'resume' and terminal_status_committed	privacy
+services/conversation_run_execution.py	_run_conversation	private_callbacks and terminal_status_committed and (effective_status == 'completed') and (moldy_source == 'chat')	privacy
+services/conversation_run_execution.py	_run_conversation	room_prestart and isinstance(exc, AppError) and (exc.status in {403, 404})	privacy
+services/conversation_run_execution.py	_run_conversation	room_prestart and isinstance(exc, AppError) and room_start_deferred(exc)	privacy
 services/conversation_run_execution.py	_run_conversation	run_path=cfg.run_path	cache
-services/conversation_run_owned_start.py	prepare_owned_start	cfg.run_path in {'chat', 'channel'}	privacy
+services/conversation_run_execution.py	_run_conversation	start is None and fence is None and (cfg.room_execution is not None)	privacy
+services/conversation_run_execution.py	_run_conversation._finalize_run_status	{'persist_resume_outputs': partial(persist_completed_outputs, run_id, cfg.org_context, cfg.secret_values)} if private_callbacks and moldy_source == 'resume' else {}	privacy
+services/conversation_run_execution.py	_settle_personal_conversation	cfg.room_execution is not None	private-only
+services/conversation_run_owned_start.py	prepare_owned_start	cfg.run_path in {'chat', 'channel'}	room-recovery
 services/conversation_run_owned_start.py	prepare_owned_start	settings.chat_run_recovery_enabled and moldy_source in {'chat', 'start'} and (cfg.run_path == 'chat') and (cfg.runtime_profile == 'standard') and (not attachment_ids) and (config_transform is None) and (executor_fn is execute_agent_stream_langgraph) and _ordinary_user_input(input_payload)	room-recovery
-services/conversation_run_prepared_recovery.py	_candidates	Conversation.source == INDEPENDENT_JOB_SOURCE	room-worker
+services/conversation_run_owned_start.py	prepare_owned_start	transition = partial(_transition_to_running, require_owner_fence=True)	switch
+services/conversation_run_prepared_denied_recovery.py	terminalize_denied_orphan	run.status == 'canceling' and row.conversation_source != ROOM_SOURCE	room-recovery
+services/conversation_run_prepared_recovery.py	_candidates	Conversation.source.in_((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE))	room-recovery
+services/conversation_run_prepared_recovery.py	_terminalize	room_context_for_run(db, row.id, conversation_id=row.conversation_id)	room-recovery
+services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == ROOM_SOURCE	room-recovery
+services/conversation_run_prepared_recovery.py	_terminalize	row.conversation_source == ROOM_SOURCE	room-recovery
+services/conversation_run_prepared_recovery.py	_terminalize	run.status == 'canceling' and row.conversation_source != ROOM_SOURCE	room-recovery
+services/conversation_run_queue_claim.py	claim_next_input	(ConversationRunInput.id == context.input_id,) if isinstance(context, RoomExecutionContext) else ()	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	(~inbox_runs.automatic_input(),) if capped else ()	separate-queue
 services/conversation_run_queue_claim.py	claim_next_input	conversation.source == INDEPENDENT_JOB_SOURCE	separate-queue
-services/conversation_run_queue_claim.py	claim_next_input	settings.inbox_agent_sources_enabled and conversation.source != INDEPENDENT_JOB_SOURCE and await inbox_runs.limit_reached(db, conversation_id, context)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	isinstance(context, RoomExecutionContext)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	isinstance(context, RoomExecutionContext)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	isinstance(context, RoomExecutionContext)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	isinstance(context, RoomExecutionContext)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	isinstance(context, RoomExecutionContext)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	isinstance(context, RoomExecutionContext) and await room_conversation_busy(db, context)	separate-queue
+services/conversation_run_queue_claim.py	claim_next_input	settings.inbox_agent_sources_enabled and (not isinstance(context, RoomExecutionContext)) and (conversation.source != INDEPENDENT_JOB_SOURCE) and await inbox_runs.limit_reached(db, conversation_id, context)	separate-queue
 services/conversation_run_queue_claim.py	claim_next_input	source='chat'	separate-queue
 services/conversation_run_queue_claim.py	claim_next_input	version is not None and queued.source == 'chat' and (conversation.active_branch_checkpoint_id is None) and (queued.checkpoint_id is None)	separate-queue
-services/conversation_run_queue_launch.py	_fail_claimed_input	run.source == 'resume' and run.org_id is not None and (run.tenant_id is not None)	separate-queue
+services/conversation_run_queue_launch.py	_defer_room_start	source != ROOM_SOURCE or not isinstance(error, AppError) or (not room_start_deferred(error))	separate-queue
+services/conversation_run_queue_launch.py	_fail_claimed_input	identity.conversation_source != ROOM_SOURCE and run.source == 'resume' and (run.org_id is not None) and (run.tenant_id is not None)	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	Conversation.source == identity.conversation_source	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	_defer_room_start(exc, identity.conversation_source, expected_run_id)	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	_defer_room_start(exc, identity.conversation_source, expected_run_id) or exc.code == 'authz_unavailable'	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source != ROOM_SOURCE or exc.status not in {403, 404}	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE and run.status != 'queued'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	resolved.runtime_profile != 'standard' or resolved.run_path != 'chat'	separate-queue
+services/conversation_run_queue_mutations.py	require_queue_executable	isinstance(context, RoomExecutionContext) or exc.code == 'AGENT_ARCHIVED'	separate-queue
 services/conversation_run_queue_persistence.py	enqueue_input_with_result	conversation.source == INDEPENDENT_JOB_SOURCE and (not job_child)	separate-queue
 services/conversation_run_queue_persistence.py	enqueue_input_with_result	submitted_checkpoint is not None and existing.source == 'chat' and await db.scalar(select(bound_ag_ui_input(context, conversation.id, existing.id)))	separate-queue
 services/conversation_run_queue_persistence.py	persist_direct_input	source='chat'	separate-queue
 services/conversation_run_queue_promotion.py	apply_pending_input	queued.source != 'chat' or queued.priority >= _INTERRUPT_PRIORITY or queued.checkpoint_id is not None or queued.input_payload.keys() - {'messages', INTERNAL_RESOURCE_CONTEXT_KEY} or (not isinstance(messages, list)) or (len(messages) != 1)	separate-queue
+services/conversation_run_queue_worker.py	dispatch_next_for_conversation	CHAT_JOBS	capable-worker
+services/conversation_run_queue_worker.py	dispatch_next_for_conversation	room_context_for_input(db, room_input_id, conversation_id=conversation_id)	separate-queue
+services/conversation_run_queue_worker.py	dispatch_next_for_conversation	source == ROOM_SOURCE	separate-queue
+services/conversation_run_queue_worker.py	dispatch_next_for_conversation	source == ROOM_SOURCE	separate-queue
+services/conversation_run_queue_worker_metadata.py	authorize_queue_target	identity.conversation_source == ROOM_SOURCE	separate-queue
+services/conversation_run_queue_worker_metadata.py	authorize_queue_target	room_context_for_run(db, run.id, input_id=identity.id, conversation_id=identity.conversation_id)	separate-queue
+services/conversation_run_recovery.py	_recover	room_context_for_run(db, row.id, conversation_id=row.conversation_id)	room-recovery
+services/conversation_run_recovery.py	_recover	row.conversation_source == ROOM_SOURCE	room-recovery
+services/conversation_run_recovery.py	_require_room_recovery_admission	not isinstance(context, RoomExecutionContext) or context.run_id != run.id or context.input_id is None	room-recovery
 services/conversation_run_service.py	_resume_exists	resume.source == 'resume'	room-worker
 services/conversation_run_service.py	readable_conversation_run_ids	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
 services/conversation_run_steer_events.py	RunSteerReceiptFeed.for_chat	source not in {'chat', 'start', 'resume', 'edit', 'regenerate', 'recovery'}	room-steer
@@ -464,7 +1191,10 @@ services/conversation_run_steers.py	claim_steers_for_model	room.source == INDEPE
 services/conversation_run_steers.py	get_conversation_steer_watermarks	and_(steer_queue_input_scope(), queued.status == 'claimed', queued.source.in_(('chat', 'steer')))	room-steer
 services/conversation_run_steers.py	get_conversation_steer_watermarks	and_(steer_queue_successor_scope(), run.source == 'chat')	room-steer
 services/conversation_run_steers.py	lock_steer_conversation	conversation.source == INDEPENDENT_JOB_SOURCE and (not job_child)	room-steer
+services/conversation_run_transitions.py	_transition_to_running	isinstance(target.conversation.context, RoomExecutionContext)	room-worker
 services/conversation_run_transitions.py	_transition_to_running	recovery_config is not None and run.source in {'chat', 'start'} and (run.runtime_materialized_at is None) and run.org_id and run.tenant_id	room-recovery
+services/conversation_run_transitions.py	_transition_to_running	require_owner_fence or isinstance(target.conversation.context, RoomExecutionContext)	room-worker
+services/conversation_run_worker.py	start_conversation_run	cfg.room_execution is not None or error.code == 'AGENT_ARCHIVED'	room-worker
 services/conversation_run_worker.py	start_conversation_run	conversation is None or cfg.independent_job != (conversation.source == INDEPENDENT_JOB_SOURCE)	room-worker
 services/conversation_run_worker.py	start_conversation_run	conversation.source == INDEPENDENT_JOB_SOURCE	room-worker
 services/conversation_side_chat_service.py	get_or_create_side_chat	parent.source == INDEPENDENT_JOB_SOURCE	no-side
@@ -472,9 +1202,12 @@ services/conversation_side_chat_service.py	get_or_create_side_chat	parent.source
 services/conversation_side_chat_service.py	get_or_create_side_chat	source='side_chat'	no-side
 services/conversation_side_chat_service.py	promote_side_chat	conversation.source != 'side_chat'	no-side
 services/conversation_side_chat_service.py	promote_side_chat	conversation.source = 'ui'	no-side
+services/conversation_stream_persistence.py	build_artifact_recorder	not cfg.agent_id or cfg.room_execution is not None	hide-files
+services/conversation_stream_persistence.py	finalize_trace	conversation.source != ROOM_SOURCE	hide-files
 services/e2e_mcp_apps_fixture_service.py	create_fixture_records	source='chat'	fixture
 services/goal_sandbox_policy.py	_conversation	conversation is None or conversation.agent_id != agent_id or conversation.source != 'ui' or (conversation.side_chat_parent_id is not None) or (conversation.agent_lifecycle_state != 'active')	no-goal
 services/goal_sandbox_policy.py	resolve_goal_sandbox_scope	run is None or run.org_id is None or run.tenant_id != ctx.tenant_id or (run.conversation_id != conversation_id) or (run.agent_id is None) or (run.agent_id != ctx.agent_id) or (run.run_source != 'CHAT') or (run.invoker_type != 'user')	no-goal
+services/independent_job_notifications.py	job_can_receive	Conversation.source != ROOM_SOURCE	notification
 services/independent_job_notifications.py	lock_job_for_terminal	Conversation.source == INDEPENDENT_JOB_SOURCE	independent
 services/independent_job_runs.py	job_run_lineage	Conversation.source == INDEPENDENT_JOB_SOURCE	independent
 services/independent_job_runs.py	job_run_lineage	Conversation.source == INDEPENDENT_JOB_SOURCE	independent
@@ -496,22 +1229,30 @@ services/independent_jobs.py	list_independent_jobs	run.status in {'running', 'co
 services/independent_jobs.py	list_independent_jobs	run_id and result.enabled and (conversation.source in {'ui', 'draft'}) and (not conversation.side_chat_parent_id)	independent
 services/mcp_apps_service.py	call_bound_tool	call_mcp_tool_once(transport=context.server.transport, url=context.server.url, headers=auth.headers, tool_name=tool.name, arguments=arguments)	switch
 services/mcp_apps_service.py	read_widget_result	tool_meta is None or tool_meta['ui'].get('resourceUri') != binding.resource_uri or redact_protocol_data('resources/read', binding.resource_uri, secret_values=secrets) != binding.resource_uri	other
+services/memory_consolidation.py	gather	Conversation.source != ROOM_SOURCE	no-personal
 services/memory_policy.py	decide_record_write	run_path != 'chat'	no-personal
 services/memory_policy.py	decide_record_write	run_path == 'trigger'	no-personal
 services/memory_recall.py	_recall_root	current.source == 'resume' or (current.run_source or '').lower() == 'resume'	no-personal
 services/memory_recall.py	run_inputs	and_(input_bound_to_run(), queued.agent_id == ConversationRun.agent_id, queued.source == 'chat', queued.status == 'claimed')	no-personal
+services/memory_service.py	_validate_source_conversation	isinstance(context, RoomExecutionContext)	no-personal
 services/memory_service.py	create_memory_record	run_path=run_path	no-personal
 services/memory_service.py	record_revision	run_path=run_path	no-personal
+services/memory_service.py	search_memories	isinstance(context, RoomExecutionContext)	no-personal
 services/memory_service.py	trigger_of_run	first is None or first.run_source != 'TRIGGER'	no-personal
 services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
+services/memory_writes.py	write_memory	isinstance(context, RoomExecutionContext) or not attached	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/prepared_conversation_start.py	_start_prepared	source=AgentRunSource.CHAT	room-worker
+services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	(room or cfg.room_execution) and (cfg.org_context != request.context or cfg.run_path != 'chat')	room-proof
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	await child_instructions_allowed(db, request.context) or (run.source == 'resume' and run.parent_run_id is not None and await has_open_child_tasks(db, context=request.context, conversation_id=run.conversation_id))	no-child
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	cfg.run_path in {'chat', 'channel'}	privacy
-services/prepared_run_adapter.py	PreparedRunResolver.__call__	resolved.children and cfg.run_path == 'chat' and (not trigger)	no-child
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	isinstance(request.context, RoomExecutionContext) and (request.context.run_id != run.id or request.context.conversation_id != run.conversation_id or request.context.agent_id != run.agent_id or request.is_trigger_mode)	room-proof
+services/prepared_run_adapter.py	PreparedRunResolver.__call__	resolved.children and cfg.run_path == 'chat' and (not trigger) and (not room)	no-child
 services/prepared_run_adapter.py	PreparedRunResolver.__call__	self._memory.context(cfg, db)	switch
 services/prepared_run_adapter.py	chat_config_resolver.resolve	cfg.run_path = origin	mapper
+services/prepared_run_children.py	resolve_prepared_children	room_actor_policy(child_cfg) if cfg.room_execution else None	no-child
 services/prepared_run_children.py	resolve_prepared_children	run_path='subagent'	no-child
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == AGENT_BUILDER_SOURCE	panel
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == ASSISTANT_EDIT_SOURCE	panel
@@ -519,10 +1260,84 @@ services/private_chat_authority.py	require_dedicated_chat_authority	conversation
 services/readiness_service.py	chat_identity	source=AgentRunSource.CHAT	origin
 services/retention/conversations.py	delete_conversation_row	Conversation.source == 'side_chat'	retain
 services/retention/conversations.py	delete_conversation_row	source='ui'	retain
+services/room_assignment_inbox.py	_bind_attempt	source=ROOM_SOURCE	room-lineage
+services/room_assignment_inbox.py	_can_reuse	Conversation.source == ROOM_SOURCE	room-lineage
+services/room_assignment_inbox.py	deliver_room_input	require_room_work_actor(db, actor, room_id, assignment.agent_id, authz=authz)	separate-queue
+services/room_assignment_inbox.py	deliver_room_input	room_context_for_assignment(db, assignment.id, actor=actor, conversation_id=binding.conversation_id, authz=authz)	separate-queue
+services/room_assignment_interrupt.py	park_room_interrupt	room_context_for_run(db, run.id, conversation_id=run.conversation_id)	room-resume
+services/room_conversation_history.py	can_inherit_room_runs	or_(~bound.exists(), run.user_id != actor.user_id, run.org_id != actor.org_id, run.tenant_id != actor.tenant_id, run.agent_id.is_distinct_from(binding.agent_id), run.run_source.is_distinct_from('CHAT'), ~or_((run.source == 'chat') & run.parent_run_id.is_(None), (run.source == 'resume') & run.parent_run_id.is_not(None)), (run.status == 'interrupted') & ~resumed.exists(), run.cancel_requested_at.is_not(None) & run.cancellation_acknowledged_at.is_(None))	room-lineage
+services/room_conversation_history.py	can_inherit_room_runs	run.run_source.is_distinct_from('CHAT')	room-lineage
+services/room_conversation_history.py	can_inherit_room_runs	run.source == 'resume'	room-lineage
+services/room_input_denial.py	settle_room_queue_denial	room_context_for_input(db, input_id)	room-recovery
+services/room_queue_binding.py	bind_room_queue_run	assignment is None or not assignment.is_current or assignment.status != 'running' or (assignment.wait_reason is not None) or (assignment.hold_reason is not None) or (assignment.binding_id != context.binding_id) or (run.conversation_id != context.conversation_id) or (run.agent_id != assignment.agent_id) or (run.user_id != context.user_id) or (run.org_id != context.org_id) or (run.tenant_id != context.tenant_id) or (run.source != 'resume' and context.input_id != input_id)	separate-queue
+services/room_queue_binding.py	bind_room_queue_run	not isinstance(context, RoomExecutionContext) or context.access != 'execute'	separate-queue
+services/room_queue_binding.py	room_conversation_busy	successor.source == 'resume'	separate-queue
+services/room_router_usage.py	settle_room_router_call	run_source='CHAT'	billing
+services/room_run_admission.py	_decided_interrupt	load_room_answer(db, context.assignment_id, wait_id=context.question_id)	room-resume
+services/room_run_admission.py	_decided_interrupt	load_room_resume(db, context.assignment_id, approval_id=context.approval_id)	room-resume
+services/room_run_admission.py	_decided_interrupt	not await room_approval_decision_audited(db, context)	switch
+services/room_run_admission.py	_decided_interrupt	receipt is None or receipt[0].run_id != context.run_id	switch
+services/room_run_admission.py	_decided_interrupt	room_approval_decision_audited(db, context)	room-resume
+services/room_run_admission.py	issue_room_run_admission	RoomRunAdmission(proof, context, operation, interrupt_id, _ISSUER)	room-proof
+services/room_run_admission.py	issue_room_run_admission	not isinstance(context, RoomExecutionContext) or context.access != 'execute' or (not proof.covers_conversation(context.conversation_id)) or (context.agent_id not in proof.agent_ids)	room-proof
+services/room_run_admission.py	require_room_run_admission	not isinstance(admission, RoomRunAdmission) or not isinstance(context, RoomExecutionContext) or admission.proof is not proof or (admission.context != context) or ((conversation_id, agent_id) != (context.conversation_id, context.agent_id)) or ((source, parent_run_id, interrupt_id) != (admission.operation, context.run_id, admission.interrupt_id)) or (input_preview is not None) or (metadata != admission.metadata) or allow_legacy_resume or (attribution != RunAttribution(org_id=context.org_id, tenant_id=context.tenant_id, run_source='CHAT', invoker_type='user', caller_user_id=context.user_id, actor_agent_id=context.agent_id, resource_owner_user_id=context.agent_owner_user_id, on_behalf_of_user_id=context.credential_subject_user_id, credential_subject_user_id=context.credential_subject_user_id))	room-proof
+services/room_run_admission.py	require_room_run_admission	run_source='CHAT'	room-proof
+services/room_work.py	_target	load_room_work_actor(db, actor, room_id, agent_id, authz or current_authz(), include_policy=False)	room-actor
+services/room_work.py	_target	require_room_writable(state)	room-actor
+services/room_work.py	dispatch_room_assignment	room_context_for_assignment(db, assignment.id, actor=actor, conversation_id=delivery.conversation_id, authz=authz)	room-actor
+services/room_work_budget.py	_dispatch_budget	'resume' if assignment.queue_priority else 'chat'	room-cost
+services/room_work_budget.py	_turn_kind	'continuation' if request.initial_input_consumed else 'requester'	switch
+services/room_work_budget.py	_turn_kind	assignment.attempt_no > 1	switch
+services/room_work_budget.py	_turn_kind	return 'automatic'	switch
+services/room_work_budget.py	_turn_kind	return 'resume'	switch
+services/room_work_budget.py	_turn_kind	source != 'chat'	room-cost
+services/room_work_budget.py	_turn_kind	source == 'resume'	room-cost
+services/room_work_budget.py	reserve_room_run_budget	claimed_room_input_source(request, assignment, run, input_id)	room-cost
+services/room_work_budget.py	reserve_room_run_budget	kind == 'automatic'	switch
+services/room_work_budget.py	reserve_room_run_budget	request.auto_run_streak += 1	switch
+services/room_work_budget.py	reserve_room_run_budget	request.auto_run_streak = 0	switch
+services/room_work_budget.py	reserve_room_run_budget	request.initial_input_consumed = True	switch
+services/room_work_budget.py	reserve_room_run_budget	source is None or run.user_id != request.requester_user_id or run.agent_id != assignment.agent_id or (run.run_source != 'CHAT') or (run.source != source)	room-cost
+services/room_work_budget.py	reserve_room_run_budget	turn_kind=kind	switch
+services/room_work_commands.py	_terms	require_room_work_actor(db, requester, command.room_id, command.target_agent_id, retained=retained, authz=authz)	room-state
+services/room_work_consent.py	recheck_room_command_consent	isinstance(context, RoomExecutionContext) and (context.room_id, context.request_id, context.task_id, context.assignment_id, context.agent_id, context.room_agent_id) != (assignment.room_id, assignment.request_id, assignment.task_id, assignment.id, assignment.agent_id, assignment.room_agent_id)	room-state
+services/room_work_consent.py	recheck_room_command_consent	require_room_work_actor(db, context, assignment.room_id, assignment.agent_id, authz=authz)	room-state
+services/room_work_dispatch_denial.py	settle_queued_dispatch_denial	load_room_work_actor(db, actor, room_id, assignment.agent_id, service)	room-state
+services/room_work_dispatch_denial.py	settle_queued_dispatch_denial	require_room_writable(state)	room-state
+services/room_work_lifecycle.py	_check_lifecycle	load_room_work_actor(db, actor, request.room_id, assignment.agent_id, authz or current_authz())	room-state
+services/room_work_queue.py	claim_room_assignment_slot	isinstance(context, RoomExecutionContext) and (context.assignment_id != assignment_id or context.access != 'execute')	room-state
+services/room_work_resume.py	_resume_pair	join: parent.id == ConversationRun.parent_run_id	room-resume
+services/room_work_resume.py	_resume_pair	pair is None	room-resume
+services/room_work_resume.py	_resume_pair	where: ConversationRun.agent_id == context.agent_id	room-resume
+services/room_work_resume.py	_resume_pair	where: ConversationRun.conversation_id == context.conversation_id	room-resume
+services/room_work_resume.py	_resume_pair	where: ConversationRun.id == context.run_id	room-resume
+services/room_work_resume.py	_resume_pair	where: ConversationRun.run_source == 'CHAT'	room-resume
+services/room_work_resume.py	_resume_pair	where: ConversationRun.source == 'resume'	room-resume
+services/room_work_resume.py	_resume_pair	where: parent.agent_id == context.agent_id	room-resume
+services/room_work_resume.py	_resume_pair	where: parent.conversation_id == context.conversation_id	room-resume
+services/room_work_resume.py	_resume_pair	where: parent.run_source == 'CHAT'	room-resume
+services/room_work_resume.py	_resume_pair	where: private_scope_predicate(ConversationRun, context)	room-resume
+services/room_work_resume.py	_resume_pair	where: private_scope_predicate(parent, context)	room-resume
+services/room_work_resume.py	admit_room_resume	not isinstance(context, RoomExecutionContext) or not room_execution_preflight_current(db, context) or context.access != 'execute' or (context.assignment_id != assignment_id) or (conversation.source != ROOM_SOURCE) or (context.conversation_id != conversation.id)	room-resume
+services/room_work_resume.py	admit_room_resume	room_context_for_approval(db, intent.id, actor=context, stage='resume')	room-resume
+services/room_work_resume.py	admit_room_resume	room_context_for_question(db, intent.id, actor=context, stage='resume')	room-resume
+services/room_work_resume.py	admit_room_resume	room_context_for_run(db, run.id, actor=context, input_id=queued.id)	room-resume
+services/room_work_resume.py	admit_room_resume	room_execution_preflight_current(db, context)	room-resume
+services/room_work_resume.py	record_room_resume_input	context.run_id is None or run.parent_run_id != context.run_id or run.conversation_id != context.conversation_id or ((run.agent_id, run.user_id, run.org_id, run.tenant_id) != (context.agent_id, context.user_id, context.org_id, context.tenant_id)) or (run.source != 'resume') or (run.status != 'queued') or (run.interrupt_id != interrupt_id) or ((run.metadata_json or {}).get('resumed_interrupt_ids') != [interrupt_id])	room-resume
+services/room_work_resume.py	record_room_resume_input	not isinstance(context, RoomExecutionContext) or not room_execution_preflight_current(db, context) or context.access != 'execute' or ((context.approval_id or context.question_id) != post.intent_id) or (not inserted_in_transaction(db, ConversationRun.__tablename__, post.run_id))	room-resume
+services/room_work_resume.py	record_room_resume_input	room_execution_preflight_current(db, context)	room-resume
+services/room_work_resume.py	verify_room_resume_input	not isinstance(context, RoomExecutionContext) or not room_execution_preflight_current(db, context) or context.access != 'execute' or (row.source != 'resume') or (row.status != 'claimed') or ((context.run_id, context.input_id, context.conversation_id) != (row.run_id, row.id, row.conversation_id)) or (row.run_id is None) or (row.user_id != context.user_id) or (row.agent_id != context.agent_id) or (row.client_request_id != f'command:{row.run_id}') or (row.attachment_ids != []) or (row.checkpoint_id is not None) or (row.delivery_key is not None) or (row.sender_task_id is not None) or (row.sender_run_id is not None) or (row.sender_conversation_id is not None) or (not isinstance(row.input_payload, dict)) or (set(row.input_payload) != {'sealed'}) or (not isinstance(row.input_payload['sealed'], str)) or (not row.input_payload['sealed'])	room-resume
+services/room_work_resume.py	verify_room_resume_input	room_execution_preflight_current(db, context)	room-resume
+services/room_work_resume.py	waiting_room_answer	room_questions.load_room_answer(db, assignment_id)	room-resume
+services/room_work_resume.py	waiting_room_answer	room_waits.load_room_resume(db, assignment_id)	room-resume
+services/room_work_stop.py	stop_assignment	Conversation.source == 'room'	room-state
+services/run_feature_settings.py	configure_run_steering	cfg.room_execution is not None	room-steer
+services/run_feature_settings.py	configure_run_steering	cfg.steer_store = None	switch
 services/run_feature_settings.py	configure_run_steering	wanted and cfg.run_path == 'chat' and (cfg.runtime_profile == 'standard')	room-steer
 services/share_service.py	create_or_get_active_share	conversation.source in PRIVATE_CHAT_SOURCES	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation is None or conversation.agent_id is None or conversation.source in PRIVATE_CHAT_SOURCES or (conversation.source == ROOM_SOURCE)	no-share
 services/share_service.py	load_share_with_conversation_and_agent	conversation.source == INDEPENDENT_JOB_SOURCE	no-share
+services/skill_builder_service.py	attach_chat_runtime	Conversation.source != ROOM_SOURCE	panel
 services/trace_debug_spans.py	source_from_events	public_source if isinstance(public_source, str) else 'chat'	display-label
 services/trace_debug_spans.py	source_from_events	return 'chat'	display-label
 services/trace_storage.py	get_readable_conversation_traces	conversation.source != INDEPENDENT_JOB_SOURCE	private-read
@@ -533,4 +1348,5 @@ tenancy/attribution.py	<module>	ExecutionSource = Literal['chat', 'trigger', 'ap
 tenancy/attribution.py	<module>	_SOURCES: dict[str, tuple[str, InvokerType]] = {'chat': ('CHAT', 'user'), 'trigger': ('TRIGGER', 'schedule'), 'api': ('API', 'api'), 'workflow': ('WORKFLOW', 'user')}	billing
 tenancy/attribution.py	attribute_run	_SOURCES[source]	billing
 tenancy/attribution.py	attribute_run	source in ('chat', 'workflow')	billing
+tenancy/attribution.py	run_usage_columns	mapping.source != 'room'	billing
 workflows/chat_tool.py	workflow_tools_for_run	not specs or cfg.run_path != 'chat'	no-workflow

@@ -4,19 +4,49 @@ import ast
 import sys
 from dataclasses import replace
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.ag_ui_visibility import ChildVisibility
+from app.authz.conversation_agent_checks import bind_request_authz
+from app.authz.fake import FakeAuthz
+from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.room_execution_scope import room_context_for_run
+from app.authz.service import AuthzService
 from app.config import settings
-from app.conversation_gate.ingress import admit_unenforced
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.ingress import admit, admit_unenforced
 from app.conversation_gate.policy import GatePolicy, GateScope
+from app.conversation_runs.commands import command_identity
+from app.conversation_runs.inbox import (
+    AgentInput,
+    InputSender,
+    StartedInput,
+    UserMessage,
+    admit_inbox_post,
+    inbox_gate_value,
+    post_to_inbox,
+)
 from app.conversation_runs.sources import web_input_path
+from app.exceptions import AppError
+from app.feature_settings import PROJECTS_ROOMS, with_feature
 from app.guardrails.pinning import admission_policy_for_input, pin_admission_guardrails
+from app.models.agent import Agent
 from app.models.conversation import Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.conversation_run_steer import ConversationRunSteer
+from app.models.organization import Tenant
+from app.security.ag_ui_delivery_envelope import (
+    InvalidDelivery,
+    admit_private_delivery,
+    open_delivery,
+)
 from app.services.ag_ui_read_cursor import (
     CursorScope,
     InvalidReadCursor,
@@ -25,7 +55,18 @@ from app.services.ag_ui_read_cursor import (
 )
 from app.services.ag_ui_read_target import cursor_scope_for, resolve_web_read_policy
 from app.services.ag_ui_web_gate import prepare_web_intake
+from app.services.agent_execution_acceptance import (
+    OwnedExecutionRequest,
+    _preview_value,
+    accept_owned_execution,
+    admit_chat_execution,
+)
+from app.services.conversation_run_creation import create_run_from_locked_proof
+from tests.authz.execution_gateway_testkit import seed_graph
+from tests.authz.g03_support import seed_conversation
 from tests.authz.unit_scope_fixture import unit_context
+from tests.conftest import TEST_USER_ID
+from tests.rooms.room_execution_fixture import ExecutionRows, next_room_attempt, seed_room_execution
 from tests.test_ag_ui_start import _wire
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
@@ -46,6 +87,27 @@ def test_added_consumer_requires_an_explicit_decision(symbol: str) -> None:
     source = f"from existing import {symbol} as renamed\ndef new_owner():\n    return {target}()"
     assert gate_references("new_module", source) == {symbol: {"new_module:new_owner"}}
     assert "new_module:new_owner" not in EXPECTED[symbol]
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        "Row()",
+        "create_row(Row)",
+        "create_row(Row.__table__)",
+        "models.RoomMessage.__table__.update()",
+        "db.bulk_insert_mappings(Row, [])",
+    ],
+)
+def test_first_room_message_writer_requires_ingress_review(write: str) -> None:
+    source = f"""
+from app.models.room_work import RoomMessage as Row
+from sqlalchemy import insert as create_row
+def new_owner(db):
+    return {write}
+"""
+    assert gate_references("new_module", source) == {"RoomMessage": {"new_module:new_owner"}}
+    assert "new_module:new_owner" not in EXPECTED["RoomMessage"]
 
 
 @pytest.mark.parametrize(
@@ -99,6 +161,192 @@ async def test_room_has_no_private_intake_or_private_read_policy(
     )
     assert await prepare_web_intake(db, context, room, _wire(room.id)) == (None, False)
     assert await resolve_web_read_policy(db, room, context) == (False, None)
+
+
+async def test_inspected_private_message_cannot_queue_room_work(db: AsyncSession) -> None:
+    # Use the same owner, physical conversation, payload and real private proof.
+    # The conversation's current source must still close the private queue.
+    context = unit_context(TEST_USER_ID)
+    conversation = await seed_conversation(db)
+    post = UserMessage(
+        conversation.id,
+        context,
+        "private-request",
+        {"messages": [{"role": "user", "id": "private-message", "content": "test"}]},
+        [],
+    )
+    policy = GatePolicy(context.tenant_id, mode="enforce")
+    _, proof = await admit(policy, *inbox_gate_value(post))
+    assert proof.inspection_status == "complete"
+    conversation.source = "room"
+    await db.commit()
+
+    with pytest.raises(HTTPException) as refused:
+        await post_to_inbox(db, post, admitted=proof, policy_version=policy.version)
+    assert refused.value.status_code == 404
+    assert await db.scalar(select(func.count()).select_from(ConversationRunInput)) == 0
+
+
+@pytest.fixture
+async def bound_assignment(db: AsyncSession) -> tuple[ExecutionRows, RoomExecutionContext, UUID]:
+    authz = await bind_request_authz(AuthzService(FakeAuthz(), mode="legacy"))
+    graph = await seed_graph(db, conversations=1)
+    tenant = await db.get(Tenant, graph.context.tenant_id)
+    agent = await db.get(Agent, graph.agent_id)
+    assert tenant is not None and agent is not None
+    tenant.settings = with_feature(tenant.settings, PROJECTS_ROOMS, True)
+    await db.flush()
+    rows = await seed_room_execution(db, actor=graph.context, agent=agent)
+    await db.commit()
+    execution = await room_context_for_run(db, rows.run.id, actor=graph.context, authz=authz)
+    await db.commit()
+    return rows, execution, graph.conversation_ids[0]
+
+
+async def test_room_assignment_cannot_send_a_personal_conversation_message(
+    db: AsyncSession,
+    bound_assignment: tuple[ExecutionRows, RoomExecutionContext, UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "inbox_agent_sources_enabled", True)
+    rows, _, personal_id = bound_assignment
+    post = AgentInput(
+        personal_id,
+        rows.actor,
+        "conversation_message",
+        "synthetic sender check",
+        "room-sender",
+        InputSender(conversation_id=rows.conversation.id, run_id=rows.run.id),
+    )
+    with pytest.raises(HTTPException) as refused:
+        await admit_inbox_post(db, post)
+    assert refused.value.status_code == 404
+    assert await db.scalar(select(func.count()).select_from(ConversationRunSteer)) == 0
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(ConversationRunInput)
+            .where(ConversationRunInput.conversation_id == personal_id)
+        )
+        == 0
+    )
+
+
+async def test_private_direct_input_rejected_even_with_room_authority(
+    db: AsyncSession, bound_assignment: tuple[ExecutionRows, RoomExecutionContext, UUID]
+) -> None:
+    rows, execution, _ = bound_assignment
+    post = StartedInput(
+        rows.run,
+        execution,
+        "direct-private",
+        {"messages": [{"role": "user", "content": "test"}]},
+        [],
+    )
+    with pytest.raises(GateRejected) as refused:
+        await admit_inbox_post(db, post)
+    assert refused.value.reason is GateReason.INVALID_ADMISSION
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(ConversationRunInput)
+            .where(ConversationRunInput.client_request_id == "direct-private")
+        )
+        == 0
+    )
+
+
+@pytest.mark.parametrize("minted", [False, True], ids=["personal-actor", "room-context"])
+@pytest.mark.parametrize("explicit_proof", [False, True], ids=["compatibility", "valid-preview"])
+async def test_private_preview_cannot_create_a_room_run(
+    db: AsyncSession,
+    bound_assignment: tuple[ExecutionRows, RoomExecutionContext, UUID],
+    minted: bool,
+    explicit_proof: bool,
+) -> None:
+    rows, execution, _ = bound_assignment
+    request = OwnedExecutionRequest(
+        conversation_id=rows.conversation.id,
+        root_agent_id=rows.agent.id,
+        context=execution if minted else rows.actor,
+        source="chat",
+        input_preview="private preview",
+    )
+    if explicit_proof:
+        # A preview does not encode room membership or the assignment's input receipt.
+        scope, value = _preview_value(replace(request, context=rows.actor))
+        admission = accept_owned_execution(db, request, admitted=admit_unenforced(scope, value))
+    else:
+        admission = admit_chat_execution(db, request)
+    with pytest.raises((AppError, HTTPException)) as refused:
+        await admission
+    error = refused.value
+    assert (error.status if isinstance(error, AppError) else error.status_code) == 404
+    assert list(
+        await db.scalars(
+            select(ConversationRun.id).where(
+                ConversationRun.conversation_id == rows.conversation.id
+            )
+        )
+    ) == [rows.run.id]
+
+
+async def test_room_lock_requires_a_separate_input_admission_to_create_a_run(
+    db: AsyncSession, bound_assignment: tuple[ExecutionRows, RoomExecutionContext, UUID]
+) -> None:
+    rows, execution, _ = bound_assignment
+    proof = await acquire_execution_proof(
+        db, execution, root_agent_id=rows.agent.id, conversation_ids=(rows.conversation.id,)
+    )
+    assert proof.covers_conversation(rows.conversation.id)
+    with pytest.raises(AppError) as refused:
+        await create_run_from_locked_proof(
+            db,
+            proof,
+            conversation_id=rows.conversation.id,
+            agent_id=rows.agent.id,
+            context=execution,
+            source="chat",
+            input_preview="private preview",
+        )
+    assert refused.value.status == 404
+    assert list(
+        await db.scalars(
+            select(ConversationRun.id).where(
+                ConversationRun.conversation_id == rows.conversation.id
+            )
+        )
+    ) == [rows.run.id]
+
+
+async def test_private_or_later_attempt_cannot_open_a_room_resume_command(
+    db: AsyncSession, bound_assignment: tuple[ExecutionRows, RoomExecutionContext, UUID]
+) -> None:
+    rows, first, _ = bound_assignment
+    next_attempt = await next_room_attempt(db, rows)
+    await db.commit()
+    second = await room_context_for_run(db, next_attempt.run.id, actor=rows.actor)
+    assert second.binding_id == first.binding_id and second.conversation_id == first.conversation_id
+    assert second.assignment_id != first.assignment_id
+
+    child_id = uuid4()
+    original, private, rotated = [
+        command_identity(
+            context,
+            conversation_id=rows.conversation.id,
+            run_id=child_id,
+            source="resume",
+            parent_run_id=rows.run.id,
+            checkpoint_id=None,
+        )
+        for context in (first, rows.actor, second)
+    ]
+    body = {"respond": {"type": "reject"}}
+    blob = await admit_private_delivery(db, original, body)
+    assert await open_delivery(db, original, blob) == body
+    for other in (private, rotated):
+        with pytest.raises(InvalidDelivery):
+            await open_delivery(db, other, blob)
 
 
 def test_legacy_queue_proof_restores_no_inspected_policy() -> None:

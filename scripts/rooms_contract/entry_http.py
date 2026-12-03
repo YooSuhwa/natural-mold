@@ -11,9 +11,10 @@ import ast
 import csv
 import inspect
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from copy import copy
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
@@ -41,8 +42,83 @@ RELATED = re.compile(
 ID_SEGMENT = re.compile(r"/(?:conversations|threads)/\{([^}]+)\}(?:/|$)")
 
 
+# Personal agent metadata can carry counts and timestamps even when its schema
+# contains no conversation identifier. Register only these GET projections.
+AGENT_ACTIVITY = {
+    ("GET", "/api/agents"),
+    ("GET", "/api/agents/{agent_id}"),
+    ("GET", "/api/agents/summary"),
+}
+ROOM_USAGE = ("GET", "/api/rooms/{room_id}/usage")
+AUDIT_ACTIVITY = {
+    ("GET", "/api/audit-events"),
+    ("GET", "/api/orgs/{org_id}/audit-events"),
+    ("GET", "/api/tenants/{tenant_id}/audit-events"),
+}
+
+# In 3-2, real room commands still require a checked content path. These are
+# the registered room-management mutations, including the generic ACL routes.
+ROOM_MANAGEMENT_WRITES = {
+    ("POST", "/api/rooms"),
+    ("PATCH", "/api/rooms/{room_id}"),
+    ("DELETE", "/api/rooms/{room_id}"),
+    ("POST", "/api/rooms/{room_id}/archive"),
+    ("POST", "/api/rooms/{room_id}/restore"),
+    ("POST", "/api/rooms/{room_id}/agents"),
+    ("PATCH", "/api/rooms/{room_id}/agents/{agent_id}"),
+    ("DELETE", "/api/rooms/{room_id}/agents/{agent_id}"),
+    ("POST", "/api/resources/room/{resource_id}/grants"),
+    ("POST", "/api/resources/room/{resource_id}/transfer"),
+}
+
+
+def is_room_management(path: str) -> bool:
+    return path == "/api/rooms" or path.startswith(("/api/rooms/", "/api/resources/room/"))
+
+
+def room_management_writes(app: FastAPI) -> set[Operation]:
+    return {
+        (method, route.path_format)
+        for route in app.routes
+        if isinstance(route, APIRoute) and is_room_management(route.path_format)
+        for method in route.methods & {"POST", "PUT", "PATCH", "DELETE"}
+    }
+
+
+def registered_worker_callbacks(
+    app: FastAPI, forbidden: Iterable[Callable[..., object]]
+) -> set[Operation]:
+    """Inspect the registered callback objects, including Depends behind aliases.
+
+    The system-entry matrix also checks application callers of these internal
+    functions. This guard catches callables registered directly by a router or
+    factory without depending on a route path or the import name.
+    """
+    workers = {id(inspect.unwrap(fn)) for fn in forbidden}
+    found: set[Operation] = set()
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        pending = [route.dependant]
+        while pending:
+            dependency = pending.pop()
+            pending.extend(dependency.dependencies)
+            callback = dependency.call
+            while isinstance(callback, partial):
+                callback = callback.func
+            if callable(callback) and id(inspect.unwrap(callback)) in workers:
+                found.update((method, route.path_format) for method in route.methods)
+                break
+    return found
+
+
 def is_id(name: str) -> bool:
     return bool(ID_NAME.search(name.replace("_", "").replace("-", "")))
+
+
+def is_room_execution_id(name: str) -> bool:
+    normalized = name.replace("_", "").replace("-", "").lower()
+    return is_id(name) or normalized.endswith(("runid", "runids"))
 
 
 def identifier_paths(
@@ -50,28 +126,31 @@ def identifier_paths(
     definitions: Mapping[str, Schema],
     prefix: str,
     visiting: frozenset[str] = frozenset(),
+    match: Callable[[str], bool] = is_id,
 ) -> Iterator[str]:
     """Walk only wire fields, following component refs, alternatives, and arrays."""
     reference = schema.get("$ref")
     if reference:
         name = reference.rsplit("/", 1)[-1]
         if name not in visiting:
-            yield from identifier_paths(definitions[name], definitions, prefix, visiting | {name})
+            yield from identifier_paths(
+                definitions[name], definitions, prefix, visiting | {name}, match
+            )
     properties = schema.get("properties", {})
     for name, field in properties.items():
         path = f"{prefix}.{name}"
-        if is_id(name):
+        if match(name):
             yield path
         if name == "id" and "conversation" in properties.get("kind", {}).get("enum", []):
             yield f"{path}[kind=conversation]"
-        yield from identifier_paths(field, definitions, path, visiting)
+        yield from identifier_paths(field, definitions, path, visiting, match)
     for key in ("allOf", "oneOf", "anyOf"):
         for branch in schema.get(key, []):
-            yield from identifier_paths(branch, definitions, prefix, visiting)
+            yield from identifier_paths(branch, definitions, prefix, visiting, match)
     for key, suffix in (("items", "[]"), ("additionalProperties", ".*")):
         child = schema.get(key)
         if isinstance(child, dict):
-            yield from identifier_paths(child, definitions, prefix + suffix, visiting)
+            yield from identifier_paths(child, definitions, prefix + suffix, visiting, match)
 
 
 def raw_body_ids(endpoint: Any, body_params: set[str]) -> Iterator[str]:
@@ -106,7 +185,10 @@ def raw_body_ids(endpoint: Any, body_params: set[str]) -> Iterator[str]:
 def opaque_controls() -> dict[Operation, set[str]]:
     """Typed app-level envelopes carried inside open-ended protocol properties."""
     from app.routers.conversation_gate_http import AG_UI_SUBMIT
-    from app.schemas.chat_resource_context import PUBLIC_RESOURCE_CONTEXT_KEY, ChatResourceReference
+    from app.schemas.chat_resource_context import (
+        PUBLIC_RESOURCE_CONTEXT_KEY,
+        ChatResourceReference,
+    )
     from app.services.ag_ui_control_commands import _CONTROL
     from app.services.ag_ui_start_input import _StartControls
 
@@ -146,20 +228,32 @@ def discover(app: FastAPI) -> dict[Operation, frozenset[str]]:
             segment = ID_SEGMENT.search(path)
             for param in operation.get("parameters", []):
                 name = param["name"]
-                if is_id(name) or (param["in"] == "path" and segment and name == segment[1]):
+                if (
+                    is_id(name)
+                    or (key in AUDIT_ACTIVITY and name == "run_id")
+                    or (param["in"] == "path" and segment and name == segment[1])
+                ):
                     inputs.add(f"{param['in']}.{name}")
             for media in operation.get("requestBody", {}).get("content", {}).values():
                 inputs.update(identifier_paths(media["schema"], definitions, "body"))
-            if RELATED.search(path):
+            if RELATED.search(path) or key in AGENT_ACTIVITY | AUDIT_ACTIVITY or key == ROOM_USAGE:
                 inputs.add("related")
-            if not inputs:
+            room_route = is_room_management(path)
+            if not inputs or room_route:
                 # Discover extra indirect surfaces even when the API is in a different
                 # domain (e.g. workflow launches or a new memory projection).
+                # A Room projection may leak a physical run without naming its conversation.
+                match = is_room_execution_id if room_route else is_id
                 for status, response in operation["responses"].items():
                     if not status.startswith("2"):
                         continue
                     for media in response.get("content", {}).values():
-                        if any(identifier_paths(media.get("schema", {}), definitions, "response")):
+                        ids = identifier_paths(
+                            media.get("schema", {}), definitions, "response", match=match
+                        )
+                        if room_route:
+                            inputs.update(ids)
+                        elif any(ids):
                             inputs.add("related")
             if inputs:
                 entries[key] = frozenset(inputs)
@@ -210,14 +304,22 @@ INDIRECT_EXPECTATIONS = {"omit-room", "deny-related-row", "separate-resource"}
 
 def accepts_expectation(row: Entry) -> bool:
     """The exception for the approval inbox cannot be copied to another route."""
+    if any(path.startswith("response") for path in row.inputs):
+        return False
     if expected := APPROVALS.get(row.operation):
         return row.room == expected
+    if row.operation == ROOM_USAGE:
+        return row.room == "requester-usage"
+    if row.operation in AUDIT_ACTIVITY:
+        return row.room == "safe-room-audit"
+    if row.operation in AGENT_ACTIVITY or row.operation == ("GET", "/api/approvals/runs"):
+        return row.room == "omit-room"
     if row.path.startswith("/v1/"):
         return row.room == "api-thread-only"
     if row.operation == ("GET", "/api/artifacts"):
         return row.room == "deny-filter-and-omit"
     if row.inputs - {"related"}:
         return row.room == "deny-room-id"
-    if row.path.startswith("/api/notifications") or row.operation == ("GET", "/api/approvals/runs"):
+    if row.path.startswith("/api/notifications"):
         return row.room == "recipient-projection"
     return row.room in INDIRECT_EXPECTATIONS

@@ -3,12 +3,13 @@
 import asyncio
 import sys
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from httpx import AsyncClient
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -30,11 +31,14 @@ from tests.test_ag_ui_v1_read_recovery import _sign_in
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from rooms_contract.entry_http import (  # noqa: E402
+    ROOM_MANAGEMENT_WRITES,
     Entry,
     accepts_expectation,
     differences,
     discover,
+    registered_worker_callbacks,
     reviewed,
+    room_management_writes,
 )
 
 
@@ -54,12 +58,54 @@ def test_registered_operations_match_room_entry_contract(monkeypatch: pytest.Mon
         ]
 
 
+def test_product_http_keeps_synthetic_admission_internal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.room_assignment_inbox import deliver_room_input
+    from app.services.room_queue_binding import bind_room_queue_run
+    from app.services.room_work import admit_room_request, dispatch_room_assignment
+
+    monkeypatch.setattr(settings, "e2e_test_helpers_enabled", True)
+    app = create_app()
+    assert room_management_writes(app) == ROOM_MANAGEMENT_WRITES
+    workers = (
+        admit_room_request,
+        dispatch_room_assignment,
+        deliver_room_input,
+        bind_room_queue_run,
+    )
+    assert registered_worker_callbacks(app, workers) == set()
+
+
+def test_synthetic_registration_through_alias_or_dependency_requires_review() -> None:
+    app = FastAPI()
+
+    def worker() -> int:
+        return 1
+
+    # Both the route registration and a dependency can be hidden behind a factory.
+    alias = partial(worker)
+    app.add_api_route("/internal-looking", alias, methods=["POST"])
+
+    @app.post("/api/rooms/{room_id}/synthetic")
+    def exposed(room_id: UUID, accepted: int = Depends(alias)) -> int:
+        return accepted
+
+    assert room_management_writes(app) == {("POST", "/api/rooms/{room_id}/synthetic")}
+    assert registered_worker_callbacks(app, (worker,)) == {
+        ("POST", "/internal-looking"),
+        ("POST", "/api/rooms/{room_id}/synthetic"),
+    }
+
+
 class RelatedBody(BaseModel):
     records: list[dict[str, "TargetBody"]]
 
 
 class TargetBody(BaseModel):
     target: UUID = Field(alias="targetConversationId")
+
+
+class PhysicalReceipt(BaseModel):
+    run: UUID = Field(alias="physicalRunId")
 
 
 def test_new_path_query_opaque_body_and_nested_alias_require_review() -> None:
@@ -81,6 +127,10 @@ def test_new_path_query_opaque_body_and_nested_alias_require_review() -> None:
     def projection() -> TargetBody:
         return TargetBody(targetConversationId=uuid4())
 
+    @app.get("/api/rooms/{room_id}/usage")
+    def room_usage(room_id: UUID) -> list[PhysicalReceipt]:
+        return [PhysicalReceipt(physicalRunId=uuid4())]
+
     @app.get("/preview/metadata")
     def no_conversation_id(message_id: UUID) -> None:
         pass
@@ -91,7 +141,12 @@ def test_new_path_query_opaque_body_and_nested_alias_require_review() -> None:
         ("POST", "/preview/review"): {"body.records[].*.targetConversationId"},
         ("POST", "/preview/plain"): {"body.lookup.threadId"},
         ("GET", "/preview/projection"): {"related"},
+        ("GET", "/api/rooms/{room_id}/usage"): {"related", "response[].physicalRunId"},
     }
+    usage = next(row for row in reviewed() if row.room == "requester-usage")
+    exposed = replace(usage, inputs=found[usage.operation])
+    assert not accepts_expectation(exposed)
+    assert differences({usage.operation: exposed.inputs}, [usage])
     # A previously reviewed private route that moves the ID from query to body is
     # a semantic change, even when the method and path are identical.
     old = Entry("POST", "/preview/plain", frozenset({"query.threadId"}), "deny-room-id")
@@ -176,3 +231,74 @@ async def test_private_http_projection_and_writes_require_an_eligible_conversati
         assert response.status_code == 404, (path, response.status_code)
     for model in (ShareLink, MessageFeedback, ConversationRunInput):
         assert await db.scalar(select(func.count()).select_from(model)) == 0
+
+
+async def test_real_room_execution_is_absent_from_personal_http(
+    raw_client: AsyncClient, db: AsyncSession
+) -> None:
+    from app.models.conversation_run import ConversationRun
+    from app.models.room import Room
+    from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
+    from app.models.room_work_command import RoomWorkCommand
+    from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
+    from tests.rooms.room_execution_fixture import seed_unit_room_execution
+
+    rows = await seed_unit_room_execution(db)
+    await db.commit()
+    _sign_in(raw_client)
+    csrf = create_csrf_token(rows.actor.user_id)
+    raw_client.cookies.set(settings.cookie_name_csrf, csrf)
+    raw_client.headers["X-CSRF-Token"] = csrf
+
+    hidden_id = str(rows.conversation.id)
+    agent = str(rows.agent.id)
+    # This user owns the room, participates in the live attempt and may view its directory.
+    for path in (
+        f"/api/rooms/{rows.room.id}",
+        f"/api/rooms/{rows.room.id}/participants",
+        f"/api/agents/{agent}/conversations",
+        "/api/conversations/page",
+        "/api/approvals/runs?state=running",
+    ):
+        response = await raw_client.get(path)
+        assert response.status_code == 200, path
+        assert hidden_id not in response.text, path
+        assert str(rows.run.id) not in response.text, path
+    for path in (
+        f"/api/conversations/{hidden_id}",
+        f"/api/conversations/{hidden_id}/runs/{rows.run.id}",
+    ):
+        assert (await raw_client.get(path)).status_code == 404, path
+
+    async def counts() -> tuple[int, ...]:
+        values = []
+        for model in (
+            Room,
+            RoomMessage,
+            RoomRequest,
+            RoomTask,
+            RoomAssignment,
+            RoomWorkCommand,
+            RoomExecutionBinding,
+            RoomDelivery,
+            RoomAssignmentRun,
+            ConversationRunInput,
+            ConversationRun,
+        ):
+            values.append(await db.scalar(select(func.count()).select_from(model)))
+        return tuple(values)
+
+    before = await counts()
+    synthetic = {"message_id": str(rows.request.message_id), "agent_ids": [agent]}
+    response = await raw_client.post("/api/rooms", json={"request_id": str(uuid4()), **synthetic})
+    assert response.status_code == 422
+    assert (
+        await raw_client.post(f"/api/rooms/{rows.room.id}/requests", json=synthetic)
+    ).status_code == 404
+    assert (
+        await raw_client.post(
+            f"/api/conversations/{hidden_id}/ag-ui/runs",
+            json=_wire(rows.conversation.id).model_dump(mode="json", by_alias=True),
+        )
+    ).status_code == 404
+    assert await counts() == before

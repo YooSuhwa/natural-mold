@@ -1,8 +1,8 @@
-"""Rooms 3-0 inventory of persisted IDs that can restart work without a browser request.
+"""Rooms inventory of persisted IDs that can restart work without a browser request.
 
 Each row names the present source hooks and the required decision when the parent
-conversation has source=room. Hooks describe main's existing behavior. Room authority
-must be implemented and exercised by the corresponding assignment tests in 3-2.
+conversation has source=room. The runtime tests exercise the corresponding authority
+checks at the assignment, queue, worker, and approval boundaries.
 """
 
 POLICIES = {
@@ -40,24 +40,31 @@ ENTRIES = {
     "scheduler_runtime.run_leader_scheduler_job": (
         "dispatch",
         "recover_conversation_queue sweep_stale_conversation_runs sweep_recoverable_chat_runs "
-        "sweep_approvals resume_workflow_chats",
+        "recover_room_work sweep_approvals resume_workflow_chats",
     ),
     "scheduler.recover_conversation_queue": ("dispatch", "recover_conversation_queue"),
+    "scheduler.recover_room_work": (
+        "dispatch",
+        "recover_room_assignment_lifecycle recover_room_commands recover_waiting_room_assignments",
+    ),
     "scheduler.sweep_stale_conversation_runs": ("dispatch", "sweep_stale_conversation_runs"),
     "scheduler.sweep_recoverable_chat_runs": ("dispatch", "sweep_recoverable_chat_runs"),
     "services.conversation_run_queue_worker.dispatch_next_for_conversation": (
         "assignment",
-        "resolve_conversation_actor claim_next_input enqueue_run launch_claimed_input",
+        "pending_room_input room_context_for_input resolve_conversation_actor "
+        "claim_next_input enqueue_run launch_claimed_input",
         "Recover room context before claiming pending work or creating its job.",
     ),
     "services.conversation_run_queue_claim.claim_next_input": (
         "assignment",
-        "queue_admission_policy admit_chat_execution",
+        "room_conversation_busy queue_admission_policy admit_chat_execution "
+        "admit_room_input_execution bind_room_queue_run",
         "Only the assignee's eligible turn can convert a checked input to one run.",
     ),
     "services.conversation_run_queue_worker_metadata.authorize_queue_target": (
         "assignment",
-        "conversation_input_parent private_run_predicate resolve_private_actor",
+        "conversation_input_parent private_run_predicate resolve_private_actor "
+        "room_context_for_run",
         "Match the room binding to the actual conversation, input, run and execution owner.",
     ),
     "services.conversation_run_queue_launch.launch_claimed_input": (
@@ -86,7 +93,7 @@ ENTRIES = {
     ),
     "conversation_runs.jobs.enqueue_run": (
         "assignment",
-        "_run_binding _bound_job_type enqueue",
+        "_run_binding _bound_job_type _job_input_matches_room enqueue",
         "Keep job payload reference-only. Job creation must bind to the same turn and Gate pin.",
     ),
     "conversation_runs.jobs.enqueue_stored_run": (
@@ -97,12 +104,12 @@ ENTRIES = {
     "conversation_runs.jobs.run_job": ("dispatch", "holding_job_lease _hold_run"),
     "conversation_runs.jobs._hold_run": (
         "dispatch",
-        "_state _start _take_over settle_reclaimed",
+        "_state _start _take_over is_room settle_reclaimed",
         "Polling, lease loss and retried completion never confer execution authority.",
     ),
     "conversation_runs.jobs._state": (
         "assignment",
-        "_run_binding _bound_job_type",
+        "_run_binding _bound_job_type _job_input_matches_room",
         "Job attempt and Gate-compatible job type must still match the physical run.",
     ),
     "conversation_runs.jobs._start": (
@@ -125,7 +132,8 @@ ENTRIES = {
     "services.conversation_run_recovery.recover_stale_chat_runs": ("dispatch", "_recover"),
     "services.conversation_run_recovery._recover": (
         "assignment",
-        "resolve_conversation_actor lock_executable_run guardrails_for_takeover "
+        "resolve_conversation_actor room_context_for_run lock_executable_run "
+        "guardrails_for_takeover "
         "resolve_recovery_checkpoint start_conversation_run",
         "Authorize before opening a checkpoint. An ambiguous prior side effect cannot be replayed.",
     ),
@@ -143,7 +151,7 @@ ENTRIES = {
     ),
     "services.conversation_run_prepared_recovery._terminalize": (
         "terminal",
-        "lock_executable_run terminalize_denied_orphan transition_run",
+        "room_context_for_run lock_executable_run terminalize_denied_orphan transition_run",
     ),
     "services.conversation_run_prepared_denied_recovery.terminalize_denied_orphan": (
         "terminal",
@@ -173,25 +181,25 @@ ENTRIES = {
     ),
     "services.ag_ui_deferred_delivery._fail_before_start": ("terminal", "transition_run"),
     "services.conversation_resume_execution.resume_conversation": (
-        "approval",
+        "personal",
         "require_unprotected_resume claim_resume enqueue_stored_run start_conversation_run",
-        "A room approval uses only the dedicated decision channel after exact row revalidation.",
+        "Only the room decision channel can admit a room resume.",
     ),
     "services.conversation_run_steer_rollover.queue_at_end": (
-        "assignment",
+        "personal",
         "enqueue_input_with_result",
-        "Recheck original proof, assignment and current generation before requeuing held input.",
+        "Only an authorized personal conversation can roll over an unresolved instruction.",
     ),
     "services.conversation_run_steer_rollover.reconcile_terminal_steers": (
-        "assignment",
+        "personal",
         "_reconcile",
     ),
     "services.conversation_run_steer_rollover._reconcile": (
-        "assignment",
-        "lock_executable_run pending_approval_batch queue_at_end",
+        "personal",
+        "lock_steer_conversation lock_executable_run pending_approval_batch queue_at_end",
     ),
     "services.conversation_run_steer_rollover.settle_terminal_steers": (
-        "assignment",
+        "personal",
         "reconcile_terminal_steers",
     ),
     "services.conversation_run_steer_rollover.recover_terminal_steers": (
@@ -218,18 +226,27 @@ ENTRIES = {
         "dispatch_next_for_conversation",
     ),
     "services.conversation_run_steers.release_held_steers": (
-        "assignment",
+        "personal",
         "pending_approval_batch",
-        "Held room instructions must match the approved parent, branch, interrupts and turn.",
+        "Room admissions return before the personal held-instruction release.",
     ),
     "services.conversation_run_steers.claim_steers_for_model": (
-        "assignment",
-        "resolve_private_actor _lock_target_run _require_steerable",
-        "Recheck the bound requester and room protection before a supplement enters the model.",
+        "personal",
+        "resolve_private_actor lock_steer_conversation _lock_target_run _require_steerable",
     ),
     "services.conversation_run_steers.confirm_applied_steers": (
-        "assignment",
+        "terminal",
         "_require_worker_ownership",
+    ),
+    "services.conversation_run_creation.create_run_from_locked_proof": (
+        "assignment",
+        "require_live require_scope held_conversation require_room_run_admission "
+        "capture_new_run release_held_steers",
+        "Only a bound admission creates a room run. Skip the personal goal and Steer callbacks.",
+    ),
+    "services.run_feature_settings.configure_run_steering": (
+        "personal",
+        "room_execution run_feature CONVERSATION_STEERS",
     ),
     "jobs.worker.Worker.run_once": ("dispatch", "claim_batch _run"),
     "jobs.worker.Worker._run": ("dispatch", "JobContext handler"),
@@ -237,6 +254,215 @@ ENTRIES = {
         "dispatch",
         "Claim Job",
         "A lease routes a job but does not authorize its input or output.",
+    ),
+    # A platform sweep discovers work. Each tenant session rechecks its persisted references.
+    "services.room_work_lifecycle.recover_room_assignment_lifecycle": (
+        "dispatch",
+        "platform_session tenant_session reconcile_room_assignment_lifecycle",
+    ),
+    "services.room_work_lifecycle.reconcile_room_assignment_lifecycle": (
+        "assignment",
+        "lock_room_assignment_for_maintenance _check_lifecycle",
+    ),
+    "services.room_work_lifecycle._check_lifecycle": (
+        "assignment",
+        "load_room_work_actor stop_assignment _restore_wait",
+        "A permission change stops the attempt. A temporary hold cannot start its worker.",
+    ),
+    "services.room_work_command_recovery.recover_room_commands": (
+        "dispatch",
+        "platform_session tenant_session advance_room_work_command",
+    ),
+    "services.room_work_commands.apply_room_work_command": (
+        "assignment",
+        "command_scope expect _apply",
+    ),
+    "services.room_work_commands.advance_room_work_command": (
+        "assignment",
+        "command_scope _terms check_deferred_room_message _stop_or_rotate",
+    ),
+    "services.room_work_consent.recheck_room_command_consent": (
+        "assignment",
+        "require_room_work_actor consent_terms",
+        "Before execution, compare the current connection terms with the requester's consent.",
+    ),
+    "services.room_work_commands._terms": ("assignment", "_user_scope require_room_work_actor"),
+    "services.room_work_command_scope.command_scope": (
+        "assignment",
+        "lock_room_command authorize_room active_period member_period_id work_generation",
+    ),
+    "services.room_work_command_scope.active_period": (
+        "assignment",
+        "room_execution_period rooms_multiplayer room_not_found",
+    ),
+    "services.room_work_recovery.recover_waiting_room_assignments": (
+        "dispatch",
+        "platform_session ready_room_assignment_ids tenant_session dispatch_room_assignment "
+        "settle_queued_dispatch_denial",
+    ),
+    "services.room_work_dispatch_denial.settle_queued_dispatch_denial": (
+        "terminal",
+        "lock_room_command load_room_work_actor require_room_writable claim_room_assignment_slot "
+        "waiting_room_answer assignment_message_policy fail_unlaunched_work",
+        "Retire a stale queued attempt only after rechecking its own input or pending decision.",
+    ),
+    "services.conversation_run_queue_worker._room_claim_denied": (
+        "terminal",
+        "settle_room_queue_denial",
+    ),
+    "services.room_input_denial.settle_room_queue_denial": (
+        "terminal",
+        "session_tenant _pending_inputs _denial room_context_for_input "
+        "reconcile_room_assignment_lifecycle",
+        "Retire the bound denied delivery. A temporary outage leaves the work retryable.",
+    ),
+    "services.room_work_budget.reserve_room_run_budget": (
+        "assignment",
+        "claimed_room_input_source _check_automatic_turn _check_capacity RoomAssignmentRun",
+        "Debit and persist one physical run link under the request and room limits.",
+    ),
+    # The write gate, current attempt and physical run are bound before dispatch.
+    "services.room_work.admit_room_request": (
+        "assignment",
+        "lock_room_command require_admitted_room_message _target "
+        "freeze_request_budget check_assignment_budget _new_attempt dispatch_room_assignment",
+    ),
+    "services.room_work._target": ("assignment", "load_room_work_actor require_room_writable"),
+    "services.room_work.rotate_attempt": (
+        "assignment",
+        "lock_room_command _target check_assignment_budget _new_attempt dispatch_room_assignment",
+        "Retry and reassignment create a new attempt. Existing sibling tasks stay bound.",
+    ),
+    "services.room_work.dispatch_room_assignment": (
+        "assignment",
+        "_request_actor lock_room_command _target check_dispatch_budget "
+        "claim_room_assignment_slot room_context_for_assignment "
+        "admit_room_resume deliver_room_input",
+    ),
+    "services.room_assignment_inbox.deliver_room_input": (
+        "assignment",
+        "require_room_work_actor _bind_attempt room_context_for_assignment "
+        "RoomAssignmentInput post_to_inbox",
+    ),
+    "services.room_work_queue.claim_room_assignment_slot": (
+        "assignment",
+        "lock_room_command ready_room_assignment_ids",
+    ),
+    "services.agent_execution_acceptance._admit_room_execution": (
+        "assignment",
+        "acquire_execution_proof issue_room_run_admission _accept_execution",
+    ),
+    "services.room_run_admission.issue_room_run_admission": (
+        "assignment",
+        "require_live require_scope covers_conversation RoomRunAdmission",
+        "Bind the checked input or confirmed interrupt to one live transaction before admission.",
+    ),
+    "services.room_queue_binding.bind_room_queue_run": (
+        "assignment",
+        "conversation_not_found reserve_room_run_budget",
+    ),
+    "authz.room_work_provenance_scope.confirmed_work_period": (
+        "assignment",
+        "confirmed_periods RoomMemberPeriod user_id",
+        "Select only the eligible period for the original requester in this company and room.",
+    ),
+    "authz.room_work_provenance_scope.room_execution_period": (
+        "assignment",
+        "confirmed_work_period private_scope_predicate RoomMemberPeriod",
+    ),
+    "authz.room_work_provenance_scope.claimed_room_input_source": (
+        "assignment",
+        "ConversationRunInput RoomDelivery RoomAssignmentRun",
+        "Match the claimed input to its physical run and accepted delivery or resumed parent.",
+    ),
+    "conversation_gate.room_delivery.require_admitted_room_message": (
+        "assignment",
+        "_message_policy",
+    ),
+    "conversation_gate.room_delivery.check_deferred_room_message": (
+        "assignment",
+        "_message_policy _original_targets RoomMessage requester_user_id member_period_id",
+        "Recheck the pending command's original actor, message and target set before rotation.",
+    ),
+    "conversation_gate.room_delivery._message_policy": (
+        "assignment",
+        "room_execution_period room_message_digest room_policy_semantic_digest "
+        "read_admission_policy recheck_detector_version inspect_text",
+    ),
+    "conversation_gate.room_delivery._delivery_value": (
+        "assignment",
+        "recheck_room_execution_locked assignment_message_policy",
+    ),
+    "conversation_gate.room_delivery.assignment_message_policy": (
+        "assignment",
+        "_recipient_command _message_policy",
+    ),
+    "conversation_gate.room_delivery.verify_room_input": (
+        "assignment",
+        "_delivery_value _check_stored_input",
+    ),
+    "conversation_gate.room_delivery.record_room_input": (
+        "assignment",
+        "_delivery_value _check_stored_input ConversationRunInput",
+    ),
+    "authz.room_execution_scope._resolve": (
+        "assignment",
+        "load_execution_rows load_room_work_actor resolve_agent_run_identity "
+        "RoomExecutionContext _remember",
+    ),
+    "authz.room_execution_scope.require_room_work_actor": (
+        "assignment",
+        "load_room_work_actor require_room_writable",
+    ),
+    "authz.room_work_audience._require_run_detail": (
+        "assignment",
+        "load_room_work_actor resolve_agent_run_identity room_not_found",
+        "An internal run detail is bound to the original requester's current membership.",
+    ),
+    "authz.room_execution_provenance.load_execution_rows": (
+        "assignment",
+        "_assignment _input _delivery _physical _matches_attempt _check_approval "
+        "_require_run_lineage _require_recorded_interrupt check_room_question_wait",
+        "Reconstruct the requested attempt and its exact run, delivery, approval or question.",
+    ),
+    "authz.conversation_scope.readable_conversation": (
+        "assignment",
+        "RoomExecutionContext recheck_room_execution recheck_room_execution_locked",
+    ),
+    "authz.organization_execution_gateway._acquire": (
+        "assignment",
+        "_lock_active_room recheck_room_execution recheck_room_execution_locked",
+    ),
+    "guardrails.pinning._latest_pinned": (
+        "assignment",
+        "recheck_room_execution RoomAssignmentRun _from_snapshot admission_policy_for_run",
+        "A resumed room worker inherits the verified interrupted parent's policy.",
+    ),
+    "agent_runtime.lease_dispatch_permit.open_dispatch_permit": (
+        "assignment",
+        "recheck_room_execution",
+        "A provider or tool dispatch permit retains the original room binding.",
+    ),
+    "agent_runtime.room_call_guard.RoomCallGuard.verify": (
+        "assignment",
+        "_dispatch_session recheck_room_execution recheck_room_actor acquire_execution_proof",
+    ),
+    "agent_runtime.room_call_guard._dispatch_session": (
+        "assignment",
+        "tenant_session stop_room_dispatch_retry",
+    ),
+    "services.conversation_run_state.transition_run": (
+        "terminal",
+        "observe_room_run",
+        "Project the matched physical run transition to its assignment before committing.",
+    ),
+    "services.room_assignment_run_state.observe_room_run": (
+        "terminal",
+        "room_run_projection_tenant session_tenant _project",
+    ),
+    "services.room_assignment_run_state._project": (
+        "terminal",
+        "park_room_interrupt _unconfirmed_effect finish_requested_stop",
     ),
     # These independently registered handlers cannot consume an internal room conversation.
     "conversation_runs.triggers.register_jobs": ("personal", "job:TRIGGER_JOB/run_trigger_job"),

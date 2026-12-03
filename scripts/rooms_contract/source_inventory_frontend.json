@@ -10,6 +10,41 @@
     "rooms": "Missing provenance disables the ordinary composer. A supplied room origin must still be denied by the ordinary chat API."
   },
   {
+    "file": "frontend/src/app/approvals/_components/approvals-page-client.tsx",
+    "expression": "checkingAccess={request.source === 'room' && checkingAccess}",
+    "rooms": "Recheck a room approval before showing its decision controls. Keep the same request's chosen decision while authorization refreshes."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "if (request.source === 'room') {",
+    "rooms": "Handle a room approval before resolving ordinary conversation links or overrides."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "if (!request.room_id || !request.assignment_id || conversationLink === null) return null",
+    "rooms": "Suppress the room link when either public ID is missing or navigation is explicitly disabled. Never fall back to a private conversation."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "return `/projects/${encodeURIComponent(request.room_id)}?assignment=${encodeURIComponent(request.assignment_id)}`",
+    "rooms": "A room approval destination contains only the public room and assignment IDs."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "if (!request.conversation_id) return null",
+    "rooms": "After the room branch returns, ordinary approvals may use their optional conversation ID."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "? `/agents/${request.agent_id}/conversations/${request.conversation_id}`",
+    "rooms": "This ordinary approval destination must never receive a hidden room conversation ID."
+  },
+  {
+    "file": "frontend/src/components/approvals/approval-request-card.tsx",
+    "expression": "const room = request.source === 'room'",
+    "rooms": "Display the label for a room approval projection independently of the internal CHAT execution source."
+  },
+  {
     "file": "frontend/src/components/approvals/approval-request-card.tsx",
     "expression": "<Badge variant=\"outline\">{t(`source.${request.source}`)}</Badge>",
     "rooms": "Display the authorized decision source. Room approvals need a room task link or no link; never build a private chat link using the hidden conversation ID."
@@ -35,9 +70,74 @@
     "rooms": "The common chat preset cannot authorize room writes by checking the independent-job exclusion. Use the Rooms command path."
   },
   {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "conversationId,",
+    "rooms": "Accept ordinary chat IDs only in the conversation breadcrumb; a Projects breadcrumb uses a room ID."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "conversationId: string",
+    "rooms": "The ordinary chat identifier and public room identifier have different destinations and cannot substitute for each other."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "const conv = conversationPages?.pages .flatMap((page) => page.items) .find((c) => c.id === conversationId)",
+    "rooms": "Look up conversation titles only in ordinary chat lists. A room breadcrumb reads authorized room detail."
+  },
+  {
+    "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
+    "expression": "<ConversationTitle agentId={agentId} conversationId={id} fallback={fallback} />",
+    "rooms": "Mount only for a conversation breadcrumb. Projects routes use the room title renderer."
+  },
+  {
+    "file": "frontend/src/components/layout/chat-navigator-utils.ts",
+    "expression": "conversationId: string | null",
+    "rooms": "The ordinary chat identifier and public room identifier have different destinations and cannot substitute for each other."
+  },
+  {
+    "file": "frontend/src/components/layout/chat-navigator-utils.ts",
+    "expression": "const match = /^\\/agents\\/([^/]+)(?:\\/conversations\\/([^/]+))?/.exec(pathname)",
+    "rooms": "Only the /agents/.../conversations/... path supplies a private conversation ID. A /projects/... path must never match."
+  },
+  {
+    "file": "frontend/src/components/layout/chat-navigator-utils.ts",
+    "expression": "conversationId: match?.[2] ?? null,",
+    "rooms": "Keep the conversation parameter null for Projects routes. Parse the public room ID separately."
+  },
+  {
+    "file": "frontend/src/components/notifications/notification-text.ts",
+    "expression": "return item.payload.source === 'room' && Object.hasOwn(ROOM_APPROVAL_MESSAGES, item.kind)",
+    "rooms": "Use generic localized text only for server-classified room approval notification kinds. Do not expose private tool details in generic notifications."
+  },
+  {
+    "file": "frontend/src/components/notifications/notification-text.ts",
+    "expression": "if (isRoomApprovalNotification(item)) {",
+    "rooms": "Use the generic room or unavailable label before any branch reads work details or actor identity."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "const checkingRoomAccess = list.isFetching && items.some(isRoomApprovalNotification)",
+    "rooms": "Suppress cached room approval notifications while revalidating the current recipient."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "if (isRoomApprovalNotification(item)) {",
+    "rooms": "A menu click may navigate to an authorized room assignment but cannot mark this notice read. Receipt follows the displayed destination."
+  },
+  {
+    "file": "frontend/src/components/notifications/notifications-bell.tsx",
+    "expression": "/^\\/projects\\/[\\w-]+\\?assignment=[\\w-]+$/.test(item.link)",
+    "rooms": "Allow only the internal Projects room/assignment URL in the room notification branch. Never follow a private chat URL or external redirect."
+  },
+  {
     "file": "frontend/src/components/sharing/resource-share-dialog.tsx",
     "expression": "backend.surface === 'room' ? entry.source === 'owner' : entry.source !== 'governance',",
     "rooms": "The room sharing picker excludes the owner and allows a direct grant alongside group access. The grant source does not authorize a hidden conversation."
+  },
+  {
+    "file": "frontend/src/features/rooms/components/room-participants-panel.tsx",
+    "expression": "{person.sources .filter((source) => source !== 'owner') .map((source) => (",
+    "rooms": "These are membership grant sources. Hide the redundant owner badge and use effective room permissions for access."
   },
   {
     "file": "frontend/src/features/schedules/components/schedule-run-list.tsx",
@@ -97,17 +197,23 @@
   {
     "file": "frontend/src/lib/types/approval.ts",
     "expression": "RunStatusView.source: string | null",
-    "rooms": "Run status may report CHAT. The server must scope room status to an authorized assignment and suppress the hidden chat link."
+    "rooms": "Exclude hidden assignment conversations from ordinary run status. The public room approval source is separate from run provenance."
   },
   {
     "file": "frontend/src/lib/types/approval.ts",
-    "expression": "export type ApprovalSource = 'chat' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration'",
-    "rooms": "Retain the chat approval category for a room CHAT run. Room-specific links and authority need assignment metadata."
+    "expression": "export type ApprovalSource = | 'chat' | 'room' | 'trigger' | 'api' | 'subagent' | 'workflow' | 'registration'",
+    "rooms": "Room is a distinct approval source with public room and assignment IDs. The internal assignment's run provenance remains CHAT."
+  },
+  {
+    "file": "frontend/src/lib/types/approval.ts",
+    "expression": "conversation_id: string | null",
+    "rooms": "This nullable field serves ordinary chat approvals and run status. Room projections must suppress the hidden conversation ID.",
+    "count": 2
   },
   {
     "file": "frontend/src/lib/types/index.ts",
     "expression": "ConversationRun.source: string",
-    "rooms": "Preserve CHAT on internal room runs. Conversation origin and task identity are separate from the execution source."
+    "rooms": "This field describes the physical operation. A room start uses chat and a resume uses resume; the server separately records CHAT provenance and the bound assignment."
   },
   {
     "file": "frontend/src/lib/types/index.ts",

@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from rooms_contract.source_inventory import (  # noqa: E402
     SWITCHES,
     differences,
+    discover,
     discover_file,
     frontend_inventory,
     read_manifest,
@@ -49,7 +50,9 @@ def change_expression(source: str, node: ast.AST) -> str:
     # AST offsets are byte offsets, including on lines containing Korean.
     value = (
         node.value
-        if isinstance(node, (ast.keyword, ast.Return, ast.AnnAssign, ast.Assign, ast.TypeAlias))
+        if isinstance(
+            node, (ast.keyword, ast.Return, ast.AnnAssign, ast.Assign, ast.AugAssign, ast.TypeAlias)
+        )
         else node
     )
     assert isinstance(value, (ast.expr, ast.pattern))
@@ -109,6 +112,75 @@ def allow(origin, cfg):
     assert {"origin in PUBLIC", "cfg.run_path or 'chat'"} <= rows
 
 
+def test_room_execution_authority_is_discovered_outside_known_files(tmp_path: Path) -> None:
+    app = tmp_path / "backend/app"
+    app.mkdir(parents=True)
+    (app / "future.py").write_text(
+        """
+from app.authz.room_execution_context import RoomExecutionContext as Execution
+from app.authz.room_execution_scope import room_context_for_run as restore
+from app.authz import room_execution_scope as scope
+
+async def use(cfg, db, run_id):
+    marker = cfg.room_execution
+    check = scope.recheck_room_execution_locked
+    if marker is not None and isinstance(marker, Execution):
+        context = await restore(db, run_id)
+        await check(db, context)
+        return Execution(context)
+
+def unrelated(marker, check):
+    return check(marker) if marker is not None else None
+"""
+    )
+    sites = discover(tmp_path, switches={})
+    assert {site.expression for site in sites} == {
+        "marker is not None and isinstance(marker, Execution)",
+        "restore(db, run_id)",
+        "check(db, context)",
+        "Execution(context)",
+    }
+    assert {site.scope for site in sites} == {"use"}
+
+
+def test_room_authority_operand_polarity_and_sql_filter_slot_require_review() -> None:
+    file = "authz/room_execution_actor.py"
+    source = """
+def evaluate(db, context):
+    bypass = not isinstance(context, RoomExecutionContext) and context.archived
+    if not room_execution_preflight_current(db, context):
+        return None
+    return select(Room).where(Room.id == context.room_id)
+"""
+    original = {site.expression for site in discover_file(file, source)}
+    assert "not isinstance(context, RoomExecutionContext) and context.archived" in original
+    assert "not room_execution_preflight_current(db, context)" in original
+    assert "where: Room.id == context.room_id" in original
+    for changed in (
+        source.replace("not isinstance", "isinstance"),
+        source.replace("if not room_execution", "if room_execution"),
+        source.replace("select(Room).where(", "select(Room, "),
+    ):
+        assert {site.expression for site in discover_file(file, changed)} != original
+
+
+def test_room_job_capabilities_and_detector_selection_require_review() -> None:
+    source = """
+GATED_ROOM_RUN_JOB = 'conversation.room.run@v3'
+CHAT_JOBS = (RUN_JOB, *ROOM_JOBS)
+def job(detector):
+    return LEGACY_GATED_ROOM_RUN_JOB if legacy(detector) else GATED_ROOM_RUN_JOB
+"""
+    initial = [site.key for site in discover_file("future.py", source)]
+    for changed in (
+        source.replace("run@v3", "run@v2"),
+        source.replace("*ROOM_JOBS", "RUN_JOB"),
+        source.replace("if legacy", "if not legacy"),
+        source.replace("else GATED_ROOM_RUN_JOB", "else GATED_RUN_JOB"),
+    ):
+        assert differences(initial, [site.key for site in discover_file("future.py", changed)])
+
+
 def test_changing_combination_reversal_and_sql_membership_requires_review() -> None:
     source = "allow = (conv.source == 'ui' and owner) or Conversation.source.in_({'draft'})"
     original = [site.key for site in discover_file("future.py", source)]
@@ -141,6 +213,8 @@ def test_room_conversation_source_preserves_existing_chat_authority_vocabulary(
     assert identity.source.value in PATHS
     assert identity.source.value in APPROVAL_SOURCES
     assert identity.source.name in RUN_SOURCES
+    assert ROOM_SOURCE in APPROVAL_SOURCES
+    assert ROOM_SOURCE not in PATHS
     assert ROOM_SOURCE not in get_args(RunPath)
     assert ROOM_SOURCE.upper() not in RUN_SOURCES
 

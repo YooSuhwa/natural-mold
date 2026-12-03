@@ -24,9 +24,17 @@ from rooms_contract.source_inventory_frontend import (  # noqa: E402
 def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
     file, expression = row["file"], row["expression"]
     original = (ROOT / file).read_text()
-    if expression in original:
-        changed = re.sub(r"source|Source|run_path", "mutatedOrigin", expression, count=1)
-        mutated = original.replace(expression, changed, 1)
+    match = re.search(re.escape(expression).replace(r"\ ", r"\s+"), original)
+    if match:
+        # A union or chained lookup may span several lines in the real source.
+        changed = re.sub(
+            r"'room'|source|Source|run_path|room_id|conversationId|conversation_id|conversations"
+            r"|isRoomApprovalNotification|projects",
+            "mutatedOrigin",
+            match[0],
+            count=1,
+        )
+        mutated = original[: match.start()] + changed + original[match.end() :]
     else:
         # Wire fields are qualified by interface, since several are named "source".
         span = next(
@@ -36,7 +44,7 @@ def test_each_reviewed_expression_detects_a_changed_origin(row: dict) -> None:
         )
         mutated = original[: span[0]] + "mutatedOrigin: string" + original[span[1] :]
     assert original != mutated
-    assert scan_source(mutated)[expression] == row.get("count", 1) - 1
+    assert scan_source(mutated, file=file)[expression] == row.get("count", 1) - 1
 
 
 def test_added_file_inverted_comparison_and_duplicate_are_rejected(tmp_path: Path) -> None:
@@ -91,3 +99,23 @@ def test_multiline_reversed_alias_and_comments() -> None:
     assert "if (run_path === 'chat') validate()" in expressions
     assert "case 'chat': break" in expressions
     assert not any("leak()" in key or "selectModel()" in key for key in expressions)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "await agent.submitQueuedInput(input, strategy, receipt)",
+        "import { agents } from '@/lib/api/conversation-run-inputs'",
+        "return fetch(`/api/conversations/${thread}/ag-ui/runs`)",
+        "const privateId = payload.hidden_conversation_id",
+        "if (action.submission_source !== approvedOrigin) return",
+    ],
+)
+def test_room_modules_review_ordinary_chat_paths_and_submission_origin(expression: str) -> None:
+    assert expression in scan_source(expression, file="frontend/src/features/rooms/submit.ts")
+    assert expression not in scan_source(expression, file="frontend/src/features/models/card.ts")
+
+
+def test_an_unrecognized_approval_source_changes_the_whole_union() -> None:
+    declaration = "export type ApprovalSource =\n  | 'chat'\n  | 'room'"
+    assert scan_source(declaration) != scan_source(declaration + "\n  | 'unreviewed'")

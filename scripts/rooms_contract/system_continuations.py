@@ -1,7 +1,7 @@
-"""Rooms 3-0 decisions for persisted continuations of a chat run.
+"""Rooms decisions for persisted continuations of a chat run.
 
 Keys identify the function that consumes the stored ID or hands it to another
-subsystem. The symbols identify the concrete handoff in the baseline source.
+subsystem. The symbols identify the concrete handoff in the product source.
 Both immediate callbacks and their independently scheduled retries are listed.
 """
 
@@ -9,34 +9,40 @@ ENTRIES = {
     # A successful terminal commit can hand work to several independent consumers.
     "services.conversation_run_execution._run_conversation": (
         "assignment",
-        "settle_terminal_steers reconcile_committed_goal reply_after_run "
+        "private_callbacks _settle_personal_conversation "
         "deliver_after_run dispatch_next_for_conversation",
         "Use the bound run for room terminal work. Keep personal goal, C1 and C3 "
         "callbacks from acting on room conversations.",
     ),
+    "services.conversation_run_execution._settle_personal_conversation": (
+        "personal",
+        "room_execution settle_terminal_steers reconcile_committed_goal reply_after_run",
+        "Room terminal transitions are projected to the assignment before personal callbacks run.",
+    ),
     "scheduler.sweep_approvals": ("dispatch", "sweep recover_independent_job_approvals"),
-    "approvals.inbox.sweep": ("dispatch", "notify_expiring expire_due"),
+    "approvals.inbox.sweep": ("dispatch", "notify_expiring expire_due expire_due_questions"),
     "approvals.inbox.expire_due": ("dispatch", "_due _expire_one"),
     "approvals.inbox.notify_expiring": (
         "approval",
-        "_due independent_job_approval_is_current close notify",
+        "_expiring_requests independent_job_approval_is_current close notify",
         "Recheck the requester's membership and the current assignment/run before a reminder.",
     ),
     "approvals.inbox.decide": (
         "approval",
-        "_decides independent_job_approval_is_current load_private_conversation _respond",
+        "_decides independent_job_approval_is_current decide_room_approval "
+        "load_private_conversation _respond",
         "Permit only the bound requester to decide a current room tool approval.",
     ),
     "approvals.inbox._expire_one": (
         "approval",
-        "independent_job_approval_is_current close _respond claim review_held_steers",
+        "independent_job_approval_is_current _expire_room close _respond claim review_held_steers",
         "Resume only a current assignment with an active requester and rejectable actions. "
         "Otherwise retire the request, close the assignment and clear its waiting inputs.",
     ),
     "approvals.inbox._respond": (
-        "approval",
+        "personal",
         "require_executable_conversation _pending_value args_digest resume_conversation",
-        "Bind the reviewed interrupt and arguments to the exact physical run before resuming.",
+        "Personal decisions use this path after the room-specific branch has returned.",
     ),
     "approvals.inbox.close": (
         "terminal",
@@ -45,7 +51,7 @@ ENTRIES = {
     ),
     "approvals.independent_visibility.independent_job_approval_is_current": (
         "approval",
-        "authorized_independent_approval_ids current_job_run",
+        "authorized_independent_approval_ids room_approval_is_current current_job_run",
         "Verify the current room assignment through its binding, including when the "
         "requester owns the conversation.",
     ),
@@ -68,7 +74,7 @@ ENTRIES = {
     ),
     "approvals.recording.record_interrupted_run": (
         "approval",
-        "checkpoint_interrupts _record_requests _record_independent_run",
+        "checkpoint_interrupts _record_requests _record_independent_run record_parked_room_run",
         "Bind an interrupt to its assignment before storing or publishing its approval.",
     ),
     "approvals.recording.pause": (
@@ -83,18 +89,104 @@ ENTRIES = {
     ),
     "authz.notifications.notify": (
         "approval",
-        "authorized_independent_approval_ids _merge_target",
+        "authorized_independent_approval_ids room_approval_notice_link _merge_target",
         "Derive approval provenance from the stored request and check the recipient on write.",
     ),
     "authz.notification_queries._views": (
         "approval",
-        "_accessible authorized_independent_approval_ids",
+        "_accessible authorized_independent_approval_ids room_approval_notice_links",
         "Recheck approval target visibility when reading a previously written notification.",
     ),
     "authz.notification_queries.unread_count": (
         "approval",
-        "_scope",
+        "_readable_scope",
         "Revoked room approval notices must not disclose counts.",
+    ),
+    # Room decisions and connection answers have separate persisted wakeups.
+    "approvals.inbox._expire_room": ("approval", "decide_room_approval retire_unresumable"),
+    "approvals.room_recording.record_parked_room_run": (
+        "approval",
+        "room_context_for_run acquire_execution_proof record_room_wait notify_requested",
+    ),
+    "approvals.room_recording.record_room_wait": (
+        "approval",
+        "room_checkpoint_interrupts record_pending RoomQuestionWait",
+    ),
+    "approvals.room_recording.room_checkpoint_interrupts": (
+        "approval",
+        "matches_room_run room_execution_preflight_current _paused_cells",
+    ),
+    "approvals.room_recording._paused_cells": (
+        "approval",
+        "conversation_checkpointer decode_pending_checkpoint",
+    ),
+    "approvals.room_recording.room_resume_checkpoint_interrupts": (
+        "approval",
+        "check_resumed_room_intent _paused_cells",
+    ),
+    "authz.room_work_audience._require_wait": (
+        "approval",
+        "room_context_for_approval room_context_for_question member_period_id",
+        "Bind a pending wait to the exact requester, member period, request and assignment.",
+    ),
+    "authz.room_work_audience.require_room_work_audience": (
+        "assignment",
+        "authorize_room require_room_revocations_clear room_execution_period "
+        "_require_wait _require_run_detail",
+    ),
+    "approvals.room_visibility.authorized_room_approval_ids": (
+        "approval",
+        "room_context_for_approval",
+    ),
+    "approvals.room_waits.decide_room_approval": (
+        "approval",
+        "lock_room_command room_context_for_approval _checked_interrupt "
+        "admit_private_delivery claim",
+    ),
+    "approvals.room_waits.load_room_resume": (
+        "approval",
+        "room_context_for_approval _checked_interrupt open_delivery",
+    ),
+    "approvals.room_questions.answer_room_connection": (
+        "approval",
+        "lock_room_command room_context_for_question _checked_interrupt admit_private_delivery",
+    ),
+    "approvals.room_questions.load_room_answer": (
+        "approval",
+        "room_context_for_question _checked_interrupt open_delivery",
+    ),
+    "approvals.room_questions.expire_due_questions": ("dispatch", "expire_one_question"),
+    "approvals.room_questions.expire_one_question": (
+        "terminal",
+        "cancel_assignment_approvals review_held_steers",
+    ),
+    "services.room_work_resume.admit_room_resume": (
+        "approval",
+        "waiting_room_answer _parent_policy admit_private_delivery "
+        "room_context_for_approval room_context_for_question room_context_for_run "
+        "bind_room_queue_run post_to_inbox enqueue_run",
+        "Forward the recorded decision to the same interrupt, assignment and physical parent.",
+    ),
+    "services.room_work_resume.waiting_room_answer": (
+        "approval",
+        "load_room_resume load_room_answer _stale",
+    ),
+    "services.room_work_resume.record_room_resume_input": (
+        "approval",
+        "inserted_in_transaction get_transaction persist_direct_input",
+    ),
+    "services.room_work_resume.verify_room_resume_input": (
+        "approval",
+        "_parent_policy check_resumed_room_intent admission_policy_for_run",
+    ),
+    "services.room_assignment_interrupt.park_room_interrupt": (
+        "approval",
+        "room_context_for_run record_room_wait notify_requested",
+    ),
+    "authz.notification_queries._readable_scope": ("approval", "readable_room_approval_notices"),
+    "authz.room_approval_notifications.readable_room_approval_notices": (
+        "approval",
+        "authorized_room_approval_ids",
     ),
     # These generic terminal hooks settle separate schedule, API and workflow waiters.
     "approvals.waiters.persist_completed_outputs": (
@@ -168,6 +260,11 @@ ENTRIES = {
     ),
     "async_tasks.service.cancel_task": ("personal", "get_task request_job_cancellation"),
     "async_tasks.service.after_update": ("personal", "after_cancel dispatch_next_for_conversation"),
+    "services.independent_job_runs.job_run_lineage": (
+        "personal",
+        "INDEPENDENT_JOB_SOURCE private_scope_predicate job_follow_up_input_scope",
+        "C1 starts with a private independent-job conversation and follows its bound descendants.",
+    ),
     "async_tasks.results.deliver_after_run": ("personal", "deliver_job_result"),
     "async_tasks.results.deliver_job_result": (
         "personal",
@@ -232,8 +329,14 @@ ENTRIES = {
     "conversation_messages.service.recover_replies": ("dispatch", "reply_for_run"),
     "conversation_messages.service.reply_for_run": (
         "personal",
-        "_resume_chain _owed _answer send_reply after_send",
+        "RoomExecutionContext private_scope_predicate _resume_chain _owed _reply_title "
+        "_answer send_reply after_send",
         "Check both endpoints and the resumed run chain before reading an answer.",
+    ),
+    "conversation_messages.service._reply_title": (
+        "personal",
+        "message_target lock_steer_conversation",
+        "Authorize the sender and recipient before reading the existing answer.",
     ),
     "conversation_messages.service.send_reply": (
         "personal",
@@ -249,17 +352,17 @@ ENTRIES = {
     ),
     "conversation_runs.inbox.post_to_inbox": (
         "assignment",
+        "RoomAssignmentInput record_room_input RoomResumeInput record_room_resume_input "
         "inbox_gate_value require_admitted _record_post pin_admission_guardrails",
     ),
     "conversation_runs.inbox._post_agent_input": (
-        "assignment",
+        "personal",
         "_require_sender _delivered admit_agent_steer enqueue_input_with_result",
-        "Require the source-specific room binding before returning an earlier receipt or "
-        "placing a new steer or queued input.",
+        "C1 and C3 must exclude both endpoints before a replay or a fresh inbox write.",
     ),
     "conversation_runs.inbox._require_sender": (
-        "assignment",
-        "private_scope_predicate _not_found",
+        "personal",
+        "ROOM_SOURCE private_scope_predicate _not_found",
         "C1 and C3 cannot send to or from rooms. Room sources need a separately verified "
         "sender, recipient and assignment.",
     ),

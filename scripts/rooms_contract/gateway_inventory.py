@@ -1,4 +1,4 @@
-"""Rooms 3-0 handoff from #420 (9a70206e5). Paths are relative to backend/app.
+"""Gateway consumer contracts for private chat and room assignment execution.
 
 The existing test_conversation_gate_boundary registry owns compatibility proof
 issuers and first writers. Here we register the remaining points at which a
@@ -73,6 +73,8 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_run_queue_launch:_launch_claimed_input",
         "services/conversation_run_queue_mutations:require_unprotected_input",
         "services/conversation_run_queue_promotion:promote_pending_input",
+        # A recovered room run must restore its own claimed input's current policy.
+        "services/conversation_run_recovery:_require_room_recovery_admission",
     },
     "restore_admission_policy": {
         "conversation_runs/jobs:_bound_job_type",
@@ -108,6 +110,84 @@ EXPECTED: dict[str, set[str]] = {
     },
     "RecipientPublication": {
         "services/ag_ui_read_projection:CommittedProjection.__init__",
+    },
+    # The synthetic stage revalidates a fixture message persisted by the harness.
+    # A production first writer must establish room ingress before accepting user content.
+    "RoomMessage": set(),
+    "room_message_digest": {"conversation_gate/room_delivery:_message_policy"},
+    # A subsequent command can re-admit a fixture after an unrelated tenant settings change
+    # only while every protection rule and the detector revision remain unchanged.
+    "room_policy_semantic_digest": {"conversation_gate/room_delivery:_message_policy"},
+    "_message_policy": {
+        "conversation_gate/room_delivery:assignment_message_policy",
+        "conversation_gate/room_delivery:check_deferred_room_message",
+        "conversation_gate/room_delivery:require_admitted_room_message",
+    },
+    "assignment_message_policy": {
+        "conversation_gate/room_delivery:_delivery_value",
+        "services/room_work_dispatch_denial:settle_queued_dispatch_denial",
+    },
+    "check_deferred_room_message": {"services/room_work_commands:advance_room_work_command"},
+    "require_admitted_room_message": {"services/room_work:admit_room_request"},
+    # The assignment inbox carries only IDs. Both first admission and recovery
+    # derive their payload and policy from the request and its exact recipient.
+    "RoomAssignmentInput": {"services/room_assignment_inbox:deliver_room_input"},
+    "record_room_input": {"conversation_runs/inbox:post_to_inbox"},
+    "verify_room_input": {
+        "guardrails/pinning:queue_admission_policy",
+        "services/room_run_admission:issue_room_run_admission",
+    },
+    "admit_room_input_execution": {"services/conversation_run_queue_claim:claim_next_input"},
+    # A resume carries one sealed, finite answer to the same physical interrupt.
+    "RoomResumeInput": {"services/room_work_resume:admit_room_resume"},
+    "record_room_resume_input": {"conversation_runs/inbox:post_to_inbox"},
+    "verify_room_resume_input": {
+        "conversation_runs/commands:load_command",
+        "guardrails/pinning:queue_admission_policy",
+    },
+    "admit_room_resume_execution": {"services/room_work_resume:admit_room_resume"},
+    "prepare_room_resume_answer": {"conversation_runs/commands:_respond_input"},
+    "load_room_resume": {
+        "services/room_run_admission:_decided_interrupt",
+        "services/room_work_resume:waiting_room_answer",
+    },
+    "load_room_answer": {
+        "services/room_run_admission:_decided_interrupt",
+        "services/room_work_resume:waiting_room_answer",
+    },
+    "waiting_room_answer": {
+        "services/room_work_resume:admit_room_resume",
+        "services/room_work_dispatch_denial:settle_queued_dispatch_denial",
+    },
+    # The transaction's room lock must be accompanied by this exact input or wait capability.
+    "RoomRunAdmission": {"services/room_run_admission:issue_room_run_admission"},
+    "issue_room_run_admission": {"services/agent_execution_acceptance:_admit_room_execution"},
+    "_accept_execution": {
+        "services/agent_execution_acceptance:_admit_room_execution",
+        "services/agent_execution_acceptance:accept_owned_execution",
+    },
+    "require_room_run_admission": {
+        "services/conversation_run_creation:create_run_from_locked_proof"
+    },
+    # These opens return private commands or requester-only control decisions.
+    # Room approval and connection answers bind their own purpose, attempt and interrupt.
+    "DeliveryIdentity": {
+        "approvals/room_questions:_identity",
+        "approvals/room_waits:_identity",
+        "conversation_runs/commands:command_identity",
+        "services/ag_ui_deferred_delivery:_prepare",
+        "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
+    },
+    "open_delivery": {
+        "approvals/room_questions:load_room_answer",
+        "approvals/room_waits:load_room_resume",
+        "conversation_runs/commands:load_command",
+        "services/ag_ui_deferred_delivery:_prepare",
+    },
+    "command_identity": {
+        "conversation_runs/commands:load_command",
+        "conversation_runs/commands:store_command",
+        "services/room_work_resume:admit_room_resume",
     },
 }
 
@@ -150,6 +230,19 @@ class _GateReferences(ast.NodeVisitor):
         # Count constructors (and their named constructor) without type annotations.
         if isinstance(node.func, ast.Attribute) and node.func.attr == "from_context":
             self._record(self._name(node.func.value))
+        if self._name(node.func) in {
+            "insert",
+            "update",
+            "bulk_insert_mappings",
+            "bulk_update_mappings",
+        }:
+            target = node.args[0] if node.args else None
+            if isinstance(node.func, ast.Attribute) and self._name(node.func.value) == "__table__":
+                target = node.func.value
+            if isinstance(target, ast.Attribute) and target.attr == "__table__":
+                target = target.value
+            if target is not None and self._name(target) == "RoomMessage":
+                self._record("RoomMessage")
         self._record(self._name(node.func))
         self.generic_visit(node)
 

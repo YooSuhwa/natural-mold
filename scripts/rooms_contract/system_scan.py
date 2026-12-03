@@ -12,35 +12,68 @@ from .system_inventory import POLICIES
 
 ENTRIES = EXECUTION | CONTINUATIONS
 
+# New callers of room proof constructors and durable handoffs require review even
+# when they live outside the queue, worker, approval, or Rooms package.
+ROOM_HANDOFFS = frozenset(
+    {
+        "room_context_for_assignment",
+        "room_context_for_input",
+        "room_context_for_run",
+        "room_context_for_approval",
+        "room_context_for_question",
+        "load_room_work_actor",
+        "require_room_work_actor",
+        "recheck_room_execution",
+        "recheck_room_execution_locked",
+        "admit_room_request",
+        "require_admitted_room_message",
+        "check_deferred_room_message",
+        "assignment_message_policy",
+        "dispatch_room_assignment",
+        "deliver_room_input",
+        "bind_room_queue_run",
+        "observe_room_run",
+        "confirmed_work_period",
+        "claimed_room_input_source",
+        "room_execution_period",
+        "admit_room_resume",
+        "waiting_room_answer",
+        "settle_queued_dispatch_denial",
+    }
+)
+
 # Find callers throughout backend/app. Include callbacks passed to a queue/registry,
 # imported aliases and the string-based queue facade. Keep common generic names
 # such as "claim" local to the named source entries.
-HANDOFFS = frozenset(
-    {
-        "dispatch_next_for_conversation",
-        "launch_claimed_input",
-        "launch_claimed_input_here",
-        "enqueue_run",
-        "enqueue_stored_run",
-        "start_conversation_run",
-        "claim_next_input",
-        "recover_conversation_queue",
-        "recover_stale_chat_runs",
-        "recover_ag_ui_deliveries",
-        "dispatch_ag_ui_run",
-        "dispatch_ag_ui_run_here",
-        "resume_conversation",
-        "recover_task_results",
-        "recover_waiting",
-        "recover_replies",
-        "reply_after_run",
-        "deliver_after_run",
-        "settle_reclaimed",
-        "recover_independent_job_approvals",
-        "resume_finished_chats",
-        "recover_goal_attempts",
-        "recover_terminal_steers",
-    }
+HANDOFFS = (
+    frozenset(
+        {
+            "dispatch_next_for_conversation",
+            "launch_claimed_input",
+            "launch_claimed_input_here",
+            "enqueue_run",
+            "enqueue_stored_run",
+            "start_conversation_run",
+            "claim_next_input",
+            "recover_conversation_queue",
+            "recover_stale_chat_runs",
+            "recover_ag_ui_deliveries",
+            "dispatch_ag_ui_run",
+            "dispatch_ag_ui_run_here",
+            "resume_conversation",
+            "recover_task_results",
+            "recover_waiting",
+            "recover_replies",
+            "reply_after_run",
+            "deliver_after_run",
+            "settle_reclaimed",
+            "recover_independent_job_approvals",
+            "resume_finished_chats",
+            "recover_goal_attempts",
+            "recover_terminal_steers",
+        }
+    )
+    | ROOM_HANDOFFS
 )
 
 
@@ -52,6 +85,44 @@ def scope_nodes(body: list[ast.stmt]) -> Iterator[ast.AST]:
         yield node
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             stack.extend(ast.iter_child_nodes(node))
+
+
+def source_function(app: Path, owner: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
+    """Retrieve one reviewed entry from its actual module, including nested callbacks."""
+    parts = owner.split(".")
+    for end in range(len(parts) - 1, 0, -1):
+        path = app.joinpath(*parts[:end]).with_suffix(".py")
+        if path.is_file():
+            body = ast.parse(path.read_text(encoding="utf-8"), filename=str(path)).body
+            break
+    else:
+        raise ValueError(f"Cannot locate the module for {owner}")
+    for part in parts[end:]:
+        for node in scope_nodes(body):
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and node.name == part
+            ):
+                body = node.body
+                break
+        else:
+            raise ValueError(f"Cannot locate {part} in {owner}")
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        raise ValueError(f"{owner} does not name a function")
+    return node
+
+
+def named_calls(body: list[ast.stmt], target: str) -> list[ast.Call]:
+    """Find calls spelled as the target or a qualified reference in this scope."""
+    return [
+        node
+        for node in scope_nodes(body)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == target)
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == target)
+        )
+    ]
 
 
 def module_symbols(tree: ast.Module, module: str) -> dict[str, set[str]]:
@@ -75,6 +146,17 @@ def module_symbols(tree: ast.Module, module: str) -> dict[str, set[str]]:
                     value = node.args[index]
                     if isinstance(value, ast.Constant) and isinstance(value.value, str):
                         symbols.add(value.value)
+            if isinstance(node, ast.Call) and (
+                (
+                    isinstance(node.func, ast.Name)
+                    and aliases.get(node.func.id, node.func.id) == "RoomExecutionContext"
+                )
+                or (
+                    isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "RoomExecutionContext"
+                )
+            ):
+                symbols.add("issue:room_execution_context")
             if isinstance(node, ast.Call) and (
                 (
                     isinstance(node.func, ast.Name)
@@ -106,7 +188,9 @@ def inspect_app(app: Path) -> dict[str, set[str]]:
     for path in sorted(app.rglob("*.py")):
         module = ".".join(path.relative_to(app).with_suffix("").parts)
         source = path.read_text(encoding="utf-8")
-        if module in modules or "JobType" in source or any(name in source for name in HANDOFFS):
+        if module in modules or any(
+            marker in source for marker in (*HANDOFFS, "JobType", "RoomExecutionContext")
+        ):
             result.update(module_symbols(ast.parse(source, filename=str(path)), module))
     return result
 
