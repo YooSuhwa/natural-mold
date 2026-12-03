@@ -60,6 +60,10 @@ function fullyVisible(row: HTMLElement, viewport: HTMLElement, layers: HTMLEleme
 
 type Seen = { id: string; version: number; since: number; cursor: string }
 
+export function roomRowIsPainted(row: HTMLElement, viewport: HTMLElement) {
+  return fullyVisible(row, viewport, floatingLayers())
+}
+
 export function useRoomReadVisibility(
   root: RefObject<HTMLElement | null>,
   roomId: string,

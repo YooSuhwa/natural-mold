@@ -24,6 +24,7 @@ export function changeRoomLayer(roomId: string, layer: Layer, target: string | n
   url.searchParams.delete('assignment')
   if (layer === 'thread') url.searchParams.delete('panel')
   url.searchParams.delete('msg')
+  url.searchParams.delete('notice')
   const href = url.pathname + url.search + url.hash
   const visit = window.history.state?.moldyRoomVisit
   const sameVisit = typeof visit === 'string' ? { moldyRoomVisit: visit } : {}
@@ -74,6 +75,7 @@ export function useRoomPanelLocation() {
   const message = params?.get('msg')
   return {
     thread: thread ? canonicalRoomId(thread) : null,
+    notice: canonicalRoomId(params?.get('notice') ?? ''),
     work: panel === 'work',
     agent: panel?.startsWith('agent:') ? canonicalRoomId(panel.slice(6)) : null,
     assignment: panel?.startsWith('assignment:') ? canonicalRoomId(panel.slice(11)) : null,

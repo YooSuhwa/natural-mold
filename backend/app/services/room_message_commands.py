@@ -291,7 +291,7 @@ async def apply_message(
         )
     # The post is visible atomically with its request and any eligible inbox input.
     # The journal's deferred FK allows the synchronous dispatch to see its origin.
-    await append_event(
+    event = await append_event(
         db,
         actor,
         room_id=room_id,
@@ -306,6 +306,10 @@ async def apply_message(
         request_id=request_id,
         policy_version=policy.version if policy else "body-free",
     )
+    if isinstance(command, RoomPost) and people:
+        from app.services.room_notifications import notify_mentions
+
+        await notify_mentions(db, actor, event, people)
     access.room.last_activity_at = datetime.now(UTC)
     result: dict[str, object] = {
         "messageId": str(message.id),

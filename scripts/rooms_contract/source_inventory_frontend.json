@@ -171,8 +171,8 @@
   },
   {
     "file": "frontend/src/components/notifications/notifications-bell.tsx",
-    "expression": "const checkingRoomAccess = list.isFetching && items.some(isRoomApprovalNotification)",
-    "rooms": "Suppress cached room approval notifications while revalidating the current recipient."
+    "expression": "items.some((item) => isRoomApprovalNotification(item) || isRoomEventNotification(item))",
+    "rooms": "Hide cached approval and timeline notices until current recipient access is rechecked."
   },
   {
     "file": "frontend/src/components/notifications/notifications-bell.tsx",
@@ -578,5 +578,10 @@
     "file": "frontend/src/lib/ag-ui/room-observation.ts",
     "expression": "requireMatch(!store.threadId || store.threadId === message.threadId)",
     "rooms": "Reject a historical page or message outside the requested public Room thread."
+  },
+  {
+    "file": "frontend/src/features/rooms/room-panel-navigation.ts",
+    "expression": "!(source === 'work' || source?.startsWith('agent:'))",
+    "rooms": "Only navigate from an open work list or assignee history in the same room."
   }
 ]

@@ -7958,6 +7958,7 @@
       "other": "check the reason"
     },
     "kinds": {
+      "roomMention": "You were mentioned in a room message.",
       "accessRequestCreated": "{actor} requested {level} access to {target}",
       "accessRequestCreatedNoActor": "New request for {level} access to {target}",
       "accessRequestApproved": "Your request for {level} access to {target} was approved",

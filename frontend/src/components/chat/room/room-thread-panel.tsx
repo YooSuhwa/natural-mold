@@ -12,6 +12,7 @@ import { readThreadPage } from '../presets/room-history-access'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type { RoomPage, RoomTimelineAssignment, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
 import { RoomMessageRow } from './room-rows'
+import { useRoomNoticeReceipt } from './room-notice-receipt'
 import { useRoomReadVisibility } from './room-read-visibility'
 
 type Direction = 'before' | 'after' | 'around'
@@ -19,6 +20,7 @@ interface Props {
   roomId: string
   threadId: string
   locationScope?: string | null
+  notice?: string | null
   anchor: string | null
   live: RoomTimelineState
   canPost: boolean
@@ -37,6 +39,7 @@ export function RoomThreadPanel({
   threadId,
   anchor,
   locationScope,
+  notice,
   live,
   canPost,
   close,
@@ -55,6 +58,18 @@ export function RoomThreadPanel({
   const root = useRef<HTMLElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useRoomViewRestore(root, locationScope, entry, threadId)
+  useRoomNoticeReceipt(
+    root,
+    roomId,
+    notice ?? null,
+    anchor,
+    !loading &&
+      !failure &&
+      live.status === 'ready' &&
+      !!page?.messages.some(
+        (m) => m.id === anchor && (m.state === 'posted' || m.state === 'edited'),
+      ),
+  )
   useRoomReadVisibility(
     root,
     roomId,

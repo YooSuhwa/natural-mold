@@ -7958,6 +7958,7 @@
       "other": "사유 확인 필요"
     },
     "kinds": {
+      "roomMention": "룸 메시지에서 나를 멘션했어요.",
       "accessRequestCreated": "{actor} 님이 {target} {level} 권한을 요청했어요",
       "accessRequestCreatedNoActor": "{target} {level} 권한 요청이 들어왔어요",
       "accessRequestApproved": "{target} {level} 권한 요청이 승인됐어요",

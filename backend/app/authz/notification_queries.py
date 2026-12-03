@@ -58,7 +58,10 @@ from app.services.chat_notification_access import (
 async def _readable_scope(
     db: AsyncSession, ctx: OrgContext, scope: ColumnElement[bool]
 ) -> ColumnElement[bool]:
+    from app.services.room_notifications import readable_room_events
+
     return and_(
+        await readable_room_events(db, ctx, scope),
         scope,
         personal_work_notice_scope(),
         await readable_room_approval_notices(db, ctx, scope),
@@ -148,6 +151,9 @@ async def _still_shared(
 async def _views(
     db: AsyncSession, authz: AuthzService, ctx: OrgContext, rows: Sequence[Notification]
 ) -> list[NotificationView]:
+    from app.services.room_notifications import ROOM_EVENT_TARGET, notice_links
+
+    event_links = await notice_links(db, ctx, list(rows))
     room_links = await room_approval_notice_links(
         db,
         {
@@ -173,6 +179,22 @@ async def _views(
     }
     views: list[NotificationView] = []
     for row in rows:
+        if row.target_type == ROOM_EVENT_TARGET:
+            if link := event_links.get(row.id):
+                views.append(
+                    NotificationView(
+                        id=row.id,
+                        kind=row.kind,
+                        org_id=row.org_id,
+                        target=NotificationTarget(type=ROOM_EVENT_TARGET, accessible=True),
+                        actor=None,
+                        payload={},
+                        link=link,
+                        read_at=row.read_at,
+                        created_at=row.created_at,
+                    )
+                )
+            continue
         if row.target_type == ROOM_APPROVAL_TARGET:
             link = room_links.get(row.target_id) if row.target_id is not None else None
             if link is not None:
@@ -305,8 +327,28 @@ async def _own(db: AsyncSession, ctx: OrgContext, notification_id: UUID) -> Noti
     return row
 
 
-async def mark_read(db: AsyncSession, ctx: OrgContext, notification_id: UUID) -> None:
+async def mark_read(
+    db: AsyncSession,
+    ctx: OrgContext,
+    notification_id: UUID,
+    *,
+    room_id: UUID | None = None,
+    message_id: UUID | None = None,
+) -> None:
+    from app.services.room_notifications import ROOM_EVENT_TARGET, notice_links
+
     row = await _own(db, ctx, notification_id)
+    if row.target_type == ROOM_EVENT_TARGET or room_id is not None or message_id is not None:
+        from urllib.parse import parse_qs, urlsplit
+
+        destination = (await notice_links(db, ctx, [row])).get(row.id)
+        if destination is None:
+            raise denials.not_found()
+        parsed = urlsplit(destination)
+        if parsed.path != f"/projects/{room_id}" or parse_qs(parsed.query).get("msg") != [
+            str(message_id)
+        ]:
+            raise denials.not_found()
     if row.read_at is None:
         row.read_at = now()
 

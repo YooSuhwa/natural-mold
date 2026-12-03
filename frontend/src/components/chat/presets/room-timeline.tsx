@@ -387,6 +387,7 @@ export function RoomTimeline({
               roomId={room.id}
               threadId={location.thread}
               anchor={location.message}
+              notice={location.notice}
               locationScope={room.location_scope}
               live={state}
               canPost={canPost}

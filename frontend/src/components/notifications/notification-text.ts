@@ -24,6 +24,10 @@ export function isRoomApprovalNotification(
   return item.payload.source === 'room' && Object.hasOwn(ROOM_APPROVAL_MESSAGES, item.kind)
 }
 
+export function isRoomEventNotification(item: NotificationView) {
+  return item.target?.type === 'room_event' && item.kind === 'room.mentioned'
+}
+
 const LEVELS = new Set(['consumer', 'viewer', 'editor', 'manager'])
 const REASONS = new Set([
   'permission_revoked',
@@ -60,6 +64,8 @@ export function notificationText(item: NotificationView, t: Translate): string {
     trigger: field(item, 'trigger_name') ?? t('unnamed'),
   }
   switch (item.kind) {
+    case 'room.mentioned':
+      return t('kinds.roomMention')
     case 'access_request.created':
       return item.actor?.display_name
         ? t('kinds.accessRequestCreated', values)

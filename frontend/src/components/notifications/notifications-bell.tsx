@@ -25,6 +25,7 @@ import type { NotificationView } from '@/lib/types/notification'
 import { cn } from '@/lib/utils'
 import {
   isRoomApprovalNotification,
+  isRoomEventNotification,
   isWorkNotification,
   notificationText,
 } from './notification-text'
@@ -51,10 +52,25 @@ export function NotificationsBell() {
   const markAll = useMarkAllNotificationsRead(orgId)
   const label = unread > 0 ? t('bellUnread', { count: unread }) : t('bell')
   const items = list.data?.items ?? []
-  const checkingRoomAccess = list.isFetching && items.some(isRoomApprovalNotification)
+  const checkingRoomAccess =
+    list.isFetching &&
+    items.some((item) => isRoomApprovalNotification(item) || isRoomEventNotification(item))
 
   function select(item: NotificationView) {
     setOpen(false)
+    if (isRoomEventNotification(item)) {
+      if (item.target?.accessible && item.link) {
+        const url = new URL(item.link, window.location.origin)
+        if (
+          url.origin === window.location.origin &&
+          /^\/projects\/[0-9a-f-]{36}$/.test(url.pathname) &&
+          url.searchParams.get('notice') === item.id
+        ) {
+          router.push(url.pathname + url.search)
+        }
+      }
+      return
+    }
     if (isRoomApprovalNotification(item)) {
       // Receipt of a room notice belongs to the displayed assignment, not the menu click.
       if (

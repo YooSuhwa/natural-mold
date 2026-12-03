@@ -403,6 +403,15 @@ async def visible_thread_root(db: AsyncSession, scope: RoomTimelineScope, thread
     return source is not None and source.message.thread_id == source.message.id == thread_id
 
 
+async def mentioned_message_thread(
+    db: AsyncSession, scope: RoomTimelineScope, message_id: UUID
+) -> UUID | None:
+    source = await _current(db, scope, message_id)
+    if source is None or not source.body or scope.user_id not in source.user_ids:
+        return None
+    return source.message.thread_id
+
+
 async def room_work_message_label(
     db: AsyncSession, scope: RoomTimelineScope, message_id: UUID
 ) -> tuple[UUID, str] | None:

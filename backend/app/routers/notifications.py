@@ -83,8 +83,10 @@ async def read_notification(
     db: AsyncSession = Depends(get_db),
     _csrf: None = Depends(verify_csrf),
     context: OrgContext = Depends(get_org_context),
+    room_id: UUID | None = None,
+    message_id: UUID | None = None,
 ) -> Response:
-    await mark_read(db, context, notification_id)
+    await mark_read(db, context, notification_id, room_id=room_id, message_id=message_id)
     await db.commit()
     return Response(status_code=204)
 
