@@ -78,9 +78,9 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 agentId=str(fx.agent_b),
             ),
         )
-        base = f"/api/rooms/{room}/agents/"
-        old = base + str(fx.agent_a) + "/assignments"
-        new = base + str(fx.agent_b) + "/assignments"
+        agents_path = f"/api/rooms/{room}/agents/"
+        old = agents_path + str(fx.agent_a) + "/assignments"
+        new = agents_path + str(fx.agent_b) + "/assignments"
 
         async def items(client, path, current):
             page = await checked(client, "GET", path, 200, params={"current": str(current).lower()})
