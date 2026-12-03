@@ -50,6 +50,7 @@ from app.agent_runtime.prepared_task_tool_handler import (
     PreparedStateProjector,
     run_prepared_child,
 )
+from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 
 if TYPE_CHECKING:
     from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
@@ -176,7 +177,7 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
             invocation_id=invocation_id,
         )
 
-        async def execute(_request: ToolCallRequest) -> ToolResult:
+        async def launch(_request: ToolCallRequest) -> ToolResult:
             return await run_prepared_child(
                 reservation,
                 runnable,
@@ -185,10 +186,15 @@ class PreparedTaskDispatchMiddleware(AgentMiddleware[Any, Any, Any]):
                 projector=self._projector,
             )
 
+        async def execute(admitted: ToolCallRequest) -> ToolResult:
+            if reservation.room_work:
+                return await RecoveryToolMiddleware().awrap_tool_call(admitted, launch)
+            return await launch(admitted)
+
         control = self._child_controls.get(child.child_id)
-        if control is None:
-            return await execute(request)
         try:
+            if control is None:
+                return await execute(request)
             run_id = _configurable(runtime.config).get("moldy_run_id")
             if run_id != str(reservation.key.lease_id):
                 raise DispatchDeniedError("child_control_run_mismatch")

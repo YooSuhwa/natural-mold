@@ -155,6 +155,7 @@ class ChildLaunchReservation:
 
     key: ChildLaunchKey
     _ledger: ChildLaunchLedger = field(repr=False)
+    room_work: bool = field(default=False, kw_only=True)
 
     def launch(self, start: Callable[[], Coroutine[Any, Any, Any]]) -> asyncio.Task[Any]:
         return self._ledger.launch(self.key, start)
@@ -230,7 +231,9 @@ class PreparedChildLaunchAdmission:
             if claimed:
                 self._ledger.release(key)
             raise
-        return ChildLaunchReservation(key, self._ledger)
+        return ChildLaunchReservation(
+            key, self._ledger, room_work=self._lease.binding.room_context is not None
+        )
 
 
 _ledger = ChildLaunchLedger()

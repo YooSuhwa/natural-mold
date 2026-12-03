@@ -14,6 +14,7 @@ from app.agent_runtime.prepared_run_transaction import (
 from app.agent_runtime.runtime_config import PreparedRunLease
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_run_scope import lock_executable_run
+from app.authz.room_execution_context import RoomExecutionContext
 from app.database import async_session as default_async_session
 from app.database import tenant_session, tenant_sessions
 from app.exceptions import AppError
@@ -160,7 +161,10 @@ async def materialize_prepared_execution(
                 db,
                 execution_target(request),
                 prepare_inputs=prepare_inputs,
-                mark_running=mark_prepared_running(get_run_task_registry().worker_instance_id),
+                mark_running=mark_prepared_running(
+                    get_run_task_registry().worker_instance_id,
+                    room_work=isinstance(request.context, RoomExecutionContext),
+                ),
                 fail_running=fail_prepared_run,
                 schedule=scheduled,
                 session_factory=tenant_sessions(request.context, maker=async_session),

@@ -46,6 +46,7 @@ from app.agent_runtime.lease_dispatch_permit import (
     SessionFactory,
     open_dispatch_permit,
 )
+from app.agent_runtime.recovery_tool_middleware import RecoveryToolMiddleware
 from app.agent_runtime.runtime_config import PreparedRunLease
 from app.agent_runtime.runtime_effective_capabilities import (
     CapabilityDescriptor,
@@ -90,6 +91,7 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
         self._census = census
         self._allowed = lease.descriptor_ids
         self._session_factory = session_factory
+        self._room_receipts = RecoveryToolMiddleware() if lease.binding.room_context else None
         self.denials: list[ToolDenial] = []
 
     @property
@@ -148,6 +150,8 @@ class LeaseBoundToolMiddleware(AgentMiddleware):
                         else LIVE_RESOURCE_NOT_PREPARED
                     )
                     return self._deny(request, code)
+                if self._room_receipts is not None:
+                    return await self._room_receipts.awrap_tool_call(request, handler)
                 return await handler(request)
         except DispatchDeniedError as error:
             return self._deny(request, error.code)

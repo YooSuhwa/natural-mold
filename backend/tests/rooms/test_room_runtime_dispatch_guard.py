@@ -39,26 +39,19 @@ from app.agent_runtime.room_call_guard import RoomCallGuard
 from app.agent_runtime.room_credentials import room_actor_policy
 from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.runtime_config import (
-    AgentConfig,
     PreparedRunBinding,
     PreparedRunLease,
 )
-from app.authz.conversation_agent_checks import bind_request_authz
-from app.authz.fake import FakeAuthz
 from app.authz.room_execution_context import RoomExecutionContext
-from app.authz.room_execution_scope import room_context_for_run
-from app.authz.service import AuthzService
-from app.config import settings
-from app.feature_settings import ROOM_ALLOW_UNMEASURED_COST, with_feature
-from app.models.agent_lifecycle import ConversationRunAgent
+from app.chat_recovery.fence import claim_run_owner, run_fence_scope
 from app.models.model import Model
-from app.models.organization import Organization, Tenant
+from app.models.organization import Organization
 from app.models.room_work_execution import RoomAssignmentRun
 from app.services.room_work_budget import RoomBudgetExceeded
-from app.tenancy.attribution import attribute_run
 from tests.authz import prepared_run_testkit as lease_kit
 from tests.conftest import TestSession
-from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
+from tests.rooms.room_execution_fixture import ExecutionRows
+from tests.rooms.room_prepared_fixture import seed_prepared_room
 
 
 class _ScriptedProvider(FakeMessagesListChatModel):
@@ -296,7 +289,7 @@ async def test_fallback_and_summary_charge_the_actual_provider_before_sending(
     assert sends == ["primary"]
 
 
-_ROOM_PROVIDER = "provider:root:primary:e2e_scripted:room-test"
+_ROOM_PROVIDER = "provider:root:primary:openai:room-test"
 _ROOM_CHILD_TOOL = "tool:root/general-purpose:builtin:current_datetime"
 
 
@@ -304,49 +297,8 @@ _ROOM_CHILD_TOOL = "tool:root/general-purpose:builtin:current_datetime"
 async def prepared_room(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[tuple[ExecutionRows, Model, PreparedRunLease]]:
-    authz = await bind_request_authz(AuthzService(FakeAuthz(), mode="legacy"))
-    rows = await seed_unit_room_execution(db)
-    db.add(
-        ConversationRunAgent(
-            run_id=rows.run.id,
-            agent_id=rows.agent.id,
-            agent_id_snapshot=rows.agent.id,
-            role="root",
-            path=[],
-            identity_mode_at_accept=rows.agent.identity_mode,
-            **attribute_run("chat", rows.actor, rows.agent).participant_columns(),
-        )
-    )
-    model = await db.get(Model, rows.agent.model_id)
-    tenant = await db.get(Tenant, rows.actor.tenant_id)
-    assert model is not None and tenant is not None
-    tenant.settings = with_feature(tenant.settings, ROOM_ALLOW_UNMEASURED_COST, False)
-    model.provider = "e2e_scripted"
-    model.model_name = "room-test"
-    model.cost_per_input_token = Decimal(0)
-    model.cost_per_output_token = Decimal(0)
-    monkeypatch.setattr(settings, "e2e_scripted_model_enabled", True)
-    await db.commit()
-    room = await room_context_for_run(db, rows.run.id, actor=rows.actor, authz=authz)
-    assert room is not None
-    cfg = AgentConfig(
-        provider=model.provider,
-        model_name=model.model_name,
-        model_id=str(model.id),
-        api_key=None,
-        base_url=None,
-        system_prompt="test",
-        tools_config=[],
-        org_context=room,
-        thread_id=str(room.conversation_id),
-        user_id=str(room.user_id),
-        caller_user_id=str(room.user_id),
-        agent_id=str(room.agent_id),
-        agent_owner_user_id=str(room.agent_owner_user_id),
-        identity_mode=room.identity_mode,
-        credential_subject_user_id=str(room.credential_subject_user_id),
-        agent_runtime_name=rows.agent.runtime_name,
-    )
+    rows, model, room, cfg = await seed_prepared_room(db)
+    fence = claim_run_owner(rows.run, "prepared-room-worker")
     binding = PreparedRunBinding(
         room.tenant_id,
         room.org_id,
@@ -370,7 +322,8 @@ async def prepared_room(
     registry.activate(binding.run_id, token=token, digest=lease.digest)
     await db.commit()
     try:
-        yield rows, model, lease
+        with run_fence_scope(fence):
+            yield rows, model, lease
     finally:
         await registry.terminalize(binding.run_id)
 

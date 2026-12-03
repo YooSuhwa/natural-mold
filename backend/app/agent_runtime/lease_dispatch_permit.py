@@ -42,6 +42,7 @@ from app.agent_runtime.runtime_config import PreparedRunLease
 from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.chat_recovery.fence import RunOwnershipLost, current_run_fence, lock_run_fence
 from app.exceptions import AppError
 
 PermitKind = Literal["provider", "tool", "backend", "child_launch", "child_control", "summary"]
@@ -123,6 +124,14 @@ async def open_dispatch_permit(
                 room or context,
                 lease=None if binding.independent_job or room is not None else lease,
             )
+            if room is not None:
+                fence = current_run_fence()
+                if fence is None or (fence.run_id, fence.conversation_id) != (
+                    binding.run_id,
+                    binding.conversation_id,
+                ):
+                    raise RunOwnershipLost("Prepared Room lease has no matching worker")
+                await lock_run_fence(db, fence)
             registry.acquire(binding, token=lease.token, digest=lease.digest)
         except AppError as error:
             await db.rollback()

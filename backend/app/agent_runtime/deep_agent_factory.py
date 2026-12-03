@@ -493,8 +493,8 @@ def build_agent_impl(
     # A prepared task interceptor may execute a child without calling the next wrapper.
     # Put the goal restriction ahead of it and of application tool emulators in both graphs.
     compatible_middleware = place_goal_restrictions(middleware or (), compatible_middleware)
-    # Recovery-aware graphs are built inside the worker's fenced scope. Keeping this
-    # last puts tool receipts inside the existing guardrail and connection checks.
+    # Ordinary graphs are built inside the worker's fence. Prepared Room graphs are
+    # compiled before the claim and journal at their admitted leaf and child dispatch.
     if prepared_task_middleware is None:
         from app.agent_runtime.recovery_tool_middleware import with_recovery_fence
         from app.agent_runtime.room_call_guard import guard_room_children
