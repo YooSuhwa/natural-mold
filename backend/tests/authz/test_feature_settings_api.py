@@ -13,6 +13,7 @@ from app.feature_settings import (
     CHAT_STEER,
     CHAT_WORKSPACE,
     PROJECTS_ROOMS,
+    ROOM_PROFILE_PHOTOS,
     WORKSPACE_IDLE_SECONDS,
 )
 from app.models.organization import Organization, Tenant
@@ -70,6 +71,25 @@ async def test_a_member_sees_that_the_company_has_it_off(client: AsyncClient) ->
         "allowed_above": True,
     }
     assert response.json()["history"] == []
+
+
+async def test_room_profile_photos_use_an_organization_boolean_under_the_company_setting(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    key = ROOM_PROFILE_PHOTOS
+    assert (await _put(client, ORG, False, key)).status_code == 403
+    await make_admin(db)
+    assert (await _put(client, ORG, "false", key)).status_code == 422
+    for value in (False, True):
+        changed = await _put(client, ORG, value, key)
+        assert changed.status_code == 200, changed.text
+        row = next(item for item in changed.json()["features"] if item["key"] == key)
+        assert row["stored"] is value and row["value"] is value
+
+    assert (await _put(client, COMPANY, False, key)).status_code == 200
+    view = await client.get(ORG)
+    row = next(item for item in view.json()["features"] if item["key"] == key)
+    assert row["value"] is False and row["blocked_by"] == "company"
 
 
 async def test_room_visibility_follows_the_company_setting_in_the_user_session(

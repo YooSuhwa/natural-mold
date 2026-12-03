@@ -187,11 +187,17 @@ async def room_authors_roster(
 )
 @authz_policy(_room("can_view"))
 async def room_author_avatar(
-    room_id: UUID, kind: ParticipantKind, member_id: UUID, db: DB, context: Context, authz: Authz
+    room_id: UUID,
+    kind: ParticipantKind,
+    member_id: UUID,
+    db: DB,
+    context: Context,
+    authz: Authz,
+    v: Annotated[str | None, Query(pattern=r"^[0-9a-f]{16}$")] = None,
 ) -> Response:
     room = await authorize_room(db, context, room_id, authz=authz)
     content, mime = await room_author_avatars.read_room_avatar(
-        db, context, room, authz, kind, member_id
+        db, context, room, authz, kind, member_id, version=v
     )
     return Response(
         content,

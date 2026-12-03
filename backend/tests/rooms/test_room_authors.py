@@ -144,6 +144,15 @@ async def test_room_avatar_http_returns_the_documented_private_image_to_a_member
     with Image.open(BytesIO(avatar.content)) as preview:
         assert preview.format == "WEBP" and preview.size == (160, 80)
 
+    avatar_path = f"{base}/user/{work.actor.user_id}/avatar"
+    version = own["avatarRef"].removeprefix(f"{avatar_path}?v=")
+    assert len(version) == 16 and all(ch in "0123456789abcdef" for ch in version)
+    stale = ("0" if version[0] != "0" else "1") + version[1:]
+    assert (await client.get(avatar_path, params={"v": stale})).status_code == 404
+    assert (await client.get(avatar_path, params={"v": "A" * 16})).status_code == 422
+    current = await client.get(avatar_path)
+    assert current.status_code == 200 and current.content == avatar.content
+
     for member_id in (OTHER_USER_ID, uuid4()):
         hidden = await client.get(f"{base}/user/{member_id}/avatar")
         assert hidden.status_code == 404 and hidden.json()["error"]["code"] == "ROOM_NOT_FOUND"
@@ -215,3 +224,111 @@ async def test_matching_author_suffix_prefixes_remain_distinct_and_stable(
     agents = [entry for entry in first.roster if entry.kind == "agent"]
     assert len({entry.public_suffix for entry in agents}) == 2
     assert agents == [entry for entry in second.roster if entry.kind == "agent"]
+
+
+@pytest.mark.parametrize("layer", ["organization", "company"])
+async def test_photo_setting_withdraws_old_image_refs_and_preserves_each_persons_initials(
+    client: AsyncClient,
+    db: AsyncSession,
+    test_app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    layer: str,
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.feature_settings import ROOM_PROFILE_PHOTOS, with_feature
+    from app.models.authz import ResourceGrant
+    from app.models.organization import Organization, Tenant
+    from tests.rooms.member_period_fixture import seed_confirmed_membership
+
+    work = await make_direct_work(db)
+    proof = ResourceGrant(
+        org_id=work.room.org_id,
+        tenant_id=work.room.tenant_id,
+        resource_type="room",
+        resource_id=work.room.id,
+        relation="member",
+        principal_type="user",
+        principal_id=OTHER_USER_ID,
+    )
+    db.add(proof)
+    await seed_confirmed_membership(db, OTHER_USER_ID, work.room)
+    monkeypatch.setitem(test_app.dependency_overrides, get_authz, lambda: work.authz)
+    monkeypatch.setattr(settings, "user_avatar_dir", str(tmp_path))
+    expected = {
+        work.actor.user_id: ("민지", "민", "mint", "white"),
+        OTHER_USER_ID: ("하늘", "하", "sky", "black"),
+    }
+    for uid, (name, _, color, shade) in expected.items():
+        user = await db.get_one(User, uid)
+        user.display_name, user.avatar_mode, user.avatar_color = name, "image", color
+        path = tmp_path / str(uid) / "avatar.webp"
+        path.parent.mkdir()
+        Image.new("RGB", (160, 160), color=shade).save(path, "WEBP", lossless=True)
+        user.avatar_image_path, user.avatar_updated_at = str(path), datetime.now(UTC)
+    await db.commit()
+    url = f"/api/rooms/{work.room.id}/authors"
+    roster = await client.get(url)
+    assert roster.status_code == 200, roster.text
+    people = {
+        UUID(entry["id"]): entry
+        for entry in roster.json()["participants"]
+        if entry["kind"] == "user"
+    }
+    assert set(people) == set(expected)
+    for uid, (_, initials, color, shade) in expected.items():
+        item = people[uid]
+        assert (item["avatarInitials"], item["avatarColor"]) == (initials, color)
+        path, version = item["avatarRef"].split("?v=")
+        assert path == f"{url}/user/{uid}/avatar" and len(version) == 16
+        photo = await client.get(item["avatarRef"])
+        assert photo.status_code == 200
+        with Image.open(BytesIO(photo.content)) as image:
+            brightness = image.convert("L").getpixel((0, 0))
+        assert brightness == (255 if shade == "white" else 0)
+
+    org = await db.get_one(Organization, work.actor.org_id)
+    org.settings = with_feature(org.settings, ROOM_PROFILE_PHOTOS, layer == "company")
+    if layer == "company":
+        tenant = await db.get_one(Tenant, work.actor.tenant_id)
+        tenant.settings = with_feature(tenant.settings, ROOM_PROFILE_PHOTOS, False)
+    await db.commit()
+
+    response = await client.get(url)
+    assert response.status_code == 200 and "avatarRef" not in response.text
+    for entry in response.json()["participants"]:
+        if entry["kind"] != "user":
+            continue
+        uid = UUID(entry["id"])
+        assert (entry["avatarInitials"], entry["avatarColor"]) == expected[uid][1:3]
+        assert (await client.get(people[uid]["avatarRef"])).status_code == 404
+
+
+async def test_namecard_includes_only_the_current_viewers_safe_runner_description(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.authz.fake import FakeAuthz
+    from app.authz.service import AuthzService
+    from tests.authz.d04_support import allow
+
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    work = await make_direct_work(db)
+    agent = work.agents[0]
+    agent.description = "자료를 찾아봅니다.\n공개된 출처를 표시합니다."
+    await db.commit()
+    allowed = await load_room_authors(db, work.actor, work.room, work.authz)
+    own = allowed.get("agent", agent.id)
+    assert own and own.description == "자료를 찾아봅니다. 공개된 출처를 표시합니다."
+    assert "description" not in allowed.author("agent", agent.id).model_dump()
+    restricted = AuthzService(
+        FakeAuthz(allow(("can_view", f"room:{work.room.id}"))), mode="enforce"
+    )
+    directory = await load_room_authors(db, work.actor, work.room, restricted)
+    same_agent = directory.get("agent", agent.id)
+    assert same_agent and same_agent.description is None
+    agent.description = "Only stored in /.moldy-offload/private"
+    await db.commit()
+    cleaned = await load_room_authors(db, work.actor, work.room, work.authz)
+    own = cleaned.get("agent", agent.id)
+    assert own and own.description is None

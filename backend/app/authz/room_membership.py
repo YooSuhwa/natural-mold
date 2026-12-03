@@ -154,18 +154,28 @@ def source_confirmed(
     return end is None or datetime.fromisoformat(end) > stamp
 
 
-def confirmed_periods(
+def active_room_periods(
     tenant_id: UUID, org_id: UUID, room_id: UUID, stamp: datetime
-) -> Select[tuple[UUID, dict[str, str | None] | None]]:
+) -> Select[tuple[UUID, UUID, dict[str, str | None] | None]]:
     period = RoomMemberPeriod
-    return select(period.user_id, period.confirmed_sources).where(
+    return select(period.id, period.user_id, period.confirmed_sources).where(
         period.tenant_id == tenant_id,
         period.org_id == org_id,
         period.room_id == room_id,
         period.ended_at.is_(None),
-        period.confirmed_sources.is_not(None),
         period.joined_at <= stamp,
         or_(period.valid_until.is_(None), period.valid_until > stamp),
+    )
+
+
+def confirmed_periods(
+    tenant_id: UUID, org_id: UUID, room_id: UUID, stamp: datetime
+) -> Select[tuple[UUID, dict[str, str | None] | None]]:
+    period = RoomMemberPeriod
+    return (
+        active_room_periods(tenant_id, org_id, room_id, stamp)
+        .with_only_columns(period.user_id, period.confirmed_sources)
+        .where(period.confirmed_sources.is_not(None))
     )
 
 

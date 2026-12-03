@@ -51,16 +51,23 @@ async def read_room_avatar(
     authz: AuthzService,
     kind: ParticipantKind,
     member_id: UUID,
+    *,
+    version: str | None = None,
 ) -> tuple[bytes, str]:
-    async def check() -> None:
+    async def current_ref() -> str:
         directory = await load_room_authors(db, context, room, authz)
         entry = directory.get(kind, member_id)
         if entry is None or entry.avatar_ref is None:
             raise room_not_found()
+        if version is not None and not entry.avatar_ref.endswith(f"?v={version}"):
+            raise room_not_found()
+        return entry.avatar_ref
 
-    await check()
+    before = await current_ref()
+    await db.commit()
     avatar = await asyncio.to_thread(_avatar, kind, member_id)
     if avatar is None:
         raise room_not_found()
-    await check()
+    if before != await current_ref():
+        raise room_not_found()
     return avatar

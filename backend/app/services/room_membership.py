@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import literal, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -14,7 +14,7 @@ from app.authz.principal import Principal
 from app.authz.room_membership import (
     ROOM_ROLE_ORDER,
     RoomRole,
-    confirmed_periods,
+    active_room_periods,
     room_member_paths,
     source_confirmed,
     source_key,
@@ -35,6 +35,7 @@ class RoomPerson:
     display_name: str
     role: RoomRole
     sources: tuple[RoomMemberSource, ...]
+    period_id: UUID | None
 
 
 def _utc(value: datetime) -> datetime:
@@ -61,18 +62,16 @@ async def room_people(
     paths = room_member_paths(
         room.tenant_id, room.org_id, stamp, room_id=room.id, include_shared=include_shared
     ).subquery()
-    if include_shared:
-        periods = confirmed_periods(room.tenant_id, room.org_id, room.id, stamp).subquery()
-        query = select(paths, periods.c.confirmed_sources).join_from(
-            paths, periods, periods.c.user_id == paths.c.user_id
-        )
-    else:
-        query = select(paths, literal(None))
-    people: dict[UUID, tuple[str, set[str], set[str]]] = {}
-    for _, user_id, display_name, role, source, _, source_id, confirmed in await db.execute(query):
-        if include_shared and not source_confirmed(confirmed, source, source_id, stamp):
+    periods = active_room_periods(room.tenant_id, room.org_id, room.id, stamp).subquery()
+    query = select(paths, periods.c.id, periods.c.confirmed_sources).join_from(
+        paths, periods, periods.c.user_id == paths.c.user_id, isouter=not include_shared
+    )
+    people: dict[UUID, tuple[str, set[str], set[str], UUID | None]] = {}
+    for row in await db.execute(query):
+        _, user_id, display_name, role, source, _, source_id, period_id, confirmed = row
+        if include_shared and not source_confirmed(confirmed or {}, source, source_id, stamp):
             continue
-        _, roles, sources = people.setdefault(user_id, (display_name, set(), set()))
+        _, roles, sources, _ = people.setdefault(user_id, (display_name, set(), set(), period_id))
         roles.add(role)
         sources.add(source)
     roster = [
@@ -81,8 +80,9 @@ async def room_people(
             display_name,
             next(role for role in ROOM_ROLE_ORDER if role in roles),
             tuple(source for source in _SOURCES if source in sources),
+            period_id,
         )
-        for user_id, (display_name, roles, sources) in people.items()
+        for user_id, (display_name, roles, sources, period_id) in people.items()
     ]
     return sorted(
         roster, key=lambda p: (ROOM_ROLE_ORDER.index(p.role), p.display_name.casefold(), p.user_id)

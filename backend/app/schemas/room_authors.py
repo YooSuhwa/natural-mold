@@ -6,6 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from app.schemas.auth import AvatarColor
+
 type ParticipantKind = Literal["user", "agent"]
 type AuthorKind = Literal["user", "agent", "system", "anonymous", "unverified"]
 
@@ -16,6 +18,8 @@ class _RoomAuthorDisplay(BaseModel):
     v: Literal[1] = 1
     current_display_name: str | None = None
     avatar_ref: str | None = None
+    avatar_initials: str | None = None
+    avatar_color: AvatarColor | None = None
     role_label: str | None = None
     owner_display_name: str | None = None
     public_suffix: str | None = None
@@ -29,6 +33,7 @@ class RoomTimelineAuthor(_RoomAuthorDisplay):
 
 
 class RoomRosterEntry(_RoomAuthorDisplay):
+    description: str | None = None
     kind: ParticipantKind
     id: UUID
     display_name: str

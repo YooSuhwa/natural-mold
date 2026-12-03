@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import cast, get_args
 from uuid import UUID, uuid5
 
 from sqlalchemy import select
@@ -28,9 +30,11 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
 from app.conversation_gate.policy import GatePolicy, read_room_publication_policy
 from app.conversation_gate.room_text import room_text_commands_available
+from app.feature_settings import ROOM_PROFILE_PHOTOS, effective_setting
 from app.models.agent import Agent
 from app.models.room import Room, RoomAgent
 from app.models.user import User
+from app.schemas.auth import AvatarColor
 from app.schemas.room_authors import (
     AuthorKind,
     ParticipantKind,
@@ -45,6 +49,7 @@ class RoomAuthorDirectory:
     entries: dict[tuple[ParticipantKind, UUID], RoomRosterEntry]
     inspected_names: dict[str, str | None]
     policy_version: str
+    member_periods: dict[UUID, UUID]
 
     @property
     def roster(self) -> list[RoomRosterEntry]:
@@ -88,6 +93,8 @@ class RoomAuthorDirectory:
             owner_display_name=entry.owner_display_name,
             public_suffix=entry.public_suffix,
             avatar_ref=entry.avatar_ref,
+            avatar_initials=entry.avatar_initials,
+            avatar_color=entry.avatar_color,
         )
 
 
@@ -120,7 +127,7 @@ async def _roster_source(
     permissions: frozenset[str] | None,
     *,
     show_avatars: bool,
-) -> list[RoomRosterEntry]:
+) -> tuple[list[RoomRosterEntry], dict[UUID, UUID]]:
     if (room.tenant_id, room.org_id) != (actor.tenant_id, actor.org_id) or room.deleted_at:
         raise room_not_found()
     if permissions is None:
@@ -133,13 +140,19 @@ async def _roster_source(
     ids = {person.user_id for person in people}
     if actor.user_id not in ids:
         raise room_not_found()
-    images = set(
-        await db.scalars(
-            select(User.id).where(
-                User.id.in_(ids), User.avatar_mode == "image", User.avatar_image_path.is_not(None)
-            )
+    profile_rows = (
+        await db.execute(
+            select(
+                User.id,
+                User.avatar_mode,
+                User.avatar_initials,
+                User.avatar_color,
+                User.avatar_image_path.is_not(None).label("has_image"),
+                User.avatar_updated_at,
+            ).where(User.id.in_(ids))
         )
-    )
+    ).all()
+    profiles = {row.id: row for row in profile_rows}
     query = (
         select(
             RoomAgent.agent_id_snapshot,
@@ -148,6 +161,8 @@ async def _roster_source(
             Agent.name,
             Agent.image_path.is_not(None),
             candidate_predicate(Agent, "agent", actor),
+            Agent.updated_at,
+            Agent.description,
         )
         .join(Agent, live_room_agent_predicate())
         .where(
@@ -174,13 +189,27 @@ async def _roster_source(
                 consistency="HIGHER_CONSISTENCY",
             )
         )
-        if "can_request" in permissions and accepts_commands
+        if candidates
+        and ("can_request" in permissions and accepts_commands or any(row[7] for row in agents))
         else set()
     )
 
+    if show_avatars and (
+        any(row.has_image for row in profile_rows) or any(row[4] for row in agents)
+    ):
+        show_avatars = (await effective_setting(db, ROOM_PROFILE_PHOTOS, actor)).value is True
     owner_names = {p.user_id: p.display_name for p in people}
     entries: list[RoomRosterEntry] = []
     for person in people:
+        profile = profiles.get(person.user_id)
+        if profile is None:
+            continue
+        color = (
+            cast("AvatarColor", profile.avatar_color)
+            if profile.avatar_color in get_args(AvatarColor)
+            else "mint"
+        )
+        initials = profile.avatar_initials if profile.avatar_mode == "initials" else None
         entries.append(
             RoomRosterEntry(
                 kind="user",
@@ -190,12 +219,14 @@ async def _roster_source(
                 role_label=person.role,
                 can_mention=can_post,
                 can_request=False,
-                avatar_ref=_avatar_ref(room.id, "user", person.user_id)
-                if show_avatars and person.user_id in images
+                avatar_initials=initials,
+                avatar_color=color,
+                avatar_ref=_avatar_ref(room.id, "user", person.user_id, profile.avatar_updated_at)
+                if show_avatars and profile.has_image and profile.avatar_mode == "image"
                 else None,
             )
         )
-    for agent_id, role, owner, current_name, has_image, _ in agents:
+    for agent_id, role, owner, current_name, has_image, _, image_version, description in agents:
         entries.append(
             RoomRosterEntry(
                 kind="agent",
@@ -204,13 +235,17 @@ async def _roster_source(
                 role_label=role,
                 owner_display_name=owner_names.get(owner),
                 can_mention=can_post,
-                can_request=agent_object(agent_id) in runnable,
-                avatar_ref=_avatar_ref(room.id, "agent", agent_id)
+                can_request="can_request" in permissions
+                and accepts_commands
+                and agent_object(agent_id) in runnable,
+                description=description if agent_object(agent_id) in runnable else None,
+                avatar_color="slate",
+                avatar_ref=_avatar_ref(room.id, "agent", agent_id, image_version)
                 if show_avatars and has_image
                 else None,
             )
         )
-    return entries
+    return entries, {p.user_id: p.period_id for p in people if p.period_id is not None}
 
 
 async def load_room_authors(
@@ -235,7 +270,9 @@ async def load_room_authors(
         raise GateRejected(GateReason.INVALID_ADMISSION)
     room_id = room.id
     show_avatars = policy.mode == "off"
-    source = await _roster_source(db, actor, room, authz, permissions, show_avatars=show_avatars)
+    source, periods = await _roster_source(
+        db, actor, room, authz, permissions, show_avatars=show_avatars
+    )
     period = None
     if standalone:
         period = await db.scalar(
@@ -244,7 +281,15 @@ async def load_room_authors(
         if period is None:
             raise room_not_found()
         await db.commit()
-    names = await inspect_display_names(policy, [*(e.display_name for e in source), *posted_names])
+    names = await inspect_display_names(
+        policy,
+        [
+            *(e.display_name for e in source),
+            *(e.avatar_initials for e in source if e.avatar_initials),
+            *(e.description for e in source if e.description),
+            *posted_names,
+        ],
+    )
     if standalone:
         current = await authorize_room(db, actor, room_id, authz=authz)
         latest = await _roster_source(db, actor, current, authz, None, show_avatars=show_avatars)
@@ -252,7 +297,7 @@ async def load_room_authors(
             room_execution_period(actor, room_id, multiplayer=rooms_multiplayer(authz))
         ):
             raise room_not_found()
-        if source != latest:
+        if (source, periods) != latest:
             raise GateRejected(GateReason.STALE_POLICY)
         await recheck_display_policy(db, policy)
 
@@ -260,6 +305,12 @@ async def load_room_authors(
         entry.model_copy(
             update={
                 "display_name": name,
+                "description": _one_line(names.get(entry.description))
+                if entry.description
+                else None,
+                "avatar_initials": _public_initials(
+                    name, names.get(entry.avatar_initials) if entry.avatar_initials else None
+                ),
                 "owner_display_name": names.get(entry.owner_display_name)
                 if entry.owner_display_name
                 else None,
@@ -274,11 +325,28 @@ async def load_room_authors(
         if suffix := suffixes.get((entry.kind, entry.id)):
             entry = entry.model_copy(update={"public_suffix": suffix})
         roster[(entry.kind, entry.id)] = entry
-    return RoomAuthorDirectory(roster, names, policy.version)
+    return RoomAuthorDirectory(roster, names, policy.version, periods)
 
 
-def _avatar_ref(room_id: UUID, kind: ParticipantKind, member_id: UUID) -> str:
-    return f"/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"
+def _one_line(description: str | None) -> str | None:
+    if description is None:
+        return None
+    return " ".join(description.split())[:160] or None
+
+
+def _public_initials(name: str, configured: str | None) -> str | None:
+    if configured and len(configured.strip()) in (1, 2) and configured.strip().isprintable():
+        return configured.strip().upper()[:2]
+    return name.strip()[:1].upper()[:2] or None
+
+
+def _avatar_ref(
+    room_id: UUID, kind: ParticipantKind, member_id: UUID, changed: datetime | None
+) -> str:
+    path = f"/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"
+    stamp = changed.isoformat() if changed else "legacy"
+    version = uuid5(room_id, f"{kind}/{member_id}/{stamp}").hex[:16]
+    return f"{path}?v={version}"
 
 
 def _disambiguate(
