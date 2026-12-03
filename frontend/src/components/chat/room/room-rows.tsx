@@ -21,6 +21,7 @@ export interface RoomMessageRowProps
   participants: readonly RoomRosterEntry[]
   replyTarget?: RoomTimelineMessage
   onMention?: (id: string, kind: 'user' | 'agent') => void
+  onOpenThread?: (threadId: string) => void
   onJumpMessage?: (id: string) => void
 }
 
@@ -41,6 +42,7 @@ function ProjectedMessage({
   replyTarget,
   onMention,
   onJumpMessage,
+  onOpenThread,
   onReply,
   onEdit,
   onDelete,
@@ -153,6 +155,17 @@ function ProjectedMessage({
             )}
             {message.state === 'edited' && (
               <span className="text-xs text-muted-foreground">{t('edited')}</span>
+            )}
+            {onOpenThread && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-room-action="thread"
+                onClick={() => onOpenThread(message.threadId)}
+              >
+                {t('openThread')}
+              </Button>
             )}
             <RoomRowActions
               message={message}

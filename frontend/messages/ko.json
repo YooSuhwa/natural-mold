@@ -9344,6 +9344,7 @@
       }
     },
     "message": {
+      "openThread": "스레드 열기",
       "reply": "답글",
       "edit": "수정",
       "delete": "삭제",
@@ -9418,6 +9419,16 @@
       "blocked": "룸의 공개 정책에 맞게 내용을 수정해 주세요.",
       "retry": "저장을 확인하지 못했습니다. 다시 저장해 주세요."
     }
+  },
+  "roomThread": {
+    "title": "스레드",
+    "close": "룸 대화로 돌아가기",
+    "replies": "스레드 답글",
+    "unavailable": "이 스레드를 열 수 없습니다.",
+    "older": "이전 글",
+    "newer": "다음 글",
+    "latest": "최근 답글로 이동",
+    "work": "작업 내역"
   },
   "roomChat": {
     "replyUnavailable": "답글을 보내려던 글을 더 이상 볼 수 없습니다.",

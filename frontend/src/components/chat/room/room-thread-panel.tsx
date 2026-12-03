@@ -1,0 +1,243 @@
+'use client'
+
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeftIcon } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+import { Button } from '@/components/ui/button'
+import { readRoomHistory } from '@/lib/ag-ui/room-client'
+import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
+import type { RoomPage, RoomTimelineAssignment, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
+import { RoomMessageRow } from './room-rows'
+import { useRoomReadVisibility } from './room-read-visibility'
+
+type Direction = 'before' | 'after' | 'around'
+interface Props {
+  roomId: string
+  threadId: string
+  anchor: string | null
+  live: RoomTimelineState
+  canPost: boolean
+  close: () => void
+  assignment: (a: RoomTimelineAssignment) => void
+  openFile: (id: string) => void
+  composer: (
+    target: RoomTimelineMessage,
+    assignments: readonly RoomTimelineAssignment[],
+    reset: () => void,
+  ) => ReactNode
+}
+
+export function RoomThreadPanel({
+  roomId,
+  threadId,
+  anchor,
+  live,
+  canPost,
+  close,
+  assignment,
+  openFile,
+  composer,
+}: Props) {
+  const t = useTranslations('roomThread')
+  const [page, setPage] = useState<RoomPage | null>(null)
+  const [origin, setOrigin] = useState<RoomTimelineMessage | undefined>()
+  const [failure, setFailure] = useState(false)
+  const [request, setRequest] = useState<{ direction: Direction; value: string } | null>(
+    anchor ? { direction: 'around', value: anchor } : null,
+  )
+  const [targetId, setTargetId] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const root = useRef<HTMLElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useRoomReadVisibility(
+    root,
+    roomId,
+    page?.cursor ?? null,
+    !loading && !failure && live.status === 'ready',
+    threadId,
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const scope = { roomId, assignmentId: null, threadId }
+    void readRoomHistory(scope, request, controller.signal)
+      .then(async (result) => {
+        const root =
+          result.messages.find((m) => m.id === threadId) ??
+          (
+            await readRoomHistory(
+              scope,
+              { direction: 'around', value: threadId },
+              controller.signal,
+              { limit: 1, viewerCursor: result.cursor },
+            )
+          ).messages[0]
+        if (controller.signal.aborted) return
+        setOrigin(root)
+        setPage(result)
+        setFailure(false)
+        setLoading(false)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setFailure(true)
+          setOrigin(undefined)
+          setPage(null)
+          setLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [roomId, threadId, request])
+  useLayoutEffect(() => {
+    if (!page || !scroller.current) return
+    const region = scroller.current
+    if (request?.direction === 'around') {
+      const row = region.querySelector<HTMLElement>(
+        `[data-moldy-message-id="${CSS.escape(request.value)}"]`,
+      )
+      if (row)
+        region.scrollTop += row.getBoundingClientRect().top - region.getBoundingClientRect().top
+    } else region.scrollTop = request?.direction === 'after' ? 0 : region.scrollHeight
+  }, [page, request])
+  function go(direction: Direction, value: string | null | undefined) {
+    if (!value) return
+    setLoading(true)
+    setRequest({ direction, value })
+  }
+  // Keep edits from the live room. A fixed historical page never moves on a new post.
+  const activeMessages = new Map(
+    live.messages.filter((m) => m.threadId === threadId).map((m) => [m.id, m]),
+  )
+  const rows = (page?.messages ?? []).map((m) => {
+    const current = activeMessages.get(m.id)
+    return current && current.version > m.version ? current : m
+  })
+  // Only append after a common boundary. If an older thread has no common row,
+  // offer the newly arrived reply as its own authorized around-page.
+  const tail = rows.at(-1)
+  const liveThread = [...activeMessages.values()]
+  const boundary = tail ? liveThread.findIndex((m) => m.id === tail.id) : -1
+  if (page && !page.afterCursor && boundary >= 0) rows.push(...liveThread.slice(boundary + 1))
+  const latest = liveThread.at(-1)
+  const olderTail = page?.messages.at(-1)
+  const jumpLatest =
+    latest &&
+    olderTail &&
+    !rows.some((m) => m.id === latest.id) &&
+    latest.createdAt >= olderTail.createdAt
+  const targets = new Map(rows.map((m) => [m.id, m]))
+  const reply = targetId ? targets.get(targetId) : (activeMessages.get(threadId) ?? origin)
+  const assignments = new Map((page?.assignments ?? []).map((a) => [a.id, a]))
+  for (const a of live.assignments)
+    if (targets.has(a.messageId) && a.version >= (assignments.get(a.id)?.version ?? 0))
+      assignments.set(a.id, a)
+  const work = [...assignments.values()]
+  const items = new Map((page?.items ?? []).map((item) => [item.id, item]))
+  for (const item of live.items)
+    if (
+      item.assignmentId &&
+      assignments.has(item.assignmentId) &&
+      item.version >= (items.get(item.id)?.version ?? 0)
+    )
+      items.set(item.id, item)
+  const workItems = [...items.values()]
+
+  function jump(id: string) {
+    const row = scroller.current?.querySelector<HTMLElement>(
+      `[data-moldy-message-id="${CSS.escape(id)}"]`,
+    )
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' })
+      row.focus({ preventScroll: true })
+    } else go('around', id)
+  }
+  return (
+    <aside
+      ref={root}
+      aria-label={t('title')}
+      className="moldy-panel flex h-full min-h-0 min-w-0 flex-col"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          e.preventDefault()
+          close()
+        }
+      }}
+    >
+      <header className="flex items-center gap-2 border-b p-2">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          onClick={close}
+          aria-label={t('close')}
+        >
+          <ArrowLeftIcon aria-hidden="true" />
+        </Button>
+        <h2 className="font-medium">{t('title')}</h2>
+      </header>
+      <div
+        tabIndex={0}
+        ref={scroller}
+        data-room-read-viewport
+        role="region"
+        aria-label={t('replies')}
+        aria-busy={loading}
+        className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
+      >
+        {failure && <p role="status">{t('unavailable')}</p>}
+        {page?.nextCursor && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => go('before', page.nextCursor)}
+          >
+            {t('older')}
+          </Button>
+        )}
+        {rows.map((m) => (
+          <RoomMessageRow
+            key={m.id}
+            roomId={roomId}
+            message={m}
+            participants={page?.participants ?? []}
+            assignments={work}
+            items={workItems}
+            replyTarget={m.replyToId ? targets.get(m.replyToId) : undefined}
+            onJumpMessage={jump}
+            onReply={canPost ? () => setTargetId(m.id) : undefined}
+            onOpenFile={openFile}
+            onOpenAssignment={(id) => {
+              const a = assignments.get(id)
+              if (a?.detailAllowed) assignment(a)
+            }}
+          />
+        ))}
+        {page?.afterCursor && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => go('after', page.afterCursor)}
+          >
+            {t('newer')}
+          </Button>
+        )}
+        {jumpLatest && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => go('around', latest.id)}
+          >
+            {t('latest')}
+          </Button>
+        )}
+      </div>
+      {!failure &&
+        reply &&
+        (reply.state === 'posted' || reply.state === 'edited') &&
+        composer(reply, work, () => setTargetId(null))}
+    </aside>
+  )
+}

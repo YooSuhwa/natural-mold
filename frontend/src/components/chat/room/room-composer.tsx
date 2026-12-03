@@ -59,6 +59,7 @@ export interface RoomComposerProps {
   instructionFileVersionIds?: readonly string[]
   onFollowup?: RoomFollowupAction
   replyTo: RoomReplyTarget | null
+  fixedThreadRoot?: boolean
   onClearReply: () => void
   onPost: (draft: RoomPostDraft) => Promise<void>
   canRequest?: boolean
@@ -83,6 +84,7 @@ export function RoomComposer({
   onFollowup,
   replyTo,
   onClearReply,
+  fixedThreadRoot = false,
   onPost,
   canRequest = false,
   connected = true,
@@ -314,16 +316,18 @@ export function RoomComposer({
               <span className="truncate text-xs text-muted-foreground">{replyTo.excerpt}</span>
             )}
           </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={sending}
-            onClick={onClearReply}
-            aria-label={t('removeReply')}
-          >
-            <XIcon aria-hidden="true" />
-          </Button>
+          {!fixedThreadRoot && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={sending}
+              onClick={onClearReply}
+              aria-label={t('removeReply')}
+            >
+              <XIcon aria-hidden="true" />
+            </Button>
+          )}
         </div>
       )}
       {selected.length > 0 && (

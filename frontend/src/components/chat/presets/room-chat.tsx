@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { LoaderCircleIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
+import { DialogShell } from '@/components/shared/dialog-shell'
 import {
   RestoreRoomFileReview,
   RoomFileSelectionProvider,
@@ -146,16 +147,38 @@ function ObservationStatus({ status, retry }: { status: RoomReadStatus; retry: (
 
 function ObservedAssignment({
   roomId,
-  assignment,
+  assignment: summary,
+  assignmentId,
   onClose,
   onOpenFile,
 }: {
   roomId: string
-  assignment: RoomTimelineAssignment
+  assignment?: RoomTimelineAssignment
+  assignmentId: string
   onClose: () => void
   onOpenFile: (id: string) => void
 }) {
-  const { state, submit, retry, answerWait } = useRoomObservation(roomId, assignment.id)
+  const { state, submit, retry, answerWait } = useRoomObservation(roomId, assignmentId)
+  const t = useTranslations('roomThread')
+  const assignment =
+    summary ?? state.assignments.find((a) => a.id === assignmentId && a.detailAllowed)
+  if (!assignment)
+    return (
+      <DialogShell
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose()
+        }}
+      >
+        <DialogShell.Header title={t('work')} />
+        <DialogShell.Body>
+          <ObservationStatus
+            status={state.status === 'ready' ? 'denied' : state.status}
+            retry={retry}
+          />
+        </DialogShell.Body>
+      </DialogShell>
+    )
   return (
     <RoomAssignmentDetail
       roomId={roomId}
@@ -272,9 +295,10 @@ function RoomChatSurface({
           ) : null
         }
         loadOlder={loadOlder}
-        renderAssignment={(assignment, onClose, onOpenFile) => (
+        renderAssignment={(assignmentId, assignment, onClose, onOpenFile) => (
           <ObservedAssignment
-            key={assignment.id}
+            key={assignmentId}
+            assignmentId={assignmentId}
             roomId={room.id}
             assignment={assignment}
             onClose={onClose}
@@ -306,6 +330,7 @@ function ObservedFiles({
   const render = (assignment: RoomTimelineAssignment) => (
     <ObservedAssignment
       key={assignment.id}
+      assignmentId={assignment.id}
       roomId={room.id}
       assignment={assignment}
       onClose={() => openAssignment(null)}

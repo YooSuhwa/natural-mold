@@ -9344,6 +9344,7 @@
       }
     },
     "message": {
+      "openThread": "Open thread",
       "reply": "Reply",
       "edit": "Edit",
       "delete": "Delete",
@@ -9418,6 +9419,16 @@
       "blocked": "Revise the text to meet the room’s publication policy.",
       "retry": "We couldn’t confirm the save. Try saving again."
     }
+  },
+  "roomThread": {
+    "title": "Thread",
+    "close": "Back to room conversation",
+    "replies": "Thread replies",
+    "unavailable": "This thread is unavailable.",
+    "older": "Earlier messages",
+    "newer": "Later messages",
+    "latest": "Go to latest reply",
+    "work": "Work history"
   },
   "roomChat": {
     "replyUnavailable": "The message you wanted to reply to is no longer available.",

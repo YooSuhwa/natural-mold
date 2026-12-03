@@ -1,11 +1,13 @@
 'use client'
 
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useExternalStoreRuntime, type ThreadMessageLike } from '@assistant-ui/react'
 import { ChevronDownIcon, UsersRoundIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
+import { changeRoomLayer, useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
+import { RoomThreadPanel } from '../room/room-thread-panel'
 import {
   RestoreRoomFileReview,
   useRoomFileSelection,
@@ -39,7 +41,8 @@ interface TimelineProps {
   renderInlineWait: NonNullable<RoomMessageRowProps['renderInlineWait']>
   loadOlder: () => Promise<void>
   renderAssignment: (
-    assignment: RoomTimelineAssignment,
+    assignmentId: string,
+    assignment: RoomTimelineAssignment | undefined,
     close: () => void,
     openFile: (id: string) => void,
   ) => ReactNode
@@ -78,7 +81,25 @@ export function RoomTimeline({
   useRoomReadVisibility(root, room.id, state.cursor, state.status === 'ready')
   const composer = useRef<RoomComposerHandle>(null)
   const [replyId, setReplyId] = useState<string | null>(null)
-  const [assignmentId, setAssignmentId] = useState<string | null>(null)
+  const location = useRoomPanelLocation()
+  const assignmentId = location.assignment
+  const opener = useRef<HTMLElement | null>(null)
+  const panelRegion = useRef<HTMLDivElement>(null)
+  const setAssignmentId = useCallback(
+    (id: string | null) => changeRoomLayer(room.id, 'panel', id ? 'assignment:' + id : null),
+    [room.id],
+  )
+  function openThread(id: string) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    changeRoomLayer(room.id, 'thread', id)
+  }
+  useEffect(() => {
+    if (!location.thread) return
+    panelRegion.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+    return () => {
+      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true })
+    }
+  }, [location.thread])
   const fileSelection = useRoomFileSelection()
   function openAssignment(id: string | null) {
     fileSelection?.close()
@@ -139,149 +160,205 @@ export function RoomTimeline({
   const assignment = state.assignments.find((a) => a.id === assignmentId && a.detailAllowed)
   const people = state.participants.filter((p) => p.kind === 'user').length
   return (
-    <div ref={root} className="moldy-panel flex h-96 max-h-svh min-w-0 flex-col md:h-128 xl:h-160">
-      <MoldyChatView
-        preset="room"
-        runtime={runtime}
-        threadProps={{
-          transcriptLabel: t('timeline'),
-          roomLatestMessageId: state.messages.at(-1)?.id,
-          ...(state.nextCursor && {
-            loadOlderHistory: async () => {
-              try {
-                await loadOlder()
-                return true
-              } catch {
-                return false
-              }
-            },
-          }),
-          emptyContent: (
-            <p className="m-auto px-4 py-8 text-center text-sm text-muted-foreground">
-              {t('empty')}
-            </p>
-          ),
-          threadHeader: (
-            <details className="border-b">
-              <summary
-                data-room-action="roster"
-                aria-label={t('roster')}
-                className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm"
-              >
-                <UsersRoundIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-                <span data-room-count="user">{t('people', { count: people })}</span>
-                <span aria-hidden="true" className="text-muted-foreground">
-                  ·
-                </span>
-                <span data-room-count="agent">
-                  {t('agents', { count: state.participants.length - people })}
-                </span>
-                <ChevronDownIcon
-                  aria-hidden="true"
-                  className="ml-auto size-4 text-muted-foreground"
-                />
-              </summary>
-              <ul
-                aria-label={t('roster')}
-                className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-auto px-4 pb-3"
-              >
-                {state.participants.map((p) => (
-                  <li
-                    key={p.kind + p.id}
-                    data-room-participant-id={p.id}
-                    data-room-participant-kind={p.kind}
+    <div className="@container h-96 max-h-svh min-w-0 md:h-128 xl:h-160">
+      <div className="flex h-full min-h-0 min-w-0 gap-2">
+        <div
+          ref={root}
+          className={
+            location.thread
+              ? 'moldy-panel hidden min-h-0 min-w-0 flex-1 flex-col @3xl:flex'
+              : 'moldy-panel flex min-h-0 min-w-0 flex-1 flex-col'
+          }
+        >
+          <MoldyChatView
+            preset="room"
+            runtime={runtime}
+            threadProps={{
+              transcriptLabel: t('timeline'),
+              roomLatestMessageId: state.messages.at(-1)?.id,
+              ...(state.nextCursor && {
+                loadOlderHistory: async () => {
+                  try {
+                    await loadOlder()
+                    return true
+                  } catch {
+                    return false
+                  }
+                },
+              }),
+              emptyContent: (
+                <p className="m-auto px-4 py-8 text-center text-sm text-muted-foreground">
+                  {t('empty')}
+                </p>
+              ),
+              threadHeader: (
+                <details className="border-b">
+                  <summary
+                    data-room-action="roster"
+                    aria-label={t('roster')}
+                    className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm"
                   >
-                    <RoomAuthor
-                      roomId={room.id}
-                      author={p}
-                      participant={p}
-                      participants={state.participants}
-                      onMention={canPost ? mention : undefined}
+                    <UsersRoundIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+                    <span data-room-count="user">{t('people', { count: people })}</span>
+                    <span aria-hidden="true" className="text-muted-foreground">
+                      ·
+                    </span>
+                    <span data-room-count="agent">
+                      {t('agents', { count: state.participants.length - people })}
+                    </span>
+                    <ChevronDownIcon
+                      aria-hidden="true"
+                      className="ml-auto size-4 text-muted-foreground"
                     />
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ),
-          renderRoomMessage: (id) => {
-            const message = messageById.get(id)
-            if (!message) return null
-            const target = { messageId: id, expectedVersion: message.version }
-            return (
-              <RoomMessageRow
-                roomId={room.id}
-                message={message}
-                participants={state.participants}
-                assignments={state.assignments}
-                items={state.items}
-                replyTarget={message.replyToId ? messageById.get(message.replyToId) : undefined}
-                onReply={canPost ? reply : undefined}
-                onMention={canPost ? mention : undefined}
-                onJumpMessage={focusMessage}
-                onOpenAssignment={openAssignment}
-                onOpenFile={setFileId}
-                onEdit={
-                  canPost
-                    ? (_, text, key) => submit({ operation: 'room_edit', ...target, text }, key)
-                    : undefined
-                }
-                onDelete={canPost ? deleteWork.removeMessage : undefined}
-                renderInlineWait={renderInlineWait}
-                onHide={
-                  canPost
-                    ? (_, reason, key) => submit({ operation: 'room_hide', ...target, reason }, key)
-                    : undefined
-                }
-                onCancelAssignment={
-                  canPost
-                    ? (a, key) => submit({ operation: 'room_cancel', assignmentId: a.id }, key)
-                    : undefined
-                }
-                onFollowup={canRequest ? onFollowup : undefined}
-                onRequestAgain={
-                  canRequest
-                    ? (a, key) =>
-                        submit({ operation: 'room_retry', ...target, assignmentId: a.id }, key)
-                    : undefined
-                }
-              />
-            )
-          },
-          composer: canPost ? (
-            <>
-              {lostReply && (
-                <div role="status" className="flex items-center gap-2 border-t px-4 py-2 text-sm">
-                  {t('replyUnavailable')}
-                  <Button size="sm" variant="ghost" onClick={() => setReplyId(null)}>
-                    {t('removeReply')}
-                  </Button>
-                </div>
-              )}
-              <RoomComposer
-                ref={composer}
-                roomId={room.id}
-                canRequest={canRequest}
-                connected={state.status === 'ready' && !lostReply}
-                onPost={post}
-                onFollowup={canRequest ? onFollowup : undefined}
-                instructionFileVersionIds={room.instruction_file_version_ids}
-                participants={choices}
-                replyTo={replyTarget}
-                onClearReply={() => setReplyId(null)}
-                files={files.data?.items.map((f) => ({
-                  versionId: f.id,
-                  label: t('fileVersion', { name: f.name, version: f.version }),
-                }))}
-              />
-            </>
-          ) : (
-            <p className="border-t px-4 py-3 text-sm text-muted-foreground">{t('readOnly')}</p>
-          ),
-        }}
-      />
+                  </summary>
+                  <ul
+                    aria-label={t('roster')}
+                    className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-auto px-4 pb-3"
+                  >
+                    {state.participants.map((p) => (
+                      <li
+                        key={p.kind + p.id}
+                        data-room-participant-id={p.id}
+                        data-room-participant-kind={p.kind}
+                      >
+                        <RoomAuthor
+                          roomId={room.id}
+                          author={p}
+                          participant={p}
+                          participants={state.participants}
+                          onMention={canPost ? mention : undefined}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ),
+              renderRoomMessage: (id) => {
+                const message = messageById.get(id)
+                if (!message) return null
+                const target = { messageId: id, expectedVersion: message.version }
+                return (
+                  <RoomMessageRow
+                    roomId={room.id}
+                    message={message}
+                    participants={state.participants}
+                    assignments={state.assignments}
+                    items={state.items}
+                    replyTarget={message.replyToId ? messageById.get(message.replyToId) : undefined}
+                    onReply={canPost ? reply : undefined}
+                    onMention={canPost ? mention : undefined}
+                    onJumpMessage={focusMessage}
+                    onOpenThread={openThread}
+                    onOpenAssignment={openAssignment}
+                    onOpenFile={setFileId}
+                    onEdit={
+                      canPost
+                        ? (_, text, key) => submit({ operation: 'room_edit', ...target, text }, key)
+                        : undefined
+                    }
+                    onDelete={canPost ? deleteWork.removeMessage : undefined}
+                    renderInlineWait={renderInlineWait}
+                    onHide={
+                      canPost
+                        ? (_, reason, key) =>
+                            submit({ operation: 'room_hide', ...target, reason }, key)
+                        : undefined
+                    }
+                    onCancelAssignment={
+                      canPost
+                        ? (a, key) => submit({ operation: 'room_cancel', assignmentId: a.id }, key)
+                        : undefined
+                    }
+                    onFollowup={canRequest ? onFollowup : undefined}
+                    onRequestAgain={
+                      canRequest
+                        ? (a, key) =>
+                            submit({ operation: 'room_retry', ...target, assignmentId: a.id }, key)
+                        : undefined
+                    }
+                  />
+                )
+              },
+              composer: canPost ? (
+                <>
+                  {lostReply && (
+                    <div
+                      role="status"
+                      className="flex items-center gap-2 border-t px-4 py-2 text-sm"
+                    >
+                      {t('replyUnavailable')}
+                      <Button size="sm" variant="ghost" onClick={() => setReplyId(null)}>
+                        {t('removeReply')}
+                      </Button>
+                    </div>
+                  )}
+                  <RoomComposer
+                    ref={composer}
+                    roomId={room.id}
+                    canRequest={canRequest}
+                    connected={state.status === 'ready' && !lostReply}
+                    onPost={post}
+                    onFollowup={canRequest ? onFollowup : undefined}
+                    instructionFileVersionIds={room.instruction_file_version_ids}
+                    participants={choices}
+                    replyTo={replyTarget}
+                    onClearReply={() => setReplyId(null)}
+                    files={files.data?.items.map((f) => ({
+                      versionId: f.id,
+                      label: t('fileVersion', { name: f.name, version: f.version }),
+                    }))}
+                  />
+                </>
+              ) : (
+                <p className="border-t px-4 py-3 text-sm text-muted-foreground">{t('readOnly')}</p>
+              ),
+            }}
+          />
+        </div>
+        {location.thread && (
+          <div ref={panelRegion} className="h-full min-w-0 flex-1">
+            <RoomThreadPanel
+              key={location.thread + '/' + (location.message ?? '')}
+              roomId={room.id}
+              threadId={location.thread}
+              anchor={location.message}
+              live={state}
+              canPost={canPost}
+              close={() => changeRoomLayer(room.id, 'thread', null)}
+              assignment={(a) => openAssignment(a.id)}
+              openFile={setFileId}
+              composer={(target, work, reset) =>
+                canPost ? (
+                  <RoomComposer
+                    roomId={room.id}
+                    participants={choices}
+                    connected={state.status === 'ready'}
+                    canRequest={canRequest}
+                    instructionFileVersionIds={room.instruction_file_version_ids}
+                    onPost={post}
+                    onFollowup={canRequest ? onFollowup : undefined}
+                    replyTo={{
+                      id: target.id,
+                      label: label(target.author, state.participants),
+                      excerpt: target.body?.slice(0, 100),
+                      routing: roomReplyRouting(target, canRequest ? work : []),
+                    }}
+                    onClearReply={reset}
+                    fixedThreadRoot={target.id === location.thread}
+                    files={files.data?.items.map((f) => ({
+                      versionId: f.id,
+                      label: t('fileVersion', { name: f.name, version: f.version }),
+                    }))}
+                  />
+                ) : null
+              }
+            />
+          </div>
+        )}
+      </div>
       {deleteWork.prompt}
-      {assignment ? (
-        renderAssignment(assignment, () => openAssignment(null), setFileId)
+      {assignmentId ? (
+        renderAssignment(assignmentId, assignment, () => openAssignment(null), setFileId)
       ) : (
         <RestoreRoomFileReview
           roomId={room.id}
