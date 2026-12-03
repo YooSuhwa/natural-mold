@@ -4,14 +4,14 @@ import { openRoom, roomPath, roomRegion, roomRow } from './timeline_browser_sess
 const timing = { timeout: 45_000 }
 const selectRoom = (page, id) => page.locator(`a[data-room-link][href="${roomPath(id)}"]`).first().click()
 
-// Keep the received, unmodified product snapshot while navigation continues in the same document.
+// The room opens from its authorized history page; hold that response across navigation.
 async function holdSnapshot(page, roomId, expect, inspect) {
   const release = Promise.withResolvers()
   const finished = Promise.withResolvers()
-  const path = '/api/rooms/' + roomId + '/snapshot'
+  const path = '/api/rooms/' + roomId + '/history'
   let captured = false
   let failure
-  const pattern = (url) => url.pathname === path
+  const pattern = (url) => url.pathname === path && !url.searchParams.has('read_evidence') && !url.searchParams.has('thread')
   const delay = async (route) => {
     try {
       const response = await route.fetch()
