@@ -392,6 +392,8 @@ def accepts_expectation(row: Entry) -> bool:
     response_ids = {path for path in row.inputs if path.startswith("response")}
     timeline = ROOM_SURFACES.get(row.operation) in {"room-timeline", "assignment-detail"}
     timeline_refs = {"response.messages[].threadId", "response.items[].answer.answerToken"}
+    if row.operation == ("GET", "/api/rooms/{room_id}/history"):
+        timeline_refs.add("response.threadId")
     if response_ids != (timeline_refs if timeline else set()):
         return False
     if expected := APPROVALS.get(row.operation):

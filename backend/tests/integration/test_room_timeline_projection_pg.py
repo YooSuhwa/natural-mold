@@ -46,6 +46,12 @@ async def test_postgres_reader_ranks_signed_versions_and_anchors_across_pages(
             db, context, scope, through=horizon, before=first.next_before
         )
         assert [message.id for message in older.messages] == [oldest.message_id]
+        assert older.next_after is not None
+        forward = await project_timeline_page(
+            db, context, scope, through=horizon, after=older.next_after, limit=1
+        )
+        assert [message.id for message in forward.messages] == [newest.message_id]
+        assert forward.next_after is None and forward.next_before is not None
         near = await project_around(
             db, context, scope, through=horizon, message_id=oldest.message_id, limit=2
         )

@@ -18,6 +18,7 @@ export type {
 } from './room-types'
 
 export interface RoomReadScope {
+  readonly threadId?: string
   readonly roomId: string
   readonly assignmentId: string | null
 }

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beginOrgSwitch, finishOrgSwitch } from '@/lib/org-scope/org-scope-signal'
-import { loadOlderRoomMessages, observeRoom, submitRoomCommand } from '../room-client'
+import {
+  loadOlderRoomMessages,
+  observeRoom,
+  readRoomHistory,
+  submitRoomCommand,
+} from '../room-client'
 import { readRoomPage } from '../room-observation'
 import { RoomTimelineStore } from '../room-store'
 
@@ -663,4 +668,25 @@ describe('room observation HTTP client', () => {
     expect(new URL(fetch.mock.calls[0][0]).pathname).toBe(`${base}/commands`)
     expect(fetch.mock.calls[0][1].method).toBe('POST')
   })
+})
+
+it('reads the requested thread page and rejects a reply attributed to another thread', async () => {
+  const payload = { ...snapshot, threadId: messageId, messages: [message], afterCursor: 'forward' }
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(payload))
+    .mockResolvedValueOnce(
+      Response.json({ ...payload, messages: [{ ...message, threadId: another }] }),
+    )
+    .mockResolvedValueOnce(Response.json(payload))
+  vi.stubGlobal('fetch', fetch)
+  const thread = { roomId, assignmentId: null, threadId: messageId }
+  const at = { direction: 'around' as const, value: messageId }
+  const signal = new AbortController().signal
+  expect((await readRoomHistory(thread, at, signal)).afterCursor).toBe('forward')
+  expect(String(fetch.mock.calls[0][0])).toContain(
+    `/history?thread=${messageId}&around=${messageId}`,
+  )
+  await expect(readRoomHistory(thread, at, signal)).rejects.toThrow()
+  await expect(readRoomHistory({ roomId, assignmentId: null }, at, signal)).rejects.toThrow()
 })

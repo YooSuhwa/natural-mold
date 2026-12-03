@@ -186,6 +186,25 @@ export async function observeRoom(store: RoomTimelineStore, lifetime: AbortSigna
   }
 }
 
+export async function readRoomHistory(
+  scope: RoomReadScope,
+  position: { direction: 'around' | 'before' | 'after'; value: string } | null,
+  lifetime: AbortSignal,
+) {
+  if (scope.assignmentId)
+    throw new RoomSnapshotRequired('Assignment scope cannot read room history.')
+  const path = roomPath(scope.roomId)
+  const signal = signalForOrgScope(currentOrgScope(), path, lifetime) ?? lifetime
+  const query = new URLSearchParams()
+  if (scope.threadId) query.set('thread', scope.threadId)
+  if (position) query.set(position.direction, position.value)
+  query.set('bidirectional', 'true')
+  const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
+  const page = readRoomPage(scope, await response.json())
+  signal.throwIfAborted()
+  return page
+}
+
 /** Page reads never change the live resume cursor, even while new messages arrive. */
 export async function loadOlderRoomMessages(
   store: RoomTimelineStore,
@@ -201,10 +220,12 @@ export async function loadOlderRoomMessages(
     !signal.aborted &&
     store.getSnapshot().resetGeneration === initial.resetGeneration &&
     store.getSnapshot().nextCursor === initial.nextCursor
-  const query = new URLSearchParams({ before: initial.nextCursor })
   try {
-    const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
-    const page = readRoomPage(store, await response.json())
+    const page = await readRoomHistory(
+      store,
+      { direction: 'before', value: initial.nextCursor },
+      signal,
+    )
     if (stillCurrent()) store.prepend(page)
   } catch (error) {
     if (!stillCurrent()) return

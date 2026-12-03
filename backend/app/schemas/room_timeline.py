@@ -162,3 +162,17 @@ class RoomTimelineSnapshot(_TimelineModel):
         if any(entry.assignment_id != self.assignment_id for entry in self.progress):
             raise ValueError("Progress requires its assignment detail")
         return self
+
+
+class RoomHistoryPage(RoomTimelineSnapshot):
+    thread_id: UUID | None = None
+    after_cursor: str | None = None
+
+    @model_validator(mode="after")
+    def _thread_scope(self) -> Self:
+        if self.thread_id is not None and (
+            self.assignment_id is not None
+            or any(m.thread_id != self.thread_id for m in self.messages)
+        ):
+            raise ValueError("A thread page requires messages from the requested thread")
+        return self

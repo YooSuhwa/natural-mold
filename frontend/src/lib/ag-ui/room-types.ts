@@ -243,6 +243,7 @@ export const roomScope = z.strictObject({
 })
 export const roomCursor = z.string().min(1)
 export const roomPage = roomScope.extend({
+  threadId: id.optional(),
   assignmentId: id.nullish().transform((value) => value ?? null),
   messages: z.array(roomMessage),
   assignments: z.array(roomAssignment),
@@ -250,6 +251,7 @@ export const roomPage = roomScope.extend({
   progress: z.array(roomProgress).default([]),
   participants: z.array(participant),
   cursor: roomCursor,
+  afterCursor: roomCursor.optional(),
   nextCursor: roomCursor.nullish().transform((value) => value ?? null),
 })
 

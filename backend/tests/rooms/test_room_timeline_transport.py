@@ -311,3 +311,77 @@ async def test_live_readers_of_one_plain_post_share_one_signed_source_resolution
     assert transport.public_posts.recipient_projections - before_projections == 3
     assert transport.public_posts.max_batch_readers >= 3
     assert transport.hub.stats().active_db_sections == transport.hub.stats().active_rooms == 0
+
+
+async def test_around_walks_both_directions_at_one_authorized_horizon(
+    raw_client: AsyncClient, writer: RoomWriter
+) -> None:
+    ids = [(await writer.accept("room_post", text=f"Room note {i}"))["messageId"] for i in range(7)]
+    path = f"/api/rooms/{writer.room}/history"
+    around = await raw_client.get(
+        path, params={"around": ids[3], "limit": 3, "bidirectional": True}
+    )
+    assert around.status_code == 200
+    page = around.json()
+    assert [m["id"] for m in page["messages"]] == ids[2:5]
+    legacy = await raw_client.get(path, params={"around": ids[3], "limit": 3})
+    assert legacy.status_code == 200 and "afterCursor" not in legacy.json()
+    await writer.accept("room_post", text="After the snapshot")
+    for key, direction, expected, opposite in (
+        ("nextCursor", "before", ids[:2], "afterCursor"),
+        ("afterCursor", "after", ids[5:], "nextCursor"),
+    ):
+        reply = await raw_client.get(
+            path, params={direction: page[key], "limit": 3, "bidirectional": True}
+        )
+        assert reply.status_code == 200, reply.text
+        assert [m["id"] for m in reply.json()["messages"]] == expected
+        assert opposite in reply.json() and key not in reply.json()
+        wrong = "after" if direction == "before" else "before"
+        assert (await raw_client.get(path, params={wrong: page[key]})).status_code == 409
+    for params in ({"after": page["cursor"]}, {"after": ""}):
+        assert (await raw_client.get(path, params=params)).status_code == 409
+    assert (await raw_client.get(path, params={"before": "", "after": ""})).status_code == 422
+    assert (await raw_client.get(path, params={"around": ids[0], "after": ""})).status_code == 422
+
+
+async def test_thread_history_excludes_other_threads_and_rejects_reused_positions(
+    raw_client: AsyncClient, writer: RoomWriter
+) -> None:
+    root, other = [
+        (await writer.accept("room_post", text=name))["messageId"] for name in ("A", "B")
+    ]
+    replies = []
+    for i in range(4):
+        reply = await writer.accept("room_post", text=f"Reply {i}", replyToMessageId=root)
+        replies.append(reply["messageId"])
+        await writer.accept("room_post", text=f"Elsewhere {i}", replyToMessageId=other)
+    path = f"/api/rooms/{writer.room}/history"
+    page = (
+        await raw_client.get(path, params={"thread": root, "around": replies[1], "limit": 1})
+    ).json()
+    assert page["threadId"] == root and [m["id"] for m in page["messages"]] == [replies[1]]
+    for direction, cursor, ids in (
+        ("before", page["nextCursor"], [root, replies[0]]),
+        ("after", page["afterCursor"], replies[2:]),
+    ):
+        read = await raw_client.get(path, params={"thread": root, direction: cursor})
+        assert read.status_code == 200, read.text
+        assert [m["id"] for m in read.json()["messages"]] == ids
+        for target in ({}, {"thread": other}):
+            assert (
+                await raw_client.get(path, params={**target, direction: cursor})
+            ).status_code == 409
+    assert (
+        await raw_client.get(path, params={"thread": other, "around": replies[0]})
+    ).status_code == 404
+    assert (await raw_client.get(path, params={"thread": replies[0]})).status_code == 404
+    await writer.accept("room_delete", messageId=root, expectedVersion=1)
+    withdrawn = await raw_client.get(path, params={"thread": root, "after": page["afterCursor"]})
+    assert withdrawn.status_code == 409
+    assert replies[1] not in withdrawn.text
+    restored = await raw_client.get(path, params={"thread": root, "around": root, "limit": 1})
+    assert restored.status_code == 200, restored.text
+    [tombstone] = restored.json()["messages"]
+    assert tombstone["id"] == root and tombstone["state"] == "deleted"
+    assert "body" not in tombstone and tombstone["author"]["kind"] == "anonymous"

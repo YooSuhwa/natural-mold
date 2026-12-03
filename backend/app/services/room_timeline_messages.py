@@ -397,6 +397,12 @@ async def project_message(
     )
 
 
+async def visible_thread_root(db: AsyncSession, scope: RoomTimelineScope, thread_id: UUID) -> bool:
+    source = await _current(db, scope, thread_id)
+    # A verified, anonymous withdrawal still occupies its original public position.
+    return source is not None and source.message.thread_id == source.message.id == thread_id
+
+
 async def public_room_message_slot(
     db: AsyncSession,
     actor: OrgContext,

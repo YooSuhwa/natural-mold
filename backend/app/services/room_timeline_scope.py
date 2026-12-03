@@ -40,6 +40,7 @@ class RoomTimelineScope:
     policy: GatePolicy
     authz: AuthzService
     directory: RoomAuthorDirectory
+    thread_id: UUID | None = None
 
     @property
     def policy_version(self) -> str:
@@ -61,6 +62,7 @@ async def timeline_scope(
     room_id: UUID,
     assignment_id: UUID | None = None,
     authz: AuthzService | None = None,
+    thread_id: UUID | None = None,
 ) -> RoomTimelineScope:
     service = authz or current_authz()
     room = await authorize_room(db, actor, room_id, access="read", authz=service)
@@ -85,6 +87,7 @@ async def timeline_scope(
     digest = ag_ui_request_digest(
         {
             "projection": 1,
+            **({"thread": str(thread_id)} if thread_id is not None else {}),
             "scope": [
                 str(actor.tenant_id),
                 str(actor.org_id),
@@ -128,4 +131,5 @@ async def timeline_scope(
         policy,
         service,
         directory,
+        thread_id,
     )

@@ -14,7 +14,7 @@ from app.authz.org_context import OrgContext
 from app.authz.room_access import room_not_found
 from app.models.room_journal import RoomEvent
 from app.models.room_result import RoomAssignmentResult
-from app.models.room_work import RoomAssignment, RoomRequest
+from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest
 from app.schemas.room_authors import RoomRosterEntry
 from app.schemas.room_timeline import (
     RoomTimelineAssignment,
@@ -55,6 +55,7 @@ class TimelinePage:
     items: list[RoomTimelineItem] = field(default_factory=list)
     progress: list[RoomTimelineProgress] = field(default_factory=list)
     next_before: int | None = None
+    next_after: int | None = None
 
 
 def _scope_events(scope: TimelineScope) -> Select[tuple[RoomEvent]]:
@@ -92,6 +93,25 @@ def _scope_events(scope: TimelineScope) -> Select[tuple[RoomEvent]]:
             ),
         ),
     )
+    if scope.thread_id is not None:
+        messages = select(RoomMessage.id).where(
+            RoomMessage.tenant_id == scope.tenant_id,
+            RoomMessage.org_id == scope.org_id,
+            RoomMessage.room_id == scope.room_id,
+            RoomMessage.thread_id == scope.thread_id,
+        )
+        requests = select(q.id).where(
+            q.tenant_id == scope.tenant_id,
+            q.org_id == scope.org_id,
+            q.room_id == scope.room_id,
+            q.message_id.in_(messages),
+        )
+        query = query.where(
+            or_(
+                e.message_id.in_(messages),
+                and_(e.kind.not_in(_MESSAGES), e.request_id.in_(requests)),
+            )
+        )
     if scope.assignment_id is not None:
         root = (
             select(q.message_id)
@@ -285,6 +305,11 @@ async def _take(
                 bundle: Bundle = (message,) if message is not None else ()
             else:
                 bundle = await _page_bundle(db, actor, scope, event)
+            if scope.thread_id is not None and any(
+                isinstance(entry, RoomTimelineMessage) and entry.thread_id != scope.thread_id
+                for entry in bundle
+            ):
+                continue
             if bundle:
                 visible.append((offset, bundle))
                 if len(visible) == count:
@@ -320,6 +345,7 @@ async def project_timeline_page(
     *,
     through: int,
     before: int | None = None,
+    after: int | None = None,
     limit: int = 50,
 ) -> TimelinePage:
     scope.require_actor(actor)
@@ -328,11 +354,17 @@ async def project_timeline_page(
     query = _latest(scope, through)
     if before is not None:
         query = query.where(query.selected_columns.position < before)
-    rows = await _take(db, actor, scope, query, limit + 1)
+    if after is not None:
+        query = query.where(query.selected_columns.position > after)
+    ascending = after is not None
+    rows = await _take(db, actor, scope, query, limit + 1, ascending=ascending)
     has_more = len(rows) > limit
     rows = rows[:limit]
-    page = _page(scope, rows, next_before=rows[-1][0] if has_more else None)
-    if scope.assignment_id is None or before is not None:
+    earlier = bool(rows) and (ascending or has_more)
+    later = bool(rows) and (before is not None or (ascending and has_more))
+    page = _page(scope, rows, next_before=min(offset for offset, _ in rows) if earlier else None)
+    page.next_after = max(offset for offset, _ in rows) if later else None
+    if scope.assignment_id is None or before is not None or after is not None:
         return page
     if not page.assignments:
         work = await _take(db, actor, scope, query.where(RoomEvent.kind == "assignment.status"), 1)
@@ -399,14 +431,17 @@ async def project_around(
         actor,
         scope,
         query.where(query.selected_columns.position > position),
-        limit - 1,
+        limit,
         ascending=True,
     )
     old_count = min(len(older), max(limit // 2, limit - 1 - len(newer)))
     rows = older[:old_count] + target + newer[: limit - 1 - old_count]
-    return _page(
+    page = _page(
         scope, rows, next_before=min(p for p, _ in rows) if len(older) > old_count else None
     )
+    if len(newer) > limit - 1 - old_count:
+        page.next_after = max(p for p, _ in rows)
+    return page
 
 
 async def project_room_event(

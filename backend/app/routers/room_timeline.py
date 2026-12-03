@@ -18,7 +18,7 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import RES, authz_policy
 from app.dependencies import access_expires_at, get_current_user, get_db, get_org_context
 from app.exceptions import AppError
-from app.schemas.room_timeline import RoomTimelineSnapshot
+from app.schemas.room_timeline import RoomHistoryPage, RoomTimelineSnapshot
 from app.services.room_timeline_stream_capacity import RoomStreamBusy
 from app.services.room_timeline_transport import RoomTimelineTransport
 
@@ -94,21 +94,33 @@ async def assignment_snapshot(
     )
 
 
-@router.get("/history", response_model=RoomTimelineSnapshot, response_model_exclude_none=True)
+@router.get("/history", response_model=RoomHistoryPage, response_model_exclude_none=True)
 @authz_policy(_READ)
 async def room_history(
     room_id: UUID,
     opened: Read,
     response: Response,
     before: Cursor = None,
+    thread: UUID | None = None,
     around: UUID | None = None,
+    after: Cursor = None,
+    bidirectional: bool = False,
     limit: PageSize = 50,
-) -> RoomTimelineSnapshot:
+) -> RoomHistoryPage:
     response.headers["Cache-Control"] = "private, no-store"
-    if before and around:
+    if sum(value is not None for value in (before, around, after)) > 1:
         raise AppError("ROOM_PAGE_CONFLICT", "조회할 위치를 하나만 지정해 주세요.", status=422)
     return await opened.reader.snapshot(
-        opened.actor, opened.expires, room_id, None, before=before, around=around, limit=limit
+        opened.actor,
+        opened.expires,
+        room_id,
+        None,
+        before=before,
+        thread_id=thread,
+        bidirectional=bidirectional or thread is not None or after is not None,
+        around=around,
+        after=after,
+        limit=limit,
     )
 
 

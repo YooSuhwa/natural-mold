@@ -21,7 +21,7 @@ from app.authz.room_access import room_not_found, rooms_multiplayer
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
-from app.schemas.room_timeline import RoomTimelineSnapshot
+from app.schemas.room_timeline import RoomHistoryPage
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
 from app.services.room_timeline_audience import (
@@ -109,14 +109,19 @@ class RoomTimelineTransport:
         *,
         limit: int,
         before: str | None = None,
+        thread_id: UUID | None = None,
+        bidirectional: bool = False,
         around: UUID | None = None,
-    ) -> RoomTimelineSnapshot:
+        after: str | None = None,
+    ) -> RoomHistoryPage:
         _live_session(expires)
         async with (
             self._section(actor) as db,
             snapshot_journal(db, actor, room_id=room_id) as horizon,
         ):
-            scope = await timeline_scope(db, actor, room_id=room_id, assignment_id=assignment_id)
+            scope = await timeline_scope(
+                db, actor, room_id=room_id, assignment_id=assignment_id, thread_id=thread_id
+            )
             page, through = await snapshot_page(
                 db,
                 actor,
@@ -125,15 +130,19 @@ class RoomTimelineTransport:
                 limit=limit,
                 before=before,
                 around=around,
+                after=after,
             )
         # Resolve the recipient again at the serving boundary. Private items/grants can
         # disappear without any room-visible epoch changing.
         async with self._section(actor) as db:
             await roster_guard_snapshot(db)
-            fresh = await timeline_scope(db, actor, room_id=room_id, assignment_id=assignment_id)
+            fresh = await timeline_scope(
+                db, actor, room_id=room_id, assignment_id=assignment_id, thread_id=thread_id
+            )
             _check_scope(scope, fresh)
             if (
                 assignment_id
+                or thread_id
                 or page.items
                 or page.assignments
                 or page.progress
@@ -147,8 +156,12 @@ class RoomTimelineTransport:
                     limit=limit,
                     before=before,
                     around=around,
+                    after=after,
                 )
             _live_session(expires)
+        # Pre-3-4 clients accept only nextCursor in their history schema.
+        if not bidirectional:
+            page.next_after = None
         return snapshot_response(actor, fresh, page, through)
 
     async def observe(

@@ -1320,7 +1320,7 @@ routers/room_timeline.py	_opening	access_expires_at(request, user.id)	switch
 routers/room_timeline.py	_opening	get_org_context(request, user, db)	switch
 routers/room_timeline.py	assignment_observation	opened.reader.observe(opened.actor, opened.expires, room_id, assignment_id, after=after)	switch
 routers/room_timeline.py	assignment_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, assignment_id, limit=limit)	switch
-routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, around=around, limit=limit)	switch
+routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, thread_id=thread, bidirectional=bidirectional or thread is not None or after is not None, around=around, after=after, limit=limit)	switch
 routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)	switch
 routers/room_timeline.py	room_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, limit=limit)	switch
 routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share
@@ -2295,6 +2295,11 @@ services/room_timeline_projection.py	_scope_events	join: and_(a.request_id == q.
 services/room_timeline_projection.py	_scope_events	or_(sources, and_(e.kind == 'progress.updated', e.origin_kind == 'progress', e.audience == 'requester'))	room-projection
 services/room_timeline_projection.py	_scope_events	scope.assignment_id is not None	room-projection
 services/room_timeline_projection.py	_scope_events	scope.assignment_id is not None	room-projection
+services/room_timeline_projection.py	_scope_events	scope.thread_id is not None	room-projection
+services/room_timeline_projection.py	_scope_events	where: RoomMessage.org_id == scope.org_id	room-projection
+services/room_timeline_projection.py	_scope_events	where: RoomMessage.room_id == scope.room_id	room-projection
+services/room_timeline_projection.py	_scope_events	where: RoomMessage.tenant_id == scope.tenant_id	room-projection
+services/room_timeline_projection.py	_scope_events	where: RoomMessage.thread_id == scope.thread_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: a.id == scope.assignment_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: a.org_id == scope.org_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: a.room_id == scope.room_id	room-projection
@@ -2304,12 +2309,17 @@ services/room_timeline_projection.py	_scope_events	where: e.room_id == scope.roo
 services/room_timeline_projection.py	_scope_events	where: e.tenant_id == scope.tenant_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: or_(and_(e.audience == 'room', e.recipient_user_id.is_(None)), and_(e.audience == 'requester', e.recipient_user_id == scope.user_id, select(q.id).where(q.id == e.request_id, q.room_id == scope.room_id, q.org_id == scope.org_id, q.tenant_id == scope.tenant_id, q.requester_user_id == scope.user_id, q.member_period_id == scope.period_id).exists()))	room-projection
 services/room_timeline_projection.py	_scope_events	where: or_(e.assignment_id == scope.assignment_id, and_(e.kind.in_(_MESSAGES), e.message_id.in_(root)))	room-projection
+services/room_timeline_projection.py	_scope_events	where: or_(e.message_id.in_(messages), and_(e.kind.not_in(_MESSAGES), e.request_id.in_(requests)))	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.id == e.request_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.member_period_id == scope.period_id	room-projection
+services/room_timeline_projection.py	_scope_events	where: q.message_id.in_(messages)	room-projection
+services/room_timeline_projection.py	_scope_events	where: q.org_id == scope.org_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.org_id == scope.org_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.org_id == scope.org_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.requester_user_id == scope.user_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.room_id == scope.room_id	room-projection
+services/room_timeline_projection.py	_scope_events	where: q.room_id == scope.room_id	room-projection
+services/room_timeline_projection.py	_scope_events	where: q.tenant_id == scope.tenant_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.tenant_id == scope.tenant_id	room-projection
 services/room_timeline_projection.py	_scope_events	where: q.tenant_id == scope.tenant_id	room-projection
 services/room_timeline_scope.py	RoomTimelineScope.require_actor	(actor.tenant_id, actor.org_id, actor.user_id) != (self.tenant_id, self.org_id, self.user_id)	room-projection
@@ -2328,6 +2338,7 @@ services/room_timeline_scope.py	timeline_scope	room.archived_at is not None	room
 services/room_timeline_scope.py	timeline_scope	room_execution_period(actor, room_id, multiplayer=shared)	room-projection
 services/room_timeline_scope.py	timeline_scope	room_permissions(db, actor, room, authz=service)	room-projection
 services/room_timeline_scope.py	timeline_scope	shared	room-projection
+services/room_timeline_scope.py	timeline_scope	thread_id is not None	room-projection
 services/room_timeline_stream_db.py	journal_keys	RoomEventRef(seq, ident)	switch
 services/room_timeline_stream_db.py	journal_keys	select(RoomEvent.seq, RoomEvent.id)	switch
 services/room_timeline_stream_db.py	journal_keys	where: RoomEvent.org_id == key.org_id	room-projection

@@ -71,8 +71,12 @@ function checkItem(store: RoomReadScope, item: RoomTimelineItem) {
 export function readRoomPage(store: RoomReadScope, input: unknown): RoomPage {
   const page = roomPage.parse(input)
   checkScope(store, page)
+  requireMatch(store.threadId === page.threadId)
   for (const author of page.participants) checkAuthor(store.roomId, author)
-  for (const message of page.messages) checkMessage(store.roomId, message)
+  for (const message of page.messages) {
+    requireMatch(!store.threadId || store.threadId === message.threadId)
+    checkMessage(store.roomId, message)
+  }
   for (const assignment of page.assignments) {
     requireMatch(!store.assignmentId || assignment.id === store.assignmentId)
     checkAuthor(store.roomId, assignment.assignee)
