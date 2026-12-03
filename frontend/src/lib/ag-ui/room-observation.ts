@@ -1,0 +1,187 @@
+import type { BaseEvent } from '@ag-ui/core'
+import { z } from 'zod'
+import { type RoomChange, type RoomTimelineStore } from './room-store'
+import {
+  roomAssignment,
+  roomCursor,
+  roomItem,
+  roomMessage,
+  roomPage,
+  roomScope,
+  type RoomPage,
+  type RoomRosterEntry,
+  type RoomTimelineAuthor,
+  type RoomTimelineMessage,
+} from './room-types'
+
+export class RoomSnapshotRequired extends Error {}
+export class RoomReadDenied extends Error {}
+
+const open = z.object({ threadId: z.guid(), runId: z.string() })
+const success = z.object({ type: z.literal('success') })
+const messageEvent = roomScope.extend({ message: roomMessage })
+const itemEvent = roomScope.extend({ item: roomItem })
+const committed = roomScope.extend({ cursor: roomCursor })
+const assignmentEvent = z.object({
+  messageId: z.guid(),
+  activityType: z.literal('moldy.room.assignment'),
+  content: roomAssignment,
+})
+const startedText = z.object({ messageId: z.guid(), role: z.enum(['user', 'assistant', 'system']) })
+const textContent = z.object({ messageId: z.guid(), delta: z.string() })
+const textEnd = z.object({ messageId: z.guid() })
+
+function requireMatch(condition: unknown): asserts condition {
+  if (!condition) throw new RoomSnapshotRequired('Invalid room observation.')
+}
+
+function checkScope(
+  store: RoomTimelineStore,
+  value: { roomId: string; assignmentId: string | null },
+) {
+  requireMatch(value.roomId === store.roomId && value.assignmentId === store.assignmentId)
+}
+
+function checkAuthor(roomId: string, author: RoomTimelineAuthor | RoomRosterEntry) {
+  if (author.avatarRef !== undefined) {
+    requireMatch(author.id && (author.kind === 'agent' || author.kind === 'user'))
+    requireMatch(
+      author.avatarRef === `/api/rooms/${roomId}/authors/${author.kind}/${author.id}/avatar`,
+    )
+  }
+}
+
+function checkMessage(roomId: string, message: RoomTimelineMessage) {
+  checkAuthor(roomId, message.author)
+  for (const mention of message.mentions) checkAuthor(roomId, mention)
+}
+
+export function readRoomPage(store: RoomTimelineStore, input: unknown): RoomPage {
+  const page = roomPage.parse(input)
+  checkScope(store, page)
+  for (const author of page.participants) checkAuthor(store.roomId, author)
+  for (const message of page.messages) checkMessage(store.roomId, message)
+  for (const assignment of page.assignments) {
+    requireMatch(!store.assignmentId || assignment.id === store.assignmentId)
+    checkAuthor(store.roomId, assignment.assignee)
+  }
+  for (const item of page.items)
+    requireMatch(!store.assignmentId || item.assignmentId === store.assignmentId)
+  return page
+}
+
+interface StagedText {
+  readonly body: string
+  open: boolean
+  closed: boolean
+  offset: number
+}
+
+/** One instance per HTTP stream. A disconnect drops the unfinished journal bundle. */
+export class RoomObservation {
+  private runId: string | null = null
+  private ended = false
+  private changes: RoomChange[] = []
+  private readonly text = new Map<string, StagedText>()
+  constructor(private readonly store: RoomTimelineStore) {}
+
+  accept(event: BaseEvent): void {
+    requireMatch(!this.ended && !event.subagentRunId)
+    if (event.type === 'RUN_ERROR') {
+      if (event.code === 'AG_UI_READ_DENIED') throw new RoomReadDenied()
+      throw new RoomSnapshotRequired()
+    }
+    if (event.type === 'RUN_STARTED') {
+      const run = open.parse(event)
+      const prefix = 'mroom1:subscribe:'
+      requireMatch(
+        !this.runId && run.threadId === this.store.roomId && run.runId.startsWith(prefix),
+      )
+      requireMatch(z.guid().safeParse(run.runId.slice(prefix.length)).success)
+      this.runId = run.runId
+      this.store.setStatus('ready')
+      return
+    }
+    requireMatch(this.runId)
+    switch (event.type) {
+      case 'RUN_FINISHED': {
+        const run = open.parse(event)
+        requireMatch(run.threadId === this.store.roomId && run.runId === this.runId)
+        requireMatch(success.safeParse(event.outcome).success && !this.changes.length)
+        this.ended = true
+        return
+      }
+      case 'CUSTOM':
+        this.custom(event.name, event.value)
+        return
+      case 'ACTIVITY_SNAPSHOT': {
+        const { content, messageId } = assignmentEvent.parse(event)
+        requireMatch(
+          content.id === messageId &&
+            (!this.store.assignmentId || this.store.assignmentId === content.id),
+        )
+        checkAuthor(this.store.roomId, content.assignee)
+        this.changes.push({ kind: 'assignment', data: content })
+        return
+      }
+      case 'TEXT_MESSAGE_START': {
+        const { messageId } = startedText.parse(event)
+        const message = this.text.get(messageId)
+        requireMatch(message && !message.open && !message.closed)
+        message.open = true
+        return
+      }
+      case 'TEXT_MESSAGE_CONTENT': {
+        const { messageId, delta } = textContent.parse(event)
+        const message = this.text.get(messageId)
+        requireMatch(message?.open && message.body.startsWith(delta, message.offset))
+        message.offset += delta.length
+        return
+      }
+      case 'TEXT_MESSAGE_END': {
+        const { messageId } = textEnd.parse(event)
+        const message = this.text.get(messageId)
+        requireMatch(message?.open && message.offset === message.body.length)
+        message.open = false
+        message.closed = true
+        return
+      }
+      default:
+        throw new RoomSnapshotRequired()
+    }
+  }
+
+  private custom(name: unknown, value: unknown): void {
+    switch (name) {
+      case 'moldy.room.message': {
+        const data = messageEvent.parse(value)
+        checkScope(this.store, data)
+        const { message } = data
+        checkMessage(this.store.roomId, message)
+        requireMatch(!this.text.has(message.id))
+        if (message.body)
+          this.text.set(message.id, { body: message.body, offset: 0, open: false, closed: false })
+        this.changes.push({ kind: 'message', data: message })
+        return
+      }
+      case 'moldy.room.item': {
+        const data = itemEvent.parse(value)
+        checkScope(this.store, data)
+        requireMatch(!this.store.assignmentId || this.store.assignmentId === data.item.assignmentId)
+        this.changes.push({ kind: 'item', data: data.item })
+        return
+      }
+      case 'moldy.room.cursor': {
+        const data = committed.parse(value)
+        checkScope(this.store, data)
+        for (const message of this.text.values()) requireMatch(message.closed)
+        this.store.apply(this.changes, data.cursor)
+        this.changes = []
+        this.text.clear()
+        return
+      }
+      default:
+        throw new RoomSnapshotRequired()
+    }
+  }
+}

@@ -1,0 +1,255 @@
+import { runHttpRequest, transformHttpEventStream, verifyEvents } from '@ag-ui/client'
+import { defer, fromEvent, lastValueFrom, takeUntil, tap } from 'rxjs'
+import { ZodError } from 'zod'
+import { apiFetchResponse, ApiError } from '@/lib/api/client'
+import { throwApiError } from '@/lib/api/errors'
+import { anySignal, currentOrgScope, signalForOrgScope } from '@/lib/org-scope/org-scope-signal'
+import { readRoomReceipt, roomCommandInput, type RoomCommand } from './room-command'
+import {
+  readRoomPage,
+  RoomObservation,
+  RoomReadDenied,
+  RoomSnapshotRequired,
+} from './room-observation'
+import type { RoomTimelineStore } from './room-store'
+
+function roomPath(roomId: string): string {
+  return `/api/rooms/${encodeURIComponent(roomId)}`
+}
+
+function observationPath(store: RoomTimelineStore): string {
+  const path = roomPath(store.roomId)
+  return store.assignmentId ? `${path}/assignments/${encodeURIComponent(store.assignmentId)}` : path
+}
+
+class AdmissionRetry extends Error {
+  constructor(
+    readonly delayMs: number,
+    readonly canRetain: boolean,
+  ) {
+    super()
+  }
+}
+
+async function checkedGet(path: string, signal: AbortSignal, accept: string) {
+  const response = await apiFetchResponse(path, {
+    headers: { Accept: accept },
+    signal,
+    cache: 'no-store',
+  })
+  signal.throwIfAborted()
+  if ([401, 403, 404].includes(response.status)) {
+    void response.body?.cancel().catch(() => {})
+    throw new RoomReadDenied()
+  }
+  if (response.status === 409) {
+    void response.body?.cancel().catch(() => {})
+    throw new RoomSnapshotRequired()
+  }
+  if (response.status === 429 || response.status === 503) {
+    void response.body?.cancel().catch(() => {})
+    const header = response.headers.get('Retry-After') ?? ''
+    const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+    throw new AdmissionRetry(
+      Number.isFinite(delay) ? Math.max(0, delay) : 0,
+      response.status === 429,
+    )
+  }
+  if (!response.ok) await throwApiError(response, 'ROOM_READ_FAILED')
+  requireContentType(response, accept)
+  return response
+}
+
+function requireContentType(response: Response, expected: string) {
+  if (response.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase() !== expected) {
+    void response.body?.cancel().catch(() => {})
+    throw new RoomSnapshotRequired('Unexpected room response type.')
+  }
+}
+
+function verifiedStream(response: Response, signal: AbortSignal) {
+  return defer(() => {
+    signal.throwIfAborted()
+    return transformHttpEventStream(runHttpRequest(async () => response)).pipe(
+      verifyEvents(),
+      takeUntil(fromEvent(signal, 'abort')),
+    )
+  })
+}
+
+async function observeOnce(store: RoomTimelineStore, path: string, signal: AbortSignal) {
+  let cursor = store.getSnapshot().cursor
+  if (!cursor) {
+    const snapshot = await checkedGet(`${path}/snapshot`, signal, 'application/json')
+    const page = readRoomPage(store, await snapshot.json())
+    signal.throwIfAborted()
+    store.replace(page)
+    cursor = page.cursor
+  }
+  const query = new URLSearchParams({ after: cursor })
+  const response = await checkedGet(`${path}/ag-ui?${query}`, signal, 'text/event-stream')
+  const observation = new RoomObservation(store)
+  try {
+    await lastValueFrom(
+      verifiedStream(response, signal).pipe(
+        tap((event) => {
+          signal.throwIfAborted()
+          observation.accept(event)
+        }),
+      ),
+      { defaultValue: undefined },
+    )
+  } catch (error) {
+    signal.throwIfAborted()
+    if (error instanceof RoomReadDenied || error instanceof TypeError) throw error
+    throw new RoomSnapshotRequired()
+  }
+}
+
+/** Cancel backoff when the room closes, including after Retry-After. */
+function wait(delay: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, delay)
+    signal.addEventListener('abort', done, { once: true })
+  })
+}
+
+interface ActiveReader {
+  readonly lifetime: AbortController
+  connection?: AbortController
+}
+
+const readers = new WeakMap<RoomTimelineStore, ActiveReader>()
+
+/** Observe the public timeline or one expanded assignment, pinned to this org generation. */
+export async function observeRoom(store: RoomTimelineStore, lifetime: AbortSignal): Promise<void> {
+  readers.get(store)?.lifetime.abort()
+  const local = new AbortController()
+  const active: ActiveReader = { lifetime: local }
+  readers.set(store, active)
+  const path = observationPath(store)
+  const scope = anySignal([lifetime, local.signal])
+  const signal = signalForOrgScope(currentOrgScope(), path, scope) ?? scope
+  const clear = () => {
+    if (readers.get(store) === active)
+      store.clear(local.signal.reason instanceof RoomReadDenied ? 'denied' : 'connecting')
+  }
+  signal.addEventListener('abort', clear, { once: true })
+  let attempts = 0
+  try {
+    while (!signal.aborted) {
+      const connection = new AbortController()
+      active.connection = connection
+      const cursor = store.getSnapshot().cursor
+      let retryAfter = 0
+      try {
+        await observeOnce(store, path, anySignal([signal, connection.signal]))
+      } catch (error) {
+        if (signal.aborted) return
+        if (error instanceof RoomReadDenied) {
+          store.clear('denied')
+          return
+        }
+        if (error instanceof AdmissionRetry) {
+          retryAfter = error.delayMs
+          if (!error.canRetain && store.getSnapshot().cursor) store.clear('retrying')
+        } else if (
+          error instanceof ZodError ||
+          error instanceof RoomSnapshotRequired ||
+          error instanceof SyntaxError
+        ) {
+          store.clear('retrying')
+        } else if (error instanceof ApiError && error.status < 500) {
+          store.clear('error')
+          return
+        }
+      } finally {
+        connection.abort()
+      }
+      if (signal.aborted) return
+      if (store.getSnapshot().cursor && store.getSnapshot().cursor !== cursor) attempts = 0
+      store.setStatus('retrying')
+      const backoff = Math.min(10_000, 250 * 2 ** Math.min(attempts++, 6))
+      const jitter = Math.random() * backoff * 0.25
+      await wait(Math.max(backoff, retryAfter) + jitter, signal)
+    }
+  } finally {
+    signal.removeEventListener('abort', clear)
+    if (readers.get(store) === active) readers.delete(store)
+  }
+}
+
+/** Page reads never change the live resume cursor, even while new messages arrive. */
+export async function loadOlderRoomMessages(
+  store: RoomTimelineStore,
+  lifetime: AbortSignal,
+): Promise<void> {
+  const initial = store.getSnapshot()
+  if (!initial.nextCursor || store.assignmentId) return
+  const path = observationPath(store)
+  const active = readers.get(store)
+  const local = active ? anySignal([lifetime, active.lifetime.signal]) : lifetime
+  const signal = signalForOrgScope(currentOrgScope(), path, local) ?? local
+  const stillCurrent = () =>
+    !signal.aborted &&
+    store.getSnapshot().resetGeneration === initial.resetGeneration &&
+    store.getSnapshot().nextCursor === initial.nextCursor
+  const query = new URLSearchParams({ before: initial.nextCursor })
+  try {
+    const response = await checkedGet(`${path}/history?${query}`, signal, 'application/json')
+    const page = readRoomPage(store, await response.json())
+    if (stillCurrent()) store.prepend(page)
+  } catch (error) {
+    if (!stillCurrent()) return
+    if (error instanceof RoomReadDenied) {
+      if (active) active.lifetime.abort(error)
+      else store.clear('denied')
+    } else if (error instanceof RoomSnapshotRequired || error instanceof ZodError) {
+      store.clear('retrying')
+      active?.connection?.abort()
+    } else {
+      throw error
+    }
+  }
+}
+
+export async function submitRoomCommand(
+  roomId: string,
+  command: RoomCommand,
+  clientRequestId: string,
+  signal?: AbortSignal,
+) {
+  const input = roomCommandInput(roomId, command, clientRequestId)
+  const path = `${roomPath(roomId)}/commands`
+  const reader = new AbortController()
+  const local = signal ? anySignal([signal, reader.signal]) : reader.signal
+  const scoped = signalForOrgScope(currentOrgScope(), path, local) ?? local
+  try {
+    const response = await apiFetchResponse(path, {
+      method: 'POST',
+      headers: { Accept: 'text/event-stream' },
+      body: JSON.stringify(input),
+      cache: 'no-store',
+      signal: scoped,
+    })
+    scoped.throwIfAborted()
+    if (!response.ok) await throwApiError(response, 'ROOM_COMMAND_FAILED')
+    requireContentType(response, 'text/event-stream')
+    const receipt = await readRoomReceipt(
+      verifiedStream(response, scoped),
+      roomId,
+      command.operation,
+      clientRequestId,
+    )
+    scoped.throwIfAborted()
+    return receipt
+  } finally {
+    reader.abort()
+  }
+}
