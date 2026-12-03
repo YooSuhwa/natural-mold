@@ -65,7 +65,7 @@ async def test_native_journal_keeps_requester_query_and_connection_out_of_both_w
                 async for part in stream_agent_response_langgraph(
                     graph,
                     value,
-                    config,
+                    dict(config),
                     run_id=str(run),
                     output_policy=policy,
                     room_controls_enabled=True,

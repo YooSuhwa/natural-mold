@@ -44,7 +44,8 @@ async def test_dispatch_rechecks_the_personal_binding_after_its_preflight(
     cfg = await _configuration(db, rows)
     room = cfg.room_execution
     selected = selected_room_news(cfg.tools_config)
-    assert room is not None and selected == (resource.id, credential.id)
+    assert room is not None and selected is not None
+    assert selected == (resource.id, credential.id)
     handle = capture_room_tool_connection(cfg.tools_config[0])
     await bind_configured_room_news(db, rows.run, room, selected)
     await db.commit()

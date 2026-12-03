@@ -10,6 +10,7 @@ from textwrap import dedent
 from uuid import uuid4
 
 import pytest
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -311,7 +312,7 @@ async def test_room_news_sdk_injects_the_call_id_and_uses_the_bound_connection(
     schemas = {
         tool.name: set(schema.model_json_schema()["properties"])
         for tool in offered
-        if isinstance(schema := tool.tool_call_schema, type)
+        if isinstance(schema := tool.tool_call_schema, type) and issubclass(schema, BaseModel)
     }
     assert schemas == {"naver_search_news": {"query"}, "ask_user": {"question", "options"}}
 
@@ -322,6 +323,7 @@ async def test_room_news_sdk_injects_the_call_id_and_uses_the_bound_connection(
         {"name": news.name, "args": {"query": "weather"}, "id": "news-call-1", "type": "tool_call"}
     )
     dispatch.assert_awaited_once()
+    assert dispatch.await_args is not None
     selection, query, call_id = dispatch.await_args.args
     assert (query, call_id) == ("weather", "news-call-1")
     assert (selection.tool_id, selection.credential_id) == (resource.id, credential.id)
@@ -368,4 +370,5 @@ async def test_room_clock_sdk_has_no_selectors_and_preserves_the_ordinary_builti
     ]
     for tool in (clock, ordinary):
         schema = tool.tool_call_schema
-        assert isinstance(schema, type) and schema.model_json_schema()["properties"] == {}
+        assert isinstance(schema, type) and issubclass(schema, BaseModel)
+        assert schema.model_json_schema()["properties"] == {}
