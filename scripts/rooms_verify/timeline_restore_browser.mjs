@@ -1,3 +1,4 @@
+import { checkRestoreChanges } from './timeline_restore_stress.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -8,7 +9,8 @@ const { chromium, expect } = frontend('@playwright/test')
 const state = JSON.parse(readFileSync(process.argv[2]))
 const browser = await chromium.launch()
 try {
-  const {page, browserErrors} = await browserSession(browser,state,state.requester,state.api_url,{width:1280,height:900})
+  const session = await browserSession(browser,state,state.requester,state.api_url,{width:1280,height:900})
+  const {page, browserErrors} = session
   const reads = []
   const history = []
   page.on('request', request => {
@@ -65,8 +67,12 @@ try {
   await expect(row).toBeAttached()
   await expect.poll(async()=>Math.abs(await offset()-saved)).toBeLessThanOrEqual(4)
   const threadError = Math.abs(await offset()-saved)
+  const restorationReads = reads.length
+  assert.equal(restorationReads,0)
+  const changes = []
+  for (const width of [1280,390]) changes.push(await checkRestoreChanges(session,state,width))
   assert.equal(browserErrors.length,0)
-  writeFileSync(state.evidence, JSON.stringify({fixtureRows:state.ids.length,locations:evidence,threadOffsetError:threadError,automaticReadRequests:reads.length})+'\n')
+  writeFileSync(state.evidence, JSON.stringify({fixtureRows:state.ids.length,locations:evidence,threadOffsetError:threadError,automaticReadRequests:restorationReads,changes})+'\n')
 } finally {
   await browser.close()
 }

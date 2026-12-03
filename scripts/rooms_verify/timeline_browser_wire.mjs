@@ -90,6 +90,7 @@ export async function installRoomWire(page, apiOrigins) {
   const binding = '__roomsAcceptanceWire'
   const streams = new Map()
   const runIds = new Set()
+  let watchedIds, delivered
   const counts = {
     observations: 0, startedObservations: 0, detailObservations: 0, startedDetails: 0, commands: 0,
     completedCommands: 0, cursorFrames: 0, completedObservations: 0,
@@ -116,6 +117,9 @@ export async function installRoomWire(page, apiOrigins) {
       next(event) {
         counts.frames++
         stream.frames++
+        if (stream.observation && event.name === 'moldy.room.message' && watchedIds?.has(event.value?.message?.id)) {
+          delivered.add(event.value.message.id)
+        }
         const type = event.type
         check(type !== 'RAW' && event.rawEvent === undefined, 'Unexpected raw public frame')
         if (type === 'RUN_STARTED') {
@@ -190,6 +194,11 @@ export async function installRoomWire(page, apiOrigins) {
   const init = await page.addInitScript(instrument, params)
   await page.evaluate(instrument, params)
   return {
+    watchMessages(ids) {
+      watchedIds = new Set(ids)
+      delivered = new Set()
+      return delivered
+    },
     report() {
       assert.equal(failure, undefined, failure)
       return { ...counts, bytes, activeObservations: [...streams.values()].filter((s) => s.observation && !s.terminal).length }
