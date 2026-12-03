@@ -277,6 +277,7 @@ async def _crash_and_recover(fx: WorkFixture, workers: WorkProcesses, directory:
 
 
 async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict[str, Any]:
+    from work_prepared_receipts import verify as verify_prepared
     from work_runtime_memory import verify as verify_memory
     from work_runtime_turnover import verify as verify_turnover
 
@@ -322,6 +323,7 @@ async def verify(fixture: WorkFixture, workers: WorkProcesses) -> dict[str, Any]
         "scripted_provider": "E2E LangChain provider, selected by a fixture agent system tag",
         "private_and_room_memory": await verify_memory(fixture, workers, directory),
         "per_call_authorization": await verify_turnover(fixture, workers, directory),
+        "prepared_tool_receipts": await verify_prepared(fixture, workers),
         "api_fallback": fallback,
         "per_user_control": control,
         "fixed_agent_recovery": recovered,
