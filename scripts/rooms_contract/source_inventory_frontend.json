@@ -292,8 +292,8 @@
   },
   {
     "file": "frontend/src/lib/ag-ui/room-client.ts",
-    "expression": "store.getSnapshot().nextCursor === initial.nextCursor",
-    "rooms": "Prepend history only if this cursor is still current."
+    "expression": "store.getSnapshot()[cursor] === position",
+    "rooms": "Apply an adjacent history page only if its directional cursor is still current."
   },
   {
     "file": "frontend/src/lib/ag-ui/room-client.ts",

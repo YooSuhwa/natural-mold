@@ -80,7 +80,7 @@ ROOM_OBSERVATION = re.compile(
     r"|\b(?:checkedGet\(`\$\{path\}/(?:snapshot|ag-ui|history)|roomPath\(roomId\)\}/commands)"
     r"|\b(?:signalForOrgScope\(currentOrgScope\(\),\s*path|readRoomPage\((?:store|scope),\s*await)"
     r"|\bstore\.threadId\s*[!=]==?\s*(?:page|message)\.threadId"
-    r"|\bstore\.clear\(|\bstore\.getSnapshot\(\)\.(?:resetGeneration|nextCursor)\s*[!=]==?"
+    r"|\bstore\.clear\(|\bstore\.getSnapshot\(\)(?:\.(?:resetGeneration|nextCursor)|\[cursor\])\s*[!=]==?"
 )
 ROOM_APPROVAL_LINK = re.compile(r"\b(?:request|approval)\??\.(?:room_id|assignment_id)\b")
 ROOM_APPROVAL_RECEIPT = re.compile(

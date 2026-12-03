@@ -151,7 +151,8 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
     },
     ("routers/room_timeline.py", "room_history"): {
         "opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, "
-        "thread_id=thread, read_evidence=read_evidence, viewer_cursor=viewer_cursor, bidirectional=bidirectional or "
+        "thread_id=thread, first_unread=first_unread, read_evidence=read_evidence, "
+        "viewer_cursor=viewer_cursor, bidirectional=bidirectional or "
         "thread is not None or after is not None, "
         "around=around, after=after, limit=limit)": (
             "Read bounded Room or thread history with its authenticated viewer and fixed horizon."

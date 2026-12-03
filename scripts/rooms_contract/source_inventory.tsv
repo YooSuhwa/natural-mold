@@ -1321,7 +1321,7 @@ routers/room_timeline.py	_opening	get_org_context(request, user, db)	switch
 routers/room_timeline.py	assignment_observation	opened.reader.observe(opened.actor, opened.expires, room_id, assignment_id, after=after)	switch
 routers/room_timeline.py	assignment_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, assignment_id, limit=limit)	switch
 routers/room_timeline.py	report_room_read	record_room_read(db, actor, room_id, report)	switch
-routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, thread_id=thread, read_evidence=read_evidence, viewer_cursor=viewer_cursor, bidirectional=bidirectional or thread is not None or after is not None, around=around, after=after, limit=limit)	switch
+routers/room_timeline.py	room_history	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, thread_id=thread, first_unread=first_unread, read_evidence=read_evidence, viewer_cursor=viewer_cursor, bidirectional=bidirectional or thread is not None or after is not None, around=around, after=after, limit=limit)	switch
 routers/room_timeline.py	room_observation	opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)	switch
 routers/room_timeline.py	room_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, None, limit=limit)	switch
 routers/shares.py	revoke_share	conv.source == INDEPENDENT_JOB_SOURCE	no-share

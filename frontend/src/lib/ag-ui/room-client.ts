@@ -84,6 +84,12 @@ type RoomEntryLoader = (signal: AbortSignal) => Promise<{
   missing?: boolean
 }>
 
+async function readRoomSnapshot(store: RoomTimelineStore, path: string, signal: AbortSignal) {
+  const snapshot = await checkedGet(`${path}/snapshot`, signal, 'application/json')
+  const page = readRoomPage(store, await snapshot.json())
+  return page
+}
+
 async function observeOnce(
   store: RoomTimelineStore,
   path: string,
@@ -93,12 +99,7 @@ async function observeOnce(
   let cursor = store.getSnapshot().cursor
   if (!cursor) {
     const entry = enter ? await enter(signal) : undefined
-    const page =
-      entry?.page ??
-      readRoomPage(
-        store,
-        await (await checkedGet(`${path}/snapshot`, signal, 'application/json')).json(),
-      )
+    const page = entry?.page ?? (await readRoomSnapshot(store, path, signal))
     signal.throwIfAborted()
     store.replace(page, entry)
     cursor = page.cursor

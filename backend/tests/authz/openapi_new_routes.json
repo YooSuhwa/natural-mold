@@ -21409,6 +21409,16 @@
           },
           {
             "in": "query",
+            "name": "first_unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "First Unread",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "read_evidence",
             "required": false,
             "schema": {
@@ -57842,6 +57852,17 @@
           "title": "Last Activity At",
           "type": "string"
         },
+        "location_scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Location Scope"
+        },
         "metadata_version": {
           "default": 0,
           "title": "Metadata Version",
@@ -57976,6 +57997,17 @@
           "format": "date-time",
           "title": "Last Activity At",
           "type": "string"
+        },
+        "location_scope": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Location Scope"
         },
         "metadata_version": {
           "default": 0,
@@ -58287,6 +58319,18 @@
         "cursor": {
           "title": "Cursor",
           "type": "string"
+        },
+        "firstUnreadId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Firstunreadid"
         },
         "items": {
           "items": {
