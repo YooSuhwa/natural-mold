@@ -13,7 +13,7 @@ from sqlalchemy.engine import ExecutionContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
-from app.authz.service import AuthzService
+from app.authz.runtime import get_authz
 from app.config import settings
 from app.exceptions import NotFoundError
 from app.migrations.org_authz_v1.contracts import ORG, TENANT
@@ -334,9 +334,7 @@ async def test_only_selected_same_name_agent_runs_and_edits_keep_its_pinned_inpu
     assert await db.scalar(select(func.count()).select_from(RoomAssignment)) == 1
 
 
-async def _manager_room(
-    client: AsyncClient, db: AsyncSession, authz: AuthzSwitch
-) -> tuple[RoomWriter, AuthzService]:
+async def _manager_room(client: AsyncClient, db: AsyncSession, authz: AuthzSwitch) -> RoomWriter:
     work = await make_direct_work(db, agent_count=0)
     room = str(work.room.id)
     db.add(
@@ -352,20 +350,20 @@ async def _manager_room(
     )
     await seed_confirmed_membership(db, OTHER_USER_ID, work.room)
     await db.commit()
-    service = authz.use(
+    authz.use(
         frozenset(
             (f"user:{actor_id}", verb, f"room:{room}")
             for actor_id in (OTHER_USER_ID, work.actor.user_id)
             for verb in ("can_view", "can_post", "can_moderate")
         )
     )
-    return RoomWriter(client, room), service
+    return RoomWriter(client, room)
 
 
 async def test_manager_can_hide_another_members_post_but_cannot_edit_their_words(
     client: AsyncClient, db: AsyncSession, test_app: FastAPI, authz: AuthzSwitch
 ) -> None:
-    writer, _ = await _manager_room(client, db, authz)
+    writer = await _manager_room(client, db, authz)
     owner_post = await writer.accept("room_post", text="An original member's post")
     refs = {"messageId": owner_post["messageId"], "expectedVersion": 1}
     with acting_as(test_app, OTHER_USER_ID):
@@ -393,8 +391,9 @@ async def test_moderator_can_hide_and_replay_after_the_authors_account_is_erased
     authz: AuthzSwitch,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    writer, service = await _manager_room(client, db, authz)
-    # Erasure runs outside HTTP and reconciles memberships with the process authority.
+    writer = await _manager_room(client, db, authz)
+    # Account erasure runs outside HTTP and uses the process authority.
+    service = await test_app.dependency_overrides[get_authz]()
     monkeypatch.setattr("app.authz.conversation_agent_checks.runtime_authz", lambda: service)
     with acting_as(test_app, OTHER_USER_ID):
         post = await writer.accept("room_post", text="Published before account erasure")
