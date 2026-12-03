@@ -47,7 +47,7 @@ from app.services.room_work import admit_room_request
 from app.services.room_work_queue import claim_room_assignment_slot
 from app.tenancy.attribution import attribute_run
 from tests.conftest import make_agent
-from tests.rooms.direct_work_fixture import make_direct_work
+from tests.rooms.direct_work_fixture import make_direct_message, make_direct_work
 from tests.rooms.room_execution_fixture import APPROVAL_ACTION, APPROVAL_PAYLOAD
 
 
@@ -61,9 +61,10 @@ async def _pending_input(db: AsyncSession) -> tuple[RoomExecutionContext, Agent]
     root = work.agents[0]
     child = await make_agent(db, model_id=root.model_id, name="Child", identity_mode="per_user")
     db.add(AgentSubAgentLink(parent_agent_id=root.id, sub_agent_id=child.id))
+    message = await make_direct_message(db, work.room, work.period, [root.id])
     await db.commit()
     request = await admit_room_request(
-        db, work.actor, message_id=work.message.id, agent_ids=[root.id], authz=work.authz
+        db, work.actor, message_id=message.id, agent_ids=[root.id], authz=work.authz
     )
     delivery = await db.scalar(select(RoomDelivery).where(RoomDelivery.request_id == request.id))
     assert delivery is not None and delivery.status == "accepted" and delivery.input_id

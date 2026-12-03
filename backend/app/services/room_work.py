@@ -60,14 +60,14 @@ async def _target(
     room_id: UUID,
     agent_id: UUID,
     *,
-    member_period_id: UUID,
+    member_period_id: UUID | None = None,
     authz: AuthzService | None,
 ) -> tuple[RoomAgent, Agent]:
     state = await load_room_work_actor(
         db, actor, room_id, agent_id, authz or current_authz(), include_policy=False
     )
     require_room_writable(state)
-    if state.period.id != member_period_id:
+    if member_period_id is not None and state.period.id != member_period_id:
         raise room_not_found()
     return state.roster, state.agent
 
@@ -214,13 +214,9 @@ async def admit_room_request(
     frozen = sorted(str(target) for target in targets)
     if sorted(message.target_agent_ids) != frozen:
         raise ConflictError("ROOM_WORK_TARGETS_CHANGED", "같은 요청의 담당자를 바꿀 수 없습니다.")
+    vetted = [await _target(db, actor, room_id, target, authz=authz) for target in targets]
+    # The signed message carries the author's period; validate it after current write access.
     await require_admitted_room_message(db, message, actor=actor, agent_ids=targets, authz=authz)
-    vetted = [
-        await _target(
-            db, actor, room_id, target, member_period_id=message.member_period_id, authz=authz
-        )
-        for target in targets
-    ]
     existing = await db.scalar(select(RoomRequest).where(RoomRequest.message_id == message_id))
     if existing is not None:
         return existing
