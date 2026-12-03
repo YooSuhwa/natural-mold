@@ -6,8 +6,8 @@ const frontend = createRequire(new URL('../../frontend/package.json', import.met
 const { expect } = frontend('@playwright/test')
 const timing = { timeout: 45_000 }
 
-async function timelineSnapshot(session, roomId) {
-  const path = '/api/rooms/' + roomId + '/snapshot'
+async function timelineEntry(session, roomId) {
+  const path = '/api/rooms/' + roomId + '/history'
   const [response] = await Promise.all([
     session.page.waitForResponse((response) => response.request().method() === 'GET' &&
       new URL(response.url()).pathname === path, timing),
@@ -34,8 +34,8 @@ export async function verifyInlineApproval(state, { requester, manager, outsider
   const decision = { decisions: [{ type: 'reject' }] }
   mark('room_snapshots')
   const [own, other, outside] = await Promise.all([
-    timelineSnapshot(requester, roomId),
-    timelineSnapshot(manager, roomId),
+    timelineEntry(requester, roomId),
+    timelineEntry(manager, roomId),
     outsider.context.request.get(outsider.base + roomPath + '/snapshot'),
   ])
   assert.equal(outside.status(), 404)
