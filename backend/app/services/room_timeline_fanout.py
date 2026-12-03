@@ -35,7 +35,7 @@ class _Reader:
     sub: RoomTimelineSubscription[OutgoingGroup]
     actor: OrgContext
     scope: RoomTimelineScope
-    finished: asyncio.Future[bool]
+    finished: asyncio.Future[bool | None]
 
 
 @dataclass(slots=True)
@@ -61,9 +61,10 @@ class RoomPublicPostFanout:
         sub: RoomTimelineSubscription[OutgoingGroup],
         actor: OrgContext,
         scope: RoomTimelineScope,
-    ) -> bool:
+    ) -> bool | None:
+        """Return whether frames were queued, or None when recipient projection is required."""
         if scope.assignment_id is not None or get_run_secrets():
-            return False
+            return None
         page_key = key, tuple(ref.event_id for ref in refs)
         batch = self._pending.setdefault(page_key, _Batch())
         reader = _Reader(sub, actor, scope, asyncio.get_running_loop().create_future())
@@ -95,7 +96,7 @@ class RoomPublicPostFanout:
                 self._pending.pop(page_key)
             for entry in batch.readers:
                 if not entry.finished.done():
-                    entry.finished.set_result(False)
+                    entry.finished.set_result(None)
 
     async def _project(self, page_key: _PageKey, readers: list[_Reader]) -> None:
         from app.services.room_timeline_projection import project_common_public_posts
@@ -112,7 +113,7 @@ class RoomPublicPostFanout:
                 continue
             if denial:
                 reader.sub.close(denial)
-                reader.finished.set_result(True)
+                reader.finished.set_result(False)
             else:
                 permitted.append(reader)
         readers = permitted
@@ -163,6 +164,6 @@ class RoomPublicPostFanout:
                     if group is not None:
                         reader.sub.outbound.put(group, size=group.size)
                         self.recipient_projections += 1
-                reader.finished.set_result(True)
+                reader.finished.set_result(any(group is not None for group in groups))
             except RoomStreamClosed:
-                reader.finished.set_result(True)
+                reader.finished.set_result(False)

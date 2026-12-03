@@ -187,7 +187,8 @@ class RoomTimelineTransport:
                 after, actor, room_id, assignment_id, scope.visibility_digest, "stream"
             )
             async with self._section(actor) as db:
-                if start.through > await journal_watermark(db, actor, room_id=room_id):
+                opened_through = await journal_watermark(db, actor, room_id=room_id)
+                if start.through > opened_through:
                     raise snapshot_required()
             owned.enter_context(
                 self.audience.register(
@@ -195,7 +196,7 @@ class RoomTimelineTransport:
                 )
             )
             sub.start_after(start.position)
-            body = self._stream(key, scope, actor, sub, expires)
+            body = self._stream(key, scope, actor, sub, expires, opened_through=opened_through)
             owned.push_async_callback(body.aclose)
             return ObservationResponse(
                 body, owned, on_stall=lambda: sub.close("ROOM_STREAM_OVERFLOW")
@@ -206,12 +207,26 @@ class RoomTimelineTransport:
             raise
 
     async def _produce(
-        self, sub: RoomTimelineSubscription[OutgoingGroup], actor: OrgContext, scope: TimelineScope
+        self,
+        sub: RoomTimelineSubscription[OutgoingGroup],
+        actor: OrgContext,
+        scope: TimelineScope,
+        opened_through: int,
+        replay_sent: asyncio.Event,
     ) -> None:
         try:
             while True:
                 refs = await sub.next_candidates()
-                await self._project_batch(sub, refs, actor, scope)
+                # The journal retains historical rows. Materialize the next replay group only
+                # after sending the preceding group, keeping live queue limits for new commits.
+                first_live = 0
+                for ref in refs:
+                    if ref.seq > opened_through:
+                        break
+                    await self._project_batch(sub, (ref,), actor, scope, replay_sent=replay_sent)
+                    first_live += 1
+                if first_live < len(refs):
+                    await self._project_batch(sub, refs[first_live:], actor, scope)
         except RoomStreamClosed:
             pass
         except AppError as exc:
@@ -226,15 +241,23 @@ class RoomTimelineTransport:
         refs: Sequence[RoomEventRef],
         actor: OrgContext,
         scope: TimelineScope,
+        *,
+        replay_sent: asyncio.Event | None = None,
     ) -> None:
         key = RoomStreamKey(actor.tenant_id, actor.org_id, scope.room_id)
-        if await self.public_posts.try_project(key, refs, sub, actor, scope):
+        if replay_sent is not None:
+            replay_sent.clear()
+        handled = await self.public_posts.try_project(key, refs, sub, actor, scope)
+        if handled is not None:
+            if handled and replay_sent is not None:
+                await replay_sent.wait()
             return
         if denial := await self.audience.for_frame(key, sub.member):
             sub.close(denial)
             return
         # A fresh recipient check covers the roster, permissions, period and policy.
         # Event-specific readers still validate the signed source and requester rights.
+        queued = False
         async with self._section(actor) as db:
             events = (await db.scalars(_candidates(scope, [ref.event_id for ref in refs]))).all()
             for event in events:
@@ -250,9 +273,14 @@ class RoomTimelineTransport:
                 projected = await project_room_event(db, actor, scope, event)
                 group = encode_group(actor, scope, event, projected)
                 if group:
+                    queued = True
                     sub.outbound.put(
                         group, size=group.size, intermediate_assignment=group.intermediate
                     )
+
+        if queued and replay_sent is not None:
+            # The consumer acknowledges the group after its final frame. No DB slot is held.
+            await replay_sent.wait()
 
     async def _guard_private(
         self, actor: OrgContext, scope: TimelineScope, group: OutgoingGroup
@@ -278,9 +306,15 @@ class RoomTimelineTransport:
         actor: OrgContext,
         sub: RoomTimelineSubscription[OutgoingGroup],
         expires: int,
+        *,
+        opened_through: int,
     ) -> AsyncGenerator[bytes, None]:
         identity = {"runId": f"mroom1:subscribe:{uuid4()}", "threadId": str(scope.room_id)}
-        producer = asyncio.create_task(self._produce(sub, actor, scope))
+        replay_sent = asyncio.Event()
+        replay_sent.set()
+        producer = asyncio.create_task(
+            self._produce(sub, actor, scope, opened_through, replay_sent)
+        )
         try:
             yield encode_frame({"type": "RUN_STARTED", "protocolVersion": "1.0", **identity})
             while True:
@@ -300,6 +334,7 @@ class RoomTimelineTransport:
                     _live_session(expires)
                     sub.ensure_open()
                     yield frame
+                replay_sent.set()
         except RoomStreamClosed as exc:
             if exc.code == "ROOM_STREAM_CLOSED":
                 yield encode_frame({"type": "RUN_FINISHED", **identity})

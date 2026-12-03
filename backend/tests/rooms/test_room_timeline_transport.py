@@ -65,6 +65,45 @@ async def test_json_routes_recover_scoped_pages_with_no_new_work(
     assert raw_test_app.state.room_timeline_hub.stats().subscribers == 0
 
 
+async def test_historical_groups_wait_for_the_preceding_cursor_before_projection(
+    raw_test_app: FastAPI,
+    db: AsyncSession,
+    writer: RoomWriter,
+) -> None:
+    actor, _ = await _viewer(db, writer)
+    await db.rollback()
+    transport: RoomTimelineTransport = raw_test_app.state.room_timeline
+    expiry = int(time.time()) + 60
+    room = UUID(writer.room)
+    initial = await transport.snapshot(actor, expiry, room, None, limit=2)
+    for body in ("First historical post", "Second historical post"):
+        await writer.accept("room_post", text=body)
+    reply = await transport.observe(actor, expiry, room, None, after=initial.cursor)
+    start = transport.public_posts.recipient_projections
+    cursors = []
+
+    async def receive() -> Message:
+        await asyncio.Event().wait()
+        raise AssertionError("unexpected disconnect")
+
+    async def send(message: Message) -> None:
+        if message["type"] != "http.response.body" or not message.get("body"):
+            return
+        frame = json.loads(message["body"].removeprefix(b"data: "))
+        if frame.get("name") == "moldy.room.cursor":
+            cursors.append(frame["value"]["cursor"])
+            assert transport.public_posts.recipient_projections == start + len(cursors)
+            assert transport.hub.stats().queued_outbound == 0
+            if len(cursors) == 2:
+                raise OSError("both historical groups arrived")
+
+    async with asyncio.timeout(6):
+        with pytest.raises(ClientDisconnect):
+            await reply({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send)
+    assert len(set(cursors)) == 2
+    assert transport.hub.stats().subscribers == 0
+
+
 async def test_disconnecting_with_a_half_applied_group_replays_from_original_cursor(
     raw_test_app: FastAPI,
     db: AsyncSession,
