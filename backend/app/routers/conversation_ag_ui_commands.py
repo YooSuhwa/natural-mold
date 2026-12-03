@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import nullcontext
 from uuid import UUID
 
 from ag_ui.core import RunAgentInput, UserMessage
@@ -16,14 +14,13 @@ from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
 from app.dependencies import (
+    ChatSubmissionConversation,
     CurrentUser,
     get_current_user,
     get_db,
     get_org_context,
-    owned_conversation,
     verify_csrf,
 )
-from app.models.conversation import Conversation
 from app.routers.conversation_gate_http import (
     AG_UI_SUBMIT,
     BoundedConversationJsonRoute,
@@ -34,14 +31,6 @@ from app.services.ag_ui_start_input import start_message_id
 from app.services.ag_ui_submission import submit_ag_ui_run
 
 router = APIRouter(tags=["conversations"], route_class=BoundedConversationJsonRoute)
-
-
-async def _interactive_conversation(
-    request: Request, conversation: Conversation = Depends(owned_conversation)
-) -> AsyncIterator[Conversation]:
-    transport = getattr(request.app.state, "room_timeline", None)
-    with nullcontext() if transport is None else transport.hub.capacity.private_submission():
-        yield conversation
 
 
 async def ag_ui_run_response(
@@ -72,7 +61,8 @@ async def post_ag_ui_run(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     _authz: AuthzService = Depends(request_authz_service),
-    conversation: Conversation = Depends(_interactive_conversation, scope="request"),
+    *,
+    conversation: ChatSubmissionConversation,
 ) -> StreamingResponse:
     control = await submit_control_command(db, conversation_id, context, run_input)
     if control is not None:

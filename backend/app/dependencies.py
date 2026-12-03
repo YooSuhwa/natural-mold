@@ -13,6 +13,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -281,6 +282,20 @@ async def owned_conversation(
 
 
 OwnedConversation = Annotated[Conversation, Depends(owned_conversation)]
+
+
+async def _chat_submission_conversation(
+    request: Request, conversation: OwnedConversation
+) -> AsyncGenerator[Conversation, None]:
+    """Keep the bounded scheduling priority through the private HTTP stream."""
+    transport = getattr(request.app.state, "room_timeline", None)
+    with nullcontext() if transport is None else transport.hub.capacity.private_submission():
+        yield conversation
+
+
+ChatSubmissionConversation = Annotated[
+    Conversation, Depends(_chat_submission_conversation, scope="request")
+]
 
 
 # ---------------------------------------------------------------------------
