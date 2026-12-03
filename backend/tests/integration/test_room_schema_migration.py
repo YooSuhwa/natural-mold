@@ -104,10 +104,16 @@ def _grant(person: Actor, room: UUID) -> sa.Insert:
     )
 
 
-def _reject(db: Connection, statement: sa.Executable, sqlstate: str) -> None:
+def _reject(
+    db: Connection, statement: sa.Executable, sqlstate: str, *, constraint: str | None = None
+) -> None:
     with pytest.raises(IntegrityError) as error, db.begin_nested():
         db.execute(statement)
     assert getattr(error.value.orig, "sqlstate", None) == sqlstate
+    if constraint is not None:
+        assert (
+            getattr(getattr(error.value.orig, "diag", None), "constraint_name", None) == constraint
+        )
 
 
 def _assert_pre_room_checks(db: Connection, owner: Actor) -> None:
@@ -290,13 +296,23 @@ def test_room_children_and_membership_periods_share_the_room_scope() -> None:
             for name in ROOM_TABLES[1:]:
                 table = tables[name]
                 for wrong_room in foreign_rooms:
-                    _reject(
-                        db,
-                        table.update()
-                        .where(table.c.id == rows[0][name])
-                        .values(room_id=wrong_room),
-                        "23503",
+                    move = (
+                        table.update().where(table.c.id == rows[0][name]).values(room_id=wrong_room)
                     )
+                    if name == "room_instruction_versions":
+                        # Published instruction identity cannot be moved, even to an allowed room.
+                        _reject(db, move, "23514", constraint="ck_room_instruction_immutable")
+                        invalid = table.insert().values(
+                            id=uuid4(),
+                            version=1,
+                            body="fixture",
+                            room_id=wrong_room,
+                            org_id=owners[0].context.org_id,
+                            tenant_id=owners[0].context.tenant_id,
+                        )
+                        _reject(db, invalid, "23503")
+                    else:
+                        _reject(db, move, "23503")
             agents = tables["room_agents"]
             db.execute(sa.text("SET CONSTRAINTS fk_room_agents_agent_scope IMMEDIATE"))
             for wrong_agent in (owners[1].agent_id, other_actor.agent_id):
