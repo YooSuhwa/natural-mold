@@ -55,6 +55,7 @@ class Setting:
     operator_ceiling: str | None = None  # ``config.settings`` numeric cap for an org-only limit
     # The switches a limit belongs to: it is in use while one of them is on.
     applies_to: tuple[str, ...] = ()
+    enforced_while_draining: bool = False
 
     @property
     def is_switch(self) -> bool:
@@ -63,6 +64,14 @@ class Setting:
 
 CHAT_STEER: Final = "chat.steer"
 PROJECTS_ROOMS: Final = "projects.rooms"
+ROOM_MAX_ASSIGNMENTS: Final = "projects.rooms.max_assignments"
+ROOM_MAX_CONCURRENT_RUNS: Final = "projects.rooms.max_concurrent_runs"
+ROOM_MAX_RUNS: Final = "projects.rooms.max_runs"
+ROOM_MAX_AUTO_RUNS: Final = "projects.rooms.max_auto_runs"
+ROOM_MAX_ELAPSED_SECONDS: Final = "projects.rooms.max_elapsed_seconds"
+ROOM_MAX_REQUEST_COST_USD: Final = "projects.rooms.max_request_cost_usd"
+ROOM_MAX_SPEND_USD: Final = "projects.rooms.max_spend_usd"
+ROOM_ALLOW_UNMEASURED_COST: Final = "projects.rooms.allow_unmeasured_cost"
 CHAT_RUNNING_ENTER: Final = "chat.running_enter"
 CHAT_PAST_CONVERSATIONS: Final = "chat.past_conversations"
 CHAT_GOALS: Final = "chat.goals"
@@ -85,6 +94,21 @@ ASYNC_PARENT_AUTO_RUNS: Final = "agents.async_subagents.parent_auto_runs"
 CONVERSATION_MESSAGES: Final = "chat.conversation_messages"
 CONVERSATION_MESSAGES_RECEIVE: Final = "chat.conversation_messages.receive"
 
+
+def _room_limit(
+    key: str, default: str, choices: tuple[str, ...], *, enforced_while_draining: bool = False
+) -> Setting:
+    return Setting(
+        key,
+        layers=("company", "organization"),
+        defaults={"personal": default, "company": default},
+        choices=choices,
+        is_limit=True,
+        applies_to=(PROJECTS_ROOMS,),
+        enforced_while_draining=enforced_while_draining,
+    )
+
+
 REGISTRY: Final[Mapping[str, Setting]] = {
     item.key: item
     for item in (
@@ -93,6 +117,35 @@ REGISTRY: Final[Mapping[str, Setting]] = {
             stop_flag="projects_rooms_enabled",
             layers=("company", "organization"),
             defaults={"personal": True, "company": False},
+        ),
+        _room_limit(ROOM_MAX_ASSIGNMENTS, "8", ("1", "2", "4", "8", "16", "32")),
+        _room_limit(ROOM_MAX_CONCURRENT_RUNS, "2", ("1", "2", "4", "8")),
+        _room_limit(ROOM_MAX_RUNS, "32", ("1", "2", "4", "8", "16", "32", "64", "128")),
+        _room_limit(ROOM_MAX_AUTO_RUNS, "5", ("1", "3", "5", "10", "20")),
+        _room_limit(
+            ROOM_MAX_ELAPSED_SECONDS,
+            "86400",
+            ("60", "600", "3600", "21600", "86400", "604800"),
+            enforced_while_draining=True,
+        ),
+        _room_limit(
+            ROOM_MAX_REQUEST_COST_USD,
+            "5",
+            ("1", "2", "5", "10", "20", "50", "100"),
+            enforced_while_draining=True,
+        ),
+        _room_limit(
+            ROOM_MAX_SPEND_USD,
+            "50",
+            ("1", "5", "10", "20", "50", "100", "500"),
+            enforced_while_draining=True,
+        ),
+        # An admitted run may drain after Rooms is disabled. Its current cost policy
+        # remains independently configurable by the company and organization.
+        Setting(
+            ROOM_ALLOW_UNMEASURED_COST,
+            layers=("company", "organization"),
+            defaults={"personal": True, "company": True},
         ),
         Setting(
             CHAT_STEER,
@@ -492,11 +545,13 @@ async def effective_setting(db: AsyncSession, key: str, context: OrgContext) -> 
 
 
 def limit_in_use(setting: Setting, stored: Stored) -> Effective | None:
-    """``None`` while a switch the limit belongs to is on; else why the first one is off."""
+    """Return the disabled switch when its limit applies to neither new nor draining runs."""
     off: Effective | None = None
     for key in setting.applies_to:
         state = decide(key, stored)
-        if state.value is True:
+        if state.value is True or (
+            setting.enforced_while_draining and state.reason != "operator_stop"
+        ):
             return None
         off = off or state
     return off

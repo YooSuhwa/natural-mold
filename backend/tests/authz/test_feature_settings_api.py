@@ -90,6 +90,90 @@ async def test_room_visibility_follows_the_company_setting_in_the_user_session(
     assert await room_enabled() is False
 
 
+async def test_room_budget_defaults_apply_to_all_targets_when_rooms_are_enabled(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = {
+        "projects.rooms.max_assignments": "8",
+        "projects.rooms.max_concurrent_runs": "2",
+        "projects.rooms.max_runs": "32",
+        "projects.rooms.max_auto_runs": "5",
+        "projects.rooms.max_elapsed_seconds": "86400",
+        "projects.rooms.max_request_cost_usd": "5",
+        "projects.rooms.max_spend_usd": "50",
+    }
+    await make_admin(db)
+    inactive = (await client.get(ORG)).json()
+    limits = {row["key"]: row for row in inactive["limits"]}
+    call_limits = {
+        "projects.rooms.max_elapsed_seconds",
+        "projects.rooms.max_request_cost_usd",
+        "projects.rooms.max_spend_usd",
+    }
+    for key in defaults:
+        assert limits[key]["active"] is (key in call_limits)
+        assert limits[key]["reason"] == (None if key in call_limits else "requires:projects.rooms")
+
+    enabled = await _put(client, COMPANY, True, PROJECTS_ROOMS)
+    assert enabled.status_code == 200, enabled.text
+    organization = await client.get(ORG)
+    assert organization.status_code == 200, organization.text
+    for view in (enabled.json(), organization.json()):
+        limits = {row["key"]: row for row in view["limits"]}
+        for key, default in defaults.items():
+            row = limits[key]
+            assert (row["value"], row["source"], row["active"]) == (default, "default", True)
+            assert row["applies_to"] == [PROJECTS_ROOMS]
+            assert default in row["choices"]
+        switches = {row["key"]: row for row in view["features"]}
+        assert switches["projects.rooms.allow_unmeasured_cost"]["value"] is True
+
+    disabled = await _put(client, COMPANY, False, PROJECTS_ROOMS)
+    assert disabled.status_code == 200, disabled.text
+    switches = {row["key"]: row for row in (await client.get(ORG)).json()["features"]}
+    assert switches[PROJECTS_ROOMS]["value"] is False
+    cost_policy = switches["projects.rooms.allow_unmeasured_cost"]
+    assert cost_policy["value"] is True and cost_policy["allowed_above"] is True
+    tightened = await _put(client, ORG, False, "projects.rooms.allow_unmeasured_cost")
+    assert tightened.status_code == 200, tightened.text
+    mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
+    assert mine["projects.rooms.allow_unmeasured_cost"]["value"] is False
+    monkeypatch.setattr(settings, "projects_rooms_enabled", False)
+    limits = {row["key"]: row for row in (await client.get(ORG)).json()["limits"]}
+    for key in call_limits:
+        assert limits[key]["active"] is False and limits[key]["blocked_by"] == "operator"
+
+
+async def test_room_budget_tightening_applies_over_saved_organization_settings(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    assignments = "projects.rooms.max_assignments"
+    unmeasured = "projects.rooms.allow_unmeasured_cost"
+    await make_admin(db)
+    assert (await _put(client, COMPANY, True, PROJECTS_ROOMS)).status_code == 200
+    assert (await _put(client, ORG, "8", assignments)).status_code == 200
+    assert (await _put(client, ORG, True, unmeasured)).status_code == 200
+
+    assert (await _put(client, COMPANY, "2", assignments)).status_code == 200
+    assert (await _put(client, COMPANY, False, unmeasured)).status_code == 200
+
+    organization = (await client.get(ORG)).json()
+    cap = next(row for row in organization["limits"] if row["key"] == assignments)
+    assert (cap["value"], cap["source"], cap["stored"]) == ("2", "company", "8")
+    assert "2" in cap["choices"] and "8" not in cap["choices"]
+    switch = next(row for row in organization["features"] if row["key"] == unmeasured)
+    assert (switch["stored"], switch["value"], switch["allowed_above"]) == (True, False, False)
+    mine = {row["key"]: row for row in (await client.get(MINE)).json()["settings"]}
+    assert (mine[assignments]["value"], mine[unmeasured]["value"]) == ("2", False)
+
+    wider = await _put(client, ORG, "8", assignments)
+    assert wider.status_code == 422
+    assert wider.json()["error"]["code"] == "limit_exceeds_parent"
+    rejected = await _put(client, ORG, True, unmeasured)
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "SETTING_EXCEEDS_PARENT"
+
+
 async def test_a_foreign_company_is_404_and_a_member_cannot_change(client: AsyncClient) -> None:
     assert (await client.get(f"/api/tenants/{uuid4()}/features")).status_code == 404
 
