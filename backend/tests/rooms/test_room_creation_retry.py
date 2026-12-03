@@ -120,6 +120,7 @@ def pending_receipt(response: Response, owner: str) -> dict[str, object]:
         "archived_at": None,
         "permissions": [],
         "projection_status": "pending",
+        "location_scope": None,
         "metadata_version": 0,
         "instruction_version": 0,
         "instruction_file_version_ids": [],

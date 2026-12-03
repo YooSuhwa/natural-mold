@@ -247,6 +247,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_gate_admin:update",
     },
     "require_room_control_workers": {
+        "services/room_request_routing:_assign_selected",
         "conversation_gate/room_text:require_room_text_workers",
         "services/room_followups:prepare_room_followup",
     },
