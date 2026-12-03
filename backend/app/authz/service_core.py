@@ -69,9 +69,11 @@ class AuthzDecisions:
             return None
         return cast("TupleWriter", client)
 
-    def condition_context(self, p: Principal) -> dict[str, int | str]:
+    def condition_context(
+        self, p: Principal, *, at: datetime | None = None
+    ) -> dict[str, int | str]:
         """Injected into every query so conditional tuples are always evaluable."""
-        now = self._clock().astimezone(UTC)
+        now = (at or self._clock()).astimezone(UTC)
         return {
             "current_time": now.isoformat().replace("+00:00", "Z"),
             "run_source": p.run_source,
@@ -83,9 +85,11 @@ class AuthzDecisions:
             raise AuthzNotConsulted("AUTHZ_MODE=legacy does not consult OpenFGA")
         return self._client
 
-    def _query(self, p: Principal, permission: str, obj: str) -> CheckQuery:
+    def _query(
+        self, p: Principal, permission: str, obj: str, *, at: datetime | None = None
+    ) -> CheckQuery:
         return CheckQuery(
-            user=p.fga(), relation=permission, object=obj, context=self.condition_context(p)
+            user=p.fga(), relation=permission, object=obj, context=self.condition_context(p, at=at)
         )
 
     async def check(
@@ -135,7 +139,9 @@ class AuthzDecisions:
         unique = list(dict.fromkeys(checks))
         if not unique:
             return set()
-        queries = [self._query(*item) for item in unique]
+        # Evaluate every conditional grant in a simultaneous batch at the same instant.
+        evaluated_at = self._clock()
+        queries = [self._query(*item, at=evaluated_at) for item in unique]
         timeout = None if deadline is None else max(0.0, deadline - anyio.current_time())
         try:
             # A receipt may time out the external service without cancelling a database transaction.
