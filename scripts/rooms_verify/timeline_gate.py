@@ -40,6 +40,7 @@ SCENARIOS = (
     "route_model",
     "single_candidate",
     "routing_builder",
+    "peer_builder",
     "builder_scope",
     "work_browser",
     "agent_history",
