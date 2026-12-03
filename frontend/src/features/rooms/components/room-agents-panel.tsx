@@ -75,7 +75,7 @@ function RolePicker({
   )
 }
 
-function InviteRoomAgent({ roomId, onClose }: { roomId: string; onClose: () => void }) {
+export function InviteRoomAgent({ roomId, onClose }: { roomId: string; onClose: () => void }) {
   const t = useTranslations('roomAgents')
   const tCommon = useTranslations('common')
   const errorMessage = useApiErrorMessage()

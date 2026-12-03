@@ -33,6 +33,7 @@ export interface RoomWorkItem {
   assignee: RoomTimelineAuthor | null
   attempt_no: number | null
   detail_allowed: boolean
+  routing_choices?: { candidate_ids: string[]; can_invite: boolean } | null
   can_retry: boolean
   proposal: {
     target: RoomTimelineAuthor

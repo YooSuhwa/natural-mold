@@ -40,6 +40,11 @@ class RoomProposalPreview(BaseModel):
     max_cost_usd: str | None
 
 
+class RoomRoutingChoices(BaseModel):
+    candidate_ids: list[UUID]
+    can_invite: bool
+
+
 class RoomWorkItem(BaseModel):
     kind: WorkKind
     target_id: UUID
@@ -54,6 +59,7 @@ class RoomWorkItem(BaseModel):
     detail_allowed: bool = False
     proposal: RoomProposalPreview | None = None
     can_retry: bool = False
+    routing_choices: RoomRoutingChoices | None = None
 
 
 class RoomWorkItemPage(BaseModel):

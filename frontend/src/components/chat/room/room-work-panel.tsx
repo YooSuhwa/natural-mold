@@ -10,6 +10,7 @@ import type { RoomCommand, RoomRosterEntry } from '@/lib/ag-ui/room-types'
 import { RoomWorkNoticeTarget, type WorkNoticeTarget } from './room-work-notice-target'
 import { useRoomWorkItems, useRoomProposal } from '@/lib/hooks/use-rooms'
 import type { RoomWorkGroup, RoomWorkItem } from '@/lib/types/room-work'
+import { RoomRoutingChoice } from './room-routing-choice'
 import { useRoomParticipantLabel } from './room-author-label'
 
 type Submit = (command: RoomCommand, key: string) => Promise<void>
@@ -98,6 +99,16 @@ function WorkRow({
           ' · ' +
             t('assignee', { name: label(item.assignee, participants), attempt: item.attempt_no })}
       </p>
+      {item.routing_choices && (
+        <RoomRoutingChoice
+          roomId={roomId}
+          taskId={item.task_id}
+          choices={item.routing_choices}
+          participants={participants}
+          submit={submit}
+          refresh={refresh}
+        />
+      )}
       {offer && (
         <div className="moldy-muted-panel space-y-1 p-3 text-sm">
           <p>{t('target', { name: label(offer.target, participants) })}</p>

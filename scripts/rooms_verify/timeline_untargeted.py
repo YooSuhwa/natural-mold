@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomAssignment, RoomTask
 from app.models.room_work_execution import RoomAssignmentRun
-from room_http import checked
+from room_http import checked, revoke
 from sqlalchemy import func, select
 from timeline_client import command, command_input
 from timeline_stack import TimelineStack
@@ -22,10 +22,15 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
     post = command_input(
         room, "room_post", uuid4(), text="환불 사유를 정리해 주세요", requestAgent=True
     )
-    async with fx.client("requester") as writer, alternate.client("requester") as other:
+    async with (
+        fx.client("requester") as writer,
+        alternate.client("requester") as other,
+        fx.client("manager") as manager,
+    ):
         first, _ = await command(writer, room, post)
         replay, _ = await command(other, room, post)
-        assert first == replay and "assignmentIds" not in first
+        assert first == replay
+        assert "assignmentIds" not in first
         task = UUID(first["taskId"])
         async with fx.db() as db:
             assert await db.scalar(select(RoomTask.id).where(RoomTask.id == task)) == task
@@ -36,6 +41,26 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             other, "GET", f"/api/rooms/{room}/work-items", 200, params={"group": "unassigned"}
         )
         assert [x["task_id"] for x in page.json()["items"]] == [str(task)]
+        own_choices = page.json()["items"][0]["routing_choices"]
+        assert str(fx.agent_b) in own_choices["candidate_ids"]
+        shared = await checked(
+            manager, "GET", f"/api/rooms/{room}/work-items", 200, params={"group": "unassigned"}
+        )
+        assert shared.json()["items"][0]["routing_choices"] is None
+        await revoke(manager, fx.agent_grants[fx.agent_b])
+        denied = command_input(
+            room,
+            "room_assign",
+            uuid4(),
+            taskId=str(task),
+            agentId=str(fx.agent_b),
+            expectedAssignmentId=None,
+        )
+        await checked(other, "POST", f"/api/rooms/{room}/commands", 404, json=denied)
+        async with fx.db() as db:
+            assert not await db.scalar(
+                select(RoomAssignment.id).where(RoomAssignment.task_id == task)
+            )
         confirm = command_input(
             room,
             "room_assign",
@@ -46,7 +71,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         )
         result, _ = await command(other, room, confirm)
         again, _ = await command(writer, room, confirm)
-        assert again == result and result["workStatus"] == "applied"
+        assert again == result
+        assert result["workStatus"] == "applied"
         attempt = UUID(result["assignmentId"])
         async with asyncio.timeout(60):
             while True:
@@ -72,7 +98,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 .select_from(RoomRouterCall)
                 .where(RoomRouterCall.request_id == UUID(first["requestId"]))
             )
-        assert runs == 1 and routes == 0
+        assert runs == 1
+        assert routes == 0
     return {
         "replicas": 2,
         "unassigned_tasks": 1,

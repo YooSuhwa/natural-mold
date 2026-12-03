@@ -18,6 +18,7 @@ from app.models.room_work_command import RoomWorkCommand
 from app.schemas.room_work_items import (
     RoomProposalExecution,
     RoomProposalPreview,
+    RoomRoutingChoices,
     RoomWorkItem,
     RoomWorkItemPage,
     WorkGroup,
@@ -193,7 +194,21 @@ async def _task_items(
         )
 
     if group == "unassigned":
-        return [item("unassigned", request.id)]
+        pending = item("unassigned", request.id)
+        if (
+            task.initial_room_agent_id is None
+            and scope.writable
+            and "can_request" in scope.permissions
+            and (request.requester_user_id, request.member_period_id)
+            == (actor.user_id, scope.period_id)
+        ):
+            pending.routing_choices = RoomRoutingChoices(
+                candidate_ids=sorted(
+                    p.id for p in scope.directory.roster if p.kind == "agent" and p.can_request
+                ),
+                can_invite="can_manage_agents" in scope.permissions,
+            )
+        return [pending]
     if group == "waiting" and attempt:
         return [item("queued" if attempt.status == "queued" else "waiting", attempt.id)]
     if group != "decisions" or scope.archived:

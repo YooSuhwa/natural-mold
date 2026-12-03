@@ -9434,6 +9434,13 @@
     }
   },
   "roomWork": {
+    "routing": {
+      "choose": "Who should handle this request?",
+      "empty": "No agents are available for this request.",
+      "assign": "Assign to {name}",
+      "invite": "Invite an agent",
+      "failed": "Assignment failed. Check which agents are available."
+    },
     "history": "Work history",
     "agentHistory": "Work history for {name}",
     "current": "Current attempts",
