@@ -37,6 +37,7 @@ SCENARIOS = (
     "reads",
     "read_browser",
     "restore_browser",
+    "restore_long",
     "cohort",
     "browser",
     "faults",
@@ -143,7 +144,7 @@ def provision(
                 backend,
                 {**env, "ROOMS_FIXTURE_ADMIN_URL": pg.admin_database_url},
                 logs,
-                timeout=7200 if measure_sql else 1800,
+                timeout=7200 if measure_sql or case == "restore_long" else 1800,
             )
         finally:
             if result_path.exists():
