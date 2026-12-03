@@ -67,6 +67,9 @@ class Worker:
         from app.workflows.runner import register_jobs as register_workflow_jobs
 
         register_workflow_jobs()
+        from app.services.room_generated_result import register_jobs as register_room_files
+
+        register_room_files()
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         # Chat runs have their own workers and concurrency budget, so they never take the
         # slots of workflow and memory jobs: a worker serves them only when asked to.

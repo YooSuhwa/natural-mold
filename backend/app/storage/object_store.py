@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Final, Literal, Protocol
 
 from app.config import settings
+from app.storage.paths import room_file_object_key
 
 DEFAULT_CHUNK: Final = 1024 * 1024
 PROBE_PREFIX: Final = "tmp/moldy-probe/"
@@ -185,6 +186,26 @@ def _write_atomic(target: Path, data: bytes) -> None:
     partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.part")
     partial.write_bytes(data)
     partial.replace(target)
+
+
+async def delete_room_file_object(
+    store: ObjectStore, *, tenant_id: uuid.UUID, room_id: uuid.UUID, object_id: uuid.UUID
+) -> None:
+    """Retire an exclusive Room lease, including temp files from interrupted local writes."""
+    key = room_file_object_key(tenant_id, room_id, object_id)
+    if isinstance(store, LocalObjectStore):
+        target = store.root / key
+        if target.resolve() != target:
+            raise ObjectStoreError("Room file object path contains a symlink")
+
+        def remove_partials() -> None:
+            for partial in target.parent.glob(f".{object_id}.*.part"):
+                nonce = partial.name.removeprefix(f".{object_id}.").removesuffix(".part")
+                if len(nonce) == 32 and all(ch in "0123456789abcdef" for ch in nonce):
+                    partial.unlink(missing_ok=True)
+
+        await asyncio.to_thread(remove_partials)
+    await store.delete(key)
 
 
 class S3ObjectStore:
