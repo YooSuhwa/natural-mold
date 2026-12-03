@@ -227,7 +227,9 @@ def scan_module(module: str, source: str) -> set[Entry]:
     tool_classes = {
         name
         for name, model in schemas.items()
-        if any(aliases.get(_symbol(base), _symbol(base)) == "StructuredTool" for base in model.bases)
+        if any(
+            aliases.get(_symbol(base), _symbol(base)) == "StructuredTool" for base in model.bases
+        )
     }
     # A shared builtin factory also constructs the Room-specific clock. The
     # registration belongs to the native entry only while this specialization exists.

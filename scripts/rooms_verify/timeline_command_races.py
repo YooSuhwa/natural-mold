@@ -37,9 +37,7 @@ SELECT count(*) FROM blocked WHERE pid <> pg_backend_pid()
 @asynccontextmanager
 async def _admin(fixture: WorkFixture) -> AsyncIterator[psycopg.AsyncConnection]:
     _isolated_admin(fixture.api_base)
-    async with await psycopg.AsyncConnection.connect(
-        os.environ["ROOMS_FIXTURE_ADMIN_URL"]
-    ) as db:
+    async with await psycopg.AsyncConnection.connect(os.environ["ROOMS_FIXTURE_ADMIN_URL"]) as db:
         yield db
 
 
@@ -70,9 +68,7 @@ async def _race(
 ) -> tuple[httpx.Response, httpx.Response]:
     # Contexts exit right to left, so PostgreSQL releases the Room before task completion.
     async with _admin(fixture) as db, asyncio.TaskGroup() as writers, db.transaction():
-        lock = await db.execute(
-            "SELECT id FROM rooms WHERE id = %s FOR UPDATE", (fixture.room_id,)
-        )
+        lock = await db.execute("SELECT id FROM rooms WHERE id = %s FOR UPDATE", (fixture.room_id,))
         if await lock.fetchone() != (fixture.room_id,):
             raise AssertionError("The race fixture Room disappeared")
         writer_a = writers.create_task(command_a.send(first))
@@ -91,19 +87,14 @@ async def verify_command_races(fixture: WorkFixture, api_b: str) -> dict:
         responses = await _race(fixture, first, second, command, command)
         receipts = [command.receipt(response) for response in responses]
         if receipts[0] != receipts[1] or command.fields["text"] in str(receipts):
-            raise AssertionError(
-                "Identical commands did not yield the same content-free receipt"
-            )
+            raise AssertionError("Identical commands did not yield the same content-free receipt")
         message_id = UUID(receipts[0]["messageId"])
         conflict = replace(
             command, fields={**command.fields, "text": "Different race fixture payload"}
         )
         denied = await conflict.send(second)
         require_status(denied, 409, "ROOM_COMMAND_CONFLICT")
-        if (
-            conflict.fields["text"] in denied.text
-            or command.fields["text"] in denied.text
-        ):
+        if conflict.fields["text"] in denied.text or command.fields["text"] in denied.text:
             raise AssertionError("The conflict disclosed submitted or existing text")
 
         edits = [
@@ -127,13 +118,8 @@ async def verify_command_races(fixture: WorkFixture, api_b: str) -> dict:
         winner = 0 if outcomes[0].is_success else 1
         require_status(outcomes[1 - winner], 409, "ROOM_MESSAGE_CHANGED")
         edit_receipt = edits[winner].receipt(outcomes[winner])
-        if (
-            edit_receipt["messageId"] != str(message_id)
-            or edit_receipt["messageVersion"] != 2
-        ):
-            raise AssertionError(
-                "The winning edit did not acknowledge the next immutable version"
-            )
+        if edit_receipt["messageId"] != str(message_id) or edit_receipt["messageVersion"] != 2:
+            raise AssertionError("The winning edit did not acknowledge the next immutable version")
         repeated = command.receipt(await command.send(second))
         if repeated != receipts[0]:
             raise AssertionError(
@@ -170,21 +156,13 @@ async def verify_command_races(fixture: WorkFixture, api_b: str) -> dict:
         (1, "posted", command.fields["text"]),
         (2, "edited", edits[winner].fields["text"]),
     ]:
-        raise AssertionError(
-            "The Room's stored revisions disagree with the winning command"
-        )
+        raise AssertionError("The Room's stored revisions disagree with the winning command")
     if set(durable) != {
         (command.request_id, UUID(receipts[0]["receiptId"])),
         (edits[winner].request_id, UUID(edit_receipt["receiptId"])),
     }:
-        raise AssertionError(
-            "Duplicates or rejected commands created additional receipts"
-        )
-    if (
-        events != [("message.posted", 1), ("message.edited", 2)]
-        or work is None
-        or work[0] != 0
-    ):
+        raise AssertionError("Duplicates or rejected commands created additional receipts")
+    if events != [("message.posted", 1), ("message.edited", 2)] or work is None or work[0] != 0:
         raise AssertionError("Human-only commands produced unexpected events or work")
     return {
         "replicas": 2,

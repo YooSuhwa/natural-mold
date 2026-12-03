@@ -78,9 +78,7 @@ async def _company_admin(fixture: WorkFixture) -> dict[str, str]:
         tuple_rows.TenantRoleRow(tenant, user_id, "admin"),
     )
     async with open_client(settings) as client:
-        await client.write(
-            [entry for row in rows for entry in tuples_for(row, now=now)]
-        )
+        await client.write([entry for row in rows for entry in tuples_for(row, now=now)])
     return {"id": str(user_id), "email": email, "password": password}
 
 
@@ -105,22 +103,12 @@ class CompanyPolicies:
             headers={"If-Match": current.headers["ETag"]},
         )
         result = ConversationGateSettingsOut.model_validate_json(saved.content)
-        if (
-            result.configured != config
-            or result.policy_version == previous.policy_version
-        ):
-            raise AssertionError(
-                "The policy update did not create the requested new revision"
-            )
+        if result.configured != config or result.policy_version == previous.policy_version:
+            raise AssertionError("The policy update did not create the requested new revision")
         for key in ("room_ingress", "room_output"):
             if result.effective[key] != config.web_mode:
-                raise AssertionError(
-                    f"The Room path {key} did not activate {config.web_mode}"
-                )
-        if (
-            config.required_detector == "kr_model"
-            and result.required_detector_ready is not True
-        ):
+                raise AssertionError(f"The Room path {key} did not activate {config.web_mode}")
+        if config.required_detector == "kr_model" and result.required_detector_ready is not True:
             raise AssertionError("The configured Korean detector was not ready")
         return result.policy_version
 
@@ -140,9 +128,7 @@ class CompanyPolicies:
 @asynccontextmanager
 async def company_policies(fixture: WorkFixture) -> AsyncIterator[CompanyPolicies]:
     account = await _company_admin(fixture)
-    async with httpx.AsyncClient(
-        base_url=fixture.api_base, timeout=40, trust_env=False
-    ) as client:
+    async with httpx.AsyncClient(base_url=fixture.api_base, timeout=40, trust_env=False) as client:
         await login(client, account, str(fixture.org_id))
         manager = CompanyPolicies(
             client, f"/api/tenants/{fixture.tenant_id}/guardrails/conversation-gate"
@@ -172,20 +158,14 @@ async def _wait_tenant_lock(
         while True:
             if request.done():
                 await request
-                raise AssertionError(
-                    "The HTTP request finished before its tenant lock barrier"
-                )
+                raise AssertionError("The HTTP request finished before its tenant lock barrier")
             # PostgreSQL can cache a statistics snapshot within the lock holder's transaction.
             await db.execute(text("SELECT pg_stat_clear_snapshot()"))
-            found = (
-                await db.scalars(query, {"blocker": blocker, "clause": lock_clause})
-            ).all()
+            found = (await db.scalars(query, {"blocker": blocker, "clause": lock_clause})).all()
             if len(found) == 1:
                 return found[0]
             if found:
-                raise AssertionError(
-                    "Multiple requests were waiting at this locked fixture tenant"
-                )
+                raise AssertionError("Multiple requests were waiting at this locked fixture tenant")
             await asyncio.sleep(0.015)
 
 
@@ -211,22 +191,17 @@ async def policy_race(
             select(Tenant.id).where(Tenant.id == fixture.tenant_id).with_for_update()
         )
         if held != fixture.tenant_id:
-            raise AssertionError(
-                "The test client did not lock its own disposable company"
-            )
+            raise AssertionError("The test client did not lock its own disposable company")
         owner_pid = (await holder.execute(text("SELECT pg_backend_pid()"))).scalar_one()
         publication = tasks.create_task(policies.publish("block"))
-        writer_pid = await _wait_tenant_lock(
-            holder, owner_pid, "%FOR UPDATE%", publication
-        )
+        writer_pid = await _wait_tenant_lock(holder, owner_pid, "%FOR UPDATE%", publication)
         contender = tasks.create_task(post())
         await _wait_tenant_lock(holder, writer_pid, "%FOR SHARE%", contender)
         await holder.commit()
     result = contender.result()
     if (
         result.status_code != 503
-        or result.json().get("error", {}).get("code")
-        != "CONVERSATION_GATE_STALE_POLICY"
+        or result.json().get("error", {}).get("code") != "CONVERSATION_GATE_STALE_POLICY"
     ):
         raise AssertionError(
             f"The write with a stale policy proof returned HTTP {result.status_code}"

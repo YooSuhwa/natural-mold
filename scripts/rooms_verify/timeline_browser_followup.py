@@ -42,9 +42,7 @@ async def _completed(fixture: WorkFixture, assignment_id: UUID) -> None:
             if state == "completed":
                 return
             if state in ("failed", "rejected", "canceled"):
-                raise AssertionError(
-                    "The browser fixture did not produce a completed predecessor"
-                )
+                raise AssertionError("The browser fixture did not produce a completed predecessor")
             await asyncio.sleep(0.25)
 
 
@@ -99,9 +97,7 @@ async def verify_browser_followup(
     successor = UUID(clicked["successor"])
     async with sibling.db() as db:
         req = (
-            await db.scalars(
-                select(RoomRequest).where(RoomRequest.room_id == sibling.room_id)
-            )
+            await db.scalars(select(RoomRequest).where(RoomRequest.room_id == sibling.room_id))
         ).one()
         assert (req.id, req.message_id, req.run_count) == (
             request_id,
@@ -111,18 +107,14 @@ async def verify_browser_followup(
         original_message = await db.get_one(RoomMessage, req.message_id)
         revision = (
             await db.scalars(
-                select(RoomMessageVersion).where(
-                    RoomMessageVersion.message_id == req.message_id
-                )
+                select(RoomMessageVersion).where(RoomMessageVersion.message_id == req.message_id)
             )
         ).one()
         assert original_message.current_version == revision.version == 1
         assert original_message.body == revision.body == _ROOT
         admissions = list(
             await db.scalars(
-                select(RoomCommandReceipt).where(
-                    RoomCommandReceipt.room_id == sibling.room_id
-                )
+                select(RoomCommandReceipt).where(RoomCommandReceipt.room_id == sibling.room_id)
             )
         )
         assert sorted(row.operation for row in admissions) == [
@@ -177,9 +169,10 @@ async def verify_browser_followup(
                 .order_by(RoomAssignment.attempt_no)
             )
         )
-        assert [
-            (a.id, a.attempt_no, a.is_current, a.supplement_id) for a in attempts
-        ] == [(prior, 1, False, None), (successor, 2, True, sub.id)]
+        assert [(a.id, a.attempt_no, a.is_current, a.supplement_id) for a in attempts] == [
+            (prior, 1, False, None),
+            (successor, 2, True, sub.id),
+        ]
         assert all(
             (a.request_id, a.task_id, a.agent_id, a.status)
             == (req.id, task_id, sibling.agent_a, "completed")
@@ -205,10 +198,7 @@ async def verify_browser_followup(
         ).all()
         assert len(rows) == 2
         assert rows[0][2].id != rows[1][2].id
-        assert all(
-            run.status == "completed" and run.worker_instance_id
-            for _, _, run, _ in rows
-        )
+        assert all(run.status == "completed" and run.worker_instance_id for _, _, run, _ in rows)
         assert [(ident, kind) for ident, kind, _, _ in rows] == [
             (prior, "requester"),
             (successor, "requester"),

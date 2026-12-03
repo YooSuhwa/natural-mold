@@ -48,9 +48,7 @@ class ChatAdmissionTimings:
             if trace is not None and not trace.closed:
                 ctx.rooms_test_start_ns = time.monotonic_ns()
 
-        def after(
-            _conn: Any, _cursor: Any, _sql: str, _params: Any, ctx: Any, _many: bool
-        ) -> None:
+        def after(_conn: Any, _cursor: Any, _sql: str, _params: Any, ctx: Any, _many: bool) -> None:
             trace = _current.get()
             start = getattr(ctx, "rooms_test_start_ns", None)
             if trace is not None and not trace.closed and start is not None:
@@ -81,9 +79,7 @@ class ChatAdmissionTimings:
 
         FgaClient._run = timed  # noqa: SLF001 -- installed only in the disposable replica
 
-    async def observe(
-        self, app: ASGIApp, scope: Scope, receive: Receive, send: Send
-    ) -> None:
+    async def observe(self, app: ASGIApp, scope: Scope, receive: Receive, send: Send) -> None:
         start = time.monotonic_ns()
         trace = _Admission()
         token = _current.set(trace)

@@ -44,9 +44,7 @@ async def _verify_decision(
     peer = replace(fx, api_base=stack.api_bases[1])
     async with fx.client("requester") as requester, peer.client("requester") as other:
         cursors = await _cursors(fx, stack)
-        sent = await post(
-            requester, fx.room_id, ROOM_CONNECTION_MARKER, recipient_ids=(agent,)
-        )
+        sent = await post(requester, fx.room_id, ROOM_CONNECTION_MARKER, recipient_ids=(agent,))
         message = UUID(sent["messageId"])
         (assignment,) = map(UUID, sent["assignmentIds"])
         waiting = await await_connection_wait(
@@ -72,18 +70,12 @@ async def _verify_decision(
             "interrupted",
             "chat",
         ) or not parent["worker_instance_id"]:
-            raise AssertionError(
-                "Connection wait must belong to the original paused Room worker"
-            )
-        receipt, streak = await hold_instruction(
-            fx, requester, other, message, assignment, parent
-        )
+            raise AssertionError("Connection wait must belong to the original paused Room worker")
+        receipt, streak = await hold_instruction(fx, requester, other, message, assignment, parent)
         if decision == "retry":
             await repair_connection(fx, agent)
         if endpoint.calls != initial_calls:
-            raise AssertionError(
-                "News endpoint was called before the requester decided"
-            )
+            raise AssertionError("News endpoint was called before the requester decided")
         await decide_connection(fx, stack, requester, waiting, decision)
         approval_run = None
         if decision == "retry":
@@ -104,8 +96,7 @@ async def _verify_decision(
             message,
             f"{decision} connection continuation",
             lambda runs: (
-                len(runs) == expected
-                and runs[-1]["observed_status"] in {"completed", "canceled"}
+                len(runs) == expected and runs[-1]["observed_status"] in {"completed", "canceled"}
             ),
         )
         (origin,) = await _rows(
@@ -155,23 +146,13 @@ async def _verify_decision(
             or child["input_source"] != "resume"
             for previous, child in zip(rows[:-1], rows[1:], strict=True)
         ) or (approval_run is not None and approval_run != rows[1]["run_id"]):
-            raise AssertionError(
-                "The approved continuation must descend from this connection wait"
-            )
+            raise AssertionError("The approved continuation must descend from this connection wait")
         if decision != "cancel" and rows[-1]["observed_status"] != "completed":
-            raise AssertionError(
-                "Expected the provider to complete the connection continuation"
-            )
-        note = await verify_held_result(
-            fx, message, decision, receipt, rows[1], rows[-1], streak
-        )
+            raise AssertionError("Expected the provider to complete the connection continuation")
+        note = await verify_held_result(fx, message, decision, receipt, rows[1], rows[-1], streak)
         calls = endpoint.calls - initial_calls
-        if (calls, endpoint.valid_calls - initial_valid) != (
-            int(decision == "retry"),
-        ) * 2:
-            raise AssertionError(
-                "Unexpected number of real synthetic endpoint requests"
-            )
+        if (calls, endpoint.valid_calls - initial_valid) != (int(decision == "retry"),) * 2:
+            raise AssertionError("Unexpected number of real synthetic endpoint requests")
         private = (
             ROOM_CONNECTION_HELD_MARKER,
             str(waiting.id),
@@ -184,9 +165,7 @@ async def _verify_decision(
         )
         for replica in (fx, peer):
             async with replica.client("manager") as manager:
-                snapshot = json.dumps(
-                    await _snapshot(manager, fx.room_id), ensure_ascii=False
-                )
+                snapshot = json.dumps(await _snapshot(manager, fx.room_id), ensure_ascii=False)
             if any(value in snapshot for value in private):
                 raise AssertionError(
                     "Another member received private connection or instruction data"
@@ -230,9 +209,7 @@ async def verify_connection_wait(
             except Exception as exc:  # noqa: BLE001 -- independent source rooms and credentials
                 failures.append(exc)
                 results[decision] = {"failed": _failure_locations(exc)}
-            (output / "connection_wait.json").write_text(
-                json.dumps(results, indent=2) + "\n"
-            )
+            (output / "connection_wait.json").write_text(json.dumps(results, indent=2) + "\n")
     if failures:
         raise ExceptionGroup("Room connection wait acceptance failed", failures)
     return results

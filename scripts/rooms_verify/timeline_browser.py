@@ -246,7 +246,9 @@ async def verify(fixture: WorkFixture, stack: BrowserStack, output: Path) -> dic
                 failures.append(exc)
                 statuses[name] = type(exc).__name__
                 sites[name] = sorted(set(re.findall(r"[\w-]+\.mjs:\d+", str(exc))))
-                (folder / "browser-failure-sites.json").write_text(json.dumps(sites, indent=2) + "\n")
+                (folder / "browser-failure-sites.json").write_text(
+                    json.dumps(sites, indent=2) + "\n"
+                )
             (folder / "additional-checks.json").write_text(json.dumps(statuses, indent=2) + "\n")
         if failures:
             raise ExceptionGroup("Room browser acceptance checks failed", failures)

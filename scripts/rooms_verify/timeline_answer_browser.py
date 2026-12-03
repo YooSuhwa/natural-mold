@@ -145,7 +145,11 @@ async def _run_forms(
             for marker in markers:
                 active = "text" if marker == ASK_MARKER else "option"
                 completed[active] = await _verify_form(
-                    fixture, stack, server, marker, winner_surface=winner_surface,
+                    fixture,
+                    stack,
+                    server,
+                    marker,
+                    winner_surface=winner_surface,
                     failure_site=path.with_suffix(".failure.json"),
                 )
             active = "policy_restore"

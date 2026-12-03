@@ -15,9 +15,7 @@ if TYPE_CHECKING:
     from work_fixtures import Role, WorkFixture
 
 
-async def _version(
-    client: httpx.AsyncClient, room: WorkFixture, version_id: str
-) -> dict:
+async def _version(client: httpx.AsyncClient, room: WorkFixture, version_id: str) -> dict:
     response = await checked(client, "GET", base(room), 200)
     no_store(response)
     rows = [row for row in response.json()["items"] if row["id"] == version_id]
@@ -37,12 +35,8 @@ async def _check_author(
     roster = source.json()["participants"]
     [entry] = [p for p in roster if p["kind"] == kind and p["id"] == str(actor_id)]
     author = version["author"]
-    if not author or any(
-        author[key] != entry[key] for key in ("id", "kind", "displayName")
-    ):
-        raise AssertionError(
-            "The file did not identify its origin from this reader's roster"
-        )
+    if not author or any(author[key] != entry[key] for key in ("id", "kind", "displayName")):
+        raise AssertionError("The file did not identify its origin from this reader's roster")
     if not entry["displayName"]:
         raise AssertionError("The source author has no display name")
     return entry["displayName"]
@@ -58,19 +52,11 @@ async def prepare_metadata_room(fx: WorkFixture) -> dict[str, Any]:
         # A sibling already grants the requester member access. Replace that single
         # direct grant so the browser exercises an editor distinct from the owner.
         await revoke(manager, room.room_grant_id)
-        await give(
-            manager, "room", str(room.room_id), "user", str(room.requester_id), "editor"
-        )
-        await give(
-            manager, "room", str(room.room_id), "user", str(room.outsider_id), "member"
-        )
-        first = (
-            await upload(manager, base(room), filename, "text/markdown", content, 201)
-        ).json()
+        await give(manager, "room", str(room.room_id), "user", str(room.requester_id), "editor")
+        await give(manager, "room", str(room.room_id), "user", str(room.outsider_id), "member")
+        first = (await upload(manager, base(room), filename, "text/markdown", content, 201)).json()
     if (first["version"], first["sha256"], first["name"]) != (1, digest, filename):
-        raise AssertionError(
-            "Reference upload returned another version, digest or name"
-        )
+        raise AssertionError("Reference upload returned another version, digest or name")
     roles: tuple[tuple[Role, bool, bool], ...] = (
         ("manager", True, True),
         ("requester", True, False),
@@ -79,16 +65,12 @@ async def prepare_metadata_room(fx: WorkFixture) -> dict[str, Any]:
     author_name = ""
     for role, edits, withdraws in roles:
         async with room.client(role) as client:
-            permissions = (await checked(client, "GET", path, 200)).json()[
-                "permissions"
-            ]
+            permissions = (await checked(client, "GET", path, 200)).json()["permissions"]
             if ("can_edit_room" in permissions, "can_revoke" in permissions) != (
                 edits,
                 withdraws,
             ):
-                raise AssertionError(
-                    f"Unexpected {role} room edit or revoke permission"
-                )
+                raise AssertionError(f"Unexpected {role} room edit or revoke permission")
             row = await _version(client, room, first["id"])
             if (
                 row["source_kind"] != "reference"
@@ -97,9 +79,7 @@ async def prepare_metadata_room(fx: WorkFixture) -> dict[str, Any]:
                 or row["created_at"] != first["created_at"]
                 or datetime.fromisoformat(row["created_at"]).tzinfo is None
             ):
-                raise AssertionError(
-                    f"Incorrect reference provenance or permissions for {role}"
-                )
+                raise AssertionError(f"Incorrect reference provenance or permissions for {role}")
             name = await _check_author(client, room, row, "user", room.manager_id)
             if role == "requester":
                 author_name = name

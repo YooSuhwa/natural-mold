@@ -19,18 +19,12 @@ if TYPE_CHECKING:
 
 
 async def start_policy_worker(worker: WorkProcesses) -> None:
-    await worker._start(
-        "worker", ["timeline_policy_worker", "--types", ",".join(worker.job_types)]
-    )
+    await worker._start("worker", ["timeline_policy_worker", "--types", ",".join(worker.job_types)])
 
 
 def observed(directory: Path) -> list[dict[str, Any]]:
     file = directory / "policy-worker.jsonl"
-    return (
-        [json.loads(line) for line in file.read_bytes().splitlines()]
-        if file.exists()
-        else []
-    )
+    return [json.loads(line) for line in file.read_bytes().splitlines()] if file.exists() else []
 
 
 def _tool_coroutine_code(tool: object) -> CodeType:
@@ -88,8 +82,7 @@ def observe(directory: Path) -> Iterator[None]:
                 delta = data.get("delta")
                 body = (
                     delta.get("text")
-                    if data.get("event") == "content-block-delta"
-                    and isinstance(delta, dict)
+                    if data.get("event") == "content-block-delta" and isinstance(delta, dict)
                     else data.get("content")
                     if data.get("type") == "ai"
                     else None
@@ -154,9 +147,7 @@ def observe(directory: Path) -> Iterator[None]:
                 model_stream,
                 monitoring.events.PY_START | monitoring.events.PY_YIELD,
             )
-            monitoring.set_local_events(
-                slot, native_delivery, monitoring.events.PY_START
-            )
+            monitoring.set_local_events(slot, native_delivery, monitoring.events.PY_START)
             monitoring.set_local_events(slot, proposed, monitoring.events.PY_RETURN)
             record("observer_started")
             yield
@@ -179,9 +170,7 @@ if __name__ == "__main__":
         or os.environ.get("AUTHZ_MODE") != "enforce"
         or os.environ.get("ROOMS_FIXTURE_ADMIN_URL")
     ):
-        raise SystemExit(
-            "S14 worker requires the ordinary role in an isolated scripted lane"
-        )
+        raise SystemExit("S14 worker requires the ordinary role in an isolated scripted lane")
     directory = Path(os.environ["ROOMS_WORK_OBSERVATIONS"])
     with observe(directory):
         runpy.run_module("app.jobs.worker", run_name="__main__", alter_sys=True)

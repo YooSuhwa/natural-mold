@@ -75,7 +75,10 @@ ENTRIES = {
         "assignment",
         "assignment_detail_authority timeline_work_source read_approved_room_progress allows_progressive_text",
     ),
-    "services.room_timeline_roster_guard.read_room_roster_guard": ("journal", "_roster_query source_confirmed"),
+    "services.room_timeline_roster_guard.read_room_roster_guard": (
+        "journal",
+        "_roster_query source_confirmed",
+    ),
     "services.room_timeline_roster_guard._roster_query": (
         "journal",
         "room_member_paths active_room_periods live_room_agent_predicate ResourceGrant "

@@ -63,9 +63,7 @@ async def _pending_item(
                         or event.object_version != 1
                         or event.wait_reason != reason
                     ):
-                        raise AssertionError(
-                            "The journal disagrees with the pending worker wait"
-                        )
+                        raise AssertionError("The journal disagrees with the pending worker wait")
                     return {
                         "id": str(event.origin_id),
                         "assignmentId": str(event.assignment_id),
@@ -129,17 +127,12 @@ async def _terminal(
 
 
 def _wait_item(frame: dict) -> bool:
-    return (
-        frame.get("name") == "moldy.room.item"
-        and frame["value"]["item"]["kind"] == "wait"
-    )
+    return frame.get("name") == "moldy.room.item" and frame["value"]["item"]["kind"] == "wait"
 
 
 def _check_items(items: list[dict], expected: dict | None) -> None:
     values = [
-        {k: v for k, v in item.items() if v is not None}
-        for item in items
-        if item["kind"] == "wait"
+        {k: v for k, v in item.items() if v is not None} for item in items if item["kind"] == "wait"
     ]
     if values != ([expected] if expected else []):
         fields = [
@@ -188,34 +181,24 @@ async def _replay(
         await post(first, room, marker)
         before = await _work(fx)
         if [len(ids) for ids in before[:4]] != [2, 1, 1, 1]:
-            raise AssertionError(
-                "Expected two posts, one admitted request and one paused run"
-            )
+            raise AssertionError("Expected two posts, one admitted request and one paused run")
         async with observe(first, room, after=cursors[0]) as partial:
             event = await partial.read_until(_wait_item)
             _check_items([event["value"]["item"]], expected)
             if partial.cursor is None:
-                raise AssertionError(
-                    "Missing applied cursor before the interrupted wait"
-                )
+                raise AssertionError("Missing applied cursor before the interrupted wait")
             previous = partial.cursor
         async with (
             observe(requester, room, after=previous) as replay,
             observe(manager, room, after=cursors[1]) as public,
         ):
             await asyncio.gather(_applied(replay, marker), _applied(public, marker))
-            _check_items(
-                [e["value"]["item"] for e in replay.received if _wait_item(e)], expected
-            )
-            _check_items(
-                [e["value"]["item"] for e in public.received if _wait_item(e)], None
-            )
+            _check_items([e["value"]["item"] for e in replay.received if _wait_item(e)], expected)
+            _check_items([e["value"]["item"] for e in public.received if _wait_item(e)], None)
             # A later public barrier proves both readers drained the same durable prefix.
             peer_view = await _snapshot(manager, room)
             _check_items(peer_view["items"], None)
-            assignment = (
-                f"/api/rooms/{room}/assignments/{expected['assignmentId']}/snapshot"
-            )
+            assignment = f"/api/rooms/{room}/assignments/{expected['assignmentId']}/snapshot"
             await checked(manager, "GET", assignment, 404)
             for client in (first, requester):
                 _check_items((await _snapshot(client, room))["items"], expected)
@@ -227,17 +210,13 @@ async def _replay(
                     if expected["waitReason"] == "question":
                         answer = item.pop("answer")
                         if answer["kind"] != "text" or not answer["answerToken"]:
-                            raise AssertionError(
-                                "The private native question is not actionable"
-                            )
+                            raise AssertionError("The private native question is not actionable")
                     elif item.pop("approval") != {
                         "approvalId": item["id"],
                         "tool": "current_datetime",
                         "decisions": ["approve", "reject"],
                     }:
-                        raise AssertionError(
-                            "The clock approval changed its bound action"
-                        )
+                        raise AssertionError("The clock approval changed its bound action")
                 _check_items(detail, expected)
             public_cards = peer_view["assignments"]
             if len(public_cards) != 1 or not (
@@ -246,9 +225,7 @@ async def _replay(
                 and not public_cards[0].get("waitReason")
                 and not public_cards[0]["detailAllowed"]
             ):
-                raise AssertionError(
-                    "Another member did not see the coarse assignment status"
-                )
+                raise AssertionError("Another member did not see the coarse assignment status")
             wire = json.dumps([public.received, peer_view], ensure_ascii=False)
             if any(value in wire for value in (expected["id"], *private)):
                 raise AssertionError("Private wait data reached another member")
@@ -256,9 +233,7 @@ async def _replay(
                 [partial.received, replay.received, public.received]
             )
         if await _work(fx) != before:
-            raise AssertionError(
-                "Replaying the wait created another command, run or charge"
-            )
+            raise AssertionError("Replaying the wait created another command, run or charge")
     return {
         "private_pending_versions": 1,
         "public_pending_versions": 0,
@@ -308,9 +283,7 @@ async def verify_question_replay(fx: WorkFixture, stack: TimelineStack) -> dict:
         await _terminal(fx, stack, expected, status="resumed", version=3)
         repeated, _ = await command(user, fx.room_id, decision)
         if repeated != receipt:
-            raise AssertionError(
-                "The same native question answer returned a different receipt"
-            )
+            raise AssertionError("The same native question answer returned a different receipt")
         return {**checked_replay, **physical, "answer_retries": 1}
 
 
@@ -327,14 +300,10 @@ async def verify_approval(fx: WorkFixture, stack: TimelineStack) -> dict:
     second = replace(fx, api_base=stack.api_bases[1])
     async with clock_steer_enabled(fx), second.client("requester") as requester:
         cursors = await _cursors(fx, stack)
-        sent = await post(
-            requester, fx.room_id, "E2E_ROOM_CLOCK_APPROVAL", recipient_ids=(agent,)
-        )
+        sent = await post(requester, fx.room_id, "E2E_ROOM_CLOCK_APPROVAL", recipient_ids=(agent,))
         message = UUID(sent["messageId"])
         wait = await observe_protected_worker(fx, message, 1, _wait(fx, message, agent))
-        expected = await _pending_item(
-            fx, wait["assignment"], wait["approval"], reason="approval"
-        )
+        expected = await _pending_item(fx, wait["assignment"], wait["approval"], reason="approval")
         async with (
             fx.client("manager") as room_owner,
             fx.client("outsider") as outsider,
@@ -344,9 +313,7 @@ async def verify_approval(fx: WorkFixture, stack: TimelineStack) -> dict:
             )
             approval = str(wait["approval"])
             if approval in other or approval in outside or approval not in allowed:
-                raise AssertionError(
-                    "The native approval did not belong only to the requester"
-                )
+                raise AssertionError("The native approval did not belong only to the requester")
             (action,) = allowed[approval]["actions"]
             if action != {
                 "name": "current_datetime",
@@ -371,9 +338,7 @@ async def verify_approval(fx: WorkFixture, stack: TimelineStack) -> dict:
                 "current_datetime",
             ),
         )
-        held = await verify_pending(
-            fx, stack, requester, message, wait["assignment"], wait
-        )
+        held = await verify_pending(fx, stack, requester, message, wait["assignment"], wait)
         await checked(requester, "POST", _path(wait), 200, json=APPROVE)
         parent, child = await observe_protected_worker(
             fx,
@@ -384,9 +349,7 @@ async def verify_approval(fx: WorkFixture, stack: TimelineStack) -> dict:
                 PHYSICAL,
                 message,
                 "one completed native clock approval resume",
-                lambda rows: (
-                    len(rows) == 2 and rows[1]["observed_status"] == "completed"
-                ),
+                lambda rows: len(rows) == 2 and rows[1]["observed_status"] == "completed",
             ),
         )
         if (
@@ -394,9 +357,7 @@ async def verify_approval(fx: WorkFixture, stack: TimelineStack) -> dict:
             or parent["run_id"] != wait["run_id"]
             or not (child["command_cleared"] and child["worker_instance_id"])
         ):
-            raise AssertionError(
-                "The clock approval did not resume its own interrupted worker run"
-            )
+            raise AssertionError("The clock approval did not resume its own interrupted worker run")
         await _terminal(fx, stack, expected, status="approved", version=2)
         held_result = await verify_applied(fx, stack, held, child["run_id"])
         return {

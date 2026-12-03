@@ -33,27 +33,17 @@ _COUNTS = {
 async def _profile(fixture: WorkFixture, role: Role) -> tuple[str | None, ...]:
     async with fixture.client(role) as client:
         profile = (await checked(client, "GET", "/api/auth/me", 200)).json()
-    if (
-        profile["id"] != fixture.identities.accounts[role]["id"]
-        or profile["is_super_user"]
-    ):
+    if profile["id"] != fixture.identities.accounts[role]["id"] or profile["is_super_user"]:
         raise AssertionError("R10 requires each viewer's own ordinary account")
     return tuple(
-        profile[key]
-        for key in ("display_name", "avatar_mode", "avatar_initials", "avatar_color")
+        profile[key] for key in ("display_name", "avatar_mode", "avatar_initials", "avatar_color")
     )
 
 
 async def _photo_setting(fixture: WorkFixture) -> tuple[bool | None, bool]:
     async with fixture.client("manager") as admin:
-        response = await checked(
-            admin, "GET", f"/api/orgs/{fixture.org_id}/features", 200
-        )
-    (row,) = (
-        entry
-        for entry in response.json()["features"]
-        if entry["key"] == ROOM_PROFILE_PHOTOS
-    )
+        response = await checked(admin, "GET", f"/api/orgs/{fixture.org_id}/features", 200)
+    (row,) = (entry for entry in response.json()["features"] if entry["key"] == ROOM_PROFILE_PHOTOS)
     return row["stored"], row["value"]
 
 
@@ -95,21 +85,11 @@ async def verify_browser_photos(
         receipt = json.loads(exchange.read_bytes())
     expected = {"status": "passed", **_COUNTS}
     if receipt != expected:
-        raise AssertionError(
-            "R10 Chromium did not confirm both readers' photo and fallback states"
-        )
+        raise AssertionError("R10 Chromium did not confirm both readers' photo and fallback states")
     if initial_setting != await _photo_setting(sibling):
-        raise AssertionError(
-            "The browser changed the organization's original photo policy"
-        )
-    restored = await asyncio.gather(
-        _profile(sibling, "requester"), _profile(sibling, "manager")
-    )
+        raise AssertionError("The browser changed the organization's original photo policy")
+    restored = await asyncio.gather(_profile(sibling, "requester"), _profile(sibling, "manager"))
     if initial_profiles != restored:
-        raise AssertionError(
-            "The browser changed the fixture members' profile settings"
-        )
-    (folder / "r10-profile-photos-browser.json").write_text(
-        json.dumps(expected, indent=2) + "\n"
-    )
+        raise AssertionError("The browser changed the fixture members' profile settings")
+    (folder / "r10-profile-photos-browser.json").write_text(json.dumps(expected, indent=2) + "\n")
     return expected
