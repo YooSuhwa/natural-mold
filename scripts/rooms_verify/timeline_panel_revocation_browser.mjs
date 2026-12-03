@@ -11,6 +11,43 @@ try {
   const viewport = { width: 1280, height: 900 }
   const user = await browserSession(browser, state, state.requester, state.api_url, viewport)
   const owner = await browserSession(browser, state, state.manager, state.second_api_url, viewport)
+  const layout = []
+  for (const width of [1280, 820, 390]) {
+    const page = user.page
+    await page.setViewportSize({width,height:900})
+    await page.goto('/projects')
+    const link = page.locator('main a[data-room-link][href="' + roomPath(state.room) + '"]').last()
+    await link.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(url => url.pathname === roomPath(state.room))
+    const open = roomRow(page,message).locator('[data-room-action="thread"]')
+    await open.focus()
+    await page.keyboard.press('Enter')
+    const panel = page.getByRole('complementary', {name:'스레드',exact:true})
+    await expect(panel).toBeVisible()
+    const containerWidth = await panel.evaluate(el => el.closest('.\\@container').clientWidth)
+    const wide = containerWidth >= 768
+    const main = page.getByRole('region', {name:'룸 대화',exact:true})
+    if (wide) await expect(main).toBeVisible()
+    else await expect(main).toBeHidden()
+    const detail = panel.locator('[data-room-assignment-id="'+assignment+'"] [data-room-action="open-assignment"]').first()
+    await detail.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', {name:'배정 상세'})
+    await expect(dialog).toBeVisible()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await page.goBack()
+    await expect(dialog).toBeHidden()
+    await expect(panel).toBeVisible()
+    await panel.getByRole('button',{name:'룸 대화로 돌아가기'}).focus()
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+    await expect(open).toBeInViewport()
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    layout.push({width, containerWidth, wide})
+  }
+  assert.deepEqual(layout.map(r=>r.wide), [true,false,false])
+  await user.page.setViewportSize(viewport)
   const threadPage = user.page
   await openRoom(user, state.room)
   await roomRow(threadPage, message).locator('[data-room-action="thread"]').click()
@@ -36,7 +73,7 @@ try {
   await threadPage.goto(roomPath(sibling))
   await expect(roomRow(threadPage,siblingMessage)).toBeVisible()
   await expect(threadPage.locator('[data-moldy-message-id="'+message+'"]')).toHaveCount(0)
-  writeFileSync(state.evidence, JSON.stringify({ mountedPanels: 2, revokedApiReads: 2, retainedBodies: 0, siblingVisible: 1 })+'\n')
+  writeFileSync(state.evidence, JSON.stringify({ layout, mountedPanels: 2, revokedApiReads: 2, retainedBodies: 0, siblingVisible: 1 })+'\n')
 } finally {
   await browser.close()
 }
