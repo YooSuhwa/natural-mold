@@ -146,6 +146,8 @@ class RoomEvent(_RoomChild, Created, Base):
         CheckConstraint(
             "wait_reason IS NULL OR audience = 'requester'", name="ck_room_event_private_reason"
         ),
+        Index("ix_room_event_message_seq", "room_id", "message_id", "seq"),
+        Index("ix_room_event_origin_seq", "room_id", "origin_id", "seq"),
         Index("ix_room_event_assignment", "room_id", "assignment_id", "seq"),
     )
 

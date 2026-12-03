@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.run_secrets import get_run_secrets
@@ -135,7 +135,9 @@ def _scope_events(scope: TimelineScope) -> Select[tuple[RoomEvent]]:
     return query
 
 
-def _latest(scope: TimelineScope, through: int) -> Select[tuple[RoomEvent, int]]:
+def _latest(
+    scope: TimelineScope, through: int, subjects: ColumnElement[bool] | None = None
+) -> Select[tuple[RoomEvent, int]]:
     """Rank before applying pagination so an old value cannot reappear on a later page."""
     e, r = RoomEvent, RoomAssignmentResult
     result_id = (
@@ -170,16 +172,14 @@ def _latest(scope: TimelineScope, through: int) -> Select[tuple[RoomEvent, int]]
     # private preview must not reveal relative activity through the position of that copy.
     public_start = func.min(case((e.audience == "room", e.seq))).over(partition_by=partition)
     first_seen = func.min(e.seq).over(partition_by=partition)
-    ranked = (
-        _scope_events(scope)
-        .where(e.seq <= through)
-        .with_only_columns(
-            e.id.label("event_id"),
-            func.coalesce(public_start, first_seen).label("position"),
-            func.row_number().over(partition_by=partition, order_by=e.seq.desc()).label("rank"),
-        )
-        .subquery()
-    )
+    source = _scope_events(scope).where(e.seq <= through)
+    if subjects is not None:
+        source = source.where(subjects)
+    ranked = source.with_only_columns(
+        e.id.label("event_id"),
+        func.coalesce(public_start, first_seen).label("position"),
+        func.row_number().over(partition_by=partition, order_by=e.seq.desc()).label("rank"),
+    ).subquery()
     return (
         select(e, ranked.c.position)
         .join(ranked, e.id == ranked.c.event_id)
@@ -322,6 +322,79 @@ async def _take(
     return visible
 
 
+async def _seek(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: TimelineScope,
+    through: int,
+    boundary: int,
+    count: int,
+    *,
+    ascending: bool,
+    public_kinds: tuple[str, ...] = (),
+    joined: int = 0,
+    observed: list[list[int]] | None = None,
+) -> list[tuple[int, Bundle]]:
+    """Seek by journal position, then rank every revision of just the candidate subjects.
+
+    The earliest visible event (or earliest public copy) is itself a journal row. Taking
+    a bounded keyset of these possible anchors keeps edits outside the window in scope
+    without ranking every message in the room.
+    """
+    e = RoomEvent
+    anchors = _scope_events(scope).where(e.seq <= through, e.seq > joined)
+    if public_kinds:
+        anchors = anchors.where(e.audience == "room", e.kind.in_(public_kinds))
+    for start, end in observed or []:
+        anchors = anchors.where(or_(e.seq <= start, e.seq > end))
+    selected: list[tuple[int, Bundle]] = []
+    while len(selected) < count:
+        side = e.seq > boundary if ascending else e.seq < boundary
+        batch = (
+            anchors.where(side)
+            .with_only_columns(e.seq, e.kind, e.message_id, e.assignment_id, e.origin_id)
+            .order_by(e.seq.asc() if ascending else e.seq.desc())
+            .limit(64)
+            .cte("candidate_anchors")
+        )
+        work = ("assignment.status", "result.published")
+        subject = or_(
+            and_(
+                e.kind.in_(_MESSAGES),
+                e.message_id.in_(select(batch.c.message_id).where(batch.c.kind.in_(_MESSAGES))),
+            ),
+            and_(
+                e.kind.in_(work),
+                e.assignment_id.in_(select(batch.c.assignment_id).where(batch.c.kind.in_(work))),
+            ),
+            and_(
+                e.kind.not_in((*work, *_MESSAGES)),
+                e.origin_id.in_(
+                    select(batch.c.origin_id).where(batch.c.kind.not_in((*work, *_MESSAGES)))
+                ),
+            ),
+        )
+        query = _latest(scope, through, subject)
+        query = query.where(query.selected_columns.position.in_(select(batch.c.seq)))
+        if public_kinds:
+            query = query.where(e.audience == "room", e.kind.in_(public_kinds))
+        selected.extend(
+            await _take(db, actor, scope, query, count - len(selected), ascending=ascending)
+        )
+        remaining = through - boundary if ascending else boundary - joined - 1
+        if len(selected) == count or remaining <= 64:
+            break
+        size, edge = (
+            await db.execute(
+                select(func.count(), func.max(batch.c.seq) if ascending else func.min(batch.c.seq))
+            )
+        ).one()
+        if size < 64 or edge is None:
+            break
+        boundary = edge
+    return selected
+
+
 def _page(
     scope: TimelineScope, rows: list[tuple[int, Bundle]], *, next_before: int | None
 ) -> TimelinePage:
@@ -365,14 +438,19 @@ async def follows_read_thread(
     )
     if requested is not None:
         return True
-    query = _latest(scope, through)
-    position = query.selected_columns.position
-    query = query.where(
-        position > joined, RoomEvent.audience == "room", RoomEvent.kind.in_(_MESSAGES)
-    )
     before = through + 1
     while before > joined:
-        rows = await _take(db, actor, scope, query.where(position < before), 16)
+        rows = await _seek(
+            db,
+            actor,
+            scope,
+            through,
+            before,
+            16,
+            ascending=False,
+            public_kinds=_MESSAGES,
+            joined=joined,
+        )
         for _, bundle in rows:
             for row in bundle:
                 if (
@@ -405,18 +483,19 @@ async def adjacent_read_candidate(
     observed: list[list[int]] | None = None,
 ) -> tuple[int, UUID] | None:
     """Return the closest permitted incoming message on the requested side."""
-    query = _latest(scope, through)
-    position = query.selected_columns.position
-    query = query.where(
-        position > joined,
-        RoomEvent.audience == "room",
-        RoomEvent.kind.in_((*_MESSAGES, "result.published")),
-    )
-    for start, end in observed or []:
-        query = query.where(or_(position <= start, position > end))
     while True:
-        side = position > boundary if forward else position < boundary
-        rows = await _take(db, actor, scope, query.where(side), 16, ascending=forward)
+        rows = await _seek(
+            db,
+            actor,
+            scope,
+            through,
+            boundary,
+            16,
+            ascending=forward,
+            public_kinds=(*_MESSAGES, "result.published"),
+            joined=joined,
+            observed=observed,
+        )
         for offset, bundle in rows:
             for item in bundle:
                 if isinstance(item, RoomTimelineMessage) and is_unread_candidate(item):
@@ -439,13 +518,9 @@ async def project_timeline_page(
     scope.require_actor(actor)
     if not 1 <= limit <= 100:
         raise ValueError("Room timeline limit outside 1..100")
-    query = _latest(scope, through)
-    if before is not None:
-        query = query.where(query.selected_columns.position < before)
-    if after is not None:
-        query = query.where(query.selected_columns.position > after)
     ascending = after is not None
-    rows = await _take(db, actor, scope, query, limit + 1, ascending=ascending)
+    boundary = after if after is not None else (before if before is not None else through + 1)
+    rows = await _seek(db, actor, scope, through, boundary, limit + 1, ascending=ascending)
     has_more = len(rows) > limit
     rows = rows[:limit]
     earlier = bool(rows) and (ascending or has_more)
@@ -454,6 +529,7 @@ async def project_timeline_page(
     page.next_after = max(offset for offset, _ in rows) if later else None
     if scope.assignment_id is None or before is not None or after is not None:
         return page
+    query = _latest(scope, through)
     if not page.assignments:
         work = await _take(db, actor, scope, query.where(RoomEvent.kind == "assignment.status"), 1)
         if not work:
@@ -482,46 +558,41 @@ async def project_around(
     scope.require_actor(actor)
     if not 1 <= limit <= 100:
         raise ValueError("Room timeline limit outside 1..100")
-    query = _latest(scope, through)
     r, e = RoomAssignmentResult, RoomEvent
-    result_matches = (
-        select(r.id)
-        .where(
-            r.id == message_id,
-            r.room_id == scope.room_id,
-            r.org_id == scope.org_id,
-            r.tenant_id == scope.tenant_id,
-            r.assignment_id == e.assignment_id,
-            or_(
-                and_(e.origin_kind == "run", r.run_id == e.origin_id),
-                and_(e.origin_kind == "publication", r.approved_receipt_id == e.origin_id),
+    result = (
+        await db.execute(
+            select(r.assignment_id, r.run_id, r.approved_receipt_id).where(
+                r.id == message_id,
+                r.room_id == scope.room_id,
+                r.org_id == scope.org_id,
+                r.tenant_id == scope.tenant_id,
+            )
+        )
+    ).one_or_none()
+    subject = and_(e.kind.in_(_MESSAGES), e.message_id == message_id)
+    if result:
+        subject = or_(
+            subject,
+            and_(
+                e.kind == "result.published",
+                e.assignment_id == result.assignment_id,
+                or_(
+                    and_(e.origin_kind == "run", e.origin_id == result.run_id),
+                    and_(e.origin_kind == "publication", e.origin_id == result.approved_receipt_id),
+                ),
             ),
         )
-        .exists()
+    candidates = _latest(scope, through, subject)
+    target = await _take(
+        db, actor, scope, candidates.where(or_(e.kind.in_(_MESSAGES), e.audience == "room")), 1
     )
-    candidates = query.where(
-        or_(
-            and_(e.kind.in_(_MESSAGES), e.message_id == message_id),
-            and_(e.kind == "result.published", e.audience == "room", result_matches),
-        )
-    )
-    target = await _take(db, actor, scope, candidates, 1)
     if not target or not any(
         isinstance(i, RoomTimelineMessage) and i.id == message_id for i in target[0][1]
     ):
         raise room_not_found()
     position = target[0][0]
-    older = await _take(
-        db, actor, scope, query.where(query.selected_columns.position < position), limit
-    )
-    newer = await _take(
-        db,
-        actor,
-        scope,
-        query.where(query.selected_columns.position > position),
-        limit,
-        ascending=True,
-    )
+    older = await _seek(db, actor, scope, through, position, limit, ascending=False)
+    newer = await _seek(db, actor, scope, through, position, limit, ascending=True)
     old_count = min(len(older), max(limit // 2, limit - 1 - len(newer)))
     rows = older[:old_count] + target + newer[: limit - 1 - old_count]
     page = _page(
