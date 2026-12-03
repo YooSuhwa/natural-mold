@@ -36,6 +36,7 @@ export interface RoomWorkItem {
   routing_choices?: {
     candidate_ids: string[]
     can_invite: boolean
+    no_action_suggested?: boolean
     recommended_id?: string | null
     existing_task_id?: string | null
     existing_thread?: { thread_id: string; message_id: string } | null

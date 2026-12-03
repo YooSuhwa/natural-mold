@@ -77,6 +77,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         if data["request"] == "앞선 작업의 같은 표를 수정해 주세요":
             prior = next(row for row in data["existing_tasks"] if row["agent_id"] == target)
             raw = json.dumps({**verdict, "kind": "existing_task", "task_id": prior["id"]})
+        elif data["request"] == "확인했습니다. 고맙습니다":
+            raw = json.dumps({**verdict, "kind": "no_action", "candidate_id": None})
         elif data["request"] == "두 분야에 걸친 요청":
             raw = json.dumps({**verdict, "confidence": "low"})
         elif data["request"] == "권한 밖 후보를 선택한 응답":
@@ -169,6 +171,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             outcomes = {}
             for text, expected in [
                 ("앞선 작업의 같은 표를 수정해 주세요", "existing_task"),
+                ("확인했습니다. 고맙습니다", "no_action"),
                 ("두 분야에 걸친 요청", "clarify"),
                 ("권한 밖 후보를 선택한 응답", "clarify"),
                 ("형식이 깨진 응답", "clarify"),
@@ -197,7 +200,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                         "kind": kind,
                         "elapsed_ms": saved.routing_verdict["elapsed_ms"],
                     }
-                if kind == "existing_task":
+                if kind in ("existing_task", "no_action"):
                     page = await checked(
                         other,
                         "GET",
@@ -210,9 +213,12 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                         for item in page.json()["items"]
                         if item["task_id"] == row["taskId"]
                     )
+                    if kind == "no_action":
+                        assert choices["no_action_suggested"] and not choices["existing_thread"]
+                        continue
                     assert choices["existing_task_id"] == accepted["taskId"]
                     assert choices["existing_thread"]["message_id"] == accepted["messageId"]
-            assert calls == [model_name] * 6
+            assert calls == [model_name] * 7
             return {
                 "physical_provider_calls": len(calls),
                 "fixed_responses": outcomes,

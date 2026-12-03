@@ -48,6 +48,7 @@ class RoomRoutingThread(BaseModel):
 class RoomRoutingChoices(BaseModel):
     candidate_ids: list[UUID]
     can_invite: bool
+    no_action_suggested: bool = False
     recommended_id: UUID | None = None
     existing_task_id: UUID | None = None
     existing_thread: RoomRoutingThread | None = None

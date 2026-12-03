@@ -9447,6 +9447,7 @@
       "failed": "Check access to the room and the original request."
     },
     "routing": {
+      "noAction": "This message may not need agent work. You can still choose an agent.",
       "openExisting": "Open the related task thread",
       "recommend": "Assign this request to {name}?",
       "dismiss": "Dismiss suggestion",

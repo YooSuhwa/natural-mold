@@ -219,6 +219,10 @@ async def _task_items(
                 can_invite="can_manage_agents" in scope.permissions,
             )
             verdict = request.routing_verdict or {}
+            routing.no_action_suggested = (
+                verdict.get("visibility") == scope.visibility_digest
+                and verdict.get("kind") == "no_action"
+            )
             if verdict.get("visibility") == scope.visibility_digest and verdict.get("kind") in (
                 "assign",
                 "suggest",

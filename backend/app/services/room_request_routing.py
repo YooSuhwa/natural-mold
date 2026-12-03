@@ -90,6 +90,7 @@ async def route_request(
     request.routing_verdict = _verdict(fallback, scope)
     if (
         room.response_mode == "automatic"
+        and scope.policy.mode == "off"
         and len(candidates) == 1
         and [p.id for p in scope.directory.roster if p.kind == "user"] == [actor.user_id]
     ):

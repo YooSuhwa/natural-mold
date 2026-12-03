@@ -63,7 +63,7 @@ export function RoomRoutingChoice({
       <p className="text-sm">
         {recommended
           ? t('recommend', { name: label(recommended, participants) })
-          : t(candidates.length ? 'choose' : 'empty')}
+          : t(choices.no_action_suggested ? 'noAction' : candidates.length ? 'choose' : 'empty')}
       </p>
       <div className="flex flex-wrap gap-2">
         {previous && (
