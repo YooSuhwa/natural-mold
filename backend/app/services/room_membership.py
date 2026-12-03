@@ -131,6 +131,7 @@ async def _settle(
     *,
     shared: bool,
     open_verified: bool,
+    joined_seq: int,
 ) -> None:
     existing = await db.scalars(
         select(RoomMemberPeriod)
@@ -168,6 +169,7 @@ async def _settle(
                 org_id=room.org_id,
                 user_id=user_id,
                 joined_at=stamp,
+                joined_seq=joined_seq,
                 valid_until=_last_deadline(sources),
                 confirmed_sources=_encode(sources) if shared else None,
             )
@@ -176,13 +178,14 @@ async def _settle(
         await db.flush()
 
 
-async def _lock_room(db: AsyncSession, room: Room) -> None:
+async def _lock_room(db: AsyncSession, room: Room) -> int:
     await db.flush()
-    await db.execute(
-        select(Room.id)
+    result = await db.execute(
+        select(Room.journal_seq)
         .where(Room.id == room.id, Room.tenant_id == room.tenant_id, Room.org_id == room.org_id)
         .with_for_update()
     )
+    return result.scalar_one()
 
 
 async def reconcile_room_members(
@@ -197,12 +200,14 @@ async def reconcile_room_members(
         from app.authz.conversation_agent_checks import current_authz
 
         authz = current_authz()
-    await _lock_room(db, room)
+    joined_seq = await _lock_room(db, room)
     stamp = _stamp(now)
     shared = _shared(authz)
     coverage = await _coverage(db, room, stamp, shared=shared)
     due = stamp if shared and coverage else None
-    await _settle(db, room, coverage, stamp, shared=shared, open_verified=not shared)
+    await _settle(
+        db, room, coverage, stamp, shared=shared, open_verified=not shared, joined_seq=joined_seq
+    )
     # Bookkeeping must not reorder or update the user-visible room.
     await db.execute(
         update(Room)
@@ -222,7 +227,7 @@ async def confirm_room_members(
     deadline: float | None = None,
 ) -> bool:
     """Settle a dirty room after projection. False leaves it durably queued for retry."""
-    await _lock_room(db, room)
+    joined_seq = await _lock_room(db, room)
     stamp = _stamp(now)
     shared = _shared(authz)
     coverage = await _coverage(db, room, stamp, shared=shared)
@@ -252,5 +257,7 @@ async def confirm_room_members(
             if valid:
                 eligible[person.id] = valid
         coverage = eligible
-    await _settle(db, room, coverage, stamp, shared=shared, open_verified=True)
+    await _settle(
+        db, room, coverage, stamp, shared=shared, open_verified=True, joined_seq=joined_seq
+    )
     return True

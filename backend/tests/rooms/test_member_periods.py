@@ -76,6 +76,7 @@ async def test_grant_revoke_and_regrant_persist_every_transition_without_readers
     ctx = unit_context(TEST_USER_ID)
     target = GrantTarget("room", room.id)
     request = GrantRequest("member", "user", OTHER_USER_ID)
+    room.journal_seq = 12
     first = await grants.grant(db, ctx, target, request)
     await db.commit()
     assert (
@@ -85,6 +86,7 @@ async def test_grant_revoke_and_regrant_persist_every_transition_without_readers
     lost_at = clock.tick(60)
     await grants.revoke(db, ctx, first.grant.id)
     await db.commit()
+    room.journal_seq = 30
     returned_at = clock.tick(60)
     await grants.grant(db, ctx, target, request)
     await db.commit()
@@ -98,6 +100,9 @@ async def test_grant_revoke_and_regrant_persist_every_transition_without_readers
     assert closed.ended_at is not None and closed.ended_at.replace(tzinfo=UTC) == lost_at
     assert reopened.id != closed.id and reopened.joined_at.replace(tzinfo=UTC) == returned_at
     assert reopened.ended_at is None
+    assert (closed.joined_seq, reopened.joined_seq) == (12, 30)
+    [owner] = await periods(room, TEST_USER_ID)
+    assert owner.joined_seq == 12
 
 
 @pytest.mark.parametrize("keep_manager", [True, False])

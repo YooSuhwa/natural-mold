@@ -203,6 +203,7 @@ class RoomMemberPeriod(_RoomChild, Base):
     user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE", name="fk_room_period_member")
     )
+    joined_seq: Mapped[int] = mapped_column(BigInteger, server_default="0")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Open periods expire at the last covered deadline even before the worker
