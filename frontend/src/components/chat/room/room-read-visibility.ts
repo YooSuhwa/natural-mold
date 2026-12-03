@@ -14,6 +14,7 @@ function fullyVisible(row: HTMLElement, viewport: HTMLElement): boolean {
   const bottom = Math.min(frame.bottom, window.innerHeight)
   const left = Math.max(bounds.left, frame.left, 0)
   const right = Math.min(bounds.right, frame.right, window.innerWidth)
+  if (right - left + 1 < bounds.width) return false
   if (right - left < 2 || bottom - top < 2 || bounds.height < 2) return false
   const height = bottom - top
   const visibleHeight = Math.min(bounds.bottom, bottom) - Math.max(bounds.top, top)
@@ -132,19 +133,22 @@ export function useRoomReadVisibility(
       window.clearInterval(timer)
       if (active()) timer = window.setInterval(sample, 100)
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const row = e.target as HTMLElement
-          if (e.isIntersecting && watched.has(row)) intersecting.add(row)
-          else {
-            intersecting.delete(row)
-            dwell.delete(row)
-          }
+    const tracksVisibility =
+      typeof IntersectionObserverEntry !== 'undefined' &&
+      'isVisible' in IntersectionObserverEntry.prototype
+    const options: IntersectionObserverInit & { trackVisibility?: boolean; delay?: number } =
+      tracksVisibility ? { root: viewport, trackVisibility: true, delay: 100 } : { root: viewport }
+    const observer = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const row = e.target as HTMLElement
+        const unobscured = !tracksVisibility || ('isVisible' in e && e.isVisible === true)
+        if (e.isIntersecting && unobscured && watched.has(row)) intersecting.add(row)
+        else {
+          intersecting.delete(row)
+          dwell.delete(row)
         }
-      },
-      { root: viewport },
-    )
+      }
+    }, options)
     function sync() {
       if (!viewport) return
       const rows = new Set(viewport.querySelectorAll<HTMLElement>(selector))

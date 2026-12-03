@@ -30,6 +30,20 @@ try {
   await page.waitForTimeout(1350)
   assert.equal(reports.length,0)
   await roomRegion(page).scrollIntoViewIfNeeded()
+  // Cover a small patch between the sampling points with a real painted element.
+  const obscured = roomRow(page,state.ids[0])
+  await obscured.evaluate(row=>{
+    const rect=row.getBoundingClientRect()
+    const cover=document.createElement('div')
+    cover.id='acceptance-reader-occlusion'
+    Object.assign(cover.style,{position:'fixed',zIndex:'9999',backgroundColor:'black',
+      left:(rect.left+rect.width/4)+'px',top:(rect.top+rect.height/4)+'px',width:'12px',height:'12px'})
+    document.body.append(cover)
+  })
+  await roomRegion(page).focus()
+  await page.waitForTimeout(1800)
+  assert(!reports.flatMap(r=>r.ids).includes(state.ids[0]))
+  await page.locator('#acceptance-reader-occlusion').evaluate(el=>el.remove())
   await roomRegion(page).focus()
   await expect.poll(()=>reports.flatMap(r=>r.ids).sort(),{timeout:12000}).toEqual([...state.ids].sort())
   assert.equal(reports.some(r=>r.all),false)
@@ -79,7 +93,7 @@ try {
   assert.equal((await response).status(),204)
   assert.equal(reports.filter(r=>r.all).length,1)
   assert.equal(session.browserErrors.length,0)
-  writeFileSync(state.evidence,JSON.stringify({unfocused_reports:0,brief_focus_reports:0,visible_row_reports:state.ids.length,explicit_marks:1,thread_reload_reply:true,mobile_thread:true,back_focus_restored:true})+'\n')
+  writeFileSync(state.evidence,JSON.stringify({unfocused_reports:0,brief_focus_reports:0,partly_obscured_row_reports:0,visible_row_reports:state.ids.length,explicit_marks:1,thread_reload_reply:true,mobile_thread:true,back_focus_restored:true})+'\n')
 } finally {
   await browser.close()
 }
