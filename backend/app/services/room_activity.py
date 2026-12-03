@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.notifications import RETENTION
 from app.authz.org_context import OrgContext
 from app.authz.room_access import authorize_room
+from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
 from app.exceptions import AppError
 from app.models.notification import Notification
@@ -33,9 +34,7 @@ async def _activity(
         select(Notification)
         .join(RoomEvent, RoomEvent.id == Notification.target_id)
         .where(
-            Notification.user_id == actor.user_id,
-            Notification.tenant_id == actor.tenant_id,
-            Notification.org_id == actor.org_id,
+            private_scope_predicate(Notification, actor),
             Notification.target_type == ROOM_EVENT_TARGET,
             Notification.kind.in_(("room.mentioned", "room.completed", "room.failed")),
             Notification.read_at.is_(None),
