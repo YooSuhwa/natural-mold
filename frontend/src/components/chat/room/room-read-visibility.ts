@@ -7,7 +7,20 @@ import { currentOrgScope, signalForOrgScope } from '@/lib/org-scope/org-scope-si
 
 const selector = 'article[data-moldy-message-id][data-room-side="other"]'
 
-function fullyVisible(row: HTMLElement, viewport: HTMLElement): boolean {
+function floatingLayers(): HTMLElement[] {
+  return Array.from(document.body.querySelectorAll<HTMLElement>('*')).filter((node) => {
+    const style = getComputedStyle(node)
+    return (
+      style.display !== 'none' &&
+      style.visibility === 'visible' &&
+      (['absolute', 'fixed', 'sticky'].includes(style.position) ||
+        style.transform !== 'none' ||
+        node.hasAttribute('data-room-read-occluder'))
+    )
+  })
+}
+
+function fullyVisible(row: HTMLElement, viewport: HTMLElement, layers: HTMLElement[]): boolean {
   const bounds = row.getBoundingClientRect()
   const frame = viewport.getBoundingClientRect()
   const top = Math.max(frame.top, 0)
@@ -25,6 +38,22 @@ function fullyVisible(row: HTMLElement, viewport: HTMLElement): boolean {
     for (const x of [left + 1, (left + right) / 2, right - 1]) {
       if (!row.contains(document.elementFromPoint(x, y))) return false
     }
+  }
+  // Intersect the actual floating surfaces so a small overlay between the
+  // hit-test points still blocks this row.
+  for (const layer of layers) {
+    if (row.contains(layer) || layer.contains(row)) continue
+    const rect = layer.getBoundingClientRect()
+    const x1 = Math.max(left, rect.left),
+      x2 = Math.min(right, rect.right)
+    const upper = Math.max(y1, rect.top),
+      lower = Math.min(y2, rect.bottom)
+    if (x2 <= x1 || lower <= upper) continue
+    if (
+      layer.hasAttribute('data-room-read-occluder') ||
+      !row.contains(document.elementFromPoint((x1 + x2) / 2, (upper + lower) / 2))
+    )
+      return false
   }
   return true
 }
@@ -93,6 +122,7 @@ export function useRoomReadVisibility(
         !signal.aborted
       )
     }
+    let layers: HTMLElement[] | undefined
     function sample() {
       if (!active()) {
         dwell.clear()
@@ -100,7 +130,8 @@ export function useRoomReadVisibility(
       }
       const now = performance.now()
       const cursor = appliedCursor.current
-      if (!cursor) return
+      if (!cursor || !intersecting.size) return
+      layers ??= floatingLayers()
       for (const row of intersecting) {
         const id = row.dataset.moldyMessageId
         const version = Number(row.dataset.moldyMessageVersion)
@@ -108,7 +139,7 @@ export function useRoomReadVisibility(
         if (
           !['posted', 'edited'].includes(row.dataset.moldyMessageState ?? '') ||
           !viewport ||
-          !fullyVisible(row, viewport)
+          !fullyVisible(row, viewport, layers)
         ) {
           dwell.delete(row)
           continue
@@ -133,22 +164,19 @@ export function useRoomReadVisibility(
       window.clearInterval(timer)
       if (active()) timer = window.setInterval(sample, 100)
     }
-    const tracksVisibility =
-      typeof IntersectionObserverEntry !== 'undefined' &&
-      'isVisible' in IntersectionObserverEntry.prototype
-    const options: IntersectionObserverInit & { trackVisibility?: boolean; delay?: number } =
-      tracksVisibility ? { root: viewport, trackVisibility: true, delay: 100 } : { root: viewport }
-    const observer = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        const row = e.target as HTMLElement
-        const unobscured = !tracksVisibility || ('isVisible' in e && e.isVisible === true)
-        if (e.isIntersecting && unobscured && watched.has(row)) intersecting.add(row)
-        else {
-          intersecting.delete(row)
-          dwell.delete(row)
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const row = e.target as HTMLElement
+          if (e.isIntersecting && watched.has(row)) intersecting.add(row)
+          else {
+            intersecting.delete(row)
+            dwell.delete(row)
+          }
         }
-      }
-    }, options)
+      },
+      { root: viewport },
+    )
     function sync() {
       if (!viewport) return
       const rows = new Set(viewport.querySelectorAll<HTMLElement>(selector))
@@ -165,6 +193,15 @@ export function useRoomReadVisibility(
           observer.observe(row)
         }
     }
+    const layerChanges = new MutationObserver(() => {
+      layers = undefined
+    })
+    layerChanges.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'open', 'hidden'],
+    })
     const mutations = new MutationObserver(sync)
     mutations.observe(viewport, { subtree: true, childList: true })
     const clearDwell = () => dwell.clear()
@@ -182,6 +219,7 @@ export function useRoomReadVisibility(
       window.clearInterval(timer)
       observer.disconnect()
       mutations.disconnect()
+      layerChanges.disconnect()
       pending.clear()
     }
   }, [root, roomId, enabled, threadId])
