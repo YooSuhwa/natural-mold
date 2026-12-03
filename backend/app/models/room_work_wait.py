@@ -61,7 +61,9 @@ class RoomQuestionWait(_RoomChild, Timestamps, Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("run_id", "interrupt_id", name="uq_room_question_waits_interrupt"),
-        CheckConstraint("kind IN ('question', 'connection')", name="ck_room_question_waits_kind"),
+        CheckConstraint(
+            "kind IN ('question', 'connection', 'peer_reply')", name="ck_room_question_waits_kind"
+        ),
         CheckConstraint("length(interrupt_id) > 0", name="ck_room_question_waits_interrupt"),
         CheckConstraint(
             "(status = 'pending' AND decided_at IS NULL AND answer_encrypted IS NULL"

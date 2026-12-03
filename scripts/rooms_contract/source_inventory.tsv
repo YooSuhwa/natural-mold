@@ -396,6 +396,7 @@ approvals/recording.py	record_interrupted_run	target.source == ROOM_SOURCE	appro
 approvals/room_native_connection.py	require_product_connection	not room_execution_preflight_current(db, context) or policy.tenant_id != context.tenant_id or (run.tenant_id, run.org_id, run.agent_id, run.user_id, run.conversation_id) != (context.tenant_id, context.org_id, context.agent_id, context.user_id, context.conversation_id)	credential
 approvals/room_native_connection.py	require_product_connection	require_run_news_connection(db, context, run, cell.credential_id)	credential
 approvals/room_native_connection.py	require_product_connection	room_execution_preflight_current(db, context)	credential
+approvals/room_native_peer.py	peer_wait_reason	context.control_version != ROOM_CONTROL_VERSION or context.run_id is None	room-resume
 approvals/room_news_dispatch.py	check_news_approval_pin	await _write_once(db, run.id, _APPROVAL, digest)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	hmac.compare_digest(candidate, stored)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	issue	room-audit
@@ -422,7 +423,6 @@ approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: Appro
 approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: ConversationRun.id == child.parent_run_id	room-audit
 approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: RoomAssignment.binding_id == context.binding_id	room-audit
 approvals/room_news_dispatch.py	require_room_news_dispatch_approval	where: RoomAssignment.id == context.assignment_id	room-audit
-approvals/room_native_peer.py	peer_wait_reason	context.control_version != ROOM_CONTROL_VERSION or context.run_id is None	room-resume
 approvals/room_product_tool_resume.py	_check_native_tool	require_run_news_connection(db, context, run, selection.credential_id, active=True)	room-audit
 approvals/room_product_tool_resume.py	_require_registered_clock	actor is None or (actor.user_id, actor.identity_mode) != (context.agent_owner_user_id, context.identity_mode)	room-audit
 approvals/room_product_tool_resume.py	_require_registered_clock	clock_id is None	room-audit
@@ -457,6 +457,7 @@ approvals/room_recording.py	_paused_cells	Conversation.source == ROOM_SOURCE	roo
 approvals/room_recording.py	_paused_cells	saved is None or saved.metadata.get('moldy_run_id') != str(run.id) or saved.metadata.get(CHECKPOINT_TENANT_KEY) != str(room_context.tenant_id)	room-resume
 approvals/room_recording.py	matches_room_run	context.access in ('execute', 'decision') and run.run_source == 'CHAT' and ((run.id, run.conversation_id, run.agent_id, run.tenant_id, run.org_id, run.user_id) == (context.run_id, context.conversation_id, context.agent_id, context.tenant_id, context.org_id, context.user_id))	room-resume
 approvals/room_recording.py	record_parked_room_run	room_context_for_run(db, run_id, actor=context)	room-resume
+approvals/room_recording.py	record_room_wait	(wait.kind, wait.status, wait.run_id, wait.assignment_id, wait.interrupt_id) != ('peer_reply', 'pending', run.id, room_context.assignment_id, cell.interrupt_id)	room-resume
 approvals/room_recording.py	record_room_wait	approval is not None and (kinds[ident] != 'approval' or approval.status != 'pending' or approval.source != ROOM_SOURCE or (approval.room_assignment_id != room_context.assignment_id) or (approval.args_digest != service.args_digest(item.payload)) or (list(item.namespace) != approval.namespace))	room-resume
 approvals/room_recording.py	record_room_wait	room_context.access != 'execute'	room-resume
 approvals/room_recording.py	record_room_wait	room_context=room_context	room-resume
@@ -810,7 +811,7 @@ authz/room_execution_wait.py	check_resumed_room_intent	list(linked) != [True]	ro
 authz/room_execution_wait.py	check_resumed_room_intent	run.source != 'resume' or run.id == parent.id or run.parent_run_id != parent.id or (parent.status != 'interrupted') or ((run.user_id, run.conversation_id, run.agent_id, run.org_id, run.tenant_id) != (parent.user_id, parent.conversation_id, parent.agent_id, parent.org_id, parent.tenant_id)) or ((assignment.tenant_id, assignment.org_id, assignment.agent_id) != (run.tenant_id, run.org_id, run.agent_id))	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	run.status in RUN_ACTIVE_STATUSES	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	select: and_(a.room_assignment_id == assignment.id, a.tenant_id == assignment.tenant_id, a.org_id == assignment.org_id, a.run_id == parent.id, a.conversation_id == run.conversation_id, a.agent_id == run.agent_id, a.source == ROOM_SOURCE, a.kind == 'tool', a.decider_user_id == run.user_id, a.requester_user_id == run.user_id, a.subject_user_id == run.user_id, or_(and_(a.status.in_(('approved', 'edited', 'rejected')), a.decided_by == run.user_id), and_(a.status == 'expired', a.channel == 'expiry', a.decided_by.is_(None))), a.decided_at.is_not(None), a.room_resume_encrypted.is_(None), _submitted_interrupt(db, a.interrupt_id.expression))	room-resume
-authz/room_execution_wait.py	check_resumed_room_intent	select: and_(w.assignment_id == assignment.id, w.tenant_id == assignment.tenant_id, w.org_id == assignment.org_id, w.room_id == assignment.room_id, w.request_id == assignment.request_id, w.task_id == assignment.task_id, w.run_id == parent.id, w.conversation_id == run.conversation_id, w.target_user_id == run.user_id, w.kind.in_(('question', 'connection')), w.status == 'resumed', w.decided_at.is_not(None), w.answer_encrypted.is_(None), _submitted_interrupt(db, w.interrupt_id.expression))	room-resume
+authz/room_execution_wait.py	check_resumed_room_intent	select: and_(w.assignment_id == assignment.id, w.tenant_id == assignment.tenant_id, w.org_id == assignment.org_id, w.room_id == assignment.room_id, w.request_id == assignment.request_id, w.task_id == assignment.task_id, w.run_id == parent.id, w.conversation_id == run.conversation_id, w.target_user_id == run.user_id, w.kind.in_(('question', 'connection', 'peer_reply')), w.status == 'resumed', w.decided_at.is_not(None), w.answer_encrypted.is_(None), _submitted_interrupt(db, w.interrupt_id.expression))	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	where: a.resumed_run_id == run.id	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	where: link.assignment_id == assignment.id	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	where: link.conversation_id == run.conversation_id	room-resume
@@ -828,11 +829,11 @@ authz/room_execution_wait.py	check_resumed_room_intent	where: queued.source == '
 authz/room_execution_wait.py	check_resumed_room_intent	where: queued.status == 'claimed'	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	where: queued.user_id == run.user_id	room-resume
 authz/room_execution_wait.py	check_resumed_room_intent	where: w.resumed_run_id == run.id	room-resume
-authz/room_execution_wait.py	check_room_question_wait	(row.tenant_id, row.org_id, row.room_id, row.request_id, row.task_id, row.assignment_id) != (assignment.tenant_id, assignment.org_id, assignment.room_id, assignment.request_id, assignment.task_id, assignment.id) or (row.tenant_id, row.org_id, row.conversation_id, row.run_id, row.target_user_id) != (run.tenant_id, run.org_id, run.conversation_id, run.id, requester) or run.user_id != requester or (row.kind not in ('question', 'connection')) or (not row.interrupt_id) or (run.status != 'interrupted') or (not run.interrupt_id)	room-audit
+authz/room_execution_wait.py	check_room_question_wait	(row.tenant_id, row.org_id, row.room_id, row.request_id, row.task_id, row.assignment_id) != (assignment.tenant_id, assignment.org_id, assignment.room_id, assignment.request_id, assignment.task_id, assignment.id) or (row.tenant_id, row.org_id, row.conversation_id, row.run_id, row.target_user_id) != (run.tenant_id, run.org_id, run.conversation_id, run.id, requester) or run.user_id != requester or (row.kind not in ('question', 'connection') and (not (row.kind == 'peer_reply' and stage == 'resume'))) or (not row.interrupt_id) or (run.status != 'interrupted') or (not run.interrupt_id)	room-resume
 authz/room_execution_wait.py	check_room_question_wait	assignment.wait_reason == 'held'	room-resume
 authz/room_execution_wait.py	check_room_question_wait	not assignment.is_current or row.resumed_run_id is not None	room-audit
-authz/room_execution_wait.py	check_room_question_wait	row.status not in ('answered', 'resumed') or row.decided_at is None or (row.kind == 'connection' and (assignment.identity_mode != 'per_user' or assignment.credential_subject_user_id != requester))	room-audit
 authz/room_execution_wait.py	check_room_question_wait	row.status == 'pending' and row.decided_at is None and (assignment.status == 'waiting') and (reason in ('approval', 'question', 'connection'))	room-resume
+authz/room_execution_wait.py	check_room_question_wait	row.status not in ('answered', 'resumed') or row.decided_at is None or (row.kind == 'connection' and (assignment.identity_mode != 'per_user' or assignment.credential_subject_user_id != requester))	room-audit
 authz/room_execution_wait.py	check_room_question_wait	stage == 'decision'	room-resume
 authz/room_execution_wait.py	check_room_question_wait	stage == 'history'	room-audit
 authz/room_execution_wait.py	check_room_question_wait	stage == 'resume' and row.status == 'answered' and (row.decided_at is not None) and (assignment.status == 'running')	room-resume
@@ -2058,12 +2059,12 @@ services/room_message_versions.py	assignment_input_version	where: RoomMessageVer
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.room_id == assignment.room_id	room-version
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.tenant_id == assignment.tenant_id	room-version
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.version == assignment.input_version	room-version
-services/room_peer_child.py	_question	load_room_work_actor(db, actor, peer.room_id, parent.agent_id, authz)	room-peer
-services/room_peer_child.py	_question	load_room_work_actor(db, actor, peer.room_id, peer.target_agent_id, authz)	room-peer
-services/room_peer_child.py	_question	not room_question_runtime_enabled(policy) or room_policy_semantic_digest(policy) != peer.policy_digest	room-peer
-services/room_peer_child.py	_question	require_room_writable(sender)	room-peer
-services/room_peer_child.py	_question	require_room_writable(target)	room-peer
-services/room_peer_child.py	_question	room_question_runtime_enabled(policy)	room-peer
+services/room_peer_child.py	checked_peer_source	load_room_work_actor(db, actor, peer.room_id, parent.agent_id, authz)	room-peer
+services/room_peer_child.py	checked_peer_source	load_room_work_actor(db, actor, peer.room_id, peer.target_agent_id, authz)	room-peer
+services/room_peer_child.py	checked_peer_source	not room_question_runtime_enabled(policy) or room_policy_semantic_digest(policy) != peer.policy_digest	room-peer
+services/room_peer_child.py	checked_peer_source	require_room_writable(sender)	room-peer
+services/room_peer_child.py	checked_peer_source	require_room_writable(target)	room-peer
+services/room_peer_child.py	checked_peer_source	room_question_runtime_enabled(policy)	room-peer
 services/room_peer_delegations.py	admit_peer_question	load_room_work_actor(db, room, room.room_id, target_id, authz, include_policy=False)	room-peer
 services/room_peer_delegations.py	admit_peer_question	load_room_work_actor(db, room, room.room_id, target_id, authz, local_only=True, include_policy=False)	room-peer
 services/room_peer_delegations.py	admit_peer_question	recheck_room_execution(db, room, authz=authz, before_tool=True)	room-peer
@@ -2071,6 +2072,9 @@ services/room_peer_delegations.py	admit_peer_question	require_room_writable(fres
 services/room_peer_delegations.py	admit_peer_question	require_room_writable(target)	room-peer
 services/room_peer_delegations.py	admit_peer_question	room.access != 'execute' or room.run_id is None or room.control_version != ROOM_CONTROL_VERSION or (plan.path != 'chat') or (audit is None) or ((audit.tenant_id, audit.org_id, audit.user_id, audit.agent_id) != (room.tenant_id, room.org_id, room.user_id, str(room.agent_id))) or (audit.thread_id != str(room.conversation_id)) or (not room_question_runtime_enabled(policy)) or (policy.tenant_id != room.tenant_id) or (not _CALL_ID.fullmatch(call_id)) or is_private_egress_identifier(call_id) or (not question.strip()) or (len(question) > MAX_QUESTION_CHARS) or ('\x00' in question)	room-peer
 services/room_peer_delegations.py	admit_peer_question	room_question_runtime_enabled(policy)	room-peer
+services/room_peer_reply.py	_result	context.access != 'execute' or not room_execution_preflight_current(db, context) or (context.tenant_id, context.org_id, context.room_id, context.request_id, context.task_id, context.assignment_id) != (peer.tenant_id, peer.org_id, peer.room_id, peer.request_id, peer.parent_task_id, peer.parent_assignment_id) or (peer.child_assignment_id is None)	room-peer
+services/room_peer_reply.py	_result	room_execution_preflight_current(db, context)	room-peer
+services/room_peer_reply.py	record_child_reply	room_context_for_run(db, peer.parent_run_id, actor=actor, authz=authz)	room-peer
 services/room_progress_dispatcher.py	_candidates	after is not None	room-lineage
 services/room_progress_dispatcher.py	_candidates	frames.c.type == 'object'	room-worker
 services/room_progress_dispatcher.py	_candidates	func.json_type(chunk.events) == 'array'	room-worker

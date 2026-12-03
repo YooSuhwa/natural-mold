@@ -89,6 +89,43 @@ async def _question(
     )
     if conversation_id is None:
         raise room_not_found()
+    target, policy, question = await checked_peer_source(
+        db, actor, peer, parent, request, conversation_id, authz
+    )
+    return target, request, policy, question
+
+
+async def checked_peer_source(
+    db: AsyncSession,
+    actor: OrgContext,
+    peer: RoomPeerDelegation,
+    parent: RoomAssignment,
+    request: RoomRequest,
+    conversation_id: UUID,
+    authz: AuthzService,
+) -> tuple[RoomWorkActor, GatePolicy, str]:
+    if (
+        (
+            request.tenant_id,
+            request.org_id,
+            request.requester_user_id,
+            request.id,
+            parent.id,
+            parent.task_id,
+        )
+        != (
+            actor.tenant_id,
+            actor.org_id,
+            actor.user_id,
+            peer.request_id,
+            peer.parent_assignment_id,
+            peer.parent_task_id,
+        )
+        or not parent.is_current
+        or parent.room_id != peer.room_id
+        or parent.request_id != request.id
+    ):
+        raise room_not_found()
     sender = await load_room_work_actor(db, actor, peer.room_id, parent.agent_id, authz)
     target = await load_room_work_actor(db, actor, peer.room_id, peer.target_agent_id, authz)
     require_room_writable(sender)
@@ -151,7 +188,7 @@ async def _question(
         != "auto"
     ):
         raise GateRejected(GateReason.POLICY_BLOCKED)
-    return target, request, policy, question
+    return target, policy, question
 
 
 async def start_parked_peer_child(

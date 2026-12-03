@@ -70,7 +70,16 @@ async def _checked_interrupt(
     run = await db.get(ConversationRun, row.run_id)
     if run is not None:
         for item in await room_checkpoint_interrupts(db, run, context):
-            if item.interrupt_id == row.interrupt_id and room_wait_kind(item) == row.kind:
+            from app.approvals.room_native_peer import RoomNativePeerWait
+
+            if row.kind == "peer_reply":
+                if (
+                    isinstance(item, RoomNativePeerWait)
+                    and item.receipt_id == row.id
+                    and item.interrupt_id == row.interrupt_id
+                ):
+                    return item
+            elif item.interrupt_id == row.interrupt_id and room_wait_kind(item) == row.kind:
                 return item
     raise _stale()
 
@@ -321,7 +330,11 @@ async def load_room_answer(
     answer = await read_sealed_room_answer(db, row, context=context)
     if answer.get("slot") != _slot_digest(interrupt):
         raise _stale()
-    if answer.get("type") == "room_answer":
+    if row.kind == "peer_reply":
+        from app.services.room_peer_reply import verified_reply_entry
+
+        entry = await verified_reply_entry(db, context, row, interrupt, answer)
+    elif answer.get("type") == "room_answer":
         from app.services.room_answer_proof import verify_room_answer_decision
 
         entry = await verify_room_answer_decision(db, row, interrupt, answer, context=context)
@@ -361,6 +374,18 @@ async def link_room_answer(db: AsyncSession, wait_id: UUID, resumed_run_id: UUID
         or row.answer_encrypted is None
     ):
         raise _stale()
+    if row.kind == "peer_reply":
+        from app.models.room_peer_delegation import RoomPeerDelegation
+
+        peer = await db.get(RoomPeerDelegation, row.id, with_for_update=True)
+        if (
+            peer is None
+            or peer.status != "replied"
+            or peer.parent_run_id != row.run_id
+            or peer.parent_assignment_id != row.assignment_id
+        ):
+            raise _stale()
+        peer.status = "delivered"
     row.status, row.resumed_run_id, row.answer_encrypted = "resumed", resumed_run_id, None
     await db.flush()
 
@@ -403,7 +428,7 @@ async def expire_one_question(db: AsyncSession, wait_id: UUID, *, now: datetime)
         or not assignment.is_current
         or assignment.status != "waiting"
         or (assignment.hold_reason if assignment.wait_reason == "held" else assignment.wait_reason)
-        not in ("approval", "question", "connection")
+        not in ("approval", "question", "connection", "peer_reply", "peer_approval")
     ):
         return True
     latest = (

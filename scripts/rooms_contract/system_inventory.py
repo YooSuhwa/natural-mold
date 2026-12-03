@@ -314,7 +314,7 @@ ENTRIES = {
     ),
     "services.room_peer_recovery.recover_parked_peer_children": (
         "dispatch",
-        "platform_session tenant_session start_parked_peer_child",
+        "platform_session tenant_session start_parked_peer_child record_child_reply",
     ),
     "services.room_work_recovery.recover_waiting_room_assignments": (
         "dispatch",
@@ -344,11 +344,21 @@ ENTRIES = {
         "Debit and persist one physical run link under the request and room limits.",
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
-    "services.room_peer_child._question": (
+    "services.room_peer_child.checked_peer_source": (
         "assignment",
         "load_room_work_actor require_room_writable assignment_policy_current "
         "peer_decision checked_message_text open_delivery",
         "Verify the parked parent, requester, live target and encrypted question before each delivery.",
+    ),
+    "services.room_peer_reply.record_child_reply": (
+        "assignment",
+        "lock_room_command room_context_for_run latest_room_result_run room_checkpoint_interrupts "
+        "admit_private_delivery",
+    ),
+    "services.room_peer_reply._result": (
+        "assignment",
+        "room_execution_preflight_current checked_peer_source authorize_result_preview_source "
+        "latest_room_result_run checked_message_text",
     ),
     "services.room_peer_delegations.admit_peer_question": (
         "assignment",

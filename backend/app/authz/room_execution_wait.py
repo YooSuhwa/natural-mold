@@ -143,7 +143,10 @@ def check_room_question_wait(
         or (row.tenant_id, row.org_id, row.conversation_id, row.run_id, row.target_user_id)
         != (run.tenant_id, run.org_id, run.conversation_id, run.id, requester)
         or run.user_id != requester
-        or row.kind not in ("question", "connection")
+        or (
+            row.kind not in ("question", "connection")
+            and not (row.kind == "peer_reply" and stage == "resume")
+        )
         or not row.interrupt_id
         or run.status != "interrupted"
         or not run.interrupt_id
@@ -311,7 +314,7 @@ async def check_resumed_room_intent(
                 w.run_id == parent.id,
                 w.conversation_id == run.conversation_id,
                 w.target_user_id == run.user_id,
-                w.kind.in_(("question", "connection")),
+                w.kind.in_(("question", "connection", "peer_reply")),
                 w.status == "resumed",
                 w.decided_at.is_not(None),
                 w.answer_encrypted.is_(None),

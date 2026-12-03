@@ -187,20 +187,39 @@ def test_named_legacy_company_ask_matches_the_agent_label_not_only_its_runtime_n
     assert peer_decision(plan, agent, "check the source") == "ask"
 
 
+@pytest.mark.parametrize("cancel_parent", [False, True])
 async def test_child_receives_only_its_authenticated_question_in_a_new_automatic_turn(
+    cancel_parent: bool,
     room_share_sessions: None,
     scene: DirectWork,
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.authz.conversation_agent_checks import bind_request_authz
     from app.authz.room_execution_scope import room_context_for_input
     from app.models.conversation_run import ConversationRun
     from app.models.conversation_run_input import ConversationRunInput
+    from app.models.model import Model
     from app.models.room_work_execution import RoomAssignmentRun
     from app.services.conversation_run_queue_claim import claim_next_input
     from app.services.room_peer_child import start_parked_peer_child
     from app.services.room_work import dispatch_room_assignment
+    from tests.authz.f05_support import secret
+    from tests.authz.h01_support import tuples
+    from tests.rooms.direct_work_fixture import direct_work_authz
 
+    async with TestSession() as db:
+        model = await db.get_one(Model, scene.agents[0].model_id)
+        credential = await secret(db, scene.actor.user_id, "room-peer-resume-fixture", "openai")
+        model.provider, model.default_credential_id = "openai", credential.id
+        await db.commit()
+    rights = tuples(
+        scene.actor.user_id,
+        ("can_use", f"llm_model:{model.id}"),
+        ("can_use", f"credential:{credential.id}"),
+    )
+    scene = replace(scene, authz=direct_work_authz(scene.room, scene.agents, extra=rights))
+    await bind_request_authz(scene.authz)
     room, policy, fence = await start_supplement_room(scene, client, monkeypatch, "off")
     plan = ToolApprovalPlan(
         "chat",
@@ -316,7 +335,10 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             )
         ).one()
         assert link.turn_kind == "automatic" and not link.room_output_public_eligible
+        from app.chat_recovery.fence import claim_run_owner
+
         await transition_run(db, claim.run, "running")
+        child_fence = claim_run_owner(claim.run, "room-peer-worker")
         await db.commit()
 
     from app.authz.room_execution_scope import recheck_room_execution, room_context_for_run
@@ -326,6 +348,76 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             db, claim.run.id, actor=scene.actor, authz=scene.authz
         )
         await recheck_room_execution(db, child_ctx, authz=scene.authz, before_model=True)
+    if not cancel_parent:
+        from app.models.room_work_wait import RoomQuestionWait
+        from app.services.room_result_recovery import recover_room_result
+        from tests.rooms.test_room_supplement_result_source import _finish, _Physical
+
+        physical = _Physical(scene, client, child_ctx, claim.run.id, policy, child_fence)
+        result, _ = await _finish(physical, ["peer-final"])
+        assert result is not None
+        result_id = await recover_room_result(scene.actor, claim.run.id)
+        assert result_id
+        await room_peer_recovery.recover_parked_peer_children()
+        await room_peer_recovery.recover_parked_peer_children()
+        async with TestSession() as db:
+            parent = await db.get_one(RoomAssignment, room.assignment_id)
+            reply = await db.get_one(RoomQuestionWait, receipt.id)
+            assert (parent.status, parent.wait_reason) == ("queued", "turn")
+            assert reply.status == "answered" and reply.answer_encrypted
+            await dispatch_room_assignment(db, parent.id, authz=scene.authz)
+            await db.commit()
+            await db.refresh(reply)
+            assert reply.status == "resumed" and reply.resumed_run_id is not None
+            resumed = await db.get_one(ConversationRun, reply.resumed_run_id)
+            assert (
+                resumed.parent_run_id == room.run_id
+                and resumed.conversation_id == room.conversation_id
+            )
+            assert (
+                await db.scalar(
+                    select(func.count())
+                    .select_from(ConversationRun)
+                    .where(ConversationRun.parent_run_id == room.run_id)
+                )
+                == 1
+            )
+            from app.agent_runtime.runtime_config import AgentConfig
+            from app.conversation_runs import commands
+            from app.services.room_work_resume import verify_room_resume_input
+
+            resumed_input = (
+                await db.scalars(
+                    select(ConversationRunInput).where(ConversationRunInput.run_id == resumed.id)
+                )
+            ).one()
+            context = await room_context_for_run(
+                db, resumed.id, input_id=resumed_input.id, authz=scene.authz
+            )
+            pinned = await verify_room_resume_input(db, context, resumed_input)
+            opened = await commands.load_command(db, context, resumed_input, resumed.id)
+            conversation = await db.get_one(Conversation, room.conversation_id)
+            cfg = AgentConfig(
+                "openai",
+                "fixture",
+                None,
+                None,
+                "",
+                [],
+                str(conversation.id),
+                org_context=context,
+                conversation_gate=pinned,
+            )
+            prepared = await commands.prepare_command(
+                db, opened, conversation=conversation, context=context, cfg=cfg
+            )
+            assert prepared.input_payload == {
+                slot.id: {
+                    "room_peer_reply": str(result_id),
+                    "digest": opened.payload["room_answer_decision"]["digest"],
+                }
+            }
+        return
     async with TestSession() as db:
         parent = await db.get_one(RoomAssignment, room.assignment_id)
         parent.status, parent.wait_reason = "canceled", None

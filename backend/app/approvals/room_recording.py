@@ -273,6 +273,35 @@ async def record_room_wait(
                 return None
             await _stamp_run_member(db, run.id, "room_peer_wait", marker)
             await _stamp_run_member(db, run.id, "room_interrupts", {cell.interrupt_id: True})
+            wait = await db.get(RoomQuestionWait, cell.receipt_id)
+            if wait is None:
+                db.add(
+                    RoomQuestionWait(
+                        id=cell.receipt_id,
+                        tenant_id=room_context.tenant_id,
+                        org_id=room_context.org_id,
+                        room_id=room_context.room_id,
+                        request_id=room_context.request_id,
+                        task_id=room_context.task_id,
+                        assignment_id=room_context.assignment_id,
+                        conversation_id=run.conversation_id,
+                        run_id=run.id,
+                        interrupt_id=cell.interrupt_id,
+                        target_user_id=room_context.user_id,
+                        kind="peer_reply",
+                        status="pending",
+                        expires_at=service.now() + timedelta(minutes=settings.approval_ttl_minutes),
+                    )
+                )
+                await db.flush()
+            elif (wait.kind, wait.status, wait.run_id, wait.assignment_id, wait.interrupt_id) != (
+                "peer_reply",
+                "pending",
+                run.id,
+                room_context.assignment_id,
+                cell.interrupt_id,
+            ):
+                raise GateRejected(GateReason.INVALID_ADMISSION)
         return reason
     kinds: dict[str, RoomWaitKind | None] = {
         item.interrupt_id: room_wait_kind(item) for item in interrupts

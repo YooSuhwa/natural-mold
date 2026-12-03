@@ -64,6 +64,10 @@ async def checked_question_answer(
     from app.approvals.room_recording import product_question_value
     from app.services.room_answer_proof import verify_room_answer_decision
 
+    if wait.kind == "peer_reply" and context is not None:
+        from app.services.room_peer_reply import verified_reply_entry
+
+        return await verified_reply_entry(db, context, wait, slot, decision)
     if wait.kind == "question" and decision.get("kind") in ("text", "option"):
         native = product_question_value(slot)
         if native != await checked_room_question_interrupt(policy, native, direction="egress"):
