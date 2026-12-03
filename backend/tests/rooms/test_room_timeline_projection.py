@@ -2,10 +2,12 @@
 
 import json
 from dataclasses import replace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event as sql_event
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +25,23 @@ from tests.rooms.test_room_message_commands import RoomWriter
 from tests.rooms.test_room_timeline_messages import _event, _viewer, writer
 
 __all__ = ["authz", "member", "writer"]
+
+
+async def test_snapshot_reads_a_page_of_public_posts_with_two_selects(
+    db: AsyncSession, writer: RoomWriter
+) -> None:
+    posts = [await writer.accept("room_post", text=f"Public update {i}") for i in range(8)]
+    actor, scope = await _viewer(db, writer)
+    selects = Mock(return_value=None)
+    engine = db.get_bind()
+    sql_event.listen(engine, "before_cursor_execute", selects)
+    try:
+        page = await project_timeline_page(db, actor, scope, through=8, limit=5)
+    finally:
+        sql_event.remove(engine, "before_cursor_execute", selects)
+    assert [str(message.id) for message in page.messages] == [p["messageId"] for p in posts[-5:]]
+    assert page.next_before is not None
+    assert selects.call_count == 2
 
 
 async def test_page_and_around_use_visible_stable_positions_after_edits(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -251,28 +251,6 @@ async def _page_bundle(
     return await _bundle(db, actor, scope, public) if public is not None else ()
 
 
-async def _visible(
-    db: AsyncSession,
-    actor: OrgContext,
-    scope: TimelineScope,
-    query: Select[tuple[RoomEvent, int]],
-    *,
-    ascending: bool = False,
-) -> AsyncIterator[tuple[int, Bundle]]:
-    position = query.selected_columns.position
-    order = position.asc() if ascending else position.desc()
-    window = query
-    while rows := (await db.execute(window.order_by(order).limit(64))).tuples().all():
-        for event, offset in rows:
-            bundle = await _page_bundle(db, actor, scope, event)
-            if bundle:
-                yield offset, bundle
-        end = rows[-1][1]
-        window = query.where(position > end if ascending else position < end)
-        if len(rows) < 64:
-            break
-
-
 async def _take(
     db: AsyncSession,
     actor: OrgContext,
@@ -282,13 +260,40 @@ async def _take(
     *,
     ascending: bool = False,
 ) -> list[tuple[int, Bundle]]:
-    rows = []
-    if count > 0:
-        async for pair in _visible(db, actor, scope, query, ascending=ascending):
-            rows.append(pair)
-            if len(rows) == count:
-                break
-    return rows
+    from app.services.room_timeline_messages import (
+        prepare_group_public_posts,
+        render_group_public_post,
+    )
+
+    position = query.selected_columns.position
+    order = position.asc() if ascending else position.desc()
+    window = query
+    visible: list[tuple[int, Bundle]] = []
+    while len(visible) < count:
+        rows = (await db.execute(window.order_by(order).limit(64))).tuples().all()
+        # Do not verify sources beyond the requested page while looking past invisible rows.
+        needed = count - len(visible)
+        candidates = [event.id for event, _ in rows[:needed] if event.kind == "message.posted"]
+        posts = (
+            await prepare_group_public_posts(db, actor, scope, candidates)
+            if len(candidates) > 1 and scope.assignment_id is None
+            else {}
+        )
+        for event, offset in rows:
+            if post := posts.get(event.id):
+                message = await render_group_public_post(actor, scope, post)
+                bundle: Bundle = (message,) if message is not None else ()
+            else:
+                bundle = await _page_bundle(db, actor, scope, event)
+            if bundle:
+                visible.append((offset, bundle))
+                if len(visible) == count:
+                    return visible
+        if len(rows) < 64:
+            break
+        end = rows[-1][1]
+        window = query.where(position > end if ascending else position < end)
+    return visible
 
 
 def _page(

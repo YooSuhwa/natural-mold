@@ -168,7 +168,25 @@ class RoomReader:
 
 async def snapshot_cursor(actor: Any, room_id: UUID, replica: int) -> str:
     response = await actor.client(replica).get(f"/api/rooms/{room_id}/snapshot")
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        # Only retain known product codes from the disposable replicas.
+        code = "UNKNOWN"
+        if "application/json" in response.headers.get("content-type", ""):
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = None
+            error = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(error, dict) and error.get("code") in (
+                "ROOM_READ_BUSY",
+                "AG_UI_READ_UNAVAILABLE",
+                "AG_UI_SNAPSHOT_REQUIRED",
+            ):
+                code = error["code"]
+        exc.add_note(f"Room snapshot preparation failed on replica {replica}: {code}")
+        raise
     data = response.json()
     if data.get("roomId") != str(room_id):
         raise ValueError("Snapshot returned another Room")
