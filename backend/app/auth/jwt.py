@@ -189,6 +189,14 @@ def decode_token(token: str, *, expected_type: TokenType) -> TokenPayload:
         raise InvalidTokenError(f"payload validation failed: {exc}") from exc
 
 
+def access_expiry_for_subject(token: str, user_id: uuid.UUID) -> int:
+    """Return the signed session deadline only for this authenticated reader."""
+    claims = decode_token(token, expected_type="access")
+    if claims.sub != str(user_id):
+        raise InvalidTokenError("access token subject mismatch")
+    return claims.exp
+
+
 def hash_refresh_token(token: str) -> str:
     """Return the SHA-256 hex digest used as the DB whitelist key."""
 

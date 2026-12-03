@@ -20,7 +20,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import InvalidTokenError, decode_token
+from app.auth.jwt import InvalidTokenError, access_expiry_for_subject, decode_token
 from app.authz.org_context import OrgContext, resolve_org_context
 from app.config import settings
 from app.database import (
@@ -156,9 +156,7 @@ def access_expires_at(request: Request, user_id: uuid.UUID) -> int:
     token = _extract_access_token(request)
     if token:
         try:
-            claims = decode_token(token, expected_type="access")
-            if claims.sub == str(user_id):
-                return claims.exp
+            return access_expiry_for_subject(token, user_id)
         except InvalidTokenError:
             pass
     raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
