@@ -152,6 +152,21 @@ export async function verifyBrowserAnswer(state) {
       receipt.assignmentId === state.assignment_id && uuid.test(receipt.receiptId), 'Response was not a matching answer receipt')
     assert.ok(!JSON.stringify(receipt).includes(first.token), 'Command receipt contained a private slot')
     phase = 'server rejects the stale tab and the tab fetches a new projection'
+    // Read the error envelope before the product correctly cancels its unused body.
+    // Only the stale tab's finite detail GET participates. Keep the real fetch and response.
+    await stale.page.evaluate((detail) => {
+      const fetchDetail = window.fetch
+      window.roomAnswerDeferredReads = []
+      window.fetch = async (...args) => {
+        const response = await fetchDetail.apply(window, args)
+        if ((response.status === 429 || response.status === 409) &&
+            new URL(response.url).pathname === detail) {
+          const envelope = await response.clone().json()
+          window.roomAnswerDeferredReads.push({ status: response.status, code: envelope.error?.code })
+        }
+        return response
+      }
+    }, detailSnapshot)
     const deferredReads = []
     const freshSnapshot = stale.page.waitForResponse((response) => {
       if (response.request().method() !== 'GET' || new URL(response.url()).pathname !== detailSnapshot) return false
@@ -169,8 +184,10 @@ export async function verifyBrowserAnswer(state) {
     const fresh = await freshSnapshot
     phase = 'refresh response HTTP ' + fresh.status()
     assert.equal(fresh.status(), 200)
-    for (const read of deferredReads) {
-      const code = (await read.json()).error?.code
+    const envelopes = await stale.page.evaluate(() => window.roomAnswerDeferredReads)
+    assert.deepEqual(envelopes.map((read) => read.status), deferredReads.map((read) => read.status()))
+    for (const [index, read] of deferredReads.entries()) {
+      const { code } = envelopes[index]
       if (read.status() === 429) {
         assert.equal(code, 'ROOM_READ_BUSY')
         assert.equal(read.headers()['retry-after'], '1')
