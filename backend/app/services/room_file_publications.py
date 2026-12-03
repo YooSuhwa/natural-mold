@@ -704,13 +704,34 @@ async def can_publish_assignment_file(
     assignment_id: UUID,
     authz: AuthzService | None = None,
 ) -> bool:
+    return bool(
+        await publishable_file_ids(
+            db, actor, room_id=room_id, assignment_id=assignment_id, authz=authz
+        )
+    )
+
+
+async def publishable_file_ids(
+    db: AsyncSession,
+    actor: OrgContext,
+    *,
+    room_id: UUID,
+    assignment_id: UUID,
+    authz: AuthzService | None = None,
+    exact_attempt: bool = False,
+) -> list[UUID]:
     try:
         await access_file_room(db, actor, room_id, "can_post", authz=authz)
         candidates = await list_candidates(
-            db, actor, room_id=room_id, assignment_id=assignment_id, authz=authz
+            db,
+            actor,
+            room_id=room_id,
+            assignment_id=assignment_id,
+            authz=authz,
+            exact_attempt=exact_attempt,
         )
         if not candidates:
-            return False
+            return []
         ids = {item.id for item in candidates}
         published = await db.scalars(
             select(RoomFilePublication.source_candidate_id).where(
@@ -719,8 +740,9 @@ async def can_publish_assignment_file(
                 RoomFilePublication.source_candidate_id.in_(ids),
             )
         )
-        return bool(ids.difference(published))
+        published_ids = set(published)
+        return [candidate.id for candidate in candidates if candidate.id not in published_ids]
     except AppError as error:
         if error.status in (403, 404):
-            return False
+            return []
         raise

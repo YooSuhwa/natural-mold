@@ -96,6 +96,7 @@ async def list_candidates(
     room_id: UUID,
     assignment_id: UUID,
     authz: AuthzService | None = None,
+    exact_attempt: bool = False,
 ) -> list[RoomFileView]:
     _, period = await access_file_room(db, actor, room_id, "can_view", authz=authz)
     assignment = await db.scalar(
@@ -112,18 +113,17 @@ async def list_candidates(
     )
     if assignment is None:
         raise room_not_found()
-    ids = (
-        await db.scalars(
-            select(RoomFileCandidate.id)
-            .where(
-                RoomFileCandidate.room_id == room_id,
-                RoomFileCandidate.task_id == assignment.task_id,
-                RoomFileCandidate.requester_id == actor.user_id,
-                RoomFileCandidate.member_period_id == period,
-            )
-            .order_by(RoomFileCandidate.created_at.desc(), RoomFileCandidate.id.desc())
-        )
-    ).all()
+    query = select(RoomFileCandidate.id).where(
+        RoomFileCandidate.room_id == room_id,
+        RoomFileCandidate.task_id == assignment.task_id,
+        RoomFileCandidate.requester_id == actor.user_id,
+        RoomFileCandidate.member_period_id == period,
+    )
+    if exact_attempt:
+        query = query.where(RoomFileCandidate.assignment_id == assignment.id)
+    ids = await db.scalars(
+        query.order_by(RoomFileCandidate.created_at.desc(), RoomFileCandidate.id.desc())
+    )
     visible = []
     for version_id in ids:
         try:

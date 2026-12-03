@@ -22,6 +22,7 @@ from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
+from app.schemas.room_work_items import RoomWorkItemPage, WorkGroup
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
 from app.services.room_read_positions import first_unread_message, issue_read_window
@@ -100,6 +101,29 @@ class RoomTimelineTransport:
     async def _section(self, actor: OrgContext) -> AsyncIterator[AsyncSession]:
         async with self.hub.capacity.database(), tenant_session(actor) as db:
             yield db
+
+    async def work_items(
+        self,
+        actor: OrgContext,
+        expires: int,
+        room_id: UUID,
+        group: WorkGroup,
+        offset: int,
+        limit: int,
+    ) -> RoomWorkItemPage:
+        from app.services.room_work_items import work_items
+
+        _live_session(expires)
+        async with self._section(actor) as db:
+            await roster_guard_snapshot(db)
+            scope = await timeline_scope(db, actor, room_id=room_id)
+        async with self._section(actor) as db:
+            await roster_guard_snapshot(db)
+            fresh = await timeline_scope(db, actor, room_id=room_id)
+            _check_scope(scope, fresh)
+            page = await work_items(db, actor, fresh, group, offset, limit)
+        _live_session(expires)
+        return page
 
     async def snapshot(
         self,

@@ -1,5 +1,6 @@
 """Resolve only the authorized, immutable output referenced by a Room journal event."""
 
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field, replace
 from typing import Literal
 from uuid import UUID
@@ -142,6 +143,23 @@ async def can_publish_assignment_result(
     assignment_id: UUID,
     authz: AuthzService | None = None,
 ) -> bool:
+    eligible = publishable_result_ids(
+        db, actor, room_id=room_id, assignment_id=assignment_id, authz=authz
+    )
+    try:
+        return await anext(eligible, None) is not None
+    finally:
+        await eligible.aclose()
+
+
+async def publishable_result_ids(
+    db: AsyncSession,
+    actor: OrgContext,
+    *,
+    room_id: UUID,
+    assignment_id: UUID,
+    authz: AuthzService | None = None,
+) -> AsyncGenerator[UUID, None]:
     r = RoomAssignmentResult
     result_ids = await db.scalars(
         select(r.id)
@@ -168,11 +186,10 @@ async def can_publish_assignment_result(
             if await result_publishable(db, result, assignment):
                 policy = await read_room_publication_policy(db, actor.tenant_id)
                 if (await checked_message_text(policy, result.body, direction="egress")).strip():
-                    return True
+                    yield result_id
         except AppError as error:
             if error.status not in {403, 404, 422}:
                 raise
-    return False
 
 
 async def _load_result_source(

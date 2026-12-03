@@ -21732,6 +21732,86 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/work-items": {
+      "get": {
+        "operationId": "room_work_items_api_rooms__room_id__work_items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group",
+            "required": true,
+            "schema": {
+              "enum": [
+                "unassigned",
+                "waiting",
+                "decisions"
+              ],
+              "title": "Group",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomWorkItemPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Work Items",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/shares/{share_token}": {
       "get": {
         "description": "Resolve a share token to a read-only conversation snapshot.\n\nThe full message list is included so the public page renders in a single\nround-trip (vs. fetching share + messages separately). For very long\nconversations a future revision may paginate.",
@@ -59871,6 +59951,135 @@
         "total_tokens"
       ],
       "title": "RoomUsageResponse",
+      "type": "object"
+    },
+    "RoomWorkItem": {
+      "properties": {
+        "assignee": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomTimelineAuthor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "assignment_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assignment Id"
+        },
+        "attempt_no": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Attempt No"
+        },
+        "detail_allowed": {
+          "default": false,
+          "title": "Detail Allowed",
+          "type": "boolean"
+        },
+        "kind": {
+          "enum": [
+            "unassigned",
+            "queued",
+            "waiting",
+            "question",
+            "approval",
+            "connection",
+            "result_unknown",
+            "result_review",
+            "file_review",
+            "proposal"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "message_label": {
+          "title": "Message Label",
+          "type": "string"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "target_id": {
+          "format": "uuid",
+          "title": "Target Id",
+          "type": "string"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        },
+        "thread_id": {
+          "format": "uuid",
+          "title": "Thread Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target_id",
+        "thread_id",
+        "message_label",
+        "message_id",
+        "request_id",
+        "task_id"
+      ],
+      "title": "RoomWorkItem",
+      "type": "object"
+    },
+    "RoomWorkItemPage": {
+      "properties": {
+        "group": {
+          "enum": [
+            "unassigned",
+            "waiting",
+            "decisions"
+          ],
+          "title": "Group",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomWorkItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "group",
+        "total",
+        "items"
+      ],
+      "title": "RoomWorkItemPage",
       "type": "object"
     },
     "RunAgentInput": {

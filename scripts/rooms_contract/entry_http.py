@@ -56,6 +56,7 @@ ROOM_SURFACES = {
     ("GET", "/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"): "current-room-avatar",
     ("GET", "/api/rooms/{room_id}/snapshot"): "room-timeline",
     ("GET", "/api/rooms/{room_id}/history"): "room-timeline",
+    ("GET", "/api/rooms/{room_id}/work-items"): "recipient-work-list",
     ("POST", "/api/rooms/{room_id}/read"): "recipient-read-position",
     ("GET", "/api/rooms/{room_id}/ag-ui"): "observe-room",
     ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/snapshot"): "assignment-detail",
@@ -395,7 +396,10 @@ def accepts_expectation(row: Entry) -> bool:
     timeline_refs = {"response.messages[].threadId", "response.items[].answer.answerToken"}
     if row.operation == ("GET", "/api/rooms/{room_id}/history"):
         timeline_refs.add("response.threadId")
-    if response_ids != (timeline_refs if timeline else set()):
+    expected_refs = timeline_refs if timeline else set()
+    if row.operation == ("GET", "/api/rooms/{room_id}/work-items"):
+        expected_refs = {"response.items[].thread_id"}
+    if response_ids != expected_refs:
         return False
     if expected := APPROVALS.get(row.operation):
         return row.room == expected

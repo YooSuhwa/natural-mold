@@ -195,7 +195,25 @@ async def _decide(
         )
         .execution_options(populate_existing=True)
     )
-    if proposal is None or proposal.operation not in {"retry", "reassign"}:
+    if proposal is None:
+        raise room_not_found()
+    terms = await current_proposal_terms(db, scope, proposal, authz)
+    command.target_agent_id = proposal.target_agent_id
+    command.snapshot = {**command.snapshot, "terms": terms}
+    if command.operation == "reject_proposal":
+        command.status = proposal.status = "rejected"
+    else:
+        await _stop_or_rotate(db, command, scope, authz)
+        proposal.status = "accepted"
+
+
+async def current_proposal_terms(
+    db: AsyncSession, scope: WorkScope, proposal: RoomWorkCommand, authz: AuthzService | None
+) -> dict[str, object]:
+    """Revalidate the same consent before listing a proposal and before applying it."""
+    if proposal.task_id != scope.task.id or proposal.room_id != scope.task.room_id:
+        raise room_not_found()
+    if proposal.operation not in {"retry", "reassign"}:
         raise room_not_found()
     if (
         proposal.status != "proposed"
@@ -209,22 +227,16 @@ async def _decide(
     ) != _state(scope.current):
         raise stale()
     proposer = await _user_scope(db, proposal, proposal.actor_user_id)
-    await authorize_room(db, proposer, command.room_id, "can_manage_work", authz=authz)
+    await authorize_room(db, proposer, proposal.room_id, "can_manage_work", authz=authz)
     if (
-        str(await active_period(db, proposer, command.room_id, authz=authz))
+        str(await active_period(db, proposer, proposal.room_id, authz=authz))
         != proposal.snapshot["actor_period"]
     ):
         raise room_not_found()
-    command.target_agent_id = proposal.target_agent_id
-    terms = await _terms(db, scope, command, authz)
+    terms = await _terms(db, scope, proposal, authz)
     if terms != proposal.snapshot["terms"]:
         raise stale()
-    command.snapshot = {**command.snapshot, "terms": terms}
-    if command.operation == "reject_proposal":
-        command.status = proposal.status = "rejected"
-    else:
-        await _stop_or_rotate(db, command, scope, authz)
-        proposal.status = "accepted"
+    return terms
 
 
 def _state(current: RoomAssignment | None) -> list[str | None]:

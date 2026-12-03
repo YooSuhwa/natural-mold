@@ -34,6 +34,7 @@ from e2e_runner_environment import assert_node22, build_lane_environment
 SCENARIOS = (
     "preflight",
     "history",
+    "work_items",
     "reads",
     "read_browser",
     "restore_browser",

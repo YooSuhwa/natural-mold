@@ -1,0 +1,42 @@
+"""Current readable work in one Room, counted in the same units as its lists."""
+
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from app.schemas.room_authors import RoomTimelineAuthor
+
+WorkGroup = Literal["unassigned", "waiting", "decisions"]
+WorkKind = Literal[
+    "unassigned",
+    "queued",
+    "waiting",
+    "question",
+    "approval",
+    "connection",
+    "result_unknown",
+    "result_review",
+    "file_review",
+    "proposal",
+]
+
+
+class RoomWorkItem(BaseModel):
+    kind: WorkKind
+    target_id: UUID
+    thread_id: UUID
+    message_label: str
+    message_id: UUID
+    request_id: UUID
+    task_id: UUID
+    assignment_id: UUID | None = None
+    assignee: RoomTimelineAuthor | None = None
+    attempt_no: int | None = None
+    detail_allowed: bool = False
+
+
+class RoomWorkItemPage(BaseModel):
+    group: WorkGroup
+    total: int
+    items: list[RoomWorkItem]

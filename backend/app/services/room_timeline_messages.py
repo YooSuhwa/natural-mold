@@ -403,6 +403,16 @@ async def visible_thread_root(db: AsyncSession, scope: RoomTimelineScope, thread
     return source is not None and source.message.thread_id == source.message.id == thread_id
 
 
+async def room_work_message_label(
+    db: AsyncSession, scope: RoomTimelineScope, message_id: UUID
+) -> tuple[UUID, str] | None:
+    """Use the same checked display rendition as the recipient's timeline."""
+    source = await _current(db, scope, message_id)
+    if source is None or not source.body or source.state not in ("posted", "edited"):
+        return None
+    return source.message.thread_id, source.body[:160]
+
+
 async def public_room_message_slot(
     db: AsyncSession,
     actor: OrgContext,
