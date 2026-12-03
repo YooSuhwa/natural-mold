@@ -45,6 +45,8 @@ async def browser_probe(
     folder: Path,
     scenario: str,
     ids: list[str],
+    *,
+    include_manager: bool = False,
 ) -> dict:
     async with production_web() as server:
         evidence = folder / (scenario + ".json")
@@ -57,6 +59,11 @@ async def browser_probe(
                     "room": str(fixture.room_id),
                     "org_id": str(fixture.org_id),
                     "requester": fixture.identities.accounts["requester"],
+                    **(
+                        {"manager": fixture.identities.accounts["manager"]}
+                        if include_manager
+                        else {}
+                    ),
                     "ids": ids,
                     "evidence": str(evidence),
                 },
@@ -66,7 +73,11 @@ async def browser_probe(
             await asyncio.to_thread(
                 command,
                 scenario,
-                ["node", str(Path(__file__).with_name(f"timeline_{scenario}.mjs")), private.name],
+                [
+                    "node",
+                    str(Path(__file__).with_name(f"timeline_{scenario}.mjs")),
+                    private.name,
+                ],
                 server.web,
                 server.env,
                 server.logs,

@@ -44,6 +44,7 @@ SCENARIOS = (
     "read_browser",
     "read_tabs",
     "panel_return",
+    "panel_revocation",
     "restore_browser",
     "restore_long",
     "cohort",
