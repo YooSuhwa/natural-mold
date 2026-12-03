@@ -122,6 +122,8 @@ class ScopedOffloadBackend(CompositeBackend):
                 mutation_scope=self._mutation_scope,
                 virtual_mode=True,
             )
+        else:
+            routes[room_filesystem.results.prefix] = room_filesystem.results
         super().__init__(
             default=room_filesystem or HiddenFilesystemBackend(self._data_dir, virtual_mode=True),
             routes=routes,

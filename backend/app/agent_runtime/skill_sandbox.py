@@ -194,7 +194,7 @@ async def run_in_sandbox(
     args: list[str],
     *,
     skill_dir: Path,
-    output_dir: Path,
+    output_dir: Path | None,
     env: dict[str, str],
     timeout_seconds: float,
     domains: Sequence[str],
@@ -204,7 +204,7 @@ async def run_in_sandbox(
     skill_files = await asyncio.to_thread(
         read_skill_tree, skill_dir, settings.skill_max_package_bytes
     )
-    outputs = await asyncio.to_thread(_read_outputs, output_dir)
+    outputs = await asyncio.to_thread(_read_outputs, output_dir) if output_dir is not None else None
     try:
         sandbox = await _create(timeout_seconds, domains)
     except SandboxException as exc:
@@ -213,7 +213,7 @@ async def run_in_sandbox(
     try:
         await _upload(sandbox, skill_files, outputs)
         run = await run_command(sandbox, args, env, timeout_seconds)
-        if run.returncode is not None:
+        if run.returncode is not None and output_dir is not None:
             await _download(sandbox, output_dir)
         return SkillRunResult(
             run.stdout, run.stderr, run.returncode, run.timed_out, sandbox_id=sandbox.id
@@ -252,18 +252,25 @@ async def _create(timeout_seconds: float, domains: Sequence[str]) -> Sandbox:
 
 
 async def _upload(
-    sandbox: Sandbox, skill_files: list[tuple[str, bytes]], outputs: list[tuple[str, bytes]]
+    sandbox: Sandbox, skill_files: list[tuple[str, bytes]], outputs: list[tuple[str, bytes]] | None
 ) -> None:
     from opensandbox.models.filesystem import WriteEntry
 
     entries = [WriteEntry(path=f"{SKILL_DIR}/{rel}", data=data) for rel, data in skill_files]
-    entries += [WriteEntry(path=f"{OUTPUT_DIR}/{name}", data=data) for name, data in outputs]
+    entries += [WriteEntry(path=f"{OUTPUT_DIR}/{name}", data=data) for name, data in outputs or ()]
     if entries:
         await sandbox.files.write_files(entries)
     # execd rejects a missing working directory; the stamp marks what the command wrote.
+    ownership = f"chown -R {SANDBOX_UID}:{SANDBOX_UID} /workspace"
+    if outputs is None:
+        # The unprivileged script may work inside its disposable skill directory.
+        # Neither the output directory nor its parent can be replaced by that user.
+        ownership = (
+            f"chown 0:0 /workspace {OUTPUT_DIR} && chmod 0755 /workspace && "
+            f"chmod 0555 {OUTPUT_DIR} && chown -R {SANDBOX_UID}:{SANDBOX_UID} {SKILL_DIR}"
+        )
     prepared = await sandbox.commands.run(
-        f"mkdir -p {SKILL_DIR} {OUTPUT_DIR} && touch {_STARTED} && "
-        f"chown -R {SANDBOX_UID}:{SANDBOX_UID} /workspace"
+        f"mkdir -p {SKILL_DIR} {OUTPUT_DIR} && touch {_STARTED} && {ownership}"
     )
     if prepared.exit_code != 0:
         raise SkillSandboxError("skill sandbox could not prepare the workspace.")

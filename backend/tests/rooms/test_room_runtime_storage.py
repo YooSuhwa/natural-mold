@@ -21,18 +21,24 @@ from app.agent_runtime.prepared_run_input_builder import (
     PreparedRunSources,
     build_preparation_inputs,
 )
+from app.agent_runtime.room_result_files import RoomResultFiles
 from app.agent_runtime.runtime import shared_memo
 from app.agent_runtime.runtime_component_builder import _build_moldy_filesystem_middleware
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_preparation_bindings import _runtime_preparation_bindings
 from app.agent_runtime.runtime_preparation_support import scoped_runtime_backend_impl
+from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.fake import FakeAuthz
 from app.authz.org_context import OrgContext
-from app.authz.room_execution_scope import room_context_for_run
+from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.room_execution_scope import recheck_room_execution, room_context_for_run
 from app.authz.service import AuthzService
 from app.config import settings
+from app.database import tenant_session
 from app.dependencies import CurrentUser
 from app.marketplace.skill_runtime import SkillRuntimeDescriptor, build_skill_runtime_context
+from app.models.conversation_run import ConversationRun
+from app.models.room_work import RoomAssignment
 from app.services.conversation_stream_persistence import build_artifact_recorder
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.test_executor import _cfg
@@ -42,9 +48,9 @@ from tests.tool_helpers import tool_coroutine
 @pytest.fixture
 async def room_cfg(db: AsyncSession) -> AgentConfig:
     rows = await seed_unit_room_execution(db)
-    room = await room_context_for_run(
-        db, rows.run.id, actor=rows.actor, authz=AuthzService(FakeAuthz(), mode="legacy")
-    )
+    authz = await bind_request_authz(AuthzService(FakeAuthz(), mode="legacy"))
+    await db.commit()
+    room = await room_context_for_run(db, rows.run.id, actor=rows.actor, authz=authz)
     return replace(
         _cfg(),
         org_context=room,
@@ -105,6 +111,7 @@ def _write(data: Path, path: str, text: str) -> None:
     destination.write_text(text)
 
 
+@pytest.mark.usefixtures("room_share_sessions")
 @pytest.mark.parametrize("governed", [True, False])
 async def test_root_and_child_file_tools_and_bulk_read_only_the_binding(
     room_cfg: AgentConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, governed: bool
@@ -154,6 +161,32 @@ async def test_root_and_child_file_tools_and_bulk_read_only_the_binding(
             assert actor.write(memo, "new").error
             assert actor.edit(memo, memo, "new").error
             assert (await actor.aupload_files([(memo, b"new")]))[0].error
+
+
+@pytest.mark.usefixtures("room_share_sessions")
+async def test_stopped_attempt_cannot_receive_completed_file_read(
+    room_cfg: AgentConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = room_cfg.room_execution
+    assert ctx is not None and ctx.run_id is not None
+    run_id = ctx.run_id
+
+    async def finish_during_read(
+        db: AsyncSession, context: RoomExecutionContext, *, safe_filename: str
+    ) -> bytes:
+        assert safe_filename == "result.txt"
+        await recheck_room_execution(db, context, before_tool=True)
+        async with tenant_session(context) as writer:
+            run = await writer.get_one(ConversationRun, run_id)
+            run.status, run.is_active = "canceled", False
+            work = await writer.get_one(RoomAssignment, context.assignment_id)
+            work.status = "canceled"
+            await writer.commit()
+        return b"historical private result"
+
+    monkeypatch.setattr("app.services.room_file_candidates.read_generated_file", finish_during_read)
+    [download] = await RoomResultFiles(ctx).adownload_files(["/result.txt"])
+    assert download.error and download.content is None
 
 
 async def test_prepared_outputs_and_seed_use_the_bound_conversation(
