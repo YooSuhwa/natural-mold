@@ -9152,6 +9152,7 @@
     "empty": "No participants or files to choose from.",
     "forbidden": "You don’t have permission to assign work to this agent.",
     "humansReason": "Turn off people only to select an agent.",
+    "requestAgent": "Ask a room agent",
     "humansOnly": "People only",
     "remove": "Remove {name}",
     "stale": "Unavailable selection",

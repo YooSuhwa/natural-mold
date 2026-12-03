@@ -158,11 +158,12 @@ export function RoomTimeline({
     setReplyId(message.id)
     composer.current?.focus()
   }
-  function post({ clientRequestId, replyToMessageId, ...draft }: RoomPostDraft) {
-    return submit(
+  async function post({ clientRequestId, replyToMessageId, ...draft }: RoomPostDraft) {
+    await submit(
       { operation: 'room_post', ...draft, ...(replyToMessageId && { replyToMessageId }) },
       clientRequestId,
     )
+    if (draft.requestAgent) changeRoomLayer(room.id, 'panel', 'work')
   }
   const source = replyId ? messageById.get(replyId) : undefined
   const replyTarget =

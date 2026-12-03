@@ -34,6 +34,19 @@ function pick(label: string) {
 }
 
 describe('RoomComposer', () => {
+  it('records an untargeted request only when the sender chooses the agent destination', async () => {
+    const props = defaultProps()
+    render(<RoomComposer {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: '에이전트에게 요청' }))
+    draft('지난달 환불 사유를 정리해 주세요')
+    fireEvent.click(send())
+    await waitFor(() =>
+      expect(props.onPost).toHaveBeenCalledWith(
+        expect.objectContaining({ requestAgent: true, recipientIds: [] }),
+      ),
+    )
+  })
+
   it('posts explicit participants and an immutable room file version separately from quoted @ names', async () => {
     const props = defaultProps()
     const { container } = render(

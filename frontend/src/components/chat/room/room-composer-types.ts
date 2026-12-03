@@ -20,6 +20,7 @@ export interface RoomComposerFile {
 export interface RoomPostDraft {
   clientRequestId: string
   text: string
+  requestAgent?: true
   audience: 'room' | 'humans'
   recipientIds: { kind: 'user' | 'agent'; id: string }[]
   fileVersionIds: string[]

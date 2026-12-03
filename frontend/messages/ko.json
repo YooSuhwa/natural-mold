@@ -9152,6 +9152,7 @@
     "empty": "선택할 참여자나 파일이 없어요.",
     "forbidden": "이 에이전트에게 작업을 요청할 권한이 없어요.",
     "humansReason": "사람에게만 보내기를 끄면 선택할 수 있어요.",
+    "requestAgent": "에이전트에게 요청",
     "humansOnly": "사람에게만",
     "remove": "{name} 선택 해제",
     "stale": "선택할 수 없는 항목",

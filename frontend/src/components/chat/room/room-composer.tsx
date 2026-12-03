@@ -94,7 +94,8 @@ export function RoomComposer({
   const followupText = useTranslations('roomTimeline.assignments.followup')
   const [text, setText] = useState('')
   const [selected, setSelected] = useState<Selection[]>([])
-  const [humansOnly, setHumansOnly] = useState(false)
+  const [destination, setDestination] = useState<'room' | 'humans' | 'request'>('room')
+  const humansOnly = destination === 'humans'
   const [picker, setPicker] = useState<MentionQuery | 'manual' | null>(null)
   const [active, setActive] = useState(0)
   const [sending, setSending] = useState(false)
@@ -118,6 +119,7 @@ export function RoomComposer({
   const selectedKeys = new Set(selected.map(selectionKey))
   const fileVersionIds = selected.filter((entry) => entry.kind === 'file').map((entry) => entry.id)
   const recipientIds = selected.flatMap(({ kind, id }) => (kind === 'file' ? [] : [{ kind, id }]))
+  const mayRequest = canRequest && !replyTo && !fixedThreadRoot && !recipientIds.length
   const hasAgent = recipientIds.some((r) => r.kind === 'agent')
   const pins = hasAgent && !humansOnly ? instructionFileVersionIds : undefined
   const material = roomComposerFileLimits(pins, fileVersionIds)
@@ -159,6 +161,7 @@ export function RoomComposer({
   }
   const draft: Omit<RoomPostDraft, 'clientRequestId'> = {
     text,
+    ...(mayRequest && destination === 'request' && { requestAgent: true as const }),
     recipientIds,
     fileVersionIds,
     audience: humansOnly ? 'humans' : 'room',
@@ -184,6 +187,7 @@ export function RoomComposer({
 
   function pick(option: Option, trigger: MentionQuery | 'manual' | null) {
     if (busy.current || option.disabled) return
+    if (option.kind !== 'file' && destination === 'request') setDestination('room')
     if (!selectedKeys.has(selectionKey(option))) {
       setSelected((old) => [...old, { kind: option.kind, id: option.id }])
     }
@@ -231,6 +235,7 @@ export function RoomComposer({
         })
       setText('')
       setSelected([])
+      if (destination === 'request') setDestination('room')
       setFormat('none')
       onClearReply()
       setAttempt(null)
@@ -440,13 +445,25 @@ export function RoomComposer({
           onClick={() => {
             if (!humansOnly) setSelected((old) => old.filter((entry) => entry.kind !== 'agent'))
             setFormat('none')
-            setHumansOnly(!humansOnly)
+            setDestination(humansOnly ? 'room' : 'humans')
             setError(null)
           }}
         >
           <UsersIcon aria-hidden="true" />
           {t('humansOnly')}
         </Button>
+        {mayRequest && (
+          <Button
+            type="button"
+            variant={destination === 'request' ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={destination === 'request'}
+            disabled={sending}
+            onClick={() => setDestination(destination === 'request' ? 'room' : 'request')}
+          >
+            {t('requestAgent')}
+          </Button>
+        )}
         {canSelectFormat && (
           <RoomOutputFormatPicker
             format={format}
