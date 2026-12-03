@@ -78,7 +78,8 @@ ROOM_OBSERVATION = re.compile(
     r"|\bthreadId:\s*id\.parse\(roomId\)|\bcheck(?:Scope|Item)\((?:this\.)?store,"
     r"|\bthis\.store\.apply\(this\.changes,|!event\.subagentRunId"
     r"|\b(?:checkedGet\(`\$\{path\}/(?:snapshot|ag-ui|history)|roomPath\(roomId\)\}/commands)"
-    r"|\b(?:signalForOrgScope\(currentOrgScope\(\),\s*path|readRoomPage\(store,\s*await)"
+    r"|\b(?:signalForOrgScope\(currentOrgScope\(\),\s*path|readRoomPage\((?:store|scope),\s*await)"
+    r"|\bstore\.threadId\s*[!=]==?\s*(?:page|message)\.threadId"
     r"|\bstore\.clear\(|\bstore\.getSnapshot\(\)\.(?:resetGeneration|nextCursor)\s*[!=]==?"
 )
 ROOM_APPROVAL_LINK = re.compile(r"\b(?:request|approval)\??\.(?:room_id|assignment_id)\b")
