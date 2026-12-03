@@ -32,7 +32,9 @@ class Room(Identity, Timestamps, RequiredOrgScope, Base):
         *resource_scope_constraints("rooms", system=False),
         UniqueConstraint("id", "org_id", "tenant_id", name="uq_rooms_scope"),
         CheckConstraint("deleted_at IS NOT NULL OR user_id IS NOT NULL", name="ck_rooms_owner"),
-        CheckConstraint("response_mode IN ('mention_only','suggest')", name="ck_rooms_response"),
+        CheckConstraint(
+            "response_mode IN ('mention_only','suggest','automatic')", name="ck_rooms_response"
+        ),
         CheckConstraint(
             "journal_seq >= 0 AND journal_visibility_version >= 0", name="ck_room_journal_counter"
         ),

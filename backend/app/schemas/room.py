@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.services.tenants.versioning import utc_timestamp
 
-RoomResponseMode = Literal["mention_only", "suggest"]
+RoomResponseMode = Literal["mention_only", "suggest", "automatic"]
 RoomAgentRole = Literal["member", "researcher", "writer", "reviewer"]
 RoomMemberRole = Literal["owner", "manager", "editor", "member"]
 RoomMemberSource = Literal["owner", "direct", "group"]

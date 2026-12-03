@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command
 from app.authz.service import AuthzService
+from app.conversation_gate.room_text import require_room_control_workers
 from app.database import async_session, platform_session
 from app.exceptions import AppError, RoomBudgetExceeded
 from app.models.model import Model
@@ -21,6 +22,7 @@ from app.services.room_routing_model import (
     ModelResult,
     ask_router,
 )
+from app.services.room_task_controls import RoomAssign, execute_task_control
 from app.services.room_timeline_messages import room_work_message_label, routing_request_text
 from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 from app.services.system_credential_resolver import (
@@ -87,7 +89,42 @@ async def route_request(
         fallback = ModelResult("suggest", "role_match", candidates[0].id)
     request.routing_verdict = _verdict(fallback, scope)
     if (
-        room.response_mode != "suggest"
+        room.response_mode == "automatic"
+        and len(candidates) == 1
+        and [p.id for p in scope.directory.roster if p.kind == "user"] == [actor.user_id]
+    ):
+        # Persist the suggestion first. A crash or fleet change leaves a confirmable task.
+        candidate = candidates[0].id
+        digest = scope.visibility_digest
+        request_id = request.id
+        await db.commit()
+        await require_room_control_workers()
+        room = await lock_room_command(db, actor, room_id)
+        fresh = await pending_request(db, actor, authz, room_id, task_id)
+        current = await timeline_scope(db, actor, room_id=room_id, authz=authz)
+        if (
+            room.response_mode == "automatic"
+            and fresh.routing_disposition == "open"
+            and current.visibility_digest == digest
+        ):
+            command = RoomAssign.model_validate(
+                {
+                    "operation": "room_assign",
+                    "clientRequestId": uuid5(request_id, "single-candidate"),
+                    "taskId": task_id,
+                    "expectedAssignmentId": None,
+                    "agentId": candidate,
+                }
+            )
+            receipt = await execute_task_control(db, actor, room_id, command, authz=authz)
+            fresh.routing_verdict = {
+                **_verdict(ModelResult("assign", "role_match", candidate), current),
+                "assignment": receipt["assignmentId"],
+            }
+        await db.commit()
+        return
+    if (
+        room.response_mode not in ("suggest", "automatic")
         or not 1 < len(candidates) <= MAX_CANDIDATES
         or scope.policy.mode != "off"
     ):
@@ -120,15 +157,20 @@ async def route_request(
         return
     request_id = request.id
     call_id = uuid5(request_id, "routing")
-    reserved = await reserve_room_router_call(
-        db,
-        context=actor,
-        room_id=room_id,
-        request_id=request_id,
-        call_id=call_id,
-        model=catalog,
-        credential_scope="tenant" if system.tenant_credential else None,
-    )
+    try:
+        async with db.begin_nested():
+            reserved = await reserve_room_router_call(
+                db,
+                context=actor,
+                room_id=room_id,
+                request_id=request_id,
+                call_id=call_id,
+                model=catalog,
+                credential_scope="tenant" if system.tenant_credential else None,
+            )
+    except (AppError, RoomBudgetExceeded):
+        await db.commit()
+        return
     # A replay sees the manual fallback even if this process dies during the model call.
     await db.commit()
     if not reserved:

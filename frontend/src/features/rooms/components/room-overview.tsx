@@ -20,7 +20,7 @@ import type { RoomDetail, RoomResponseMode } from '@/lib/types/room'
 import { RoomMetadataField } from './room-metadata-field'
 
 const fields = ['name', 'purpose', 'instructions'] as const
-const modes = ['mention_only', 'suggest'] as const
+const modes = ['mention_only', 'suggest', 'automatic'] as const
 
 export function RoomOverview({ room }: { room: RoomDetail }) {
   const t = useTranslations('roomDetail')

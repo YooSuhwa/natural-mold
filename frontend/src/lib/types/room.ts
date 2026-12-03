@@ -1,4 +1,4 @@
-export type RoomResponseMode = 'mention_only' | 'suggest'
+export type RoomResponseMode = 'mention_only' | 'suggest' | 'automatic'
 export type RoomAgentRole = 'member' | 'researcher' | 'writer' | 'reviewer'
 export type RoomMemberRole = 'owner' | 'manager' | 'editor' | 'member'
 export type RoomMemberSource = 'owner' | 'direct' | 'group'

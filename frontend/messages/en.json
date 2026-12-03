@@ -61,7 +61,8 @@
     "modeDescription": "Choose how agents respond to requests in this room.",
     "modes": {
       "mention_only": "Only when mentioned",
-      "suggest": "Suggest an agent"
+      "suggest": "Suggest an agent",
+      "automatic": "Auto-assign a sole candidate in a single-person room"
     },
     "modeUpdated": "Response mode updated.",
     "people": "{count, plural, one {# person} other {# people}}",

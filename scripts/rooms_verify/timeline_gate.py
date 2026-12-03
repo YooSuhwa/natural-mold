@@ -38,6 +38,7 @@ SCENARIOS = (
     "untargeted",
     "routing_browser",
     "route_model",
+    "single_candidate",
     "routing_builder",
     "work_browser",
     "agent_history",

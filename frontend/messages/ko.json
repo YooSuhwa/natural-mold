@@ -61,7 +61,8 @@
     "modeDescription": "에이전트가 룸의 요청에 응답하는 방식을 정합니다.",
     "modes": {
       "mention_only": "멘션할 때만",
-      "suggest": "담당 에이전트 추천"
+      "suggest": "담당 에이전트 추천",
+      "automatic": "나만 있는 룸에서 후보가 한 명이면 자동 배정"
     },
     "modeUpdated": "응답 방식을 변경했습니다.",
     "people": "사람 {count}명",
