@@ -368,11 +368,13 @@ async def serve(worker: Worker) -> None:
     from fastapi import FastAPI
 
     from app.authz.runtime import close_authz_runtime, open_authz_runtime
+    from app.services.room_progress_dispatcher import start_room_progress, stop_room_progress
     from app.services.spend_writer import spend_queue
 
     await open_authz_runtime(FastAPI())
     await spend_queue.start()
     wake.start()
+    start_room_progress()
     runs = any(name in RUN_JOBS for name in worker.types)
     serve_runs(runs)
     stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
@@ -384,6 +386,7 @@ async def serve(worker: Worker) -> None:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await stopping
         serve_runs(False)
+        await stop_room_progress()
         await wake.close()
         await spend_queue.stop()
         await close_authz_runtime()

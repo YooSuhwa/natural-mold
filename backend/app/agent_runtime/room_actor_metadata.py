@@ -2,9 +2,9 @@
 
 from uuid import UUID
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, case, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Load, joinedload, load_only, raiseload, selectinload
+from sqlalchemy.orm import Load, joinedload, load_only, raiseload, selectinload, with_expression
 
 from app.authz.broken_links import INCLUDE_BROKEN
 from app.authz.org_context import OrgContext
@@ -21,7 +21,7 @@ from app.models.tool import AgentToolLink, Tool
 _ACTOR_METADATA = "room_actor_metadata"
 
 
-def _capability_options() -> tuple[Load, ...]:
+def _capability_options(*, clock_approval: bool = False) -> tuple[Load, ...]:
     # The legacy planner follows each carrier's credential to compare its ownership.
     credential = load_only(
         Credential.id,
@@ -49,6 +49,13 @@ def _capability_options() -> tuple[Load, ...]:
         ),
         joinedload(Tool.credential).options(credential),
     )
+    if clock_approval:
+        tool = tool.options(
+            with_expression(
+                Tool.parameters,
+                case((Tool.definition_key == "builtin:current_datetime", Tool.parameters)),
+            )
+        )
     server = joinedload(McpTool.server).options(
         load_only(
             McpServer.id,
@@ -106,7 +113,12 @@ def _capability_options() -> tuple[Load, ...]:
 
 
 async def load_room_actor_metadata(
-    db: AsyncSession, context: OrgContext, actor_id: UUID, *, root: bool
+    db: AsyncSession,
+    context: OrgContext,
+    actor_id: UUID,
+    *,
+    root: bool,
+    clock_approval: bool = False,
 ) -> Agent | None:
     eligible = and_(
         Agent.org_id == context.org_id,
@@ -125,7 +137,7 @@ async def load_room_actor_metadata(
         Agent.archived_at,
         Agent.identity_mode,
     )
-    capabilities = _capability_options()
+    clock_fields = (Agent.middleware_configs,) if root and clock_approval else ()
     stmt = (
         select(Agent)
         .where(Agent.id == actor_id, eligible)
@@ -136,10 +148,11 @@ async def load_room_actor_metadata(
                 Agent.model_id,
                 Agent.llm_credential_id,
                 Agent.model_fallback_list,
+                *clock_fields,
                 raiseload=True,
             ),
             joinedload(Agent.model).load_only(Model.id, raiseload=True),
-            *capabilities,
+            *_capability_options(clock_approval=bool(clock_fields)),
         )
     )
     if root:
@@ -148,7 +161,7 @@ async def load_room_actor_metadata(
             *identity_columns, raiseload=True
         )
         if not runtime_access_enforced():
-            child = child.options(*capabilities)
+            child = child.options(*_capability_options())
         stmt = stmt.options(
             selectinload(Agent.sub_agent_links).options(
                 load_only(
@@ -161,7 +174,7 @@ async def load_room_actor_metadata(
     # authority refresh (including its child/link loads) in its own identity map keys.
     actor = await db.scalar(
         stmt.execution_options(
-            identity_token=_ACTOR_METADATA,
+            identity_token=f"{_ACTOR_METADATA}:clock" if clock_fields else _ACTOR_METADATA,
             populate_existing=True,
             autoflush=False,
             **{INCLUDE_BROKEN: True},

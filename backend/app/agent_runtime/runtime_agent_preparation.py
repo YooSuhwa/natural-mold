@@ -401,7 +401,7 @@ async def _prepare_agent(
         if cfg.run_path in ("chat", "channel") and cfg.runtime_profile == "standard"
         else None
     )
-    with archive_scope, chat_model_build(model_gate):
+    with archive_scope, chat_model_build(model_gate, room=cfg.room_execution):
         agent = runtime_attr("build_agent")(
             components.model,
             components.tools,

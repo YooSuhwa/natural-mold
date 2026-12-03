@@ -16,7 +16,12 @@ from app.models.room_journal import RoomCommandReceipt
 from app.models.room_work import RoomAssignment, RoomRequest
 
 
-def verify_room_instruction(row: RoomInstructionVersion, receipt: RoomCommandReceipt) -> None:
+def verify_room_instruction(
+    row: RoomInstructionVersion,
+    receipt: RoomCommandReceipt,
+    *,
+    file_version_ids: tuple[UUID, ...] = (),
+) -> None:
     """Verify the original admission. The caller checks current read authority separately."""
     if (
         receipt.operation != "room_instructions"
@@ -43,6 +48,7 @@ def verify_room_instruction(row: RoomInstructionVersion, receipt: RoomCommandRec
         target_id=row.id,
         target_version=row.version,
         audience="room",
+        instruction_file_version_ids=file_version_ids,
     )
     verify_room_text_digest(
         scope,
@@ -90,7 +96,12 @@ async def _approved_version(
         raise GateRejected(GateReason.STALE_POLICY)
     if lock_policy:
         await recheck_policy_dependencies(db, policy)
-    verify_room_instruction(version, admitted)
+    from app.services.room_file_materials import instruction_file_ids
+
+    files = await instruction_file_ids(
+        db, tenant_id=tenant_id, org_id=org_id, room_id=room_id, instruction_version_id=version.id
+    )
+    verify_room_instruction(version, admitted, file_version_ids=files)
     return version
 
 

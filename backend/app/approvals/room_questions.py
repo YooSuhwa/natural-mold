@@ -20,7 +20,10 @@ from app.approvals.inbox import InboxError
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command
 from app.authz.room_execution_context import RoomExecutionContext
-from app.authz.room_execution_scope import room_context_for_question
+from app.authz.room_execution_scope import (
+    room_context_for_question,
+    room_execution_preflight_current,
+)
 from app.database import platform_session, tenant_session
 from app.feature_settings import PROJECTS_ROOMS, effective_setting
 from app.models.conversation_run import ConversationRun
@@ -195,7 +198,13 @@ async def _answer(
     if setting.reason == "operator_stop":
         raise InboxError("room_question_not_found", "question not found", 404)
     interrupt = await _checked_interrupt(db, row, context)
-    _answer_entry(kind, interrupt, decision)
+    if decision.get("type") == "room_answer":
+        from app.services.room_answer_proof import verify_room_answer_decision
+
+        await verify_room_answer_decision(db, row, interrupt, decision, context=context)
+    else:
+        await _require_legacy_wait(db, row)
+        _answer_entry(kind, interrupt, decision)
     sealed = await admit_private_delivery(
         db, _identity(row), {**decision, "slot": _slot_digest(interrupt)}
     )
@@ -216,6 +225,81 @@ async def _answer(
     await db.flush()
 
 
+async def _require_legacy_wait(db: AsyncSession, row: RoomQuestionWait) -> None:
+    from app.guardrails.pinning import admission_policy_for_run
+    from app.models.room_journal import RoomMessageVersion
+
+    metadata = await db.scalar(
+        select(ConversationRun.metadata_json).where(
+            ConversationRun.id == row.run_id,
+            ConversationRun.conversation_id == row.conversation_id,
+        )
+    )
+    policy = admission_policy_for_run(metadata, row.tenant_id)
+    if policy is not None and policy.surface == "room_text":
+        raise _stale()
+    # A missing/corrupt runtime stamp must not turn a checked product input
+    # into a synthetic legacy fixture on the older structured-answer surface.
+    revision = RoomMessageVersion
+    protected_origin = (
+        select(RoomAssignment.id)
+        .join(
+            revision,
+            (revision.room_id == RoomAssignment.room_id)
+            & (revision.message_id == RoomAssignment.input_message_id)
+            & (revision.version == RoomAssignment.input_version),
+        )
+        .where(
+            RoomAssignment.id == row.assignment_id,
+            RoomAssignment.room_id == row.room_id,
+            revision.receipt_id.is_not(None),
+        )
+    )
+    if await db.scalar(select(protected_origin.exists())):
+        raise _stale()
+
+
+async def read_sealed_room_answer(
+    db: AsyncSession, row: RoomQuestionWait, *, context: RoomExecutionContext
+) -> dict[str, object]:
+    """Open the original sealed intent for the worker bound to this pending continuation."""
+    if (
+        not room_execution_preflight_current(db, context)
+        or context.access != "execute"
+        or (
+            context.question_id,
+            context.run_id,
+            context.assignment_id,
+            context.conversation_id,
+            context.user_id,
+            context.tenant_id,
+            context.org_id,
+        )
+        != (
+            row.id,
+            row.run_id,
+            row.assignment_id,
+            row.conversation_id,
+            row.target_user_id,
+            row.tenant_id,
+            row.org_id,
+        )
+        or row.status != "answered"
+    ):
+        raise _stale()
+    blob = await db.scalar(
+        select(RoomQuestionWait.answer_encrypted).where(
+            RoomQuestionWait.id == row.id, RoomQuestionWait.status == "answered"
+        )
+    )
+    if blob is None:
+        raise _stale()
+    answer = await open_delivery(db, _identity(row), blob)
+    if not isinstance(answer, dict):
+        raise _stale()
+    return dict(answer)
+
+
 async def load_room_answer(
     db: AsyncSession, assignment_id: UUID, *, wait_id: UUID | None = None
 ) -> tuple[RoomQuestionWait, InputRespondParams] | None:
@@ -232,20 +316,19 @@ async def load_room_answer(
     if len(ids) != 1:
         raise _stale()
     context = await room_context_for_question(db, ids[0], stage="resume")
-    row, sealed = (
-        await db.execute(
-            select(RoomQuestionWait, RoomQuestionWait.answer_encrypted).where(
-                RoomQuestionWait.id == ids[0]
-            )
-        )
-    ).one()
-    if sealed is None:
-        raise _stale()
+    row = await db.get_one(RoomQuestionWait, ids[0])
     interrupt = await _checked_interrupt(db, row, context)
-    answer = await open_delivery(db, _identity(row), sealed)
-    if not isinstance(answer, dict) or answer.pop("slot", None) != _slot_digest(interrupt):
+    answer = await read_sealed_room_answer(db, row, context=context)
+    if answer.get("slot") != _slot_digest(interrupt):
         raise _stale()
-    entry = _answer_entry(row.kind, interrupt, answer)
+    if answer.get("type") == "room_answer":
+        from app.services.room_answer_proof import verify_room_answer_decision
+
+        entry = await verify_room_answer_decision(db, row, interrupt, answer, context=context)
+    else:
+        await _require_legacy_wait(db, row)
+        answer.pop("slot")
+        entry = _answer_entry(row.kind, interrupt, answer)
     return row, InputRespondParams(responses=[entry])
 
 

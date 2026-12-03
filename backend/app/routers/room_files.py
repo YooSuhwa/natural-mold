@@ -11,10 +11,17 @@ from app.authz.policies import RES, ResourcePolicy, authz_policy
 from app.conversation_gate.room_files import MAX_ROOM_FILE_BYTES, InspectedRoomFile
 from app.exceptions import AppError
 from app.routers.rooms import CSRF, DB, Authz, Context
-from app.schemas.room_files import PublishRoomFile, RoomFilePage, RoomFileView
+from app.schemas.room_files import (
+    PublishRoomFile,
+    RenameRoomFile,
+    RoomFilePage,
+    RoomPublishedFilePage,
+    RoomPublishedFileView,
+)
 from app.services import room_file_candidates as candidates
 from app.services import room_file_publications as files
 from app.services.room_file_access import access_file_room
+from app.services.room_file_names import rename_file
 
 router = APIRouter(prefix="/api/rooms/{room_id}/files", tags=["room-files"])
 CommandId = Annotated[UUID, Header(alias="X-Client-Request-Id")]
@@ -35,7 +42,7 @@ READ_RESPONSES: dict[int | str, dict[str, Any]] = {
     503: {"description": "The content policy or storage provider is unavailable."},
 }
 PUBLICATION_RESPONSES: dict[int | str, dict[str, Any]] = {
-    200: {"model": RoomFileView, "description": "Previously published file version."},
+    200: {"model": RoomPublishedFileView, "description": "Previously published file version."},
     404: {"description": "Room or file unavailable to the current member."},
     409: {"description": "Conflicting command or file version."},
     422: {"description": "Invalid input or file blocked by the current content policy."},
@@ -74,9 +81,11 @@ def _download(value: InspectedRoomFile, *, attachment: bool) -> Response:
 @authz_policy(_policy("can_view"))
 async def list_approved(
     room_id: UUID, response: Response, db: DB, context: Context, authz: Authz
-) -> RoomFilePage:
+) -> RoomPublishedFilePage:
     response.headers["Cache-Control"] = NO_STORE
-    return RoomFilePage(items=await files.list_files(db, context, room_id=room_id, authz=authz))
+    return RoomPublishedFilePage(
+        items=await files.list_files(db, context, room_id=room_id, authz=authz)
+    )
 
 
 @router.post(
@@ -110,7 +119,7 @@ async def register(
     ],
     file_id: Annotated[UUID | None, Header(alias="X-Room-File-Id")] = None,
     expected_version: Annotated[int | None, Header(ge=1, alias="X-Expected-Version")] = None,
-) -> RoomFileView:
+) -> RoomPublishedFileView:
     _, received_member_period_id = await access_file_room(
         db, context, room_id, "can_edit_room", authz=authz
     )
@@ -187,7 +196,7 @@ async def publish(
     context: Context,
     authz: Authz,
     csrf: CSRF,
-) -> RoomFileView:
+) -> RoomPublishedFileView:
     item, created = await files.publish_candidate(
         db,
         context,
@@ -211,6 +220,33 @@ async def preview(
         await files.file_content(db, context, room_id=room_id, version_id=version_id, authz=authz),
         attachment=False,
     )
+
+
+@router.post(
+    "/{version_id}/rename",
+    status_code=201,
+    responses={
+        **PUBLICATION_RESPONSES,
+        200: {"model": RoomPublishedFileView, "description": "Previously renamed file version."},
+    },
+)
+@authz_policy(_policy("can_edit_room"))
+async def rename(
+    room_id: UUID,
+    version_id: UUID,
+    body: RenameRoomFile,
+    response: Response,
+    db: DB,
+    context: Context,
+    authz: Authz,
+    csrf: CSRF,
+) -> RoomPublishedFileView:
+    item, created = await rename_file(
+        db, context, room_id=room_id, version_id=version_id, body=body, authz=authz
+    )
+    response.status_code = 201 if created else 200
+    response.headers["Cache-Control"] = NO_STORE
+    return item
 
 
 @router.get("/{version_id}/download", response_class=Response, responses=READ_RESPONSES)

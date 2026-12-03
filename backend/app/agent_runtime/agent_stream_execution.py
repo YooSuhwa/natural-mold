@@ -27,6 +27,7 @@ from app.agent_runtime.run_start_events import excluded_capabilities_of
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_dispatch_guard import guard_stream_config
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
@@ -121,6 +122,10 @@ async def _stream_with_secrets(
     wrap prepare + the full stream without nesting the existing hook /
     langfuse try/finally inside an extra indentation level.
     """
+
+    # Product Room text is checked and projected only by the native protocol stream.
+    if cfg.room_text_only:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
     # stream_input이 ``_USE_PREPPED_LC_MESSAGES`` sentinel이면 변환된 lc_messages를
     # 그대로 입력으로 사용 (execute path). 빈 리스트는 None으로 폴백 — LangGraph

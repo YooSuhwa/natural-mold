@@ -1,5 +1,6 @@
 """Point-in-time audience and content checks shared by rooms' file readers and writers."""
 
+from dataclasses import dataclass
 from typing import Literal, cast
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from app.conversation_gate.room_files import (
     RoomFileScope,
     inspect_room_file,
 )
+from app.exceptions import AppError
 from app.models.room import Room, RoomFileVersion
 from app.models.room_file import RoomFileCandidate, RoomFileObject, RoomFilePublication
 from app.schemas.room_files import RoomFileView
@@ -53,6 +55,48 @@ async def access_file_room(
     if rooms_multiplayer(service):
         await require_room_revocations_clear(db, actor, (f"room:{room_id}",))
     return room, period
+
+
+@dataclass(frozen=True, slots=True)
+class RoomFileRevokeCapability:
+    all_versions: bool = False
+    own_user_id: UUID | None = None
+
+    def allows(self, approved_by: UUID) -> bool:
+        return self.all_versions or self.own_user_id == approved_by
+
+
+async def file_revoke_scope(
+    db: AsyncSession,
+    actor: OrgContext,
+    room_id: UUID,
+    *,
+    authz: AuthzService | None = None,
+) -> tuple[RoomFileRevokeCapability, UUID]:
+    service = authz or current_authz()
+    if rooms_multiplayer(service):
+        _, period = await access_file_room(db, actor, room_id, "can_revoke", authz=service)
+        return RoomFileRevokeCapability(all_versions=True), period
+    room, period = await access_file_room(db, actor, room_id, "can_view", authz=service)
+    if room.user_id != actor.user_id:
+        raise room_not_found()
+    return RoomFileRevokeCapability(own_user_id=actor.user_id), period
+
+
+async def file_revoke_capability(
+    db: AsyncSession,
+    actor: OrgContext,
+    room_id: UUID,
+    *,
+    authz: AuthzService | None = None,
+) -> RoomFileRevokeCapability:
+    try:
+        capability, _ = await file_revoke_scope(db, actor, room_id, authz=authz)
+        return capability
+    except AppError as error:
+        if error.status in (403, 404):
+            return RoomFileRevokeCapability()
+        raise
 
 
 def file_scope(

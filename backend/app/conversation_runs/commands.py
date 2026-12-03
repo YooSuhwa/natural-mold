@@ -32,6 +32,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
+from app.conversation_gate.room_resume import CheckedRoomResume
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
@@ -321,6 +322,8 @@ async def prepare_command(
         answer = await _respond_input(
             db, command, conversation=conversation, context=context, cfg=cfg
         )
+        if isinstance(answer, CheckedRoomResume):
+            return PreparedCommand(answer.payload, answer.configure)
         return PreparedCommand(answer)
     if command.legacy:
         return await _legacy_fork(db, command, conversation=conversation, context=context)

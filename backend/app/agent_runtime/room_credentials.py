@@ -84,7 +84,15 @@ async def recheck_room_actor(
     from app.agent_runtime.room_resource_connections import recheck_resource_connections
 
     with fresh_run_decision_scope(consistency="HIGHER_CONSISTENCY"):
-        plan = await room_actor_access(db, context, policy.identity)
+        plan = await room_actor_access(
+            db,
+            context,
+            policy.identity,
+            clock_approval=any(
+                entry.clock_policy_digest is not None or entry.news_policy_digest is not None
+                for entry in policy.tools
+            ),
+        )
         await recheck_model_connections(
             db, plan.agent, AgentCredentialAccess(context, policy.identity), policy.models
         )
@@ -137,9 +145,14 @@ def prepared_room_actor_policy(
 
 
 def room_actor_digests(policies: Mapping[str, RoomActorPolicy]) -> dict[str, str]:
-    return {
-        f"room_actor:{path}": hashlib.sha256(
-            json.dumps(asdict(policy), sort_keys=True, default=str, separators=(",", ":")).encode()
-        ).hexdigest()
-        for path, policy in policies.items()
-    }
+    digests = {}
+    for path, policy in policies.items():
+        payload = asdict(policy)
+        for tool in payload["tools"]:
+            # Leases created before checked Room controls did not serialize these fields.
+            for field in ("clock_policy_digest", "news_policy_digest"):
+                if tool[field] is None:
+                    del tool[field]
+        encoded = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode()
+        digests[f"room_actor:{path}"] = hashlib.sha256(encoded).hexdigest()
+    return digests

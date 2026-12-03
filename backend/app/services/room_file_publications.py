@@ -14,6 +14,7 @@ from app.authz.service import AuthzService
 from app.conversation_gate.policy import GatePolicy, read_room_publication_policy
 from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.conversation_gate.room_files import (
+    FileOperation,
     InspectedRoomFile,
     inspect_room_file,
     require_checked_file,
@@ -23,10 +24,11 @@ from app.exceptions import AppError, ConflictError
 from app.models.room import Room, RoomFileVersion
 from app.models.room_file import RoomFileCandidate, RoomFilePublication
 from app.models.room_journal import RoomCommandReceipt
-from app.schemas.room_files import RoomFileView
+from app.schemas.room_files import RoomFileView, RoomPublishedFileView
 from app.services.room_audit import record_room_event
 from app.services.room_file_access import (
     access_file_room,
+    file_revoke_scope,
     file_scope,
     file_view,
     inspect_stored_file,
@@ -73,7 +75,7 @@ async def _published(
     return version, record
 
 
-async def visible_file(
+async def visible_file_metadata(
     db: AsyncSession,
     actor: OrgContext,
     *,
@@ -93,7 +95,7 @@ async def visible_file(
 
 async def list_files(
     db: AsyncSession, actor: OrgContext, *, room_id: UUID, authz: AuthzService | None = None
-) -> list[RoomFileView]:
+) -> list[RoomPublishedFileView]:
     await access_file_room(db, actor, room_id, "can_view", authz=authz)
     policy = await read_room_publication_policy(db, actor.tenant_id)
     pairs = await db.execute(
@@ -101,7 +103,68 @@ async def list_files(
             RoomFileVersion.created_at.desc(), RoomFileVersion.id.desc()
         )
     )
-    return [file_view(ver, pub.sha256) for ver, pub in pairs.tuples()]
+    return await _public_views(db, actor, room_id, list(pairs.tuples()), authz)
+
+
+async def _public_views(
+    db: AsyncSession,
+    actor: OrgContext,
+    room_id: UUID,
+    pairs: list[tuple[RoomFileVersion, RoomFilePublication]],
+    authz: AuthzService | None,
+) -> list[RoomPublishedFileView]:
+    from app.services.room_file_attribution import published_file_views
+
+    visible = await visible_file_ids(
+        db, actor, room_id=room_id, version_ids={file.id for file, _ in pairs}, authz=authz
+    )
+    selected = [(file, publication) for file, publication in pairs if file.id in visible]
+    views = await published_file_views(db, actor, room_id=room_id, pairs=selected, authz=authz)
+    if not views:
+        return []
+    # Reconfirm version withdrawal after the recipient-specific author and work checks.
+    policy = await read_room_publication_policy(db, actor.tenant_id)
+    remaining = set(
+        await db.scalars(
+            _visible_versions(actor, room_id, policy)
+            .with_only_columns(RoomFileVersion.id)
+            .where(RoomFileVersion.id.in_([view.id for view in views]))
+        )
+    )
+    return [view for view in views if view.id in remaining]
+
+
+async def visible_file(
+    db: AsyncSession,
+    actor: OrgContext,
+    *,
+    room_id: UUID,
+    version_id: UUID,
+    authz: AuthzService | None = None,
+) -> RoomPublishedFileView | None:
+    try:
+        await access_file_room(db, actor, room_id, "can_view", authz=authz)
+        pair = await _published(db, actor, room_id, version_id)
+        result = await _public_views(db, actor, room_id, [pair], authz)
+    except AppError as exc:
+        if exc.status not in (403, 404):
+            raise
+        return None
+    return result[0] if result else None
+
+
+async def published_version(
+    db: AsyncSession,
+    actor: OrgContext,
+    *,
+    room_id: UUID,
+    version_id: UUID,
+    authz: AuthzService | None = None,
+) -> RoomPublishedFileView:
+    item = await visible_file(db, actor, room_id=room_id, version_id=version_id, authz=authz)
+    if item is None:
+        raise room_not_found()
+    return item
 
 
 def _visible_versions(
@@ -183,10 +246,25 @@ class _FileCommand:
     file_id: UUID | None = None
     expected_version: int | None = None
     candidate_id: UUID | None = None
+    rename_source_id: UUID | None = None
 
     @property
     def operation(self) -> str:
+        if self.rename_source_id:
+            return "room_rename_file"
         return "room_publish_file" if self.candidate_id else "room_register_file"
+
+    @property
+    def file_operation(self) -> FileOperation:
+        if self.rename_source_id:
+            return "rename"
+        return "publish" if self.candidate_id else "upload"
+
+    @property
+    def audit_action(self) -> str:
+        if self.rename_source_id:
+            return "room.file_rename"
+        return "room.file_publish" if self.candidate_id else "room.file_register"
 
     @property
     def permission(self) -> str:
@@ -203,7 +281,9 @@ async def _replay(
     saved = (receipt.result or {}).get("fileVersionId")
     if not isinstance(saved, str):
         raise room_not_found()
-    value = await visible_file(db, actor, room_id=room_id, version_id=UUID(saved), authz=authz)
+    value = await visible_file_metadata(
+        db, actor, room_id=room_id, version_id=UUID(saved), authz=authz
+    )
     if value is None:
         raise room_not_found()
     return value
@@ -237,6 +317,60 @@ async def _prior(
     return period, await _replay(db, actor, room_id, old, authz) if old else None
 
 
+async def _next_version(
+    db: AsyncSession,
+    actor: OrgContext,
+    room_id: UUID,
+    cmd: _FileCommand,
+    period: UUID,
+    policy: GatePolicy,
+) -> int:
+    if cmd.file_id is None:
+        return 1
+    # Compare the version presented to the editor, while reserving every historical number.
+    visible = (
+        _visible_versions(actor, room_id, policy)
+        .with_only_columns(func.max(RoomFileVersion.version))
+        .where(RoomFileVersion.file_id == cmd.file_id)
+        .correlate(None)
+        .scalar_subquery()
+    )
+    current, highest = (
+        await db.execute(
+            select(visible, func.max(RoomFileVersion.version)).where(
+                RoomFileVersion.room_id == room_id, RoomFileVersion.file_id == cmd.file_id
+            )
+        )
+    ).one()
+    if current is None or highest is None:
+        raise room_not_found()
+    if current == cmd.expected_version:
+        return highest + 1
+    # A concurrent copy with this exact command may already have advanced the file.
+    existing = await lookup_command(
+        db,
+        actor,
+        room_id=room_id,
+        command_id=cmd.id,
+        operation=cmd.operation,
+        payload=cmd.payload,
+        member_period_id=period,
+    )
+    if existing is None:
+        raise _changed()
+    return highest + 1
+
+
+@dataclass(frozen=True)
+class _PublicationTarget:
+    room: Room
+    period: UUID
+    policy: GatePolicy
+    candidate: RoomFileCandidate | None
+    version: int
+    attribution_id: UUID | None
+
+
 async def _store_publication(
     db: AsyncSession,
     actor: OrgContext,
@@ -246,15 +380,13 @@ async def _store_publication(
     initial_period: UUID,
     authz: AuthzService | None,
 ) -> tuple[RoomFileView, bool]:
-    async def validate() -> tuple[Room, UUID, GatePolicy, RoomFileCandidate | None]:
+    async def validate() -> _PublicationTarget:
         room = await lock_room_command(db, actor, room_id)
         _, period = await access_file_room(db, actor, room_id, cmd.permission, authz=authz)
         if period != initial_period:
             raise room_not_found()
         policy = await read_room_text_policy(db, actor.tenant_id)
-        scope = file_scope(
-            actor, room_id, "publish" if cmd.candidate_id else "upload", cmd.candidate_id or cmd.id
-        )
+        scope = file_scope(actor, room_id, cmd.file_operation, cmd.candidate_id or cmd.id)
         require_checked_file(
             checked,
             scope=scope,
@@ -274,13 +406,37 @@ async def _store_publication(
                 checked.size,
             ):
                 raise _changed()
-        return room, period, policy, candidate
+        attribution_id = None
+        if cmd.rename_source_id:
+            from app.services.room_file_attribution import attribution_version_id
+
+            source, original = await _published(db, actor, room_id, cmd.rename_source_id)
+            if (
+                source.file_id,
+                source.version,
+                source.media_type,
+                source.byte_size,
+                original.sha256,
+            ) != (
+                cmd.file_id,
+                cmd.expected_version,
+                checked.media_type,
+                checked.size,
+                checked.sha256,
+            ):
+                raise _changed()
+            attribution_id = await attribution_version_id(
+                db, actor, version=source, publication=original
+            )
+        version = await _next_version(db, actor, room_id, cmd, period, policy)
+        return _PublicationTarget(room, period, policy, candidate, version, attribution_id)
 
     await db.commit()
     async with stage_file_object(
         db, actor, room_id=room_id, checked=checked, before_put=validate
     ) as obj:
-        room, period, policy, candidate = await validate()
+        target = await validate()
+        candidate, policy, version = target.candidate, target.policy, target.version
         await retain_staged_object(db, obj)
         receipt, replayed = await claim_command(
             db,
@@ -289,7 +445,7 @@ async def _store_publication(
             command_id=cmd.id,
             operation=cmd.operation,
             payload=cmd.payload,
-            member_period_id=period,
+            member_period_id=target.period,
         )
         if replayed:
             return await _replay(db, actor, room_id, receipt, authz), False
@@ -301,7 +457,7 @@ async def _store_publication(
                 )
             )
             if prior:
-                view = await visible_file(
+                view = await visible_file_metadata(
                     db, actor, room_id=room_id, version_id=prior.id, authz=authz
                 )
                 if view is None:
@@ -317,18 +473,6 @@ async def _store_publication(
                 )
                 await db.commit()
                 return view, False
-        version = 1
-        if cmd.file_id:
-            last = await db.scalar(
-                select(func.max(RoomFileVersion.version)).where(
-                    RoomFileVersion.room_id == room_id, RoomFileVersion.file_id == cmd.file_id
-                )
-            )
-            if last is None:
-                raise room_not_found()
-            if cmd.expected_version != last:
-                raise _changed()
-            version = last + 1
         ver = RoomFileVersion(
             id=uuid4(),
             tenant_id=actor.tenant_id,
@@ -374,17 +518,22 @@ async def _store_publication(
             policy_version=policy.version,
             object_version=ver.version,
         )
-        await finish_command(
-            db,
-            receipt,
-            {"fileId": str(ver.file_id), "fileVersionId": str(ver.id), "version": ver.version},
-        )
+        result: dict[str, object] = {
+            "fileId": str(ver.file_id),
+            "fileVersionId": str(ver.id),
+            "version": ver.version,
+        }
+        audit: dict[str, object] = {"file_version_id": str(ver.id), "version": ver.version}
+        if target.attribution_id is not None:
+            result["attributionFileVersionId"] = str(target.attribution_id)
+            audit["source_file_version_id"] = str(cmd.rename_source_id)
+        await finish_command(db, receipt, result)
         await record_room_event(
             db,
-            room,
+            target.room,
             actor.user_id,
-            "room.file_publish" if candidate else "room.file_register",
-            {"file_version_id": str(ver.id), "version": ver.version},
+            cmd.audit_action,
+            audit,
         )
         view = file_view(ver, pub.sha256)
         await db.commit()
@@ -404,7 +553,7 @@ async def register_file(
     expected_version: int | None = None,
     received_member_period_id: UUID | None = None,
     authz: AuthzService | None = None,
-) -> tuple[RoomFileView, bool]:
+) -> tuple[RoomPublishedFileView, bool]:
     cmd = _FileCommand(
         command_id,
         {
@@ -421,7 +570,9 @@ async def register_file(
         db, actor, room_id, cmd, authz, received_member_period_id=received_member_period_id
     )
     if prior is not None:
-        return prior, False
+        return await published_version(
+            db, actor, room_id=room_id, version_id=prior.id, authz=authz
+        ), False
     policy = await read_room_text_policy(db, actor.tenant_id)
     await db.commit()
     checked = await inspect_room_file(
@@ -432,7 +583,10 @@ async def register_file(
         content=content,
         direction="ingress",
     )
-    return await _store_publication(db, actor, room_id, cmd, checked, period, authz)
+    saved, created = await _store_publication(db, actor, room_id, cmd, checked, period, authz)
+    return await published_version(
+        db, actor, room_id=room_id, version_id=saved.id, authz=authz
+    ), created
 
 
 async def publish_candidate(
@@ -444,7 +598,7 @@ async def publish_candidate(
     command_id: UUID,
     expected_sha256: str,
     authz: AuthzService | None = None,
-) -> tuple[RoomFileView, bool]:
+) -> tuple[RoomPublishedFileView, bool]:
     cmd = _FileCommand(
         command_id,
         {"candidate_id": str(candidate_id), "sha256": expected_sha256},
@@ -452,14 +606,19 @@ async def publish_candidate(
     )
     period, prior = await _prior(db, actor, room_id, cmd, authz)
     if prior is not None:
-        return prior, False
+        return await published_version(
+            db, actor, room_id=room_id, version_id=prior.id, authz=authz
+        ), False
     await read_room_text_policy(db, actor.tenant_id)
     checked = await candidate_content(
         db, actor, room_id=room_id, version_id=candidate_id, publishing=True, authz=authz
     )
     if checked.sha256 != expected_sha256:
         raise _changed()
-    return await _store_publication(db, actor, room_id, cmd, checked, period, authz)
+    saved, created = await _store_publication(db, actor, room_id, cmd, checked, period, authz)
+    return await published_version(
+        db, actor, room_id=room_id, version_id=saved.id, authz=authz
+    ), created
 
 
 async def revoke_file(
@@ -474,7 +633,27 @@ async def revoke_file(
     from datetime import UTC, datetime
 
     room = await lock_room_command(db, actor, room_id)
-    _, period = await access_file_room(db, actor, room_id, "can_revoke", authz=authz)
+    capability, period = await file_revoke_scope(db, actor, room_id, authz=authz)
+    pair = (
+        (
+            await db.execute(
+                select(RoomFileVersion, RoomFilePublication)
+                .join(RoomFilePublication, RoomFilePublication.id == RoomFileVersion.id)
+                .where(
+                    RoomFileVersion.id == version_id,
+                    RoomFileVersion.room_id == room_id,
+                    RoomFilePublication.room_id == room_id,
+                    RoomFilePublication.org_id == actor.org_id,
+                    RoomFilePublication.tenant_id == actor.tenant_id,
+                )
+            )
+        )
+        .tuples()
+        .one_or_none()
+    )
+    if pair is None or not capability.allows(pair[1].approved_by):
+        raise room_not_found()
+    version, record = pair
     receipt, old = await claim_command(
         db,
         actor,
@@ -486,24 +665,8 @@ async def revoke_file(
     )
     if old:
         return
-    pair = (
-        (
-            await db.execute(
-                select(RoomFileVersion, RoomFilePublication)
-                .join(RoomFilePublication, RoomFilePublication.id == RoomFileVersion.id)
-                .where(
-                    RoomFileVersion.id == version_id,
-                    RoomFileVersion.room_id == room_id,
-                    RoomFileVersion.revoked_at.is_(None),
-                )
-            )
-        )
-        .tuples()
-        .one_or_none()
-    )
-    if pair is None:
+    if version.revoked_at is not None:
         raise room_not_found()
-    version, record = pair
     version.revoked_at = datetime.now(UTC)
     await append_event(
         db,

@@ -264,8 +264,15 @@ def with_connection_guard(
 ) -> list[Any]:
     """``middleware`` plus the run's guard while run types are enforced (else unchanged)."""
 
-    if cfg.access_plan is None or not runtime_access_enforced():
+    if cfg.access_plan is None:
         return middleware
+    if not runtime_access_enforced():
+        from app.agent_runtime.room_news_connection import is_room_news_tool
+
+        # This one Room tool explicitly requires the ordinary personal connection guard,
+        # including when the organization still authorizes runtime links in legacy mode.
+        if mode != "interrupt" or not any(is_room_news_tool(tool) for tool in tools):
+            return middleware
     policy = build_connection_guard_policy(cfg, tools, mode=mode)
     return [*middleware, ConnectionGuardMiddleware(policy)]
 

@@ -52,6 +52,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
     from app.jobs import wake
     from app.scheduler import release_scheduler_leader, stop_scheduler
     from app.services.conversation_run_worker import get_run_task_registry
+    from app.services.room_progress_dispatcher import stop_room_progress
     from app.services.skill_evaluation_worker import skill_evaluation_worker
     from app.services.spend_writer import spend_queue
 
@@ -75,6 +76,7 @@ async def shutdown_runtime_resources() -> list[BaseException]:
         (
             ("skill_worker", close_skill_worker),
             ("run_registry", close_run_registry),
+            ("room_progress", stop_room_progress),
             ("brokers", close_brokers),
             ("scheduler", close_scheduler),
             ("spend_queue", spend_queue.stop),

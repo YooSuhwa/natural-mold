@@ -96,6 +96,8 @@ _SEPARATE_FIELDS = frozenset(
         "resolved_model_credential_version",
         "model_default_credential_id",
         "room_skill_connections",
+        "room_instructions",
+        "room_resume_signature",
         "access_plan",
         "tool_grants",
         "secret_values",
@@ -121,6 +123,7 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
     if (
         cfg.runtime_profile != "standard"
         or cfg.run_path != "chat"
+        or cfg.room_resume_signature is not None
         or not cfg.guardrail_resolved
         or not cfg.agent_id
         or cfg.user_id != str(cfg.org_context.user_id)
@@ -152,6 +155,9 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         for field in fields(cfg)
         if field.name not in _SEPARATE_FIELDS
     }
+    if cfg.room_instructions is not None:
+        # Older turns did not include an instruction field in their recoverable configuration.
+        values["room_instructions"] = cfg.room_instructions
     if attachments is not None:
         # Only the application's scoped, lazy upload reader can be reconstructed.
         # Keep legacy digests (where attachment_inputs is None) byte for byte.

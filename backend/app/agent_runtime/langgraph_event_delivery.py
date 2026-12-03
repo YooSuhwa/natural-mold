@@ -33,6 +33,7 @@ from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate import JOURNAL_POLICY_VERSION
 from app.conversation_gate.native_delivery import NativeOutputGate
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_control_protocol import RoomControls
 
 logger = logging.getLogger(__name__)
 _FLUSH_BATCH_SIZE = 32
@@ -63,6 +64,7 @@ class ProtocolEventDelivery:
         journal_interval: float | None = None,
         output_policy: GatePolicy | None = None,
         thread_id: str | None = None,
+        room_tools: RoomControls = frozenset(),
         msg_id_sink: list[str] | None = None,
     ) -> None:
         self.run_id = run_id
@@ -72,7 +74,9 @@ class ProtocolEventDelivery:
         if output_policy is not None and output_policy.project_output:
             if thread_id is None:
                 raise ValueError("Protected output requires a conversation identity")
-            self._output_gate = NativeOutputGate(output_policy, run_id=run_id, thread_id=thread_id)
+            self._output_gate = NativeOutputGate(
+                output_policy, run_id=run_id, thread_id=thread_id, room_tools=room_tools
+            )
             self._policy_version = output_policy.version
         self.trace_sink = trace_sink
         self.broker = broker

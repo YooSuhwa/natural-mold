@@ -17,6 +17,7 @@ from app.authz.room_execution_provenance import (
     ApprovalStage,
     ExecutionEntry,
     load_execution_rows,
+    load_run_control_version,
 )
 from app.authz.service import AuthzService
 from app.models.agent import Agent
@@ -200,6 +201,7 @@ async def _resolve(
         assignment_id=assignment.id,
         attempt_no=assignment.attempt_no,
         instruction_version_id=assignment.instruction_version_id,
+        control_version=await load_run_control_version(db, run) if run is not None else None,
         binding_id=binding.id,
         conversation_id=binding.conversation_id,
         agent_id=assignment.agent_id,

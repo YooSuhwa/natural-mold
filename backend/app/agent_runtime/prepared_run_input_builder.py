@@ -288,7 +288,18 @@ def build_preparation_inputs(
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
     # Nobody answers in an independent job's hidden conversation: its child asks through
     # approvals shown on the parent conversation, never by waiting for typed input (C1).
+    from app.agent_runtime.tools.room_question import room_ask_user
+    from app.conversation_gate.room_question_fields import room_question_runtime_enabled
+
     interactive = not (trigger or cfg.independent_job or cfg.room_text_only)
+    question_tool = bindings.ask_user_tool if interactive else None
+    if (
+        not trigger
+        and not cfg.independent_job
+        and cfg.room_controls_enabled
+        and room_question_runtime_enabled(cfg.conversation_gate)
+    ):
+        question_tool = room_ask_user
     if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     if skills_prefix is not None:
@@ -314,7 +325,7 @@ def build_preparation_inputs(
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
-        ask_user_tool=bindings.ask_user_tool if interactive else None,
+        ask_user_tool=question_tool,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (

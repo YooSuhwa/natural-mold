@@ -1,0 +1,130 @@
+"""Recipient-scoped Room observation and recovery. GETs never submit a command."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Annotated, Any, cast
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+from app.authz.client import AuthzUnavailable
+from app.authz.org_context import OrgContext
+from app.authz.policies import RES, authz_policy
+from app.dependencies import access_expires_at, get_current_user, get_db, get_org_context
+from app.exceptions import AppError
+from app.schemas.room_timeline import RoomTimelineSnapshot
+from app.services.room_timeline_stream_capacity import RoomStreamBusy
+from app.services.room_timeline_transport import RoomTimelineTransport
+
+router = APIRouter(prefix="/api/rooms/{room_id}", tags=["rooms"])
+_READ = RES("room", "can_view", param="room_id", min_visible="can_view")
+PageSize = Annotated[int, Query(ge=1, le=100)]
+Cursor = Annotated[str | None, Query()]
+_SSE_RESPONSE: dict[int | str, dict[str, Any]] = {
+    200: {"description": "Room observation", "content": {"text/event-stream": {}}}
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Admission:
+    reader: RoomTimelineTransport
+    actor: OrgContext
+    expires: int
+
+
+async def _opening(request: Request) -> AsyncIterator[Admission]:
+    reader = cast("RoomTimelineTransport", request.app.state.room_timeline)
+    capacity = reader.hub.capacity
+    try:
+        async with capacity.opening():
+            async with capacity.database(), asynccontextmanager(get_db)() as db:
+                user = await get_current_user(request, db)
+                actor = await get_org_context(request, user, db)
+                expires = access_expires_at(request, user.id)
+            async with capacity.actor(actor.tenant_id, actor.user_id):
+                yield Admission(reader, actor, expires)
+    except RoomStreamBusy as exc:
+        raise HTTPException(
+            exc.status, detail={"code": "ROOM_READ_BUSY"}, headers={"Retry-After": "1"}
+        ) from None
+    except (AuthzUnavailable, DisconnectionError, InterfaceError, OperationalError, PoolTimeout):
+        raise _read_unavailable() from None
+    except AppError as exc:
+        if exc.status != 503:
+            raise
+        raise _read_unavailable() from None
+
+
+def _read_unavailable() -> HTTPException:
+    return HTTPException(
+        503, detail={"code": "AG_UI_READ_UNAVAILABLE"}, headers={"Retry-After": "1"}
+    )
+
+
+Read = Annotated[Admission, Depends(_opening, scope="function")]
+
+
+@router.get("/snapshot", response_model=RoomTimelineSnapshot, response_model_exclude_none=True)
+@authz_policy(_READ)
+async def room_snapshot(
+    room_id: UUID, opened: Read, response: Response, limit: PageSize = 50
+) -> RoomTimelineSnapshot:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.snapshot(opened.actor, opened.expires, room_id, None, limit=limit)
+
+
+@router.get(
+    "/assignments/{assignment_id}/snapshot",
+    response_model=RoomTimelineSnapshot,
+    response_model_exclude_none=True,
+)
+@authz_policy(_READ)
+async def assignment_snapshot(
+    room_id: UUID, assignment_id: UUID, opened: Read, response: Response, limit: PageSize = 50
+) -> RoomTimelineSnapshot:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.snapshot(
+        opened.actor, opened.expires, room_id, assignment_id, limit=limit
+    )
+
+
+@router.get("/history", response_model=RoomTimelineSnapshot, response_model_exclude_none=True)
+@authz_policy(_READ)
+async def room_history(
+    room_id: UUID,
+    opened: Read,
+    response: Response,
+    before: Cursor = None,
+    around: UUID | None = None,
+    limit: PageSize = 50,
+) -> RoomTimelineSnapshot:
+    response.headers["Cache-Control"] = "private, no-store"
+    if before and around:
+        raise AppError("ROOM_PAGE_CONFLICT", "조회할 위치를 하나만 지정해 주세요.", status=422)
+    return await opened.reader.snapshot(
+        opened.actor, opened.expires, room_id, None, before=before, around=around, limit=limit
+    )
+
+
+@router.get("/ag-ui", response_class=StreamingResponse, responses=_SSE_RESPONSE)
+@authz_policy(_READ)
+async def room_observation(room_id: UUID, opened: Read, after: Cursor = None) -> StreamingResponse:
+    return await opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)
+
+
+@router.get(
+    "/assignments/{assignment_id}/ag-ui", response_class=StreamingResponse, responses=_SSE_RESPONSE
+)
+@authz_policy(_READ)
+async def assignment_observation(
+    room_id: UUID, assignment_id: UUID, opened: Read, after: Cursor = None
+) -> StreamingResponse:
+    return await opened.reader.observe(
+        opened.actor, opened.expires, room_id, assignment_id, after=after
+    )

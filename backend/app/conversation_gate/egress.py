@@ -59,7 +59,11 @@ def protects_storage_path(run_path: str) -> bool:
 def execution_output_policy(cfg: AgentConfig, moldy_source: str) -> GatePolicy | None:
     if cfg.room_text_only and (
         cfg.room_execution is None
-        or moldy_source not in {"chat", "start"}
+        or moldy_source not in {"chat", "start", "resume"}
+        or (
+            moldy_source == "resume"
+            and not (cfg.room_controls_enabled and cfg.room_resume_signature)
+        )
         or cfg.run_path != "chat"
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)

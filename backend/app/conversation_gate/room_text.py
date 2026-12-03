@@ -35,6 +35,7 @@ from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 from app.services.tenants.versioning import etag
 
 _PROOF_KEY: Final = secrets.token_bytes(32)
+FollowupPlacement = Literal["queued", "next_attempt", "running", "held"]
 
 
 def room_text_commands_available() -> bool:
@@ -56,7 +57,7 @@ class RoomTextScope:
     member_period_id: UUID
     command_id: UUID
     command_digest: str = field(repr=False)
-    operation: Literal["post", "edit", "instructions", "name", "purpose"]
+    operation: Literal["post", "edit", "instructions", "name", "purpose", "answer", "followup"]
     target_id: UUID
     target_version: int
     audience: Literal["room", "requester"]
@@ -65,10 +66,20 @@ class RoomTextScope:
     mentioned_user_ids: tuple[UUID, ...] = ()
     reply_to_message_id: UUID | None = None
     reply_to_result_id: UUID | None = None
+    request_id: UUID | None = None
+    task_id: UUID | None = None
+    assignment_id: UUID | None = None
+    attempt_no: int | None = None
+    interrupt_id: str | None = field(default=None, repr=False)
+    instruction_file_version_ids: tuple[UUID, ...] = ()
+    followup_placement: FollowupPlacement | None = None
+    followup_target_digest: str | None = field(default=None, repr=False)
+    followup_sequence: int | None = None
 
     def __post_init__(self) -> None:
         if (
-            self.operation not in {"post", "edit", "instructions", "name", "purpose"}
+            self.operation
+            not in {"post", "edit", "instructions", "name", "purpose", "answer", "followup"}
             or self.audience not in {"room", "requester"}
             or not isinstance(self.command_digest, str)
             or not re.fullmatch(r"[0-9a-f]{64}", self.command_digest)
@@ -77,20 +88,76 @@ class RoomTextScope:
             or self.target_agent_ids != tuple(sorted(set(self.target_agent_ids)))
             or self.mentioned_user_ids != tuple(sorted(set(self.mentioned_user_ids)))
             or (self.reply_to_message_id is not None and self.reply_to_result_id is not None)
-            or (
-                self.operation not in {"post", "edit"}
-                and (
-                    self.target_agent_ids
-                    or self.mentioned_user_ids
-                    or self.reply_to_message_id
-                    or self.reply_to_result_id
-                )
-            )
+            or len(self.instruction_file_version_ids) > 16
+            or self.instruction_file_version_ids
+            != tuple(sorted(set(self.instruction_file_version_ids)))
+            or (self.instruction_file_version_ids and self.operation != "instructions")
+            or not self._valid_command_fields()
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
 
+    def _valid_command_fields(self) -> bool:
+        followup = (
+            self.task_id,
+            self.attempt_no,
+            self.followup_placement,
+            self.followup_target_digest,
+            self.followup_sequence,
+        )
+        if self.operation not in {"answer", "followup"}:
+            if any(
+                value is not None
+                for value in (*followup, self.request_id, self.assignment_id, self.interrupt_id)
+            ):
+                return False
+            return self.operation in {"post", "edit"} or not (
+                self.target_agent_ids
+                or self.mentioned_user_ids
+                or self.reply_to_message_id
+                or self.reply_to_result_id
+            )
+        if (
+            self.audience != "requester"
+            or self.request_id is None
+            or self.assignment_id is None
+            or self.mentioned_user_ids
+            or self.reply_to_message_id is not None
+            or self.reply_to_result_id is not None
+        ):
+            return False
+        if self.operation == "answer":
+            return (
+                all(value is None for value in followup)
+                and self.thread_id is None
+                and not self.target_agent_ids
+                and isinstance(self.interrupt_id, str)
+                and 1 <= len(self.interrupt_id) <= 200
+                and self.interrupt_id.isprintable()
+            )
+        if not (
+            self.task_id is not None
+            and self.thread_id is not None
+            and self.interrupt_id is None
+            and len(self.target_agent_ids) == 1
+            and type(self.attempt_no) is int
+            and self.attempt_no > 0
+            and self.target_version == 1
+            and type(self.followup_sequence) is int
+            and self.followup_sequence > 0
+        ):
+            return False
+        if self.followup_placement in {"running", "held"}:
+            return (
+                isinstance(self.followup_target_digest, str)
+                and re.fullmatch(r"[0-9a-f]{64}", self.followup_target_digest) is not None
+            )
+        return (
+            self.followup_placement in {"queued", "next_attempt"}
+            and self.followup_target_digest is None
+        )
+
     def fields(self) -> dict[str, object]:
-        return {
+        fields: dict[str, object] = {
             "purpose": "room.text.admission.v1",
             "path": "room_ingress",
             "tenant": str(self.tenant_id),
@@ -111,6 +178,21 @@ class RoomTextScope:
             "reply_message": str(self.reply_to_message_id) if self.reply_to_message_id else None,
             "reply_result": str(self.reply_to_result_id) if self.reply_to_result_id else None,
         }
+        if self.operation in {"answer", "followup"}:
+            fields.update(request=str(self.request_id), assignment=str(self.assignment_id))
+            if self.operation == "followup":
+                fields.update(
+                    task=str(self.task_id),
+                    attempt=self.attempt_no,
+                    placement=self.followup_placement,
+                    source=self.followup_target_digest,
+                    sequence=self.followup_sequence,
+                )
+            else:
+                fields["interrupt"] = self.interrupt_id
+        if self.instruction_file_version_ids:
+            fields["instruction_files"] = [str(item) for item in self.instruction_file_version_ids]
+        return fields
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,11 +214,15 @@ def _seal(
 
 
 async def require_room_text_workers() -> None:
+    await require_room_control_workers()
+
+
+async def require_room_control_workers() -> None:
     """Check fleet compatibility before acquiring a command connection or room lock."""
-    from app.conversation_runs.site import require_room_text_capable_workers
+    from app.conversation_runs.site import require_room_control_capable_workers
     from app.services.conversation_run_queue_worker import _session_factory
 
-    await require_room_text_capable_workers(_session_factory())
+    await require_room_control_capable_workers(_session_factory())
 
 
 async def inspect_room_text(
@@ -340,6 +426,7 @@ __all__ = [
     "recheck_room_policy",
     "room_text_commands_available",
     "require_room_text_workers",
+    "require_room_control_workers",
     "admitted_room_text_digest",
     "verify_room_text_digest",
 ]

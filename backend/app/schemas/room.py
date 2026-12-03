@@ -48,6 +48,7 @@ class RoomDetail(RoomSummary):
     metadata_version: int = 0
     instruction_version: int = 0
     instructions: str | None = None
+    instruction_file_version_ids: list[UUID] = Field(default_factory=list)
     text_commands_available: bool = Field(
         default=False, serialization_alias="textCommandsAvailable"
     )

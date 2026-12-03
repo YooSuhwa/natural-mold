@@ -151,6 +151,19 @@ async def get_current_user(
     return user
 
 
+def access_expires_at(request: Request, user_id: uuid.UUID) -> int:
+    """Bind a long-lived read to the expiration of its original authenticated credential."""
+    token = _extract_access_token(request)
+    if token:
+        try:
+            claims = decode_token(token, expected_type="access")
+            if claims.sub == str(user_id):
+                return claims.exp
+        except InvalidTokenError:
+            pass
+    raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
+
+
 async def get_current_user_optional(
     request: Request,
     db: AsyncSession = Depends(get_db),

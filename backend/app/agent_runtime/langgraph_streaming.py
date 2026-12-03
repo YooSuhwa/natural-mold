@@ -49,6 +49,7 @@ from app.chat_recovery.fence import current_run_fence
 from app.config import settings
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_control_protocol import bound_room_controls
 from app.models.conversation_run import RUN_TERMINAL_STATUSES
 
 _compaction_history_id = projection.compaction_history_id
@@ -82,6 +83,7 @@ async def stream_agent_response_langgraph(
     run_metrics: RunMetricsAccumulator | None = None,
     steer_receipts: SteerReceiptFeed | None = None,
     output_policy: GatePolicy | None = None,
+    room_controls_enabled: bool = False,
 ) -> AsyncGenerator[str, None]:
     if output_policy is not None and not output_policy.project_output:
         output_policy = None
@@ -94,6 +96,7 @@ async def stream_agent_response_langgraph(
         run_id=msg_id,
         thread_id=thread_id,
         output_policy=output_policy,
+        room_tools=bound_room_controls(agent, output_policy, room_controls_enabled),
         msg_id_sink=msg_id_sink,
         trace_sink=trace_sink,
         broker=broker,

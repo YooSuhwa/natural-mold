@@ -690,24 +690,33 @@ ORPHAN_ATTACHMENT_GC_JOB_ID = "orphan_attachment_gc"
 
 
 async def orphan_attachment_gc_run() -> int:
-    """Delete never-sent uploads (orphan ``message_attachments``) + their blobs.
+    """Reclaim abandoned chat uploads and expired, unreferenced Room file objects."""
 
-    A ``POST /api/uploads`` row stays ``message_id IS NULL`` until turn finalize
-    stamps it (M1). One still NULL past
-    ``settings.orphan_attachment_gc_retention_hours`` was staged but never sent.
-    Wrapped so a transient failure doesn't disable the cron.
-    """
-
+    from app.database import SessionTenant, tenant_session
     from app.services import chat_service
+    from app.services.room_file_objects import pending_object_tenants, sweep_unlinked_files
 
+    removed = 0
     async with platform_session("scheduler.retention_gc", maker=async_session) as db:
         try:
-            return await chat_service.gc_orphan_attachments(
+            removed = await chat_service.gc_orphan_attachments(
                 db, retention_hours=settings.orphan_attachment_gc_retention_hours
             )
         except Exception:  # noqa: BLE001 — keep cron alive
+            await db.rollback()
             logger.exception("orphan attachment GC failed; will retry next run")
-            return 0
+        try:
+            tenants = await pending_object_tenants(db)
+        except Exception:  # noqa: BLE001 — preserve progress on chat uploads
+            logger.exception("Room file GC discovery failed; will retry next run")
+            return removed
+    for tenant_id in tenants:
+        try:
+            async with tenant_session(SessionTenant(tenant_id), maker=async_session) as db:
+                removed += await sweep_unlinked_files(db, tenant_id=tenant_id)
+        except Exception:  # noqa: BLE001 — other companies can still reclaim their objects
+            logger.exception("Room file GC failed for company %s; will retry next run", tenant_id)
+    return removed
 
 
 def register_orphan_attachment_gc_job() -> None:
@@ -885,6 +894,26 @@ async def recover_room_work() -> None:
             await sweep()
         except Exception as error:  # noqa: BLE001 - all durable passes retry on the next tick
             logger.error("Room %s sweep failed: %s", name, type(error).__name__)
+
+
+def register_room_publication_jobs() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    for job_id in (
+        LeaderSchedulerJobId.ROOM_STATUS_PROJECTION,
+        LeaderSchedulerJobId.ROOM_RESULT_PROJECTION,
+        LeaderSchedulerJobId.ROOM_PROGRESS_PROJECTION,
+    ):
+        scheduler.add_job(
+            _leader_job_runner(),
+            IntervalTrigger(seconds=1),
+            id=job_id,
+            args=[job_id],
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
 
 
 def register_room_work_recovery_job() -> None:

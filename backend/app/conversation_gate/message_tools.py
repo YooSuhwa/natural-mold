@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_control_protocol import RoomControls, checked_control_call
 
 _CALL_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,199}")
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
@@ -41,9 +42,16 @@ async def checked_tool_block(
     return result
 
 
-async def checked_message_tool_calls(policy: GatePolicy, calls: object) -> list[dict[str, str]]:
+async def checked_message_tool_calls(
+    policy: GatePolicy, calls: object, *, room_tools: RoomControls = frozenset()
+) -> list[dict[str, str]]:
     if not isinstance(calls, list):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if policy.surface == "room_text" and calls:
+        if len(calls) != 1:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        call = await checked_control_call(policy, calls[0], room_tools)
+        return [{"id": call["id"], "name": call["name"]}]
     if len(calls) > _MAX_CALLS:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
     names: dict[str, str] = {}

@@ -15,11 +15,12 @@ from app.authz.room_execution_scope import require_room_work_actor
 from app.authz.service import AuthzService
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.room_delivery import check_deferred_room_message
+from app.conversation_gate.room_delivery import check_deferred_room_message, check_room_retry_input
 from app.database import ORG_INFO_KEY, SCOPE_INFO_KEY
 from app.exceptions import AppError, ConflictError, ValidationError
 from app.feature_settings import PROJECTS_ROOMS, effective_setting
-from app.models.room_work import RoomAssignment
+from app.models.room_journal import RoomMessageVersion
+from app.models.room_work import RoomAssignment, RoomMessage
 from app.models.room_work_command import RoomWorkCommand
 from app.services.room_work import rotate_attempt
 from app.services.room_work_budget import (
@@ -32,6 +33,7 @@ from app.services.room_work_command_scope import (
     WorkScope,
     active_period,
     command_scope,
+    room_version_retry_eligible,
     stale,
 )
 from app.services.room_work_consent import consent_terms
@@ -40,6 +42,7 @@ from app.services.room_work_stop import stop_assignment
 type Operation = Literal[
     "cancel",
     "retry",
+    "followup",
     "reassign",
     "confirm_proposal",
     "reject_proposal",
@@ -80,7 +83,7 @@ def _closed() -> ConflictError:
 
 def _validate(operation: str, target: UUID | None, proposal: UUID | None) -> None:
     if (
-        operation not in {"cancel", "retry", "reassign", *_DECISIONS, *_UNKNOWN}
+        operation not in {"cancel", "retry", "followup", "reassign", *_DECISIONS, *_UNKNOWN}
         or (operation == "reassign") != (target is not None)
         or (operation in _DECISIONS) != (proposal is not None)
     ):
@@ -140,22 +143,26 @@ async def _rotate(
         raise stale()
 
 
+async def _check_replacement_budget(db: AsyncSession, scope: WorkScope) -> None:
+    try:
+        await check_assignment_budget(db, scope.request)
+    except RoomBudgetExceeded as error:
+        if (
+            scope.current is None
+            or scope.current.binding_id is None
+            or error.reason not in DISPATCH_WAIT_BUDGET_REASONS
+        ):
+            raise
+        # Its running predecessor can account for the pending spend. A bound
+        # replacement rechecks the budget after that predecessor has settled.
+
+
 async def _stop_or_rotate(
     db: AsyncSession, command: RoomWorkCommand, scope: WorkScope, authz: AuthzService | None
 ) -> None:
     old = scope.current
     if command.operation != "cancel" and command.status not in _PENDING:
-        try:
-            await check_assignment_budget(db, scope.request)
-        except RoomBudgetExceeded as error:
-            if (
-                old is None
-                or old.binding_id is None
-                or error.reason not in DISPATCH_WAIT_BUDGET_REASONS
-            ):
-                raise
-            # Its running predecessor can account for the pending spend. A bound
-            # replacement rechecks the budget after that predecessor has settled.
+        await _check_replacement_budget(db, scope)
     if old is not None:
         result = await stop_assignment(db, old)
         if result != "stopped":
@@ -222,6 +229,43 @@ async def _decide(
 
 def _state(current: RoomAssignment | None) -> list[str | None]:
     return [current.status, current.wait_reason, current.outcome] if current else []
+
+
+async def _check_retry_source(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: WorkScope,
+    command: RoomWorkCommand,
+    version: int,
+    authz: AuthzService | None,
+) -> None:
+    message = await db.scalar(
+        select(RoomMessage)
+        .join(
+            RoomMessageVersion,
+            (RoomMessageVersion.message_id == RoomMessage.id)
+            & (RoomMessageVersion.room_id == RoomMessage.room_id)
+            & (RoomMessageVersion.version == RoomMessage.current_version),
+        )
+        .where(
+            RoomMessage.id == scope.request.message_id,
+            RoomMessage.current_version == version,
+            RoomMessage.member_period_id == scope.period_id,
+            RoomMessageVersion.state.in_(("posted", "edited")),
+        )
+        .execution_options(populate_existing=True)
+    )
+    if message is None or scope.current is None:
+        raise stale()
+    await check_room_retry_input(
+        db,
+        message,
+        actor=actor,
+        agent_id=scope.current.agent_id,
+        authz=authz,
+        command_id=command.client_request_id,
+        version=version,
+    )
 
 
 async def _apply(
@@ -297,17 +341,45 @@ async def _apply(
     if proposal_id is not None:
         await _decide(db, command, scope, proposal_id, authz)
         return
-    if (old and old.wait_reason == "result_unknown") or (
-        operation == "retry" and (old is None or old.status not in TERMINAL)
-    ):
+    if old and old.wait_reason == "result_unknown":
         raise stale()
-    if operation == "retry" and old is not None:
+    if operation == "followup":
+        if (
+            old is None
+            or old.status not in TERMINAL
+            or old.hold_reason is not None
+            or old.wait_reason is not None
+            or actor.user_id != scope.request.requester_user_id
+        ):
+            raise stale()
+        command.target_agent_id = old.agent_id
+        command.snapshot = {**command.snapshot, "terms": await _terms(db, scope, command, authz)}
+        await _rotate(db, command, scope, authz)
+        return
+    if operation == "retry":
+        if old is None:
+            raise stale()
+        revision = command.snapshot.get("input_version")
+        if type(revision) is int:
+            if not room_version_retry_eligible(old, revision):
+                raise stale()
+            if old.status not in TERMINAL:
+                command.snapshot = {**command.snapshot, "wait_for_predecessor": True}
+        elif old.status not in TERMINAL:
+            raise stale()
         command.target_agent_id = old.agent_id
     terms = await _terms(db, scope, command, authz)
     command.snapshot = {**command.snapshot, "terms": terms, "expected_state": _state(old)}
+    input_version = command.snapshot.get("input_version")
+    if type(input_version) is int:
+        await _check_retry_source(db, actor, scope, command, input_version, authz)
     if actor.user_id != scope.request.requester_user_id:
         command.status = "proposed"
         command.expires_at = datetime.now(UTC) + timedelta(minutes=settings.approval_ttl_minutes)
+        return
+    if command.snapshot.get("wait_for_predecessor"):
+        await _check_replacement_budget(db, scope)
+        command.status = "ready"
         return
     await _stop_or_rotate(db, command, scope, authz)
 
@@ -323,13 +395,28 @@ async def apply_room_work_command(
     client_request_id: UUID,
     target_agent_id: UUID | None = None,
     proposal_id: UUID | None = None,
+    input_message_id: UUID | None = None,
+    input_version: int | None = None,
+    supplement_id: UUID | None = None,
     authz: AuthzService | None = None,
 ) -> RoomCommandReceipt:
     _validate(operation, target_agent_id, proposal_id)
+    if (operation == "followup") != (supplement_id is not None):
+        raise ValidationError("ROOM_WORK_COMMAND_INVALID", "보충 지시가 회차와 일치하지 않습니다.")
+    if (input_message_id is None) != (input_version is None) or (
+        input_version is not None
+        and (operation != "retry" or type(input_version) is not int or input_version < 1)
+    ):
+        raise ValidationError("ROOM_WORK_COMMAND_INVALID", "요청한 입력 버전이 올바르지 않습니다.")
     scope = await command_scope(db, context, room_id, task_id, operation, authz)
+    if input_message_id is not None and scope.request.requester_user_id != context.user_id:
+        raise room_not_found()
     args = {
         "target": str(target_agent_id) if target_agent_id else None,
         "proposal_id": str(proposal_id) if proposal_id else None,
+        "input_message_id": str(input_message_id) if input_message_id is not None else None,
+        "input_version": input_version,
+        "supplement_id": str(supplement_id) if supplement_id else None,
     }
     prior = await db.scalar(
         select(RoomWorkCommand).where(
@@ -351,7 +438,17 @@ async def apply_room_work_command(
                 "ROOM_WORK_KEY_CONFLICT", "같은 요청 ID로 다른 명령이 접수되었습니다."
             )
         return _receipt(prior)
+    if input_message_id is not None and scope.request.message_id != input_message_id:
+        raise room_not_found()
     scope.expect(expected_assignment_id)
+    effective_version = (
+        scope.current.input_version if scope.current else scope.request.input_version
+    )
+    if input_version is not None:
+        effective_version = input_version
+    effective_supplement = supplement_id
+    if effective_supplement is None and input_version is None and scope.current is not None:
+        effective_supplement = scope.current.supplement_id
     command = RoomWorkCommand(
         id=uuid4(),
         room_id=room_id,
@@ -367,13 +464,20 @@ async def apply_room_work_command(
         status="applied",
         snapshot={
             **args,
+            "effective_supplement_id": str(effective_supplement) if effective_supplement else None,
+            "effective_input_version": effective_version,
+            "effective_input_message_id": str(scope.request.message_id)
+            if effective_version
+            else None,
             "actor_period": str(scope.period_id),
             "room_generation": scope.room_generation,
         },
     )
     await _apply(db, context, scope, command, proposal_id, authz)
     db.add(command)
-    status = "stopping" if command.status == "ready" else command.status
+    status = command.status
+    if status == "ready":
+        status = "waiting" if command.snapshot.get("wait_for_predecessor") else "stopping"
     command.snapshot = {**command.snapshot, "receipt_status": status}
     await db.flush()
     return _receipt(command)
@@ -446,6 +550,13 @@ async def advance_room_work_command(
     if terms != command.snapshot.get("terms"):
         _end_deferred(command, scope, "superseded")
         return
+    if command.snapshot.get("wait_for_predecessor"):
+        old = scope.current
+        if old is None or old.wait_reason == "result_unknown":
+            _end_deferred(command, scope, "superseded")
+            return
+        if old.status not in TERMINAL or old.hold_reason:
+            return
     if command.status in {"held", "ready"}:
         try:
             await check_assignment_budget(db, scope.request)

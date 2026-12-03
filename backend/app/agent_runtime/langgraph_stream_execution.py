@@ -34,6 +34,7 @@ from app.agent_runtime.runtime_config import (
 )
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.conversation_gate.egress import execution_output_policy
+from app.conversation_gate.room_resume import verify_room_graph_command
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
@@ -195,6 +196,7 @@ async def _stream_langgraph_body(
     stream (it books spend/audit outside the graph; hooks stay disabled).
     """
 
+    verify_room_graph_command(cfg, moldy_source, run_id, actual_input)
     output_policy = execution_output_policy(cfg, moldy_source)
     langgraph_attr("_append_run_message_id")(msg_id_sink, run_id)
 
@@ -265,6 +267,7 @@ async def _stream_langgraph_body(
                 steer_receipts=steer_receipts,
                 run_metrics=run_metrics,
                 **({"output_policy": output_policy} if output_policy is not None else {}),
+                **({"room_controls_enabled": True} if cfg.room_controls_enabled else {}),
             ):
                 yield chunk
     except asyncio.CancelledError:

@@ -45,6 +45,7 @@ from app.guardrails.tool_risk import ToolRiskPolicy, apply_to_agent
 
 if TYPE_CHECKING:
     from app.agent_runtime.delegated_child_control import ChildTaskLifecycle
+    from app.authz.room_execution_context import RoomExecutionContext
     from app.conversation_gate.policy import GatePolicy
 
 
@@ -212,6 +213,7 @@ def compile_root(
     memory: list[str] | None,
     guard: Guard | None = None,
     conversation_gate: GatePolicy | None = None,
+    room: RoomExecutionContext | None = None,
     tool_risk: ToolRiskPolicy | None = None,
     private_summary_history: bool = False,
     child_controls: Mapping[str, ChildTaskLifecycle] | None = None,
@@ -231,7 +233,7 @@ def compile_root(
         with_compatibility=_as_is,
         normalize_subagents=_never_normalize,
     )
-    with chat_model_build(conversation_gate):
+    with chat_model_build(conversation_gate, room=room):
         return build_agent_impl(
             model,
             list(tools),

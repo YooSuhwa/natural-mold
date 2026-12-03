@@ -456,8 +456,14 @@ async def prepare_runtime_components_impl(
             agent_memory_file=memo_mounted,
         )
 
-    if include_ask_user and not is_trigger_mode and not cfg.room_text_only:
-        langchain_tools.append(bindings.ask_user_tool)
+    if include_ask_user and not is_trigger_mode:
+        from app.agent_runtime.tools.room_question import room_ask_user
+        from app.conversation_gate.room_question_fields import room_question_runtime_enabled
+
+        if not cfg.room_text_only:
+            langchain_tools.append(bindings.ask_user_tool)
+        elif cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate):
+            langchain_tools.append(room_ask_user)
 
     interrupt_on = bindings.build_interrupt_on_policy(
         cfg.middleware_configs,

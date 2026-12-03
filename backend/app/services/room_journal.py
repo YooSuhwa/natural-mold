@@ -16,6 +16,7 @@ from app.exceptions import ConflictError, ValidationError
 from app.jobs import wake
 from app.models.room import Room
 from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
+from app.models.room_supplement import RoomSupplement
 from app.models.room_work import RoomRequest
 from app.services.ag_ui_request_digest import ReceiptDigests, ag_ui_request_digest, receipt_digests
 
@@ -37,6 +38,7 @@ OPERATIONS = frozenset(
         "room_instructions",
         "room_reassign",
         "room_register_file",
+        "room_rename_file",
         "room_publish_file",
         "room_revoke_file",
         "room_update_metadata",
@@ -59,7 +61,10 @@ EVENT_KINDS = frozenset(
         "approval.status",
         "wait.status",
         "result.published",
+        "progress.updated",
         "instruction.updated",
+        "supplement.accepted",
+        "supplement.review_required",
         "file.published",
         "file.revoked",
         "room.metadata",
@@ -71,12 +76,14 @@ EVENT_KINDS = frozenset(
 ORIGINS = frozenset(
     {
         "command",
+        "supplement",
         "run",
         "assignment",
         "approval",
         "instruction",
         "file",
         "publication",
+        "progress",
         "room_file_version",
         "wait",
         "room",
@@ -85,6 +92,7 @@ ORIGINS = frozenset(
 STATUSES = frozenset(
     {
         "queued",
+        "needs_review",
         "running",
         "waiting",
         "completed",
@@ -122,10 +130,12 @@ RESULT_IDS = frozenset(
         "requestId",
         "assignmentId",
         "taskId",
+        "waitId",
         "proposalId",
         "resultId",
         "fileId",
         "fileVersionId",
+        "attributionFileVersionId",
         "candidateId",
         "publicationId",
         "instructionVersionId",
@@ -402,6 +412,43 @@ async def append_event(
         )
     ):
         raise _invalid()
+    if (origin_kind == "progress") != (kind == "progress.updated"):
+        raise _invalid()
+    if kind == "progress.updated":
+        from app.models.room_progress import RoomProgressSource
+
+        s = RoomProgressSource
+        if (
+            audience != "requester"
+            or actor.user_id != recipient_user_id
+            or object_version is None
+            or request_id is None
+            or assignment_id is None
+            or any(
+                value is not None
+                for value in (message_id, status, wait_reason, attempt_no, is_current)
+            )
+            or not await db.scalar(
+                select(s.id)
+                .join(RoomRequest, RoomRequest.id == s.request_id)
+                .where(
+                    s.room_id == room_id,
+                    s.tenant_id == actor.tenant_id,
+                    s.org_id == actor.org_id,
+                    s.progress_id == origin_id,
+                    s.ordinal == ordinal,
+                    s.frame == frame,
+                    s.object_version == object_version,
+                    s.policy_version == policy_version,
+                    s.request_id == request_id,
+                    s.assignment_id == assignment_id,
+                    RoomRequest.room_id == s.room_id,
+                    RoomRequest.member_period_id == s.member_period_id,
+                    RoomRequest.requester_user_id == actor.user_id,
+                )
+            )
+        ):
+            raise _invalid()
     await lock_journal_writer(db, actor, room_id)
     scope = (
         RoomEvent.room_id == room_id,
@@ -446,6 +493,41 @@ async def append_event(
         )
     ):
         raise _invalid()
+    if (origin_kind == "supplement") != (kind == "supplement.review_required"):
+        raise _invalid()
+    if kind in {"supplement.accepted", "supplement.review_required"}:
+        review = kind == "supplement.review_required"
+        if (
+            audience != "requester"
+            or (not review and recipient_user_id != actor.user_id)
+            or ordinal != (1 if review else 0)
+            or frame != 0
+            or request_id is None
+            or assignment_id is None
+            or any(v is not None for v in (message_id, wait_reason, attempt_no, is_current))
+            or (review and (status != "needs_review" or object_version != 1))
+            or (not review and (origin_kind != "command" or status is not None))
+        ):
+            raise _invalid()
+        supplement = select(RoomSupplement.id).where(
+            RoomSupplement.room_id == room_id,
+            RoomSupplement.tenant_id == actor.tenant_id,
+            RoomSupplement.org_id == actor.org_id,
+            RoomSupplement.requester_user_id == recipient_user_id,
+            RoomSupplement.request_id == request_id,
+            RoomSupplement.assignment_id == assignment_id,
+            RoomSupplement.policy_version == policy_version,
+        )
+        if review:
+            supplement = supplement.where(
+                RoomSupplement.id == origin_id,
+                RoomSupplement.review_required_at.is_not(None),
+                RoomSupplement.dispatched_at.is_(None),
+            )
+        else:
+            supplement = supplement.where(RoomSupplement.receipt_id == origin_id)
+        if await db.scalar(supplement) is None:
+            raise _invalid()
     if kind.startswith("message."):
         revision = await db.scalar(
             select(RoomMessageVersion).where(

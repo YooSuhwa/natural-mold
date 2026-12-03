@@ -35,7 +35,13 @@ def configure_room_text(cfg: AgentConfig) -> None:
     if cfg.attachment_inputs is not None or cfg.output_schema is not None:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     require_room_text_middleware(cfg.middleware_configs)
-    cfg.tools_config = []
+    from app.agent_runtime.room_clock_approval import room_clock_configs
+
+    cfg.tools_config = (
+        room_clock_configs(cfg.access_plan, cfg.conversation_gate, cfg.middleware_configs)
+        if cfg.room_controls_enabled
+        else []
+    )
     cfg.agent_skills = None
     cfg.room_skill_connections = ()
     cfg.subagents_config = None

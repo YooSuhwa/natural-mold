@@ -69,8 +69,8 @@ async def prepare_authorized_runtime(
         agent, context=context, identity=identity, authz=authz, root=root
     )
     if model_only:
-        # The Room text surface still requires normal authorization for this agent.
-        # Its model cannot use tools or skills, so never resolve their credentials.
+        # Protected Room preparation selects each supported control from the authorized
+        # plan. General tool and skill credential binding would open unused resources.
         return AuthorizedRuntime(path, plan, [], [])
     return await bind_authorized_runtime(
         plan, path=path, db=db, identity=identity, conversation_id=conversation_id, authz=authz

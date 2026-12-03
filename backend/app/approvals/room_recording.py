@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
+from langgraph.pregel._task_status import read_task_statuses
+from langgraph.types import Interrupt
 from sqlalchemy import Text, cast, func, literal, select, update
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,12 +19,17 @@ from sqlalchemy.orm import load_only
 from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
 from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
 from app.approvals import service
+from app.approvals.room_native_connection import from_native_connection, require_product_connection
+from app.approvals.room_native_news_approval import from_native_news_approval
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.room_execution_scope import room_execution_preflight_current
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.room_question_fields import RoomQuestionValue, parse_room_question_args
+from app.guardrails.pinning import admission_policy_for_run
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
@@ -137,10 +145,79 @@ async def _paused_cells(
     namespaces = await _journal_namespaces(db, run.conversation_id, run.id, pending)
     if namespaces is None:
         return []
-    return [
-        service.PendingInterrupt(item["id"], item["value"], namespaces.get(item["id"], []))
-        for item in pending.interrupts
-    ]
+    # Normalized action_requests alone cannot prove that the graph called the
+    # canonical Room ask tool. Retain the native field only for its actual task cell.
+    cells = read_task_statuses(saved.pending_writes or ())
+    result: list[service.PendingInterrupt] = []
+    for item in pending.interrupts:
+        ident = item["id"]
+        task_id = pending.root_task_ids.get(ident, "")
+        task = cells.get(task_id)
+        origin = (
+            next(
+                (
+                    cell
+                    for cell in task.pending_interrupts
+                    if type(cell) is Interrupt and cell.id == ident and cell.response_schema is None
+                ),
+                None,
+            )
+            if task and pending.native_kinds.get(ident) in ("ask_user", "auth_required", "approval")
+            else None
+        )
+        native = origin.value if origin is not None else None
+        namespace = namespaces.get(ident, [])
+        if pending.native_kinds.get(ident) == "approval":
+            news = from_native_news_approval(ident, item["value"], namespace, native, task_id)
+            if news is not None:
+                result.append(news)
+                continue
+        if isinstance(native, Mapping) and native.get("type") == "auth_required":
+            policy = admission_policy_for_run(run.metadata_json, room_context.tenant_id)
+            if policy is not None:
+                connection = from_native_connection(
+                    ident, item["value"], namespace, native, task_id=task_id, policy=policy
+                )
+                if connection is not None:
+                    result.append(connection)
+                    continue
+        if isinstance(native, Mapping) and native.get("type") == "ask_user":
+            try:
+                fields = parse_room_question_args({k: v for k, v in native.items() if k != "type"})
+            except GateRejected:
+                pass
+            else:
+                result.append(
+                    RoomNativeQuestion(
+                        ident,
+                        item["value"],
+                        namespace,
+                        fields["question"],
+                        tuple(fields.get("options", [])),
+                    )
+                )
+                continue
+        result.append(service.PendingInterrupt(ident, item["value"], namespace))
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class RoomNativeQuestion(service.PendingInterrupt):
+    payload: Mapping[str, Any] = field(repr=False)
+    question: str = field(default="", repr=False)
+    options: tuple[str, ...] = field(default=(), repr=False)
+
+
+def product_question_value(interrupt: service.PendingInterrupt) -> RoomQuestionValue:
+    if not isinstance(interrupt, RoomNativeQuestion):
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    fields = parse_room_question_args(
+        {"question": interrupt.question, "options": list(interrupt.options)}
+    )
+    result: RoomQuestionValue = {"type": "ask_user", "question": fields["question"]}
+    if options := fields.get("options"):
+        result["options"] = options
+    return result
 
 
 def room_wait_kind(interrupt: service.PendingInterrupt) -> RoomWaitKind | None:
@@ -181,7 +258,19 @@ async def record_room_wait(
     primary = kinds.get(run.interrupt_id or "")
     if primary is None or None in kinds.values():
         return None
+    if "connection" in kinds.values():
+        from app.approvals.room_product_tool_resume import product_wait_policy
+
+        policy = await product_wait_policy(db, room_context, run.id)
+        if policy is not None:
+            if len(interrupts) != 1:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            await require_product_connection(db, room_context, run, interrupts[0], policy)
     approvals = [item for item in interrupts if kinds[item.interrupt_id] == "approval"]
+    if approvals:
+        from app.approvals.room_product_tool_resume import check_recorded_tool_approval
+
+        await check_recorded_tool_approval(db, room_context, run.id, interrupts)
     existing_approvals = {
         row.interrupt_id: row
         for row in await db.scalars(

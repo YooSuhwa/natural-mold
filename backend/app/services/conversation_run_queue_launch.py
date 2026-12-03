@@ -218,16 +218,18 @@ async def _launch_claimed_input(
                 await validate_ag_ui_queue_delivery(
                     db, context, queued, selected_checkpoint_id=selected, conversation_source=source
                 )
-            restricted = queued.source == "goal_followup" or (
-                command is not None and command.restricted
-            )
+            resolve_options: dict[str, Any] = {}
+            if queued.source == "goal_followup" or (command is not None and command.restricted):
+                resolve_options["include_subagents"] = False
+            if gate is not None and gate.surface == "room_text":
+                resolve_options["room_text_policy"] = gate
             resolved: AgentConfig = await facade_attr("resolve_agent_context")(
                 db,
                 queued.conversation_id,
                 current_user,
                 context=context,
                 checkpoint_id=queued.checkpoint_id,
-                **({"include_subagents": False} if restricted else {}),
+                **resolve_options,
             )
             cfg = resolved
             if gate is not None:

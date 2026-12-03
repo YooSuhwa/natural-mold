@@ -1,0 +1,330 @@
+"""Observe an authorized Room. PostgreSQL sessions end before an ASGI body is sent."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from uuid import UUID, uuid4
+
+import anyio
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+from sqlalchemy import Select, and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.authz.conversation_agent_checks import current_authz
+from app.authz.org_context import OrgContext
+from app.authz.room_access import room_not_found, rooms_multiplayer
+from app.database import tenant_session
+from app.exceptions import AppError
+from app.models.room_journal import RoomEvent
+from app.schemas.room_timeline import RoomTimelineSnapshot
+from app.services.room_journal import journal_watermark, snapshot_journal
+from app.services.room_timeline_audience import (
+    DENIED,
+    RESET,
+    UNAVAILABLE,
+    RoomTimelineAudience,
+    TimelineViewer,
+)
+from app.services.room_timeline_cursor import open_position, snapshot_required
+from app.services.room_timeline_detail_guard import room_detail_hints
+from app.services.room_timeline_fanout import RoomPublicPostFanout
+from app.services.room_timeline_observation import (
+    ObservationResponse,
+    OutgoingGroup,
+    encode_frame,
+    encode_group,
+    terminal,
+)
+from app.services.room_timeline_projection import TimelineScope, project_room_event, timeline_scope
+from app.services.room_timeline_roster_guard import room_roster_hint, roster_guard_snapshot
+from app.services.room_timeline_snapshot import snapshot_page, snapshot_response
+from app.services.room_timeline_stream import (
+    RoomEventRef,
+    RoomStreamKey,
+    RoomTimelineHub,
+    RoomTimelineSubscription,
+)
+from app.services.room_timeline_stream_queue import RoomStreamClosed
+
+_log = logging.getLogger(__name__)
+
+
+def _live_session(expires_at: int) -> None:
+    if expires_at <= time.time():
+        raise AppError("AG_UI_READ_DENIED", "다시 로그인해 주세요.", status=401)
+
+
+def _check_scope(expected: TimelineScope, actual: TimelineScope) -> None:
+    if actual.visibility_digest != expected.visibility_digest:
+        raise snapshot_required()
+
+
+def _close_code(exc: AppError) -> str:
+    if exc.status in (401, 403, 404):
+        return DENIED
+    if exc.status == 409:
+        return RESET
+    return UNAVAILABLE
+
+
+def _candidates(scope: TimelineScope, ids: Sequence[UUID]) -> Select[tuple[RoomEvent]]:
+    e = RoomEvent
+    return (
+        select(e)
+        .where(
+            e.tenant_id == scope.tenant_id,
+            e.org_id == scope.org_id,
+            e.room_id == scope.room_id,
+            e.id.in_(ids),
+            or_(
+                and_(e.audience == "room", e.recipient_user_id.is_(None)),
+                and_(e.audience == "requester", e.recipient_user_id == scope.user_id),
+            ),
+        )
+        .order_by(e.seq)
+    )
+
+
+class RoomTimelineTransport:
+    def __init__(self, hub: RoomTimelineHub[OutgoingGroup], audience: RoomTimelineAudience) -> None:
+        self.hub, self.audience = hub, audience
+        self.public_posts = RoomPublicPostFanout(hub.capacity, audience)
+
+    @asynccontextmanager
+    async def _section(self, actor: OrgContext) -> AsyncIterator[AsyncSession]:
+        async with self.hub.capacity.database(), tenant_session(actor) as db:
+            yield db
+
+    async def snapshot(
+        self,
+        actor: OrgContext,
+        expires: int,
+        room_id: UUID,
+        assignment_id: UUID | None,
+        *,
+        limit: int,
+        before: str | None = None,
+        around: UUID | None = None,
+    ) -> RoomTimelineSnapshot:
+        _live_session(expires)
+        async with (
+            self._section(actor) as db,
+            snapshot_journal(db, actor, room_id=room_id) as horizon,
+        ):
+            scope = await timeline_scope(db, actor, room_id=room_id, assignment_id=assignment_id)
+            page, through = await snapshot_page(
+                db,
+                actor,
+                scope,
+                horizon,
+                limit=limit,
+                before=before,
+                around=around,
+            )
+        # Resolve the recipient again at the serving boundary. Private items/grants can
+        # disappear without any room-visible epoch changing.
+        async with self._section(actor) as db:
+            await roster_guard_snapshot(db)
+            fresh = await timeline_scope(db, actor, room_id=room_id, assignment_id=assignment_id)
+            _check_scope(scope, fresh)
+            if (
+                assignment_id
+                or page.items
+                or page.assignments
+                or page.progress
+                or any(m.reply_to_id for m in page.messages)
+            ):
+                page, through = await snapshot_page(
+                    db,
+                    actor,
+                    fresh,
+                    through,
+                    limit=limit,
+                    before=before,
+                    around=around,
+                )
+            _live_session(expires)
+        return snapshot_response(actor, fresh, page, through)
+
+    async def observe(
+        self,
+        actor: OrgContext,
+        expires: int,
+        room_id: UUID,
+        assignment_id: UUID | None,
+        *,
+        after: str | None,
+    ) -> StreamingResponse:
+        _live_session(expires)
+        key = RoomStreamKey(actor.tenant_id, actor.org_id, room_id)
+        async with self._section(actor) as db:
+            await roster_guard_snapshot(db)
+            service = current_authz()
+            roster_hint = await room_roster_hint(db, key, multiplayer=rooms_multiplayer(service))
+            detail_hint = (
+                (await room_detail_hints(db, key, (assignment_id,))).get(assignment_id)
+                if assignment_id is not None
+                else None
+            )
+            scope = await timeline_scope(
+                db, actor, room_id=room_id, assignment_id=assignment_id, authz=service
+            )
+        owned = AsyncExitStack()
+        try:
+            sub = await owned.enter_async_context(
+                self.hub.subscribe(key, user_id=actor.user_id, assignment_id=assignment_id)
+            )
+            # The listener is installed before reading the watermark. The durable keyset
+            # still catches commits missed while PostgreSQL's notification channel is down.
+            if after is None:
+                raise snapshot_required()
+            start = open_position(
+                after, actor, room_id, assignment_id, scope.visibility_digest, "stream"
+            )
+            async with self._section(actor) as db:
+                if start.through > await journal_watermark(db, actor, room_id=room_id):
+                    raise snapshot_required()
+            owned.enter_context(
+                self.audience.register(
+                    sub.member, TimelineViewer(actor, scope, expires, roster_hint, detail_hint)
+                )
+            )
+            sub.start_after(start.position)
+            body = self._stream(key, scope, actor, sub, expires)
+            owned.push_async_callback(body.aclose)
+            return ObservationResponse(
+                body, owned, on_stall=lambda: sub.close("ROOM_STREAM_OVERFLOW")
+            )
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                await owned.aclose()
+            raise
+
+    async def _produce(
+        self, sub: RoomTimelineSubscription[OutgoingGroup], actor: OrgContext, scope: TimelineScope
+    ) -> None:
+        try:
+            while True:
+                refs = await sub.next_candidates()
+                await self._project_batch(sub, refs, actor, scope)
+        except RoomStreamClosed:
+            pass
+        except AppError as exc:
+            sub.close(_close_code(exc))
+        except Exception:  # noqa: BLE001 -- a failed projection can never fall back to raw rows
+            _log.warning("Room observation projection unavailable", exc_info=False)
+            sub.close(UNAVAILABLE)
+
+    async def _project_batch(
+        self,
+        sub: RoomTimelineSubscription[OutgoingGroup],
+        refs: Sequence[RoomEventRef],
+        actor: OrgContext,
+        scope: TimelineScope,
+    ) -> None:
+        key = RoomStreamKey(actor.tenant_id, actor.org_id, scope.room_id)
+        if await self.public_posts.try_project(key, refs, sub, actor, scope):
+            return
+        if denial := await self.audience.for_frame(key, sub.member):
+            sub.close(denial)
+            return
+        # A fresh recipient check covers the roster, permissions, period and policy.
+        # Event-specific readers still validate the signed source and requester rights.
+        async with self._section(actor) as db:
+            events = (await db.scalars(_candidates(scope, [ref.event_id for ref in refs]))).all()
+            for event in events:
+                if event.kind in {
+                    "room.metadata",
+                    "room.instructions",
+                    "room.updated",
+                    "instruction.updated",
+                }:
+                    if not scope.assignment_id and event.audience == "room":
+                        raise snapshot_required()
+                    continue
+                projected = await project_room_event(db, actor, scope, event)
+                group = encode_group(actor, scope, event, projected)
+                if group:
+                    sub.outbound.put(
+                        group, size=group.size, intermediate_assignment=group.intermediate
+                    )
+
+    async def _guard_private(
+        self, actor: OrgContext, scope: TimelineScope, group: OutgoingGroup
+    ) -> None:
+        async with self._section(actor) as db:
+            # Verify the recipient and every source reference against one committed view.
+            await roster_guard_snapshot(db)
+            fresh = await timeline_scope(
+                db, actor, room_id=scope.room_id, assignment_id=scope.assignment_id
+            )
+            _check_scope(scope, fresh)
+            event = await db.scalar(_candidates(fresh, [group.event_id]))
+            if event is None:
+                raise room_not_found()
+            frames = await project_room_event(db, actor, fresh, event)
+            if tuple(map(encode_frame, frames)) != group.frames[:-1]:
+                raise snapshot_required()
+
+    async def _stream(
+        self,
+        key: RoomStreamKey,
+        scope: TimelineScope,
+        actor: OrgContext,
+        sub: RoomTimelineSubscription[OutgoingGroup],
+        expires: int,
+    ) -> AsyncGenerator[bytes, None]:
+        identity = {"runId": f"mroom1:subscribe:{uuid4()}", "threadId": str(scope.room_id)}
+        producer = asyncio.create_task(self._produce(sub, actor, scope))
+        try:
+            yield encode_frame({"type": "RUN_STARTED", "protocolVersion": "1.0", **identity})
+            while True:
+                try:
+                    async with asyncio.timeout(15):
+                        group = await sub.outbound.get()
+                except TimeoutError:
+                    sub.ensure_open()
+                    yield b": keep-alive\n\n"
+                    continue
+                for frame in group.frames:
+                    sub.ensure_open()
+                    if group.private:
+                        await self._guard_private(actor, scope, group)
+                    if denial := await self.audience.for_frame(key, sub.member):
+                        raise RoomStreamClosed(denial)
+                    _live_session(expires)
+                    sub.ensure_open()
+                    yield frame
+        except RoomStreamClosed as exc:
+            if exc.code == "ROOM_STREAM_CLOSED":
+                yield encode_frame({"type": "RUN_FINISHED", **identity})
+            else:
+                yield terminal(exc.code)
+        except AppError as exc:
+            yield terminal(_close_code(exc))
+        except Exception:  # noqa: BLE001 -- all observation faults terminate without content
+            _log.warning("Room observation delivery unavailable", exc_info=False)
+            yield terminal(UNAVAILABLE)
+        finally:
+            producer.cancel()
+            with anyio.CancelScope(shield=True), suppress(asyncio.CancelledError):
+                await producer
+
+
+def install_room_timeline(app: FastAPI) -> None:
+    from app.services.room_timeline_stream_capacity import RoomStreamCapacity
+    from app.services.room_timeline_stream_db import create_room_timeline_hub
+
+    capacity = RoomStreamCapacity()
+    audience = RoomTimelineAudience(capacity)
+    hub: RoomTimelineHub[OutgoingGroup] = create_room_timeline_hub(
+        audience.batch, capacity=capacity
+    )
+    app.state.room_timeline = RoomTimelineTransport(hub, audience)
+    app.state.room_timeline_audience = audience
+    app.state.room_timeline_hub = hub

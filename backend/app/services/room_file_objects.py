@@ -160,7 +160,11 @@ async def stage_file_object(
         # Cancellation or an unavailable store leaves the lease to the retention sweep.
         await db.rollback()
         if not interrupted:
-            await _discard_unlinked(db, actor.tenant_id, item_id)
+            try:
+                await _discard_unlinked(db, actor.tenant_id, item_id)
+            except (ObjectStoreError, OSError):
+                await db.rollback()
+                logger.warning("Room file cleanup deferred after an object storage failure")
 
 
 def candidate_result_exists() -> Exists:

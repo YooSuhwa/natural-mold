@@ -136,24 +136,30 @@ async def checked_message_text(
     return safe
 
 
+def allows_progressive_text(policy: GatePolicy) -> bool:
+    """Whether the current egress policy can release any text before completion."""
+    return (
+        policy.detector_version in _STREAMING_REVISIONS
+        and policy.required_detector == "common"
+        and policy.output_hold != "complete"
+        and not (
+            policy.mode == "enforce"
+            and (
+                policy.action == "block"
+                or any(action == "block" for _, action in policy.entity_actions)
+            )
+        )
+        and not any(rule.direction == "egress" for rule in policy.minimums)
+    )
+
+
 async def checked_prefix(policy: GatePolicy, raw: str, released: str, *, final: bool) -> str:
     """Return the complete safe prefix. The caller emits only its newly added suffix."""
     secrets = prepare_secret_values(get_run_secrets())
     end = len(raw)
     if not final:
-        if (
-            policy.detector_version not in _STREAMING_REVISIONS
-            or policy.required_detector != "common"
-            or policy.output_hold == "complete"
-            or policy.mode == "enforce"
-            and (
-                policy.action == "block"
-                or any(action == "block" for _, action in policy.entity_actions)
-            )
-            or any(rule.direction == "egress" for rule in policy.minimums)
-            # A provisionally incomplete internal path can mask the entire scalar.
-            or contains_internal_offload_marker(raw)
-        ):
+        # A provisionally incomplete internal path can mask the entire scalar.
+        if not allows_progressive_text(policy) or contains_internal_offload_marker(raw):
             return released
         end = _complete_prose_end(raw, secrets)
         if end <= len(released):

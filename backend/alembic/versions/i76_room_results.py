@@ -6,6 +6,7 @@ from alembic import op
 from app.config import settings
 from app.migrations.org_authz_v1.rls_activation import app_role
 from app.migrations.org_authz_v1.rls_policies import TablePolicy, create_policy_sql, enable_sql
+from app.migrations.sqlite_batch import preserve_sqlite_triggers
 
 revision = "i76_room_results"
 down_revision = "i75_room_metadata"
@@ -230,7 +231,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("approved_receipt_id", name="uq_room_result_receipt"),
     )
     op.create_index("ix_room_result_attempt", _TABLE, ["room_id", "assignment_id"])
-    with op.batch_alter_table("room_messages") as batch:
+    with preserve_sqlite_triggers(op.get_bind()), op.batch_alter_table("room_messages") as batch:
         batch.add_column(sa.Column("reply_to_result_id", sa.Uuid()))
         batch.create_check_constraint(
             "ck_room_message_reply_target",
@@ -268,7 +269,7 @@ def downgrade() -> None:
         raise RuntimeError(
             "Retain protected Room results and admissions before downgrading i76_room_results"
         )
-    with op.batch_alter_table("room_messages") as batch:
+    with preserve_sqlite_triggers(op.get_bind()), op.batch_alter_table("room_messages") as batch:
         batch.drop_constraint("fk_room_message_result_reply", type_="foreignkey")
         batch.drop_constraint("ck_room_message_reply_target", type_="check")
         batch.drop_column("reply_to_result_id")

@@ -1,0 +1,92 @@
+"""Replica-local admission and database capacity shared by Room reads."""
+
+import asyncio
+from collections import Counter
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from uuid import UUID
+
+
+class RoomStreamBusy(Exception):
+    retry_after_seconds = 1
+
+    def __init__(self, status: int = 503) -> None:
+        self.status = status
+        super().__init__("room_stream_busy")
+
+
+class RoomStreamCapacity:
+    def __init__(
+        self,
+        *,
+        db_slots: int = 6,
+        opening: int = 4,
+        admitted: int = 100,
+        per_actor: int = 2,
+        per_tenant: int = 3,
+        wait_seconds: float = 4.0,
+    ) -> None:
+        if (
+            min(db_slots, opening, per_actor, per_tenant) < 1
+            or admitted < opening
+            or wait_seconds <= 0
+        ):
+            raise ValueError("Invalid Room admission limits")
+        self._db = asyncio.Semaphore(db_slots)
+        self._opening = asyncio.Semaphore(opening)
+        self._admitted = admitted
+        self._per_actor, self._per_tenant = per_actor, per_tenant
+        self._users: Counter[tuple[UUID, UUID]] = Counter()
+        self._tenants: Counter[UUID] = Counter()
+        self._wait_seconds = wait_seconds
+        self.active_db_sections = self.opening_count = self.waiting_count = 0
+
+    @asynccontextmanager
+    async def database(self) -> AsyncIterator[None]:
+        async with self._db:
+            self.active_db_sections += 1
+            try:
+                yield
+            finally:
+                self.active_db_sections -= 1
+
+    @asynccontextmanager
+    async def opening(self) -> AsyncIterator[None]:
+        """Bound unknown clients before authentication opens its first database session."""
+        if self.opening_count + self.waiting_count >= self._admitted:
+            raise RoomStreamBusy()
+        self.waiting_count += 1
+        try:
+            try:
+                async with asyncio.timeout(self._wait_seconds):
+                    await self._opening.acquire()
+            except TimeoutError:
+                raise RoomStreamBusy() from None
+        finally:
+            self.waiting_count -= 1
+        self.opening_count += 1
+        try:
+            yield
+        finally:
+            self.opening_count -= 1
+            self._opening.release()
+
+    @asynccontextmanager
+    async def actor(self, tenant_id: UUID, user_id: UUID) -> AsyncIterator[None]:
+        """After authentication, leave an opening for a competing tenant and user."""
+        user = tenant_id, user_id
+        if self._users[user] >= self._per_actor:
+            raise RoomStreamBusy(429)
+        if self._tenants[tenant_id] >= self._per_tenant:
+            raise RoomStreamBusy()
+        self._users[user] += 1
+        self._tenants[tenant_id] += 1
+        try:
+            yield
+        finally:
+            self._users[user] -= 1
+            self._tenants[tenant_id] -= 1
+            if not self._users[user]:
+                del self._users[user]
+            if not self._tenants[tenant_id]:
+                del self._tenants[tenant_id]

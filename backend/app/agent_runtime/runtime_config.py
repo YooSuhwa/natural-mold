@@ -14,6 +14,7 @@ from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, ResolvedRunt
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_inputs import AttachmentInputs
@@ -220,6 +221,7 @@ class AgentConfig:
     conversation_messages: bool = field(default=False, kw_only=True)
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
+    room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
 
     @property
     def room_execution(self) -> RoomExecutionContext | None:
@@ -229,6 +231,15 @@ class AgentConfig:
     @property
     def room_text_only(self) -> bool:
         return self.conversation_gate is not None and self.conversation_gate.surface == "room_text"
+
+    @property
+    def room_controls_enabled(self) -> bool:
+        room = self.room_execution
+        return (
+            self.room_text_only
+            and room is not None
+            and room.control_version == ROOM_CONTROL_VERSION
+        )
 
     @property
     def stream_token_rates(self) -> tuple[float | None, float | None]:

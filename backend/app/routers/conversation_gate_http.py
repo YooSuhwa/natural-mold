@@ -9,6 +9,7 @@ from app.config import settings
 from app.security.conversation_access_log import AG_UI_ROOT, COMPANY_POLICY, COMPANY_PREVIEW
 
 AG_UI_SUBMIT = AG_UI_ROOT + "/runs"
+ROOM_COMMAND = "/api/rooms/{room_id}/commands"
 
 
 class ConversationError(BaseModel):
@@ -30,6 +31,8 @@ class BoundedConversationJsonRoute(APIRoute):
             limit = settings.conversation_gate_ag_ui_max_bytes
             if limit is None and settings.conversation_gate_web_enabled:
                 limit = 1024 * 1024
+        elif self.path_format == ROOM_COMMAND and scope["method"] == "POST":
+            limit = settings.conversation_gate_ag_ui_max_bytes or 1024 * 1024
         elif (scope["method"], self.path_format) in {
             ("PUT", COMPANY_POLICY),
             ("POST", COMPANY_PREVIEW),

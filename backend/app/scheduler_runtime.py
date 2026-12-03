@@ -52,6 +52,7 @@ from app.scheduler import (
     register_refresh_token_gc_job,
     register_retention_sweep_job,
     register_room_membership_recovery_job,
+    register_room_publication_jobs,
     register_room_work_recovery_job,
     register_skill_draft_gc_job,
     register_skill_runtime_cleanup_job,
@@ -133,6 +134,18 @@ async def run_leader_scheduler_job(job_id: LeaderSchedulerJobId) -> None:
             await authz_job_run(job_id)
         case LeaderSchedulerJobId.ROOM_MEMBERSHIP_RECOVERY:
             await recover_owner_room_memberships()
+        case LeaderSchedulerJobId.ROOM_STATUS_PROJECTION:
+            from app.services.room_assignment_status_journal import recover_room_statuses
+
+            await recover_room_statuses()
+        case LeaderSchedulerJobId.ROOM_PROGRESS_PROJECTION:
+            from app.services.room_progress_dispatcher import recover_room_progresses
+
+            await recover_room_progresses()
+        case LeaderSchedulerJobId.ROOM_RESULT_PROJECTION:
+            from app.services.room_result_recovery import recover_room_results
+
+            await recover_room_results()
         case LeaderSchedulerJobId.ROOM_WORK_RECOVERY:
             await recover_room_work()
         case LeaderSchedulerJobId.APPROVAL_SWEEP:
@@ -252,6 +265,7 @@ def _register_leader_jobs() -> None:
     register_authz_jobs()
     register_room_membership_recovery_job()
     register_room_work_recovery_job()
+    register_room_publication_jobs()
     register_retention_sweep_job()
     register_archive_expiry_job()
     register_tenant_purge_job()

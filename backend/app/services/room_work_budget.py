@@ -18,7 +18,9 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command, room_command_held
 from app.authz.room_work_provenance_scope import claimed_room_input_source
 from app.config import settings
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
 from app.exceptions import RoomBudgetExceeded
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.agent import Agent
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.model import Model
@@ -279,17 +281,33 @@ async def _dispatch_budget(
         if assignment is None or assignment.request_id != request.id:
             raise HTTPException(status_code=409, detail={"code": "ROOM_ASSIGNMENT_CHANGED"})
         source = input_source or ("resume" if assignment.queue_priority else "chat")
-        if _turn_kind(request, assignment, source) == "automatic":
+        if await _turn_kind(db, request, assignment, source, consume=False) == "automatic":
             await _check_automatic_turn(db, request, stored)
 
 
-def _turn_kind(request: RoomRequest, assignment: RoomAssignment, source: str) -> str:
+async def _turn_kind(
+    db: AsyncSession,
+    request: RoomRequest,
+    assignment: RoomAssignment,
+    source: str,
+    *,
+    consume: bool,
+) -> str:
     # The inbox authenticates the assignment and any requester command. Reopening
     # an attempt reuses the admitted message, so it cannot reset the root a second time.
     if source == "resume":
         return "resume"
     if source != "chat":
         raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})
+    if assignment.input_version is not None:
+        from app.services.room_terminal_supplements import has_fresh_supplement
+
+        if await has_fresh_supplement(db, request, assignment):
+            if consume:
+                # Persist with the physical claim. Run retention cannot make its
+                # already admitted human input reset another turn's streak.
+                assignment.requester_supplement_consumed = True
+            return "requester"
     if assignment.attempt_no > 1:
         return "automatic"
     return "continuation" if request.initial_input_consumed else "requester"
@@ -386,7 +404,7 @@ async def reserve_room_run_budget(
 
     await _check_spend_and_time(db, room, request, stored, prospective_assignment_id=assignment.id)
     number = await _check_capacity(db, request, stored, assignment_id=assignment.id)
-    kind = _turn_kind(request, assignment, source)
+    kind = await _turn_kind(db, request, assignment, source, consume=True)
     if kind == "requester":
         request.initial_input_consumed = True
         request.auto_run_streak = 0
@@ -394,6 +412,13 @@ async def reserve_room_run_budget(
         await _check_automatic_turn(db, request, stored)
         request.auto_run_streak += 1
 
+    from app.services.room_result_grade import physical_output_eligible
+
+    public_output = await physical_output_eligible(db, assignment, request, run)
+    metadata = run.metadata_json or {}
+    admission = metadata.get(ADMISSION_METADATA_KEY)
+    if isinstance(admission, dict) and admission.get("surface") == "room_text":
+        run.metadata_json = {**metadata, ROOM_CONTROL_METADATA_KEY: ROOM_CONTROL_VERSION}
     request.run_count = number
     binding = RoomAssignmentRun(
         org_id=request.org_id,
@@ -409,6 +434,7 @@ async def reserve_room_run_budget(
         parent_run_id=run.parent_run_id,
         request_run_number=number,
         turn_kind=kind,
+        room_output_public_eligible=public_output,
     )
     db.add(binding)
     await db.flush()

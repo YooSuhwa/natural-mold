@@ -16,7 +16,7 @@ from app.authz.room_access import (
     room_permissions,
     visible_rooms,
 )
-from app.authz.scoping import org_scoped
+from app.authz.scoping import org_scoped, private_scope_predicate
 from app.authz.service import AuthzService
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
@@ -26,6 +26,7 @@ from app.exceptions import AppError
 from app.models.room import Room, RoomInstructionVersion, RoomMemberPeriod
 from app.models.room_journal import RoomCommandReceipt
 from app.schemas.room import RoomDetail, RoomPage, RoomSummary
+from app.services.room_file_materials import instruction_file_ids, visible_instruction_file_ids
 
 
 async def _policy(db: AsyncSession, actor: OrgContext) -> GatePolicy | None:
@@ -93,10 +94,8 @@ async def _sources(db: AsyncSession, actor: OrgContext, rooms: Sequence[Room]) -
     periods = dict(
         (
             await db.execute(
-                org_scoped(
-                    select(RoomMemberPeriod.room_id, RoomMemberPeriod.id), RoomMemberPeriod, actor
-                ).where(
-                    RoomMemberPeriod.user_id == actor.user_id,
+                select(RoomMemberPeriod.room_id, RoomMemberPeriod.id).where(
+                    private_scope_predicate(RoomMemberPeriod, actor),
                     RoomMemberPeriod.room_id.in_([room.id for room in rooms]),
                     RoomMemberPeriod.ended_at.is_(None),
                     RoomMemberPeriod.joined_at <= now,
@@ -120,7 +119,7 @@ async def _sources(db: AsyncSession, actor: OrgContext, rooms: Sequence[Room]) -
 
 async def _instruction(
     db: AsyncSession, actor: OrgContext, room_id: UUID
-) -> tuple[int, UUID | None, str | None]:
+) -> tuple[int, UUID | None, str | None, tuple[UUID, ...]]:
     versions = RoomInstructionVersion
     receipts = RoomCommandReceipt
     row = (
@@ -137,18 +136,25 @@ async def _instruction(
         )
     ).one_or_none()
     if row is None:
-        return 0, None, None
+        return 0, None, None, ()
     version, receipt = row
     if receipt is not None:
         from app.conversation_gate.room_instructions import verify_room_instruction
 
+        files = await instruction_file_ids(
+            db,
+            tenant_id=actor.tenant_id,
+            org_id=actor.org_id,
+            room_id=room_id,
+            instruction_version_id=version.id,
+        )
         try:
-            verify_room_instruction(version, receipt)
+            verify_room_instruction(version, receipt, file_version_ids=files)
         except GateRejected:
             pass
         else:
-            return version.version, version.id, version.body
-    return version.version, version.id, None
+            return version.version, version.id, version.body, files
+    return version.version, version.id, None, ()
 
 
 async def _require_policy(
@@ -178,6 +184,13 @@ async def room_detail(
     [latest] = await _sources(db, actor, [current])
     if not source.unchanged(latest) or instruction != await _instruction(db, actor, room_id):
         raise GateRejected(GateReason.STALE_POLICY)
+    readable_files: tuple[UUID, ...] = ()
+    if safe_instruction is not None and instruction[3]:
+        visible = await visible_instruction_file_ids(
+            db, actor, room_id=room_id, instruction_version_id=instruction[1], authz=authz
+        )
+        # Return only IDs bound to the same authenticated version as the text.
+        readable_files = tuple(file_id for file_id in instruction[3] if file_id in visible)
     await _require_policy(db, actor, policy)
     return RoomDetail.model_validate(
         {
@@ -187,6 +200,7 @@ async def room_detail(
             "metadata_version": latest.metadata_version,
             "instructions": safe_instruction,
             "instruction_version": instruction[0],
+            "instruction_file_version_ids": readable_files,
             "text_commands_available": policy is not None
             and room_text_commands_available()
             and "can_post" in permissions

@@ -257,7 +257,10 @@ def scoped_runtime_backend_impl(
         from app.agent_runtime.runtime.shared_memo import memo_governed
 
         room_fs = RoomFilesystemBackend(
-            data_dir, str(room.conversation_id), None if memo_governed() else str(room.agent_id)
+            data_dir,
+            room,
+            None if memo_governed() else str(room.agent_id),
+            legacy_reads=cfg.conversation_gate is None,
         )
     storage = ScopedOffloadStorage(
         data_dir=data_dir,

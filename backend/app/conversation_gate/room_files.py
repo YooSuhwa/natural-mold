@@ -20,7 +20,7 @@ from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 MAX_ROOM_FILE_BYTES: Final = MAX_QUEUE_INPUT_BYTES
 _SUFFIX_TYPES: Final = {".txt": "text/plain", ".md": "text/markdown"}
 _KEY: Final = secrets.token_bytes(32)
-FileOperation = Literal["upload", "generate", "publish", "read", "reference"]
+FileOperation = Literal["upload", "generate", "publish", "read", "reference", "rename"]
 
 
 @dataclass(frozen=True, slots=True)

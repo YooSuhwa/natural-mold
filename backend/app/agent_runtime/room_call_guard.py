@@ -161,7 +161,20 @@ class RoomCallGuard(AgentMiddleware):
             await recheck_room_actor(db, self.context, self.policy)
             if auxiliary_model is not None:
                 await auxiliary_model.recheck(db, self.context, self.policy, model_id)
+            if before_model:
+                from app.conversation_gate.room_model_materials import recheck_material_bytes
+
+                await recheck_material_bytes(db, self.context)
             await acquire_execution_proof(db, self.context)
+            from app.agent_runtime.room_clock_approval import recheck_locked_clock
+            from app.services.room_run_news_selection import recheck_locked_news
+
+            await recheck_locked_clock(db, self.context, self.policy.tools)
+            await recheck_locked_news(db, self.context, self.policy.tools)
+            if before_model:
+                from app.conversation_gate.room_model_materials import recheck_locked_materials
+
+                await recheck_locked_materials(db, self.context)
             if unmetered:
                 from app.tenancy.room_usage_markers import record_unmetered_room_call
 
@@ -177,6 +190,11 @@ class RoomCallGuard(AgentMiddleware):
                     request_id=self.context.request_id,
                 )
                 await db.commit()
+            elif before_model and auxiliary_model is None:
+                from app.conversation_gate.room_model_supplements import reserve_locked_supplements
+
+                if await reserve_locked_supplements(db, self.context):
+                    await db.commit()
 
     def model(
         self,

@@ -7,15 +7,20 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
+
 from app.agent_runtime import event_names
 from app.agent_runtime.event_broker import registry as broker_registry
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.org_context import OrgContext
 from app.config import settings
+from app.conversation_gate import JOURNAL_POLICY_VERSION, ROOM_OWNER_GENERATION
 from app.database import TenantScoped, tenant_session, tenant_sessions
 from app.dependencies import CurrentUser
+from app.guardrails.pinning import ADMISSION_METADATA_KEY, admission_policy_for_run
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
+from app.models.room_work_execution import RoomAssignmentRun
 from app.observability.langfuse import LangfuseTraceRecord
 from app.services import trace_storage
 from app.services.artifact_service import (
@@ -90,15 +95,18 @@ def build_persist_callback(
     # 성공분만 반영하고, 실패 시 None 으로 리셋해 재시도 chunk 가 DB 재로드
     # 경로로 dedup 되게 한다 (캐시가 DB 를 앞서면 재시도 이벤트가 유실된다).
     seen_event_ids: set[str] | None = None
+    checked_room_owner: tuple[uuid.UUID, int] | None = None
 
     async def _callback(events_chunk: list[dict[str, Any]]) -> None:
-        nonlocal seen_event_ids
+        nonlocal seen_event_ids, checked_room_owner
         if not events_chunk:
             return
+        progress_wake = False
+        fence = current_run_fence()
         try:
             async with tenant_session(tenant, maker=stream_attr("async_session")) as session:
                 run = None
-                if current_run_fence() is not None:
+                if fence is not None:
                     # Cancellation and shutdown each have a final, owner-only marker.
                     allow_canceling = all(
                         event.get("event") == event_names.STALE
@@ -115,6 +123,51 @@ def build_persist_callback(
                         run_id=run_id,
                         allow_canceling=allow_canceling,
                     )
+                # Only the currently locked owner may attest the generation of checked native
+                # events. Keep this stamp on private storage, outside both wire transports.
+                if any(ROOM_OWNER_GENERATION in row for row in events_chunk):
+                    events_chunk = [
+                        {k: v for k, v in row.items() if k != ROOM_OWNER_GENERATION}
+                        for row in events_chunk
+                    ]
+                admitted = (run.metadata_json or {}).get(ADMISSION_METADATA_KEY) if run else None
+                if (
+                    fence is not None
+                    and run is not None
+                    and isinstance(admitted, dict)
+                    and admitted.get("surface") == "room_text"
+                ):
+                    owner = (fence.owner_token, fence.generation)
+                    if (
+                        owner != checked_room_owner
+                        and await session.scalar(
+                            select(RoomAssignmentRun.id)
+                            .join(
+                                Conversation, Conversation.id == RoomAssignmentRun.conversation_id
+                            )
+                            .where(
+                                RoomAssignmentRun.run_id == run.id,
+                                RoomAssignmentRun.conversation_id == conversation_id,
+                                RoomAssignmentRun.tenant_id == fence.tenant.tenant_id,
+                                RoomAssignmentRun.org_id == fence.tenant.org_id,
+                                Conversation.source == ROOM_SOURCE,
+                            )
+                        )
+                        is not None
+                    ):
+                        checked_room_owner = owner
+                    policy = admission_policy_for_run(run.metadata_json, fence.tenant.tenant_id)
+                    if checked_room_owner == owner and policy is not None:
+                        events_chunk = [
+                            {**row, ROOM_OWNER_GENERATION: fence.generation}
+                            if row.get(JOURNAL_POLICY_VERSION) == policy.version
+                            else row
+                            for row in events_chunk
+                        ]
+                        progress_wake = any(
+                            row.get("method") == "messages" and ROOM_OWNER_GENERATION in row
+                            for row in events_chunk
+                        )
                 if seen_event_ids is None:
                     seen_event_ids = await trace_storage.load_persisted_event_ids(
                         session, assistant_msg_id=run_id
@@ -145,6 +198,10 @@ def build_persist_callback(
         except Exception:
             seen_event_ids = None
             raise
+        if progress_wake and fence is not None:
+            from app.services.room_progress_dispatcher import notify_room_progress
+
+            notify_room_progress(fence.tenant, fence.run_id, fence.generation)
         # commit 성공 후에만 캐시 갱신 — chunk id 는 known 과의 차집합이
         # 곧 방금 persist 된 id 셋이므로 그대로 합류한다 (idempotent).
         known.update(

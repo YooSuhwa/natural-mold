@@ -149,10 +149,17 @@ async def observe_room_run(db: AsyncSession, run: ConversationRun, *, previous_s
                 .exists(),
             )
             .values(observed_status=run.status)
-            .returning(physical.id)
+            .returning(physical.assignment_id)
         )
         if claimed is None:
             return
+        from app.services.room_followup_held import mark_linked_held_review
+        from app.services.room_followup_review import mark_followup_review
+
+        await mark_followup_review(
+            db, assignment_id=claimed, source_run_id=run.id, placement="running"
+        )
+        await mark_linked_held_review(db, delivery_run_id=run.id)
         later = aliased(physical)
         current = await db.execute(
             select(RoomAssignment, physical.stop_code)

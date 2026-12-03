@@ -22,10 +22,19 @@ from app.authz.room_execution_scope import (
 )
 from app.authz.room_execution_wait import check_resumed_room_intent
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.admission_versions import recheck_policy_dependencies
 from app.conversation_gate.decisions import GateReason, GateRejected
-from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.policy import GatePolicy, read_room_publication_policy
+from app.conversation_gate.room_delivery import room_policy_semantic_digest
+from app.conversation_gate.room_question_fields import room_question_runtime_enabled
+from app.conversation_gate.room_resume import CheckedRoomResume, checked_question_answer
 from app.conversation_runs import commands
 from app.conversation_runs.jobs import enqueue_run
+from app.conversation_runs.room_controls import (
+    ROOM_CONTROL_METADATA_KEY,
+    ROOM_CONTROL_VERSION,
+    verified_control_version,
+)
 from app.exceptions import ConflictError
 from app.guardrails.pinning import (
     ADMISSION_METADATA_KEY,
@@ -48,6 +57,8 @@ from app.services.conversation_resume_validation import (
     validate_resume_payload,
 )
 from app.services.conversation_run_queue_persistence import persist_direct_input
+from app.services.room_followup_held import bind_held_supplements
+from app.services.room_followup_review import mark_followup_review
 from app.services.room_queue_binding import bind_room_queue_run
 
 
@@ -76,7 +87,7 @@ async def waiting_room_answer(
     raise _stale()
 
 
-async def _parent_policy(
+async def room_parent_admission_policy(
     db: AsyncSession, context: RoomExecutionContext, parent_id: UUID
 ) -> GatePolicy:
     found = (
@@ -115,6 +126,21 @@ async def _parent_policy(
         parent.metadata_json, context.tenant_id
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    if policy.surface == "room_text":
+        metadata = parent.metadata_json or {}
+        version = verified_control_version(
+            metadata.get(ROOM_CONTROL_METADATA_KEY), present=ROOM_CONTROL_METADATA_KEY in metadata
+        )
+        if (
+            version != ROOM_CONTROL_VERSION
+            or commands.is_legacy(metadata)
+            or not room_question_runtime_enabled(policy)
+        ):
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        current = await read_room_publication_policy(db, context.tenant_id)
+        if room_policy_semantic_digest(current) != room_policy_semantic_digest(policy):
+            raise GateRejected(GateReason.STALE_POLICY)
+        await recheck_policy_dependencies(db, current)
     return policy
 
 
@@ -209,8 +235,27 @@ async def admit_room_resume(
     )
     parent = await db.get_one(ConversationRun, target.run_id)
     pending = await room_recording.room_checkpoint_interrupts(db, parent, target)
-    digest = _slot_digest(resume, pending)
-    policy = await _parent_policy(db, target, parent.id)
+    slot = _submitted_slot(resume, pending)
+    policy = await room_parent_admission_policy(db, target, parent.id)
+    transfer: dict[str, Any] = {
+        "respond": params.model_dump(mode="json", include={"responses"}, exclude_none=True),
+        "room_slot_digest": service.digest([slot.interrupt_id, list(slot.namespace), slot.payload]),
+    }
+    if policy.surface == "room_text":
+        if len(pending) != 1 or target.control_version != ROOM_CONTROL_VERSION:
+            raise _stale()
+        if isinstance(intent, ApprovalRequest):
+            from app.approvals.room_product_tool_resume import check_tool_resume_admission
+
+            await check_tool_resume_admission(db, target, intent, slot, params, policy)
+        else:
+            decision = await room_questions.read_sealed_room_answer(db, intent, context=target)
+            entry = await checked_question_answer(
+                db, intent, slot, decision, policy, context=target
+            )
+            if params.responses != [entry]:
+                raise _stale()
+            transfer["room_answer_decision"] = decision
     accepted = await admit_room_resume_execution(db, target)
     run = await db.get_one(ConversationRun, accepted.run_id)
     post = RoomResumeInput(target, run.id, intent.id)
@@ -224,10 +269,7 @@ async def admit_room_resume(
             parent_run_id=parent.id,
             checkpoint_id=None,
         ),
-        {
-            "respond": params.model_dump(mode="json", include={"responses"}, exclude_none=True),
-            "room_slot_digest": digest,
-        },
+        transfer,
     )
     db.info[post] = (db.sync_session.get_transaction(), intent.interrupt_id, sealed, policy)
     try:
@@ -239,6 +281,19 @@ async def admit_room_resume(
         await room_waits.link_room_resume(db, intent.id, run.id)
     else:
         await room_questions.link_room_answer(db, intent.id, run.id)
+    if policy.surface == "room_text":
+        signed = transfer.get("room_answer_decision")
+        if isinstance(signed, dict) and (signed.get("kind"), signed.get("action")) == (
+            "connection",
+            "cancel",
+        ):
+            # The native guard jumps straight to END. A cancelled connection must
+            # never release supplemental text to this child or a later retry.
+            await mark_followup_review(
+                db, assignment_id=assignment_id, source_run_id=parent.id, placement="held"
+            )
+        else:
+            await bind_held_supplements(db, target, run, parent, pending)
     if run.parent_run_id is None:
         raise _stale()
     await room_waits.retire_other_room_slots(db, assignment_id, run.parent_run_id)
@@ -250,7 +305,12 @@ async def admit_room_resume(
     from app.conversation_runs.site import runs_on_worker
     from app.services.conversation_run_queue_worker import _session_factory  # noqa: PLC2701
 
-    if await runs_on_worker(_session_factory(), room_job_type(queued.admission_detector_version)):
+    job_type = room_job_type(
+        queued.admission_detector_version,
+        room_text=policy.surface == "room_text",
+        control_version=child.control_version,
+    )
+    if await runs_on_worker(_session_factory(), job_type):
         await enqueue_run(db, child, run_id=run.id, input_id=queued.id)
     # In local execution mode the ordinary queue sweep launches claimed inputs after commit.
     return run.id
@@ -338,15 +398,21 @@ async def verify_room_resume_input(
     run, parent = await _resume_pair(db, context)
     assignment = await db.get_one(RoomAssignment, context.assignment_id)
     await check_resumed_room_intent(db, run, parent, assignment)
-    policy = await _parent_policy(db, context, parent.id)
+    policy = await room_parent_admission_policy(db, context, parent.id)
     if policy != admission_policy_for_input(row, context) or policy != admission_policy_for_run(
         run.metadata_json, context.tenant_id
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    if policy.surface == "room_text" and (
+        context.control_version != ROOM_CONTROL_VERSION or commands.is_legacy(run.metadata_json)
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return policy
 
 
-def _slot_digest(resume: ResumePayload, pending: list[service.PendingInterrupt]) -> str:
+def _submitted_slot(
+    resume: ResumePayload, pending: list[service.PendingInterrupt]
+) -> service.PendingInterrupt:
     if len(resume.submitted) != 1:
         raise _stale()
     [submitted] = resume.submitted
@@ -362,7 +428,7 @@ def _slot_digest(resume: ResumePayload, pending: list[service.PendingInterrupt])
         is not None
     ):
         raise _stale()
-    return service.digest([slot.interrupt_id, list(slot.namespace), slot.payload])
+    return slot
 
 
 async def prepare_room_resume_answer(
@@ -379,13 +445,25 @@ async def prepare_room_resume_answer(
     if paused.id != parent.id:
         raise _stale()
     pending = await room_recording.room_resume_checkpoint_interrupts(db, child, paused, context)
+    slot = _submitted_slot(resume, pending)
     if (
-        set(command) != {"respond", "room_slot_digest"}
-        or not isinstance(command["respond"], dict)
+        not isinstance(command.get("respond"), dict)
         or set(command["respond"]) != {"responses"}
         or (child.metadata_json or {}).get("resumed_interrupt_ids")
         != [item.interrupt_id for item in resume.submitted]
-        or command["room_slot_digest"] != _slot_digest(resume, pending)
+        or command.get("room_slot_digest")
+        != service.digest([slot.interrupt_id, list(slot.namespace), slot.payload])
     ):
         raise _stale()
-    return resume.input_payload
+    fields = {"respond", "room_slot_digest"}
+    policy = await room_parent_admission_policy(db, context, parent.id)
+    if policy.surface != "room_text":
+        if set(command) != fields:
+            raise _stale()
+        return resume.input_payload
+    if len(pending) != 1 or context.control_version != ROOM_CONTROL_VERSION:
+        raise _stale()
+
+    return await CheckedRoomResume.from_checkpoint(
+        db, context, child, paused, slot, command, policy
+    )

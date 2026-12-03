@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import Select
 
 from app.models.organization import (
@@ -16,7 +17,11 @@ from app.models.organization_group import Group, GroupMember
 from app.models.user import User
 
 
-def active_org_users(organization: Organization) -> Select[tuple[UUID]]:
+def active_org_user_ids(
+    org_id: UUID | InstrumentedAttribute[UUID],
+    tenant_id: UUID | InstrumentedAttribute[UUID],
+) -> Select[tuple[UUID]]:
+    """Users eligible in both the organization and its company, including correlated scopes."""
     return (
         select(OrganizationMember.user_id)
         .join(
@@ -28,13 +33,17 @@ def active_org_users(organization: Organization) -> Select[tuple[UUID]]:
         )
         .join(User, User.id == OrganizationMember.user_id)
         .where(
-            OrganizationMember.org_id == organization.id,
-            OrganizationMember.tenant_id == organization.tenant_id,
+            OrganizationMember.org_id == org_id,
+            OrganizationMember.tenant_id == tenant_id,
             OrganizationMember.status == "active",
             TenantMember.status == "active",
             User.is_active.is_(True),
         )
     )
+
+
+def active_org_users(organization: Organization) -> Select[tuple[UUID]]:
+    return active_org_user_ids(organization.id, organization.tenant_id)
 
 
 async def active_administrators(db: AsyncSession, organization: Organization) -> set[UUID]:

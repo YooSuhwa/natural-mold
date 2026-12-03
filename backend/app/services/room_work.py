@@ -33,6 +33,8 @@ from app.services.company_execution_settings import (
     company_resolved_policy,
     company_runtime_settings,
 )
+from app.services.room_result_grade import assignment_output_eligible
+from app.services.room_terminal_supplements import rotation_supplement
 from app.services.room_work_authorization import authorizing_command_query
 from app.services.room_work_budget import (
     DISPATCH_WAIT_BUDGET_REASONS,
@@ -122,12 +124,16 @@ async def assignment_policy_current(
 
 async def _new_attempt(
     db: AsyncSession,
+    actor: OrgContext,
     request: RoomRequest,
     task: RoomTask,
     invitation: RoomAgent,
     agent: Agent,
     *,
+    authz: AuthzService | None,
     attempt_no: int,
+    input_version: int | None,
+    supplement_id: UUID | None = None,
     force_new_conversation: bool = False,
 ) -> RoomAssignment:
     room_generation = (
@@ -143,6 +149,7 @@ async def _new_attempt(
         db, agent, tenant_id=request.tenant_id, org_id=request.org_id
     )
     from app.conversation_gate.room_instructions import current_instruction_pin
+    from app.services.room_file_materials import authorize_assignment_materials
 
     assignment = RoomAssignment(
         id=uuid5(task.id, f"attempt:{attempt_no}"),
@@ -151,6 +158,9 @@ async def _new_attempt(
         room_id=request.room_id,
         request_id=request.id,
         task_id=task.id,
+        input_message_id=request.message_id if input_version is not None else None,
+        input_version=input_version,
+        supplement_id=supplement_id,
         room_agent_id=invitation.id,
         room_work_generation=room_generation,
         instruction_version_id=await current_instruction_pin(db, request),
@@ -168,6 +178,10 @@ async def _new_attempt(
         credential_subject_user_id=(
             agent.user_id if agent.identity_mode == "fixed" else request.requester_user_id
         ),
+    )
+    await authorize_assignment_materials(db, actor, assignment=assignment, authz=authz)
+    assignment.room_output_public_eligible = await assignment_output_eligible(
+        db, assignment, request
     )
     db.add(assignment)
     await db.flush()
@@ -223,6 +237,8 @@ async def admit_room_request(
     existing = await db.scalar(select(RoomRequest).where(RoomRequest.message_id == message_id))
     if existing is not None:
         return existing
+    if message.current_version not in {None, 1}:
+        raise _changed()
 
     request = RoomRequest(
         id=uuid5(message.id, "request"),
@@ -230,6 +246,7 @@ async def admit_room_request(
         org_id=actor.org_id,
         room_id=room_id,
         message_id=message.id,
+        input_version=message.current_version,
         requester_user_id=actor.user_id,
         member_period_id=message.member_period_id,
     )
@@ -248,7 +265,17 @@ async def admit_room_request(
         )
         db.add(task)
         await db.flush()
-        assignment = await _new_attempt(db, request, task, invitation, agent, attempt_no=1)
+        assignment = await _new_attempt(
+            db,
+            actor,
+            request,
+            task,
+            invitation,
+            agent,
+            authz=authz,
+            attempt_no=1,
+            input_version=request.input_version,
+        )
         if len(targets) == 1:
             await dispatch_room_assignment(db, assignment.id, authz=authz)
     return request
@@ -368,6 +395,26 @@ async def rotate_attempt(
     )
     if authorized is None:
         raise _changed()
+    # Consent fixes the revision before a running predecessor stops. Legacy,
+    # already accepted commands inherit the previous attempt's input.
+    inherited_version = latest.input_version if latest is not None else request.input_version
+    proposed_version = authorized.snapshot.get("input_version")
+    input_version = inherited_version
+    if proposed_version is not None:
+        if (
+            type(proposed_version) is not int
+            or proposed_version < 1
+            or authorized.operation != "retry"
+            or authorized.snapshot.get("input_message_id") != str(request.message_id)
+        ):
+            raise _changed()
+        input_version = proposed_version
+    pinned_message = str(request.message_id) if input_version is not None else None
+    if (
+        authorized.snapshot.get("effective_input_version", input_version) != input_version
+        or authorized.snapshot.get("effective_input_message_id", pinned_message) != pinned_message
+    ):
+        raise _changed()
     invitation, agent = await _target(
         db,
         actor,
@@ -377,16 +424,21 @@ async def rotate_attempt(
         authz=authz,
     )
     await check_assignment_budget(db, request, additional=1)
+    supplement_id = await rotation_supplement(db, authorized, request, task, latest)
     if latest is not None:
         latest.is_current = False
         await db.flush()
     assignment = await _new_attempt(
         db,
+        actor,
         request,
         task,
         invitation,
         agent,
+        authz=authz,
         attempt_no=attempt_no,
+        input_version=input_version,
+        supplement_id=supplement_id,
         force_new_conversation=force_new_conversation,
     )
     await dispatch_room_assignment(db, assignment.id, authz=authz)

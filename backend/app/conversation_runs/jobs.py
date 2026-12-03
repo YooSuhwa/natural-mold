@@ -30,6 +30,7 @@ from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import is_legacy_detector_pin
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
 from app.conversation_runs.site import (
     CHAT_JOBS,
     GATED_ROOM_RUN_JOB,
@@ -37,6 +38,8 @@ from app.conversation_runs.site import (
     LEGACY_GATED_ROOM_RUN_JOB,
     LEGACY_GATED_RUN_JOB,
     ROOM_RUN_JOB,
+    ROOM_TEXT_CONTROL_JOB,
+    ROOM_TEXT_RUN_JOB,
     RUN_JOB,
 )
 from app.guardrails.pinning import (
@@ -76,6 +79,10 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
             run.metadata_json[ADMISSION_METADATA_KEY].label("run_pin"),
             # Both supported databases distinguish an absent key from JSON null with ->.
             run.metadata_json.op("->")(ADMISSION_METADATA_KEY).is_not(None).label("has_run_pin"),
+            run.metadata_json[ROOM_CONTROL_METADATA_KEY].label("control_pin"),
+            run.metadata_json.op("->")(ROOM_CONTROL_METADATA_KEY)
+            .is_not(None)
+            .label("has_control_pin"),
             func.coalesce(run.heartbeat_at, run.started_at, run.created_at).label("beat"),
             queued.id.label("input_id"),
             queued.status.label("input_status"),
@@ -111,7 +118,14 @@ def protected_job_type(detector_version: str | None) -> str:
     return LEGACY_GATED_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_RUN_JOB
 
 
-def room_job_type(detector_version: str | None) -> str:
+def room_job_type(
+    detector_version: str | None, *, room_text: bool = False, control_version: object = None
+) -> str:
+    if control_version is not None:
+        verified_control_version(control_version, present=True, room_text=room_text)
+        return ROOM_TEXT_CONTROL_JOB
+    if room_text:
+        return ROOM_TEXT_RUN_JOB
     if detector_version is None:
         return ROOM_RUN_JOB
     return (
@@ -149,11 +163,18 @@ def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | N
         snapshot=row.admission_policy_snapshot,
     )
     run_policy = GatePolicy.from_snapshot(tenant_id, row.run_pin) if row.has_run_pin else None
+    version = verified_control_version(row.control_pin, present=row.has_control_pin)
     if row.conversation_source == ROOM_SOURCE:
         # Even an off policy is a saved and checked Room admission receipt.
         if policy is None or policy != run_policy:
             raise GateRejected(GateReason.INVALID_ADMISSION)
-        return room_job_type(row.admission_detector_version)
+        return room_job_type(
+            row.admission_detector_version,
+            room_text=policy.surface == "room_text",
+            control_version=version,
+        )
+    if version is not None or (policy is not None and policy.surface == "room_text"):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if policy is not None and policy.mode == "off":
         policy = None
     if policy != run_policy or (policy is not None and input_id is None):
@@ -188,6 +209,12 @@ async def enqueue_run(
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     job_type = _bound_job_type(binding, context.tenant_id, input_id)
+    if (
+        isinstance(context, RoomExecutionContext)
+        and context.run_id is not None
+        and context.control_version != binding.control_pin
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     payload = {"run_id": str(run_id)}
     if input_id is not None:
         payload["input_id"] = str(input_id)

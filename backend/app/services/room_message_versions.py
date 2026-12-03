@@ -106,12 +106,14 @@ async def append_message_version(
     moderation_reason: str | None = None,
 ) -> RoomMessageVersion:
     """The caller obtains content and policy pins from RoomGate before writing any text."""
+    own = message.authored_in_period(actor.user_id, receipt.member_period_id)
     if (
         actor.tenant_id != message.tenant_id
         or actor.org_id != message.org_id
+        or receipt.member_period_id is None
         or (receipt.tenant_id, receipt.org_id, receipt.room_id, receipt.actor_user_id)
         != (actor.tenant_id, actor.org_id, message.room_id, actor.user_id)
-        or (state != "hidden" and message.author_user_id != actor.user_id)
+        or own != (state != "hidden")
     ):
         raise room_not_found()
     if (

@@ -34,9 +34,14 @@ class RoomToolConnection:
     allowed_hosts: tuple[str, ...] = ()
     registration_fingerprint: str | None = None
     approved_fingerprint: str | None = None
+    clock_policy_digest: str | None = None
+    news_policy_digest: str | None = None
 
     @classmethod
     def from_config(cls, config: Mapping[str, Any]) -> RoomToolConnection:
+        from app.agent_runtime.room_clock_approval import is_room_clock_config
+        from app.agent_runtime.room_news_connection import is_room_news_config
+
         mcp_tool_id = config.get("mcp_tool_id")
         resource_id = config["mcp_server_id"] if mcp_tool_id else config["tool_id"]
         credential_id = config.get("credential_id")
@@ -51,6 +56,12 @@ class RoomToolConnection:
             ),
             registration_fingerprint=config.get("room_registration_fingerprint"),
             approved_fingerprint=config.get("mcp_reviewed_fingerprint"),
+            clock_policy_digest=config["room_clock_policy_digest"]
+            if is_room_clock_config(config)
+            else None,
+            news_policy_digest=config["room_news_policy_digest"]
+            if is_room_news_config(config)
+            else None,
         )
 
 
@@ -127,6 +138,30 @@ async def recheck_resource_connections(
             tool = tools.get(entry.resource_id)
             if tool is None or not tool.enabled:
                 raise room_not_found()
+            if entry.news_policy_digest is not None:
+                from app.agent_runtime.room_news_access import (
+                    RoomNewsSelection,
+                    require_room_news_selection,
+                )
+
+                if not isinstance(ctx, RoomExecutionContext) or entry.credential_id is None:
+                    raise room_not_found()
+                # The native guard needs the original, expired binding to present its card.
+                # Only the reviewed tool can open it, after a separate active-credential check.
+                await require_room_news_selection(
+                    db, ctx, RoomNewsSelection(entry.resource_id, entry.credential_id), plan=plan
+                )
+                continue
+            if entry.clock_policy_digest is not None:
+                from app.agent_runtime.room_clock_approval import (
+                    clock_approval_configured,
+                    is_clock_resource,
+                )
+
+                if not is_clock_resource(tool, ctx) or not clock_approval_configured(
+                    plan.agent.middleware_configs
+                ):
+                    raise room_not_found()
             await _require_connection(db, resolver, tool, entry)
         else:
             item = mcp.get(entry.mcp_tool_id)

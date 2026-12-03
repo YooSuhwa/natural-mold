@@ -1,5 +1,6 @@
 """Built-in tool definitions — registered into the global registry on import."""
 
+from app.tools.definitions.current_datetime import definition as current_datetime
 from app.tools.definitions.gmail_send import definition as gmail_send
 from app.tools.definitions.google_calendar_event import definition as google_calendar_event
 from app.tools.definitions.google_chat_message import definition as google_chat_message
@@ -33,6 +34,7 @@ from app.tools.definitions.tavily_search import definition as tavily_search
 from app.tools.registry import registry
 
 for _definition in (
+    current_datetime,
     http_request,
     tavily_search,
     research_search,
@@ -52,6 +54,7 @@ for _definition in (
 
 
 __all__ = [
+    "current_datetime",
     "gmail_send",
     "google_calendar_event",
     "google_chat_message",

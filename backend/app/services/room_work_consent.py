@@ -399,7 +399,7 @@ async def recheck_room_command_consent(
             RoomWorkCommand.org_id == context.org_id,
             RoomWorkCommand.actor_user_id == context.user_id,
             RoomWorkCommand.operation.in_(
-                ("retry", "reassign", "confirm_retry", "confirm_proposal")
+                ("retry", "followup", "reassign", "confirm_retry", "confirm_proposal")
             ),
             RoomWorkCommand.status == "applied",
             RoomRequest.requester_user_id == context.user_id,

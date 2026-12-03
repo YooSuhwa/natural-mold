@@ -6,42 +6,72 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from deepagents.middleware.summarization import SummarizationState
-from langchain.agents.middleware import AgentMiddleware, ModelRefusalMiddleware
-from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest, ModelResponse
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    ModelRefusalMiddleware,
+    PIIDetectionError,
+    PIIMiddleware,
+)
+from langchain.agents.middleware.types import (
+    AgentState,
+    ExtendedModelResponse,
+    ModelRequest,
+    ModelResponse,
+    hook_config,
+)
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables.config import ensure_config, var_child_runnable_config
+from langchain_core.tools import BaseTool
+from langgraph.runtime import Runtime
 
 from app.agent_runtime.runtime.model_refusal import raise_if_filtered
+from app.chat_recovery.fence import current_run_fence
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message, tool_history_text
 from app.conversation_gate.model_messages import message_text, safe_message
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_model_tools import (
+    allowed_room_tools,
+    checked_room_call,
+    require_offered_call,
+    room_call_text_fields,
+    room_history_tool_texts,
+)
 from app.conversation_gate.runtime_ids import new_model_call_id
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
+from app.database import tenant_session
 from app.guardrails.history import current_inputs, model_copy
 from app.guardrails.middleware import SUMMARIZATION_MIDDLEWARE_NAME, Guard, middleware_name
 from app.guardrails.rules import Stage
 
+if TYPE_CHECKING:
+    from app.authz.room_execution_context import RoomExecutionContext
+
 # The public build_agent signature is shared by older callers and the executor facade.
 # Only synchronous chat graph assembly sees this pin; the graph then owns its middleware.
-_build_policy: ContextVar[GatePolicy | None] = ContextVar(
-    "conversation_gate_model_build", default=None
+_build_scope: ContextVar[tuple[GatePolicy | None, RoomExecutionContext | None]] = ContextVar(
+    "conversation_gate_model_build", default=(None, None)
 )
 
 
 @contextmanager
-def chat_model_build(policy: GatePolicy | None) -> Iterator[None]:
-    token = _build_policy.set(policy)
+def chat_model_build(
+    policy: GatePolicy | None, *, room: RoomExecutionContext | None = None
+) -> Iterator[None]:
+    token = _build_scope.set((policy, room))
     try:
         yield
     finally:
-        _build_policy.reset(token)
+        _build_scope.reset(token)
 
 
 def current_model_build_policy() -> GatePolicy | None:
-    return _build_policy.get()
+    return _build_scope.get()[0]
 
 
 def irreversible_guard(guard: Guard) -> Guard:
@@ -69,7 +99,12 @@ async def _check_blocks(guard: Guard | None, texts: list[str], stage: Stage) -> 
         raise GateRejected(GateReason.POLICY_BLOCKED)
 
 
-async def _request(policy: GatePolicy, request: ModelRequest, blocks: Guard | None) -> ModelRequest:
+async def _request(
+    policy: GatePolicy,
+    request: ModelRequest,
+    blocks: Guard | None,
+    room: RoomExecutionContext | None,
+) -> ModelRequest:
     if request.response_format is not None:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     try:
@@ -77,7 +112,11 @@ async def _request(policy: GatePolicy, request: ModelRequest, blocks: Guard | No
     except (AttributeError, KeyError, TypeError, ValueError):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     await _check_blocks(blocks, [message_text(m) for _, m in current_inputs(readable)], "input")
+    tools = allowed_room_tools(policy, room, request.tools)
+    names = {tool.name for tool in tools}
     texts = [tool_history_text(m) for m in readable]
+    if policy.surface == "room_text":
+        texts.extend(room_history_tool_texts(readable, names))
     if request.system_message:
         texts.append(message_text(request.system_message))
     await _check_blocks(blocks, texts, "llm_send")
@@ -87,18 +126,31 @@ async def _request(policy: GatePolicy, request: ModelRequest, blocks: Guard | No
     system = request.system_message
     if system is not None:
         system = cast(SystemMessage, await safe_message(policy, system, direction="ingress"))
-    return request.override(messages=messages, system_message=system, tools=[], tool_choice=None)
+    return request.override(
+        messages=messages, system_message=system, tools=list(tools), tool_choice=None
+    )
 
 
 async def _response(
-    policy: GatePolicy, response: ModelResponse, blocks: Guard | None, *, server_metadata: bool
+    policy: GatePolicy,
+    response: ModelResponse,
+    blocks: Guard | None,
+    *,
+    server_metadata: bool,
+    offered: set[str],
 ) -> ModelResponse:
     if response.structured_response is not None or len(response.result) != 1:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     reply = response.result[0]
     if not isinstance(reply, AIMessage):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-    await _check_blocks(blocks, [message_text(reply)], "output")
+    if policy.surface == "room_text" and reply.tool_calls:
+        require_offered_call(reply, offered)
+        fields = room_call_text_fields(reply.tool_calls[0])
+        await _check_blocks(blocks, fields, "tool_args")
+        await _check_blocks(blocks, [tool_history_text(reply), *fields], "output")
+    else:
+        await _check_blocks(blocks, [message_text(reply)], "output")
     return ModelResponse(
         result=[
             await safe_message(policy, reply, direction="egress", server_metadata=server_metadata)
@@ -111,7 +163,10 @@ class _TextHistory(AgentMiddleware):
     # an archive. Ordinary text turns consume the inspected history directly on this path.
     state_schema = SummarizationState
 
-    def __init__(self, policy: GatePolicy, blocks: Guard | None) -> None:
+    def __init__(
+        self, policy: GatePolicy, blocks: Guard | None, room: RoomExecutionContext | None
+    ) -> None:
+        self.room = room
         self.policy = policy
         self.blocks = blocks
 
@@ -127,7 +182,9 @@ class _TextHistory(AgentMiddleware):
     ) -> Any:
         # Apply legacy refusal records before removing nonpublic provider metadata. Guardrail
         # actions and memory injection inside this slot still run on the inspected copy.
-        response = await handler(await _request(self.policy, request, self.blocks))
+        checked = await _request(self.policy, request, self.blocks, self.room)
+        offered = {tool.name for tool in checked.tools if isinstance(tool, BaseTool)}
+        response = await handler(checked)
         if isinstance(response, ExtendedModelResponse):
             # The ordinary text surface carries no arbitrary Command state updates.
             if response.command is not None:
@@ -136,21 +193,47 @@ class _TextHistory(AgentMiddleware):
         if not isinstance(response, ModelResponse):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
         # Legacy pseudonym restoration and fallback middleware may modify the inner reply.
-        return await _response(self.policy, response, self.blocks, server_metadata=True)
+        return await _response(
+            self.policy, response, self.blocks, server_metadata=True, offered=offered
+        )
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
-        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        allowed = allowed_room_tools(self.policy, self.room, [request.tool])
+        if not allowed or request.tool_call.get("name") != allowed[0].name:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        await _check_blocks(self.blocks, room_call_text_fields(request.tool_call), "tool_args")
+        call = await checked_room_call(self.policy, request.tool_call, direction="egress")
+        result = await handler(request.override(tool_call=call))
+        if (
+            not isinstance(result, ToolMessage)
+            or result.tool_call_id != call["id"]
+            or result.name != call["name"]
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        await _check_blocks(self.blocks, [message_text(result)], "tool_result")
+        return await safe_message(self.policy, result, direction="egress")
 
 
 class _TextProvider(ModelRefusalMiddleware):
     """Deep Agents puts the refusal slot inside prompt caching, skills and memory injection."""
 
-    def __init__(self, policy: GatePolicy, blocks: Guard | None) -> None:
+    def __init__(
+        self,
+        policy: GatePolicy,
+        blocks: Guard | None,
+        room: RoomExecutionContext | None,
+        material_guard: Guard | None,
+        legacy_input: tuple[PIIMiddleware, ...],
+    ) -> None:
         self.policy = policy
         self.blocks = blocks
+        self.room = room
+        self.material_guard = material_guard
+        self.legacy_input = legacy_input
+        self._tool_model: tuple[BaseChatModel, BaseChatModel] | None = None
 
     @property
     def name(self) -> str:
@@ -162,24 +245,177 @@ class _TextProvider(ModelRefusalMiddleware):
     async def awrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
     ) -> ModelResponse:
+        if self.room is not None and self.policy.surface == "room_text":
+            return await self._room_send(self.room, request, handler)
+        return await self._send(request, handler)
+
+    async def _room_send(
+        self,
+        room: RoomExecutionContext,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+        *,
+        supplements: Sequence[HumanMessage] = (),
+        call_id: UUID | None = None,
+    ) -> ModelResponse:
+        from app.conversation_gate.room_model_materials import room_materials, with_materials
+
+        async with room_materials(room, self.policy) as documents:
+            if documents and (self.material_guard is not None or self.legacy_input):
+                documents = await self._guard_materials(documents, request)
+            prompt = with_materials(request, documents)
+            if supplements:
+                # Follow-ups are user instructions sent after the original turn and its files.
+                instructions = await self._guard_materials(list(supplements), request)
+                prompt = prompt.override(messages=[*prompt.messages, *instructions])
+            return await self._send(prompt, handler, call_id=call_id)
+
+    async def _guard_materials(
+        self, documents: list[HumanMessage], request: ModelRequest
+    ) -> list[HumanMessage]:
+        # These context messages enter after the ordinary Agent guardrail middleware.
+        # Inspect original values for every block before a lighter transformation
+        # could erase a finding. No file text or pseudonym map is written to history.
+        texts = [message_text(doc) for doc in documents]
+        stages: tuple[Stage, ...] = ("input", "llm_send")
+        for stage in stages:
+            await _check_blocks(self.blocks, texts, stage)
+        if any(
+            rule.strategy == "block" and any(rule.detector(text) for text in texts)
+            for rule in self.legacy_input
+        ):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+        texts = [
+            message_text(await safe_message(self.policy, doc, direction="ingress"))
+            for doc in documents
+        ]
+        for stage in stages:
+            if (guard := self.material_guard) is not None and guard.rules.packs_for(stage):
+                applied = await guard.check(texts, stage, record=False)
+                if any(
+                    item.blocked or any(d.action == "approval" for d in item.decisions)
+                    for item in applied
+                ):
+                    raise GateRejected(GateReason.POLICY_BLOCKED)
+                texts = [item.text for item in applied]
+        safe_docs = [HumanMessage(content=text) for text in texts]
+        try:
+            for rule in self.legacy_input:
+                for index, doc in enumerate(safe_docs):
+                    changed = rule.before_model({"messages": [doc]}, request.runtime)
+                    if changed:
+                        safe_docs[index] = changed["messages"][0]
+        except PIIDetectionError:
+            raise GateRejected(GateReason.POLICY_BLOCKED) from None
+        return safe_docs
+
+    async def _send(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+        *,
+        call_id: UUID | None = None,
+    ) -> ModelResponse:
         # Additional provider fields can carry arbitrary text, e.g. stop or prediction.
-        # Only numeric generation parameters are defined for this text surface.
         if any(
             k not in ("temperature", "top_p", "max_tokens", "max_completion_tokens", "seed")
             or type(v) not in (int, float)
             for k, v in request.model_settings.items()
         ):
             raise GateRejected(GateReason.UNSUPPORTED_FIELD)
-        checked = await _request(self.policy, request, self.blocks)
+        checked = await _request(self.policy, request, self.blocks, self.room)
+        if checked.tools:
+            # Tool argument deltas cannot be inspected independently. Preserve the
+            # shared client and callbacks while this graph requests a complete response.
+            model = checked.model
+            if self._tool_model is None or self._tool_model[0] is not model:
+                options: dict[str, Any] = {"disable_streaming": True}
+                if getattr(model, "streaming", False):
+                    options["streaming"] = False
+                self._tool_model = model, model.model_copy(update=options)
+            checked = checked.override(model=self._tool_model[1])
         # LangChain uses this invocation identity when the provider does not supply its own.
         config = ensure_config()
-        config["run_id"] = new_model_call_id()
+        config["run_id"] = call_id or new_model_call_id()
         token = var_child_runnable_config.set(config)
         try:
             response = raise_if_filtered(await super().awrap_model_call(checked, handler))
         finally:
             var_child_runnable_config.reset(token)
-        return await _response(self.policy, response, self.blocks, server_metadata=False)
+        return await _response(
+            self.policy,
+            response,
+            self.blocks,
+            server_metadata=False,
+            offered={tool.name for tool in checked.tools if isinstance(tool, BaseTool)},
+        )
+
+
+class _RoomTextProvider(_TextProvider):
+    """Bring an authenticated follow-up into the next provider request in this assignment."""
+
+    _registered_for: tuple[UUID, int] | None = None
+
+    async def _register_receiver(self) -> None:
+        from app.services.room_followup_runtime import register_followup_runtime
+
+        room = self.room
+        if room is None or room.run_id is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        fence = current_run_fence()
+        owner = (fence.run_id, fence.generation) if fence else (room.run_id, 0)
+        if owner == self._registered_for:
+            return
+        async with tenant_session(room) as db:
+            await register_followup_runtime(db, room, room.run_id)
+            await db.commit()
+        self._registered_for = owner
+
+    async def abefore_agent(self, state: AgentState, runtime: Runtime) -> None:
+        await self._register_receiver()
+
+    async def awrap_model_call(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+    ) -> ModelResponse:
+        from app.conversation_gate.room_model_supplements import (
+            confirm_supplement_reply,
+            room_supplements,
+        )
+
+        room = self.room
+        if room is None or self.policy.surface != "room_text":
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        # A continuation can resume at the model node and skip before_agent entirely.
+        await self._register_receiver()
+        answered = frozenset(m.id for m in request.messages if isinstance(m, AIMessage) and m.id)
+        call_id = new_model_call_id()
+        async with room_supplements(room, self.policy, answered=answered, call_id=call_id) as rows:
+            response = await self._room_send(
+                room, request, handler, supplements=rows, call_id=call_id
+            )
+            if rows:
+                [reply] = response.result
+                if not reply.id or any(m.id == reply.id for m in request.messages):
+                    raise GateRejected(GateReason.INVALID_ADMISSION)
+                # Keep the provider's checked identity: the native stream already emitted it.
+                await confirm_supplement_reply(room, call_id=call_id, reply_id=reply.id)
+            return response
+
+    @hook_config(can_jump_to=["model"])
+    async def aafter_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+        from app.conversation_gate.room_model_supplements import has_pending_supplements
+
+        last = state["messages"][-1] if state["messages"] else None
+        if (
+            self.room is not None
+            and isinstance(last, AIMessage)
+            and not last.tool_calls
+            and await has_pending_supplements(self.room)
+        ):
+            return {"jump_to": "model"}
+        return None
 
 
 def text_model_stack(
@@ -190,8 +426,20 @@ def text_model_stack(
         rules = tuple(rule for rule in guard.rules.rules if rule.action == "block")
         if rules:
             blocks = Guard(replace(guard.rules, rules=rules), guard.tenant_id)
+    room = _build_scope.get()[1]
+    material_guard = irreversible_guard(guard) if room is not None and guard is not None else None
+    legacy_input = tuple(
+        item for item in middleware if isinstance(item, PIIMiddleware) and item.apply_to_input
+    )
+    provider = (
+        _RoomTextProvider
+        if room is not None
+        and policy.surface == "room_text"
+        and room.control_version == ROOM_CONTROL_VERSION
+        else _TextProvider
+    )
     return [
         *(item for item in middleware if middleware_name(item) != SUMMARIZATION_MIDDLEWARE_NAME),
-        _TextHistory(policy, blocks),
-        _TextProvider(policy, blocks),
+        _TextHistory(policy, blocks, room),
+        provider(policy, blocks, room, material_guard, legacy_input),
     ]

@@ -30,6 +30,7 @@ class RoomExecutionContext(OrgContext):
     credential_subject_user_id: UUID
     attempt_no: int
     instruction_version_id: UUID | None = None
+    control_version: int | None = None
     policy_version: int | None
     policy_hash: str | None
     question_id: UUID | None

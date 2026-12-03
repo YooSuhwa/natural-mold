@@ -53,7 +53,7 @@ async def list_approvals(
         limit=limit,
         parent_conversation_id=parent_conversation_id,
     )
-    return ApprovalPage(items=await approval_views(db, rows))
+    return ApprovalPage(items=await approval_views(db, rows, viewer=context))
 
 
 @router.get("/pending-count", response_model=PendingCount)
@@ -87,7 +87,7 @@ async def decide_approval(
         )
     except inbox.InboxError as exc:
         raise exc.as_app_error() from exc
-    views = await approval_views(db, [row])
+    views = await approval_views(db, [row], viewer=context)
     if not views:
         raise NotFoundError("approval_not_found", "approval request not found")
     return views[0]

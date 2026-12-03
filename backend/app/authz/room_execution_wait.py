@@ -3,18 +3,21 @@
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, case, func, or_, select, union_all
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, load_only
 
 from app.authz.audit_actions import APPROVAL_DECIDED, APPROVAL_EXPIRED
 from app.authz.room_access import room_not_found
 from app.authz.room_execution_context import RoomExecutionContext
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.approval_request import ApprovalRequest
 from app.models.audit_event import AuditEvent
 from app.models.conversation import ROOM_SOURCE
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.room_journal import RoomCommandReceipt
 from app.models.room_work import RoomAssignment
 from app.models.room_work_execution import RoomAssignmentRun
 from app.models.room_work_wait import RoomQuestionWait
@@ -22,8 +25,17 @@ from app.models.room_work_wait import RoomQuestionWait
 _PROVENANCE_IDENTITY = "room_execution_provenance"
 
 
-async def room_approval_decision_audited(db: AsyncSession, context: RoomExecutionContext) -> bool:
+async def room_approval_decision_audited(
+    db: AsyncSession, context: RoomExecutionContext, *, resumed: ApprovalRequest | None = None
+) -> bool:
     """Verify the decision, actor and audit entry for this particular paused Room run."""
+    approval_id, parent_id = context.approval_id, context.run_id
+    if resumed is not None:
+        if context.run_id is None or resumed.resumed_run_id != context.run_id:
+            return False
+        approval_id, parent_id = resumed.id, resumed.run_id
+    if approval_id is None or parent_id is None:
+        return False
     approval, event = ApprovalRequest, AuditEvent
     expired = approval.status == "expired"
     human = (
@@ -44,13 +56,13 @@ async def room_approval_decision_audited(db: AsyncSession, context: RoomExecutio
     )
     query = (
         select(approval.id)
-        .join(event, event.target_id == str(context.approval_id))
+        .join(event, event.target_id == str(approval_id))
         .where(
-            approval.id == context.approval_id,
+            approval.id == approval_id,
             approval.source == ROOM_SOURCE,
             approval.room_assignment_id == context.assignment_id,
             approval.conversation_id == context.conversation_id,
-            approval.run_id == context.run_id,
+            approval.run_id == parent_id,
             approval.decider_user_id == context.user_id,
             approval.decided_at.is_not(None),
             approval.decision_no > 0,
@@ -135,9 +147,19 @@ def check_room_question_wait(
         or not row.interrupt_id
         or run.status != "interrupted"
         or not run.interrupt_id
-        or not assignment.is_current
-        or row.resumed_run_id is not None
     ):
+        raise room_not_found()
+    if stage == "history":
+        if (
+            row.kind != "connection"
+            or row.status not in ("answered", "resumed")
+            or row.decided_at is None
+            or assignment.identity_mode != "per_user"
+            or assignment.credential_subject_user_id != requester
+        ):
+            raise room_not_found()
+        return
+    if not assignment.is_current or row.resumed_run_id is not None:
         raise room_not_found()
     if stage == "decision":
         reason = (
@@ -158,6 +180,50 @@ def check_room_question_wait(
     ):
         return
     raise room_not_found()
+
+
+async def require_connection_answer_receipt(
+    db: AsyncSession, wait: RoomQuestionWait, member_period_id: UUID
+) -> None:
+    """Grant historical reference access only for the typed decision that actually committed."""
+    receipt = RoomCommandReceipt
+    stamp = ConversationRun.metadata_json
+    accepted = (
+        select(receipt.id)
+        .join(ConversationRun, ConversationRun.id == wait.run_id)
+        .where(
+            stamp[ROOM_CONTROL_METADATA_KEY].as_integer() == ROOM_CONTROL_VERSION,
+            stamp[ADMISSION_METADATA_KEY]["surface"].as_string() == "room_text",
+            receipt.room_id == wait.room_id,
+            receipt.org_id == wait.org_id,
+            receipt.tenant_id == wait.tenant_id,
+            receipt.actor_user_id == wait.target_user_id,
+            receipt.member_period_id == member_period_id,
+            receipt.operation == "room_answer",
+            receipt.result["waitId"].as_string() == str(wait.id),
+            receipt.result["assignmentId"].as_string() == str(wait.assignment_id),
+            receipt.result["requestId"].as_string() == str(wait.request_id),
+            receipt.result["taskId"].as_string() == str(wait.task_id),
+        )
+    )
+    if not await db.scalar(select(accepted.exists())):
+        raise room_not_found()
+    if wait.resumed_run_id is not None:
+        child = (
+            select(ConversationRun.id)
+            .join(RoomAssignmentRun, RoomAssignmentRun.run_id == ConversationRun.id)
+            .where(
+                ConversationRun.id == wait.resumed_run_id,
+                ConversationRun.parent_run_id == wait.run_id,
+                ConversationRun.source == "resume",
+                ConversationRun.conversation_id == wait.conversation_id,
+                RoomAssignmentRun.parent_run_id == wait.run_id,
+                RoomAssignmentRun.assignment_id == wait.assignment_id,
+                _submitted_interrupt(db, literal(wait.interrupt_id)),
+            )
+        )
+        if not await db.scalar(select(child.exists())):
+            raise room_not_found()
 
 
 def _submitted_interrupt(db: AsyncSession, interrupt: ColumnElement[str]) -> ColumnElement[bool]:

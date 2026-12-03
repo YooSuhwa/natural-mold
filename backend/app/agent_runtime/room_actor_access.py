@@ -176,7 +176,11 @@ async def _require_child(
 
 
 async def room_actor_access(
-    db: AsyncSession, context: RoomExecutionContext, identity: AgentRunIdentity
+    db: AsyncSession,
+    context: RoomExecutionContext,
+    identity: AgentRunIdentity,
+    *,
+    clock_approval: bool = False,
 ) -> RuntimeAccessPlan:
     """Compare a captured actor against current membership, admission and delegated access."""
     if (
@@ -199,7 +203,9 @@ async def room_actor_access(
     if not is_root:
         await _require_child(db, context, root, identity, authz)
 
-    actor = await load_room_actor_metadata(db, context, identity.agent_id, root=is_root)
+    actor = await load_room_actor_metadata(
+        db, context, identity.agent_id, root=is_root, clock_approval=clock_approval
+    )
     if actor is None or (actor.user_id, actor.identity_mode, actor.runtime_name) != (
         identity.agent_owner_user_id,
         identity.identity_mode,

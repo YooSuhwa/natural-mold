@@ -84,6 +84,12 @@ async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
     if closed is None:
         return
     await review_held_steers(db, row.run_id, row.interrupt_id)
+    if row.room_assignment_id is not None and row.run_id is not None:
+        from app.services.room_followup_review import mark_followup_review
+
+        await mark_followup_review(
+            db, assignment_id=row.room_assignment_id, source_run_id=row.run_id, placement="held"
+        )
     await db.commit()
     # Nothing resumes: the schedule or API run waiting on it ends instead of waiting forever.
     await abandon_best_effort(SessionTenant(row.tenant_id), [row.id])

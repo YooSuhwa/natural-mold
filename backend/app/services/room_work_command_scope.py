@@ -18,6 +18,22 @@ from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 TERMINAL = {"completed", "failed", "canceled", "rejected"}
 
 
+def room_version_retry_eligible(current: RoomAssignment, input_version: int) -> bool:
+    """An active attempt can finish before a strictly newer revision takes its turn."""
+    if (
+        not current.is_current
+        or input_version < 1
+        or current.hold_reason is not None
+        or current.wait_reason in {"result_unknown", "stop", "held", "reassignment"}
+    ):
+        return False
+    return current.status in TERMINAL or (
+        current.status in {"queued", "running", "waiting"}
+        and current.input_version is not None
+        and input_version > current.input_version
+    )
+
+
 def stale() -> ConflictError:
     return ConflictError("ROOM_WORK_STALE", "작업의 배정 회차나 실행 조건이 바뀌었습니다.")
 

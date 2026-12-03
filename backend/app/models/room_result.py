@@ -20,7 +20,7 @@ from app.models.organization_base import Created
 from app.models.room import _room_fk, _RoomChild
 
 
-def _trace_message_key(context: DefaultExecutionContext) -> str:
+def room_trace_message_key(context: DefaultExecutionContext) -> str:
     return str(context.get_current_parameters()["run_id"])
 
 
@@ -93,7 +93,7 @@ class RoomAssignmentResult(_RoomChild, Created, Base):
     run_id: Mapped[UUID] = mapped_column()
     conversation_id: Mapped[UUID] = mapped_column()
     trace_id: Mapped[UUID] = mapped_column()
-    trace_message_key: Mapped[str] = mapped_column(String(64), default=_trace_message_key)
+    trace_message_key: Mapped[str] = mapped_column(String(64), default=room_trace_message_key)
     ordinal: Mapped[int] = mapped_column(BigInteger)
     frame: Mapped[int] = mapped_column(server_default="0")
     version: Mapped[int] = mapped_column(server_default="1")

@@ -55,17 +55,24 @@ def _identity(row: ApprovalRequest) -> DeliveryIdentity:
 async def _checked_interrupt(
     db: AsyncSession, row: ApprovalRequest, context: RoomExecutionContext
 ) -> service.PendingInterrupt:
+    from app.approvals.room_product_tool_resume import product_wait_policy, verify_product_tool_slot
     from app.approvals.room_recording import room_checkpoint_interrupts
 
     run = await db.get(ConversationRun, row.run_id)
     if run is not None:
-        for item in await room_checkpoint_interrupts(db, run, context):
+        pending = await room_checkpoint_interrupts(db, run, context)
+        for item in pending:
             if (
                 item.interrupt_id == row.interrupt_id
                 and list(item.namespace) == row.namespace
                 and service.approval_actions(item.payload) is not None
                 and service.args_digest(item.payload) == row.args_digest
             ):
+                policy = await product_wait_policy(db, context, run.id)
+                if policy is not None:
+                    if len(pending) != 1:
+                        raise InboxError("approval_stale", "the run no longer waits for one tool")
+                    await verify_product_tool_slot(db, context, row, item, policy)
                 return item
     raise InboxError("approval_stale", "the run no longer waits for the reviewed arguments")
 
@@ -138,6 +145,12 @@ async def decide_room_approval(
         )
     except service.ApprovalStale as exc:
         raise InboxError("approval_stale", "the approval request was already decided") from exc
+    if expiry:
+        from app.services.room_followup_review import mark_followup_review
+
+        await mark_followup_review(
+            db, assignment_id=assignment.id, source_run_id=row.run_id, placement="held"
+        )
     row.room_resume_encrypted = blob
     assignment.queue_priority = 1
     assignment.queued_at = service.now()
@@ -287,6 +300,9 @@ async def cancel_assignment_approvals(
         )
         .values(status="canceled", answer_encrypted=None, decided_at=stamp)
     )
+    from app.services.room_followup_held import review_abandoned_held
+
+    await review_abandoned_held(db, assignment_id)
 
 
 async def retire_unresumable(db: AsyncSession, row: ApprovalRequest, *, revoked: bool) -> bool:

@@ -16,6 +16,7 @@ from app.conversation_gate.legacy_message import LegacyMessageChunks
 from app.conversation_gate.message_tools import checked_message_tool_calls, checked_tool_block
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_control_protocol import RoomControls
 from app.conversation_gate.stream_text import checked_prefix
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
@@ -98,8 +99,15 @@ class _Message:
 class NativeMessageGate:
     """One validated run namespace, with a separate buffer for each open message."""
 
-    def __init__(self, policy: GatePolicy, *, on_timeout: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self,
+        policy: GatePolicy,
+        *,
+        on_timeout: Callable[[], None] | None = None,
+        room_tools: RoomControls = frozenset(),
+    ) -> None:
         self.policy = policy
+        self._room_tools = room_tools
         self._messages: dict[str, _Message | None] = {}
         self._closed: set[str] = set()
         self._legacy = LegacyMessageChunks(policy)
@@ -302,7 +310,9 @@ class NativeMessageGate:
         content = data.get("content")
         tools = {
             call["id"]: call
-            for call in await checked_message_tool_calls(self.policy, data.get("tool_calls", []))
+            for call in await checked_message_tool_calls(
+                self.policy, data.get("tool_calls", []), room_tools=self._room_tools
+            )
         }
         if isinstance(content, list):
             if len(content) > _MAX_BLOCKS:

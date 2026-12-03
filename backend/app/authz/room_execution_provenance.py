@@ -13,7 +13,10 @@ from app.authz.room_execution_wait import (
     check_resumed_room_intent,
     check_room_question_wait,
     load_room_question_wait,
+    require_connection_answer_receipt,
 )
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
@@ -209,6 +212,36 @@ async def _physical(db: AsyncSession, run_id: UUID) -> tuple[RoomAssignmentRun, 
     if row is None:
         raise room_not_found()
     return row
+
+
+async def load_run_control_version(db: AsyncSession, run: ConversationRun) -> int | None:
+    """Read a verified run's contract after checking its requester, period and agent."""
+    run_ids = {run.id}
+    if run.parent_run_id is not None:
+        run_ids.add(run.parent_run_id)
+    metadata = ConversationRun.metadata_json
+    rows = await db.execute(
+        select(
+            ConversationRun.id,
+            metadata[ROOM_CONTROL_METADATA_KEY],
+            metadata.op("->")(ROOM_CONTROL_METADATA_KEY).is_not(None),
+            metadata[ADMISSION_METADATA_KEY]["surface"].as_string(),
+        ).where(
+            ConversationRun.id.in_(run_ids),
+            ConversationRun.tenant_id == run.tenant_id,
+            ConversationRun.org_id == run.org_id,
+            ConversationRun.user_id == run.user_id,
+            ConversationRun.conversation_id == run.conversation_id,
+            ConversationRun.agent_id == run.agent_id,
+        )
+    )
+    versions = {
+        run_id: verified_control_version(marker, present=present, room_text=surface == "room_text")
+        for run_id, marker, present, surface in rows
+    }
+    if versions.keys() != run_ids:
+        raise room_not_found()
+    return versions[run.id]
 
 
 def _matches_attempt(link: RoomAssignmentRun | RoomDelivery, assignment: RoomAssignment) -> bool:
@@ -423,7 +456,9 @@ async def load_execution_rows(db: AsyncSession, entry: ExecutionEntry) -> Execut
         raise room_not_found()
 
     assignment, request, binding, conversation = await _assignment(db, assignment_id)
-    history = entry.kind == "approval" and entry.stage == "history"
+    history = entry.stage == "history" and (
+        approval is not None or (question is not None and question.kind == "connection")
+    )
     pinned = (assignment.policy_version, assignment.policy_hash)
     if None in pinned or pinned != (
         conversation.runtime_policy_version,
@@ -460,6 +495,15 @@ async def load_execution_rows(db: AsyncSession, entry: ExecutionEntry) -> Execut
             check_room_question_wait(
                 question, run, assignment, request.requester_user_id, entry.stage
             )
+            if history:
+                await require_connection_answer_receipt(db, question, request.member_period_id)
     return ExecutionRows(
-        assignment, request, binding, conversation, run, input_id, approval, question
+        assignment,
+        request,
+        binding,
+        conversation,
+        run,
+        input_id,
+        approval,
+        question,
     )

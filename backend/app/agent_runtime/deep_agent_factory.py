@@ -486,6 +486,21 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+    from app.agent_runtime.room_clock_approval import settle_room_clock
+    from app.agent_runtime.tools.room_question import is_room_question_tool
+    from app.conversation_gate.room_news_approval import settle_room_news
+
+    # Preserve a configured approval requirement. Such a tool cannot produce the
+    # protected Room question that its requester is authorized to answer.
+    if interrupt_on is True or isinstance(interrupt_on, dict) and interrupt_on.get("ask_user"):
+        tools = [tool for tool in tools if not is_room_question_tool(tool)]
+    tools, interrupt_on, room_clock_approved = settle_room_clock(
+        conversation_gate, tools, interrupt_on
+    )
+    tools, interrupt_on, room_news_approved = settle_room_news(
+        conversation_gate, tools, interrupt_on
+    )
+    if prepared_task_middleware is None or room_news_approved:
         # The guarded approval step asks what the steps above settled, not the first draft.
         compatible_middleware = settle_connection_guard_approval(
             compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
@@ -525,7 +540,7 @@ def build_agent_impl(
     # Structured output (workflow W0) is passed only when asked for, so factories and
     # test doubles that predate it keep their signature.
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
-    return bindings.create_deep_agent(
+    graph = bindings.create_deep_agent(
         **extra,
         model=model,
         tools=tools,
@@ -541,3 +556,8 @@ def build_agent_impl(
         name=name,
         subagents=cast(Sequence[_DeepAgentSubagent], compatible_subagents),
     )
+    if room_clock_approved:
+        graph._moldy_room_datetime_approval = True  # noqa: SLF001 - consumed by the bound saver
+    if room_news_approved:
+        graph._moldy_room_news_approval = True  # noqa: SLF001 - checked on the compiled graph
+    return graph

@@ -104,6 +104,14 @@ class RoomMessage(_RoomChild, Timestamps, Base):
     policy_semantic_digest: Mapped[str | None] = mapped_column(String(64))
     detector_version: Mapped[str | None] = mapped_column(String(128))
 
+    def authored_in_period(self, user_id: UUID, period_id: UUID | None) -> bool:
+        return (
+            self.author_kind == "human"
+            and self.author_user_id == user_id
+            and period_id is not None
+            and self.member_period_id == period_id
+        )
+
 
 class RoomRequest(_RoomChild, Timestamps, Base):
     """Budget shared by all target tasks of this accepted human request."""
@@ -132,6 +140,7 @@ class RoomRequest(_RoomChild, Timestamps, Base):
         UniqueConstraint("message_id", name="uq_room_request_message"),
         UniqueConstraint("id", "room_id", name="uq_room_request_room"),
         UniqueConstraint("id", "requester_user_id", name="uq_room_request_requester"),
+        Index("uq_room_progress_request_period", "id", "member_period_id", unique=True),
         CheckConstraint(
             "auto_run_streak >= 0 AND run_count >= 0 AND "
             "(max_assignments IS NULL OR max_assignments >= 0) "

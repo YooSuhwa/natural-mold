@@ -51,6 +51,7 @@ SECRET_COLUMNS: Final[Mapping[str, frozenset[str]]] = {
     "rooms": frozenset({"name", "purpose"}),
     "room_agents": frozenset({"agent_name_snapshot"}),
     "room_instruction_versions": frozenset({"body", "body_digest"}),
+    "room_progress_sources": frozenset({"prefix_digest"}),
     "room_assignment_results": frozenset({"body", "approved_body"}),
     "room_message_versions": frozenset({"body", "body_digest"}),
     "room_supplements": frozenset({"body", "body_digest"}),

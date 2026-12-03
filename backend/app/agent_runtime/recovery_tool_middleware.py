@@ -16,6 +16,7 @@ from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool, before_read_return
 from app.agent_runtime.runtime.middleware_slots import place_recovery_boundary
 from app.agent_runtime.tools.ask_user import ask_user
+from app.agent_runtime.tools.room_question import is_room_question_tool
 from app.chat_recovery.fence import RunFence, current_run_fence, lock_run_fence, open_run_session
 from app.chat_recovery.identity import recovery_digest
 from app.chat_recovery.receipts import (
@@ -106,17 +107,39 @@ class RecoveryToolMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
         fence = _require_fence()
-        if request.tool is ask_user and request.tool_call.get("name") == ask_user.name:
+        native_question = is_room_question_tool(request.tool)
+        if (request.tool is ask_user or native_question) and request.tool_call.get(
+            "name"
+        ) == ask_user.name:
             # This exact application tool only interrupts the graph or returns the
             # requester's answer. The Room wait is its durable receipt.
             async with open_run_session(fence) as db:
-                await lock_run_fence(db, fence)
+                run = await lock_run_fence(db, fence)
                 room_run = await db.scalar(
                     select(RoomAssignmentRun.run_id).where(
                         RoomAssignmentRun.run_id == fence.run_id,
                         RoomAssignmentRun.conversation_id == fence.conversation_id,
                     )
                 )
+                if native_question:
+                    from app.conversation_gate.room_question_fields import (
+                        room_question_runtime_enabled,
+                    )
+                    from app.conversation_runs.room_controls import (
+                        ROOM_CONTROL_METADATA_KEY,
+                        ROOM_CONTROL_VERSION,
+                    )
+                    from app.guardrails.pinning import admission_policy_for_run
+
+                    metadata = run.metadata_json or {}
+                    if (
+                        room_run is None
+                        or metadata.get(ROOM_CONTROL_METADATA_KEY) != ROOM_CONTROL_VERSION
+                        or not room_question_runtime_enabled(
+                            admission_policy_for_run(metadata, fence.tenant.tenant_id)
+                        )
+                    ):
+                        raise ToolRecoveryBlocked("tool_receipt_conflict")
             if room_run is not None:
                 return await handler(request)
         call = _dispatch(request, fence)

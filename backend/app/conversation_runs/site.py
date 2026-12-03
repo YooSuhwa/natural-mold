@@ -38,7 +38,14 @@ ROOM_RUN_JOB: Final = "conversation.room.run@v1"
 LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
 GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
 ROOM_TEXT_RUN_JOB: Final = "conversation.room.run@v4"
-ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB)
+ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v5"
+ROOM_JOBS: Final = (
+    ROOM_RUN_JOB,
+    LEGACY_GATED_ROOM_RUN_JOB,
+    GATED_ROOM_RUN_JOB,
+    ROOM_TEXT_RUN_JOB,
+    ROOM_TEXT_CONTROL_JOB,
+)
 CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
@@ -133,6 +140,15 @@ async def require_gate_capable_workers(platform: Callable[[], Any]) -> None:
 
 async def require_room_text_capable_workers(platform: Callable[[], Any]) -> None:
     """A Room text command needs workers that can reconstruct its authenticated surface."""
+    await _require_room_workers(platform, ROOM_TEXT_RUN_JOB)
+
+
+async def require_room_control_capable_workers(platform: Callable[[], Any]) -> None:
+    """New product Rooms require workers that understand their durable controls."""
+    await _require_room_workers(platform, ROOM_TEXT_CONTROL_JOB)
+
+
+async def _require_room_workers(platform: Callable[[], Any], required: str) -> None:
     from app.conversation_gate.decisions import GateReason, GateRejected
 
     try:
@@ -140,9 +156,7 @@ async def require_room_text_capable_workers(platform: Callable[[], Any]) -> None
             fleet = await _live_worker_types(db)
     except SQLAlchemyError:
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE) from None
-    if any(
-        ROOM_TEXT_RUN_JOB not in types and not set(CHAT_JOBS).isdisjoint(types) for types in fleet
-    ):
+    if any(required not in types and not set(CHAT_JOBS).isdisjoint(types) for types in fleet):
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 
 

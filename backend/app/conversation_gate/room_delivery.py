@@ -277,13 +277,14 @@ async def _recipient_command(
         if (
             task.initial_room_agent_id != assignment.room_agent_id
             or assignment.agent_id not in source.agent_ids
+            or assignment.supplement_id is not None
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
         return None
     previous = None
     if assignment.attempt_no > 1:
         previous = await db.scalar(
-            select(RoomAssignment.id).where(
+            select(RoomAssignment).where(
                 RoomAssignment.task_id == assignment.task_id,
                 RoomAssignment.request_id == assignment.request_id,
                 RoomAssignment.room_id == assignment.room_id,
@@ -304,7 +305,7 @@ async def _recipient_command(
             task_id=assignment.task_id,
             requester_id=actor.user_id,
             agent_id=assignment.agent_id,
-            previous_id=previous,
+            previous_id=previous.id if previous else None,
             result_id=assignment.id,
         ).with_for_update(read=True)
     )
@@ -334,6 +335,24 @@ async def _recipient_command(
         )
     ):
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    if (
+        assignment.supplement_id is not None
+        or command.operation == "followup"
+        or snapshot.get("effective_supplement_id") is not None
+        or (previous and previous.supplement_id)
+    ):
+        from app.exceptions import ConflictError
+        from app.services.room_terminal_supplements import rotation_supplement
+
+        request = await db.get_one(RoomRequest, task.request_id)
+        try:
+            authorized = await rotation_supplement(db, command, request, task, previous)
+        except ConflictError as exc:
+            if exc.code != "ROOM_WORK_STALE":
+                raise
+            raise GateRejected(GateReason.INVALID_ADMISSION) from None
+        if assignment.supplement_id != authorized:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
     await recheck_room_command_consent(db, actor, command, authz=authz)
     return command.id
 
@@ -355,6 +374,51 @@ async def assignment_message_policy(
         db, message, source, actor, source.agent_ids, authz, command_id=command_id
     )
     return policy, command_id, source
+
+
+async def _supplemented_input(
+    db: AsyncSession,
+    context: RoomExecutionContext,
+    assignment: RoomAssignment,
+    task: RoomTask,
+    delivery: RoomDelivery,
+    source: ExecutionText,
+    policy: GatePolicy,
+) -> tuple[str, list[dict[str, JsonValue]]]:
+    from app.conversation_gate.room_supplements import compose_room_input_text, read_room_supplement
+    from app.services.room_followup_input import delivery_supplements
+
+    rows: list[dict[str, JsonValue]] = []
+    if assignment.supplement_id is not None:
+        request = await db.get_one(RoomRequest, task.request_id)
+        row = await read_room_supplement(
+            db, request=request, task=task, supplement_id=assignment.supplement_id, policy=policy
+        )
+        if row.placement != "next_attempt":
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        rows.append(
+            {
+                "supplementId": str(row.id),
+                "receiptId": str(row.receipt_id),
+                "sequenceNo": row.sequence_no,
+                "digest": row.body_digest,
+                "text": row.body,
+            }
+        )
+    rows.extend(await delivery_supplements(db, context, delivery, policy=policy))
+    if not rows:
+        return source.body, []
+    parts = [row.get("text") for row in rows]
+    if not all(isinstance(part, str) for part in parts):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    combined = compose_room_input_text(
+        source.body, [part for part in parts if isinstance(part, str)]
+    )
+    if delivery.status != "accepted" and await inspect_text(policy, combined) != combined:
+        # Each source was independently admitted. A newly formed sensitive value spanning
+        # fields cannot be written to the inbox or dispatched under the individual proofs.
+        raise GateRejected(GateReason.POLICY_BLOCKED)
+    return combined, [{k: v for k, v in row.items() if k != "text"} for row in rows]
 
 
 async def _delivery_value(
@@ -441,13 +505,28 @@ async def _delivery_value(
         if source.product
         else str(delivery.id)
     )
+    text, supplements = (
+        await _supplemented_input(db, context, assignment, task, delivery, source, policy)
+        if source.product
+        else (source.body, [])
+    )
     payload: dict[str, JsonValue] = {
-        "messages": [{"role": "user", "id": graph_id, "content": source.body}]
+        "messages": [{"role": "user", "id": graph_id, "content": text}]
     }
+    if supplements:
+        from fastapi import HTTPException
+
+        from app.services.conversation_run_queue_payload import validate_queue_input_payload
+
+        try:
+            validate_queue_input_payload(payload)
+        except HTTPException:
+            raise GateRejected(GateReason.LIMIT_EXCEEDED) from None
     digest = ag_ui_request_digest(
         {
             "purpose": "room.assignment.inbox.chat.v1",
             "origin": source.digest,
+            **({"supplements": supplements} if supplements else {}),
             "command": str(command_id) if command_id is not None else None,
             "gate_revision": policy.version,
             "tenant": str(context.tenant_id),

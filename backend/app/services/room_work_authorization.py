@@ -29,6 +29,8 @@ def authorizing_command_query(
         RoomWorkCommand.target_agent_id == agent_id,
         RoomWorkCommand.expected_assignment_id == previous_id,
         RoomWorkCommand.result_assignment_id == result_id,
-        RoomWorkCommand.operation.in_(("reassign", "retry", "confirm_proposal", "confirm_retry")),
+        RoomWorkCommand.operation.in_(
+            ("reassign", "retry", "followup", "confirm_proposal", "confirm_retry")
+        ),
         RoomWorkCommand.status == "applied",
     )

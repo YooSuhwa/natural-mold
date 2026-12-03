@@ -40,6 +40,7 @@ from app.agent_runtime.prepared_run_input_policy import (
     unsupported,
 )
 from app.agent_runtime.prepared_run_inputs import PreparationInputs
+from app.agent_runtime.room_text_surface import configure_room_text
 from app.agent_runtime.runtime.memory_context import (
     load_memory_context_in,
     memory_write_policy_in,
@@ -57,7 +58,7 @@ from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found
 from app.feature_settings import child_instructions_allowed
 from app.guardrails.approval import has_approval_rules
-from app.guardrails.pinning import run_guardrails
+from app.guardrails.pinning import admission_policy_for_run, run_guardrails
 from app.guardrails.run import effective_rules, guardrail_versions
 from app.models.conversation_run import ConversationRun
 from app.services import chat_service
@@ -76,6 +77,11 @@ def chat_config_resolver(
 
     async def resolve(db: AsyncSession, run: ConversationRun) -> AgentConfig:
         origin = await origin_run_path(db, run)
+        gate = (
+            admission_policy_for_run(run.metadata_json, context.tenant_id)
+            if isinstance(context, RoomExecutionContext)
+            else None
+        )
         cfg = await resolve_agent_context(
             db,
             run.conversation_id,
@@ -83,6 +89,7 @@ def chat_config_resolver(
             context=context,
             checkpoint_id=checkpoint_id,
             include_subagents=False,
+            room_text_policy=gate if gate is not None and gate.surface == "room_text" else None,
         )
         from app.services.conversation_goal_worker import configure_goal_runtime
 
@@ -204,6 +211,23 @@ class PreparedRunResolver:
         cfg.conversation_gate = (
             pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None
         )
+        configure_room_text(cfg)
+        if cfg.room_controls_enabled and (room_context := cfg.room_execution) is not None:
+            from app.agent_runtime.room_clock_approval import bind_run_clock, selected_clock_id
+            from app.agent_runtime.room_news_connection import (
+                configure_room_news,
+                selected_room_news,
+            )
+            from app.services.room_run_news_selection import bind_configured_room_news
+
+            await configure_room_news(db, cfg)
+            news = selected_room_news(cfg.tools_config)
+            await bind_configured_room_news(db, run, room_context, news)
+            if news is not None:
+                # The ordinary compiler installs ConnectionGuardMiddleware. The lease compiler
+                # cannot freeze its native per-user interrupt, so use the guarded worker.
+                raise unsupported("middleware:connection_guard")
+            bind_run_clock(run, selected_clock_id(cfg.tools_config))
         cfg.guardrail_resolved = True
         rules = effective_rules(cfg)
         if has_approval_rules(rules):

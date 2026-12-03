@@ -25,6 +25,7 @@ from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_diges
 from app.chat_recovery.timing import takeover_before
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
@@ -153,7 +154,7 @@ async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, 
 
 async def _require_room_recovery_admission(
     db: AsyncSession, run: ConversationRun, context: OrgContext
-) -> None:
+) -> GatePolicy:
     if (
         not isinstance(context, RoomExecutionContext)
         or context.run_id != run.id
@@ -172,8 +173,9 @@ async def _require_room_recovery_admission(
     if item is None:
         raise GateRejected(GateReason.INVALID_ADMISSION)
     policy = await queue_admission_policy(db, item, context, conversation_source=ROOM_SOURCE)
-    if policy != admission_policy_for_run(run.metadata_json, context.tenant_id):
+    if policy is None or policy != admission_policy_for_run(run.metadata_json, context.tenant_id):
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    return policy
 
 
 async def _recover(
@@ -264,9 +266,10 @@ async def _recover(
         if run.recovery_attempts >= settings.chat_run_recovery_max_attempts:
             await _stop(db, run, "recovery_limit_reached")
             return False
+        room_gate = None
         if room:
             try:
-                await _require_room_recovery_admission(db, run, context)
+                room_gate = await _require_room_recovery_admission(db, run, context)
             except GateRejected as error:
                 if error.status == 503 and error.reason != GateReason.STALE_POLICY:
                     return False
@@ -279,7 +282,17 @@ async def _recover(
             return False
         user = queue_current_user(owner)
         try:
-            cfg = await resolve_agent_context(db, row.conversation_id, user, context=context)
+            cfg = await resolve_agent_context(
+                db,
+                row.conversation_id,
+                user,
+                context=context,
+                room_text_policy=(
+                    room_gate
+                    if room_gate is not None and room_gate.surface == "room_text"
+                    else None
+                ),
+            )
         except RoomBudgetExceeded as error:
             await _stop(
                 db, run, run_error_code(error, "recovery_authority_revoked"), authorized=False
@@ -305,7 +318,33 @@ async def _recover(
             conversation_gate=pinned.conversation_gate,
         )
         configure_run_steering(run, cfg)
+        if cfg.room_text_only:
+            from app.agent_runtime.room_news_connection import (
+                configure_room_news,
+                selected_room_news,
+            )
+            from app.agent_runtime.room_text_surface import configure_room_text
+            from app.services.room_run_news_selection import bind_configured_room_news
+
+            try:
+                configure_room_text(cfg)
+                if cfg.room_controls_enabled and (room_context := cfg.room_execution) is not None:
+                    await configure_room_news(db, cfg)
+                    await bind_configured_room_news(
+                        db, run, room_context, selected_room_news(cfg.tools_config), recovering=True
+                    )
+            except GateRejected:
+                await _stop(db, run, "recovery_policy_changed", authorized=False)
+                return False
+            except AppError as error:
+                if error.status >= 500:
+                    raise
+                await _stop(db, run, "recovery_authority_revoked", authorized=False)
+                return False
         if (run.metadata_json or {}).get(ATTACHMENT_LOADER) == 1:
+            if cfg.room_text_only:
+                await _stop(db, run, "recovery_policy_changed", authorized=False)
+                return False
             cfg = replace(
                 cfg,
                 attachment_inputs=scoped_attachment_loader(

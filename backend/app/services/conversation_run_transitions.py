@@ -26,6 +26,7 @@ from app.authz.worker_conversation_scope import WorkerConversationTarget, load_w
 from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
 from app.config import settings
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
 from app.database import TenantScoped
 from app.error_codes import conversation_not_found
 from app.exceptions import AppError
@@ -220,6 +221,8 @@ async def _transition_to_running(
     require_owner_fence: bool = False,
     recovery_config: AgentConfig | None = None,
     recovery_model_attempt_limit: int | None = None,
+    room_clock_id: uuid.UUID | None = None,
+    room_news: tuple[uuid.UUID, uuid.UUID] | None = None,
 ) -> tuple[ConversationRun | None, bool]:
     """``queued -> running`` 전이 시도. ``(run, started)`` 반환.
 
@@ -272,6 +275,15 @@ async def _transition_to_running(
 
         if not await automatic_run_can_start(session, run, target.conversation.context):
             return run, False
+        if (
+            isinstance(target.conversation.context, RoomExecutionContext)
+            and target.conversation.context.control_version == ROOM_CONTROL_VERSION
+        ):
+            from app.agent_runtime.room_clock_approval import bind_run_clock
+            from app.services.room_run_news_selection import bind_configured_room_news
+
+            bind_run_clock(run, room_clock_id)
+            await bind_configured_room_news(session, run, target.conversation.context, room_news)
         await conversation_run_service.transition_run(
             session,
             run,

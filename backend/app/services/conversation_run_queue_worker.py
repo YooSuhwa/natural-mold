@@ -21,6 +21,7 @@ from app.authz.room_execution_scope import room_context_for_input
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_runs.jobs import enqueue_run, protected_job_type, room_job_type
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
 from app.conversation_runs.site import (
     CHAT_JOBS,
     RUN_JOB,
@@ -157,7 +158,16 @@ async def dispatch_next_for_conversation(
             protected_job_type(claimed.input.admission_detector_version) if protected else RUN_JOB
         )
         if source == ROOM_SOURCE:
-            job_type = room_job_type(claimed.input.admission_detector_version)
+            snapshot = claimed.input.admission_policy_snapshot or {}
+            run_metadata = claimed.run.metadata_json or {}
+            job_type = room_job_type(
+                claimed.input.admission_detector_version,
+                room_text=snapshot.get("surface") == "room_text",
+                control_version=verified_control_version(
+                    run_metadata.get(ROOM_CONTROL_METADATA_KEY),
+                    present=ROOM_CONTROL_METADATA_KEY in run_metadata,
+                ),
+            )
         handed = worker_available[job_type]
         # Only an agent-started task can receive a parent instruction.
         handed = handed or claimed.input.source == PARENT_INSTRUCTION
