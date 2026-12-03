@@ -50,3 +50,37 @@ backend/.venv/bin/python scripts/rooms_verify/room_pending_grant.py --browser \
   --revision HEAD \
   --output output/e2e-captures/20261203-rooms-3-1/run-01/pending-grant.json
 ```
+
+## Rooms 3-2 내부 실행
+
+Node 22, 저장소의 잠긴 backend·frontend 의존성, Playwright Chromium, PostgreSQL 16,
+로컬 Docker의 `openfga/openfga:v1.22.0` 이미지를 준비한다. 다음 명령은 지정한 제품
+커밋에서 시나리오별로 새 DB와 OpenFGA 저장소, API와 워커 프로세스를 실행한다.
+
+```sh
+backend/.venv/bin/python scripts/rooms_verify/work_gate.py \
+  --revision HEAD \
+  --output output/e2e-captures/20261203-rooms-3-2/run-01
+```
+
+합성 사용자와 에이전트를 구성하고 허용된 고정 문구를 기승인 메시지로 저장한 뒤
+제품 배정 서비스부터 실행한다. 모델 응답은 기존 E2E scripted provider가 생성한다.
+큐, 워커, LangGraph 체크포인트, 도구, 승인 API와 권한 검사는 실제 제품 구현을 사용한다.
+검증용 워커는 실제 프로세스를 종료할 시점과 모델·도구 호출 횟수를 관찰한다.
+
+`--scenario`로 한 시나리오를 선택할 수 있다.
+
+| 값 | 관찰 대상 |
+| --- | --- |
+| `targets` | 두 담당자에게 보내는 중단된 전달의 복구, 재배정, 원 요청자의 동의 |
+| `approval` | 두 작업의 승인 대기와 슬롯 반환, 승인·만료·철회 뒤 재개 |
+| `runtime` | 워커가 없을 때의 API 실행, 워커 종료 후 같은 런 인수, 사용량 귀속, 모델·도구 권한 변경과 개인 기억 격리 |
+| `limits` | 작업 수, 동시 실행, 시간과 비용에 대한 요청·룸 한도 |
+| `omission` | 별도 워커에서 룸 실행 문맥을 누락한 경우의 거절과 정상 워커의 대조 실행 |
+| `visibility` | 조직·멤버십·기간별 공개 글, 배정, 상세 내역, 파일의 수신 범위 |
+| `browser` | 두 사용자의 승인함과 알림 벨, 요청자의 화면 결정과 실제 워커 재개 |
+
+`work.json`에서 제품 커밋, 검증 스크립트 해시, 시나리오별 판정과 워커 종료를
+확인한다. 각 시나리오의 세부 기록과 브라우저 캡처도 지정한 결과 디렉터리에 남는다.
+`--scenario preflight`는 환경, 로그인, 체크포인트 테이블과 워커 접수 가능 상태를
+먼저 확인한다.

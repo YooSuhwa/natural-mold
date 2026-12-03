@@ -16,34 +16,40 @@ TABLES = (
 )
 
 
+def verify_policy_catalog(db: psycopg.Connection, tables: tuple[str, ...]) -> str:
+    """Assert PostgreSQL 16, an unprivileged app role and one forced policy per table."""
+    role = db.execute("""
+        SELECT current_user, rolsuper, rolbypassrls,
+               has_schema_privilege(current_user, 'public', 'CREATE')
+        FROM pg_roles WHERE rolname = current_user
+    """).fetchone()
+    assert role, "Missing application DB role"
+    assert role[1:] == (False, False, False), "Unsafe application DB role"
+    assert db.info.server_version // 10000 == 16, "Expected PostgreSQL 16"
+    policies = db.execute(
+        """
+        SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity
+               AND NOT pg_has_role(c.relowner, 'MEMBER')
+               AND has_table_privilege(c.oid, 'SELECT')
+               AND has_table_privilege(c.oid, 'INSERT')
+               AND has_table_privilege(c.oid, 'UPDATE')
+               AND has_table_privilege(c.oid, 'DELETE')
+               AND array_agg(p.polname::text) = ARRAY['tenant_boundary']
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_policy p ON p.polrelid = c.oid
+        WHERE n.nspname = 'public' AND c.relname = ANY(%s)
+        GROUP BY c.oid
+    """,
+        (list(tables),),
+    ).fetchall()
+    assert dict(policies) == dict.fromkeys(tables, True), "Room table role/policy mismatch"
+    return role[0]
+
+
 def verify_room_rls(app_dsn: str, room_id: str, tenant_id: str) -> dict[str, object]:
     room, company = UUID(str(room_id)), UUID(str(tenant_id))
     with psycopg.connect(app_dsn, autocommit=True, connect_timeout=5) as db:
-        role = db.execute("""
-            SELECT current_user, rolsuper, rolbypassrls,
-                   has_schema_privilege(current_user, 'public', 'CREATE')
-            FROM pg_roles WHERE rolname = current_user
-        """).fetchone()
-        assert role, "Missing application DB role"
-        assert role[1:] == (False, False, False), "Unsafe application DB role"
-        assert db.info.server_version // 10000 == 16, "Expected PostgreSQL 16"
-        policies = db.execute(
-            """
-            SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity
-                   AND NOT pg_has_role(c.relowner, 'MEMBER')
-                   AND has_table_privilege(c.oid, 'SELECT')
-                   AND has_table_privilege(c.oid, 'INSERT')
-                   AND has_table_privilege(c.oid, 'UPDATE')
-                   AND has_table_privilege(c.oid, 'DELETE')
-                   AND array_agg(p.polname::text) = ARRAY['tenant_boundary']
-            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            LEFT JOIN pg_policy p ON p.polrelid = c.oid
-            WHERE n.nspname = 'public' AND c.relname = ANY(%s)
-            GROUP BY c.oid
-        """,
-            (list(TABLES),),
-        ).fetchall()
-        assert dict(policies) == dict.fromkeys(TABLES, True), "Room table role/policy mismatch"
+        role = verify_policy_catalog(db, TABLES)
 
         lookup = "SELECT org_id, user_id FROM rooms WHERE id = %s AND tenant_id = %s"
         owner_period = """
@@ -87,7 +93,7 @@ def verify_room_rls(app_dsn: str, room_id: str, tenant_id: str) -> dict[str, obj
 
         return {
             "postgres_version": db.info.server_version,
-            "application_role": role[0],
+            "application_role": role,
             "forced_tables": sorted(TABLES),
             "own_room_and_owner_period": True,
             "transaction_local_context_reset": True,
