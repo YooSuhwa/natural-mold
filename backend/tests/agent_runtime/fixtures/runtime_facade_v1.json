@@ -695,6 +695,18 @@
           "default": "none",
           "kind": "keyword_only",
           "name": "conversation_gate"
+        },
+        {
+          "annotation": "str | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "room_instructions"
+        },
+        {
+          "annotation": "bytes | None",
+          "default": "none",
+          "kind": "keyword_only",
+          "name": "room_resume_signature"
         }
       ],
       "return": "None"

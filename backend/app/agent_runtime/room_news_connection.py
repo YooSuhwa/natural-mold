@@ -12,8 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.room_news_access import RoomNewsSelection
-from app.agent_runtime.runtime.interrupts import saved_interrupt_on
+from app.agent_runtime.room_news_binding import (
+    NEWS_CREDENTIAL_FIELD,
+    NEWS_TOOL_FIELD,
+    RoomNewsSelection,
+    news_approval_configured,
+    run_news_selection,
+)
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.org_context import OrgContext
 from app.authz.room_access import room_not_found
@@ -28,8 +33,6 @@ from app.models.conversation_run import ConversationRun
 from app.outbound.client import outbound_http_client
 
 _NAME = "naver_search_news"
-_TOOL = "room_connection_tool_id"
-_CREDENTIAL = "room_connection_credential_id"
 
 
 def _invalid() -> GateRejected:
@@ -107,14 +110,6 @@ def room_news_context(tool: object) -> RoomExecutionContext | None:
     return tool.selection.context if isinstance(tool, RoomNewsTool) and tool.selection else None
 
 
-def news_approval_configured(configs: Iterable[Mapping[str, Any]] | None) -> bool:
-    setting = saved_interrupt_on(configs).get(_NAME)
-    return setting is True or setting in (
-        {"allowed_decisions": ["approve", "reject"]},
-        {"allowed_decisions": ["reject", "approve"]},
-    )
-
-
 def is_room_news_config(config: Mapping[str, Any]) -> bool:
     handle = config.get("_room_news")
     return (
@@ -171,16 +166,6 @@ def selected_room_news(configs: Iterable[Mapping[str, Any]]) -> RoomNewsSelectio
     return RoomNewsSelection(selected[0].tool_id, selected[0].credential_id) if selected else None
 
 
-def run_news_selection(run: ConversationRun) -> RoomNewsSelection | None:
-    metadata = run.metadata_json or {}
-    if _TOOL not in metadata and _CREDENTIAL not in metadata:
-        return None
-    try:
-        return RoomNewsSelection(UUID(metadata[_TOOL]), UUID(metadata[_CREDENTIAL]))
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise _invalid() from None
-
-
 def bind_run_news(run: ConversationRun, selection: tuple[UUID, UUID] | None) -> None:
     original = run_news_selection(run)
     if original is not None and original != selection:
@@ -189,8 +174,8 @@ def bind_run_news(run: ConversationRun, selection: tuple[UUID, UUID] | None) -> 
         tool_id, credential_id = selection
         run.metadata_json = {
             **(run.metadata_json or {}),
-            _TOOL: str(tool_id),
-            _CREDENTIAL: str(credential_id),
+            NEWS_TOOL_FIELD: str(tool_id),
+            NEWS_CREDENTIAL_FIELD: str(credential_id),
         }
 
 

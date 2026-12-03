@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime import room_resource_connections
 from app.agent_runtime.room_resource_connections import (
     RoomToolConnection,
+    capture_room_tool_connection,
     recheck_resource_connections,
 )
 from app.authz.room_execution_scope import room_context_for_run
@@ -68,7 +69,7 @@ async def _capture(
         authz=service,
     )
     [config] = runtime.tools_config
-    return runtime.plan, RoomToolConnection.from_config(config)
+    return runtime.plan, capture_room_tool_connection(config)
 
 
 @pytest.mark.parametrize(("mode", "account"), [("fixed", OWNER), ("per_user", CALLER)])

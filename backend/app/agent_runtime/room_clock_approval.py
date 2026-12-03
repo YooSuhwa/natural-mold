@@ -26,7 +26,7 @@ from app.tools.keys import ToolRef
 from app.tools.risk import ToolRiskLevel
 
 if TYPE_CHECKING:
-    from app.agent_runtime.room_resource_connections import RoomToolConnection
+    from app.agent_runtime.room_actor_policy import RoomToolConnection
     from app.authz.room_execution_context import RoomExecutionContext
 
 _KEY = "builtin:current_datetime"

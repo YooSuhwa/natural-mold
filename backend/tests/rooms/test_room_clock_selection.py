@@ -22,7 +22,9 @@ from app.agent_runtime.room_clock_approval import (
     selected_clock_id,
     settle_room_clock,
 )
-from app.agent_runtime.room_resource_connections import RoomToolConnection
+from app.agent_runtime.room_resource_connections import (
+    capture_room_tool_connection,
+)
 from app.agent_runtime.room_text_surface import configure_room_text
 from app.agent_runtime.runtime.interrupts import _build_interrupt_on_policy
 from app.agent_runtime.runtime_agent_builder import build_agent
@@ -118,7 +120,7 @@ async def test_current_grant_and_review_setting_select_a_single_native_clock(
     )
     configure_room_text(cfg)
     assert room.control_version == 5 and selected_clock_id(cfg.tools_config) == resource.id
-    pin = RoomToolConnection.from_config(cfg.tools_config[0])
+    pin = capture_room_tool_connection(cfg.tools_config[0])
     assert pin.resource_id == resource.id and pin.clock_policy_digest
     await recheck_locked_clock(db, room, (pin,))
     await db.execute(

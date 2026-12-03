@@ -1,13 +1,18 @@
 """Authorize the registered news tool's personal connection without opening it early."""
 
 from dataclasses import dataclass, field
-from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.agent_runtime.room_actor_policy import RoomToolConnection
+from app.agent_runtime.room_news_binding import (
+    RoomNewsSelection,
+    news_approval_configured,
+    run_news_selection,
+)
 from app.agent_runtime.runtime_policy import (
     resolve_runtime_policy,
     validate_runtime_policy_snapshot,
@@ -32,6 +37,7 @@ from app.authz.room_execution_scope import (
 )
 from app.authz.runtime_access_planner import RuntimeAccessPlan
 from app.authz.scoping import private_scope_predicate
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.policy import read_room_publication_policy
 from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.conversation_gate.room_question_fields import room_question_runtime_enabled
@@ -54,11 +60,6 @@ from app.tools.risk import ToolRiskLevel
 
 NEWS_HOST = "openapi.naver.com"
 _POLICY_IDENTITY = "room_news_policy"
-
-
-class RoomNewsSelection(NamedTuple):
-    tool_id: UUID
-    credential_id: UUID
 
 
 def _personal_context(context: RoomExecutionContext) -> bool:
@@ -171,7 +172,6 @@ async def _candidate(
     if row is None:
         return None
     tool, credential, hosts, current_policy, middleware = row
-    from app.agent_runtime.room_news_connection import news_approval_configured
 
     if (
         tool.parameters not in (None, {})
@@ -352,7 +352,6 @@ async def _locked_resource(
     ):
         raise room_not_found()
     proof.require_scope(execution_scope(context))
-    from app.agent_runtime.room_news_connection import run_news_selection
 
     run = await db.scalar(
         select(ConversationRun)
@@ -435,3 +434,20 @@ async def room_news_headers(
     if not isinstance(client, str) or not client or not isinstance(secret, str) or not secret:
         raise room_not_found()
     return {"client_id": client, "client_secret": secret}
+
+
+async def recheck_locked_news(
+    db: AsyncSession, context: RoomExecutionContext, tools: tuple[RoomToolConnection, ...]
+) -> None:
+    """Recheck the physical run's selected connection under the Room execution locks."""
+    for tool in tools:
+        if tool.news_policy_digest is None:
+            continue
+        if tool.credential_id is None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        await require_locked_room_news_selection(
+            db,
+            context,
+            RoomNewsSelection(tool.resource_id, tool.credential_id),
+            policy_digest=tool.news_policy_digest,
+        )

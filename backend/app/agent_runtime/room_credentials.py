@@ -35,7 +35,9 @@ class _PreparedChild(Protocol):
 
 def room_actor_policy(cfg: AgentConfig) -> RoomActorPolicy:
     from app.agent_runtime.room_model_connections import room_model_connections
-    from app.agent_runtime.room_resource_connections import RoomToolConnection
+    from app.agent_runtime.room_resource_connections import (
+        capture_room_tool_connection,
+    )
 
     ctx = cfg.room_execution
     if ctx is None:
@@ -61,7 +63,7 @@ def room_actor_policy(cfg: AgentConfig) -> RoomActorPolicy:
         source=source,
     )
     tools = tuple(
-        RoomToolConnection.from_config(config)
+        capture_room_tool_connection(config)
         for config in cfg.tools_config
         if config.get("tool_id") and not config.get("is_skill_dependency")
     )

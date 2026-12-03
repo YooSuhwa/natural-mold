@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.room_actor_policy import RoomToolConnection
 from app.agent_runtime.room_skill_connections import RoomSkillConnection, recheck_skill_connections
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_context import OrgContext
@@ -24,45 +24,31 @@ from app.models.mcp_server import McpServer
 from app.models.tool import Tool
 
 
-@dataclass(frozen=True, slots=True)
-class RoomToolConnection:
-    resource_id: UUID
-    credential_id: UUID | None
-    mcp_tool_id: UUID | None = None
-    credential_mode: str = "none"
-    revision: str | None = None
-    allowed_hosts: tuple[str, ...] = ()
-    registration_fingerprint: str | None = None
-    approved_fingerprint: str | None = None
-    clock_policy_digest: str | None = None
-    news_policy_digest: str | None = None
+def capture_room_tool_connection(config: Mapping[str, Any]) -> RoomToolConnection:
+    from app.agent_runtime.room_clock_approval import is_room_clock_config
+    from app.agent_runtime.room_news_connection import is_room_news_config
 
-    @classmethod
-    def from_config(cls, config: Mapping[str, Any]) -> RoomToolConnection:
-        from app.agent_runtime.room_clock_approval import is_room_clock_config
-        from app.agent_runtime.room_news_connection import is_room_news_config
-
-        mcp_tool_id = config.get("mcp_tool_id")
-        resource_id = config["mcp_server_id"] if mcp_tool_id else config["tool_id"]
-        credential_id = config.get("credential_id")
-        return cls(
-            resource_id=UUID(str(resource_id)),
-            credential_id=UUID(str(credential_id)) if credential_id else None,
-            mcp_tool_id=UUID(str(mcp_tool_id)) if mcp_tool_id else None,
-            credential_mode=config["room_credential_mode"],
-            revision=config.get("room_credential_revision"),
-            allowed_hosts=tuple(
-                sorted((config.get("credential_destination") or {}).get("allowed_hosts", ()))
-            ),
-            registration_fingerprint=config.get("room_registration_fingerprint"),
-            approved_fingerprint=config.get("mcp_reviewed_fingerprint"),
-            clock_policy_digest=config["room_clock_policy_digest"]
-            if is_room_clock_config(config)
-            else None,
-            news_policy_digest=config["room_news_policy_digest"]
-            if is_room_news_config(config)
-            else None,
-        )
+    mcp_tool_id = config.get("mcp_tool_id")
+    resource_id = config["mcp_server_id"] if mcp_tool_id else config["tool_id"]
+    credential_id = config.get("credential_id")
+    return RoomToolConnection(
+        resource_id=UUID(str(resource_id)),
+        credential_id=UUID(str(credential_id)) if credential_id else None,
+        mcp_tool_id=UUID(str(mcp_tool_id)) if mcp_tool_id else None,
+        credential_mode=config["room_credential_mode"],
+        revision=config.get("room_credential_revision"),
+        allowed_hosts=tuple(
+            sorted((config.get("credential_destination") or {}).get("allowed_hosts", ()))
+        ),
+        registration_fingerprint=config.get("room_registration_fingerprint"),
+        approved_fingerprint=config.get("mcp_reviewed_fingerprint"),
+        clock_policy_digest=config["room_clock_policy_digest"]
+        if is_room_clock_config(config)
+        else None,
+        news_policy_digest=config["room_news_policy_digest"]
+        if is_room_news_config(config)
+        else None,
+    )
 
 
 def room_connection_fields(

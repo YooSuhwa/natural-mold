@@ -9,7 +9,21 @@ from uuid import UUID
 from app.agent_runtime.identity import AgentRunIdentity
 
 if TYPE_CHECKING:
-    from app.agent_runtime.room_resource_connections import RoomSkillConnection, RoomToolConnection
+    from app.agent_runtime.room_skill_connections import RoomSkillConnection
+
+
+@dataclass(frozen=True, slots=True)
+class RoomToolConnection:
+    resource_id: UUID
+    credential_id: UUID | None
+    mcp_tool_id: UUID | None = None
+    credential_mode: str = "none"
+    revision: str | None = None
+    allowed_hosts: tuple[str, ...] = ()
+    registration_fingerprint: str | None = None
+    approved_fingerprint: str | None = None
+    clock_policy_digest: str | None = None
+    news_policy_digest: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

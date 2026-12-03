@@ -130,7 +130,7 @@ async def open_dispatch_permit(
             )
             if room is not None:
                 from app.agent_runtime.room_clock_approval import recheck_locked_clock
-                from app.services.room_run_news_selection import recheck_locked_news
+                from app.agent_runtime.room_news_access import recheck_locked_news
 
                 await recheck_locked_clock(db, room, policy.tools)
                 await recheck_locked_news(db, room, policy.tools)

@@ -55,7 +55,7 @@ ENTRIES = {
         "assignment",
         "_locked_resource",
     ),
-    "services.room_run_news_selection.recheck_locked_news": (
+    "agent_runtime.room_news_access.recheck_locked_news": (
         "assignment",
         "RoomNewsSelection require_locked_room_news_selection",
     ),
@@ -137,7 +137,7 @@ ENTRIES = {
         "assignment",
         "run_news_selection _invalid metadata_json",
     ),
-    "agent_runtime.room_resource_connections.RoomToolConnection.from_config": (
+    "agent_runtime.room_resource_connections.capture_room_tool_connection": (
         "assignment",
         "is_room_news_config UUID",
     ),
@@ -206,7 +206,7 @@ FORWARDED = {
         "_candidate(db, context, tool_id=selection.tool_id, credential_id=selection.credential_id, "
         "active=active, locking=True)",
     ),
-    "services.room_run_news_selection.recheck_locked_news": (
+    "agent_runtime.room_news_access.recheck_locked_news": (
         "require_locked_room_news_selection(db, context, RoomNewsSelection(tool.resource_id, "
         "tool.credential_id), policy_digest=tool.news_policy_digest)",
     ),
@@ -280,7 +280,7 @@ FORWARDED = {
     "agent_runtime.room_news_connection.bind_run_news": (
         "original is not None and original != selection",
     ),
-    "agent_runtime.room_resource_connections.RoomToolConnection.from_config": (
+    "agent_runtime.room_resource_connections.capture_room_tool_connection": (
         "config['room_news_policy_digest'] if is_room_news_config(config) else None",
     ),
     "conversation_gate.room_connection_checkpoint.checked_room_connection_slot": (

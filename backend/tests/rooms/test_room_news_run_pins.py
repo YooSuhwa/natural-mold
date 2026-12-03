@@ -7,9 +7,15 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent_runtime.room_news_access import RoomNewsSelection, require_room_news_selection
+from app.agent_runtime.room_news_access import (
+    RoomNewsSelection,
+    recheck_locked_news,
+    require_room_news_selection,
+)
 from app.agent_runtime.room_news_connection import run_news_selection, selected_room_news
-from app.agent_runtime.room_resource_connections import RoomToolConnection
+from app.agent_runtime.room_resource_connections import (
+    capture_room_tool_connection,
+)
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.room_execution_scope import recheck_room_execution
 from app.config import settings
@@ -21,7 +27,7 @@ from app.models.credential import Credential
 from app.models.tool import Tool
 from app.services import conversation_run_worker
 from app.services.conversation_run_owned_start import prepare_owned_start
-from app.services.room_run_news_selection import bind_configured_room_news, recheck_locked_news
+from app.services.room_run_news_selection import bind_configured_room_news
 from tests.conftest import TestSession
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
 from tests.rooms.test_room_native_connection_scope import _bind, _configuration, _linked_news
@@ -39,7 +45,7 @@ async def test_dispatch_rechecks_the_personal_binding_after_its_preflight(
     room = cfg.room_execution
     selected = selected_room_news(cfg.tools_config)
     assert room is not None and selected == (resource.id, credential.id)
-    handle = RoomToolConnection.from_config(cfg.tools_config[0])
+    handle = capture_room_tool_connection(cfg.tools_config[0])
     await bind_configured_room_news(db, rows.run, room, selected)
     await db.commit()
 
