@@ -873,6 +873,7 @@ class AutoAllowedAuditMiddleware(AgentMiddleware):
                     action=AUTO_ALLOWED,
                     target_type="agent",
                     target_id=target.agent_id,
+                    execution_conversation_id=target.thread_id,
                     outcome="success",
                     reason_code=layer,
                     metadata={

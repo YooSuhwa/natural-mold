@@ -22,7 +22,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.util import identity_key
 
@@ -30,7 +30,8 @@ from app.database import session_org, session_tenant
 from app.models.agent import Agent
 from app.models.agent_api import AgentApiKey, AgentDeployment
 from app.models.agent_trigger import AgentTrigger
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.credential import Credential
 from app.models.marketplace import MarketplaceInstallation, MarketplaceItem
 from app.models.mcp_server import McpServer
@@ -68,6 +69,25 @@ def _uuid(value: object) -> UUID | None:
         except ValueError:
             return None
     return None
+
+
+async def references_room_execution(
+    db: AsyncSession, conversation_id: UUID | str | None, run_id: UUID | str | None
+) -> bool:
+    """Classify physical runtime evidence before it can appear in an account's activity feed."""
+    room_threads = select(Conversation.id).where(Conversation.source == ROOM_SOURCE)
+    candidates = []
+    if (conversation := _uuid(conversation_id)) is not None:
+        candidates.append(room_threads.where(Conversation.id == conversation).exists())
+    if (run := _uuid(run_id)) is not None:
+        candidates.append(
+            room_threads.join(ConversationRun, ConversationRun.conversation_id == Conversation.id)
+            .where(ConversationRun.id == run)
+            .exists()
+        )
+    if not candidates:
+        return False
+    return await db.scalar(select(or_(*candidates)).execution_options(autoflush=False)) is True
 
 
 async def _row_scope(db: object, model: Any, row_id: UUID) -> Scoped | None:
