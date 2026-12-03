@@ -40,6 +40,13 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 agentId=str(fx.agent_b),
             ),
         )
+        async def proposals(client):
+            listing = (await checked(client, "GET", "/api/notifications", 200)).json()["items"]
+            return [n for n in listing if n["kind"] == "room.proposal"]
+
+        [notice] = await proposals(requester)
+        if await proposals(manager):
+            raise AssertionError("The proposing manager received the private decision notice")
         receipt = await browser_probe(
             fx,
             stack,
@@ -49,6 +56,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 proposal["proposalId"],
                 posted["messageId"],
                 attempt,
+                notice["id"],
             ],
         )
         page = (
@@ -60,6 +68,6 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 params={"group": "decisions"},
             )
         ).json()
-        if page["total"] != 0 or page["items"]:
+        if page["total"] != 0 or page["items"] or await proposals(requester):
             raise AssertionError("The rejected decision persisted in the authorized work list")
     return {**receipt, "remaining_decisions": 0}

@@ -55,6 +55,8 @@ export function openRoomWorkTarget(
     return
   url.searchParams.delete('assignment')
   url.searchParams.set('thread', threadId)
+  url.searchParams.delete('item')
+  url.searchParams.delete('notice')
   url.searchParams.set('msg', messageId)
   if (assignmentId) url.searchParams.set('panel', 'assignment:' + assignmentId)
   else url.searchParams.delete('panel')

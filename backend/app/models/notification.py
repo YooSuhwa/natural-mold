@@ -37,6 +37,7 @@ ROOM_NOTICE_KINDS: Final = (
     "room.failed",
     "room.question",
     "room.connection",
+    "room.proposal",
 )
 NOTIFICATION_KINDS: Final = (
     "access_request.created",

@@ -64,9 +64,10 @@ export const roomsApi = {
     offset: number,
     limit: number,
     signal?: AbortSignal,
+    proposal?: string,
   ) =>
     read<RoomWorkPage>(
-      `${roomPath(id)}/work-items?${new URLSearchParams({ group, offset: String(offset), limit: String(limit) })}`,
+      `${roomPath(id)}/work-items?${new URLSearchParams({ group, offset: String(offset), limit: String(limit), ...(proposal && { proposal }) })}`,
       signal,
     ),
   governance: (id: string, signal?: AbortSignal) =>

@@ -8,7 +8,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { changeRoomLayer, useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
 import { RoomAgentHistory } from '../room/room-agent-history'
-import { RoomWorkPanel } from '../room/room-work-panel'
+import { RoomWorkPanel, RoomProposalPanel } from '../room/room-work-panel'
 import { RoomThreadPanel } from '../room/room-thread-panel'
 import {
   RestoreRoomFileReview,
@@ -434,13 +434,23 @@ export function RoomTimeline({
           close={() => changeRoomLayer(room.id, 'panel', null)}
         />
       )}
-      {location.work && (
-        <RoomWorkPanel
+      {location.work && location.item && location.message && location.notice ? (
+        <RoomProposalPanel
           roomId={room.id}
           participants={state.participants}
           submit={submit}
+          receipt={{ item: location.item, message: location.message, notice: location.notice }}
           close={() => changeRoomLayer(room.id, 'panel', null)}
         />
+      ) : (
+        location.work && (
+          <RoomWorkPanel
+            roomId={room.id}
+            participants={state.participants}
+            submit={submit}
+            close={() => changeRoomLayer(room.id, 'panel', null)}
+          />
+        )
       )}
       {assignmentId ? (
         renderAssignment(assignmentId, assignment, () => openAssignment(null), setFileId)

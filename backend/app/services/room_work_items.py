@@ -80,6 +80,7 @@ async def work_items(
     group: WorkGroup,
     offset: int,
     limit: int,
+    proposal_id: UUID | None = None,
 ) -> RoomWorkItemPage:
     scope.require_actor(actor)
     room_id = scope.room_id
@@ -92,6 +93,20 @@ async def work_items(
         .where(t.tenant_id == actor.tenant_id, t.org_id == actor.org_id, t.room_id == room_id)
         .order_by(q.created_at, q.id, t.created_at, t.id)
     )
+    if proposal_id is not None:
+        if group != "decisions":
+            return RoomWorkItemPage(group=group, total=0, items=[])
+        query = query.where(
+            t.id.in_(
+                select(RoomWorkCommand.task_id).where(
+                    RoomWorkCommand.id == proposal_id,
+                    RoomWorkCommand.room_id == scope.room_id,
+                    RoomWorkCommand.tenant_id == actor.tenant_id,
+                    RoomWorkCommand.org_id == actor.org_id,
+                    RoomWorkCommand.status == "proposed",
+                )
+            )
+        )
     if group == "unassigned":
         query = query.where(a.id.is_(None))
     elif group == "waiting":
@@ -117,6 +132,8 @@ async def work_items(
                 raise
             continue
         for item in items:
+            if proposal_id and (item.kind != "proposal" or item.target_id != proposal_id):
+                continue
             found.setdefault((item.kind, item.target_id), item)
     return RoomWorkItemPage(
         group=group, total=len(found), items=list(found.values())[offset : offset + limit]

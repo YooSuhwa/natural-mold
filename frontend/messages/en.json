@@ -7965,6 +7965,7 @@
       "roomCompleted": "Your room task is complete.",
       "roomFailed": "Your room task failed.",
       "roomQuestion": "Your room task needs an answer.",
+      "roomProposal": "A manager proposed a change to your room task.",
       "roomConnection": "Your room task needs a connection.",
       "roomMention": "You were mentioned in a room message.",
       "accessRequestCreated": "{actor} requested {level} access to {target}",

@@ -7,7 +7,8 @@ import { ApiErrorState } from '@/components/shared/api-error-state'
 import { Button } from '@/components/ui/button'
 import { openRoomWorkTarget } from '@/features/rooms/room-panel-navigation'
 import type { RoomCommand, RoomRosterEntry } from '@/lib/ag-ui/room-types'
-import { useRoomWorkItems } from '@/lib/hooks/use-rooms'
+import { RoomWorkNoticeTarget, type WorkNoticeTarget } from './room-work-notice-target'
+import { useRoomWorkItems, useRoomProposal } from '@/lib/hooks/use-rooms'
 import type { RoomWorkGroup, RoomWorkItem } from '@/lib/types/room-work'
 import { useRoomParticipantLabel } from './room-author-label'
 
@@ -22,7 +23,9 @@ function WorkRow({
   participants,
   submit,
   refresh,
+  receipt,
 }: PanelProps & {
+  receipt?: WorkNoticeTarget
   item: RoomWorkItem
   refresh: () => Promise<unknown>
 }) {
@@ -76,7 +79,18 @@ function WorkRow({
     openRoomWorkTarget(roomId, item.thread_id, item.message_id, detail ? item.assignment_id : null)
   return (
     <li className="space-y-2 border-t py-3" data-room-work-target={item.target_id}>
-      <p className="text-sm font-medium wrap-anywhere">{item.message_label}</p>
+      <p className="text-sm font-medium wrap-anywhere">
+        {receipt &&
+        item.kind === 'proposal' &&
+        item.target_id === receipt.item &&
+        item.message_id === receipt.message ? (
+          <RoomWorkNoticeTarget roomId={roomId} receipt={receipt}>
+            {item.message_label}
+          </RoomWorkNoticeTarget>
+        ) : (
+          item.message_label
+        )}
+      </p>
       <p className="text-sm text-muted-foreground">
         {t('kind.' + item.kind)}
         {item.assignee &&
@@ -218,6 +232,46 @@ function WorkGroup({
         </>
       )}
     </section>
+  )
+}
+
+export function RoomProposalPanel({
+  close,
+  receipt,
+  ...props
+}: PanelProps & { close: () => void; receipt: WorkNoticeTarget }) {
+  const t = useTranslations('roomWork')
+  const query = useRoomProposal(props.roomId, receipt.item)
+  return (
+    <DialogShell
+      open
+      onOpenChange={(open) => {
+        if (!open) close()
+      }}
+    >
+      <DialogShell.Header title={t('kind.proposal')} />
+      <DialogShell.Body>
+        {query.isError ? (
+          <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
+        ) : query.isPending ? (
+          <p role="status">{t('loading')}</p>
+        ) : query.data?.items.length ? (
+          <ul>
+            {query.data.items.map((item) => (
+              <WorkRow
+                key={item.target_id}
+                {...props}
+                receipt={receipt}
+                item={item}
+                refresh={query.refetch}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p role="status">{t('empty')}</p>
+        )}
+      </DialogShell.Body>
+    </DialogShell>
   )
 }
 

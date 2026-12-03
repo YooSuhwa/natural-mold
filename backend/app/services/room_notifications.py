@@ -13,6 +13,7 @@ from app.exceptions import AppError
 from app.models.notification import ROOM_NOTICE_KINDS, Notification
 from app.models.room import RoomMemberPeriod
 from app.models.room_journal import RoomEvent
+from app.models.room_work import RoomRequest
 from app.services.room_timeline_messages import mentioned_message_thread
 from app.services.room_timeline_scope import RoomTimelineScope, timeline_scope
 
@@ -37,21 +38,55 @@ async def notify_mentions(
         await issue_room_notice(db, event, MENTION, user_id, period_id)
 
 
+def _notice_id(event_id: UUID, kind: str, user_id: UUID, proposal: UUID | None = None) -> UUID:
+    suffix = f":{proposal}" if proposal else ""
+    return uuid5(event_id, f"{kind}:{user_id}{suffix}")
+
+
+async def notify_work_proposal(db: AsyncSession, proposal_id: UUID, request: RoomRequest) -> None:
+    event = await db.scalar(
+        select(RoomEvent).where(
+            RoomEvent.tenant_id == request.tenant_id,
+            RoomEvent.org_id == request.org_id,
+            RoomEvent.room_id == request.room_id,
+            RoomEvent.request_id == request.id,
+            RoomEvent.message_id == request.message_id,
+            RoomEvent.message_version == 1,
+            RoomEvent.kind == "message.posted",
+            RoomEvent.origin_kind == "command",
+        )
+    )
+    if event is not None:
+        await issue_room_notice(
+            db,
+            event,
+            "room.proposal",
+            request.requester_user_id,
+            request.member_period_id,
+            proposal_id,
+        )
+
+
 async def issue_room_notice(
-    db: AsyncSession, event: RoomEvent, kind: str, user_id: UUID, period_id: UUID
+    db: AsyncSession,
+    event: RoomEvent,
+    kind: str,
+    user_id: UUID,
+    period_id: UUID,
+    proposal: UUID | None = None,
 ) -> None:
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     await db.execute(
         insert(Notification)
         .values(
-            id=uuid5(event.id, f"{kind}:{user_id}"),
+            id=_notice_id(event.id, kind, user_id, proposal),
             kind=kind,
             tenant_id=event.tenant_id,
             org_id=event.org_id,
             user_id=user_id,
             target_type=ROOM_EVENT_TARGET,
             target_id=event.id,
-            payload={"period": str(period_id)},
+            payload={"period": str(period_id), **({"proposal": str(proposal)} if proposal else {})},
         )
         .on_conflict_do_nothing(index_elements=["id"])
     )
@@ -145,10 +180,16 @@ async def notice_links(
     links = {}
     for row in candidates:
         event = events.get(row.target_id) if row.target_id else None
+        proposal_id = None
+        if row.kind == "room.proposal":
+            try:
+                proposal_id = UUID(str(row.payload.get("proposal")))
+            except ValueError:
+                continue
         if (
             event is None
             or event.org_id != row.org_id
-            or row.id != uuid5(event.id, f"{row.kind}:{ctx.user_id}")
+            or row.id != _notice_id(event.id, row.kind, ctx.user_id, proposal_id)
         ):
             continue
         actor = OrgContext(tenant_id=ctx.tenant_id, org_id=event.org_id, user_id=ctx.user_id)
@@ -171,6 +212,15 @@ async def notice_links(
                     # This hint is rebuilt from the checked message. The page authorizes it again.
                     links[row.id] = (
                         f"/projects/{event.room_id}?thread={thread}&msg={event.message_id}&notice={row.id}"
+                    )
+            elif proposal_id and event.kind == "message.posted":
+                from app.services.room_work_items import work_items
+
+                page = await work_items(db, actor, scope, "decisions", 0, 1, proposal_id)
+                if page.items and page.items[0].message_id == event.message_id:
+                    links[row.id] = (
+                        f"/projects/{event.room_id}?panel=work&msg={event.message_id}"
+                        f"&item={proposal_id}&notice={row.id}"
                     )
             elif destination := await _work_link(db, actor, scope, row, event):
                 links[row.id] = destination

@@ -386,8 +386,11 @@ async def _apply(
     if type(input_version) is int:
         await _check_retry_source(db, actor, scope, command, input_version, authz)
     if actor.user_id != scope.request.requester_user_id:
+        from app.services.room_notifications import notify_work_proposal
+
         command.status = "proposed"
         command.expires_at = datetime.now(UTC) + timedelta(minutes=settings.approval_ttl_minutes)
+        await notify_work_proposal(db, command.id, scope.request)
         return
     if command.snapshot.get("wait_for_predecessor"):
         await _check_replacement_budget(db, scope)

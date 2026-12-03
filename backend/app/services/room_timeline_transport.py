@@ -125,11 +125,12 @@ class RoomTimelineTransport:
         group: WorkGroup,
         offset: int,
         limit: int,
+        proposal_id: UUID | None = None,
     ) -> RoomWorkItemPage:
         from app.services.room_work_items import work_items
 
         async with self._work_reader(actor, expires, room_id) as (db, scope):
-            return await work_items(db, actor, scope, group, offset, limit)
+            return await work_items(db, actor, scope, group, offset, limit, proposal_id)
 
     async def agent_history(
         self,

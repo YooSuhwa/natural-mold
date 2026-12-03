@@ -129,10 +129,11 @@ async def room_work_items(
     group: WorkGroup,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: PageSize = 50,
+    proposal: UUID | None = None,
 ) -> RoomWorkItemPage:
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.work_items(
-        opened.actor, opened.expires, room_id, group, offset, limit
+        opened.actor, opened.expires, room_id, group, offset, limit, proposal
     )
 
 

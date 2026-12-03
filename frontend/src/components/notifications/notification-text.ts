@@ -29,6 +29,7 @@ const ROOM_EVENT_MESSAGES = {
   'room.completed': 'kinds.roomCompleted',
   'room.failed': 'kinds.roomFailed',
   'room.question': 'kinds.roomQuestion',
+  'room.proposal': 'kinds.roomProposal',
   'room.connection': 'kinds.roomConnection',
 } as const
 

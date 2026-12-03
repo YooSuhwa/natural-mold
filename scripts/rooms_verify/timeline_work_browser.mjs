@@ -6,10 +6,27 @@ import { browserSession, openRoom } from './timeline_browser_session.mjs'
 const require = createRequire(new URL('../../frontend/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
 const state = JSON.parse(readFileSync(process.argv[2]))
-const [proposal, message, assignment] = state.ids
+const [proposal, message, assignment, notice] = state.ids
 const browser = await chromium.launch()
 try {
   const {page, ...rest} = await browserSession(browser, state, state.requester, state.api_url, {width:1280,height:900})
+  const marks = []
+  page.on('request', r => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/notifications/'+notice+'/read') marks.push(new URL(r.url()).searchParams.get('item_id'))
+  })
+  await page.getByTestId('notifications-bell').click()
+  const target = page.locator('[data-notification-id="'+notice+'"]')
+  await expect(target).toBeVisible()
+  let release
+  const hold = new Promise(resolve => {release=resolve})
+  await page.route(u => u.pathname.endsWith('/work-items') && u.searchParams.get('proposal')===proposal, async route => {await hold;await route.continue()})
+  await target.click()
+  await expect(page).toHaveURL(u => u.searchParams.get('notice') === notice)
+  assert.equal(marks.length,0)
+  release()
+  await expect(page.getByRole('dialog').locator('[data-room-notice-item="'+proposal+'"]')).toBeVisible()
+  await expect.poll(()=>marks.length).toBe(1)
+  assert.deepEqual(marks,[proposal])
   await openRoom({page,...rest},state.room)
   const launch = page.getByRole('button',{name:'업무 현황',exact:true})
   await launch.click()
@@ -41,7 +58,7 @@ try {
   await expect(work.getByRole('region',{name:'내 응답 대기 0건',exact:true})).toBeVisible()
   assert.equal(sends,1)
   assert.equal(rest.browserErrors.length,0)
-  writeFileSync(state.evidence, JSON.stringify({desktop:1280,mobile:390,thread_back:true,assignment_back:true,queue_reload:true,proposal_decisions:sends})+'\n')
+  writeFileSync(state.evidence, JSON.stringify({desktop:1280,mobile:390,thread_back:true,assignment_back:true,queue_reload:true,proposal_decisions:sends,proposal_notice_marks:marks.length})+'\n')
 } finally {
   await browser.close()
 }

@@ -199,6 +199,15 @@ export function useRoomAgentHistory(
   )
 }
 
+export function useRoomProposal(roomId: string, proposal: string) {
+  return useRoomQuery(
+    ['work', roomId, 'proposal', proposal],
+    (signal) => roomsApi.workItems(roomId, 'decisions', 0, 1, signal, proposal),
+    !!proposal,
+    refreshRoomPermissions(roomId),
+  )
+}
+
 export function useRoomWorkItems(
   roomId: string,
   offsets: Record<RoomWorkGroup, number>,

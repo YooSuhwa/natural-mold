@@ -7965,6 +7965,7 @@
       "roomCompleted": "룸에서 요청한 작업이 완료됐어요.",
       "roomFailed": "룸에서 요청한 작업이 실패했어요.",
       "roomQuestion": "룸에서 요청한 작업에 답변이 필요해요.",
+      "roomProposal": "룸 작업의 담당 변경·재시도 제안이 도착했어요.",
       "roomConnection": "룸에서 요청한 작업의 연결을 확인해 주세요.",
       "roomMention": "룸 메시지에서 나를 멘션했어요.",
       "accessRequestCreated": "{actor} 님이 {target} {level} 권한을 요청했어요",
