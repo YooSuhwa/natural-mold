@@ -189,6 +189,7 @@ async def verify(fixture: WorkFixture, stack: BrowserStack, output: Path) -> dic
         "agent_b": agent_b,
         "literal_target_id": str(fixture.agent_c),
         "output": str(folder),
+        "edit_barrier": str(stack.logs / "observations" / "hold-browser-edit"),
         **fixture.identities.accounts,
     }
     async with production_web() as server:

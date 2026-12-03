@@ -101,6 +101,16 @@ def observe(directory: Path) -> Iterator[None]:
             record(kind)
             if kind in {"model_stream", "model_generate"}:
                 messages = sys._getframe(1).f_locals["messages"]
+                if kind == "model_stream" and any(
+                    m.type == "human" and "E2E_VISUAL_SLOW_STREAM 자료 조사 요청" in str(m.content)
+                    for m in messages
+                ):
+                    barrier = directory / "hold-browser-edit"
+                    deadline = time.monotonic() + 120
+                    while barrier.exists():
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("Browser did not finish the concurrent edit")
+                        time.sleep(0.05)
                 model_instructions(directory, messages, record)
                 record_retry_input(directory, messages, record)
                 record_followup_input(messages, record)

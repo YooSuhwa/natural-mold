@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { unlink, writeFile } from 'node:fs/promises'
 
 const ui = { timeout: 45_000 }
 const completion = { timeout: 120_000 }
@@ -119,6 +120,7 @@ export async function assignments({ requester, manager, state, expect, roomRow, 
     manager.page.setViewportSize({ width: 390, height: 844 }),
   ])
   await Promise.all(sessions.map(({ page }) => checkChoices(page, state, expect)))
+  await writeFile(state.edit_barrier, '', { flag: 'wx', mode: 0o600 })
   const directMessageIds = await Promise.all([
     send(requester, 'E2E_VISUAL_SLOW_STREAM 자료 조사 요청', { agentId: state.agent_a }),
     send(manager, 'E2E_ROOM_LITERAL_MENTION 검토 요청', { agentId: state.agent_b }),
@@ -154,6 +156,7 @@ export async function assignments({ requester, manager, state, expect, roomRow, 
     await expect(original).toHaveAttribute('data-moldy-message-version', '2', ui)
     await expect(assignmentCard(original)).toHaveAttribute(assignmentAttr, assignmentIds[0])
   } finally {
+    await unlink(state.edit_barrier)
     await manager.context.setOffline(false)
   }
   const agentIds = [state.agent_a, state.agent_b]
