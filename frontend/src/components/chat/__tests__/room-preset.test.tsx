@@ -17,6 +17,11 @@ const transport = vi.hoisted(() => ({
   loadRoomInlineWait: vi.fn(),
   submitRoomCommand: vi.fn(),
 }))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}))
+
 vi.mock('@/lib/ag-ui/room-client', () => transport)
 vi.mock('@/lib/hooks/use-room-files', () => ({
   useRefreshRoomFiles: vi.fn(),
@@ -108,7 +113,7 @@ it.each(['timeline', 'detail'] as const)(
   'allows an authorized wait on the %s while new posting is closed',
   async (surface) => {
     const assignment: RoomTimelineAssignment = {
-      id: 'attempt',
+      id: 'bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb',
       requestId: 'request',
       taskId: 'task',
       messageId: mine.id,
@@ -149,12 +154,14 @@ it.each(['timeline', 'detail'] as const)(
       })
     })
     transport.submitRoomCommand.mockReset().mockResolvedValue({})
-    const page = render(
+    window.history.replaceState(null, '', '/projects/' + room.id)
+    const chat = (
       <MoldyChat
         preset="room"
         room={{ ...room, permissions: ['can_view'], textCommandsAvailable: false }}
-      />,
+      />
     )
+    const page = render(chat)
     await screen.findByText('내가 보낸 글')
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByText(prompt)).toBeNull()
@@ -168,6 +175,11 @@ it.each(['timeline', 'detail'] as const)(
       )
       if (!open) throw new Error('Expected an authorized detail action')
       await userEvent.click(open)
+      expect(new URLSearchParams(window.location.search).get('panel')).toBe(
+        'assignment:' + assignment.id,
+      )
+      // The Next router rerenders the subtree after a native history update.
+      page.rerender(<MoldyChat {...chat.props} />)
       expect(transport.loadRoomInlineWait).not.toHaveBeenCalled()
     }
     const form = await screen.findByRole('form', { name: prompt })
@@ -178,7 +190,7 @@ it.each(['timeline', 'detail'] as const)(
     expect(target).toBe(room.id)
     expect(command).toEqual({
       operation: 'room_answer',
-      assignmentId: 'attempt',
+      assignmentId: assignment.id,
       waitId: 'wait',
       answerToken: token,
       answer: { kind: 'text', text: '승인된 응답' },

@@ -38,7 +38,17 @@ try {
   await expect.poll(()=>new URL(page.url()).searchParams.get('thread')).toBe(state.ids[0])
   const thread=page.getByRole('complementary',{name:'스레드',exact:true})
   const replies=thread.getByRole('region',{name:'스레드 답글'})
-  await expect(replies.locator('[data-moldy-message-id]')).toHaveCount(1)
+  try {
+    await expect(replies.locator('[data-moldy-message-id]')).toHaveCount(1)
+  } catch (error) {
+    console.error('Thread open', JSON.stringify({
+      threadPanels: await thread.count(), regions: await replies.count(),
+      unavailable: await page.getByText('이 스레드를 열 수 없습니다.', {exact:true}).count(),
+      headings: await page.getByRole('heading', {name:'스레드', exact:true}).count(),
+      requests: session.roomRequests, responses: session.roomResponses, errors: session.browserErrors,
+    }))
+    throw error
+  }
   assert.equal(await replies.locator('[data-moldy-message-id="'+state.ids[1]+'"]').count(),0)
   await page.reload()
   const composer=thread.getByRole('form',{name:'룸 메시지 작성'})

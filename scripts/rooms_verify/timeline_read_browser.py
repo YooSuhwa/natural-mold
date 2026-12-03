@@ -52,7 +52,10 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, folder: Path) -> di
     async with fixture.db() as db:
         actual = (
             await db.scalars(
-                select(RoomReadPosition).where(RoomReadPosition.room_id == fixture.room_id)
+                select(RoomReadPosition).where(
+                    RoomReadPosition.room_id == fixture.room_id,
+                    RoomReadPosition.thread_id.is_(None),
+                )
             )
         ).one()
         assert actual.thread_id is None and not actual.pending
