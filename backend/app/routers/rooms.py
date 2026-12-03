@@ -27,7 +27,8 @@ from app.schemas.room import (
     RoomParticipants,
     RoomUpdate,
 )
-from app.services import rooms, rooms_participants
+from app.schemas.room_authors import ParticipantKind, RoomAuthorRoster
+from app.services import room_author_avatars, room_authors, rooms, rooms_participants
 
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -45,6 +46,7 @@ def _room(permission: str) -> ResourcePolicy:
 @router.get("")
 @authz_policy(CANDIDATES("room", "can_view"))
 async def list_rooms(
+    response: Response,
     db: DB,
     context: Context,
     authz: Authz,
@@ -55,6 +57,7 @@ async def list_rooms(
     limit: PageSize = 50,
     include_room_id: UUID | None = None,
 ) -> RoomPage:
+    response.headers["Cache-Control"] = "private, no-store"
     return await rooms.list_page(
         db,
         context,
@@ -78,6 +81,7 @@ async def create_room(
     body: RoomCreate, response: Response, db: DB, context: Context, authz: Authz, _csrf: CSRF
 ) -> RoomCreateResult:
     result, created = await rooms.create(db, context, authz, body.request_id)
+    response.headers["Cache-Control"] = "private, no-store"
     response.headers["Location"] = f"/api/rooms/{result.id}"
     if result.projection_status == "pending":
         response.status_code = 202
@@ -89,7 +93,10 @@ async def create_room(
 
 @router.get("/{room_id}")
 @authz_policy(_room("can_view"))
-async def room_detail(room_id: UUID, db: DB, context: Context, authz: Authz) -> RoomDetail:
+async def room_detail(
+    room_id: UUID, response: Response, db: DB, context: Context, authz: Authz
+) -> RoomDetail:
+    response.headers["Cache-Control"] = "private, no-store"
     room = await authorize_room(db, context, room_id, authz=authz)
     return await rooms.detail(db, context, room, authz)
 
@@ -97,8 +104,15 @@ async def room_detail(room_id: UUID, db: DB, context: Context, authz: Authz) -> 
 @router.patch("/{room_id}")
 @authz_policy(_room("can_edit_room"))
 async def update_room(
-    room_id: UUID, body: RoomUpdate, db: DB, context: Context, authz: Authz, _csrf: CSRF
+    room_id: UUID,
+    body: RoomUpdate,
+    response: Response,
+    db: DB,
+    context: Context,
+    authz: Authz,
+    _csrf: CSRF,
 ) -> RoomDetail:
+    response.headers["Cache-Control"] = "private, no-store"
     return await rooms.update(db, context, authz, room_id, body.response_mode)
 
 
@@ -146,10 +160,44 @@ async def delete_room(
 @router.get("/{room_id}/participants")
 @authz_policy(_room("can_view"))
 async def room_participants(
-    room_id: UUID, db: DB, context: Context, authz: Authz
+    room_id: UUID, db: DB, context: Context, authz: Authz, response: Response
 ) -> RoomParticipants:
     room = await authorize_room(db, context, room_id, authz=authz)
-    return await rooms_participants.participants(db, context, room, authz)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await rooms_participants.participants(db, context, room, authz, standalone=True)
+
+
+@router.get("/{room_id}/authors", response_model_exclude_none=True)
+@authz_policy(_room("can_view"))
+async def room_authors_roster(
+    room_id: UUID, db: DB, context: Context, authz: Authz, response: Response
+) -> RoomAuthorRoster:
+    room = await authorize_room(db, context, room_id, authz=authz)
+    directory = await room_authors.load_room_authors(db, context, room, authz)
+    response.headers["Cache-Control"] = "private, no-store"
+    return RoomAuthorRoster(participants=directory.roster)
+
+
+@router.get(
+    "/{room_id}/authors/{kind}/{member_id}/avatar",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+@authz_policy(_room("can_view"))
+async def room_author_avatar(
+    room_id: UUID, kind: ParticipantKind, member_id: UUID, db: DB, context: Context, authz: Authz
+) -> Response:
+    room = await authorize_room(db, context, room_id, authz=authz)
+    content, mime = await room_author_avatars.read_room_avatar(
+        db, context, room, authz, kind, member_id
+    )
+    return Response(
+        content,
+        media_type=mime,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{room_id}/agent-candidates")
@@ -159,13 +207,15 @@ async def room_agent_candidates(
     db: DB,
     context: Context,
     authz: Authz,
+    response: Response,
     search: Search = None,
     limit: PageSize = 50,
 ) -> RoomAgentCandidates:
     room = await authorize_room(db, context, room_id, "can_manage_agents", authz=authz)
     rooms.require_writable(room)
+    response.headers["Cache-Control"] = "private, no-store"
     return await rooms_participants.agent_candidates(
-        db, context, room, authz, search=search, limit=limit
+        db, context, room, authz, search=search, limit=limit, standalone=True
     )
 
 

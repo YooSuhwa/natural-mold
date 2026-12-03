@@ -265,10 +265,17 @@ async def change_agent(
     *,
     invite: bool,
 ) -> tuple[RoomAgentOut, bool]:
+    room = await authorize_room(db, context, room_id, "can_manage_agents", authz=authz)
+    require_writable(room)
+    label = await rooms_participants.prepare_agent_label(
+        db, context, room, authz, agent_id=agent_id, invite=invite
+    )
     room = await _room_for_change(db, context, authz, room_id, "can_manage_agents")
     require_writable(room)
     mutate = rooms_participants.invite_agent if invite else rooms_participants.update_agent_role
-    member, changed = await mutate(db, context, room, authz, agent_id=agent_id, role=role)
+    member, changed = await mutate(
+        db, context, room, authz, agent_id=agent_id, role=role, label=label
+    )
     if changed:
         room.updated_at = room.last_activity_at = datetime.now(UTC)
         action = audit_actions.ROOM_AGENT_INVITE if invite else audit_actions.ROOM_AGENT_ROLE_CHANGE
