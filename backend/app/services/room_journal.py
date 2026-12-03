@@ -28,6 +28,7 @@ OPERATIONS = frozenset(
         "room_hide",
         "room_assign",
         "room_cancel",
+        "room_close_request",
         "room_followup",
         "room_answer",
         "room_confirm",

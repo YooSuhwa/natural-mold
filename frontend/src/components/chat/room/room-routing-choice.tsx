@@ -34,15 +34,15 @@ export function RoomRoutingChoice({
   const sending = useRef(false)
   const keys = useRef(new Map<string, string>())
 
-  async function assign(agentId: string) {
+  async function decide(command: RoomCommand, choice: string) {
     if (sending.current) return
     sending.current = true
     setBusy(true)
     setFailed(false)
-    const key = keys.current.get(agentId) ?? crypto.randomUUID()
-    keys.current.set(agentId, key)
+    const key = keys.current.get(choice) ?? crypto.randomUUID()
+    keys.current.set(choice, key)
     try {
-      await submit({ operation: 'room_assign', taskId, expectedAssignmentId: null, agentId }, key)
+      await submit(command, key)
     } catch {
       setFailed(true)
     } finally {
@@ -65,9 +65,27 @@ export function RoomRoutingChoice({
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => void assign(p.id)}
+            onClick={() =>
+              void decide(
+                { operation: 'room_assign', taskId, expectedAssignmentId: null, agentId: p.id },
+                p.id,
+              )
+            }
           >
             {t('assign', { name: label(p, participants) })}
+          </Button>
+        ))}
+        {(['dismiss', 'cancel'] as const).map((choice) => (
+          <Button
+            key={choice}
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() =>
+              void decide({ operation: 'room_close_request', taskId, decision: choice }, choice)
+            }
+          >
+            {t(choice)}
           </Button>
         ))}
         {choices.can_invite && (

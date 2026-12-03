@@ -455,6 +455,8 @@ async def apply_room_work_command(
         return _receipt(prior)
     if input_message_id is not None and scope.request.message_id != input_message_id:
         raise room_not_found()
+    if scope.current is None and scope.request.routing_disposition in ("dismissed", "canceled"):
+        raise stale()
     scope.expect(expected_assignment_id)
     effective_version = (
         scope.current.input_version if scope.current else scope.request.input_version

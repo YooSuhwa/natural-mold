@@ -9435,6 +9435,8 @@
   },
   "roomWork": {
     "routing": {
+      "dismiss": "Dismiss suggestion",
+      "cancel": "Cancel request",
       "choose": "Who should handle this request?",
       "empty": "No agents are available for this request.",
       "assign": "Assign to {name}",

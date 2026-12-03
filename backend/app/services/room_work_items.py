@@ -109,7 +109,10 @@ async def work_items(
             )
         )
     if group == "unassigned":
-        query = query.where(a.id.is_(None))
+        query = query.where(
+            a.id.is_(None),
+            q.routing_disposition.is_(None) | (q.routing_disposition == "open"),
+        )
     elif group == "waiting":
         query = query.where(a.status.in_(("queued", "waiting")))
     else:

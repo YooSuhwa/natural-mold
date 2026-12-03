@@ -56,6 +56,11 @@ const commandSchema = z.discriminatedUnion('operation', [
     .refine(
       (post) => post.audience !== 'humans' || !post.recipientIds?.some((r) => r.kind === 'agent'),
     ),
+  z.strictObject({
+    operation: z.literal('room_close_request'),
+    taskId: id,
+    decision: z.enum(['dismiss', 'cancel']),
+  }),
   z.strictObject({ operation: z.literal('room_edit'), ...versionedMessage, text: body }),
   z.strictObject({ operation: z.literal('room_delete'), ...versionedMessage }),
   z.strictObject({
@@ -278,6 +283,12 @@ function matchesTarget(command: RoomCommand, receipt: RoomCommandReceipt): boole
       )
     case 'room_followup':
       return matchesRotation(receipt, command.assignmentId)
+    case 'room_close_request':
+      return (
+        receipt.taskId === command.taskId.toLowerCase() &&
+        receipt.requestId !== undefined &&
+        !receipt.assignmentId
+      )
     case 'room_cancel':
       return (
         receipt.taskId !== undefined &&

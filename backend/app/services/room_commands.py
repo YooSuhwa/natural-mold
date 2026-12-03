@@ -50,6 +50,7 @@ from app.services.room_result_release_access import (
     authorize_room_publish,
     prepare_room_publish_access,
 )
+from app.services.room_routing_choices import RoomCloseRequest, close_request, pending_request
 from app.services.room_task_controls import (
     RoomTaskControl,
     authorize_task_control,
@@ -61,6 +62,7 @@ type Command = (
     RoomMessageCommand
     | RoomSettingCommand
     | RoomPublish
+    | RoomCloseRequest
     | RoomTaskControl
     | RoomAnswer
     | RoomFollowup
@@ -141,6 +143,8 @@ async def _authorize(
     command: Command,
     refs: _CommandReferences,
 ) -> UUID:
+    if isinstance(command, RoomCloseRequest):
+        return (await pending_request(db, actor, authz, room_id, command.task_id)).member_period_id
     if isinstance(command, RoomMessageCommand):
         return (
             await authorize_message_command(
@@ -171,6 +175,12 @@ async def _prepare(
     digest: str,
     refs: _CommandReferences,
 ) -> Apply:
+    if isinstance(command, RoomCloseRequest):
+
+        async def close(_receipt: RoomCommandReceipt) -> dict[str, object]:
+            return await close_request(db, actor, authz, room_id, command)
+
+        return close
     if isinstance(command, RoomMessageCommand):
         access = await authorize_message_command(
             db, actor, authz, room_id, command, reply_anchor=refs.reply

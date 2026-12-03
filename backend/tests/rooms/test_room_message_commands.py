@@ -195,6 +195,24 @@ async def test_untargeted_request_reserves_one_task_without_starting_work(
         assert await db.scalar(select(func.count()).select_from(model)) == 0
 
 
+@pytest.mark.parametrize(("decision", "stored"), [("cancel", "canceled"), ("dismiss", "dismissed")])
+async def test_close_untargeted_request_is_private_and_idempotent(
+    raw_client: AsyncClient, db: AsyncSession, member: AuthSession, decision: str, stored: str
+) -> None:
+    room = await new_room(raw_client, member)
+    writer = RoomWriter(raw_client, room, member)
+    pending = await writer.accept("room_post", text="환불 사유 분석", requestAgent=True)
+    args = {"taskId": pending["taskId"], "decision": decision}
+    key = str(uuid4())
+    result = await writer.accept("room_close_request", key=key, **args)
+    assert result == await writer.accept("room_close_request", key=key, **args)
+    assert result["requestId"] == pending["requestId"]
+    assert (await writer.send("room_close_request", **args)).status_code == 409
+    request = await db.get(RoomRequest, UUID(pending["requestId"]), populate_existing=True)
+    assert request and request.routing_disposition == stored
+    assert await db.scalar(select(func.count()).select_from(RoomAssignment)) == 0
+
+
 async def test_edit_delete_preserve_accepted_version_and_stale_edits_never_commit(
     raw_client: AsyncClient, db: AsyncSession, member: AuthSession
 ) -> None:

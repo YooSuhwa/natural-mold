@@ -318,6 +318,7 @@ async def apply_message(
     }
     if isinstance(command, RoomPost) and command.request_agent:
         request = await create_room_request(db, actor, message, access.period_id)
+        request.routing_disposition = "open"
         task = RoomTask(
             id=uuid5(request.id, "unassigned"),
             tenant_id=actor.tenant_id,

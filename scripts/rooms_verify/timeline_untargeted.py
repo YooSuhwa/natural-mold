@@ -61,6 +61,27 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             assert not await db.scalar(
                 select(RoomAssignment.id).where(RoomAssignment.task_id == task)
             )
+        abandoned, _ = await command(
+            writer,
+            room,
+            command_input(room, "room_post", uuid4(), text="취소할 요청", requestAgent=True),
+        )
+        close = command_input(
+            room, "room_close_request", uuid4(), taskId=abandoned["taskId"], decision="cancel"
+        )
+        await checked(manager, "POST", f"/api/rooms/{room}/commands", 404, json=close)
+        canceled, _ = await command(other, room, close)
+        repeat, _ = await command(writer, room, close)
+        assert canceled == repeat
+        stale = command_input(
+            room,
+            "room_assign",
+            uuid4(),
+            taskId=abandoned["taskId"],
+            agentId=str(fx.agent_a),
+            expectedAssignmentId=None,
+        )
+        await checked(writer, "POST", f"/api/rooms/{room}/commands", 409, json=stale)
         confirm = command_input(
             room,
             "room_assign",
@@ -105,5 +126,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         "unassigned_tasks": 1,
         "attempts_before_confirmation": 0,
         "physical_runs": runs,
+        "canceled_assignment_status": 409,
+        "revoked_candidate_status": 404,
+        "peer_choices": None,
         "router_calls": routes,
     }

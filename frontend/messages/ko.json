@@ -9435,6 +9435,8 @@
   },
   "roomWork": {
     "routing": {
+      "dismiss": "제안 닫기",
+      "cancel": "요청 취소",
       "choose": "이 요청을 누구에게 맡길까요?",
       "empty": "현재 이 요청을 맡길 수 있는 에이전트가 없습니다.",
       "assign": "{name}에게 맡기기",

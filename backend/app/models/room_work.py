@@ -119,6 +119,10 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     __tablename__ = "room_requests"
     __table_args__ = (
         _room_fk("room_requests"),
+        CheckConstraint(
+            "routing_disposition IN ('open','dismissed','canceled')",
+            name="ck_room_request_disposition",
+        ),
         ForeignKeyConstraint(
             ["message_id", "room_id", "requester_user_id"],
             ["room_messages.id", "room_messages.room_id", "room_messages.author_user_id"],
@@ -162,6 +166,7 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     input_version: Mapped[int | None] = mapped_column()
     requester_user_id: Mapped[UUID] = mapped_column()
     member_period_id: Mapped[UUID] = mapped_column()
+    routing_disposition: Mapped[str | None] = mapped_column(String(12))
     initial_input_consumed: Mapped[bool] = mapped_column(Boolean, server_default=false())
     auto_run_streak: Mapped[int] = mapped_column(server_default="0")
     # Monotonic while the request survives, including physical run retention.
