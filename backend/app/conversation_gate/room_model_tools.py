@@ -18,6 +18,7 @@ from app.conversation_gate.room_news_fields import (
     checked_room_news_result,
     room_news_query,
 )
+from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL, checked_peer_call, peer_arguments
 from app.conversation_gate.room_question_fields import (
     checked_room_question_call,
     room_question_runtime_enabled,
@@ -49,6 +50,11 @@ def allowed_room_tools(
 
             if is_room_clock_tool(tool):
                 result.append(tool)
+        elif tool.name == ROOM_PEER_TOOL:
+            from app.agent_runtime.room_peer_tool import RoomPeerTool
+
+            if type(tool) is RoomPeerTool and tool.matches(room, policy):
+                result.append(tool)
         elif tool.name == ROOM_NEWS_TOOL:
             from app.agent_runtime.room_news_connection import is_room_news_tool
 
@@ -63,6 +69,8 @@ def require_offered_call(message: AIMessage, names: set[str]) -> None:
 
 
 def room_call_text_fields(call: Mapping[str, Any]) -> list[str]:
+    if call.get("name") == ROOM_PEER_TOOL:
+        return [peer_arguments(call.get("args"))[1]]
     if call.get("name") == "ask_user":
         return room_question_texts(call.get("args"))
     if call.get("name") == ROOM_NEWS_TOOL:
@@ -98,6 +106,8 @@ def room_history_tool_texts(messages: Sequence[BaseMessage], names: set[str]) ->
 async def checked_room_call(
     policy: GatePolicy, call: dict[str, Any], *, direction: Direction
 ) -> dict[str, Any]:
+    if call.get("name") == ROOM_PEER_TOOL:
+        return await checked_peer_call(policy, call, direction=direction)
     if call.get("name") == ROOM_NEWS_TOOL:
         return await checked_room_news_call(policy, call, direction=direction)
     if call.get("name") == "current_datetime":
@@ -114,7 +124,7 @@ async def checked_room_tool_message(
         not room_question_runtime_enabled(policy)
         or type(message.content) is not str
         or (message.artifact is not None and message.name != ROOM_NEWS_TOOL)
-        or message.name not in ("ask_user", "current_datetime", ROOM_NEWS_TOOL)
+        or message.name not in ("ask_user", "current_datetime", ROOM_NEWS_TOOL, ROOM_PEER_TOOL)
     ):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     call_id = message.tool_call_id

@@ -107,6 +107,18 @@ class RecoveryToolMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
         fence = _require_fence()
+        from app.agent_runtime.room_peer_tool import RoomPeerTool
+        from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
+
+        if (
+            type(request.tool) is RoomPeerTool
+            and request.tool_call.get("name") == ROOM_PEER_TOOL
+            and request.tool.matches(None, None)
+        ):
+            # The peer receipt persists the fenced intent and the separate reply.
+            # A generic external-effect receipt cannot settle a parked graph tool.
+            await _require_owner(fence)
+            return await handler(request)
         native_question = is_room_question_tool(request.tool)
         if (request.tool is ask_user or native_question) and request.tool_call.get(
             "name"

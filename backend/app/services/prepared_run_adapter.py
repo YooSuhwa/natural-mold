@@ -218,8 +218,15 @@ class PreparedRunResolver:
                 configure_room_news,
                 selected_room_news,
             )
+            from app.agent_runtime.room_peer_tool import (
+                bind_run_peers,
+                configure_room_peers,
+                peer_target_stamp,
+            )
             from app.services.room_run_news_selection import bind_configured_room_news
 
+            await configure_room_peers(db, cfg)
+            bind_run_peers(run, peer_target_stamp(room_context.tenant_id, cfg.room_peer_targets))
             await configure_room_news(db, cfg)
             news = selected_room_news(cfg.tools_config)
             await bind_configured_room_news(db, run, room_context, news)

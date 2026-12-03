@@ -113,6 +113,12 @@ async def _request(
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     await _check_blocks(blocks, [message_text(m) for _, m in current_inputs(readable)], "input")
     tools = allowed_room_tools(policy, room, request.tools)
+    if tools:
+        from app.agent_runtime.room_peer_tool import RoomPeerTool
+
+        for tool in tools:
+            if type(tool) is RoomPeerTool:
+                await tool.check_offered_targets()
     names = {tool.name for tool in tools}
     texts = [tool_history_text(m) for m in readable]
     if policy.surface == "room_text":

@@ -41,6 +41,11 @@ def bound_room_controls(graph: Any, policy: GatePolicy | None, enabled: bool) ->
     if not enabled or policy is None or not room_question_runtime_enabled(policy):
         return frozenset()
     names: set[str] = set()
+    from app.agent_runtime.room_peer_tool import graph_peer_tool
+    from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
+
+    if graph_peer_tool(graph, policy) is not None:
+        names.add(ROOM_PEER_TOOL)
     if room_question_bound(graph):
         names.add("ask_user")
     if clock_checkpoint_enabled(graph, policy):
@@ -141,7 +146,12 @@ async def check_state_slots(policy: GatePolicy, slots: object, allowed: RoomCont
     _require(set(slot) <= {"id", "value", "ns"} and slot.get("ns", []) == [])
     ident = _slot(slot.get("id"))
     value = slot.get("value")
-    if isinstance(value, Mapping) and value.get("type") == "auth_required":
+    if isinstance(value, Mapping) and value.get("type") == "room_peer_wait":
+        from app.approvals.room_native_peer import peer_wait_receipt
+
+        _name("ask_room_agent", allowed)
+        _require(peer_wait_receipt(value) is not None or value == {"type": "room_peer_wait"})
+    elif isinstance(value, Mapping) and value.get("type") == "auth_required":
         _connection_payload(policy, value, allowed, ident)
     elif isinstance(value, Mapping) and "action_requests" in value:
         actions = value["action_requests"]
@@ -172,6 +182,10 @@ async def control_requested(
     ident = _slot(source["interrupt_id"])
     payload = source["payload"]
     _require(isinstance(payload, Mapping))
+    if payload.get("type") == "room_peer_wait":
+        _name("ask_room_agent", allowed)
+        _require(payload == {"type": "room_peer_wait", "interrupt_id": ident})
+        return {"interrupt_id": ident, "namespace": [], "payload": {"type": "room_peer_wait"}}
     if payload.get("type") == "auth_required":
         _require(payload.get("interrupt_id") == ident)
         raw = {k: v for k, v in payload.items() if k != "interrupt_id"}

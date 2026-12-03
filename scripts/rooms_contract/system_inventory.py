@@ -350,6 +350,13 @@ ENTRIES = {
         "peer_decision checked_message_text open_delivery",
         "Verify the parked parent, requester, live target and encrypted question before each delivery.",
     ),
+    "agent_runtime.room_peer_tool.RoomPeerTool.for_config.ask": (
+        "dispatch", "replaying_peer_wait admit_peer_question interrupt read_worker_peer_reply",
+    ),
+    "services.room_peer_reply.read_worker_peer_reply": (
+        "assignment", "recheck_room_execution acquire_execution_proof lock_room_dispatch_owner "
+        "peer_reply_pointer _result recovery_digest",
+    ),
     "services.room_peer_reply.record_child_reply": (
         "assignment",
         "lock_room_command room_context_for_run latest_room_result_run room_checkpoint_interrupts "

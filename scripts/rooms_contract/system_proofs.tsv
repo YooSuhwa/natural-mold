@@ -75,3 +75,4 @@ services.room_work_resume.admit_room_resume	room_context_for_approval	db, intent
 services.room_work_resume.admit_room_resume	room_context_for_question	db, intent.id, actor=context, stage='resume'	target
 services.room_work_resume.admit_room_resume	room_context_for_run	db, run.id, actor=context, input_id=queued.id	child
 services.room_peer_reply.record_child_reply	room_context_for_run	db, peer.parent_run_id, actor=actor, authz=authz	context
+services.room_peer_reply.read_worker_peer_reply	recheck_room_execution	db, context, authz=authz, before_tool=True	validate

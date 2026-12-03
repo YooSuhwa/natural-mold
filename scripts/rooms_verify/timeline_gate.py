@@ -42,6 +42,7 @@ SCENARIOS = (
     "single_candidate",
     "routing_builder",
     "peer_builder",
+    "peer_delegation",
     "builder_scope",
     "work_browser",
     "agent_history",

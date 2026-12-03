@@ -159,8 +159,10 @@ async def prepare_owned_start(
     room_news = None
     if cfg.room_controls_enabled:
         from app.agent_runtime.room_news_connection import configure_room_news, selected_room_news
+        from app.agent_runtime.room_peer_tool import configure_room_peers, peer_target_stamp
 
         async with _tenant_session(cfg.org_context) as session:
+            await configure_room_peers(session, cfg)
             await configure_room_news(session, cfg)
         room_news = selected_room_news(cfg.tools_config)
     transition = _transition_to_running
@@ -191,6 +193,7 @@ async def prepare_owned_start(
             transition,
             room_clock_id=selected_clock_id(cfg.tools_config),
             room_news=room_news,
+            room_peer_stamp=peer_target_stamp(cfg.org_context.tenant_id, cfg.room_peer_targets),
         )
     with conversation_trace_scope(cfg, source=moldy_source):
         start = await prepared_start.start_owned_run(

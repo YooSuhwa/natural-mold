@@ -57,6 +57,8 @@ ROOM_HANDOFFS = frozenset(
         "recover_parked_peer_children",
         "start_parked_peer_child",
         "record_child_reply",
+        "admit_peer_question",
+        "read_worker_peer_reply",
         "dispatch_room_assignment",
         "deliver_room_input",
         "bind_room_queue_run",

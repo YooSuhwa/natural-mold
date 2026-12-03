@@ -280,6 +280,9 @@ EXPECTED: dict[str, set[str]] = {
     # A semantic pin includes the actual rules and detector. Only a recorded subsequent
     # command may accept an unrelated company settings revision.
     "room_policy_semantic_digest": {
+        "agent_runtime/room_peer_tool:peer_targets",
+        "agent_runtime/room_peer_tool:RoomPeerTool.matches",
+        "agent_runtime/room_peer_tool:RoomPeerTool.for_config.ask",
         "services/room_peer_reply:_result",
         "services/room_peer_child:checked_peer_source",
         "services/room_peer_delegations:admit_peer_question",
@@ -360,6 +363,8 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_result_release_access:authorize_room_publish",
     },
     "read_room_publication_policy": {
+        "agent_runtime/room_peer_tool:peer_targets",
+        "agent_runtime/room_peer_tool:RoomPeerTool.for_config.ask",
         "agent_runtime/room_news_access:_candidate",
         "conversation_gate/room_delivery:_message_policy",
         "conversation_gate/room_instructions:_approved_version",
@@ -456,6 +461,8 @@ EXPECTED: dict[str, set[str]] = {
     },
     # Only registered controls on the compiled v5 graph can reach the private journal.
     "room_controls_enabled": {
+        "agent_runtime/room_peer_tool:configure_room_peers",
+        "agent_runtime/room_peer_tool:RoomPeerTool.for_config",
         "agent_runtime/langgraph_stream_execution:_stream_langgraph_body",
         "agent_runtime/langgraph_streaming:stream_agent_response_langgraph",
         "agent_runtime/prepared_run_input_builder:build_preparation_inputs",
@@ -537,6 +544,7 @@ EXPECTED: dict[str, set[str]] = {
         "conversation_gate/room_question_fields:checked_room_question_interrupt",
     },
     "checked_room_question_call": {
+        "conversation_gate/room_peer_fields:checked_peer_call",
         "conversation_gate/room_model_tools:checked_room_call",
         "conversation_gate/room_question_checkpoint:_send",
     },

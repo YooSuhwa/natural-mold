@@ -223,6 +223,7 @@ async def _transition_to_running(
     recovery_model_attempt_limit: int | None = None,
     room_clock_id: uuid.UUID | None = None,
     room_news: tuple[uuid.UUID, uuid.UUID] | None = None,
+    room_peer_stamp: str | None = None,
 ) -> tuple[ConversationRun | None, bool]:
     """``queued -> running`` 전이 시도. ``(run, started)`` 반환.
 
@@ -280,8 +281,10 @@ async def _transition_to_running(
             and target.conversation.context.control_version == ROOM_CONTROL_VERSION
         ):
             from app.agent_runtime.room_clock_approval import bind_run_clock
+            from app.agent_runtime.room_peer_tool import bind_run_peers
             from app.services.room_run_news_selection import bind_configured_room_news
 
+            bind_run_peers(run, room_peer_stamp)
             bind_run_clock(run, room_clock_id)
             await bind_configured_room_news(session, run, target.conversation.context, room_news)
         await conversation_run_service.transition_run(

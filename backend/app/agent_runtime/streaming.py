@@ -231,6 +231,12 @@ def _interrupt_to_standard_chunk(
                 }
             ],
         }
+    if intr_value.get("type") == "room_peer_wait":
+        from app.approvals.room_native_peer import peer_wait_receipt
+
+        if peer_wait_receipt(intr_value) is not None:
+            return {"interrupt_id": intr_id, "type": "room_peer_wait"}
+        return None
     if intr_value.get("type") in {"auth_required", "workflow_wait"}:
         # Preserve native waits in SSE and checkpoint replay so their parent stays interrupted.
         return {"interrupt_id": intr_id, **intr_value}

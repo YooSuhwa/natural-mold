@@ -287,6 +287,11 @@ agent_runtime/room_news_connection.py	require_run_news_connection	where: Convers
 agent_runtime/room_news_connection.py	require_run_news_connection	where: RoomAssignmentRun.assignment_id == context.assignment_id	credential
 agent_runtime/room_news_connection.py	require_run_news_connection	where: RoomAssignmentRun.binding_id == context.binding_id	credential
 agent_runtime/room_news_connection.py	require_run_news_connection	where: private_scope_predicate(ConversationRun, context)	credential
+agent_runtime/room_peer_tool.py	RoomPeerTool.for_config	room is None or policy is None or plan is None or (not cfg.room_controls_enabled)	room-peer
+agent_runtime/room_peer_tool.py	configure_room_peers	context is None or policy is None or (not room_question_runtime_enabled(policy)) or (plan is None) or (plan.path != 'chat') or (context.run_id is None)	room-peer
+agent_runtime/room_peer_tool.py	configure_room_peers	not cfg.room_controls_enabled	room-peer
+agent_runtime/room_peer_tool.py	configure_room_peers	room_question_runtime_enabled(policy)	room-peer
+agent_runtime/room_peer_tool.py	configure_room_peers	run.source == 'resume' and run.parent_run_id is not None	room-peer
 agent_runtime/room_resource_connections.py	recheck_resource_connections	not is_clock_resource(tool, ctx) or not clock_approval_configured(plan.agent.middleware_configs)	switch
 agent_runtime/room_resource_connections.py	recheck_resource_connections	not isinstance(ctx, RoomExecutionContext) or entry.credential_id is None	switch
 agent_runtime/room_resource_connections.py	recheck_resource_connections	require_room_news_selection(db, ctx, RoomNewsSelection(entry.resource_id, entry.credential_id), plan=plan)	switch
@@ -1044,8 +1049,11 @@ child_tasks/persistence.py	settle_parent_children	ConversationRun.source == 'res
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._messages	self.policy.surface == 'room_text'	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and news_channel_kind(key, value)	privacy
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver._value	self.policy.surface == 'room_text' and peer_channel(key, value)	room-peer
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text'	privacy
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text' and clock_channel_kind(key, value)	privacy
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver.aput_writes	self.policy.surface == 'room_text' and peer_channel(key, value)	room-peer
+conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-peer
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-question
 conversation_gate/checkpoint.py	ProtectedCheckpointSaver.bind_graph	room_question_runtime_enabled(self.policy)	room-question
 conversation_gate/checkpoint.py	protect_checkpointer	policy is None or (policy.surface != 'room_text' and (not (policy.mode == 'enforce' and policy.prohibit_original)))	privacy
@@ -1126,7 +1134,7 @@ conversation_gate/room_model_tools.py	allowed_room_tools	room is None or room.co
 conversation_gate/room_model_tools.py	allowed_room_tools	room_question_runtime_enabled(policy)	room-controls
 conversation_gate/room_model_tools.py	checked_room_call	checked_room_news_call(policy, call, direction=direction)	room-controls
 conversation_gate/room_model_tools.py	checked_room_call	checked_room_question_call(policy, call, direction=direction)	room-controls
-conversation_gate/room_model_tools.py	checked_room_tool_message	not room_question_runtime_enabled(policy) or type(message.content) is not str or (message.artifact is not None and message.name != ROOM_NEWS_TOOL) or (message.name not in ('ask_user', 'current_datetime', ROOM_NEWS_TOOL))	room-controls
+conversation_gate/room_model_tools.py	checked_room_tool_message	not room_question_runtime_enabled(policy) or type(message.content) is not str or (message.artifact is not None and message.name != ROOM_NEWS_TOOL) or (message.name not in ('ask_user', 'current_datetime', ROOM_NEWS_TOOL, ROOM_PEER_TOOL))	room-peer
 conversation_gate/room_model_tools.py	checked_room_tool_message	room_question_runtime_enabled(policy)	room-controls
 conversation_gate/room_news_approval.py	news_approval_call	checked_room_news_call(policy, call, direction='egress')	room-controls
 conversation_gate/room_news_approval.py	news_approval_checkpoint_enabled	not room_question_runtime_enabled(policy) or getattr(graph, '_moldy_room_news_approval', False) is not True or (not isinstance(getattr(graph, 'nodes', None), Mapping)) or (room_news_bound(graph, policy) is None)	room-question
@@ -1138,6 +1146,7 @@ conversation_gate/room_news_approval.py	settle_room_news	room_question_runtime_e
 conversation_gate/room_news_approval.py	settle_room_news	tool.name == ROOM_NEWS_TOOL	room-controls
 conversation_gate/room_news_fields.py	checked_room_news_call	not room_question_runtime_enabled(policy) or not isinstance(call, Mapping) or set(call) - {'name', 'args', 'id', 'type'} or (call.get('name') != ROOM_NEWS_TOOL) or (call.get('type', 'tool_call') != 'tool_call') or (not isinstance((ident := call.get('id')), str)) or (not _CALL_ID.fullmatch(ident))	room-question
 conversation_gate/room_news_fields.py	checked_room_news_call	room_question_runtime_enabled(policy)	room-question
+conversation_gate/room_peer_fields.py	checked_peer_call	checked_room_question_call(policy, {**raw, 'name': 'ask_user', 'args': {'question': question}}, direction=direction)	room-peer
 conversation_gate/room_question_checkpoint.py	_send	checked_room_question_call(policy, value.arg[0], direction='egress')	room-question
 conversation_gate/room_question_checkpoint.py	checked_question_channel	not room_question_runtime_enabled(policy)	room-question
 conversation_gate/room_question_checkpoint.py	checked_question_channel	room_question_runtime_enabled(policy)	room-question
@@ -2074,6 +2083,8 @@ services/room_peer_delegations.py	admit_peer_question	room.access != 'execute' o
 services/room_peer_delegations.py	admit_peer_question	room_question_runtime_enabled(policy)	room-peer
 services/room_peer_reply.py	_result	context.access != 'execute' or not room_execution_preflight_current(db, context) or (context.tenant_id, context.org_id, context.room_id, context.request_id, context.task_id, context.assignment_id) != (peer.tenant_id, peer.org_id, peer.room_id, peer.request_id, peer.parent_task_id, peer.parent_assignment_id) or (peer.child_assignment_id is None)	room-peer
 services/room_peer_reply.py	_result	room_execution_preflight_current(db, context)	room-peer
+services/room_peer_reply.py	read_worker_peer_reply	recheck_room_execution(db, context, authz=authz, before_tool=True)	room-peer
+services/room_peer_reply.py	read_worker_peer_reply	run.cancel_requested_at or run.source != 'resume' or run.parent_run_id != peer.parent_run_id or (peer.status != 'delivered') or (wait.status != 'resumed') or (wait.kind != 'peer_reply') or (wait.resumed_run_id != run.id) or (wait.run_id != run.parent_run_id) or (wait.assignment_id != context.assignment_id) or (wait.target_user_id != context.user_id)	room-peer
 services/room_peer_reply.py	record_child_reply	room_context_for_run(db, peer.parent_run_id, actor=actor, authz=authz)	room-peer
 services/room_progress_dispatcher.py	_candidates	after is not None	room-lineage
 services/room_progress_dispatcher.py	_candidates	frames.c.type == 'object'	room-worker

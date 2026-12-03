@@ -45,7 +45,9 @@ from tests.rooms.test_room_retry_versions import _send, scene
 __all__ = ["scene"]
 
 
+@pytest.mark.parametrize("peer_question", [False, True])
 async def test_worker_prepares_a_native_question_from_a_direct_room_post(
+    peer_question: bool,
     client: AsyncClient,
     scene: DirectWork,
     test_app: FastAPI,
@@ -113,6 +115,9 @@ async def test_worker_prepares_a_native_question_from_a_direct_room_post(
             f"app.conversation_gate.{module}.tenant_session", lambda actor: TestSession()
         )
 
+    monkeypatch.setattr(
+        "app.agent_runtime.room_peer_tool.tenant_session", lambda actor: TestSession()
+    )
     user = CurrentUser(room.user_id, "requester@example.test", "Requester")
     resolver = PreparedRunResolver(
         PreparedRunRequest(
@@ -126,6 +131,17 @@ async def test_worker_prepares_a_native_question_from_a_direct_room_post(
     call = AIMessage(
         "", tool_calls=[{"name": "ask_user", "args": {"question": question}, "id": "call_question"}]
     )
+    if peer_question:
+        call = AIMessage(
+            "",
+            tool_calls=[
+                {
+                    "name": "ask_room_agent",
+                    "args": {"target_id": str(scene.agents[1].id), "question": question},
+                    "id": "call_peer_question",
+                }
+            ],
+        )
     provider = kit.ScriptedFactory({model.model_name: [call]})
     lease = await materialize_prepared_execution(
         RuntimeOwnershipRequest(run_id, room.conversation_id, room.agent_id, room),
@@ -142,6 +158,21 @@ async def test_worker_prepares_a_native_question_from_a_direct_room_post(
                     {"messages": list(lease.messages)}, dict(lease.config)
                 )
             [native] = state["__interrupt__"]
+            if peer_question:
+                from app.models.room_peer_delegation import RoomPeerDelegation
+                from app.models.room_work import RoomAssignment
+
+                assert native.value["type"] == "room_peer_wait"
+                receipt = await db.get_one(RoomPeerDelegation, UUID(native.value["receipt_id"]))
+                assert (
+                    receipt.parent_run_id == run_id
+                    and receipt.target_agent_id == scene.agents[1].id
+                )
+                await transition_run(db, run, "interrupted", interrupt_id=native.id)
+                await db.commit()
+                assignment = await db.get_one(RoomAssignment, assignment_id)
+                assert assignment.wait_reason == "peer_reply"
+                return
             assert native.value == {"type": "ask_user", "question": question}
             assert [model.model_name] == kit.SENDS
             await transition_run(db, run, "interrupted", interrupt_id=native.id)

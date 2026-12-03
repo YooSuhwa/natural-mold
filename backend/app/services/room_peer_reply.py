@@ -214,3 +214,81 @@ async def verified_reply_entry(
             "digest": digest,
         },
     )
+
+
+async def replaying_peer_wait(
+    db: AsyncSession,
+    context: RoomExecutionContext,
+    target_id: UUID,
+    question: str,
+    call_id: str,
+) -> UUID | None:
+    """A replay can consume only the tool call paused by the predecessor of this run."""
+    import hashlib
+
+    if context.run_id is None:
+        raise room_not_found()
+    peer = await db.scalar(
+        select(RoomPeerDelegation)
+        .join(RoomQuestionWait, RoomQuestionWait.id == RoomPeerDelegation.id)
+        .where(
+            RoomQuestionWait.resumed_run_id == context.run_id,
+            RoomQuestionWait.assignment_id == context.assignment_id,
+            RoomQuestionWait.kind == "peer_reply",
+            RoomQuestionWait.status == "resumed",
+            RoomPeerDelegation.parent_assignment_id == context.assignment_id,
+            RoomPeerDelegation.parent_run_id == RoomQuestionWait.run_id,
+            RoomPeerDelegation.status == "delivered",
+            RoomPeerDelegation.call_digest == hashlib.sha256(call_id.encode("ascii")).hexdigest(),
+        )
+    )
+    if peer is None:
+        return None
+    if target_id != peer.target_agent_id or peer.argument_digest != recovery_digest(
+        context.tenant_id, "room-peer-question", [str(target_id), question]
+    ):
+        raise room_not_found()
+    return peer.id
+
+
+async def read_worker_peer_reply(
+    db: AsyncSession,
+    context: RoomExecutionContext,
+    receipt_id: UUID,
+    pointer: object,
+    authz: AuthzService,
+) -> str:
+    from app.authz.organization_execution_gateway import acquire_execution_proof
+    from app.authz.room_execution_scope import recheck_room_execution
+    from app.chat_recovery.fence import current_run_fence
+    from app.conversation_gate.room_model_supplements import lock_room_dispatch_owner
+    from app.conversation_gate.room_peer_fields import peer_reply_pointer
+
+    result_id, expected = peer_reply_pointer(pointer)
+    await recheck_room_execution(db, context, authz=authz, before_tool=True)
+    await acquire_execution_proof(db, context)
+    run = await lock_room_dispatch_owner(db, context, current_run_fence())
+    wait = await db.get_one(RoomQuestionWait, receipt_id)
+    peer = await db.get_one(RoomPeerDelegation, receipt_id)
+    if (
+        run.cancel_requested_at
+        or run.source != "resume"
+        or run.parent_run_id != peer.parent_run_id
+        or peer.status != "delivered"
+        or wait.status != "resumed"
+        or wait.kind != "peer_reply"
+        or wait.resumed_run_id != run.id
+        or wait.run_id != run.parent_run_id
+        or wait.assignment_id != context.assignment_id
+        or wait.target_user_id != context.user_id
+    ):
+        raise room_not_found()
+    body = await _result(db, context, peer, result_id, authz)
+    if (
+        recovery_digest(
+            context.tenant_id, "room-peer-reply", [str(receipt_id), str(result_id), body]
+        )
+        != expected
+    ):
+        raise room_not_found()
+    return body

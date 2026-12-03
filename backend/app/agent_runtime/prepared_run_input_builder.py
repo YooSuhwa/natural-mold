@@ -320,12 +320,16 @@ def build_preparation_inputs(
             tenant_id=str(cfg.org_context.tenant_id),
         ),
     ]
+    from app.agent_runtime.room_peer_tool import RoomPeerTool
+
+    peer_tool = RoomPeerTool.for_config(cfg) if not trigger and not cfg.independent_job else None
     root_tools = prepared_tool_set(
         readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
         ask_user_tool=question_tool,
+        peer_tool=peer_tool,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
@@ -380,6 +384,9 @@ def build_preparation_inputs(
         forbidden_root=sources.data_dir,
         artifacts_root=conversation_prefix if writes else None,
         tools=root_tools.tools,
+        preloaded_resources={peer_tool.name: [p[0] for p in cfg.room_peer_targets]}
+        if peer_tool
+        else {},
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),

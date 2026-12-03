@@ -220,6 +220,7 @@ class AgentConfig:
     # (``app.conversation_messages``); decided when the chat config is built.
     conversation_messages: bool = field(default=False, kw_only=True)
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
+    room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
     room_instructions: str | None = field(default=None, kw_only=True, repr=False)
     room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
 

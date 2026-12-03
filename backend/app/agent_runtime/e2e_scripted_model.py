@@ -1042,6 +1042,27 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        peer = re.search(r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})", human_text)
+        if peer:
+            if isinstance(messages[-1], ToolMessage) and messages[-1].name == "ask_room_agent":
+                reply = AIMessage(content="Peer answer received: " + str(messages[-1].content))
+            else:
+                reply = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "ask_room_agent",
+                            "id": "call_room_peer",
+                            "args": {"target_id": peer.group(1), "question": "E2E_ROOM_PEER_COUNT"},
+                        }
+                    ],
+                )
+            return ChatResult(generations=[ChatGeneration(message=reply)])
+        if "E2E_ROOM_PEER_COUNT" in human_text:
+            return ChatResult(
+                generations=[ChatGeneration(message=AIMessage(content="Seven reviewed records."))]
+            )
+
         room_script = _room_fixture_script(messages)
         if (
             human_text in {ROOM_CONNECTION_MARKER, ROOM_CONNECTION_HELD_MARKER}
