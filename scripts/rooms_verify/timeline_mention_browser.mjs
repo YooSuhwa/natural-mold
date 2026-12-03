@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {browserSession} from './timeline_browser_session.mjs'
+import {randomUUID} from 'node:crypto'
+import {browserSession,roomPath,roomRow} from './timeline_browser_session.mjs'
 const require=createRequire(new URL('../../frontend/package.json',import.meta.url))
 const {chromium,expect}=require('@playwright/test')
 const state=JSON.parse(readFileSync(process.argv[2]))
@@ -9,7 +10,11 @@ const browser=await chromium.launch()
 try{
   const session=await browserSession(browser,state,state.requester,state.api_url,{width:1280,height:900})
   const {page}=session
-  const [notice,message,other,thread]=state.ids
+  const [notice,message,other,thread,deleted,oldNotice,sibling,siblingMessage]=state.ids
+  await page.goto(roomPath(sibling)+'?msg='+siblingMessage)
+  await expect(roomRow(page,siblingMessage)).toBeInViewport()
+  const siblingOffset = () => roomRow(page,siblingMessage).evaluate(el=>el.getBoundingClientRect().top)
+  const previousOffset = await siblingOffset()
   const ack=[]
   page.on('request',r=>{
     const u=new URL(r.url())
@@ -37,6 +42,22 @@ try{
   await expect(root).toBeInViewport()
   await expect.poll(()=>ack.length).toBe(1)
   assert.deepEqual(ack,[['/api/notifications/'+notice+'/read',message]])
+  await page.goBack()
+  await expect(page).toHaveURL(url => url.pathname === roomPath(sibling))
+  await expect(roomRow(page,siblingMessage)).toBeVisible()
+  await expect.poll(async()=>Math.abs(await siblingOffset()-previousOffset)).toBeLessThanOrEqual(4)
+  const openTarget = async id => {
+    await page.goto(roomPath(state.room)+'?thread='+thread+'&msg='+id+'&notice='+oldNotice)
+    return page.getByRole('region',{name:'스레드 답글'})
+  }
+  const prior = await openTarget(deleted)
+  await expect(prior.locator('[data-moldy-message-id="'+deleted+'"]')).toHaveAttribute('data-moldy-message-state','deleted')
+  for (const id of [siblingMessage,randomUUID()]) {
+    await openTarget(id)
+    await expect(page.getByRole('complementary',{name:'스레드',exact:true}).getByRole('status').filter({hasText:state.missingLabel ?? '메시지'})).toBeVisible()
+    await expect(page.locator('[data-moldy-message-id="'+id+'"]')).toHaveCount(0)
+  }
+  assert.equal(ack.length,1)
   assert.equal(session.browserErrors.length,0)
-  writeFileSync(state.evidence,JSON.stringify({before_target:0,displayed_target_marks:1,other_marks:0})+'\n')
+  writeFileSync(state.evidence,JSON.stringify({before_target:0,displayed_target_marks:1,other_marks:0,backToSibling:true,deletedTombstone:true,unavailableTargets:2})+'\n')
 }finally{await browser.close()}

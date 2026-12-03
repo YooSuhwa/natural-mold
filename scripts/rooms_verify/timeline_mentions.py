@@ -30,6 +30,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 if n["kind"] == "room.mentioned"
             ]
 
+        sibling = await fx.sibling_room()
+        sibling_message = (await post(owner, sibling.room_id, "다른 룸에서 보던 글"))["messageId"]
         before = await count()
         thread = (await post(owner, room, "알림이 연결된 원 요청"))["messageId"]
         ids = []
@@ -72,7 +74,11 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
         ):
             raise AssertionError("Withdrawn mention survived recipient filtering")
         ui = await browser_probe(
-            fx, stack, folder, "mention_browser", [first, ids[0], second, thread]
+            fx,
+            stack,
+            folder,
+            "mention_browser",
+            [first, ids[0], second, thread, ids[2], third, str(sibling.room_id), sibling_message],
         )
         after = await notices()
         if {n["id"] for n in after if n["read_at"] is not None} != {first} or await count() != (
