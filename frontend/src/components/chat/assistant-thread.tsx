@@ -283,13 +283,29 @@ export function AssistantThread({
                     disabled={olderHistoryDisabled || olderHistoryStatus === 'loading'}
                     onClick={async () => {
                       const viewport = viewportRef.current
+                      const anchor =
+                        isRoom && viewport
+                          ? [
+                              ...viewport.querySelectorAll<HTMLElement>(
+                                'article[data-moldy-message-id]',
+                              ),
+                            ].find(
+                              (row) =>
+                                row.getBoundingClientRect().bottom >
+                                viewport.getBoundingClientRect().top,
+                            )
+                          : undefined
+                      const oldOffset = anchor?.getBoundingClientRect().top
                       const currentHeight = viewport?.scrollHeight ?? 0
                       const currentTop = viewport?.scrollTop ?? 0
                       setOlderHistoryStatus('loading')
                       if (await loadOlderHistory()) {
                         setOlderHistoryStatus('idle')
                         requestAnimationFrame(() => {
-                          if (viewport && viewportRef.current === viewport)
+                          if (!viewport || viewportRef.current !== viewport) return
+                          if (anchor?.isConnected && oldOffset !== undefined)
+                            viewport.scrollTop += anchor.getBoundingClientRect().top - oldOffset
+                          else if (!isRoom)
                             viewport.scrollTop = currentTop + viewport.scrollHeight - currentHeight
                         })
                       } else setOlderHistoryStatus('failed')

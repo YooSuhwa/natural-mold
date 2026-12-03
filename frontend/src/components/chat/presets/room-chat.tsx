@@ -52,7 +52,7 @@ function useRoomObservation(
     const location = locationScope && !assignmentId ? roomViewLocation(locationScope) : null
     const params = new URLSearchParams(window.location.search)
     const explicit =
-      !params.has('thread') && !params.has('panel')
+      !params.has('thread') && !params.has('panel') && !params.has('assignment')
         ? canonicalRoomId(params.get('msg') ?? '')
         : null
     const enter = location

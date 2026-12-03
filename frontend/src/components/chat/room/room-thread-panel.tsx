@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { resolveRoomEntry } from '../presets/room-entry'
 import { roomViewLocation, type RoomAnchor } from '@/lib/rooms/room-view-location'
+import { useRoomMessageWindow } from './room-message-window'
 import { useRoomViewRestore } from './room-view-restore'
 import { readThreadPage } from '../presets/room-history-access'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
@@ -144,6 +145,7 @@ export function RoomThreadPanel({
   const liveThread = [...activeMessages.values()]
   const boundary = tail ? liveThread.findIndex((m) => m.id === tail.id) : -1
   if (page && !page.afterCursor && boundary >= 0) rows.push(...liveThread.slice(boundary + 1))
+  const windowed = useRoomMessageWindow(rows, root)
   const latest = liveThread.at(-1)
   const olderTail = page?.messages.at(-1)
   const jumpLatest =
@@ -211,17 +213,19 @@ export function RoomThreadPanel({
         className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
       >
         {failure && <p role="status">{t('unavailable')}</p>}
-        {page?.nextCursor && (
+        {(page?.nextCursor || windowed.before) && (
           <Button
             size="sm"
             variant="ghost"
             disabled={loading}
-            onClick={() => go('before', page.nextCursor)}
+            onClick={() =>
+              windowed.before ? windowed.shift('before') : go('before', page?.nextCursor)
+            }
           >
             {t('older')}
           </Button>
         )}
-        {rows.map((m) => (
+        {windowed.rows.map((m) => (
           <RoomMessageRow
             key={m.id}
             roomId={roomId}
@@ -239,12 +243,14 @@ export function RoomThreadPanel({
             }}
           />
         ))}
-        {page?.afterCursor && (
+        {(page?.afterCursor || windowed.after) && (
           <Button
             size="sm"
             variant="ghost"
             disabled={loading}
-            onClick={() => go('after', page.afterCursor)}
+            onClick={() =>
+              windowed.after ? windowed.shift('after') : go('after', page?.afterCursor)
+            }
           >
             {t('newer')}
           </Button>

@@ -28,6 +28,7 @@ import { roomReplyRouting } from '../room/room-composer-routing'
 import { RoomComposer } from '../room/room-composer'
 import type { RoomComposerHandle, RoomPostDraft } from '../room/room-composer-types'
 import type { useRoomDeleteWork } from '../room/room-delete-work'
+import { useRoomMessageWindow } from '../room/room-message-window'
 import { useRoomViewRestore } from '../room/room-view-restore'
 import { useRoomReadVisibility } from '../room/room-read-visibility'
 import { RoomMessageRow, type RoomMessageRowProps } from '../room/room-rows'
@@ -86,6 +87,7 @@ export function RoomTimeline({
   const [newerFailed, setNewerFailed] = useState(false)
   const navigation = useTranslations('roomThread')
   useRoomReadVisibility(root, room.id, state.cursor, state.status === 'ready')
+  const windowed = useRoomMessageWindow(state.messages, root)
   const composer = useRef<RoomComposerHandle>(null)
   const [replyId, setReplyId] = useState<string | null>(null)
   const location = useRoomPanelLocation()
@@ -117,7 +119,7 @@ export function RoomTimeline({
   const files = useRoomFileVersions(room.id, canPost, state.resetGeneration)
   const messageById = useMemo(() => new Map(state.messages.map((m) => [m.id, m])), [state.messages])
   const runtime = useExternalStoreRuntime({
-    messages: state.messages,
+    messages: windowed.rows,
     convertMessage: threadMessage,
     isRunning: false,
     onNew: rejectUnscopedAppend,
@@ -183,12 +185,14 @@ export function RoomTimeline({
             runtime={runtime}
             threadProps={{
               transcriptLabel: t('timeline'),
-              roomLatestMessageId: state.afterCursor ? undefined : state.messages.at(-1)?.id,
+              roomLatestMessageId:
+                state.afterCursor || windowed.after ? undefined : windowed.rows.at(-1)?.id,
               roomEntryAnchored: Boolean(state.entryAnchor),
-              ...(state.nextCursor && {
+              ...((state.nextCursor || windowed.before) && {
                 loadOlderHistory: async () => {
                   try {
-                    await loadOlder()
+                    windowed.shift('before')
+                    if (!windowed.before) await loadOlder()
                     return true
                   } catch {
                     return false
@@ -341,7 +345,7 @@ export function RoomTimeline({
               ),
             }}
           />
-          {state.afterCursor && (
+          {(state.afterCursor || windowed.after) && (
             <Button
               size="sm"
               variant="outline"
@@ -350,7 +354,8 @@ export function RoomTimeline({
                 setLoadingNewer(true)
                 setNewerFailed(false)
                 try {
-                  await loadNewer()
+                  windowed.shift('after')
+                  if (!windowed.after) await loadNewer()
                 } catch {
                   setNewerFailed(true)
                 } finally {

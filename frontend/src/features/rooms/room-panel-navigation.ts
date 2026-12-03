@@ -11,7 +11,8 @@ const entryKey = 'moldyRoomLayer'
 export function changeRoomLayer(roomId: string, layer: Layer, target: string | null) {
   const url = new URL(window.location.href)
   if (url.pathname !== '/projects/' + roomId) return
-  const previous = url.searchParams.get(layer)
+  const legacy = layer === 'panel' ? url.searchParams.get('assignment') : null
+  const previous = url.searchParams.get(layer) ?? (legacy ? 'assignment:' + legacy : null)
   if (previous === target) return
   const entry = window.history.state?.[entryKey] as RoomHistoryEntry | undefined
   if (target === null && entry?.room === roomId && entry.layer === layer) {
@@ -20,6 +21,7 @@ export function changeRoomLayer(roomId: string, layer: Layer, target: string | n
   }
   if (target === null) url.searchParams.delete(layer)
   else url.searchParams.set(layer, target)
+  url.searchParams.delete('assignment')
   if (layer === 'thread') url.searchParams.delete('panel')
   url.searchParams.delete('msg')
   const href = url.pathname + url.search + url.hash
@@ -38,7 +40,8 @@ export function changeRoomLayer(roomId: string, layer: Layer, target: string | n
 export function useRoomPanelLocation() {
   const params = useSearchParams()
   const thread = params?.get('thread')
-  const panel = params?.get('panel')
+  const legacy = params?.get('assignment')
+  const panel = params?.get('panel') ?? (legacy ? 'assignment:' + legacy : null)
   const message = params?.get('msg')
   return {
     thread: thread ? canonicalRoomId(thread) : null,
