@@ -138,3 +138,14 @@ ROOMS_S14_MODEL_DIR=/path/to/schift-ko-pii-v7 \
 `--scenario faults --fault-check approval --fault-check native_question`처럼 지정하면
 선택한 항목만 진단한다. 이 회차의 판정은 `selected_fault_checks_passed`이고,
 S11 전체 검수는 `--fault-check`를 생략해 실행한다.
+
+## Rooms 3-5 실제 모델 평가
+
+`routing_evaluation.py`는 제품 라우터와 같은 프롬프트·후보 검증·시간 제한으로 합성 사례 8개를 평가한다. 요청 분류, 기존 작업, 모호한 요청, 인사, 후보 설명에 섞인 지시, 16명 후보를 포함한다. 물리적 워커 실행과 권한 철회는 `single_candidate`와 `untargeted` 시나리오에서 각각 확인한다. 격리 평가용 자격증명과 회사의 유효한 `text_primary` 모델명을 확인한 뒤 실행한다.
+
+```sh
+PYTHONPATH=backend backend/.venv/bin/python scripts/rooms_verify/routing_evaluation.py \
+  --output output/e2e-captures/rooms-routing-eval.json
+```
+
+평가기는 `E2E_LLM_BASE_URL`, `E2E_LLM_API_KEY`, `E2E_LLM_MODEL`을 사용한다. 결과에는 기대 후보, 실제 판정, 오선택 건수, 되묻기 건수와 지연 p95가 남는다. 시간 초과를 포함해 합성 사례 중 하나라도 예상과 다르면 종료 코드 1을 반환한다.
