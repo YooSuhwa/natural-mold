@@ -21,6 +21,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from timeline_chat_admission_timings import ChatAdmissionTimings
 from timeline_observation import local_app_dsn, marker, sent_data_count
 
 _JOURNAL = re.compile(r'\b(?:from|join)\s+(?:"?public"?\.)?"?room_events"?\b', re.I)
@@ -33,6 +34,11 @@ class ReplicaObserver:
     def __init__(self, directory: Path, index: int) -> None:
         self.directory = directory
         self.index = index
+        self.chat_timings = (
+            ChatAdmissionTimings()
+            if os.getenv("ROOMS_TEST_CHAT_ADMISSION_TIMINGS") == "1"
+            else None
+        )
         self.started = time.monotonic_ns()
         self.file = directory / f"replica-{index}-{os.getpid()}.json"
         self.sql_calls = self.selects = self.journal = self.timeouts = 0
@@ -43,6 +49,9 @@ class ReplicaObserver:
         self.pool: Any = database.engine.sync_engine.pool
 
     def install(self) -> None:
+        if self.chat_timings is not None:
+            self.chat_timings.install()
+
         def statement(
             connection: Any,
             _cursor: Any,
@@ -186,6 +195,8 @@ class ReplicaObserver:
                 watermark_batches=stats.watermark_batches_total,
                 idle_checks=stats.idle_checks_total,
             )
+        if self.chat_timings is not None:
+            state["chat_admissions"] = self.chat_timings.rows
         temp = self.file.with_suffix(".tmp")
         temp.write_text(json.dumps(state, separators=(",", ":")), encoding="ascii")
         temp.replace(self.file)
@@ -231,6 +242,16 @@ class ReplicaObserver:
             await self.lifecycle(scope, receive, send)
             return
         parts = scope.get("path", "").strip("/").split("/")
+        if (
+            self.chat_timings is not None
+            and scope["type"] == "http"
+            and scope["method"] == "POST"
+            and len(parts) == 5
+            and parts[:2] == ["api", "conversations"]
+            and parts[3:] == ["ag-ui", "runs"]
+        ):
+            await self.chat_timings.observe(product_app, scope, receive, send)
+            return
         if scope["type"] != "http" or len(parts) < 4 or parts[:2] != ["api", "rooms"]:
             await product_app(scope, receive, send)
             return

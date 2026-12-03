@@ -105,6 +105,8 @@ def provision(
             ROOMS_BROWSER_FRONTEND=str(root / "frontend"),
         )
         migration = {**env, "MIGRATION_DATABASE_URL": pg.migration_database_url}
+        if case == "performance-hot":
+            env["ROOMS_TEST_CHAT_ADMISSION_TIMINGS"] = "1"
         if case == "faults":
             env["ROOMS_TIMELINE_FAULTS"] = "true"
             if checks := receipt.get("selected_fault_checks"):

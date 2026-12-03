@@ -438,6 +438,10 @@ async def verify_hot(
     )
     trial["stage"] = "checking_disconnect"
     save(trial)
+    latest = await stack.measure()
+    report["ordinary_chat_admissions_by_replica"] = {
+        str(replica["id"]): replica.get("chat_admissions", []) for replica in latest["replicas"]
+    }
     report["last_disconnect"] = await _released(stack)
     trial["stage"] = "completed"
     report["human_only_effects"] = await _human_only_effects(fixture, cohort)

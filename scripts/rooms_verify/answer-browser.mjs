@@ -152,8 +152,13 @@ export async function verifyBrowserAnswer(state) {
       receipt.assignmentId === state.assignment_id && uuid.test(receipt.receiptId), 'Response was not a matching answer receipt')
     assert.ok(!JSON.stringify(receipt).includes(first.token), 'Command receipt contained a private slot')
     phase = 'server rejects the stale tab and the tab fetches a new projection'
-    const freshSnapshot = stale.page.waitForResponse((response) => response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === detailSnapshot, timing)
+    const deferredReads = []
+    const freshSnapshot = stale.page.waitForResponse((response) => {
+      if (response.request().method() !== 'GET' || new URL(response.url()).pathname !== detailSnapshot) return false
+      if (response.status() !== 429 && response.status() !== 409) return true
+      deferredReads.push(response)
+      return false
+    }, timing)
     releaseCommand.release()
     const conflict = await staleResponse
     assert.equal(conflict.status(), 409)
@@ -164,6 +169,15 @@ export async function verifyBrowserAnswer(state) {
     const fresh = await freshSnapshot
     phase = 'refresh response HTTP ' + fresh.status()
     assert.equal(fresh.status(), 200)
+    for (const read of deferredReads) {
+      const code = (await read.json()).error?.code
+      if (read.status() === 429) {
+        assert.equal(code, 'ROOM_READ_BUSY')
+        assert.equal(read.headers()['retry-after'], '1')
+      } else {
+        assert.equal(code, 'AG_UI_SNAPSHOT_REQUIRED')
+      }
+    }
     const freshData = await fresh.json()
     assert.ok(!freshData.items.some((item) => item.id === state.wait_id && item.answer), 'Fresh snapshot retained obsolete answer slot')
     await expect(stale.page.locator('form[data-room-wait-id="' + state.wait_id + '"]')).toHaveCount(0, timing)

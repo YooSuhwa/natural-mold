@@ -94,6 +94,7 @@ async def verify_policy_browser(
                         raise AssertionError("A refused browser post created durable work")
                     await policies.publish("enforce")
                     before = await durable_counts(fixture)
+                    phases["prepare_outage"] = await _step(process, control, "prepare_outage")
                     with detector_outage(detector_url):
                         phases["outage"] = await _step(process, control, "outage")
                     if await durable_counts(fixture) != before:

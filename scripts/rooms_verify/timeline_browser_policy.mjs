@@ -235,16 +235,43 @@ try {
     await safeSurfaces(actors)
     return { replicas: 2, accepted: 1, preAdmissionRows: 0, realAckHeld: 1, heldAckRawHits: 0, redactedRows: 2, permittedDetails: 1, deniedDetails: 1 }
   })
-  for (const [name, status] of [['block', 422], ['outage', 503]]) {
-    await afterSignal(stage = name, async () => {
-      const label = ordinary(name)
-      const response = await write(requester, fixture(label))
-      assert.equal(response.status(), status, 'Protected admission returned a different status')
-      for (const actor of actors) assert.equal(await rows(actor, label).count(), 0)
-      await safeSurfaces(actors)
-      return { status, newVisibleRows: 0 }
-    })
+  async function refused(response, label, status) {
+    assert.equal(response.status(), status, 'Protected admission returned a different status')
+    for (const actor of actors) assert.equal(await rows(actor, label).count(), 0)
+    await safeSurfaces(actors)
+    return { status, newVisibleRows: 0 }
   }
+  await afterSignal(stage = 'block', async () => {
+    const label = ordinary('block')
+    return refused(await write(requester, fixture(label)), label, 422)
+  })
+  // Park the real signed request while the checked composer is still available.
+  // An outage can also withhold the timeline snapshot and its composer.
+  const outageLabel = ordinary('outage')
+  const arrived = Promise.withResolvers()
+  const sendDuringOutage = Promise.withResolvers()
+  const commands = (url) => url.pathname === base + '/commands'
+  const park = async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    arrived.resolve()
+    await sendDuringOutage.promise
+    await route.fallback()
+  }
+  let pendingOutage
+  await afterSignal(stage = 'prepare_outage', async () => {
+    await requester.page.route(commands, park)
+    pendingOutage = write(requester, fixture(outageLabel))
+    await Promise.race([arrived.promise, pendingOutage.then(() => { throw Error('Unparked outage command') })])
+    return { parkedCommands: 1 }
+  })
+  await afterSignal(stage = 'outage', async () => {
+    sendDuringOutage.resolve()
+    try {
+      return await refused(await pendingOutage, outageLabel, 503)
+    } finally {
+      await requester.page.unroute(commands, park)
+    }
+  })
   await afterSignal(stage = 'recover', async () => {
     const label = ordinary('recover')
     const response = await write(requester, fixture(label))
