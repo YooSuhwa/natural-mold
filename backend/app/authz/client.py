@@ -45,6 +45,7 @@ from app.authz.tuple_types import RelationTuple
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
+_ALLOWED = TypeAdapter(StrictBool)
 Consistency = Literal["MINIMIZE_LATENCY", "HIGHER_CONSISTENCY"]
 
 
@@ -149,7 +150,7 @@ class FgaClient:
             ),
             {"consistency": consistency},
         )
-        return TypeAdapter(StrictBool).validate_python(response.allowed)
+        return _ALLOWED.validate_python(response.allowed)
 
     async def batch_check(
         self, queries: Sequence[CheckQuery], *, consistency: Consistency = "MINIMIZE_LATENCY"
@@ -180,7 +181,7 @@ class FgaClient:
         for item in response.result:
             if item.error is not None or item.correlation_id in answers:
                 raise AuthzUnavailable("batch_check")
-            answers[item.correlation_id] = TypeAdapter(StrictBool).validate_python(item.allowed)
+            answers[item.correlation_id] = _ALLOWED.validate_python(item.allowed)
         expected = {str(index) for index in range(len(queries))}
         if answers.keys() != expected:
             raise AuthzUnavailable("batch_check")
