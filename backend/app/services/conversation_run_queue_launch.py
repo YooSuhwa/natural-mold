@@ -14,6 +14,8 @@ from app.authz.conversation_agent_checks import require_agent_run
 from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.room_peer_sender import ROOM_PEER_QUESTION
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -293,9 +295,17 @@ async def _launch_claimed_input(
         )
         conversation_id = queued.conversation_id
         run_id = run.id
+        # A verified peer delivery starts a chat turn in its own Room conversation.
+        peer_turn = (
+            isinstance(context, RoomExecutionContext)
+            and source == ROOM_SOURCE
+            and queued.source == ROOM_PEER_QUESTION
+        )
         source = (
             "chat"
-            if queued.source in {"steer", "goal_followup"} or queued.source in AGENT_SOURCES
+            if peer_turn
+            or queued.source in {"steer", "goal_followup"}
+            or queued.source in AGENT_SOURCES
             else queued.source
         )
         executor = "resume_agent_stream" if queued.source == "resume" else "execute_agent_stream"

@@ -27,7 +27,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         text=f"E2E_ROOM_PEER_DELEGATE {fx.agent_b}",
         recipientIds=[{"kind": "agent", "id": str(fx.agent_a)}],
     )
-    async with fx.client() as writer, replace(fx, api_base=stack.api_bases[1]).client() as other:
+    async with (
+        fx.client() as writer,
+        replace(fx, api_base=stack.api_bases[1]).client() as other,
+    ):
         receipt, _ = await command(writer, fx.room_id, post)
         replay, _ = await command(other, fx.room_id, post)
         assert receipt == replay
@@ -62,13 +65,27 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             ).all()
             details = [(s.status, s.wait_reason, s.outcome) for s in states]
             if any(s.status in {"failed", "rejected", "canceled"} for s in states):
-                raise AssertionError(f"Room assignment did not finish: {details}")
+                runs = (
+                    await db.execute(
+                        select(ConversationRun.status, ConversationRun.error_code)
+                        .join(
+                            RoomAssignmentRun,
+                            RoomAssignmentRun.run_id == ConversationRun.id,
+                        )
+                        .where(RoomAssignmentRun.request_id == request)
+                    )
+                ).all()
+                raise AssertionError(
+                    f"Room assignment did not finish: {details}; runs={runs}"
+                )
             if peer is not None and len(results) == 2 and peer.status == "delivered":
                 assert len(states) == 2
                 assert all(s.status == "completed" for s in states)
                 bodies = {r.assignment_id: r.body for r in results}
                 assert bodies[peer.child_assignment_id] == "Seven reviewed records."
-                assert bodies[parent_id] == "Peer answer received: Seven reviewed records."
+                assert (
+                    bodies[parent_id] == "Peer answer received: Seven reviewed records."
+                )
                 assert all(not r.was_room_safe for r in results)
                 runs = (
                     await db.execute(
@@ -78,7 +95,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                             ConversationRun.parent_run_id,
                             ConversationRun.conversation_id,
                         )
-                        .join(ConversationRun, ConversationRun.id == RoomAssignmentRun.run_id)
+                        .join(
+                            ConversationRun,
+                            ConversationRun.id == RoomAssignmentRun.run_id,
+                        )
                         .where(RoomAssignmentRun.request_id == request)
                     )
                 ).all()
@@ -99,4 +119,6 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                     "replicas": 2,
                 }
         await asyncio.sleep(1)
-    raise AssertionError(f"Peer reply timeout: {details}, {peer.status if peer else None}")
+    raise AssertionError(
+        f"Peer reply timeout: {details}, {peer.status if peer else None}"
+    )
