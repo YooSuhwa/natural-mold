@@ -36,6 +36,7 @@ SCENARIOS = (
     "history",
     "work_items",
     "work_browser",
+    "agent_history",
     "reads",
     "read_browser",
     "restore_browser",

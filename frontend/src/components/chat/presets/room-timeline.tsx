@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl'
 
 import { Button } from '@/components/ui/button'
 import { changeRoomLayer, useRoomPanelLocation } from '@/features/rooms/room-panel-navigation'
+import { RoomAgentHistory } from '../room/room-agent-history'
 import { RoomWorkPanel } from '../room/room-work-panel'
 import { RoomThreadPanel } from '../room/room-thread-panel'
 import {
@@ -422,6 +423,16 @@ export function RoomTimeline({
         )}
       </div>
       {deleteWork.prompt}
+      {location.agent && (
+        <RoomAgentHistory
+          key={location.agent}
+          roomId={room.id}
+          agentId={location.agent}
+          participants={state.participants}
+          onFile={setFileId}
+          close={() => changeRoomLayer(room.id, 'panel', null)}
+        />
+      )}
       {location.work && (
         <RoomWorkPanel
           roomId={room.id}

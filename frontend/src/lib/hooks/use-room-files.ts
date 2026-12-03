@@ -22,7 +22,7 @@ export function useRoomFileCandidates(
 ) {
   return useRoomQuery(
     ['file-candidates', roomId, assignmentId, resetGeneration],
-    (signal) => roomFilesApi.candidates(roomId, assignmentId, signal),
+    (signal) => roomFilesApi.candidates(roomId, assignmentId, signal, true),
     Boolean(roomId && assignmentId) && enabled,
   )
 }

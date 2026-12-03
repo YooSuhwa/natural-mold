@@ -1318,6 +1318,7 @@ routers/conversation_transcript.py	list_messages	conv.source not in {'ui', 'draf
 routers/e2e_chat_run_helpers.py	E2EConversationRunCreate	source: Literal['chat', 'start', 'edit', 'regenerate', 'resume'] = 'chat'	fixture
 routers/room_timeline.py	_opening	access_expires_at(request, user.id)	switch
 routers/room_timeline.py	_opening	get_org_context(request, user, db)	switch
+routers/room_timeline.py	agent_work_history	opened.reader.agent_history(opened.actor, opened.expires, room_id, agent_id, current, offset, limit)	switch
 routers/room_timeline.py	assignment_observation	opened.reader.observe(opened.actor, opened.expires, room_id, assignment_id, after=after)	switch
 routers/room_timeline.py	assignment_snapshot	opened.reader.snapshot(opened.actor, opened.expires, room_id, assignment_id, limit=limit)	switch
 routers/room_timeline.py	report_room_read	record_room_read(db, actor, room_id, report)	switch

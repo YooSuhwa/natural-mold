@@ -1,5 +1,5 @@
 import { apiFetch } from './client'
-import type { RoomWorkGroup, RoomWorkPage } from '@/lib/types/room-work'
+import type { RoomAgentWorkPage, RoomWorkGroup, RoomWorkPage } from '@/lib/types/room-work'
 import type {
   RoomAgentCandidate,
   RoomAgentInvite,
@@ -44,6 +44,18 @@ export const roomsApi = {
       signal,
     }),
   detail: (id: string, signal?: AbortSignal) => read<RoomDetail>(roomPath(id), signal),
+  agentHistory: (
+    roomId: string,
+    agentId: string,
+    current: boolean,
+    offset: number,
+    limit: number,
+    signal?: AbortSignal,
+  ) =>
+    read<RoomAgentWorkPage>(
+      `${agentPath(roomId, agentId)}/assignments?${new URLSearchParams({ current: String(current), offset: String(offset), limit: String(limit) })}`,
+      signal,
+    ),
   workItems: (
     id: string,
     group: RoomWorkGroup,

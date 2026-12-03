@@ -53,8 +53,14 @@ export const roomFilesApi = {
   async list(roomId: string, signal?: AbortSignal) {
     return roomFileList.parse(await readJson(filesPath(roomId), { signal }))
   },
-  async candidates(roomId: string, assignmentId: string, signal?: AbortSignal) {
+  async candidates(
+    roomId: string,
+    assignmentId: string,
+    signal?: AbortSignal,
+    exactAttempt = false,
+  ) {
     const params = new URLSearchParams({ assignment_id: assignmentId })
+    if (exactAttempt) params.set('exact_attempt', 'true')
     return roomCandidateFileList.parse(
       await readJson(`${filesPath(roomId)}/candidates?${params}`, { signal }),
     )

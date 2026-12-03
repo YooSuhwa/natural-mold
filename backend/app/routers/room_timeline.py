@@ -26,7 +26,7 @@ from app.dependencies import (
 )
 from app.exceptions import AppError
 from app.schemas.room_timeline import RoomHistoryPage, RoomReadReport, RoomTimelineSnapshot
-from app.schemas.room_work_items import RoomWorkItemPage, WorkGroup
+from app.schemas.room_work_items import RoomAgentWorkPage, RoomWorkItemPage, WorkGroup
 from app.services.room_read_positions import record_room_read
 from app.services.room_timeline_stream_capacity import RoomStreamBusy
 from app.services.room_timeline_transport import RoomTimelineTransport
@@ -100,6 +100,23 @@ async def assignment_snapshot(
     response.headers["Cache-Control"] = "private, no-store"
     return await opened.reader.snapshot(
         opened.actor, opened.expires, room_id, assignment_id, limit=limit
+    )
+
+
+@router.get("/agents/{agent_id}/assignments", response_model=RoomAgentWorkPage)
+@authz_policy(_READ)
+async def agent_work_history(
+    room_id: UUID,
+    agent_id: UUID,
+    opened: Read,
+    response: Response,
+    current: bool = True,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: PageSize = 50,
+) -> RoomAgentWorkPage:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await opened.reader.agent_history(
+        opened.actor, opened.expires, room_id, agent_id, current, offset, limit
     )
 
 

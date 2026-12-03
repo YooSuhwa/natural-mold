@@ -149,6 +149,12 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "Request the named assignment under the reader's own current authority."
         ),
     },
+    ("routers/room_timeline.py", "agent_work_history"): {
+        "opened.reader.agent_history(opened.actor, opened.expires, room_id, agent_id, "
+        "current, offset, limit)": (
+            "Read only the selected assignee's permitted attempts in the authenticated room."
+        ),
+    },
     ("routers/room_timeline.py", "room_work_items"): {
         "opened.reader.work_items(opened.actor, opened.expires, room_id, group, offset, limit)": (
             "Count and page only work visible to the authenticated recipient."

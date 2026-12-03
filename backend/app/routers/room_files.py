@@ -162,12 +162,23 @@ async def register(
 @router.get("/candidates")
 @authz_policy(_policy("can_view"))
 async def list_candidates(
-    room_id: UUID, assignment_id: UUID, response: Response, db: DB, context: Context, authz: Authz
+    room_id: UUID,
+    assignment_id: UUID,
+    response: Response,
+    db: DB,
+    context: Context,
+    authz: Authz,
+    exact_attempt: bool = False,
 ) -> RoomFilePage:
     response.headers["Cache-Control"] = NO_STORE
     return RoomFilePage(
         items=await candidates.list_candidates(
-            db, context, room_id=room_id, assignment_id=assignment_id, authz=authz
+            db,
+            context,
+            room_id=room_id,
+            assignment_id=assignment_id,
+            authz=authz,
+            exact_attempt=exact_attempt,
         )
     )
 

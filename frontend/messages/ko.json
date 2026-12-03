@@ -4459,6 +4459,8 @@
     }
   },
   "roomAgents": {
+    "openHistory": "{name}의 작업 이력 열기",
+    "history": "작업 이력",
     "title": "에이전트",
     "unavailable": "사용 불가",
     "empty": "참여 중인 에이전트가 없습니다.",
@@ -9421,6 +9423,13 @@
     }
   },
   "roomWork": {
+    "history": "작업 이력",
+    "agentHistory": "{name}의 작업 이력",
+    "current": "현재 배정",
+    "previousAttempts": "이전 배정",
+    "attemptStatus": "{attempt}회차 · {status} · {time}",
+    "result": "공개 결과 {number}",
+    "fileVersion": "{name} · 버전 {version}",
     "title": "업무 현황",
     "group": {
       "unassigned": "미배정 요청",

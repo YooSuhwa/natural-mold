@@ -4459,6 +4459,8 @@
     }
   },
   "roomAgents": {
+    "openHistory": "Open work history for {name}",
+    "history": "Work history",
     "title": "Agents",
     "unavailable": "Unavailable",
     "empty": "No agents have joined this room.",
@@ -9421,6 +9423,13 @@
     }
   },
   "roomWork": {
+    "history": "Work history",
+    "agentHistory": "Work history for {name}",
+    "current": "Current attempts",
+    "previousAttempts": "Previous attempts",
+    "attemptStatus": "Attempt {attempt} · {status} · {time}",
+    "result": "Published result {number}",
+    "fileVersion": "{name} · Version {version}",
     "title": "Room work",
     "group": {
       "unassigned": "Unassigned requests",

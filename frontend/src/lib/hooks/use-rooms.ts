@@ -164,6 +164,21 @@ export function useRoom(roomId: string) {
   )
 }
 
+export function useRoomAgentHistory(
+  roomId: string,
+  agentId: string,
+  current: boolean,
+  offset: number,
+  limit: number,
+) {
+  return useRoomQuery(
+    ['agent-history', roomId, agentId, current, offset, limit],
+    (signal) => roomsApi.agentHistory(roomId, agentId, current, offset, limit, signal),
+    Boolean(roomId && agentId),
+    refreshRoomPermissions(roomId),
+  )
+}
+
 export function useRoomWorkItems(
   roomId: string,
   offsets: Record<RoomWorkGroup, number>,

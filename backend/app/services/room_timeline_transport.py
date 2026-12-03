@@ -22,7 +22,7 @@ from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
-from app.schemas.room_work_items import RoomWorkItemPage, WorkGroup
+from app.schemas.room_work_items import RoomAgentWorkPage, RoomWorkItemPage, WorkGroup
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
 from app.services.room_read_positions import first_unread_message, issue_read_window
@@ -102,6 +102,21 @@ class RoomTimelineTransport:
         async with self.hub.capacity.database(), tenant_session(actor) as db:
             yield db
 
+    @asynccontextmanager
+    async def _work_reader(
+        self, actor: OrgContext, expires: int, room_id: UUID
+    ) -> AsyncIterator[tuple[AsyncSession, TimelineScope]]:
+        _live_session(expires)
+        async with self._section(actor) as db:
+            await roster_guard_snapshot(db)
+            scope = await timeline_scope(db, actor, room_id=room_id)
+        async with self._section(actor) as db:
+            await roster_guard_snapshot(db)
+            fresh = await timeline_scope(db, actor, room_id=room_id)
+            _check_scope(scope, fresh)
+            yield db, fresh
+        _live_session(expires)
+
     async def work_items(
         self,
         actor: OrgContext,
@@ -113,17 +128,23 @@ class RoomTimelineTransport:
     ) -> RoomWorkItemPage:
         from app.services.room_work_items import work_items
 
-        _live_session(expires)
-        async with self._section(actor) as db:
-            await roster_guard_snapshot(db)
-            scope = await timeline_scope(db, actor, room_id=room_id)
-        async with self._section(actor) as db:
-            await roster_guard_snapshot(db)
-            fresh = await timeline_scope(db, actor, room_id=room_id)
-            _check_scope(scope, fresh)
-            page = await work_items(db, actor, fresh, group, offset, limit)
-        _live_session(expires)
-        return page
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            return await work_items(db, actor, scope, group, offset, limit)
+
+    async def agent_history(
+        self,
+        actor: OrgContext,
+        expires: int,
+        room_id: UUID,
+        agent_id: UUID,
+        current: bool,
+        offset: int,
+        limit: int,
+    ) -> RoomAgentWorkPage:
+        from app.services.room_agent_history import agent_history
+
+        async with self._work_reader(actor, expires, room_id) as (db, scope):
+            return await agent_history(db, actor, scope, agent_id, current, offset, limit)
 
     async def snapshot(
         self,

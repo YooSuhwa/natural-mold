@@ -16,6 +16,7 @@ import { ApiError } from '@/lib/api/client'
 import { useRoom, useRoomGovernance, useRoomsAvailability } from '@/lib/hooks/use-rooms'
 import type { RoomGovernance } from '@/lib/types/room'
 
+import { changeRoomLayer } from '../room-panel-navigation'
 import { RoomLifecycleActions } from './room-lifecycle-actions'
 import { RoomOverview } from './room-overview'
 import { RoomParticipantsPanel } from './room-participants-panel'
@@ -183,7 +184,13 @@ function AuthorizedRoom({ roomId, retained }: { roomId: string; retained: boolea
           <RoomOverview room={room} />
         </TabsContent>
         <TabsContent value="participants">
-          <RoomParticipantsPanel room={room} />
+          <RoomParticipantsPanel
+            room={room}
+            onHistory={(id) => {
+              setTab('chat')
+              changeRoomLayer(room.id, 'panel', 'agent:' + id)
+            }}
+          />
         </TabsContent>
       </Tabs>
     </PageShell>

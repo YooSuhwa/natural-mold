@@ -10,7 +10,13 @@ import type { RoomDetail } from '@/lib/types/room'
 import { RoomAgentsPanel } from './room-agents-panel'
 import { RoomShareManagement } from './room-share-management'
 
-export function RoomParticipantsPanel({ room }: { room: RoomDetail }) {
+export function RoomParticipantsPanel({
+  room,
+  onHistory,
+}: {
+  room: RoomDetail
+  onHistory: (agentId: string) => void
+}) {
   const t = useTranslations('roomDetail')
   const list = useTranslations('roomsList')
   const query = useRoomParticipants(room.id)
@@ -58,6 +64,7 @@ export function RoomParticipantsPanel({ room }: { room: RoomDetail }) {
         </ul>
       </SettingsSectionCard>
       <RoomAgentsPanel
+        onHistory={onHistory}
         roomId={room.id}
         agents={agents}
         canManage={!room.archived_at && room.permissions.includes('can_manage_agents')}

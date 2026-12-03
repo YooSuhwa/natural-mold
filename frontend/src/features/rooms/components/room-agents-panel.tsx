@@ -27,6 +27,7 @@ interface RoomAgentsPanelProps {
   roomId: string
   agents: RoomAgentParticipant[]
   canManage: boolean
+  onHistory: (agentId: string) => void
 }
 
 function duplicateNames(agents: RoomAgentCandidate[]) {
@@ -170,7 +171,7 @@ function InviteRoomAgent({ roomId, onClose }: { roomId: string; onClose: () => v
   )
 }
 
-function AgentRoster({ roomId, agents, canManage }: RoomAgentsPanelProps) {
+function AgentRoster({ roomId, agents, canManage, onHistory }: RoomAgentsPanelProps) {
   const t = useTranslations('roomAgents')
   const errorMessage = useApiErrorMessage()
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -213,6 +214,15 @@ function AgentRoster({ roomId, agents, canManage }: RoomAgentsPanelProps) {
                 )}
               </div>
               <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  data-room-history-agent={agent.agent_id}
+                  onClick={() => onHistory(agent.agent_id)}
+                  aria-label={t('openHistory', { name: agentLabel(agent) })}
+                >
+                  {t('history')}
+                </Button>
                 {canManage && agent.availability === 'available' ? (
                   <RolePicker
                     value={agent.role}

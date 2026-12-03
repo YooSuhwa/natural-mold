@@ -5,7 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from app.schemas.room import RoomTimestamp
 from app.schemas.room_authors import RoomTimelineAuthor
+from app.schemas.room_files import RoomFileView
+from app.schemas.room_timeline import RoomTimelineAssignment
 
 WorkGroup = Literal["unassigned", "waiting", "decisions"]
 WorkKind = Literal[
@@ -57,3 +60,19 @@ class RoomWorkItemPage(BaseModel):
     group: WorkGroup
     total: int
     items: list[RoomWorkItem]
+
+
+class RoomAgentWork(BaseModel):
+    assignment: RoomTimelineAssignment
+    thread_id: UUID
+    message_label: str
+    current: bool
+    created_at: RoomTimestamp
+    updated_at: RoomTimestamp
+    result_ids: list[UUID]
+    files: list[RoomFileView]
+
+
+class RoomAgentWorkPage(BaseModel):
+    items: list[RoomAgentWork]
+    has_more: bool

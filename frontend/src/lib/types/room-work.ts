@@ -1,4 +1,5 @@
-import type { RoomTimelineAuthor } from '@/lib/ag-ui/room-types'
+import type { RoomFileVersion } from '@/lib/types/room-file'
+import type { RoomTimelineAssignment, RoomTimelineAuthor } from '@/lib/ag-ui/room-types'
 
 export type RoomWorkGroup = 'unassigned' | 'waiting' | 'decisions'
 
@@ -45,4 +46,18 @@ export interface RoomWorkPage {
   group: RoomWorkGroup
   items: RoomWorkItem[]
   total: number
+}
+
+export interface RoomAgentWorkPage {
+  items: {
+    assignment: RoomTimelineAssignment
+    thread_id: string
+    message_label: string
+    current: boolean
+    created_at: string
+    updated_at: string
+    result_ids: string[]
+    files: RoomFileVersion[]
+  }[]
+  has_more: boolean
 }

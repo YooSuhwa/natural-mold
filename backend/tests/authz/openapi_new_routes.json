@@ -20254,6 +20254,92 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/agents/{agent_id}/assignments": {
+      "get": {
+        "operationId": "agent_work_history_api_rooms__room_id__agents__agent_id__assignments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "current",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Current",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomAgentWorkPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Work History",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/archive": {
       "post": {
         "operationId": "archive_room_api_rooms__room_id__archive_post",
@@ -20821,6 +20907,16 @@
               "format": "uuid",
               "title": "Assignment Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exact_attempt",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Exact Attempt",
+              "type": "boolean"
             }
           }
         ],
@@ -57842,6 +57938,84 @@
         "role"
       ],
       "title": "RoomAgentUpdate",
+      "type": "object"
+    },
+    "RoomAgentWork": {
+      "properties": {
+        "assignment": {
+          "$ref": "#/components/schemas/RoomTimelineAssignment"
+        },
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "current": {
+          "title": "Current",
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/components/schemas/RoomFileView"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "message_label": {
+          "title": "Message Label",
+          "type": "string"
+        },
+        "result_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Result Ids",
+          "type": "array"
+        },
+        "thread_id": {
+          "format": "uuid",
+          "title": "Thread Id",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "title": "Updated At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignment",
+        "thread_id",
+        "message_label",
+        "current",
+        "created_at",
+        "updated_at",
+        "result_ids",
+        "files"
+      ],
+      "title": "RoomAgentWork",
+      "type": "object"
+    },
+    "RoomAgentWorkPage": {
+      "properties": {
+        "has_more": {
+          "title": "Has More",
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomAgentWork"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "title": "RoomAgentWorkPage",
       "type": "object"
     },
     "RoomAuthorRoster": {

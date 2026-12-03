@@ -94,14 +94,20 @@ async def visible_file_metadata(
 
 
 async def list_files(
-    db: AsyncSession, actor: OrgContext, *, room_id: UUID, authz: AuthzService | None = None
+    db: AsyncSession,
+    actor: OrgContext,
+    *,
+    room_id: UUID,
+    authz: AuthzService | None = None,
+    assignment_id: UUID | None = None,
 ) -> list[RoomPublishedFileView]:
     await access_file_room(db, actor, room_id, "can_view", authz=authz)
     policy = await read_room_publication_policy(db, actor.tenant_id)
+    query = _visible_versions(actor, room_id, policy)
+    if assignment_id is not None:
+        query = query.where(RoomFilePublication.source_assignment_id == assignment_id)
     pairs = await db.execute(
-        _visible_versions(actor, room_id, policy).order_by(
-            RoomFileVersion.created_at.desc(), RoomFileVersion.id.desc()
-        )
+        query.order_by(RoomFileVersion.created_at.desc(), RoomFileVersion.id.desc())
     )
     return await _public_views(db, actor, room_id, list(pairs.tuples()), authz)
 

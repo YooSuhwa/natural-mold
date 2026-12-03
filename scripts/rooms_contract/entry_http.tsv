@@ -129,6 +129,7 @@ POST	/api/notifications/{notification_id}/read	related	recipient-projection
 GET	/api/notifications/{notification_id}/result	related	recipient-projection
 GET	/api/orgs/{org_id}/audit-events	query.run_id,related	safe-room-audit
 GET	/api/rooms/{room_id}/ag-ui	path.room_id,query.after,related	observe-room
+GET	/api/rooms/{room_id}/agents/{agent_id}/assignments	path.agent_id,path.room_id,query.current,query.limit,query.offset,related,response.items[].thread_id	recipient-agent-history
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui	path.assignment_id,path.room_id,query.after,related	observe-assignment
 GET	/api/rooms/{room_id}/assignments/{assignment_id}/snapshot	path.assignment_id,path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	assignment-detail
 GET	/api/rooms/{room_id}/authors	path.room_id,related	current-room-roster
@@ -136,7 +137,7 @@ GET	/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar	path.kind,path.member
 POST	/api/rooms/{room_id}/commands	body.forwardedProps.moldy,body.messages[].subagentRunId,body.parentRunId,body.runId,body.threadId,path.room_id	admitted-room-command
 GET	/api/rooms/{room_id}/files	path.room_id,related	room-file-list
 POST	/api/rooms/{room_id}/files	body.bytes,header.X-Client-Request-Id,header.X-Expected-Version,header.X-Room-File-Id,header.X-Room-Filename,path.room_id,related	register-room-file
-GET	/api/rooms/{room_id}/files/candidates	path.room_id,query.assignment_id,related	requester-candidates
+GET	/api/rooms/{room_id}/files/candidates	path.room_id,query.assignment_id,query.exact_attempt,related	requester-candidates
 GET	/api/rooms/{room_id}/files/candidates/{version_id}/preview	path.room_id,path.version_id,related	requester-candidate
 POST	/api/rooms/{room_id}/files/candidates/{version_id}/publish	body.client_request_id,body.sha256,path.room_id,path.version_id,related	publish-candidate
 DELETE	/api/rooms/{room_id}/files/{version_id}	header.X-Client-Request-Id,path.room_id,path.version_id,related	revoke-room-file

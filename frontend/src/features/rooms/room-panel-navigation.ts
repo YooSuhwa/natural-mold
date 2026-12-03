@@ -45,7 +45,12 @@ export function openRoomWorkTarget(
   assignmentId: string | null,
 ) {
   const url = new URL(window.location.href)
-  if (url.pathname !== '/projects/' + roomId || url.searchParams.get('panel') !== 'work') return
+  const source = url.searchParams.get('panel')
+  if (
+    url.pathname !== '/projects/' + roomId ||
+    !(source === 'work' || source?.startsWith('agent:'))
+  )
+    return
   url.searchParams.delete('assignment')
   url.searchParams.set('thread', threadId)
   url.searchParams.set('msg', messageId)
@@ -70,6 +75,7 @@ export function useRoomPanelLocation() {
   return {
     thread: thread ? canonicalRoomId(thread) : null,
     work: panel === 'work',
+    agent: panel?.startsWith('agent:') ? canonicalRoomId(panel.slice(6)) : null,
     assignment: panel?.startsWith('assignment:') ? canonicalRoomId(panel.slice(11)) : null,
     message: message ? canonicalRoomId(message) : null,
   }
