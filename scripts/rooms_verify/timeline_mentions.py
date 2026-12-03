@@ -71,7 +71,9 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
             before[1] + 2,
         ):
             raise AssertionError("Withdrawn mention survived recipient filtering")
-        ui = await browser_probe(fx, stack, folder, "mention_browser", [first, ids[0], second, thread])
+        ui = await browser_probe(
+            fx, stack, folder, "mention_browser", [first, ids[0], second, thread]
+        )
         after = await notices()
         if {n["id"] for n in after if n["read_at"] is not None} != {first} or await count() != (
             before[0] + 1,

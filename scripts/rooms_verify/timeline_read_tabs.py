@@ -1,4 +1,5 @@
 """Check two tabs receiving queued read receipts in reverse order."""
+
 from pathlib import Path
 
 from sqlalchemy import select

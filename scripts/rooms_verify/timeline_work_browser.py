@@ -40,6 +40,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 agentId=str(fx.agent_b),
             ),
         )
+
         async def proposals(client):
             listing = (await checked(client, "GET", "/api/notifications", 200)).json()["items"]
             return [n for n in listing if n["kind"] == "room.proposal"]

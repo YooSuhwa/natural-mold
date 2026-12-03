@@ -434,9 +434,7 @@ async def verify_hot(
     fixture: Any, stack: Any, output: Path, *, cohort: Any, policy: str
 ) -> dict[str, Any]:
     """Measure a single busy room during tuning, with a matched regular-chat control."""
-    return await _single_room_trial(
-        fixture, stack, output, cohort, policy, same_owner=False
-    )
+    return await _single_room_trial(fixture, stack, output, cohort, policy, same_owner=False)
 
 
 @_record_failure("performance-tabs.json")
@@ -444,9 +442,7 @@ async def verify_tabs(
     fixture: Any, stack: Any, output: Path, *, cohort: Any, policy: str
 ) -> dict[str, Any]:
     """Run only the previously failing single-account tab condition with the same fixtures."""
-    return await _single_room_trial(
-        fixture, stack, output, cohort, policy, same_owner=True
-    )
+    return await _single_room_trial(fixture, stack, output, cohort, policy, same_owner=True)
 
 
 async def _single_room_trial(
@@ -494,8 +490,7 @@ async def _single_room_trial(
     save(trial)
     latest = await stack.measure()
     report["ordinary_chat_admissions_by_replica"] = {
-        str(replica["id"]): replica.get("chat_admissions", [])
-        for replica in latest["replicas"]
+        str(replica["id"]): replica.get("chat_admissions", []) for replica in latest["replicas"]
     }
     report["last_disconnect"] = await _released(stack)
     trial["stage"] = "completed"
@@ -505,9 +500,7 @@ async def _single_room_trial(
         / report["normal_chat"]["submit_to_terminal_ms"]["p95"]
     )
     report["mixed_to_solo_chat_p95"] = ratio
-    report["latency_target_met"] = (
-        trial["commit_to_client_apply_ms"]["p95"] <= timing.latency_ms
-    )
+    report["latency_target_met"] = trial["commit_to_client_apply_ms"]["p95"] <= timing.latency_ms
     report["mixed_chat_target_met"] = ratio <= timing.normal_target_ratio
     report["mixed_chat_within_limit"] = ratio <= timing.normal_limit_ratio
     if same_owner:
@@ -517,15 +510,11 @@ async def _single_room_trial(
             trial["expected_deliveries"],
             trial["applied_deliveries"],
         ) != (60, 960, 960):
-            raise AssertionError(
-                "The accepted tabs or expected publication count changed"
-            )
+            raise AssertionError("The accepted tabs or expected publication count changed")
         if trial["idle"]["pool_timeouts"] or trial["steady"]["pool_timeouts"]:
             raise AssertionError("A database pool expired during the focused tab trial")
     report["status"] = (
-        "passed"
-        if report["latency_target_met"] and report["mixed_chat_within_limit"]
-        else "failed"
+        "passed" if report["latency_target_met"] and report["mixed_chat_within_limit"] else "failed"
     )
     _save(output, file, report)
     if report["status"] == "failed":
