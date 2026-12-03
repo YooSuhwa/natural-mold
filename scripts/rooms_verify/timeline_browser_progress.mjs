@@ -130,6 +130,8 @@ try {
     (paragraphs, expected) => paragraphs.filter((p) => p.textContent === expected).length, config.expected,
   ), timing).toBe(1)
   await expect(detail.locator(preview)).toHaveCount(0, timing)
+  await requester.page.keyboard.press('Escape')
+  await expect(detail).toHaveCount(0, timing)
   // Reconcile each displayed final with a new snapshot from that same reader's API replica.
   for (const actor of sessions) {
     const finalRows = roomRegion(actor.page).locator(

@@ -56,13 +56,13 @@ async function initialProfile(actor) {
   assert.equal(id, actor.account.id)
   assert.equal(is_super_user, false)
   const photo = await actor.context.request.get(actor.base + personal)
-  assert.ok([200, 404].includes(photo.status()))
+  assert.ok([200, 204].includes(photo.status()))
   return {
     display_name,
     avatar_mode,
     avatar_initials,
     avatar_color,
-    image: photo.ok() ? await photo.body() : null,
+    image: photo.status() === 200 ? await photo.body() : null,
   }
 }
 

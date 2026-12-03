@@ -162,6 +162,7 @@ export async function verifyBrowserAnswer(state) {
     parked = false
     releaseObservations.release()
     const fresh = await freshSnapshot
+    phase = 'refresh response HTTP ' + fresh.status()
     assert.equal(fresh.status(), 200)
     const freshData = await fresh.json()
     assert.ok(!freshData.items.some((item) => item.id === state.wait_id && item.answer), 'Fresh snapshot retained obsolete answer slot')
@@ -176,6 +177,7 @@ export async function verifyBrowserAnswer(state) {
       manager_detail: denied, manager_forms: 0, requester_posts: 2, refreshed: 1, winner_surface: first.surface }
   } catch (error) {
     // Keep the question, answer, slot and browser credentials out of captured logs.
+    if (state.failure_site) await writeFile(state.failure_site, JSON.stringify({ phase, site: browserFailureSite(error) }) + '\n', { mode: 0o600 })
     throw Error('Room answer browser failed during ' + phase + ' at ' + browserFailureSite(error))
   } finally {
     releaseCommand.release()

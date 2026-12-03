@@ -39,6 +39,7 @@ async def _verify_form(
     marker: str,
     *,
     winner_surface: str,
+    failure_site: Path,
 ) -> dict[str, Any]:
     fx = await fixture.sibling_room()
     async with fx.client() as requester:
@@ -76,6 +77,7 @@ async def _verify_form(
             "winner_surface": winner_surface,
             "initial_prompt": slot["prompt"],
             "exchange": str(exchange),
+            "failure_site": str(failure_site),
             **decision,
         }
         # Credentials and the private fixture prompt never enter a durable transcript.
@@ -143,7 +145,8 @@ async def _run_forms(
             for marker in markers:
                 active = "text" if marker == ASK_MARKER else "option"
                 completed[active] = await _verify_form(
-                    fixture, stack, server, marker, winner_surface=winner_surface
+                    fixture, stack, server, marker, winner_surface=winner_surface,
+                    failure_site=path.with_suffix(".failure.json"),
                 )
             active = "policy_restore"
     except Exception as exc:
