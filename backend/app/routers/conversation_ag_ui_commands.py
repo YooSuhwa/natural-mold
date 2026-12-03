@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from contextlib import AbstractContextManager, nullcontext
 from uuid import UUID
 
 from ag_ui.core import RunAgentInput, UserMessage
@@ -34,13 +34,9 @@ from app.services.ag_ui_submission import submit_ag_ui_run
 router = APIRouter(tags=["conversations"], route_class=BoundedConversationJsonRoute)
 
 
-async def _private_submission(request: Request) -> AsyncIterator[None]:
+def _private_submission(request: Request) -> AbstractContextManager[None]:
     transport = getattr(request.app.state, "room_timeline", None)
-    if transport is None:
-        yield
-        return
-    with transport.hub.capacity.private_submission():
-        yield
+    return nullcontext() if transport is None else transport.hub.capacity.private_submission()
 
 
 async def ag_ui_run_response(
@@ -71,30 +67,32 @@ async def post_ag_ui_run(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     _authz: AuthzService = Depends(bind_request_authz),
-    _admission: None = Depends(_private_submission, scope="function"),
 ) -> StreamingResponse:
     conversation = await owned_conversation(conversation_id, db, context)
-    control = await submit_control_command(db, conversation_id, context, run_input)
-    if control is not None:
-        return control
-    binding = await submit_ag_ui_run(
-        db,
-        request=request,
-        context=context,
-        user=user,
-        conversation=conversation,
-        run_input=run_input,
-        wire_input=await request.json(),
-    )
-    response = await ag_ui_run_response(request, context, conversation_id, binding.public_run_id)
-    last = run_input.messages[-1] if run_input.messages else None
-    props = run_input.forwarded_props
-    controls = props.get("moldy") if isinstance(props, dict) else None
-    operation = controls.get("operation", "send") if isinstance(controls, dict) else "send"
-    if not run_input.resume and operation in ("send", "edit") and isinstance(last, UserMessage):
-        response.headers["X-Moldy-Message-Id"] = (
-            str(binding.input_id)
-            if operation == "send" and binding.input_id is not None
-            else start_message_id(conversation_id, run_input.run_id, last.id)
+    with _private_submission(request):
+        control = await submit_control_command(db, conversation_id, context, run_input)
+        if control is not None:
+            return control
+        binding = await submit_ag_ui_run(
+            db,
+            request=request,
+            context=context,
+            user=user,
+            conversation=conversation,
+            run_input=run_input,
+            wire_input=await request.json(),
         )
-    return response
+        response = await ag_ui_run_response(
+            request, context, conversation_id, binding.public_run_id
+        )
+        last = run_input.messages[-1] if run_input.messages else None
+        props = run_input.forwarded_props
+        controls = props.get("moldy") if isinstance(props, dict) else None
+        operation = controls.get("operation", "send") if isinstance(controls, dict) else "send"
+        if not run_input.resume and operation in ("send", "edit") and isinstance(last, UserMessage):
+            response.headers["X-Moldy-Message-Id"] = (
+                str(binding.input_id)
+                if operation == "send" and binding.input_id is not None
+                else start_message_id(conversation_id, run_input.run_id, last.id)
+            )
+        return response
