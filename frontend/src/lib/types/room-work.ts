@@ -39,6 +39,7 @@ export interface RoomWorkItem {
     recommended_id?: string | null
     existing_task_id?: string | null
   } | null
+  can_build_agent?: boolean
   can_retry: boolean
   proposal: {
     target: RoomTimelineAuthor

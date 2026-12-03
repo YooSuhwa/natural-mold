@@ -60,6 +60,7 @@ class RoomWorkItem(BaseModel):
     attempt_no: int | None = None
     detail_allowed: bool = False
     proposal: RoomProposalPreview | None = None
+    can_build_agent: bool = False
     can_retry: bool = False
     routing_choices: RoomRoutingChoices | None = None
 

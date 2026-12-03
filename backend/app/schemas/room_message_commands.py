@@ -20,6 +20,7 @@ class RoomRecipient(BaseModel):
 class RoomPost(RoomCommandBase):
     operation: Literal["room_post"]
     text: RoomBody
+    builder_return_session_id: UUID | None = Field(default=None, alias="builderReturnSessionId")
     request_agent: bool = Field(default=False, strict=True, alias="requestAgent")
     audience: Literal["room", "humans"] = "room"
     recipient_ids: list[RoomRecipient] = Field(
@@ -36,6 +37,18 @@ class RoomPost(RoomCommandBase):
 
     @model_validator(mode="after")
     def check_recipients(self) -> Self:
+        if self.builder_return_session_id and (
+            self.audience != "room"
+            or self.request_agent
+            or self.reply_to_message_id is None
+            or len(self.recipient_ids) != 1
+            or not self.ids("agent")
+            or self.file_version_ids
+            or self.result_file_format is not None
+        ):
+            raise ValueError(
+                "A builder return must address its created agent and reference its source"
+            )
         if self.request_agent and (
             self.audience != "room" or self.recipient_ids or self.reply_to_message_id is not None
         ):

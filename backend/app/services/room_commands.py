@@ -124,6 +124,8 @@ def _payload(command: Command) -> dict[str, object]:
         # Missing keeps the previous version's material. An explicit [] removes it.
         fields.pop("fileVersionIds")
     if isinstance(command, RoomPost):
+        if command.builder_return_session_id is None:
+            fields.pop("builderReturnSessionId")
         if not command.request_agent:
             # Existing post receipts were signed before this optional intent existed.
             fields.pop("requestAgent")

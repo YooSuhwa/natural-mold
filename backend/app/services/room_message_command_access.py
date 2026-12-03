@@ -97,6 +97,10 @@ async def authorize_message_command(
     )
     period = await command_period(db, actor, room_id, authz)
     if isinstance(command, RoomPost):
+        if command.builder_return_session_id is not None:
+            from app.services.room_builder_return import check_new_work_source
+
+            await check_new_work_source(db, actor, authz, room_id, command)
         if command.request_agent:
             await authorize_room(db, actor, room_id, "can_request", authz=authz)
         if user_ids := command.ids("user"):

@@ -38,6 +38,7 @@ async def create_session(
     user_request: str,
     *,
     client_request_id: uuid.UUID | None = None,
+    room_return_task_id: uuid.UUID | None = None,
 ) -> BuilderSession:
     """빌드 세션을 생성한다."""
     await resolve_private_actor(
@@ -57,6 +58,7 @@ async def create_session(
         org_id=context.org_id,
         tenant_id=context.tenant_id,
         user_request=user_request,
+        room_return_task_id=room_return_task_id,
         status=BuilderStatus.BUILDING,
     )
     if client_request_id is None:
@@ -70,7 +72,10 @@ async def create_session(
             saved = await get_session(db, session_id, context)
             if saved is None:
                 raise
-            if saved.user_request != user_request:
+            if (
+                saved.user_request != user_request
+                or saved.room_return_task_id != room_return_task_id
+            ):
                 raise ConflictError(
                     "BUILDER_REQUEST_CONFLICT", "같은 빌드 요청에 다른 메시지가 전달되었습니다."
                 ) from exc

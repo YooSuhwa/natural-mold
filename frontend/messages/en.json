@@ -9434,6 +9434,17 @@
     }
   },
   "roomWork": {
+    "builder": {
+      "start": "Create an agent",
+      "initial": "Help me build an agent for a request in my room.",
+      "created": "The new agent is ready to invite.",
+      "invite": "Invite to this room",
+      "assign": "Assign to the original request",
+      "propose": "Propose to the original requester",
+      "share": "Share with the requester",
+      "own": "Start work in my name",
+      "failed": "Check access to the room and the original request."
+    },
     "routing": {
       "recommend": "Assign this request to {name}?",
       "dismiss": "Dismiss suggestion",

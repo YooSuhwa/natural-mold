@@ -76,6 +76,7 @@ function BuilderSessionPage({
   } = useBuilderStatus(ownerKey, session?.id)
   const latest = status?.status === 'completed' ? status : session
   const completedId = latest?.status === 'completed' ? latest.agent_id : null
+  const roomSessionId = latest?.has_room_return ? latest.id : undefined
   const qc = useQueryClient()
   const onStreamEnd = useCallback(() => {
     void refreshStatus()
@@ -83,8 +84,9 @@ function BuilderSessionPage({
   useEffect(() => {
     if (!completedId) return
     void qc.invalidateQueries({ queryKey: agentQueryKeys.all })
-    onCompleted?.(completedId)
-  }, [completedId, qc, onCompleted])
+    if (roomSessionId) onCompleted?.(completedId, roomSessionId)
+    else onCompleted?.(completedId)
+  }, [completedId, qc, onCompleted, roomSessionId])
 
   const { mutateAsync: open, isError: openFailed } = useStartBuilderChat()
 

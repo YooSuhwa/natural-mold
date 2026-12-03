@@ -198,6 +198,12 @@ async def _task_items(
 
     if group == "unassigned":
         pending = item("unassigned", request.id)
+        pending.can_build_agent = (
+            task.initial_room_agent_id is None
+            and request.routing_disposition == "open"
+            and scope.writable
+            and "can_manage_agents" in scope.permissions
+        )
         if (
             task.initial_room_agent_id is None
             and scope.writable

@@ -51,7 +51,7 @@ export interface BuilderChatOptions {
   sessionId?: string
   initialMessage?: string
   requestId?: string
-  onCompleted?: (agentId: string) => void
+  onCompleted?: (agentId: string, roomSessionId?: string) => void
   onRequest?: (requestId: string) => void
   onSessionCreated?: (sessionId: string) => void
 }

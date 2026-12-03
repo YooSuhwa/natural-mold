@@ -32,6 +32,7 @@ const commandSchema = z.discriminatedUnion('operation', [
     .strictObject({
       operation: z.literal('room_post'),
       requestAgent: z.boolean().optional(),
+      builderReturnSessionId: id.optional(),
       text: body,
       recipientIds: z.array(recipient).max(ROOM_POST_LIMITS.recipients).optional(),
       replyToMessageId: id.nullable().optional(),

@@ -684,6 +684,7 @@ export interface AgentUsageRow {
 // ---------- Builder / Assistant -------------------------------------------
 
 export interface BuilderSession {
+  has_room_return?: boolean
   id: string
   status: 'building' | 'streaming' | 'preview' | 'confirming' | 'completed' | 'failed'
   current_phase: number

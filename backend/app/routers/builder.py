@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from app.error_codes import (
 )
 from app.schemas.builder import (
     BuilderConversationResponse,
+    BuilderRoomReturn,
     BuilderSessionResponse,
     BuilderStartRequest,
 )
@@ -29,6 +30,7 @@ from app.services.builder_conversation import (
     bind_builder_conversation,
     builder_carrier_id,
 )
+from app.services.room_builder_return import builder_target
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +50,18 @@ async def start_build(
     """빌드 세션을 시작한다."""
     await authz.require_cap(context, "cap_create_agent", legacy=True)
     await registration.admit(db, context, "agent")
+    room_task_id = None
+    if data.room_origin is not None:
+        target = await builder_target(
+            db, context, authz, data.room_origin.task_id, origin_room=data.room_origin.room_id
+        )
+        room_task_id = target.task_id
     return await builder_service.create_session(
-        db, context, data.user_request, client_request_id=data.client_request_id
+        db,
+        context,
+        data.user_request,
+        client_request_id=data.client_request_id,
+        room_return_task_id=room_task_id,
     )
 
 
@@ -66,6 +78,28 @@ async def get_build_session(
     if not session:
         raise session_not_found()
     return session
+
+
+@router.get("/{session_id}/room-return", response_model=BuilderRoomReturn)
+@authz_policy(PRIVATE("builder_sessions", param="session_id"))
+async def room_return(
+    session_id: uuid.UUID,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> BuilderRoomReturn:
+    session = await builder_service.get_session(db, session_id, context)
+    if session is None or session.room_return_task_id is None:
+        raise session_not_found()
+    response.headers["Cache-Control"] = "private, no-store"
+    target = await builder_target(
+        db, context, authz, session.room_return_task_id, agent_id=session.agent_id
+    )
+    if session.status == "completed" and session.agent_id is not None:
+        target.confirmation_key = uuid.uuid5(session.id, "confirm-room-assignment")
+        target.new_work_key = uuid.uuid5(session.id, "create-own-room-work")
+    return target
 
 
 @router.put("/{session_id}/conversation", response_model=BuilderConversationResponse)

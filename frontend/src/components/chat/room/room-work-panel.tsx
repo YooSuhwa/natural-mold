@@ -10,6 +10,7 @@ import type { RoomCommand, RoomRosterEntry } from '@/lib/ag-ui/room-types'
 import { RoomWorkNoticeTarget, type WorkNoticeTarget } from './room-work-notice-target'
 import { useRoomWorkItems, useRoomProposal } from '@/lib/hooks/use-rooms'
 import type { RoomWorkGroup, RoomWorkItem } from '@/lib/types/room-work'
+import { BuildRoomAgent, BuilderReturnChoice } from './room-builder-return'
 import { RoomRoutingChoice } from './room-routing-choice'
 import { useRoomParticipantLabel } from './room-author-label'
 
@@ -136,6 +137,7 @@ function WorkRow({
             {t('detail')}
           </Button>
         )}
+        {item.can_build_agent && <BuildRoomAgent roomId={roomId} taskId={item.task_id} />}
         {offer && (
           <>
             <Button
@@ -299,6 +301,7 @@ export function RoomWorkPanel({ close, ...props }: PanelProps & { close: () => v
     >
       <DialogShell.Header title={t('title')} />
       <DialogShell.Body className="space-y-5">
+        {!query.isError && <BuilderReturnChoice {...props} refresh={query.refetch} />}
         {query.isError ? (
           <ApiErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : (
