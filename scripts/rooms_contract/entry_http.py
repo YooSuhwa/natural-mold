@@ -52,6 +52,7 @@ AGENT_ACTIVITY = {
 ROOM_USAGE = ("GET", "/api/rooms/{room_id}/usage")
 AUDIT_ACTIVITY = {
     ("GET", "/api/audit-events"),
+    ("GET", "/api/credentials/{credential_id}/audit-logs"),
     ("GET", "/api/orgs/{org_id}/audit-events"),
     ("GET", "/api/tenants/{tenant_id}/audit-events"),
 }

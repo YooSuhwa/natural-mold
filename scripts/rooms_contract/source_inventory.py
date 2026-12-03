@@ -57,6 +57,8 @@ ROOM_CONTEXT_MARKERS = {
     "room_admission",
     "room_context",
     "room_execution",
+    "room_work",
+    "_room_receipts",
 }
 ROOM_AUTHORITY_CALLS = {
     "RoomExecutionContext",
@@ -461,6 +463,8 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
                 selected = node
         elif isinstance(node, ast.keyword) and (
             node.arg in {"room_context", "room_execution", "execution_conversation_id"}
+            or node.arg == "room_work"
+            and selectors(node.value)[0] & room_markers
             or name(node.value) in room_markers
             or name(node.value) in ROOM_JOB_TYPES
             or isinstance(node.value, ast.UnaryOp)
@@ -508,7 +512,7 @@ def discover_file(file: str, source: str, switches: dict | None = None) -> list[
             spelling = ast.unparse(node)
             if spelling in switches[file, qualified]:
                 selected, override, expected = (
-                    node,
+                    node.value if isinstance(node, ast.Expr) else node,
                     spelling,
                     switches[file, qualified][spelling],
                 )
@@ -555,7 +559,8 @@ def discover(root: Path, switches: dict | None = None) -> list[Site]:
     # These terms cover every grammar rule above. Most application modules have
     # neither a conversation selector nor a run origin, so avoid parsing those.
     relevant = re.compile(
-        r"source|run_path|['\"](?:ui|chat)['\"]|room|CHAT_JOBS|load_execution_conversation|execution_conversation_id",
+        r"source|run_path|['\"](?:ui|chat)['\"]|room|CHAT_JOBS|load_execution_conversation"
+        r"|execution_conversation_id",
         re.IGNORECASE,
     )
     sites: list[Site] = []

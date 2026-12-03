@@ -147,13 +147,16 @@ ENTRIES = {
         "approval",
         "room_context_for_approval _checked_interrupt open_delivery",
     ),
-    "approvals.room_questions.answer_room_connection": (
+    "approvals.room_questions.answer_room_connection": ("approval", "_answer"),
+    "approvals.room_questions.select_room_question_option": ("approval", "_answer"),
+    "approvals.room_questions._answer": (
         "approval",
-        "lock_room_command room_context_for_question _checked_interrupt admit_private_delivery",
+        "lock_room_command room_context_for_question _checked_interrupt _answer_entry "
+        "_slot_digest admit_private_delivery",
     ),
     "approvals.room_questions.load_room_answer": (
         "approval",
-        "room_context_for_question _checked_interrupt open_delivery",
+        "room_context_for_question _checked_interrupt open_delivery _slot_digest _answer_entry",
     ),
     "approvals.room_questions.expire_due_questions": ("dispatch", "expire_one_question"),
     "approvals.room_questions.expire_one_question": (

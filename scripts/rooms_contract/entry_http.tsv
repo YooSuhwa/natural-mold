@@ -97,6 +97,7 @@ GET	/api/conversations/{conversation_id}/tool-grants	path.conversation_id	deny-r
 POST	/api/conversations/{conversation_id}/tool-grants	path.conversation_id	deny-room-id
 DELETE	/api/conversations/{conversation_id}/tool-grants/{tool}	path.conversation_id	deny-room-id
 GET	/api/conversations/{conversation_id}/traces	path.conversation_id	deny-room-id
+GET	/api/credentials/{credential_id}/audit-logs	related	safe-room-audit
 PATCH	/api/e2e/conversations/{conversation_id}/activity	path.conversation_id	deny-room-id
 POST	/api/e2e/conversations/{conversation_id}/mcp-apps/fixture	path.conversation_id	deny-room-id
 POST	/api/e2e/conversations/{conversation_id}/runs	path.conversation_id	deny-room-id

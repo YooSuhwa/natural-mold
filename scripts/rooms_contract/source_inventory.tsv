@@ -64,9 +64,13 @@ agent_runtime/identity.py	resolve_agent_run_identity	AgentRunSource.require(sour
 agent_runtime/identity.py	resolve_agent_run_identity	source in _HUMAN_STARTED and caller_user_id is not None	origin
 agent_runtime/langgraph_stream_execution.py	_stream_langgraph_with_secrets	isinstance(stream_input, Command) and (isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) or (moldy_source == 'resume' and cfg.room_execution is not None and (str(cfg.room_execution.run_id) == run_id)))	room-resume
 agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.__init__	RecoveryToolMiddleware() if lease.binding.room_context else None	room-recovery
+agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.awrap_tool_call	await self._room_receipts.awrap_tool_call(request, handler)	switch
+agent_runtime/lease_bound_tool.py	LeaseBoundToolMiddleware.awrap_tool_call	self._room_receipts is not None	room-recovery
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	(room := binding.room_context) is not None	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	None if binding.independent_job or room is not None else lease	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	await lock_run_fence(db, fence)	switch
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	binding.independent_job or room is not None	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	fence is None or (fence.run_id, fence.conversation_id) != (binding.run_id, binding.conversation_id)	switch
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)	switch
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id)	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None	room-actor
@@ -86,6 +90,7 @@ agent_runtime/memory_paths.py	origin_run_path	return 'channel'	mapper
 agent_runtime/memory_paths.py	origin_run_path	return 'chat'	mapper
 agent_runtime/memory_paths.py	origin_run_path	return 'trigger'	mapper
 agent_runtime/openai_prompt_cache.py	conversation_prompt_cache	run_path == 'chat' and enabled	cache
+agent_runtime/prepared_child_launch.py	PreparedChildLaunchAdmission.reserve_child_launch	room_work=self._lease.binding.room_context is not None	room-recovery
 agent_runtime/prepared_child_launch.py	PreparedChildLaunchAdmission.reserve_child_launch	self._lease.binding.room_context is not None	room-recovery
 agent_runtime/prepared_child_stack.py	prepared_child_spec	private_chat_summarizer if private_summary_history else create_summarization_middleware	switch
 agent_runtime/prepared_run_compile.py	compile_root	private_chat_summarizer(model, backend)	switch
@@ -103,6 +108,12 @@ agent_runtime/prepared_run_transaction.py	_binding	context if isinstance(context
 agent_runtime/prepared_run_transaction.py	_binding	room != (context if isinstance(context, RoomExecutionContext) else None)	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room is not None and ((room.tenant_id, room.org_id, room.user_id) != (context.tenant_id, context.org_id, context.user_id) or room.agent_id != conversation.agent_id or room.conversation_id != conversation.conversation_id or (room.run_id != target.run_id) or (inputs.thread_id != str(room.conversation_id)))	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room_context=room	room-proof
+agent_runtime/prepared_task_middleware.py	PreparedTaskDispatchMiddleware._dispatch.execute	await RecoveryToolMiddleware().awrap_tool_call(admitted, launch)	switch
+agent_runtime/prepared_task_middleware.py	PreparedTaskDispatchMiddleware._dispatch.execute	reservation.room_work	room-recovery
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	RoomAssignmentRun.conversation_id == fence.conversation_id	switch
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	RoomAssignmentRun.run_id == fence.run_id	switch
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	request.tool is ask_user and request.tool_call.get('name') == ask_user.name	switch
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_run is not None	switch
 agent_runtime/room_actor_access.py	_require_child	Principal('agent', root.agent_id, ctx.org_id, 'CHAT', acting_user_id=ctx.user_id)	room-actor
 agent_runtime/room_actor_access.py	_require_pins	ConversationRun.run_source == 'CHAT'	room-actor
 agent_runtime/room_actor_access.py	_root_identity	source=AgentRunSource.CHAT	room-actor
@@ -165,6 +176,7 @@ agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	(room :
 agent_runtime/runtime_preparation_support.py	scoped_runtime_backend_impl	room.run_id is None or run_id != str(room.run_id)	room-sandbox
 agent_runtime/runtime_subagent_normalization.py	_with_actor_summarization	isinstance(backend, ScopedOffloadBackend) and backend.archive_days is not None	switch
 agent_runtime/skill_executor.py	_create_skill_execute_tool.dispatch	ctx.requires_sandbox and (not sandboxed)	switch
+agent_runtime/skill_executor_audit.py	_write_credential_audits	execution_conversation_id=ctx.thread_id	room-audit-feed
 agent_runtime/skill_executor_audit.py	_write_sandbox_denial	execution_conversation_id=ctx.thread_id	room-audit-feed
 agent_runtime/skill_executor_audit.py	_write_sandbox_run	execution_conversation_id=ctx.thread_id	room-audit-feed
 agent_runtime/subagents.py	_child_source	AgentRunSource.require(cfg.run_path)	mapper
@@ -201,8 +213,8 @@ approvals/recording.py	record_interrupted_run	Conversation.source == target.sour
 approvals/recording.py	record_interrupted_run	target.source == AGENT_BUILDER_SOURCE	approval
 approvals/recording.py	record_interrupted_run	target.source == INDEPENDENT_JOB_SOURCE	approval
 approvals/recording.py	record_interrupted_run	target.source == ROOM_SOURCE	approval
+approvals/room_questions.py	_answer	room_context_for_question(db, row.id, actor=actor, stage='decision')	room-resume
 approvals/room_questions.py	_identity	source='room'	room-resume
-approvals/room_questions.py	answer_room_connection	room_context_for_question(db, row.id, actor=actor, stage='decision')	room-resume
 approvals/room_questions.py	link_room_answer	ConversationRun.source == 'resume'	room-resume
 approvals/room_questions.py	load_room_answer	room_context_for_question(db, ids[0], stage='resume')	room-resume
 approvals/room_recording.py	_paused_cells	Conversation.agent_id == room_context.agent_id	room-resume
@@ -251,6 +263,7 @@ approvals/service.py	record_pending	room_context=room_context	approval
 approvals/service.py	record_pending	secrets is None and room_context is None	approval
 approvals/tool_modes.py	<module>	PATHS: Final[tuple[Path, ...]] = ('chat', 'trigger', 'workflow', 'api')	approval-plan
 approvals/tool_modes.py	<module>	Path = Literal['chat', 'trigger', 'workflow', 'api']	approval-plan
+approvals/tool_modes.py	AutoAllowedAuditMiddleware._record	execution_conversation_id=target.thread_id	room-audit-feed
 approvals/tool_modes.py	ToolApprovalPlan.relaxes	has_settings or (self.path == 'chat' and bool(self.grants))	approval-plan
 approvals/tool_modes.py	decide	lifts and path == 'chat' and (ref.key in grants or (name in grants and (not ambiguous)))	approval-plan
 approvals/tool_modes.py	plan_for	cfg.run_path in PATHS	approval-plan
@@ -810,6 +823,10 @@ credentials/run_resolution.py	RunCredentialResolver._resolved	credential.updated
 credentials/run_subject.py	<module>	_SOURCES: dict[str, RunSource] = {'chat': 'CHAT', 'trigger': 'TRIGGER', 'channel': 'CHANNEL', 'subagent': 'SUBAGENT', 'workflow': 'WORKFLOW'}	credential
 credentials/run_subject.py	subject_for_agent	AgentRunSource.require(identity.source)	mapper
 credentials/run_subject.py	subject_for_agent	_SOURCES[AgentRunSource.require(identity.source)]	mapper
+credentials/service.py	list_audit_logs	CredentialAuditLog.source != audit_service.ROOM_EXECUTION_TARGET	switch
+credentials/service.py	write_audit_log	event.target_type == audit_service.ROOM_EXECUTION_TARGET	switch
+credentials/service.py	write_audit_log	execution_conversation_id=execution_conversation_id	room-audit-feed
+credentials/service.py	write_audit_log	source = audit_service.ROOM_EXECUTION_TARGET	switch
 credentials/service.py	write_audit_log	source='api'	other
 guardrails/pinning.py	_latest_pinned	admission_policy_for_run(parent.metadata_json, context.tenant_id) is not None	room-lineage
 guardrails/pinning.py	_latest_pinned	admitted is None or admitted != pinned.conversation_gate	room-lineage
@@ -985,6 +1002,7 @@ services/agent_execution_acceptance.py	accept_owned_execution	isinstance(request
 services/agent_execution_acceptance.py	accept_owned_execution	request.source in ('chat', 'channel')	envelope
 services/agent_execution_acceptance.py	admit_chat_execution	isinstance(request.context, RoomExecutionContext)	room-proof
 services/agent_execution_acceptance.py	admit_chat_execution	request.source != 'chat'	envelope
+services/agent_execution_runtime.py	materialize_prepared_execution	room_work=isinstance(request.context, RoomExecutionContext)	room-recovery
 services/agent_invocation_service.py	<module>	InvocationSource = Literal['chat', 'trigger', 'api', 'workflow']	origin
 services/agent_invocation_service.py	_source_to_agent_run_source	source == 'api'	mapper
 services/agent_invocation_service.py	_source_to_agent_run_source	source in ('chat', 'trigger', 'workflow')	mapper
@@ -1254,6 +1272,8 @@ services/prepared_run_adapter.py	PreparedRunResolver.__call__	self._memory.conte
 services/prepared_run_adapter.py	chat_config_resolver.resolve	cfg.run_path = origin	mapper
 services/prepared_run_children.py	resolve_prepared_children	room_actor_policy(child_cfg) if cfg.room_execution else None	no-child
 services/prepared_run_children.py	resolve_prepared_children	run_path='subagent'	no-child
+services/prepared_run_state.py	mark_prepared_running.mark	claim_run_owner(run, worker_instance_id)	switch
+services/prepared_run_state.py	mark_prepared_running.mark	room_work	room-recovery
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == AGENT_BUILDER_SOURCE	panel
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == ASSISTANT_EDIT_SOURCE	panel
 services/private_chat_authority.py	require_dedicated_chat_authority	conversation.source == WORKFLOW_EDIT_SOURCE	panel

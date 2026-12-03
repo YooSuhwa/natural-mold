@@ -96,6 +96,7 @@ def test_replacing_the_verified_input_to_the_consumer_fails(owner: str, consumer
             "command",
             "message",
             "semantics",
+            "interrupt",
         }
         values = [node for node in ast.walk(use) if isinstance(node, ast.Name) and node.id in names]
         assert values

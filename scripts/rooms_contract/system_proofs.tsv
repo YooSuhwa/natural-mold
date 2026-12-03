@@ -1,7 +1,7 @@
 owner	function	arguments	result and room branch
 agent_runtime.lease_dispatch_permit.open_dispatch_permit	recheck_room_execution	db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id	validate | if (room := binding.room_context) is not None
 agent_runtime.room_call_guard.RoomCallGuard.verify	recheck_room_execution	db, self.context, before_model=before_model, before_tool=before_tool, model_id=model_id	validate
-approvals.room_questions.answer_room_connection	room_context_for_question	db, row.id, actor=actor, stage='decision'	context
+approvals.room_questions._answer	room_context_for_question	db, row.id, actor=actor, stage='decision'	context
 approvals.room_questions.load_room_answer	room_context_for_question	db, ids[0], stage='resume'	context
 approvals.room_recording.record_parked_room_run	room_context_for_run	db, run_id, actor=context	room_context
 approvals.room_visibility.authorized_room_approval_ids	room_context_for_approval	db, approval_id, actor=context, stage='decision' if status == 'pending' else 'history'	validate

@@ -7,8 +7,9 @@ Values specify the required behavior when a room assignment reaches the boundary
 
 SWITCHES: dict[tuple[str, str], dict[str, str]] = {
     ("services/audit_service.py", "record_event"): {
-        "conversation = target_id if target_type == 'conversation' else execution_conversation_id": (
-            "Classify a tool event using the trusted invocation's conversation when it has no run ID."
+        "conversation = target_id if target_type == 'conversation' "
+        "else execution_conversation_id": (
+            "Classify a tool event using the trusted invocation's conversation if no run is known."
         ),
         "target_type = ROOM_EXECUTION_TARGET": (
             "Mark physical room events when they are written so deleting the run "
@@ -18,6 +19,19 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
     ("services/audit_service.py", "list_events"): {
         "stmt = stmt.where(AuditEvent.target_type != ROOM_EXECUTION_TARGET, *conditions)": (
             "Exclude room execution evidence before applying activity pagination and filters."
+        ),
+    },
+    ("credentials/service.py", "write_audit_log"): {
+        "event.target_type == audit_service.ROOM_EXECUTION_TARGET": (
+            "Classify both credential audit entries from the same persisted room evidence."
+        ),
+        "source = audit_service.ROOM_EXECUTION_TARGET": (
+            "Keep the internal classification on the credential-specific event."
+        ),
+    },
+    ("credentials/service.py", "list_audit_logs"): {
+        "CredentialAuditLog.source != audit_service.ROOM_EXECUTION_TARGET": (
+            "Exclude internal Room execution before limiting credential audit history."
         ),
     },
     ("services/room_run_admission.py", "_decided_interrupt"): {
@@ -166,9 +180,48 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("agent_runtime/lease_dispatch_permit.py", "open_dispatch_permit"): {
+        "fence is None or (fence.run_id, fence.conversation_id) != "
+        "(binding.run_id, binding.conversation_id)": (
+            "Refuse prepared dispatch unless the live worker owns this physical run and thread."
+        ),
+        "await lock_run_fence(db, fence)": (
+            "Lock the current generation before opening the prepared dispatch permit."
+        ),
         "prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)": (
             "Reauthorize the captured actor for the actual prepared dispatch descriptor "
             "before dispatch."
+        ),
+    },
+    ("agent_runtime/lease_bound_tool.py", "LeaseBoundToolMiddleware.awrap_tool_call"): {
+        "await self._room_receipts.awrap_tool_call(request, handler)": (
+            "Record and replay prepared Room tool effects through the physical worker receipt."
+        ),
+    },
+    ("agent_runtime/recovery_tool_middleware.py", "RecoveryToolMiddleware.awrap_tool_call"): {
+        "request.tool is ask_user and request.tool_call.get('name') == ask_user.name": (
+            "Only the application question tool can use the durable Room wait as its receipt."
+        ),
+        "RoomAssignmentRun.run_id == fence.run_id": (
+            "Find the question's Room assignment using the current worker's run."
+        ),
+        "RoomAssignmentRun.conversation_id == fence.conversation_id": (
+            "Keep the assignment in the conversation whose worker generation was locked."
+        ),
+        "room_run is not None": (
+            "Use a Room question wait only when the current physical assignment exists."
+        ),
+    },
+    (
+        "agent_runtime/prepared_task_middleware.py",
+        "PreparedTaskDispatchMiddleware._dispatch.execute",
+    ): {
+        "await RecoveryToolMiddleware().awrap_tool_call(admitted, launch)": (
+            "Use the room tool receipt for the admitted child launch to prevent duplicate effects."
+        ),
+    },
+    ("services/prepared_run_state.py", "mark_prepared_running.mark"): {
+        "claim_run_owner(run, worker_instance_id)": (
+            "Register the owning worker generation when a prepared Room run starts."
         ),
     },
     ("agent_runtime/skill_executor.py", "_create_skill_execute_tool.dispatch"): {

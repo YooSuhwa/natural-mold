@@ -159,8 +159,22 @@ FORWARDED = {
         "state.period.id != request.member_period_id",
         "state.roster.id != assignment.room_agent_id",
     ),
-    "approvals.room_questions.answer_room_connection": ("_checked_interrupt(db, row, context)",),
-    "approvals.room_questions.load_room_answer": ("_checked_interrupt(db, row, context)",),
+    "approvals.room_questions.answer_room_connection": (
+        "_answer(db, wait_id, actor, 'connection', {'action': action, 'attempt': attempt})",
+    ),
+    "approvals.room_questions.select_room_question_option": (
+        "_answer(db, wait_id, actor, 'question', {'option_index': option_index})",
+    ),
+    "approvals.room_questions._answer": (
+        "_checked_interrupt(db, row, context)",
+        "_answer_entry(kind, interrupt, decision)",
+        "admit_private_delivery(db, _identity(row), {**decision, 'slot': _slot_digest(interrupt)})",
+    ),
+    "approvals.room_questions.load_room_answer": (
+        "_checked_interrupt(db, row, context)",
+        "answer.pop('slot', None) != _slot_digest(interrupt)",
+        "_answer_entry(row.kind, interrupt, answer)",
+    ),
     "approvals.room_waits.decide_room_approval": ("_checked_interrupt(db, row, context)",),
     "approvals.room_waits.load_room_resume": ("_checked_interrupt(db, row, context)",),
     "approvals.room_recording.record_parked_room_run": (

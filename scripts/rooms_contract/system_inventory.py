@@ -324,7 +324,7 @@ ENTRIES = {
     # The write gate, current attempt and physical run are bound before dispatch.
     "services.room_work.admit_room_request": (
         "assignment",
-        "lock_room_command require_admitted_room_message _target "
+        "lock_room_command _target require_admitted_room_message "
         "freeze_request_budget check_assignment_budget _new_attempt dispatch_room_assignment",
     ),
     "services.room_work._target": ("assignment", "load_room_work_actor require_room_writable"),
