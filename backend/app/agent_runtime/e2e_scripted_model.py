@@ -771,6 +771,7 @@ def _room_fixture_script(messages: list[BaseMessage]) -> str | None:
             if match:
                 script = match[1].partition("_ROOMS_")[0]
                 if script in {
+                    ASK_USER_FRUIT_MARKER,
                     DAILY_GREETING_MARKER,
                     HITL_EDIT_MARKER,
                     TOKEN_USAGE_MARKER,
@@ -1062,7 +1063,7 @@ class E2EScriptedChatModel(BaseChatModel):
             if TOOL_GROUP_MARKER in human_text or room_script == TOOL_GROUP_MARKER:
                 message = AIMessage(content=TOOL_GROUP_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
-            if _is_ask_user_fruit_request(human_text):
+            if _is_ask_user_fruit_request(human_text) or room_script == ASK_USER_FRUIT_MARKER:
                 message = AIMessage(content=ASK_USER_FRUIT_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
             variant_done = _ask_user_variant(human_text)
@@ -1114,7 +1115,7 @@ class E2EScriptedChatModel(BaseChatModel):
         if _is_rich_output_request(human_text):
             message = AIMessage(content=CHAT_RICH_OUTPUT_CONTENT)
             return ChatResult(generations=[ChatGeneration(message=message)])
-        if _is_ask_user_fruit_request(human_text):
+        if _is_ask_user_fruit_request(human_text) or room_script == ASK_USER_FRUIT_MARKER:
             message = AIMessage(
                 content=ASK_USER_FRUIT_PREFACE_CONTENT,
                 tool_calls=[

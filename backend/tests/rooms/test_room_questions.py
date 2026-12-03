@@ -246,6 +246,40 @@ async def test_new_checkpoint_attempt_invalidates_queued_answer(
     assert list(await db.scalars(select(ConversationRun.id))) == [rows.run.id]
 
 
+async def test_question_option_is_bound_to_original_order_and_rejects_other_input(
+    db: AsyncSession,
+    rows: ExecutionRows,
+    checkpoint: AsyncMock,
+) -> None:
+    wait = await _wait(db, rows, "question")
+    choices = [
+        {"id": "first", "label": "First"},
+        {"id": "second", "label": "Second", "disabled": True},
+    ]
+    payload = {"type": "ask_user", "mode": "option_list", "maxSelections": 1, "options": choices}
+
+    def set_checkpoint() -> None:
+        checkpoint.return_value = [service.PendingInterrupt("slot-1", payload, ("tool",))]
+
+    set_checkpoint()
+    for invalid in (True, "first", 1, 2):
+        with pytest.raises(InboxError, match="invalid_room_answer"):
+            await room_questions.select_room_question_option(
+                db, wait.id, actor=rows.actor, option_index=cast(int, invalid)
+            )
+    await db.refresh(wait, ["status", "answer_encrypted"])
+    assert wait.status == "pending" and wait.answer_encrypted is None
+    await room_questions.select_room_question_option(db, wait.id, actor=rows.actor, option_index=0)
+    rows.assignment.status, rows.assignment.wait_reason = "running", None
+    await db.commit()
+    choices.reverse()
+    set_checkpoint()
+    with pytest.raises(InboxError, match="room_answer_stale"):
+        await room_questions.load_room_answer(db, rows.assignment.id)
+    assert wait.resumed_run_id is None
+    assert list(await db.scalars(select(ConversationRun.id))) == [rows.run.id]
+
+
 async def test_feature_closure_holds_answer_until_room_reopens(
     db: AsyncSession, rows: ExecutionRows, checkpoint: AsyncMock
 ) -> None:

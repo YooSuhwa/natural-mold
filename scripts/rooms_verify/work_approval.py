@@ -242,6 +242,7 @@ async def _unschedulable(
 async def _verify(fixture: WorkFixture, workers: Any) -> dict[str, Any]:
     """Receipts contain status and run counts. All users, grants, and clocks belong to this lane."""
     from work_approval_access import permission, verify_held, verify_period
+    from work_approval_question import verify_question
 
     fx = fixture
     await workers.start()
@@ -293,6 +294,7 @@ async def _verify(fixture: WorkFixture, workers: Any) -> dict[str, Any]:
 
     await verify_held(fx, workers, held_message)
     await verify_period(fx)
+    question = await verify_question(fx)
 
     no_reject_message = await _admit(fx, fx.agent_c)
     no_reject = await _wait(fx, no_reject_message, fx.agent_c)
@@ -319,6 +321,7 @@ async def _verify(fixture: WorkFixture, workers: Any) -> dict[str, Any]:
     )
     return {
         "simultaneous_pending_distinct_tasks": 2,
+        "native_question": question,
         "decisions": {
             "requester_http": 1,
             "rejectable_expiry": 1,

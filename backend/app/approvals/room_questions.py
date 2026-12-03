@@ -1,16 +1,20 @@
-"""Requester-only room connection answers and retirement of unanswered room questions."""
+"""Requester-only room decisions and retirement of unanswered room questions."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.agent_runtime.runtime.connection_guard_items import AuthDecision
+from app.agent_runtime.tools.ask_user import AskUserInput, AskUserOption
 from app.approvals import service
 from app.approvals.inbox import InboxError
 from app.authz.org_context import OrgContext
@@ -88,10 +92,76 @@ def _slot_digest(interrupt: service.PendingInterrupt) -> str:
     return service.digest([interrupt.interrupt_id, list(interrupt.namespace), interrupt.payload])
 
 
+def _answer_entry(
+    kind: str, interrupt: service.PendingInterrupt, decision: Mapping[str, object]
+) -> InputRespondEntry:
+    if kind == "connection" and decision.keys() == {"action", "attempt"}:
+        return _response(interrupt, decision["action"], decision["attempt"])
+    # Only the ordinal of a single active, identified choice can cross this boundary.
+    # A replacement checkpoint is checked again when opening the sealed decision.
+    invalid = InboxError("invalid_room_answer", "expected an active choice on this question", 422)
+    if kind != "question" or decision.keys() != {"option_index"}:
+        raise invalid
+    payload = interrupt.payload
+    args = payload
+    if payload.get("type") != "ask_user":
+        # The physical checkpoint reader normalizes native asks and HITL tool
+        # prompts to the same action list. An ordinal addresses just one question.
+        actions = payload.get("action_requests")
+        if (
+            not isinstance(actions, list)
+            or len(actions) != 1
+            or not isinstance(actions[0], Mapping)
+            or actions[0].get("name") != "ask_user"
+        ):
+            raise invalid
+        args = actions[0].get("args")
+    try:
+        question = AskUserInput.model_validate(args, strict=True)
+    except ValidationError:
+        raise invalid from None
+    index = decision["option_index"]
+    options = question.options or []
+    if question.mode != "option_list" or question.maxSelections != 1:
+        raise invalid
+    if type(index) is not int or not 0 <= index < len(options):
+        raise invalid
+    option = options[index]
+    if not isinstance(option, AskUserOption) or option.disabled or not option.id:
+        raise invalid
+    ids = [item.id for item in options if isinstance(item, AskUserOption)]
+    if ids.count(option.id) != 1:
+        raise invalid
+    response = {"decisions": [{"type": "respond", "message": option.id}]}
+    if decision_problem(response, payload) is not None:
+        raise invalid
+    return InputRespondEntry(
+        interrupt_id=interrupt.interrupt_id,
+        namespace=list(interrupt.namespace),
+        response=response,
+    )
+
+
 async def answer_room_connection(
     db: AsyncSession, wait_id: UUID, *, actor: OrgContext, action: AuthDecision, attempt: int
 ) -> None:
-    """Admit one finite connection action. The caller commits the intent with its queue position."""
+    await _answer(db, wait_id, actor, "connection", {"action": action, "attempt": attempt})
+
+
+async def select_room_question_option(
+    db: AsyncSession, wait_id: UUID, *, actor: OrgContext, option_index: int
+) -> None:
+    """Select a native single-choice option. The caller supplies no text or option content."""
+    await _answer(db, wait_id, actor, "question", {"option_index": option_index})
+
+
+async def _answer(
+    db: AsyncSession,
+    wait_id: UUID,
+    actor: OrgContext,
+    kind: Literal["question", "connection"],
+    decision: dict[str, object],
+) -> None:
     from app.approvals.room_waits import has_waiting_resume
 
     row = await db.scalar(
@@ -115,7 +185,7 @@ async def answer_room_connection(
     if assignment is None or row.status != "pending" or deadline <= service.now():
         raise _stale()
     context = await room_context_for_question(db, row.id, actor=actor, stage="decision")
-    if row.kind != "connection":
+    if row.kind != kind:
         raise InboxError(
             "invalid_room_answer", "this wait requires an admitted question answer", 422
         )
@@ -125,9 +195,9 @@ async def answer_room_connection(
     if setting.reason == "operator_stop":
         raise InboxError("room_question_not_found", "question not found", 404)
     interrupt = await _checked_interrupt(db, row, context)
-    _response(interrupt, action, attempt)
+    _answer_entry(kind, interrupt, decision)
     sealed = await admit_private_delivery(
-        db, _identity(row), {"action": action, "attempt": attempt, "slot": _slot_digest(interrupt)}
+        db, _identity(row), {**decision, "slot": _slot_digest(interrupt)}
     )
     decided_at = service.now()
     if decided_at >= deadline:
@@ -169,13 +239,13 @@ async def load_room_answer(
             )
         )
     ).one()
-    if row.kind != "connection" or sealed is None:
+    if sealed is None:
         raise _stale()
     interrupt = await _checked_interrupt(db, row, context)
     answer = await open_delivery(db, _identity(row), sealed)
-    if not isinstance(answer, dict) or answer.get("slot") != _slot_digest(interrupt):
+    if not isinstance(answer, dict) or answer.pop("slot", None) != _slot_digest(interrupt):
         raise _stale()
-    entry = _response(interrupt, answer.get("action"), answer.get("attempt"))
+    entry = _answer_entry(row.kind, interrupt, answer)
     return row, InputRespondParams(responses=[entry])
 
 

@@ -10,10 +10,12 @@ from langchain.agents.middleware.types import ModelRequest, ToolCallRequest
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
+from sqlalchemy import select
 
 from app.agent_runtime.protocol_redaction import redact_protocol_data
 from app.agent_runtime.recovery_read_tool import RecoverySafeReadTool, before_read_return
 from app.agent_runtime.runtime.middleware_slots import place_recovery_boundary
+from app.agent_runtime.tools.ask_user import ask_user
 from app.chat_recovery.fence import RunFence, current_run_fence, lock_run_fence, open_run_session
 from app.chat_recovery.identity import recovery_digest
 from app.chat_recovery.receipts import (
@@ -22,6 +24,7 @@ from app.chat_recovery.receipts import (
     confirm_dispatch,
     reserve_dispatch,
 )
+from app.models.room_work_execution import RoomAssignmentRun
 from app.tools.keys import ref_of
 
 _MAX_RESULT_BYTES = 32_768
@@ -103,6 +106,19 @@ class RecoveryToolMiddleware(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
         fence = _require_fence()
+        if request.tool is ask_user and request.tool_call.get("name") == ask_user.name:
+            # This exact application tool only interrupts the graph or returns the
+            # requester's answer. The Room wait is its durable receipt.
+            async with open_run_session(fence) as db:
+                await lock_run_fence(db, fence)
+                room_run = await db.scalar(
+                    select(RoomAssignmentRun.run_id).where(
+                        RoomAssignmentRun.run_id == fence.run_id,
+                        RoomAssignmentRun.conversation_id == fence.conversation_id,
+                    )
+                )
+            if room_run is not None:
+                return await handler(request)
         call = _dispatch(request, fence)
         cached = await reserve_dispatch(fence, call)
         if cached is not None:

@@ -224,6 +224,12 @@ async def build_fixture(api_base: str, scenario: str) -> WorkFixture:
     async with _client(api_base, ids, "manager") as manager:
         for name, mode in (("A", "fixed"), ("B", "per_user"), ("C", "fixed")):
             config = {}
+            if scenario == "approval" and name == "B":
+                # Exercise the interrupt inside the app's own question tool.
+                # The other fixture agents pause in the approval middleware.
+                config["middleware_configs"] = [
+                    {"type": "human_in_the_loop", "params": {"interrupt_on": {"ask_user": False}}}
+                ]
             if (scenario.startswith("approval") and name in ("A", "C")) or (
                 scenario in ("visibility", "browser") and name == "A"
             ):
