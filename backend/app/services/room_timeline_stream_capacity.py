@@ -2,8 +2,8 @@
 
 import asyncio
 from collections import Counter
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from uuid import UUID
 
 
@@ -32,6 +32,9 @@ class RoomStreamCapacity:
             or wait_seconds <= 0
         ):
             raise ValueError("Invalid Room admission limits")
+        self._private_submissions = 0
+        self._private_idle = asyncio.Event()
+        self._private_idle.set()
         self._db = asyncio.Semaphore(db_slots)
         self._opening = asyncio.Semaphore(opening)
         self._admitted = admitted
@@ -40,6 +43,28 @@ class RoomStreamCapacity:
         self._tenants: Counter[UUID] = Counter()
         self._wait_seconds = wait_seconds
         self.active_db_sections = self.opening_count = self.waiting_count = 0
+
+    @contextmanager
+    def private_submission(self) -> Iterator[None]:
+        """Give an interactive submit a turn until its response headers are ready."""
+        self._private_submissions += 1
+        self._private_idle.clear()
+        try:
+            yield
+        finally:
+            self._private_submissions -= 1
+            if not self._private_submissions:
+                self._private_idle.set()
+
+    async def before_fanout(self, readers: int) -> None:
+        # Defer bulk work before acquiring a DB slot or making any permission decision.
+        # The cap keeps each batch moving even under continuous interactive traffic.
+        if readers >= 8 and self._private_submissions:
+            try:
+                async with asyncio.timeout(0.15):
+                    await self._private_idle.wait()
+            except TimeoutError:
+                pass
 
     @asynccontextmanager
     async def database(self) -> AsyncIterator[None]:

@@ -363,6 +363,7 @@ class RoomTimelineAudience:
                 # Collect arrivals from distinct connection phases, including time spent
                 # waiting for a DB slot. Seal the cohort before starting the actual decision.
                 await asyncio.sleep(max(0, group.deadline - asyncio.get_running_loop().time()))
+                await self.capacity.before_fanout(len(group.waiting))
                 async with self.capacity.database():
                     waiting, group.waiting = group.waiting, {}
                     answers: Mapping[UUID, str | None] = {}

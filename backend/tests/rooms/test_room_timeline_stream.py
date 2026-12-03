@@ -329,3 +329,19 @@ async def test_replica_shutdown_drops_waiters_and_private_queues_before_returnin
         async with j.hub.subscribe(key, user_id=uuid4()):
             pytest.fail("Stopped replica accepted a subscription")
     assert unavailable.value.status == 503
+
+
+async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() -> None:
+    capacity = RoomStreamCapacity()
+    with capacity.private_submission():
+        with capacity.private_submission():
+            await capacity.before_fanout(1)
+            bulk = asyncio.create_task(capacity.before_fanout(50))
+            await asyncio.sleep(0)
+            assert not bulk.done()
+            assert capacity.active_db_sections == 0
+        await asyncio.sleep(0)
+        assert not bulk.done()
+    await asyncio.wait_for(bulk, 1)
+    with capacity.private_submission():
+        await asyncio.wait_for(capacity.before_fanout(50), 1)

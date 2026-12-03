@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from uuid import UUID
 
 from ag_ui.core import RunAgentInput, UserMessage
@@ -33,6 +34,15 @@ from app.services.ag_ui_submission import submit_ag_ui_run
 router = APIRouter(tags=["conversations"], route_class=BoundedConversationJsonRoute)
 
 
+async def _private_submission(request: Request) -> AsyncIterator[None]:
+    transport = getattr(request.app.state, "room_timeline", None)
+    if transport is None:
+        yield
+        return
+    with transport.hub.capacity.private_submission():
+        yield
+
+
 async def ag_ui_run_response(
     request: Request, context: OrgContext, conversation_id: UUID, public_run_id: str
 ) -> StreamingResponse:
@@ -61,6 +71,7 @@ async def post_ag_ui_run(
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
     _authz: AuthzService = Depends(bind_request_authz),
+    _admission: None = Depends(_private_submission, scope="function"),
 ) -> StreamingResponse:
     conversation = await owned_conversation(conversation_id, db, context)
     control = await submit_control_command(db, conversation_id, context, run_input)
