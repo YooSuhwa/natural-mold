@@ -19,6 +19,7 @@ export interface RoomMessageRowProps
   roomId: string
   message: RoomTimelineMessage
   participants: readonly RoomRosterEntry[]
+  highlighted?: boolean
   replyTarget?: RoomTimelineMessage
   onMention?: (id: string, kind: 'user' | 'agent') => void
   onOpenThread?: (threadId: string) => void
@@ -37,6 +38,7 @@ export function RoomMessageRow(props: RoomMessageRowProps) {
 
 function ProjectedMessage({
   roomId,
+  highlighted,
   message,
   participants,
   replyTarget,
@@ -68,6 +70,7 @@ function ProjectedMessage({
 
   return (
     <article
+      aria-current={highlighted ? 'location' : undefined}
       data-moldy-message-id={message.id}
       data-moldy-message-version={message.version}
       data-moldy-message-state={message.state}
@@ -78,6 +81,7 @@ function ProjectedMessage({
       tabIndex={-1}
       className={cn(
         'flex min-w-0 flex-col gap-1 px-1 py-2 focus-visible:ring-2 focus-visible:ring-ring',
+        highlighted && 'bg-accent ring-1 ring-inset ring-ring',
         mine ? 'items-end' : 'items-start',
       )}
     >

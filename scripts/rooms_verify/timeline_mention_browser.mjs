@@ -9,7 +9,7 @@ const browser=await chromium.launch()
 try{
   const session=await browserSession(browser,state,state.requester,state.api_url,{width:1280,height:900})
   const {page}=session
-  const [notice,message,other]=state.ids
+  const [notice,message,other,thread]=state.ids
   const ack=[]
   page.on('request',r=>{
     const u=new URL(r.url())
@@ -31,6 +31,10 @@ try{
   assert.equal(ack.length,0)
   release()
   await expect(page.getByRole('region',{name:'스레드 답글'}).locator('[data-moldy-message-id="'+message+'"]')).toBeVisible()
+  const focused=page.getByRole('region',{name:'스레드 답글'}).locator('[aria-current="location"]')
+  await expect(focused).toHaveAttribute('data-moldy-message-id', message)
+  const root=page.getByRole('region',{name:'룸 대화',exact:true}).locator('[data-moldy-message-id="'+thread+'"]')
+  await expect(root).toBeInViewport()
   await expect.poll(()=>ack.length).toBe(1)
   assert.deepEqual(ack,[['/api/notifications/'+notice+'/read',message]])
   assert.equal(session.browserErrors.length,0)

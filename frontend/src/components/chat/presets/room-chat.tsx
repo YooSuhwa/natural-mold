@@ -54,9 +54,11 @@ function useRoomObservation(
     const location = locationScope && !assignmentId ? roomViewLocation(locationScope) : null
     const params = new URLSearchParams(window.location.search)
     let explicit =
-      !params.has('thread') && !params.has('panel') && !params.has('assignment')
-        ? canonicalRoomId(params.get('msg') ?? '')
-        : null
+      params.has('thread') && params.has('notice') && !params.has('item')
+        ? canonicalRoomId(params.get('thread') ?? '')
+        : !params.has('thread') && !params.has('panel') && !params.has('assignment')
+          ? canonicalRoomId(params.get('msg') ?? '')
+          : null
     const enter = location
       ? async (signal: AbortSignal) => {
           const entry = await resolveRoomEntry(location, explicit, (id, firstUnread) =>
@@ -238,13 +240,17 @@ function ObservedAssignment({
   )
 }
 
-export function RoomChat({
-  room,
-  surface = 'chat',
-}: {
+interface RoomChatProps {
   room: RoomDetail
   surface?: 'chat' | 'files'
-}) {
+}
+
+export function RoomChat(props: RoomChatProps) {
+  const { notice } = useRoomPanelLocation()
+  return <ObservedRoom key={props.room.id + '/' + (notice ?? '')} {...props} />
+}
+
+function ObservedRoom({ room, surface = 'chat' }: RoomChatProps) {
   const observation = useRoomObservation(
     room.id,
     null,

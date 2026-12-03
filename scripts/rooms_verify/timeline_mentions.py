@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from room_http import checked, revoke
-from timeline_client import command, command_input
+from timeline_client import command, command_input, post
 from timeline_read_browser import browser_probe
 from timeline_stack import TimelineStack
 from work_fixtures import WorkFixture
@@ -31,6 +31,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
             ]
 
         before = await count()
+        thread = (await post(owner, room, "알림이 연결된 원 요청"))["messageId"]
         ids = []
         for index in range(3):
             material = command_input(
@@ -38,6 +39,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 "room_post",
                 uuid4(),
                 text=f"멘션 검토 의견 {index}",
+                replyToMessageId=thread,
                 recipientIds=[{"kind": "user", "id": str(fx.requester_id)}],
             )
             notice, _ = await command(owner, room, material)
@@ -69,7 +71,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
             before[1] + 2,
         ):
             raise AssertionError("Withdrawn mention survived recipient filtering")
-        ui = await browser_probe(fx, stack, folder, "mention_browser", [first, ids[0], second])
+        ui = await browser_probe(fx, stack, folder, "mention_browser", [first, ids[0], second, thread])
         after = await notices()
         if {n["id"] for n in after if n["read_at"] is not None} != {first} or await count() != (
             before[0] + 1,

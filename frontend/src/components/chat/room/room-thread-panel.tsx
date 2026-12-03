@@ -51,6 +51,7 @@ export function RoomThreadPanel({
   const [page, setPage] = useState<RoomPage | null>(null)
   const [origin, setOrigin] = useState<RoomTimelineMessage | undefined>()
   const [failure, setFailure] = useState(false)
+  const [missing, setMissing] = useState(false)
   const [request, setRequest] = useState<{ direction: Direction; value: string } | null>(null)
   const [entry, setEntry] = useState<RoomAnchor>()
   const [targetId, setTargetId] = useState<string | null>(null)
@@ -101,7 +102,8 @@ export function RoomThreadPanel({
         controller.signal,
       ).then((page) => ({ page, anchor: undefined }))
     )
-      .then(async ({ page: result, anchor: restore }) => {
+      .then(async (resolved) => {
+        const { page: result, anchor: restore } = resolved
         const root =
           result.messages.find((m) => m.id === threadId) ??
           (
@@ -117,6 +119,7 @@ export function RoomThreadPanel({
         setEntry(restore)
         setOrigin(root)
         setPage(result)
+        setMissing('missing' in resolved && resolved.missing === true)
         setFailure(false)
         setLoading(false)
       })
@@ -228,6 +231,7 @@ export function RoomThreadPanel({
         className="min-h-0 flex-1 overflow-y-auto px-3 py-2"
       >
         {failure && <p role="status">{t('unavailable')}</p>}
+        {!failure && missing && <p role="status">{t('missingMessage')}</p>}
         {(page?.nextCursor || windowed.before) && (
           <Button
             size="sm"
@@ -245,6 +249,7 @@ export function RoomThreadPanel({
             key={m.id}
             roomId={roomId}
             message={m}
+            highlighted={m.id === anchor}
             participants={page?.participants ?? []}
             assignments={work}
             items={workItems}
