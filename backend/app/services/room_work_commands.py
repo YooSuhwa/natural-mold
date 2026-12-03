@@ -141,6 +141,13 @@ async def _rotate(
     )
     if new.id != command.result_assignment_id:
         raise stale()
+    if old is None and scope.request.routing_disposition == "open":
+        # Preserve the original recommendation and the requester's actual first choice.
+        scope.request.routing_verdict = {
+            **(scope.request.routing_verdict or {}),
+            "assignment": str(new.id),
+            "confirmed_agent": str(new.agent_id),
+        }
 
 
 async def _check_replacement_budget(db: AsyncSession, scope: WorkScope) -> None:

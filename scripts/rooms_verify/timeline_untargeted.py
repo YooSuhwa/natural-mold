@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from app.models.room_router_call import RoomRouterCall
-from app.models.room_work import RoomAssignment, RoomTask
+from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_execution import RoomAssignmentRun
 from room_http import checked, revoke
 from sqlalchemy import func, select
@@ -109,6 +109,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                     raise AssertionError(f"Confirmed assignment ended as {status}")
                 await asyncio.sleep(0.2)
         async with fx.db() as db:
+            routed = await db.get(RoomRequest, UUID(first["requestId"]))
+            assert routed and routed.routing_verdict
+            assert routed.routing_verdict["confirmed_agent"] == str(fx.agent_a)
+            assert routed.routing_verdict["assignment"] == str(attempt)
             runs = await db.scalar(
                 select(func.count())
                 .select_from(RoomAssignmentRun)

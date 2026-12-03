@@ -122,7 +122,12 @@ async def _assign_selected(
         }
     )
     receipt = await execute_task_control(db, actor, scope.room_id, command, authz=authz)
-    fresh.routing_verdict = {**verdict, "kind": "assign", "assignment": receipt["assignmentId"]}
+    fresh.routing_verdict = {
+        **verdict,
+        "kind": "assign",
+        "assignment": receipt["assignmentId"],
+        "confirmed_agent": str(candidate),
+    }
     await db.commit()
 
 
