@@ -38,6 +38,7 @@ SCENARIOS = (
     "untargeted",
     "routing_browser",
     "route_model",
+    "company_route",
     "single_candidate",
     "routing_builder",
     "peer_builder",
@@ -153,6 +154,23 @@ def provision(
         )
         pg.assert_application_access()
         receipt["rls_application_role_checked"] = True
+        if case == "company_route":
+            from e2e_runner_proxy import read_proxy_receipt, start_live_proxy_at, stop_live_proxy
+
+            proxy = start_live_proxy_at(logs, dict(os.environ))
+
+            def finish_live() -> None:
+                result = read_proxy_receipt(proxy, stop_live_proxy(proxy))
+                receipt["live_egress"] = result
+                if not result.get("clean_stop"):
+                    raise RuntimeError("Owned live model proxy did not stop cleanly")
+
+            cleanup.callback(finish_live)
+            env.update(
+                ROOMS_EVAL_PROXY_URL=proxy.base_url,
+                ROOMS_EVAL_PROXY_TOKEN=proxy.token,
+                ROOMS_EVAL_MODEL=os.environ["E2E_LLM_MODEL"],
+            )
         result_path = output / "scenario.json"
         try:
             command(

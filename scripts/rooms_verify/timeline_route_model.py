@@ -28,7 +28,9 @@ from work_fixture_seed import _isolated_admin
 from work_fixtures import WorkFixture
 
 
-async def _configure(fx: WorkFixture, origin: str, model_name: str) -> None:
+async def configure_router(
+    fx: WorkFixture, origin: str, model_name: str, *, api_key: str = "isolated-room-fixture"
+) -> None:
     engine = create_async_engine(_isolated_admin(fx.api_base))
     try:
         async with async_sessionmaker(engine).begin() as db:
@@ -37,7 +39,7 @@ async def _configure(fx: WorkFixture, origin: str, model_name: str) -> None:
                 CredentialCreation(
                     definition_key="openai_compatible",
                     name="Room routing fixture",
-                    data={"api_key": "isolated-room-fixture", "base_url": origin},
+                    data={"api_key": api_key, "base_url": origin},
                 ),
                 PlatformScope(),
             )
@@ -116,7 +118,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         origin = f"http://127.0.0.1:{runner.addresses[0][1]}/v1"
-        await _configure(fx, origin, model_name)
+        await configure_router(fx, origin, model_name)
         room = fx.room_id
         peer = replace(fx, api_base=stack.api_bases[1])
         async with (
