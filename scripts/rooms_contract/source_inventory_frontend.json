@@ -125,26 +125,6 @@
     "rooms": "Recognize eligible assignments in the source's original room thread."
   },
   {
-    "file": "frontend/src/components/chat/room/room-inline-wait.tsx",
-    "expression": "result.source !== 'room' ||",
-    "rooms": "Check the returned approval's Room source before completing an inline decision."
-  },
-  {
-    "file": "frontend/src/components/chat/room/room-inline-wait.tsx",
-    "expression": "result.id !== approval.approvalId ||",
-    "rooms": "Match the returned decision to the approval that the viewer chose."
-  },
-  {
-    "file": "frontend/src/components/chat/room/room-inline-wait.tsx",
-    "expression": "result.room_id !== roomId ||",
-    "rooms": "Match the approval response to the currently displayed room."
-  },
-  {
-    "file": "frontend/src/components/chat/room/room-inline-wait.tsx",
-    "expression": "result.assignment_id !== item.assignmentId ||",
-    "rooms": "Match the approval response to the attempt that requested a decision."
-  },
-  {
     "file": "frontend/src/components/layout/breadcrumb-nav.tsx",
     "expression": "conversationId,",
     "rooms": "Accept ordinary chat IDs only in the conversation breadcrumb; a Projects breadcrumb uses a room ID."
@@ -510,6 +490,41 @@
     "file": "frontend/src/lib/chat/commands/failed-input-retry.ts",
     "expression": "candidate.source === 'chat' &&",
     "rooms": "The failed-input shortcut is restricted to ordinary chat queue inputs. Room commands must verify the current assignment before retry."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.source !== 'room' ||",
+    "rooms": "Check the returned approval's Room source before completing an inline decision."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.id !== approvalId ||",
+    "rooms": "Match the returned decision to the approval that the viewer chose."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.room_id !== roomId ||",
+    "rooms": "Match the approval response to the currently displayed room."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "result.assignment_id !== assignmentId ||",
+    "rooms": "Match the approval response to the attempt that requested a decision."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "export function useTaskApprovals(conversationId: string, enabled: boolean) {",
+    "rooms": "The background task drawer scopes its approvals to its own conversation."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "queryKey: approvalQueryKeys.tasks(conversationId),",
+    "rooms": "Keep ordinary task approval cache entries scoped to their conversation."
+  },
+  {
+    "file": "frontend/src/lib/hooks/use-approvals.ts",
+    "expression": "queryFn: () => approvalsApi.list('pending', conversationId),",
+    "rooms": "List ordinary pending task approvals by conversation. A Room decision addresses the public room and assignment."
   },
   {
     "file": "frontend/src/lib/types/approval.ts",

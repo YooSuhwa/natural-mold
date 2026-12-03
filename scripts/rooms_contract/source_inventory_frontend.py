@@ -70,7 +70,6 @@ ROOM_OBSERVATION = re.compile(
     r"|\bcontent\.assignmentId\s*[!=]==?\s*this\.store\.assignmentId"
     r"|\bitem\.answer\s*\|\|\s*item\.approval"
     r"|\b(?:item\.assignmentId|assignment\.id)\s*[!=]==?\s*assignmentId"
-    r"|\bresult\.(?:room_id|assignment_id|id)\s*[!=]==?\s*(?:roomId|item\.|approval\.)"
     r"|\bentry\.(?:id|messageId)\s*[!=]==?\s*source\.(?:assignmentId|threadId)"
     r"|\b(?:open|finish)\.(?:runId|threadId)\s*[!=]==?\s*(?:runId|threadId)"
     r"|\breceipt\.(?:operation|clientRequestId)\s*[!=]==?\s*(?:operation|requestId)"
@@ -83,6 +82,10 @@ ROOM_OBSERVATION = re.compile(
     r"|\bstore\.clear\(|\bstore\.getSnapshot\(\)\.(?:resetGeneration|nextCursor)\s*[!=]==?"
 )
 ROOM_APPROVAL_LINK = re.compile(r"\b(?:request|approval)\??\.(?:room_id|assignment_id)\b")
+ROOM_APPROVAL_RECEIPT = re.compile(
+    r"\bresult\.(?:room_id|assignment_id|id)\s*[!=]==?\s*"
+    r"(?:roomId\b|assignmentId\b|approvalId\b|item\.|approval\.)"
+)
 WIRE_SOURCE = re.compile(
     r"\binterface\s+(ConversationRun|RunStatusView|DebugTraceSummary|ApprovalView)\s*\{"
     r"[^}]*?^\s*(source\??:[^\n]+)",
@@ -136,7 +139,14 @@ def scan_source(source: str, *, file: str = "") -> Counter[str]:
         if (
             SENTINEL.search(line)
             or ORIGIN_TYPE.match(declaration)
-            or (room_aware and (PRIVATE_CHAT.search(line) or ROOM_APPROVAL_LINK.search(line)))
+            or (
+                room_aware
+                and (
+                    PRIVATE_CHAT.search(line)
+                    or ROOM_APPROVAL_LINK.search(line)
+                    or ROOM_APPROVAL_RECEIPT.search(line)
+                )
+            )
             or (room_module and (ROOM_PROVENANCE.search(line) or ROOM_OBSERVATION.search(line)))
         ):
             expressions.append(line)
