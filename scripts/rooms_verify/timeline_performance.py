@@ -331,10 +331,12 @@ def _thresholds(receipt: dict[str, Any], timing: Timing) -> list[str]:
         if room == "shared_100" and min(reduction, api_reduction) < timing.sql_reduction:
             failures.append("100 distinct readers: idle SELECT reduction")
     solo = receipt["private_control"]["normal_chat"]["submit_to_terminal_ms"]["p95"]
-    mixed = receipt["mixed_chat"]["submit_to_terminal_ms"]["p95"]
-    receipt["mixed_to_solo_chat_p95"] = mixed / solo
-    if mixed > solo * timing.normal_ratio:
-        failures.append("Mixed ordinary chat p95")
+    for label, trial in trials.items():
+        mixed = trial["mixed_chat"]["submit_to_terminal_ms"]["p95"]
+        trial["mixed_to_solo_chat_p95"] = mixed / solo
+        if mixed > solo * timing.normal_ratio:
+            failures.append(f"{label}: mixed ordinary chat p95")
+    receipt["mixed_to_solo_chat_p95"] = trials["shared_100"]["mixed_to_solo_chat_p95"]
     return failures
 
 
@@ -370,7 +372,10 @@ async def verify(
             [r.room_id for r in actors] if label == "shards_100" else [cohort.shared_room_id] * n
         )
 
-        def checkpoint(result: dict, key: str = label) -> None:
+        traffic: dict[str, Any] = {}
+
+        def checkpoint(result: dict, key: str = label, traffic_result: dict = traffic) -> None:
+            result.update(traffic_result)
             report["latest_trial"] = key
             report["trials"][key] = result
             _save(output, "performance.json", report)
@@ -382,11 +387,11 @@ async def verify(
             rooms,
             timing,
             checkpoint=checkpoint,
-            while_writing=(lambda: _mixed_traffic(cohort, policy, report))
-            if label == "shared_100"
-            else None,
+            while_writing=lambda results=traffic: _mixed_traffic(cohort, policy, results),
             same_owner_tabs=label == "same_owner_100_tabs",
         )
+        if label == "shared_100":
+            report.update(traffic)
         trial["distinct_accounts"] = len({r.user_id for r in actors})
         trial["stage"] = "checking_disconnect"
         checkpoint(trial)
