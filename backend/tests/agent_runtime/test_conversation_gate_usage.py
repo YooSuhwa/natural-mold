@@ -67,6 +67,41 @@ def _reported(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+@pytest.mark.parametrize(
+    ("output", "reported", "expected"), [(1, None, None), (1, 0.75, 0.75), (0, None, 0.02)]
+)
+async def test_partial_model_rates_require_a_price_for_every_used_token(
+    output: int, reported: float | None, expected: float | None
+) -> None:
+    prefix = {
+        "type": "ai",
+        "id": "answer",
+        "usage_metadata": {"input_tokens": 2, "output_tokens": 0},
+    }
+    usage: dict[str, Any] = {"input_tokens": 2, "output_tokens": output}
+    if reported is not None:
+        usage["estimated_cost"] = reported
+    final = {**prefix, "usage_metadata": usage}
+    metrics = RunMetricsAccumulator(started_at=0.0)
+    billing: dict[str, Any] = {}
+    chunks = await _stream(
+        ProtocolAgent([_values(1, prefix), _values(2, final)]),
+        output_policy=_POLICY,
+        run_metrics=metrics,
+        usage_sink=billing,
+        cost_per_input_token=0.01,
+        cost_per_output_token=None,
+    )
+    last = _reported(chunks)[-1]
+    assert last.get("estimated_cost") == billing.get("estimated_cost") == expected
+    terminal = metrics.finalize("completed")
+    assert (terminal.prompt_tokens, terminal.completion_tokens, terminal.estimated_cost) == (
+        2,
+        output,
+        expected,
+    )
+
+
 @pytest.mark.parametrize("cost", [0.125, 0.0, None])
 async def test_checked_text_preserves_reported_billing_and_producer_timing(
     cost: float | None, monkeypatch: pytest.MonkeyPatch

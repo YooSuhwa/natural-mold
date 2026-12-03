@@ -148,6 +148,7 @@ async def test_scheduler_activation_reconciles_persisted_jobs_before_resume(
         "register_goal_sandbox_maintenance_job",
         "register_authz_jobs",
         "register_room_membership_recovery_job",
+        "register_room_work_recovery_job",
         "register_retention_sweep_job",
     ):
         monkeypatch.setattr(runtime, registration_name, lambda: None)

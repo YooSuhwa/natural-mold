@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.chat_notification_outbox import ChatNotificationOutbox
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.models.organization import OrganizationMember
@@ -91,8 +92,8 @@ async def test_rollback_restores_previous_run_without_any_notice_or_marker(
     assert await _outbox(db) == []
 
 
-@pytest.mark.parametrize("change", ["cancel", "membership"])
-async def test_terminal_completion_suppressed_for_canceled_job_or_revoked_recipient(
+@pytest.mark.parametrize("change", ["cancel", "membership", "room_parent"])
+async def test_terminal_completion_requires_an_eligible_job_recipient_and_parent(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     delegation: Delegation,
@@ -102,6 +103,10 @@ async def test_terminal_completion_suppressed_for_canceled_job_or_revoked_recipi
     context, _, child, job = delegation
     if change == "cancel":
         job.cancel_requested_at = datetime.now(UTC)
+    elif change == "room_parent":
+        parent = await db.get(Conversation, job.parent_conversation_id)
+        assert parent is not None
+        parent.source = ROOM_SOURCE
     else:
         member = await db.scalar(
             select(OrganizationMember).where(

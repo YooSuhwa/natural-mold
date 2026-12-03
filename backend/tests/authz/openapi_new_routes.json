@@ -20405,6 +20405,50 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/usage": {
+      "get": {
+        "description": "Aggregate the authenticated viewer's bills for this room.",
+        "operationId": "get_room_usage_api_rooms__room_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomUsageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Room Usage",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/shares/{share_token}": {
       "get": {
         "description": "Resolve a share token to a read-only conversation snapshot.\n\nThe full message list is included so the public page renders in a single\nround-trip (vs. fetching share + messages separately). For very long\nconversations a future revision may paginate.",
@@ -35709,6 +35753,18 @@
           "title": "Agent Name",
           "type": "string"
         },
+        "assignment_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assignment Id"
+        },
         "attempt": {
           "title": "Attempt",
           "type": "integer"
@@ -35812,6 +35868,18 @@
             }
           ],
           "title": "Resource Type"
+        },
+        "room_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Room Id"
         },
         "source": {
           "title": "Source",
@@ -56915,6 +56983,36 @@
         "response_mode"
       ],
       "title": "RoomUpdate",
+      "type": "object"
+    },
+    "RoomUsageResponse": {
+      "description": "The viewer's own bills in one room, including costs awaiting reconciliation.",
+      "properties": {
+        "pending_count": {
+          "title": "Pending Count",
+          "type": "integer"
+        },
+        "priced_usd": {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Priced Usd",
+          "type": "string"
+        },
+        "total_tokens": {
+          "title": "Total Tokens",
+          "type": "integer"
+        },
+        "unpriced_count": {
+          "title": "Unpriced Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "priced_usd",
+        "unpriced_count",
+        "pending_count",
+        "total_tokens"
+      ],
+      "title": "RoomUsageResponse",
       "type": "object"
     },
     "RunAgentInput": {

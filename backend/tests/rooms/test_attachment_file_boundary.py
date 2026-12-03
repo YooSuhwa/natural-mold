@@ -1,5 +1,6 @@
-"""Private upload previews and file references cannot read a hidden Room attachment."""
+"""Personal file APIs cannot read uploads or working files from a hidden Room task."""
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -14,14 +15,57 @@ from app.authz.attachment_scope import private_attachment_predicate
 from app.config import settings
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.message_attachment import MessageAttachment
+from app.models.room_work_execution import RoomExecutionBinding
 from app.schemas.chat_resource_context import ChatResourceContextRequest, ChatResourceReference
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
+from app.services.room_work import admit_room_request
 from tests.authz.unit_scope_fixture import unit_context
+from tests.rooms.direct_work_fixture import make_direct_work
 from tests.test_ag_ui_v1_read_recovery import _sign_in
 from tests.test_chat_resource_context_support import (
     resource_context_resolver,
     seed_resource_context,
 )
+
+
+async def test_personal_file_paths_skip_working_files_of_an_admitted_room_task(
+    raw_client: AsyncClient, db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = await make_direct_work(db)
+    agent_id = work.agents[0].id
+    request = await admit_room_request(
+        db, work.actor, message_id=work.message.id, agent_ids=[agent_id], authz=work.authz
+    )
+    hidden = (
+        await db.scalars(
+            select(RoomExecutionBinding.conversation_id).where(
+                RoomExecutionBinding.request_id == request.id
+            )
+        )
+    ).one()
+    await db.commit()
+    _sign_in(raw_client)
+    csrf = create_csrf_token(work.actor.user_id)
+    raw_client.cookies.set(settings.cookie_name_csrf, csrf)
+    created = await raw_client.post(
+        f"/api/agents/{agent_id}/conversations",
+        headers={"X-CSRF-Token": csrf},
+        json={"title": "Personal working files"},
+    )
+    assert created.status_code == 201, created.text
+    personal = UUID(created.json()["id"])
+    monkeypatch.setattr(settings, "conversation_output_dir", str(tmp_path))
+    for conversation_id, contents in ((hidden, "Room file"), (personal, "Personal file")):
+        folder = tmp_path / str(conversation_id)
+        await asyncio.to_thread(folder.mkdir)
+        await asyncio.to_thread((folder / "summary.txt").write_text, contents, encoding="utf8")
+    private = f"/api/conversations/{personal}/files"
+    assert (await raw_client.get(f"{private}/summary.txt")).text == "Personal file"
+    for path in ("", "/summary.txt", "/summary.txt?variant=preview"):
+        denied = await raw_client.get(f"/api/conversations/{hidden}/files{path}")
+        missing = await raw_client.get(f"/api/conversations/{uuid4()}/files{path}")
+        assert denied.status_code == missing.status_code == 404
+        assert denied.json()["error"]["code"] == missing.json()["error"]["code"]
 
 
 async def test_private_file_paths_distinguish_unlinked_personal_and_room_uploads(

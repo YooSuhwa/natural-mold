@@ -116,7 +116,7 @@ def _stop(server: subprocess.Popen[bytes]) -> None:
 
 
 @contextmanager
-def native_postgres() -> Iterator[NativePostgres]:
+def native_postgres(*, initdb_timeout: int = 45) -> Iterator[NativePostgres]:
     """Yield isolated app and migration DSNs and remove only this process's cluster."""
     env = {"PATH": os.defpath, "LC_ALL": "C"}
     binaries = _pg16_bin(env)
@@ -144,7 +144,7 @@ def native_postgres() -> Iterator[NativePostgres]:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             check=True,
-            timeout=45,
+            timeout=initdb_timeout,
         )
         port = _free_port()
         name = f"moldy_e2e_scripted_agui_{port}"

@@ -38,8 +38,13 @@ PLATFORM_REASONS: dict[str, str] = {
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
     "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",
+    "rooms.command_recovery": "Rooms 3-2: scan due command routing IDs across companies, "
+    "then advance each command in its actor's tenant session",
+    "rooms.assignment_recovery": "Rooms 3-2: scan assignment routing ids across tenants; "
+    "dispatch in each requester's tenant session",
     "scheduler.trigger_dispatch": "8.9 scheduler: resolve the trigger row's company",
     "scheduler.retention_gc": "8.9 scheduler: retention cleanup is platform",
+    "rooms.assignment_lifecycle": "Rooms 3-2: list work routing ids, settle within original tenant",
     "scheduler.run_sweep": "8.9 scheduler: stale-run sweep is platform",
     "scheduler.credential_rotation": "8.9 encryption keys: instance key rotation",
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",

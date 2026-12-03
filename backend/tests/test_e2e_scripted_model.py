@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from deepagents import create_deep_agent
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +49,7 @@ from app.agent_runtime.e2e_scripted_model import (
     SEARCH_GROUP_QUERIES,
     SEARCH_GROUP_SOURCE_COUNT,
     SEARCH_GROUP_TOOL,
+    TOKEN_USAGE_CONTENT,
     TOOL_GROUP_FINAL_CONTENT,
     TOOL_GROUP_GROUPED_COUNT,
     TOOL_GROUP_GROUPED_TOOL,
@@ -62,6 +63,25 @@ from app.seed.e2e_scripted_model import (
     E2E_SCRIPTED_PROVIDER,
     seed_e2e_scripted_model,
 )
+
+
+@pytest.mark.parametrize(
+    ("selector", "expected"),
+    [
+        ("E2E_TOKEN_USAGE_STREAM_ROOMS_RUNTIME_CLAIM", TOKEN_USAGE_CONTENT),
+        ("E2E_UNRECOGNIZED", "E2E scripted document model is ready."),
+        ("E2E_ERROR", "E2E scripted document model is ready."),
+    ],
+)
+def test_room_fixture_selects_only_known_scripts_without_editing_input(
+    selector: str, expected: str
+) -> None:
+    original = "Synthetic room assignment."
+    agent = SystemMessage(content=f"<rooms-acceptance-script>{selector}</rooms-acceptance-script>")
+    human = HumanMessage(content=original)
+    model = E2EScriptedChatModel()
+    assert model.invoke([agent, human]).content == expected
+    assert human.content == original
 
 
 def test_e2e_scripted_model_emits_execute_in_skill_tool_call() -> None:

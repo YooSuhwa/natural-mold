@@ -732,7 +732,8 @@ async def test_a_run_that_cannot_be_started_does_not_hold_its_worker_forever(
     run, _ = await _handed(db, monkeypatch)
     attempts: list[uuid.UUID] = []
 
-    async def refused(input_id: uuid.UUID) -> None:
+    async def refused(input_id: uuid.UUID, *, expected_run_id: uuid.UUID) -> None:
+        assert expected_run_id == run.id
         attempts.append(input_id)
 
     monkeypatch.setattr(conversation_run_queue_launch, "launch_claimed_input_here", refused)

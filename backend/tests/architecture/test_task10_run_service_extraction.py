@@ -180,13 +180,15 @@ async def test_create_run_observes_late_facade_active_run_patch(monkeypatch) -> 
         require_live=lambda _db: None,
         require_scope=lambda _scope: None,
         covers_conversation=lambda _cid: True,
-        cursor=SimpleNamespace(held_row=lambda _cls, _cid: held),
     )
 
     async def ensure_policy(_db: object, _proof: object, _target: object) -> tuple:
         return None, None, object()
 
     monkeypatch.setattr(conversation_run_creation, "live_proof", lambda _db: proof)
+    monkeypatch.setattr(
+        conversation_run_creation, "held_conversation", lambda _db, _cid, *, context: held
+    )
     monkeypatch.setattr(
         conversation_run_creation,
         "ensure_conversation_runtime_policy_from_locked_proof",

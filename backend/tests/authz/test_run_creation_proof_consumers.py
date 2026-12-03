@@ -27,6 +27,7 @@ POLICY_CALLERS = {
     "services/chat/chat_execution_preparation.py",
     "services/conversation_run_queue_persistence.py",
     "services/conversation_side_chat_service.py",
+    "services/room_assignment_inbox.py",
     "services/trigger_conversation_runtime.py",
     # 순번 23 W2a: a workflow agent step's internal conversation, like an API thread.
     "workflows/agent_step.py",
@@ -77,8 +78,24 @@ def test_rejects_late_or_unlisted_create_run_consumer() -> None:
 
 def test_acceptance_and_creation_ingresses_take_proof_first() -> None:
     acceptance = "services/agent_execution_acceptance.py"
-    assert _first_call_line(acceptance, "accept_owned_execution", "acquire_execution_proof") < (
-        _first_call_line(acceptance, "accept_owned_execution", "_validated_envelope")
+    for entry in ("accept_owned_execution", "_admit_room_execution"):
+        assert _first_call_line(acceptance, entry, "acquire_execution_proof") < _first_call_line(
+            acceptance, entry, "_accept_execution"
+        )
+    assert (
+        _first_call_line(acceptance, "_admit_room_execution", "acquire_execution_proof")
+        < _first_call_line(acceptance, "_admit_room_execution", "issue_room_run_admission")
+        < _first_call_line(acceptance, "_admit_room_execution", "_accept_execution")
+    )
+    assert _first_call_line(acceptance, "_accept_execution", "_validated_envelope") < (
+        _first_call_line(acceptance, "_accept_execution", "create_run_from_locked_proof")
+    )
+    delivery = "services/room_assignment_inbox.py"
+    assert (
+        _first_call_line(delivery, "deliver_room_input", "lock_room_command")
+        < _first_call_line(delivery, "deliver_room_input", "room_context_for_assignment")
+        < _first_call_line(delivery, "deliver_room_input", "ensure_conversation_runtime_policy")
+        < _first_call_line(delivery, "deliver_room_input", "post_to_inbox")
     )
     for path, function, gate in (
         ("services/agent_creation_service.py", "create_agent", "require_execution_prefix"),

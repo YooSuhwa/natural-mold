@@ -74,6 +74,7 @@ def _cfg(plan: Any) -> SimpleNamespace:
         caller_user_id=str(TEST_USER_ID),
         agent_owner_user_id=None,
         user_id=None,
+        room_execution=None,
     )
 
 
@@ -113,6 +114,11 @@ def test_legacy_runs_keep_their_middleware_list(monkeypatch: pytest.MonkeyPatch)
     assert with_connection_guard(middleware, _cfg(None), [], mode="interrupt") is middleware
     (_, guard) = with_connection_guard(middleware, _cfg(_plan()), [], mode="refuse")
     assert isinstance(guard, ConnectionGuardMiddleware) and guard.policy.mode == "refuse"
+    assert guard.policy.notify_connection_owners
+    room_cfg = _cfg(_plan())
+    room_cfg.room_execution = object()
+    [room_guard] = with_connection_guard([], room_cfg, [], mode="interrupt")
+    assert not room_guard.policy.notify_connection_owners
 
 
 async def test_the_policy_maps_bound_tools_exclusions_and_fresh_checks(

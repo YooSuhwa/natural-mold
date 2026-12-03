@@ -23,6 +23,8 @@ CALLERS = {
     "post_to_inbox": {
         "conversation_runs/inbox:admit_inbox_post",
         "services/ag_ui_start:accept_start",
+        "services/room_assignment_inbox:deliver_room_input",
+        "services/room_work_resume:admit_room_resume",
     },
     "admit_inbox_post": {
         "async_tasks/results:deliver_result",
@@ -37,8 +39,11 @@ CALLERS = {
     },
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
     "admit_private_delivery": {
+        "approvals/room_waits:decide_room_approval",
+        "approvals/room_questions:answer_room_connection",
         "conversation_runs/commands:store_command",
         "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
+        "services/room_work_resume:admit_room_resume",
     },
     "seal_ag_ui_delivery": {
         "services/ag_ui_accept_resume:accept_resume",
@@ -67,6 +72,7 @@ FIRST_WRITERS = {
     "_record_post": {"conversation_runs/inbox:post_to_inbox"},
     "_post_agent_input": {"conversation_runs/inbox:_record_post"},
     "ConversationRunInput": {
+        "conversation_gate/room_delivery:record_room_input",
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
         "services/conversation_run_queue_persistence:persist_direct_input",
         "services/conversation_goal_worker:enqueue_reserved_followup",
@@ -83,7 +89,10 @@ FIRST_WRITERS = {
         "services/conversation_run_queue_persistence:enqueue_input",
         "services/conversation_run_steer_rollover:queue_at_end",
     },
-    "persist_direct_input": {"conversation_runs/inbox:_record_post"},
+    "persist_direct_input": {
+        "conversation_runs/inbox:_record_post",
+        "services/room_work_resume:record_room_resume_input",
+    },
     "admit_steer": {"conversation_runs/inbox:_record_post"},
     "admit_agent_steer": {"conversation_runs/inbox:_post_agent_input"},
     "input_payload=": {
@@ -117,7 +126,10 @@ COLUMN_OWNERS = {
     "lines": {"MemoryProfileDoc"},
 }
 DEFERRED_SURFACES = {
-    "Conversation": {"services/chat/chat_execution_preparation:create_conversation"},
+    "Conversation": {
+        "services/chat/chat_execution_preparation:create_conversation",
+        "services/room_assignment_inbox:_bind_attempt",
+    },
     "title=": {
         "services/chat/conversation_mutations:update_conversation",
         "services/chat/conversation_mutations:maybe_set_auto_title",
@@ -152,12 +164,20 @@ DEFERRED_SURFACES = {
     "AgentTriggerRun": {"services/trigger_schedule_service:start_trigger_run"},
     "input_message=": {"services/trigger_control_service:update_trigger"},
     "inputs=": {"workflows/starts:update_schedule"},
-    "InputRespondParams": {"approvals/inbox:_respond", "workflows/chat_resume:resume_one"},
+    "InputRespondParams": {
+        "approvals/inbox:_respond",
+        "approvals/room_waits:load_room_resume",
+        "approvals/room_questions:load_room_answer",
+        "workflows/chat_resume:resume_one",
+    },
     "store_respond": {"services/conversation_resume_execution:resume_conversation"},
     "reason=": {
         "approvals/registrations:decide",
         "approvals/emergency:_cancel_approvals",
         "approvals/inbox:close",
+        "approvals/room_waits:cancel_assignment_approvals",
+        "approvals/room_waits:retire_other_room_slots",
+        "approvals/room_waits:retire_unresumable",
         "approvals/registrations:cancel_pending",
         "approvals/registrations:cancel_pending_row",
         "approvals/service:claim",

@@ -660,6 +660,27 @@ async def test_stream_estimated_cost():
     assert abs(end_data["usage"]["estimated_cost"] - 0.025) < 0.0001
 
 
+@pytest.mark.asyncio
+async def test_stream_drops_price_of_an_earlier_partial_snapshot():
+    prefix = _make_ai_chunk("a", usage_metadata={"input_tokens": 2, "output_tokens": 0})
+    final = _make_ai_chunk("b", usage_metadata={"input_tokens": 2, "output_tokens": 3})
+    sink = {}
+    events = [
+        event
+        async for event in stream_agent_response(
+            MockAgent([(prefix, {}), (final, {})]),
+            [],
+            {},
+            cost_per_input_token=0.2,
+            usage_sink=sink,
+        )
+    ]
+    end = next(event for event in events if "message_end" in event)
+    usage = json.loads(end.split("data: ")[1].strip())["usage"]
+    assert usage["completion_tokens"] == sink["completion_tokens"] == 3
+    assert "estimated_cost" not in usage and "estimated_cost" not in sink
+
+
 # ---------------------------------------------------------------------------
 # stream_agent_response — incomplete JSON buffer flush
 # ---------------------------------------------------------------------------

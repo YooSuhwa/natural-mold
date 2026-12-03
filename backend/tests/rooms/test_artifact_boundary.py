@@ -18,7 +18,7 @@ from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.schemas.artifact import ArtifactSummary
 from app.schemas.chat_resource_context import ChatResourceReference
-from app.services import artifact_service, share_service
+from app.services import artifact_service, share_service, trace_storage
 from app.services.artifact_storage import get_artifact_storage_backend
 from app.services.chat_resource_context_errors import ResourceContextNotFoundError
 from app.services.chat_resource_context_sources import (
@@ -26,6 +26,8 @@ from app.services.chat_resource_context_sources import (
     ResourceContextScope,
     load_artifact_source,
 )
+from app.services.conversation_run_creation_persistence import finalize_run_outputs_for_status
+from app.services.conversation_stream_persistence import finalize_trace
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.test_independent_job_authority import delegation as delegation
 from tests.authz.unit_scope_fixture import unit_context
@@ -109,6 +111,58 @@ async def files(
         await record(tmp_path / "personal", context, cid, agent_id, uuid4(), "personal.md"),
         await record(tmp_path / "hidden", context, other.id, agent_id, uuid4(), "internal.csv"),
     )
+
+
+@pytest.mark.parametrize("worker_finalizes", [True, False])
+async def test_terminal_room_trace_keeps_personal_artifacts_untouched(
+    db: AsyncSession, files: tuple[ArtifactSummary, ArtifactSummary], worker_finalizes: bool
+) -> None:
+    personal, hidden = files
+    room = await db.get_one(Conversation, hidden.conversation_id)
+    room.source = ROOM_SOURCE
+    actor = unit_context(TEST_USER_ID)
+    for file in (personal, hidden):
+        run = ConversationRun(
+            id=UUID(file.assistant_msg_id),
+            conversation_id=file.conversation_id,
+            agent_id=file.agent_id,
+            user_id=actor.user_id,
+            org_id=actor.org_id,
+            tenant_id=actor.tenant_id,
+            source="chat",
+            run_source="CHAT",
+            status="failed",
+        )
+        db.add(run)
+        await trace_storage.append_events(
+            db,
+            conversation_id=file.conversation_id,
+            assistant_msg_id=file.assistant_msg_id,
+            events_chunk=[{"id": str(uuid4()), "event": "status", "data": {}}],
+        )
+        await db.commit()
+        message_id = str(uuid4())
+        if worker_finalizes:
+            await finalize_trace(
+                file.conversation_id,
+                file.assistant_msg_id,
+                [],
+                [message_id],
+                [],
+                success=False,
+                run_status="failed",
+                tenant=actor,
+            )
+        else:
+            await finalize_run_outputs_for_status(db, run, "failed")
+            await db.commit()
+        artifact = await db.get_one(ConversationArtifact, file.id, populate_existing=True)
+        assert artifact.status == ("ready" if file is hidden else "failed")
+        assert artifact.linked_message_ids == (
+            [message_id] if file is personal and worker_finalizes else file.linked_message_ids
+        )
+        trace = await trace_storage.get_trace_by_msg_id(db, file.assistant_msg_id)
+        assert trace is not None and trace.status == "failed"
 
 
 async def test_room_file_omitted_before_library_pagination_and_denied_by_id(
