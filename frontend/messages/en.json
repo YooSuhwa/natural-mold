@@ -9421,6 +9421,8 @@
     }
   },
   "roomThread": {
+    "missingMessage": "This message is unavailable. Your reading position has been restored.",
+    "firstUnread": "Unread messages start here",
     "title": "Thread",
     "close": "Back to room conversation",
     "replies": "Thread replies",

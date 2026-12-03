@@ -164,6 +164,7 @@ export function useRoomReadVisibility(
     const mutations = new MutationObserver(sync)
     mutations.observe(viewport, { subtree: true, childList: true })
     const clearDwell = () => dwell.clear()
+    viewport.addEventListener('room-view-settled', focusChanged, { signal })
     viewport.addEventListener('scroll', clearDwell, { signal, passive: true })
     document.addEventListener('visibilitychange', focusChanged, { signal })
     document.addEventListener('focusin', focusChanged, { signal })

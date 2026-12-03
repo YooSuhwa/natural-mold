@@ -28,6 +28,7 @@ import { roomReplyRouting } from '../room/room-composer-routing'
 import { RoomComposer } from '../room/room-composer'
 import type { RoomComposerHandle, RoomPostDraft } from '../room/room-composer-types'
 import type { useRoomDeleteWork } from '../room/room-delete-work'
+import { useRoomViewRestore } from '../room/room-view-restore'
 import { useRoomReadVisibility } from '../room/room-read-visibility'
 import { RoomMessageRow, type RoomMessageRowProps } from '../room/room-rows'
 
@@ -40,6 +41,7 @@ interface TimelineProps {
   onFollowup: NonNullable<RoomMessageRowProps['onFollowup']>
   renderInlineWait: NonNullable<RoomMessageRowProps['renderInlineWait']>
   loadOlder: () => Promise<void>
+  loadNewer: () => Promise<void>
   renderAssignment: (
     assignmentId: string,
     assignment: RoomTimelineAssignment | undefined,
@@ -73,11 +75,16 @@ export function RoomTimeline({
   onFollowup,
   renderInlineWait,
   loadOlder,
+  loadNewer,
   renderAssignment,
 }: TimelineProps) {
   const t = useTranslations('roomChat')
   const label = useRoomParticipantLabel()
   const root = useRef<HTMLDivElement>(null)
+  useRoomViewRestore(root, room.location_scope, state.entryAnchor)
+  const [loadingNewer, setLoadingNewer] = useState(false)
+  const [newerFailed, setNewerFailed] = useState(false)
+  const navigation = useTranslations('roomThread')
   useRoomReadVisibility(root, room.id, state.cursor, state.status === 'ready')
   const composer = useRef<RoomComposerHandle>(null)
   const [replyId, setReplyId] = useState<string | null>(null)
@@ -170,12 +177,14 @@ export function RoomTimeline({
               : 'moldy-panel flex min-h-0 min-w-0 flex-1 flex-col'
           }
         >
+          {state.entryMissing && <p role="status">{navigation('missingMessage')}</p>}
           <MoldyChatView
             preset="room"
             runtime={runtime}
             threadProps={{
               transcriptLabel: t('timeline'),
-              roomLatestMessageId: state.messages.at(-1)?.id,
+              roomLatestMessageId: state.afterCursor ? undefined : state.messages.at(-1)?.id,
+              roomEntryAnchored: Boolean(state.entryAnchor),
               ...(state.nextCursor && {
                 loadOlderHistory: async () => {
                   try {
@@ -238,45 +247,63 @@ export function RoomTimeline({
                 if (!message) return null
                 const target = { messageId: id, expectedVersion: message.version }
                 return (
-                  <RoomMessageRow
-                    roomId={room.id}
-                    message={message}
-                    participants={state.participants}
-                    assignments={state.assignments}
-                    items={state.items}
-                    replyTarget={message.replyToId ? messageById.get(message.replyToId) : undefined}
-                    onReply={canPost ? reply : undefined}
-                    onMention={canPost ? mention : undefined}
-                    onJumpMessage={focusMessage}
-                    onOpenThread={openThread}
-                    onOpenAssignment={openAssignment}
-                    onOpenFile={setFileId}
-                    onEdit={
-                      canPost
-                        ? (_, text, key) => submit({ operation: 'room_edit', ...target, text }, key)
-                        : undefined
-                    }
-                    onDelete={canPost ? deleteWork.removeMessage : undefined}
-                    renderInlineWait={renderInlineWait}
-                    onHide={
-                      canPost
-                        ? (_, reason, key) =>
-                            submit({ operation: 'room_hide', ...target, reason }, key)
-                        : undefined
-                    }
-                    onCancelAssignment={
-                      canPost
-                        ? (a, key) => submit({ operation: 'room_cancel', assignmentId: a.id }, key)
-                        : undefined
-                    }
-                    onFollowup={canRequest ? onFollowup : undefined}
-                    onRequestAgain={
-                      canRequest
-                        ? (a, key) =>
-                            submit({ operation: 'room_retry', ...target, assignmentId: a.id }, key)
-                        : undefined
-                    }
-                  />
+                  <>
+                    {state.firstUnreadId === id && (
+                      <div
+                        role="separator"
+                        aria-label={navigation('firstUnread')}
+                        className="border-t text-sm text-muted-foreground"
+                      >
+                        {navigation('firstUnread')}
+                      </div>
+                    )}
+                    <RoomMessageRow
+                      roomId={room.id}
+                      message={message}
+                      participants={state.participants}
+                      assignments={state.assignments}
+                      items={state.items}
+                      replyTarget={
+                        message.replyToId ? messageById.get(message.replyToId) : undefined
+                      }
+                      onReply={canPost ? reply : undefined}
+                      onMention={canPost ? mention : undefined}
+                      onJumpMessage={focusMessage}
+                      onOpenThread={openThread}
+                      onOpenAssignment={openAssignment}
+                      onOpenFile={setFileId}
+                      onEdit={
+                        canPost
+                          ? (_, text, key) =>
+                              submit({ operation: 'room_edit', ...target, text }, key)
+                          : undefined
+                      }
+                      onDelete={canPost ? deleteWork.removeMessage : undefined}
+                      renderInlineWait={renderInlineWait}
+                      onHide={
+                        canPost
+                          ? (_, reason, key) =>
+                              submit({ operation: 'room_hide', ...target, reason }, key)
+                          : undefined
+                      }
+                      onCancelAssignment={
+                        canPost
+                          ? (a, key) =>
+                              submit({ operation: 'room_cancel', assignmentId: a.id }, key)
+                          : undefined
+                      }
+                      onFollowup={canRequest ? onFollowup : undefined}
+                      onRequestAgain={
+                        canRequest
+                          ? (a, key) =>
+                              submit(
+                                { operation: 'room_retry', ...target, assignmentId: a.id },
+                                key,
+                              )
+                          : undefined
+                      }
+                    />
+                  </>
                 )
               },
               composer: canPost ? (
@@ -314,6 +341,27 @@ export function RoomTimeline({
               ),
             }}
           />
+          {state.afterCursor && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loadingNewer}
+              onClick={async () => {
+                setLoadingNewer(true)
+                setNewerFailed(false)
+                try {
+                  await loadNewer()
+                } catch {
+                  setNewerFailed(true)
+                } finally {
+                  setLoadingNewer(false)
+                }
+              }}
+            >
+              {navigation('newer')}
+            </Button>
+          )}
+          {newerFailed && <p role="status">{navigation('unavailable')}</p>}
         </div>
         {location.thread && (
           <div ref={panelRegion} className="h-full min-w-0 flex-1">
@@ -322,6 +370,7 @@ export function RoomTimeline({
               roomId={room.id}
               threadId={location.thread}
               anchor={location.message}
+              locationScope={room.location_scope}
               live={state}
               canPost={canPost}
               close={() => changeRoomLayer(room.id, 'thread', null)}

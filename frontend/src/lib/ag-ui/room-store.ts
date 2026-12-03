@@ -32,6 +32,10 @@ export interface RoomTimelineState {
   readonly progress: readonly RoomTimelineProgress[]
   readonly participants: readonly RoomRosterEntry[]
   readonly cursor: string | null
+  readonly afterCursor?: string | null
+  readonly entryAnchor?: { id: string; offset: number }
+  readonly entryMissing?: boolean
+  readonly firstUnreadId?: string
   readonly nextCursor: string | null
   readonly status: RoomReadStatus
   readonly resetGeneration: number
@@ -74,6 +78,7 @@ function applyVersions<T extends { id: string; version: number }>(
 /** Scoped to one mounted room or one expanded assignment, with no draft persistence. */
 export class RoomTimelineStore {
   private state = empty(0, 'connecting')
+  private readonly liveTail = new Map<string, RoomTimelineMessage>()
   private readonly retiredProgressIds = new Set<string>()
   private readonly listeners = new Set<() => void>()
   constructor(
@@ -99,11 +104,16 @@ export class RoomTimelineStore {
   }
 
   clear(status: RoomReadStatus): void {
+    this.liveTail.clear()
     this.retiredProgressIds.clear()
     this.publish(empty(this.state.resetGeneration + 1, status))
   }
 
-  replace(page: RoomPage): void {
+  replace(
+    page: RoomPage,
+    entry?: { anchor?: { id: string; offset: number }; missing?: boolean },
+  ): void {
+    this.liveTail.clear()
     this.retiredProgressIds.clear()
     this.publish({
       progress: this.projectProgress([], page.progress, page),
@@ -112,6 +122,10 @@ export class RoomTimelineStore {
       items: page.items,
       participants: page.participants,
       cursor: page.cursor,
+      afterCursor: page.afterCursor,
+      firstUnreadId: page.firstUnreadId,
+      entryAnchor: entry?.anchor,
+      entryMissing: entry?.missing,
       nextCursor: page.nextCursor,
       status: 'ready',
       resetGeneration: this.state.resetGeneration,
@@ -127,6 +141,31 @@ export class RoomTimelineStore {
       assignments: applyVersions(current.assignments, page.assignments),
       items: applyVersions(current.items, page.items),
       nextCursor: page.nextCursor,
+    })
+  }
+
+  append(page: RoomPage): void {
+    const current = this.state
+    let messages = applyVersions(current.messages, page.messages)
+    const updates: RoomTimelineMessage[] = []
+    for (const historical of page.messages) {
+      const latest = this.liveTail.get(historical.id)
+      if (latest) {
+        updates.push(latest)
+        this.liveTail.delete(historical.id)
+      }
+    }
+    if (!page.afterCursor) {
+      updates.push(...this.liveTail.values())
+      this.liveTail.clear()
+    }
+    messages = applyVersions(messages, updates)
+    this.publish({
+      ...current,
+      messages,
+      assignments: applyVersions(current.assignments, page.assignments),
+      items: applyVersions(current.items, page.items),
+      afterCursor: page.afterCursor,
     })
   }
 
@@ -172,10 +211,16 @@ export class RoomTimelineStore {
   /** All domain frames and the final opaque cursor become visible in one notification. */
   apply(changes: readonly RoomChange[], cursor: string): void {
     const current = this.state
-    const messages = applyVersions(
-      current.messages,
-      changes.filter((c) => c.kind === 'message').map((c) => c.data),
-    )
+    const existing = new Set(current.messages.map((message) => message.id))
+    const updates: RoomTimelineMessage[] = []
+    for (const change of changes) {
+      if (change.kind !== 'message') continue
+      const row = change.data
+      if (!current.afterCursor || existing.has(row.id)) updates.push(row)
+      else if ((this.liveTail.get(row.id)?.version ?? 0) < row.version)
+        this.liveTail.set(row.id, row)
+    }
+    const messages = applyVersions(current.messages, updates)
     const assignments = applyVersions(
       current.assignments,
       changes.filter((c) => c.kind === 'assignment').map((c) => c.data),

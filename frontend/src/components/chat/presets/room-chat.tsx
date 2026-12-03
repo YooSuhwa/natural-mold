@@ -1,6 +1,9 @@
 'use client'
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { canonicalRoomId } from '@/features/rooms/room-id'
+import { roomViewLocation } from '@/lib/rooms/room-view-location'
+import { resolveRoomEntry } from './room-entry'
 import { LoaderCircleIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
@@ -15,6 +18,7 @@ import { RoomFilesPanel } from '@/features/rooms/components/room-files-panel'
 import { useRefreshRoomFiles } from '@/lib/hooks/use-room-files'
 import {
   loadOlderRoomMessages,
+  readRoomHistory,
   loadRoomInlineWait,
   observeRoom,
   submitRoomCommand,
@@ -29,7 +33,11 @@ import { RoomInlineWait } from '../room/room-inline-wait'
 import type { RoomAnswerHandler } from '../room/room-wait-answer'
 import { RoomTimeline } from './room-timeline'
 
-function useRoomObservation(roomId: string, assignmentId: string | null = null) {
+function useRoomObservation(
+  roomId: string,
+  assignmentId: string | null = null,
+  locationScope?: string | null,
+) {
   // Both callers key their component by the room or assignment. Observers never
   // reuse an authorized projection in a different scope.
   const [store] = useState(() => new RoomTimelineStore(roomId, assignmentId))
@@ -41,14 +49,28 @@ function useRoomObservation(roomId: string, assignmentId: string | null = null) 
     const signal =
       signalForOrgScope(currentOrgScope(), '/api/rooms', controller.signal) ?? controller.signal
     active.current = signal
-    void observeRoom(store, signal).catch(() => {
+    const location = locationScope && !assignmentId ? roomViewLocation(locationScope) : null
+    const params = new URLSearchParams(window.location.search)
+    const explicit =
+      !params.has('thread') && !params.has('panel')
+        ? canonicalRoomId(params.get('msg') ?? '')
+        : null
+    const enter = location
+      ? (signal: AbortSignal) =>
+          resolveRoomEntry(location, explicit, (id, firstUnread) =>
+            readRoomHistory(store, id ? { direction: 'around', value: id } : null, signal, {
+              firstUnread,
+            }),
+          )
+      : undefined
+    void observeRoom(store, signal, enter).catch(() => {
       if (!signal.aborted) store.clear('error')
     })
     return () => {
       active.current = null
       controller.abort()
     }
-  }, [store, attempt])
+  }, [store, attempt, roomId, assignmentId, locationScope])
   function retry() {
     store.clear('connecting')
     setAttempt((value) => value + 1)
@@ -125,6 +147,7 @@ function useRoomObservation(roomId: string, assignmentId: string | null = null) 
     answerWait,
     inspectWait,
     loadOlder: () => loadOlderRoomMessages(store, signal()),
+    loadNewer: () => loadOlderRoomMessages(store, signal(), 'after'),
   }
 }
 
@@ -210,7 +233,11 @@ export function RoomChat({
   room: RoomDetail
   surface?: 'chat' | 'files'
 }) {
-  const observation = useRoomObservation(room.id)
+  const observation = useRoomObservation(
+    room.id,
+    null,
+    surface === 'chat' ? room.location_scope : undefined,
+  )
   const status = observation.state.status
   return (
     <RoomFileSelectionProvider
@@ -295,6 +322,7 @@ function RoomChatSurface({
           ) : null
         }
         loadOlder={loadOlder}
+        loadNewer={observation.loadNewer}
         renderAssignment={(assignmentId, assignment, onClose, onOpenFile) => (
           <ObservedAssignment
             key={assignmentId}

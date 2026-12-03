@@ -84,6 +84,7 @@ export interface AssistantThreadProps {
   enableRunSteer?: boolean
   conversationId?: string
   variant?: 'default' | 'builder' | 'room'
+  roomEntryAnchored?: boolean
   roomLatestMessageId?: string
   renderRoomMessage?: (id: string) => ReactNode
   builderModelLabel?: string
@@ -126,6 +127,7 @@ export function AssistantThread({
   conversationId,
   variant = 'default',
   renderRoomMessage,
+  roomEntryAnchored,
   roomLatestMessageId,
   builderModelLabel,
   builderAgentSubtitle,
@@ -147,7 +149,7 @@ export function AssistantThread({
   const isBuilder = variant === 'builder'
   const isRoom = variant === 'room'
   const [isViewportAtBottom, setIsViewportAtBottom] = useState(true)
-  const roomFollowsLatest = useRef(true)
+  const roomFollowsLatest = useRef(!roomEntryAnchored)
   const handleViewportScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const nextIsAtBottom = isThreadViewportAtBottom(event.currentTarget)
     roomFollowsLatest.current = nextIsAtBottom

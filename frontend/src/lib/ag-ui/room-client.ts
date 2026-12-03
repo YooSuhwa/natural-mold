@@ -12,7 +12,7 @@ import {
   RoomSnapshotRequired,
 } from './room-observation'
 import type { RoomReadScope, RoomTimelineStore } from './room-store'
-import type { RoomTimelineItem } from './room-types'
+import type { RoomPage, RoomTimelineItem } from './room-types'
 
 function roomPath(roomId: string): string {
   return `/api/rooms/${encodeURIComponent(roomId)}`
@@ -78,13 +78,29 @@ function verifiedStream(response: Response, signal: AbortSignal) {
   })
 }
 
-async function observeOnce(store: RoomTimelineStore, path: string, signal: AbortSignal) {
+type RoomEntryLoader = (signal: AbortSignal) => Promise<{
+  page: RoomPage
+  anchor?: { id: string; offset: number }
+  missing?: boolean
+}>
+
+async function observeOnce(
+  store: RoomTimelineStore,
+  path: string,
+  signal: AbortSignal,
+  enter?: RoomEntryLoader,
+) {
   let cursor = store.getSnapshot().cursor
   if (!cursor) {
-    const snapshot = await checkedGet(`${path}/snapshot`, signal, 'application/json')
-    const page = readRoomPage(store, await snapshot.json())
+    const entry = enter ? await enter(signal) : undefined
+    const page =
+      entry?.page ??
+      readRoomPage(
+        store,
+        await (await checkedGet(`${path}/snapshot`, signal, 'application/json')).json(),
+      )
     signal.throwIfAborted()
-    store.replace(page)
+    store.replace(page, entry)
     cursor = page.cursor
   }
   const query = new URLSearchParams({ after: cursor })
@@ -129,7 +145,11 @@ interface ActiveReader {
 const readers = new WeakMap<RoomTimelineStore, ActiveReader>()
 
 /** Observe the public timeline or one expanded assignment, pinned to this org generation. */
-export async function observeRoom(store: RoomTimelineStore, lifetime: AbortSignal): Promise<void> {
+export async function observeRoom(
+  store: RoomTimelineStore,
+  lifetime: AbortSignal,
+  enter?: RoomEntryLoader,
+): Promise<void> {
   readers.get(store)?.lifetime.abort()
   const local = new AbortController()
   const active: ActiveReader = { lifetime: local }
@@ -150,7 +170,7 @@ export async function observeRoom(store: RoomTimelineStore, lifetime: AbortSigna
       const cursor = store.getSnapshot().cursor
       let retryAfter = 0
       try {
-        await observeOnce(store, path, anySignal([signal, connection.signal]))
+        await observeOnce(store, path, anySignal([signal, connection.signal]), enter)
       } catch (error) {
         if (signal.aborted) return
         if (error instanceof RoomReadDenied) {
@@ -242,9 +262,12 @@ export async function reportRoomRead(
 export async function loadOlderRoomMessages(
   store: RoomTimelineStore,
   lifetime: AbortSignal,
+  direction: 'before' | 'after' = 'before',
 ): Promise<void> {
   const initial = store.getSnapshot()
-  if (!initial.nextCursor || store.assignmentId) return
+  const cursor = direction === 'before' ? 'nextCursor' : 'afterCursor'
+  const position = initial[cursor]
+  if (!position || store.assignmentId) return
   const path = observationPath(store)
   const active = readers.get(store)
   const local = active ? anySignal([lifetime, active.lifetime.signal]) : lifetime
@@ -252,14 +275,13 @@ export async function loadOlderRoomMessages(
   const stillCurrent = () =>
     !signal.aborted &&
     store.getSnapshot().resetGeneration === initial.resetGeneration &&
-    store.getSnapshot().nextCursor === initial.nextCursor
+    store.getSnapshot()[cursor] === position
   try {
-    const page = await readRoomHistory(
-      store,
-      { direction: 'before', value: initial.nextCursor },
-      signal,
-    )
-    if (stillCurrent()) store.prepend(page)
+    const page = await readRoomHistory(store, { direction, value: position }, signal)
+    if (stillCurrent()) {
+      if (direction === 'before') store.prepend(page)
+      else store.append(page)
+    }
   } catch (error) {
     if (!stillCurrent()) return
     if (error instanceof RoomReadDenied) {

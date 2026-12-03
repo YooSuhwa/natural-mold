@@ -23,9 +23,16 @@ export function changeRoomLayer(roomId: string, layer: Layer, target: string | n
   if (layer === 'thread') url.searchParams.delete('panel')
   url.searchParams.delete('msg')
   const href = url.pathname + url.search + url.hash
+  const visit = window.history.state?.moldyRoomVisit
+  const sameVisit = typeof visit === 'string' ? { moldyRoomVisit: visit } : {}
   if (target && !previous)
-    window.history.pushState({ [entryKey]: { room: roomId, layer } }, '', href)
-  else window.history.replaceState(entry && target ? { [entryKey]: entry } : null, '', href)
+    window.history.pushState({ ...sameVisit, [entryKey]: { room: roomId, layer } }, '', href)
+  else
+    window.history.replaceState(
+      entry && target ? { ...sameVisit, [entryKey]: entry } : sameVisit,
+      '',
+      href,
+    )
 }
 
 export function useRoomPanelLocation() {

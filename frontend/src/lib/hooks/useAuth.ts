@@ -1,5 +1,6 @@
 'use client'
 
+import { clearRoomLocations } from '@/lib/rooms/room-view-location'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
@@ -74,6 +75,7 @@ export function useLogout() {
     // Always clear local state, even if the network call fails — server will
     // GC the orphaned refresh row eventually, and the user expects to be out.
     onSettled: () => {
+      clearRoomLocations()
       csrfStore.clear()
       resetRefreshBackoff()
       resetSessionExpiredFlag()

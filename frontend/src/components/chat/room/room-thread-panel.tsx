@@ -4,6 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ArrowLeftIcon } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
+import { resolveRoomEntry } from '../presets/room-entry'
+import { roomViewLocation, type RoomAnchor } from '@/lib/rooms/room-view-location'
+import { useRoomViewRestore } from './room-view-restore'
 import { readThreadPage } from '../presets/room-history-access'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type { RoomPage, RoomTimelineAssignment, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
@@ -14,6 +17,7 @@ type Direction = 'before' | 'after' | 'around'
 interface Props {
   roomId: string
   threadId: string
+  locationScope?: string | null
   anchor: string | null
   live: RoomTimelineState
   canPost: boolean
@@ -31,6 +35,7 @@ export function RoomThreadPanel({
   roomId,
   threadId,
   anchor,
+  locationScope,
   live,
   canPost,
   close,
@@ -42,13 +47,13 @@ export function RoomThreadPanel({
   const [page, setPage] = useState<RoomPage | null>(null)
   const [origin, setOrigin] = useState<RoomTimelineMessage | undefined>()
   const [failure, setFailure] = useState(false)
-  const [request, setRequest] = useState<{ direction: Direction; value: string } | null>(
-    anchor ? { direction: 'around', value: anchor } : null,
-  )
+  const [request, setRequest] = useState<{ direction: Direction; value: string } | null>(null)
+  const [entry, setEntry] = useState<RoomAnchor>()
   const [targetId, setTargetId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const root = useRef<HTMLElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  useRoomViewRestore(root, locationScope, entry, threadId)
   useRoomReadVisibility(
     root,
     roomId,
@@ -59,8 +64,28 @@ export function RoomThreadPanel({
 
   useEffect(() => {
     const controller = new AbortController()
-    void readThreadPage(roomId, threadId, request, controller.signal)
-      .then(async (result) => {
+    const reader = (id?: string, firstUnread?: boolean) =>
+      readThreadPage(
+        roomId,
+        threadId,
+        id ? { direction: 'around', value: id } : null,
+        controller.signal,
+        { firstUnread },
+      )
+    const initial =
+      !request && locationScope
+        ? resolveRoomEntry(roomViewLocation(locationScope, threadId), anchor, reader)
+        : null
+    void (
+      initial ??
+      readThreadPage(
+        roomId,
+        threadId,
+        request ?? (anchor ? { direction: 'around', value: anchor } : null),
+        controller.signal,
+      ).then((page) => ({ page, anchor: undefined }))
+    )
+      .then(async ({ page: result, anchor: restore }) => {
         const root =
           result.messages.find((m) => m.id === threadId) ??
           (
@@ -73,6 +98,7 @@ export function RoomThreadPanel({
             )
           ).messages[0]
         if (controller.signal.aborted) return
+        setEntry(restore)
         setOrigin(root)
         setPage(result)
         setFailure(false)
@@ -87,9 +113,9 @@ export function RoomThreadPanel({
         }
       })
     return () => controller.abort()
-  }, [roomId, threadId, request])
+  }, [roomId, threadId, request, locationScope, anchor])
   useLayoutEffect(() => {
-    if (!page || !scroller.current) return
+    if (!page || !scroller.current || entry) return
     const region = scroller.current
     if (request?.direction === 'around') {
       const row = region.querySelector<HTMLElement>(
@@ -98,7 +124,7 @@ export function RoomThreadPanel({
       if (row)
         region.scrollTop += row.getBoundingClientRect().top - region.getBoundingClientRect().top
     } else region.scrollTop = request?.direction === 'after' ? 0 : region.scrollHeight
-  }, [page, request])
+  }, [page, request, entry])
   function go(direction: Direction, value: string | null | undefined) {
     if (!value) return
     setLoading(true)
