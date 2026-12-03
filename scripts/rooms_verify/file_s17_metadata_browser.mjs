@@ -163,7 +163,7 @@ export async function verifyResultAttribution({
   assert.equal(owner.related_assignment_id, assignmentId)
   assert.equal(member.source_kind, 'shared_result')
   assert.equal(member.related_assignment_id, null)
-  const page = await requester.context.newPage()
+  const page = requester.page
   try {
     await openShelf(page, state.room_id)
     const preview = row(page, versionId)
@@ -200,7 +200,6 @@ export async function verifyResultAttribution({
       memberOriginAbsent: true,
     }
   } finally {
-    await page.close()
     await reader.page.bringToFront()
   }
 }

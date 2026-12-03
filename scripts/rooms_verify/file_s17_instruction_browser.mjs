@@ -45,7 +45,12 @@ export async function verifyInstructionFiles({ requester, manager, state, messag
     assert.equal(command.expectedVersion, expectedVersion)
     assert.deepEqual(command.fileVersionIds, pins)
     assert.equal(Object.hasOwn(command, 'fileVersionIds'), pins !== undefined)
-    const events = (await response.text())
+    const body = await manager.page.evaluate(
+      (id) => window.roomInstructionReceipts.get(id),
+      command.clientRequestId,
+    )
+    assert.equal(typeof body, 'string', 'Missing the instruction response consumed by the page')
+    const events = body
       .split(/\r?\n/)
       .filter((line) => line.startsWith('data:'))
       .map((line) => JSON.parse(line.slice(5)))
@@ -65,6 +70,22 @@ export async function verifyInstructionFiles({ requester, manager, state, messag
   }
 
   await Promise.all([overview(manager.page), overview(member)])
+  // Chromium can discard an SSE response from its debugging buffer after the client reads it.
+  // Observe the same finite command response in the page without submitting another command.
+  await manager.page.evaluate((url) => {
+    const fetch = window.fetch.bind(window)
+    window.roomInstructionReceipts = new Map()
+    window.fetch = async (...args) => {
+      const response = await fetch(...args)
+      if (response.url === url && response.ok && typeof args[1]?.body === 'string') {
+        const command = JSON.parse(args[1].body).forwardedProps?.moldy
+        if (command?.operation === 'room_instructions') {
+          window.roomInstructionReceipts.set(command.clientRequestId, response.clone().text())
+        }
+      }
+      return response
+    }
+  }, api.href + '/commands')
   await expect(edit).toBeVisible(timeout)
   await expect(member.getByRole('button', { name: '룸 지침 수정', exact: true })).toHaveCount(0)
   await edit.click()
