@@ -12,6 +12,7 @@ from app.agent_runtime.room_call_guard import RoomCallGuard
 from app.authz.conversation_agent_checks import bind_request_authz
 from app.authz.room_execution_scope import room_context_for_run
 from app.config import settings
+from app.conversation_gate.policy import read_admission_policy
 from app.dependencies import CurrentUser
 from app.exceptions import AppError
 from app.feature_settings import PROJECTS_ROOMS, ROOM_ALLOW_UNMEASURED_COST, with_feature
@@ -22,6 +23,7 @@ from app.models.room_work import RoomRequest
 from app.services.conversation_agent_context import resolve_agent_context
 from app.services.room_work import admit_room_request
 from app.services.room_work_budget import RoomBudgetExceeded
+from app.services.tenants.versioning import bump_timestamp
 from app.tenancy.attribution import attribute_run
 from tests.rooms.direct_work_fixture import direct_work_authz, make_direct_message
 from tests.rooms.room_execution_fixture import seed_unit_room_execution
@@ -74,7 +76,9 @@ async def test_running_room_sends_after_rollout_stop_until_cost_policy_refuses(
     assert (await provider.ainvoke("first call")).content == "first"
 
     tenant.settings = with_feature(tenant.settings, PROJECTS_ROOMS, False)
+    tenant.updated_at = bump_timestamp(tenant.updated_at)
     await db.commit()
+    assert (await read_admission_policy(db, tenant.id)).version != pending.policy_version
     with pytest.raises(AppError) as denied:
         await admit_room_request(db, rows.actor, message_id=pending.id, agent_ids=[rows.agent.id])
     assert denied.value.code == "ROOM_READ_ONLY"

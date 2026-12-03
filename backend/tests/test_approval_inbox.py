@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -12,7 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import inbox, service
-from app.dependencies import CurrentUser
+from app.dependencies import CurrentUser, get_db
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -33,6 +34,15 @@ from tests.conftest import TEST_USER_ID
 
 _START = "app.services.conversation_run_worker.start_conversation_run"
 APPROVE = {"decisions": [{"type": "approve"}, {"type": "approve"}]}
+
+
+async def test_inbox_error_propagates_through_request_session() -> None:
+    denial = inbox.InboxError("approval_not_found", "approval request not found", 404)
+    with pytest.raises(inbox.InboxError) as rejected:
+        async with asynccontextmanager(get_db)():
+            raise denial
+    assert rejected.value is denial
+    assert rejected.value.as_app_error().status == 404
 
 
 async def _request(

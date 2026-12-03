@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 EXPIRED_MESSAGE: Final = "승인 요청이 만료되어 실행하지 않았습니다."
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class InboxError(Exception):
     code: str
     message: str
