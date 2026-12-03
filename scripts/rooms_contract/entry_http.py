@@ -403,6 +403,8 @@ def accepts_expectation(row: Entry) -> bool:
         ("GET", "/api/rooms/{room_id}/agents/{agent_id}/assignments"),
     }:
         expected_refs = {"response.items[].thread_id"}
+    if row.operation == ("GET", "/api/rooms/{room_id}/work-items"):
+        expected_refs.add("response.items[].routing_choices.existing_thread.thread_id")
     if response_ids != expected_refs:
         return False
     if expected := APPROVALS.get(row.operation):

@@ -4898,6 +4898,49 @@
         ]
       }
     },
+    "/api/builder/{session_id}/room-return": {
+      "get": {
+        "operationId": "room_return_api_builder__session_id__room_return_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuilderRoomReturn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Room Return",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/conversations/page": {
       "get": {
         "operationId": "list_global_conversations_page_api_conversations_page_get",
@@ -38649,6 +38692,11 @@
           ],
           "title": "Error Message"
         },
+        "has_room_return": {
+          "default": false,
+          "title": "Has Room Return",
+          "type": "boolean"
+        },
         "id": {
           "format": "uuid",
           "title": "Id",
@@ -38728,6 +38776,117 @@
       "title": "BuilderConversationResponse",
       "type": "object"
     },
+    "BuilderRoomOrigin": {
+      "properties": {
+        "room_id": {
+          "format": "uuid",
+          "title": "Room Id",
+          "type": "string"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "room_id",
+        "task_id"
+      ],
+      "title": "BuilderRoomOrigin",
+      "type": "object"
+    },
+    "BuilderRoomReturn": {
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Id"
+        },
+        "confirmation_key": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Confirmation Key"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Message"
+        },
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "new_work_key": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "New Work Key"
+        },
+        "open": {
+          "title": "Open",
+          "type": "boolean"
+        },
+        "own_request": {
+          "title": "Own Request",
+          "type": "boolean"
+        },
+        "request_id": {
+          "format": "uuid",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "room_id": {
+          "format": "uuid",
+          "title": "Room Id",
+          "type": "string"
+        },
+        "task_id": {
+          "format": "uuid",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "room_id",
+        "task_id",
+        "request_id",
+        "agent_id",
+        "open",
+        "own_request",
+        "message_id",
+        "message"
+      ],
+      "title": "BuilderRoomReturn",
+      "type": "object"
+    },
     "BuilderSessionResponse": {
       "properties": {
         "agent_id": {
@@ -38784,6 +38943,11 @@
             }
           ],
           "title": "Error Message"
+        },
+        "has_room_return": {
+          "default": false,
+          "title": "Has Room Return",
+          "type": "boolean"
         },
         "id": {
           "format": "uuid",
@@ -38876,6 +39040,16 @@
             }
           ],
           "title": "Client Request Id"
+        },
+        "room_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/BuilderRoomOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "user_request": {
           "maxLength": 2000,
@@ -58291,7 +58465,8 @@
         "response_mode": {
           "enum": [
             "mention_only",
-            "suggest"
+            "suggest",
+            "automatic"
           ],
           "title": "Response Mode",
           "type": "string"
@@ -58439,7 +58614,8 @@
         "response_mode": {
           "enum": [
             "mention_only",
-            "suggest"
+            "suggest",
+            "automatic"
           ],
           "title": "Response Mode",
           "type": "string"
@@ -59354,6 +59530,87 @@
       "title": "RoomRosterEntry",
       "type": "object"
     },
+    "RoomRoutingChoices": {
+      "properties": {
+        "can_invite": {
+          "title": "Can Invite",
+          "type": "boolean"
+        },
+        "candidate_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Candidate Ids",
+          "type": "array"
+        },
+        "existing_task_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Existing Task Id"
+        },
+        "existing_thread": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomRoutingThread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "no_action_suggested": {
+          "default": false,
+          "title": "No Action Suggested",
+          "type": "boolean"
+        },
+        "recommended_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recommended Id"
+        }
+      },
+      "required": [
+        "candidate_ids",
+        "can_invite"
+      ],
+      "title": "RoomRoutingChoices",
+      "type": "object"
+    },
+    "RoomRoutingThread": {
+      "properties": {
+        "message_id": {
+          "format": "uuid",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "thread_id": {
+          "format": "uuid",
+          "title": "Thread Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "thread_id",
+        "message_id"
+      ],
+      "title": "RoomRoutingThread",
+      "type": "object"
+    },
     "RoomSummary": {
       "properties": {
         "activity": {
@@ -59418,7 +59675,8 @@
         "response_mode": {
           "enum": [
             "mention_only",
-            "suggest"
+            "suggest",
+            "automatic"
           ],
           "title": "Response Mode",
           "type": "string"
@@ -60310,7 +60568,8 @@
         "response_mode": {
           "enum": [
             "mention_only",
-            "suggest"
+            "suggest",
+            "automatic"
           ],
           "title": "Response Mode",
           "type": "string"
@@ -60387,6 +60646,11 @@
           ],
           "title": "Attempt No"
         },
+        "can_build_agent": {
+          "default": false,
+          "title": "Can Build Agent",
+          "type": "boolean"
+        },
         "can_retry": {
           "default": false,
           "title": "Can Retry",
@@ -60436,6 +60700,16 @@
           "format": "uuid",
           "title": "Request Id",
           "type": "string"
+        },
+        "routing_choices": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomRoutingChoices"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "target_id": {
           "format": "uuid",
