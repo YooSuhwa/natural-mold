@@ -16,7 +16,7 @@ import anyio
 
 from app.authz.client import AuthzUnavailable, CheckQuery, Consistency, ListQuery
 from app.authz.principal import Principal
-from app.authz.revocation_overlay import RevocationOverlay
+from app.authz.revocation_overlay import DbRevocationOverlay, RevocationOverlay
 from app.authz.service_types import (
     AuthzClient,
     AuthzMode,
@@ -120,9 +120,22 @@ class AuthzDecisions:
         deadline: float | None = None,
     ) -> set[Principal]:
         """Check many people on one object in the client's bounded OpenFGA batches."""
-        if not principals:
+        checks = [(p, permission, obj) for p in principals]
+        allowed = await self.permitted_checks(checks, consistency=consistency, deadline=deadline)
+        return {p for p, _, _ in allowed}
+
+    async def permitted_checks(
+        self,
+        checks: Sequence[tuple[Principal, str, str]],
+        *,
+        consistency: Consistency,
+        deadline: float | None = None,
+    ) -> set[tuple[Principal, str, str]]:
+        """Check different actors and objects in the client's bounded OpenFGA batches."""
+        unique = list(dict.fromkeys(checks))
+        if not unique:
             return set()
-        queries = [self._query(p, permission, obj) for p in principals]
+        queries = [self._query(*item) for item in unique]
         timeout = None if deadline is None else max(0.0, deadline - anyio.current_time())
         try:
             # A receipt may time out the external service without cancelling a database transaction.
@@ -130,11 +143,13 @@ class AuthzDecisions:
                 decisions = await self._consulted().batch_check(queries, consistency=consistency)
         except TimeoutError as error:
             raise AuthzUnavailable("batch_check") from error
-        permitted = set()
-        for principal, allowed in zip(principals, decisions, strict=True):
-            if allowed and not await self._revoked(principal, [obj]):
-                permitted.add(principal)
-        return permitted
+        allowed = {item for item, yes in zip(unique, decisions, strict=True) if yes}
+        allowed_pairs = {(p, obj) for p, _, obj in allowed}
+        if isinstance(self._overlay, DbRevocationOverlay):
+            vetoed = await self._overlay.blocked_pairs(allowed_pairs)
+        else:
+            vetoed = {(p, obj) for p, obj in allowed_pairs if await self._revoked(p, [obj])}
+        return {(p, permission, obj) for p, permission, obj in allowed if (p, obj) not in vetoed}
 
     async def _fga_batch(
         self,
