@@ -1,6 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { useApiErrorMessage } from '@/components/shared/api-error-state'
@@ -12,13 +13,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useUpdateRoom } from '@/lib/hooks/use-rooms'
+import { roomQueryKeys } from '@/lib/query-keys/rooms'
+import { useRoomsAvailability, useUpdateRoom } from '@/lib/hooks/use-rooms'
 import type { RoomDetail, RoomResponseMode } from '@/lib/types/room'
 
+import { RoomMetadataField } from './room-metadata-field'
+
+const fields = ['name', 'purpose', 'instructions'] as const
 const modes = ['mention_only', 'suggest'] as const
 
 export function RoomOverview({ room }: { room: RoomDetail }) {
   const t = useTranslations('roomDetail')
+  const client = useQueryClient()
+  const { orgId, userId } = useRoomsAvailability()
   const errorMessage = useApiErrorMessage()
   const update = useUpdateRoom(room.id)
   const canEdit = !room.archived_at && room.permissions.includes('can_edit_room')
@@ -36,14 +43,21 @@ export function RoomOverview({ room }: { room: RoomDetail }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <SettingsSectionCard title={t('purpose')}>
-        <p className="whitespace-pre-wrap break-words text-sm">
-          {room.purpose || t('emptyPurpose')}
-        </p>
-      </SettingsSectionCard>
-      <SettingsSectionCard title={t('instructions')}>
-        <p className="text-sm text-muted-foreground">{t('emptyInstructions')}</p>
-      </SettingsSectionCard>
+      {fields.map((field) => (
+        <RoomMetadataField
+          key={field}
+          room={room}
+          field={field}
+          onRefresh={async () => {
+            await Promise.all([
+              client.invalidateQueries({
+                queryKey: roomQueryKeys.query(orgId, userId, 'detail', room.id),
+              }),
+              client.invalidateQueries({ queryKey: roomQueryKeys.query(orgId, userId, 'list') }),
+            ])
+          }}
+        />
+      ))}
       <SettingsSectionCard title={t('responseMode')} description={t('modeDescription')}>
         {canEdit ? (
           <Select<RoomResponseMode>

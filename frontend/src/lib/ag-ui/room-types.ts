@@ -4,7 +4,13 @@ export type { RoomCommand, RoomCommandReceipt } from './room-command'
 
 const id = z.guid()
 const version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
-const optionalLabel = z.string().min(1).optional()
+function optional<T extends z.ZodType>(schema: T) {
+  return schema
+    .nullable()
+    .transform((value) => value ?? undefined)
+    .optional()
+}
+const optionalLabel = optional(z.string().min(1))
 const identityFields = {
   avatarRef: optionalLabel,
   roleLabel: optionalLabel,
@@ -16,7 +22,7 @@ const author = z
   .strictObject({
     v: z.literal(1),
     kind: z.enum(['user', 'agent', 'system', 'anonymous', 'unverified']),
-    id: id.optional(),
+    id: optional(id),
     displayName: optionalLabel,
     currentDisplayName: optionalLabel,
     ...identityFields,
@@ -26,7 +32,12 @@ const author = z
     if (value.kind === 'user' || value.kind === 'agent') {
       return Boolean(value.id && value.displayName) && (!value.isSelf || value.kind === 'user')
     }
-    return !value.isSelf && Object.keys(value).every((key) => ['v', 'kind', 'isSelf'].includes(key))
+    return (
+      !value.isSelf &&
+      Object.entries(value).every(
+        ([key, field]) => ['v', 'kind', 'isSelf'].includes(key) || field === undefined,
+      )
+    )
   })
 
 const participant = z.strictObject({
@@ -98,16 +109,13 @@ export const roomItem = z
       .string()
       .nullish()
       .transform((value) => value ?? null),
-    waitReason: z.enum(['approval', 'question', 'connection']).optional(),
-    fileVersionId: id.optional(),
+    waitReason: optional(z.enum(['approval', 'question', 'connection'])),
+    fileVersionId: optional(id),
     name: optionalLabel,
     mediaType: optionalLabel,
-    byteSize: z.number().int().nonnegative().optional(),
-    sha256: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/i)
-      .optional(),
-    createdAt: z.iso.datetime({ offset: true }).optional(),
+    byteSize: optional(z.number().int().nonnegative()),
+    sha256: optional(z.string().regex(/^[a-f0-9]{64}$/i)),
+    createdAt: optional(z.iso.datetime({ offset: true })),
     canPublish: z.boolean().optional(),
   })
   .refine((value) => !value.waitReason || value.kind === 'wait')

@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -82,7 +83,9 @@ export interface AssistantThreadProps {
   enableMessageQueue?: boolean
   enableRunSteer?: boolean
   conversationId?: string
-  variant?: 'default' | 'builder'
+  variant?: 'default' | 'builder' | 'room'
+  roomLatestMessageId?: string
+  renderRoomMessage?: (id: string) => ReactNode
   builderModelLabel?: string
   builderAgentSubtitle?: string
   composerHint?: ReactNode
@@ -122,6 +125,8 @@ export function AssistantThread({
   enableRunSteer = false,
   conversationId,
   variant = 'default',
+  renderRoomMessage,
+  roomLatestMessageId,
   builderModelLabel,
   builderAgentSubtitle,
   composerHint,
@@ -140,9 +145,12 @@ export function AssistantThread({
     'idle',
   )
   const isBuilder = variant === 'builder'
+  const isRoom = variant === 'room'
   const [isViewportAtBottom, setIsViewportAtBottom] = useState(true)
+  const roomFollowsLatest = useRef(true)
   const handleViewportScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const nextIsAtBottom = isThreadViewportAtBottom(event.currentTarget)
+    roomFollowsLatest.current = nextIsAtBottom
     setIsViewportAtBottom((current) => (current === nextIsAtBottom ? current : nextIsAtBottom))
   }, [])
   const dynamicContextValue = useMemo<AssistantThreadDynamicContextValue>(
@@ -175,6 +183,12 @@ export function AssistantThread({
   )
   const [searchQuery, setSearchQuery] = useState<string | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    if (isRoom && roomLatestMessageId && roomFollowsLatest.current && viewport) {
+      viewport.scrollTop = viewport.scrollHeight
+    }
+  }, [isRoom, roomLatestMessageId])
   const openTranscriptSearch = useCallback(
     async (query: string) => {
       if (loadOlderHistory && !olderHistoryDisabled) {
@@ -209,20 +223,27 @@ export function AssistantThread({
           }
         >
           {threadHeader}
-          {!isBuilder && deepAgentsState && deepAgentsState.todos.length > 0 ? (
-            <MissionControlBar todos={deepAgentsState.todos} />
-          ) : null}
-          {!isBuilder &&
-            (conversationId ? (
-              <DelegatedChildTasks conversationId={conversationId} />
-            ) : (
-              <SubagentTeamStrip />
-            ))}
-          {!isBuilder ? <MemoryRecallChip /> : null}
-          {!isBuilder ? <ExcludedCapabilitiesBanner /> : null}
-          {!isBuilder ? <ConversationToolGrantChips /> : null}
+          {!isRoom && !isBuilder && (
+            <>
+              {deepAgentsState && deepAgentsState.todos.length > 0 && (
+                <MissionControlBar todos={deepAgentsState.todos} />
+              )}
+              {conversationId ? (
+                <DelegatedChildTasks conversationId={conversationId} />
+              ) : (
+                <SubagentTeamStrip />
+              )}
+              <MemoryRecallChip />
+              <ExcludedCapabilitiesBanner />
+              <ConversationToolGrantChips />
+            </>
+          )}
           <ThreadPrimitive.Viewport
             ref={viewportRef}
+            autoScroll={isRoom ? false : undefined}
+            scrollToBottomOnRunStart={isRoom ? false : undefined}
+            scrollToBottomOnInitialize={isRoom ? false : undefined}
+            scrollToBottomOnThreadSwitch={isRoom ? false : undefined}
             role={transcriptLabel ? 'region' : undefined}
             aria-label={transcriptLabel}
             className="min-h-0 flex-1 overflow-y-auto"
@@ -283,6 +304,7 @@ export function AssistantThread({
               )}
               <ThreadPrimitive.Messages>
                 {({ message }) => {
+                  if (isRoom) return <>{renderRoomMessage?.(message.id)}</>
                   const Component =
                     message.composer.isEditing && enableBranchActions && !readOnlyConversation
                       ? ASSISTANT_THREAD_MESSAGE_COMPONENTS.UserEditComposer
@@ -292,7 +314,7 @@ export function AssistantThread({
                   return <Component />
                 }}
               </ThreadPrimitive.Messages>
-              <CanceledRunSummary />
+              {!isRoom && <CanceledRunSummary />}
             </div>
             <ThreadPrimitive.ViewportFooter className="pointer-events-none sticky bottom-0 z-10 flex justify-center pb-2">
               <ScrollToBottomButton isAtBottom={isViewportAtBottom} />
@@ -301,8 +323,8 @@ export function AssistantThread({
           {dataUI?.map((DataComponent, index) => (
             <DataComponent key={`data-${index}`} />
           ))}
-          <ReconnectIndicator />
-          {readOnlyConversation
+          {!isRoom && <ReconnectIndicator />}
+          {readOnlyConversation || (isRoom && !composer)
             ? null
             : (composer ??
               (isBuilder ? (

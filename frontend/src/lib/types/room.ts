@@ -22,6 +22,10 @@ export interface RoomSummary extends RoomLifecycle {
 }
 
 export interface RoomDetail extends RoomSummary {
+  metadata_version?: number
+  instructions?: string | null
+  instruction_version?: number
+  textCommandsAvailable?: boolean
   owner_user_id: string
   permissions: string[]
 }

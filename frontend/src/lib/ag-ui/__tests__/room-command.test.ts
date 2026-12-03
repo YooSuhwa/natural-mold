@@ -7,12 +7,12 @@ const requestId = '974a0556-04c1-48b7-9e32-7de5bba9f333'
 const receiptId = '516dd249-2510-4412-b733-1bc56b7eb390'
 const messageId = '63c445e6-078b-4b45-8f7d-ef9738877353'
 
-function receive(frames: readonly unknown[]) {
+function receive(frames: readonly unknown[], operation: RoomCommand['operation'] = 'room_post') {
   const response = new Response(frames.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), {
     headers: { 'Content-Type': 'text/event-stream' },
   })
   const events = transformHttpEventStream(runHttpRequest(async () => response)).pipe(verifyEvents())
-  return readRoomReceipt(events, roomId, 'room_post', requestId)
+  return readRoomReceipt(events, roomId, operation, requestId)
 }
 
 const command = {
@@ -140,6 +140,30 @@ describe('room command envelope', () => {
 describe('room command response', () => {
   it('accepts the completed transport receipt for the requested command', async () => {
     await expect(receive([opened, acknowledgement, finished])).resolves.toEqual(receipt)
+  })
+
+  it('accepts the projected result references returned by room_publish', async () => {
+    const publishRun = `mctl1:room_publish:${requestId}`
+    const result = {
+      operation: 'room_publish',
+      clientRequestId: requestId,
+      receiptId,
+      status: 'accepted',
+      resultId: messageId,
+      requestId: receiptId,
+      assignmentId: requestId,
+      threadId: roomId,
+    }
+    await expect(
+      receive(
+        [
+          { ...opened, runId: publishRun },
+          { ...acknowledgement, value: result },
+          { ...finished, runId: publishRun },
+        ],
+        'room_publish',
+      ),
+    ).resolves.toEqual(result)
   })
 
   it.each([

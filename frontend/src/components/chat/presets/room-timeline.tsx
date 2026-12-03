@@ -1,0 +1,267 @@
+'use client'
+
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useExternalStoreRuntime, type ThreadMessageLike } from '@assistant-ui/react'
+import { ChevronDownIcon, UsersRoundIcon } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+
+import { Button } from '@/components/ui/button'
+import { RoomSharedFilePreview } from '@/features/rooms/components/room-files-preview'
+import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
+import type {
+  RoomCommand,
+  RoomTimelineAssignment,
+  RoomTimelineMessage,
+} from '@/lib/ag-ui/room-types'
+import { useRoomFileVersions } from '@/lib/hooks/use-room-files'
+import type { RoomDetail } from '@/lib/types/room'
+import { MoldyChatView } from '../moldy-chat-view'
+import { RoomAuthor } from '../room/room-author'
+import { useRoomParticipantLabel } from '../room/room-author-label'
+import { RoomComposer } from '../room/room-composer'
+import type { RoomComposerHandle, RoomPostDraft } from '../room/room-composer-types'
+import { RoomMessageRow } from '../room/room-rows'
+
+interface TimelineProps {
+  room: RoomDetail
+  state: RoomTimelineState
+  submit: (command: RoomCommand, clientRequestId: string) => Promise<void>
+  loadOlder: () => Promise<void>
+  renderAssignment: (
+    assignment: RoomTimelineAssignment,
+    close: () => void,
+    openFile: (id: string) => void,
+  ) => ReactNode
+}
+
+function threadMessage(message: RoomTimelineMessage): ThreadMessageLike {
+  return {
+    id: message.id,
+    role: message.author.kind === 'user' ? 'user' : 'assistant',
+    content: message.body ?? '',
+    createdAt: new Date(message.createdAt),
+    metadata: { custom: { moldyAuthor: message.author } },
+  }
+}
+
+// A shared timeline accepts only server-admitted projections. The ordinary
+// assistant-ui append action has neither a room command ID nor recipients.
+async function rejectUnscopedAppend() {
+  throw new Error('Room posts require a structured room command')
+}
+
+export function RoomTimeline({ room, state, submit, loadOlder, renderAssignment }: TimelineProps) {
+  const t = useTranslations('roomChat')
+  const label = useRoomParticipantLabel()
+  const root = useRef<HTMLDivElement>(null)
+  const composer = useRef<RoomComposerHandle>(null)
+  const [replyId, setReplyId] = useState<string | null>(null)
+  const [assignmentId, setAssignmentId] = useState<string | null>(null)
+  const [fileId, setFileId] = useState<string | null>(null)
+  const canPost =
+    room.textCommandsAvailable === true &&
+    !room.archived_at &&
+    room.permissions.includes('can_post')
+  const canRequest = canPost && room.permissions.includes('can_request')
+  const files = useRoomFileVersions(room.id, canPost, state.resetGeneration)
+  const messageById = useMemo(() => new Map(state.messages.map((m) => [m.id, m])), [state.messages])
+  const runtime = useExternalStoreRuntime({
+    messages: state.messages,
+    convertMessage: threadMessage,
+    isRunning: false,
+    onNew: rejectUnscopedAppend,
+  })
+  const choices = state.participants.map((p) => ({
+    id: p.id,
+    kind: p.kind,
+    label: label(p, state.participants),
+    avatarUrl: p.avatarRef,
+    canSelect: p.kind === 'agent' ? p.canRequest && canRequest : p.canMention,
+  }))
+  function mention(id: string, kind: 'agent' | 'user') {
+    const choice = choices.find((p) => p.id === id && p.kind === kind)
+    if (choice?.canSelect) composer.current?.mention(choice)
+  }
+  function focusMessage(id: string) {
+    if (!messageById.has(id)) return
+    const el = root.current?.querySelector<HTMLElement>(
+      `[data-moldy-message-id="${CSS.escape(id)}"]`,
+    )
+    el?.scrollIntoView({ block: 'nearest' })
+    el?.focus({ preventScroll: true })
+  }
+  function reply(message: RoomTimelineMessage) {
+    setReplyId(message.id)
+    composer.current?.focus()
+  }
+  function post({ clientRequestId, replyToMessageId, ...draft }: RoomPostDraft) {
+    return submit(
+      { operation: 'room_post', ...draft, ...(replyToMessageId && { replyToMessageId }) },
+      clientRequestId,
+    )
+  }
+  const source = replyId ? messageById.get(replyId) : undefined
+  const replyTarget =
+    source && (source.state === 'posted' || source.state === 'edited')
+      ? {
+          id: source.id,
+          label: label(source.author, state.participants),
+          excerpt: source.body?.slice(0, 100),
+        }
+      : null
+  const lostReply = replyId !== null && !replyTarget
+  const assignment = state.assignments.find((a) => a.id === assignmentId && a.detailAllowed)
+  const people = state.participants.filter((p) => p.kind === 'user').length
+  return (
+    <div ref={root} className="moldy-panel flex h-96 max-h-svh min-w-0 flex-col md:h-128 xl:h-160">
+      <MoldyChatView
+        preset="room"
+        runtime={runtime}
+        threadProps={{
+          transcriptLabel: t('timeline'),
+          roomLatestMessageId: state.messages.at(-1)?.id,
+          ...(state.nextCursor && {
+            loadOlderHistory: async () => {
+              try {
+                await loadOlder()
+                return true
+              } catch {
+                return false
+              }
+            },
+          }),
+          emptyContent: (
+            <p className="m-auto px-4 py-8 text-center text-sm text-muted-foreground">
+              {t('empty')}
+            </p>
+          ),
+          threadHeader: (
+            <details className="border-b">
+              <summary
+                data-room-action="roster"
+                aria-label={t('roster')}
+                className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm"
+              >
+                <UsersRoundIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+                <span data-room-count="user">{t('people', { count: people })}</span>
+                <span aria-hidden="true" className="text-muted-foreground">
+                  ·
+                </span>
+                <span data-room-count="agent">
+                  {t('agents', { count: state.participants.length - people })}
+                </span>
+                <ChevronDownIcon
+                  aria-hidden="true"
+                  className="ml-auto size-4 text-muted-foreground"
+                />
+              </summary>
+              <ul
+                aria-label={t('roster')}
+                className="flex max-h-40 flex-wrap gap-x-4 gap-y-2 overflow-auto px-4 pb-3"
+              >
+                {state.participants.map((p) => (
+                  <li
+                    key={p.kind + p.id}
+                    data-room-participant-id={p.id}
+                    data-room-participant-kind={p.kind}
+                  >
+                    <RoomAuthor
+                      roomId={room.id}
+                      author={p}
+                      participant={p}
+                      participants={state.participants}
+                      onMention={canPost ? mention : undefined}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ),
+          renderRoomMessage: (id) => {
+            const message = messageById.get(id)
+            if (!message) return null
+            const target = { messageId: id, expectedVersion: message.version }
+            return (
+              <RoomMessageRow
+                roomId={room.id}
+                message={message}
+                participants={state.participants}
+                assignments={state.assignments}
+                items={state.items}
+                replyTarget={message.replyToId ? messageById.get(message.replyToId) : undefined}
+                onReply={canPost ? reply : undefined}
+                onMention={canPost ? mention : undefined}
+                onJumpMessage={focusMessage}
+                onOpenAssignment={setAssignmentId}
+                onOpenFile={setFileId}
+                onEdit={
+                  canPost
+                    ? (_, text, key) => submit({ operation: 'room_edit', ...target, text }, key)
+                    : undefined
+                }
+                onDelete={
+                  canPost
+                    ? (_, key) => submit({ operation: 'room_delete', ...target }, key)
+                    : undefined
+                }
+                onHide={
+                  canPost
+                    ? (_, reason, key) => submit({ operation: 'room_hide', ...target, reason }, key)
+                    : undefined
+                }
+                onCancelAssignment={
+                  canPost
+                    ? (a, key) => submit({ operation: 'room_cancel', assignmentId: a.id }, key)
+                    : undefined
+                }
+                onRequestAgain={
+                  canRequest
+                    ? (a, key) =>
+                        submit({ operation: 'room_retry', ...target, assignmentId: a.id }, key)
+                    : undefined
+                }
+              />
+            )
+          },
+          composer: canPost ? (
+            <>
+              {lostReply && (
+                <div role="status" className="flex items-center gap-2 border-t px-4 py-2 text-sm">
+                  {t('replyUnavailable')}
+                  <Button size="sm" variant="ghost" onClick={() => setReplyId(null)}>
+                    {t('removeReply')}
+                  </Button>
+                </div>
+              )}
+              <RoomComposer
+                ref={composer}
+                roomId={room.id}
+                canRequest={canRequest}
+                connected={state.status === 'ready' && !lostReply}
+                onPost={post}
+                participants={choices}
+                replyTo={replyTarget}
+                onClearReply={() => setReplyId(null)}
+                files={files.data?.items.map((f) => ({
+                  versionId: f.id,
+                  label: t('fileVersion', { name: f.name, version: f.version }),
+                }))}
+              />
+            </>
+          ) : (
+            <p className="border-t px-4 py-3 text-sm text-muted-foreground">{t('readOnly')}</p>
+          ),
+        }}
+      />
+      {assignment && renderAssignment(assignment, () => setAssignmentId(null), setFileId)}
+      {fileId && (
+        <RoomSharedFilePreview
+          roomId={room.id}
+          versionId={fileId}
+          resetGeneration={state.resetGeneration}
+          onClose={() => setFileId(null)}
+        />
+      )}
+    </div>
+  )
+}

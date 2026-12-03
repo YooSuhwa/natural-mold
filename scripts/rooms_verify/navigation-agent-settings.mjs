@@ -22,6 +22,8 @@ async function persistedRoster(page, path) {
 }
 
 export async function verifyRoomAgentSettings({ page, path, expect, mutation, record }) {
+  const overview = page.getByRole('tab', { name: '개요', exact: true })
+  await overview.click()
   const mode = role(page, '에이전트 응답 방식')
   await expect(mode).toContainText('멘션할 때만', timing)
   await mode.click()
@@ -29,6 +31,7 @@ export async function verifyRoomAgentSettings({ page, path, expect, mutation, re
   assert.deepEqual(setting.request().postDataJSON(), { response_mode: 'suggest' })
   assert.equal((await setting.json()).response_mode, 'suggest')
   await page.reload()
+  await overview.click()
   await expect(mode).toContainText('담당 에이전트 추천', timing)
 
   await page.getByRole('tab', { name: '참여자', exact: true }).click()
@@ -73,6 +76,7 @@ export async function verifyRoomAgentSettings({ page, path, expect, mutation, re
 }
 
 export async function verifyArchivedRoomControls(page, expect) {
+  await page.getByRole('tab', { name: '개요', exact: true }).click()
   await expect(page.getByText('보관한 룸입니다. 복원하면 다시 수정할 수 있습니다.', { exact: true })).toBeVisible(timing)
   await expect(page.getByText('담당 에이전트 추천', { exact: true })).toBeVisible(timing)
   await expect(role(page, '에이전트 응답 방식')).toHaveCount(0, timing)

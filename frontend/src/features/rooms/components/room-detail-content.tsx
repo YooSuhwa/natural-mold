@@ -7,7 +7,7 @@ import { ArrowLeftIcon } from 'lucide-react'
 
 import { ApiErrorState } from '@/components/shared/api-error-state'
 import { PageShell } from '@/components/shared/page-shell'
-import { SettingsSectionCard } from '@/components/shared/settings-section-card'
+import { MoldyChat } from '@/components/chat/moldy-chat'
 import { RoomGovernanceTransfer } from '@/components/sharing/room-governance-transfer'
 import { buttonVariants } from '@/components/ui/button'
 import { LineTabsList, LineTabsTrigger } from '@/components/ui/line-tabs'
@@ -97,7 +97,7 @@ export function RoomDetailContent({ roomId }: { roomId: string }) {
 function AuthorizedRoom({ roomId, retained }: { roomId: string; retained: boolean }) {
   const t = useTranslations('roomDetail')
   const list = useTranslations('roomsList')
-  const [tab, setTab] = useState('overview')
+  const [tab, setTab] = useState('chat')
   const detail = useRoom(roomId)
   const hidden =
     detail.isError && detail.error instanceof ApiError && [403, 404].includes(detail.error.status)
@@ -169,20 +169,21 @@ function AuthorizedRoom({ roomId, retained }: { roomId: string; retained: boolea
       )}
       <Tabs value={tab} onValueChange={(value) => setTab(String(value))}>
         <LineTabsList aria-label={t('sections')}>
+          <LineTabsTrigger value="chat">{t('chat')}</LineTabsTrigger>
           <LineTabsTrigger value="overview">{t('overview')}</LineTabsTrigger>
           <LineTabsTrigger value="participants">{t('participants')}</LineTabsTrigger>
           <LineTabsTrigger value="files">{t('files')}</LineTabsTrigger>
         </LineTabsList>
+        {(tab === 'chat' || tab === 'files') && (
+          <TabsContent value={tab}>
+            <MoldyChat preset="room" room={room} surface={tab} />
+          </TabsContent>
+        )}
         <TabsContent value="overview">
           <RoomOverview room={room} />
         </TabsContent>
         <TabsContent value="participants">
           <RoomParticipantsPanel room={room} />
-        </TabsContent>
-        <TabsContent value="files">
-          <SettingsSectionCard title={t('files')}>
-            <p className="text-sm text-muted-foreground">{t('emptyFiles')}</p>
-          </SettingsSectionCard>
         </TabsContent>
       </Tabs>
     </PageShell>

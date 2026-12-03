@@ -11,12 +11,15 @@ import { AgentBuilderChat } from './presets/agent-builder-chat'
 import { PendingAgentChat } from './presets/pending-agent-chat'
 import { AssistantAgUiRuntime } from './presets/assistant-chat'
 import { SettingsTestChat } from './presets/settings-test-chat'
+import { RoomChat } from './presets/room-chat'
 import { AgUiWorkflowEditor } from './presets/workflow-editor-chat'
 
 export type { MoldyChatProps } from './moldy-chat-options'
 
 export function MoldyChat(props: MoldyChatProps) {
   switch (props.preset) {
+    case 'room':
+      return <RoomChat key={props.room.id} room={props.room} surface={props.surface} />
     case 'conversation':
       return props.conversationId === undefined ? (
         <NewConversationChat {...props} />

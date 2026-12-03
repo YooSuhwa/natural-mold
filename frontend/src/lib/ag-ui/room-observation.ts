@@ -27,7 +27,7 @@ const assignmentEvent = z.object({
   activityType: z.literal('moldy.room.assignment'),
   content: roomAssignment,
 })
-const startedText = z.object({ messageId: z.guid(), role: z.enum(['user', 'assistant', 'system']) })
+const startedText = z.object({ messageId: z.guid(), role: z.enum(['user', 'assistant']) })
 const textContent = z.object({ messageId: z.guid(), delta: z.string() })
 const textEnd = z.object({ messageId: z.guid() })
 
@@ -72,6 +72,7 @@ export function readRoomPage(store: RoomTimelineStore, input: unknown): RoomPage
 
 interface StagedText {
   readonly body: string
+  readonly role: 'user' | 'assistant'
   open: boolean
   closed: boolean
   offset: number
@@ -125,9 +126,9 @@ export class RoomObservation {
         return
       }
       case 'TEXT_MESSAGE_START': {
-        const { messageId } = startedText.parse(event)
+        const { messageId, role } = startedText.parse(event)
         const message = this.text.get(messageId)
-        requireMatch(message && !message.open && !message.closed)
+        requireMatch(message && message.role === role && !message.open && !message.closed)
         message.open = true
         return
       }
@@ -160,7 +161,13 @@ export class RoomObservation {
         checkMessage(this.store.roomId, message)
         requireMatch(!this.text.has(message.id))
         if (message.body)
-          this.text.set(message.id, { body: message.body, offset: 0, open: false, closed: false })
+          this.text.set(message.id, {
+            body: message.body,
+            role: message.assignmentId ? 'assistant' : 'user',
+            offset: 0,
+            open: false,
+            closed: false,
+          })
         this.changes.push({ kind: 'message', data: message })
         return
       }

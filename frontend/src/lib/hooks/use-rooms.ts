@@ -82,7 +82,7 @@ const subscribeToFocus = (listener: () => void) => focusManager.subscribe(listen
 const readFocus = () => focusManager.isFocused()
 const initiallyFocused = () => true
 
-function useRoomQuery<T>(
+export function useRoomQuery<T>(
   key: readonly unknown[],
   read: (signal: AbortSignal) => Promise<T>,
   enabled = true,
@@ -112,6 +112,7 @@ function useRoomQuery<T>(
     enabled: active,
     retry: false,
     staleTime: protectedRead ? 0 : 10_000,
+    gcTime: protectedRead ? 0 : undefined,
     refetchOnMount: protectedRead ? 'always' : true,
     refetchInterval: 15_000,
     refetchOnWindowFocus: 'always',

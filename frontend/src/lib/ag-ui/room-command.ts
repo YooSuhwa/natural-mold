@@ -127,6 +127,7 @@ const receiptSchema = z.strictObject({
   messageVersion: revision.optional(),
   threadId: id.optional(),
   requestId: id.optional(),
+  resultId: id.optional(),
   assignmentIds: z.array(id).optional(),
   taskId: id.optional(),
   assignmentId: id.optional(),

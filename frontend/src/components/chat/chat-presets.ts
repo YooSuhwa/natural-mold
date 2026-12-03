@@ -12,6 +12,7 @@ interface ChatPreset {
 }
 
 export const chatPresets = {
+  room: { toolkit: {}, thread: { variant: 'room', enableComposerResources: false } },
   conversation: { toolkit: ALL_TOOLKIT, thread: {}, mcpApps: true },
   quote: { toolkit: ALL_TOOLKIT, thread: { compact: true }, mcpApps: true },
   skillBuilder: { toolkit: ALL_TOOLKIT, thread: {}, mcpApps: true },
@@ -31,7 +32,7 @@ export type ConversationChatPreset = Extract<
 >
 
 export function supportsConversationCommands(preset: ChatPresetName = 'conversation') {
-  return preset !== 'agentBuilder' && preset !== 'settingsAssistant' && preset !== 'workflowEditor'
+  return ['conversation', 'quote', 'skillBuilder', 'settingsTest'].includes(preset)
 }
 
 export function getChatPreset(name: ChatPresetName): ChatPreset {
