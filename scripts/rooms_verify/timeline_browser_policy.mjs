@@ -209,6 +209,16 @@ try {
   await Promise.all(actors.map((actor) => openRoom(actor, state.room_id)))
   for (const actor of actors) actor.openedAt = await actor.page.evaluate(() => performance.timeOrigin)
   const ordinary = (step) => 'ROOM' + tag + step
+  const summaryStarts = (actor) => {
+    const receipt = actor.wire.report()
+    return receipt.startedObservations - receipt.startedDetails
+  }
+  let beforePolicyChange
+  const markSubscriptions = () => { beforePolicyChange = actors.map(summaryStarts) }
+  const awaitReplacement = () => Promise.all(actors.map(async (actor, index) => {
+    await expect.poll(() => summaryStarts(actor), ui).toBeGreaterThan(beforePolicyChange[index])
+    await expect(roomForm(actor.page)).toBeVisible(ui)
+  }))
   await afterSignal(stage = 'redact', async () => {
     const label = ordinary('redact')
     const accepted = await write(requester, fixture('E2E_CONVERSATION_GATE ' + label), { agent: true, delayFor: actors })
@@ -232,7 +242,9 @@ try {
     await expect(panel).toContainText('Gate stream complete.', ui)
     await expect(panel).toContainText('[이메일]', ui)
     await requester.page.keyboard.press('Escape')
+    await expect(panel).toBeHidden(ui)
     await safeSurfaces(actors)
+    markSubscriptions()
     return { replicas: 2, accepted: 1, preAdmissionRows: 0, realAckHeld: 1, heldAckRawHits: 0, redactedRows: 2, permittedDetails: 1, deniedDetails: 1 }
   })
   async function refused(response, label, status) {
@@ -242,8 +254,11 @@ try {
     return { status, newVisibleRows: 0 }
   }
   await afterSignal(stage = 'block', async () => {
+    await awaitReplacement()
     const label = ordinary('block')
-    return refused(await write(requester, fixture(label)), label, 422)
+    const result = await refused(await write(requester, fixture(label)), label, 422)
+    markSubscriptions()
+    return result
   })
   // Park the real signed request while the checked composer is still available.
   // An outage can also withhold the timeline snapshot and its composer.
@@ -259,6 +274,7 @@ try {
   }
   let pendingOutage
   await afterSignal(stage = 'prepare_outage', async () => {
+    await awaitReplacement()
     await requester.page.route(commands, park)
     pendingOutage = write(requester, fixture(outageLabel))
     await Promise.race([arrived.promise, pendingOutage.then(() => { throw Error('Unparked outage command') })])
@@ -278,10 +294,12 @@ try {
     assert.ok(response.ok(), 'Detector did not recover')
     await scrubbed(actors, label)
     await safeSurfaces(actors)
+    markSubscriptions()
     return { status: response.status(), redactedRows: 2 }
   })
   const cursors = []
   await afterSignal(stage = 'legacy', async () => {
+    await awaitReplacement()
     const label = ordinary('legacy')
     assert.ok((await write(requester, legacy + ' ' + label)).ok())
     for (const actor of actors) {
@@ -292,6 +310,7 @@ try {
       assert.ok(typeof cursor === 'string' && cursor)
       cursors.push(cursor)
     }
+    markSubscriptions()
     return { visibleBeforeTightening: 2 }
   })
   await afterSignal(stage = 'tighten', async () => {
@@ -304,6 +323,7 @@ try {
       })
       assert.equal(recovery.status(), 409)
     }
+    await awaitReplacement()
     const label = ordinary('current')
     assert.ok((await write(requester, label)).ok())
     for (const actor of actors) await expect(rows(actor, label)).toBeVisible(ui)
