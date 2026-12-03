@@ -14,9 +14,12 @@ from app.authz.room_execution_wait import (
     check_room_question_wait,
     load_room_question_wait,
 )
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
 from app.exceptions import NotFoundError
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.room_journal import RoomCommandReceipt
 from app.models.room_work_execution import RoomAssignmentRun
 from app.models.room_work_wait import RoomQuestionWait
 from tests.rooms.room_execution_fixture import ExecutionRows, seed_unit_room_execution
@@ -139,6 +142,55 @@ async def test_history_rejects_legacy_wait_without_a_typed_requester_receipt(
     await _respond(db, rows, wait)
     with pytest.raises(NotFoundError):
         await room_context_for_question(db, wait.id, actor=rows.actor, stage="history")
+
+
+async def test_completed_question_history_requires_its_original_period_receipt(
+    db: AsyncSession,
+) -> None:
+    from tests.rooms.test_room_execution_scope import enforced
+
+    rows = await seed_unit_room_execution(db, waiting_approval=True)
+    wait = await _question(db, rows)
+    rows.run.interrupt_id = wait.interrupt_id
+    rows.run.metadata_json = {
+        ROOM_CONTROL_METADATA_KEY: ROOM_CONTROL_VERSION,
+        ADMISSION_METADATA_KEY: {"surface": "room_text"},
+    }
+    await _respond(db, rows, wait)
+    rows.assignment.status = "completed"
+    rows.assignment.wait_reason = None
+    receipt = RoomCommandReceipt(
+        tenant_id=rows.actor.tenant_id,
+        org_id=rows.actor.org_id,
+        room_id=rows.room.id,
+        actor_user_id=rows.actor.user_id,
+        member_period_id=rows.period.id,
+        command_id=uuid4(),
+        operation="room_answer",
+        digest_version="tenant-hmac-v1:test",
+        request_digest="a" * 64,
+        result={
+            "waitId": str(wait.id),
+            "requestId": str(rows.request.id),
+            "taskId": str(rows.task.id),
+            "assignmentId": str(rows.assignment.id),
+        },
+    )
+    db.add(receipt)
+    await db.flush()
+    authz = enforced(rows)
+    proof = await room_context_for_question(
+        db, wait.id, actor=rows.actor, stage="history", authz=authz
+    )
+    assert proof.access == "history" and proof.question_id == wait.id
+    with pytest.raises(NotFoundError):
+        await room_context_for_question(
+            db, wait.id, actor=rows.actor, stage="decision", authz=authz
+        )
+    receipt.member_period_id = uuid4()
+    await db.flush()
+    with pytest.raises(NotFoundError):
+        await room_context_for_question(db, wait.id, actor=rows.actor, stage="history", authz=authz)
 
 
 @pytest.mark.parametrize("receipt", ["approval", "expiry", "question"])

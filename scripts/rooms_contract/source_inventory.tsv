@@ -708,7 +708,7 @@ authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'assignment
 authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'input'	room-lineage
 authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'question'	room-lineage
 authz/room_execution_provenance.py	load_execution_rows	entry.kind == 'run'	room-lineage
-authz/room_execution_provenance.py	load_execution_rows	entry.stage == 'history' and (approval is not None or (question is not None and question.kind == 'connection'))	room-lineage
+authz/room_execution_provenance.py	load_execution_rows	entry.stage == 'history' and (approval is not None or question is not None)	room-lineage
 authz/room_execution_provenance.py	load_execution_rows	history	room-lineage
 authz/room_execution_provenance.py	load_execution_rows	link and (not _matches_attempt(link, assignment) or link.conversation_id != conversation.id)	room-lineage
 authz/room_execution_provenance.py	load_execution_rows	not history and (not assignment.is_current or assignment.status not in ('queued', 'running', 'waiting'))	room-lineage
@@ -824,7 +824,7 @@ authz/room_execution_wait.py	check_resumed_room_intent	where: w.resumed_run_id =
 authz/room_execution_wait.py	check_room_question_wait	(row.tenant_id, row.org_id, row.room_id, row.request_id, row.task_id, row.assignment_id) != (assignment.tenant_id, assignment.org_id, assignment.room_id, assignment.request_id, assignment.task_id, assignment.id) or (row.tenant_id, row.org_id, row.conversation_id, row.run_id, row.target_user_id) != (run.tenant_id, run.org_id, run.conversation_id, run.id, requester) or run.user_id != requester or (row.kind not in ('question', 'connection')) or (not row.interrupt_id) or (run.status != 'interrupted') or (not run.interrupt_id)	room-audit
 authz/room_execution_wait.py	check_room_question_wait	assignment.wait_reason == 'held'	room-resume
 authz/room_execution_wait.py	check_room_question_wait	not assignment.is_current or row.resumed_run_id is not None	room-audit
-authz/room_execution_wait.py	check_room_question_wait	row.kind != 'connection' or row.status not in ('answered', 'resumed') or row.decided_at is None or (assignment.identity_mode != 'per_user') or (assignment.credential_subject_user_id != requester)	room-audit
+authz/room_execution_wait.py	check_room_question_wait	row.status not in ('answered', 'resumed') or row.decided_at is None or (row.kind == 'connection' and (assignment.identity_mode != 'per_user' or assignment.credential_subject_user_id != requester))	room-audit
 authz/room_execution_wait.py	check_room_question_wait	row.status == 'pending' and row.decided_at is None and (assignment.status == 'waiting') and (reason in ('approval', 'question', 'connection'))	room-resume
 authz/room_execution_wait.py	check_room_question_wait	stage == 'decision'	room-resume
 authz/room_execution_wait.py	check_room_question_wait	stage == 'history'	room-audit
@@ -832,29 +832,29 @@ authz/room_execution_wait.py	check_room_question_wait	stage == 'resume' and row.
 authz/room_execution_wait.py	load_room_question_wait	row is None	room-resume
 authz/room_execution_wait.py	load_room_question_wait	where: or_(wait.status != 'answered', and_(wait.answer_encrypted.is_not(None), wait.answer_encrypted != ''))	room-resume
 authz/room_execution_wait.py	load_room_question_wait	where: wait.id == wait_id	room-resume
-authz/room_execution_wait.py	require_connection_answer_receipt	join: ConversationRun.id == wait.run_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	join: RoomAssignmentRun.run_id == ConversationRun.id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	not await db.scalar(select(accepted.exists()))	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	not await db.scalar(select(child.exists()))	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	wait.resumed_run_id is not None	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: ConversationRun.conversation_id == wait.conversation_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: ConversationRun.id == wait.resumed_run_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: ConversationRun.parent_run_id == wait.run_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: ConversationRun.source == 'resume'	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: RoomAssignmentRun.assignment_id == wait.assignment_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: RoomAssignmentRun.parent_run_id == wait.run_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.actor_user_id == wait.target_user_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.member_period_id == member_period_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.operation == 'room_answer'	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.org_id == wait.org_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.result['assignmentId'].as_string() == str(wait.assignment_id)	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.result['requestId'].as_string() == str(wait.request_id)	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.result['taskId'].as_string() == str(wait.task_id)	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.result['waitId'].as_string() == str(wait.id)	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.room_id == wait.room_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: receipt.tenant_id == wait.tenant_id	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: stamp[ADMISSION_METADATA_KEY]['surface'].as_string() == 'room_text'	room-audit
-authz/room_execution_wait.py	require_connection_answer_receipt	where: stamp[ROOM_CONTROL_METADATA_KEY].as_integer() == ROOM_CONTROL_VERSION	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	join: ConversationRun.id == wait.run_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	join: RoomAssignmentRun.run_id == ConversationRun.id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	not await db.scalar(select(accepted.exists()))	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	not await db.scalar(select(child.exists()))	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	wait.resumed_run_id is not None	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: ConversationRun.conversation_id == wait.conversation_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: ConversationRun.id == wait.resumed_run_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: ConversationRun.parent_run_id == wait.run_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: ConversationRun.source == 'resume'	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: RoomAssignmentRun.assignment_id == wait.assignment_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: RoomAssignmentRun.parent_run_id == wait.run_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.actor_user_id == wait.target_user_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.member_period_id == member_period_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.operation == 'room_answer'	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.org_id == wait.org_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.result['assignmentId'].as_string() == str(wait.assignment_id)	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.result['requestId'].as_string() == str(wait.request_id)	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.result['taskId'].as_string() == str(wait.task_id)	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.result['waitId'].as_string() == str(wait.id)	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.room_id == wait.room_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: receipt.tenant_id == wait.tenant_id	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: stamp[ADMISSION_METADATA_KEY]['surface'].as_string() == 'room_text'	room-audit
+authz/room_execution_wait.py	require_room_answer_receipt	where: stamp[ROOM_CONTROL_METADATA_KEY].as_integer() == ROOM_CONTROL_VERSION	room-audit
 authz/room_execution_wait.py	room_approval_decision_audited	approval.status == 'expired'	room-audit
 authz/room_execution_wait.py	room_approval_decision_audited	approval.status.in_(('approved', 'rejected')) & (approval.channel == 'inbox') & (approval.decided_by == context.user_id) & (event.actor_type == 'user') & (event.actor_user_id == context.user_id) & (event.action == APPROVAL_DECIDED)	room-audit
 authz/room_execution_wait.py	room_approval_decision_audited	approval_id is None or parent_id is None	room-audit

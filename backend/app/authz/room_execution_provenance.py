@@ -13,7 +13,7 @@ from app.authz.room_execution_wait import (
     check_resumed_room_intent,
     check_room_question_wait,
     load_room_question_wait,
-    require_connection_answer_receipt,
+    require_room_answer_receipt,
 )
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
@@ -456,9 +456,7 @@ async def load_execution_rows(db: AsyncSession, entry: ExecutionEntry) -> Execut
         raise room_not_found()
 
     assignment, request, binding, conversation = await _assignment(db, assignment_id)
-    history = entry.stage == "history" and (
-        approval is not None or (question is not None and question.kind == "connection")
-    )
+    history = entry.stage == "history" and (approval is not None or question is not None)
     pinned = (assignment.policy_version, assignment.policy_hash)
     if None in pinned or pinned != (
         conversation.runtime_policy_version,
@@ -496,7 +494,7 @@ async def load_execution_rows(db: AsyncSession, entry: ExecutionEntry) -> Execut
                 question, run, assignment, request.requester_user_id, entry.stage
             )
             if history:
-                await require_connection_answer_receipt(db, question, request.member_period_id)
+                await require_room_answer_receipt(db, question, request.member_period_id)
     return ExecutionRows(
         assignment,
         request,

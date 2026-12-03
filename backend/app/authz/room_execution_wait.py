@@ -151,11 +151,15 @@ def check_room_question_wait(
         raise room_not_found()
     if stage == "history":
         if (
-            row.kind != "connection"
-            or row.status not in ("answered", "resumed")
+            row.status not in ("answered", "resumed")
             or row.decided_at is None
-            or assignment.identity_mode != "per_user"
-            or assignment.credential_subject_user_id != requester
+            or (
+                row.kind == "connection"
+                and (
+                    assignment.identity_mode != "per_user"
+                    or assignment.credential_subject_user_id != requester
+                )
+            )
         ):
             raise room_not_found()
         return
@@ -182,7 +186,7 @@ def check_room_question_wait(
     raise room_not_found()
 
 
-async def require_connection_answer_receipt(
+async def require_room_answer_receipt(
     db: AsyncSession, wait: RoomQuestionWait, member_period_id: UUID
 ) -> None:
     """Grant historical reference access only for the typed decision that actually committed."""
