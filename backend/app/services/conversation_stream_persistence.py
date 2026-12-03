@@ -14,7 +14,7 @@ from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import TenantScoped, tenant_session, tenant_sessions
 from app.dependencies import CurrentUser
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, utc_now_naive
 from app.observability.langfuse import LangfuseTraceRecord
 from app.services import trace_storage
@@ -64,7 +64,7 @@ def build_artifact_recorder(
 ) -> ArtifactDeltaRecorder | None:
     """``output_dir`` overrides the legacy conversation output dir: a prepared lease
     routes ``/conversations/<thread_id>`` to its own run output root (I24 M1)."""
-    if not cfg.agent_id:
+    if not cfg.agent_id or cfg.room_execution is not None:
         return None
     return ArtifactDeltaRecorder(
         session_factory=tenant_sessions(cfg.org_context, maker=stream_attr("async_session")),
@@ -179,11 +179,6 @@ async def finalize_trace(
         conversation = await session.get(Conversation, conversation_id)
         if conversation is None:
             return
-        artifact_context = OrgContext(
-            user_id=conversation.user_id,
-            org_id=conversation.org_id,
-            tenant_id=conversation.tenant_id,
-        )
         finalized = await trace_storage.finalize_turn(
             session,
             assistant_msg_id=run_id,
@@ -205,20 +200,28 @@ async def finalize_trace(
                 external_trace_id=trace_record.trace_id if trace_record else None,
                 external_trace_url=trace_record.trace_url if trace_record else None,
             )
-        if finalized is not None and finalized.linked_message_ids:
-            await link_artifacts_to_messages(
-                session,
-                context=artifact_context,
-                conversation_id=conversation_id,
-                assistant_msg_id=run_id,
-                linked_message_ids=[str(message_id) for message_id in finalized.linked_message_ids],
+        if conversation.source != ROOM_SOURCE:
+            artifact_context = OrgContext(
+                user_id=conversation.user_id,
+                org_id=conversation.org_id,
+                tenant_id=conversation.tenant_id,
             )
-        if run_status is not None:
-            await finalize_artifacts_for_run(
-                session,
-                context=artifact_context,
-                conversation_id=conversation_id,
-                assistant_msg_id=run_id,
-                run_status=run_status,
-            )
+            if finalized is not None and finalized.linked_message_ids:
+                await link_artifacts_to_messages(
+                    session,
+                    context=artifact_context,
+                    conversation_id=conversation_id,
+                    assistant_msg_id=run_id,
+                    linked_message_ids=[
+                        str(message_id) for message_id in finalized.linked_message_ids
+                    ],
+                )
+            if run_status is not None:
+                await finalize_artifacts_for_run(
+                    session,
+                    context=artifact_context,
+                    conversation_id=conversation_id,
+                    assistant_msg_id=run_id,
+                    run_status=run_status,
+                )
         await session.commit()

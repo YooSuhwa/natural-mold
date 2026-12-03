@@ -50,7 +50,8 @@ from app.agent_runtime.runtime_preparation_support import RuntimePreparationBind
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_proof import live_proof
+from app.authz.organization_execution_proof import execution_scope, live_proof
+from app.authz.room_execution_context import RoomExecutionContext
 from app.child_tasks.persistence import has_open_child_tasks
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found
@@ -111,11 +112,12 @@ class PreparedRunRequest:
 
 
 def _require_locked(
-    db: AsyncSession, run: ConversationRun, agent_ids: Collection[uuid.UUID]
+    db: AsyncSession, run: ConversationRun, agent_ids: Collection[uuid.UUID], context: OrgContext
 ) -> None:
     proof = live_proof(db)
     if (
         proof is None
+        or proof.scope != execution_scope(context)
         or not proof.cursor.holds(LockClass.RUN, run.id)
         or not proof.cursor.holds(LockClass.CONVERSATION, run.conversation_id)
         or not all(proof.cursor.holds(LockClass.AGENT_LIFECYCLE, a) for a in agent_ids)
@@ -124,8 +126,12 @@ def _require_locked(
 
 
 def _execution_metadata(cfg: AgentConfig, display_names: dict[str, str]) -> AgentConfig:
+    # The prepared graph retains its fallbacks; the execution envelope strips their settings.
+    input_rate, output_rate = cfg.stream_token_rates
     return dataclasses.replace(
         cfg,
+        cost_per_input_token=input_rate,
+        cost_per_output_token=output_rate,
         api_key=None,
         base_url=None,
         provider_api_keys=None,
@@ -156,11 +162,23 @@ class PreparedRunResolver:
         request = self._request
         if run.agent_id is None:
             raise agent_not_found()
-        _require_locked(db, run, (run.agent_id,))
+        _require_locked(db, run, (run.agent_id,), request.context)
+        room = isinstance(request.context, RoomExecutionContext)
+        if isinstance(request.context, RoomExecutionContext) and (
+            request.context.run_id != run.id
+            or request.context.conversation_id != run.conversation_id
+            or request.context.agent_id != run.agent_id
+            or request.is_trigger_mode
+        ):
+            raise agent_not_found()
         await load_agent_tree_for_execution(
             db, AgentExecutionTarget(run.agent_id, request.context, run=True)
         )
         cfg = await request.resolve_config(db, run)
+        if (room or cfg.room_execution) and (
+            cfg.org_context != request.context or cfg.run_path != "chat"
+        ):
+            raise agent_not_found()
         bindings = self._bindings()
         trigger = request.is_trigger_mode
         require_lease_supported(
@@ -205,7 +223,12 @@ class PreparedRunResolver:
         if conversation is None or conversation.agent is None:
             raise agent_not_found()
         agent = conversation.agent
-        _require_locked(db, run, {agent.id, *(link.sub_agent_id for link in agent.sub_agent_links)})
+        _require_locked(
+            db,
+            run,
+            {agent.id, *(link.sub_agent_id for link in agent.sub_agent_links)},
+            request.context,
+        )
         resolved = await resolve_prepared_children(
             db,
             agent,
@@ -242,7 +265,7 @@ class PreparedRunResolver:
         self.execution_cfg = _execution_metadata(cfg, names)
         refs = [f"llm_credential:{cfg.llm_credential_id}"] if cfg.llm_credential_id else []
         track_child_tasks = False
-        if resolved.children and cfg.run_path == "chat" and not trigger:
+        if resolved.children and cfg.run_path == "chat" and not trigger and not room:
             track_child_tasks = await child_instructions_allowed(db, request.context) or (
                 run.source == "resume"
                 and run.parent_run_id is not None

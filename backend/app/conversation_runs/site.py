@@ -33,7 +33,12 @@ from app.models.job import TERMINAL_STATES, Job, JobWorker
 RUN_JOB: Final = "conversation.run"
 LEGACY_GATED_RUN_JOB: Final = "conversation.run@v2"
 GATED_RUN_JOB: Final = "conversation.run@v3"
-CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB)
+# Earlier chat workers have no Room assignment checks or runtime isolation.
+ROOM_RUN_JOB: Final = "conversation.room.run@v1"
+LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
+GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
+ROOM_JOBS: Final = (ROOM_RUN_JOB, LEGACY_GATED_ROOM_RUN_JOB, GATED_ROOM_RUN_JOB)
+CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
 # What a run worker serves. Other workers never take these: agent runs have their own
@@ -202,7 +207,7 @@ async def runs_held_by_workers(
     for job_type, key, resource, leased in rows:
         run_key = key if job_type in CHAT_JOBS else resource
         if run_key and (
-            job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB)
+            job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
             or leased
             or await run_worker_alive(platform, job_type)
         ):

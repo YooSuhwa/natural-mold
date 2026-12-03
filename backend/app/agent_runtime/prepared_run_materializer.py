@@ -220,6 +220,7 @@ async def materialize_prepared_lease(
             unbound_lease(run_binding),
             token=token,
             digest=digest,
+            room_actor_policies=MappingProxyType(dict(inputs.room_actor_policies)),
             tool_access=MappingProxyType(tool_access),
             descriptor_ids=descriptor_ids,
         )

@@ -30,6 +30,7 @@ from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 from sqlalchemy import select
 
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.stream_retry_policy import room_dispatch_denied
 from app.guardrails.history import (
     BLOCKED_SLOTS,
     REFUSED_INPUTS,
@@ -266,9 +267,12 @@ class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
     ) -> ModelResponse | AIMessage:
         refused: list[tuple[Exception, BaseChatModel]] = []
         resent = False
+        denial: Exception | None = None
 
         async def once(attempt: ModelRequest) -> ModelResponse:
-            nonlocal resent
+            nonlocal resent, denial
+            if denial is not None:
+                raise denial
             if refused:
                 error, refused_by = refused[0]
                 candidate = provider_of(attempt.model)
@@ -292,7 +296,9 @@ class RefusalAwareFallbackMiddleware(ModelFallbackMiddleware):
             try:
                 return await handler(attempt)
             except Exception as exc:
-                if classify_refusal(exc) is not None:
+                if room_dispatch_denied(exc):
+                    denial = exc
+                elif classify_refusal(exc) is not None:
                     refused.insert(0, (exc, attempt.model))
                 raise
             finally:

@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, or_
+from sqlalchemy import ColumnElement, and_, or_, select
 
 from app.authz.org_context import OrgContext
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 
 
@@ -37,6 +38,11 @@ def runs_started_or_owned(context: OrgContext) -> ColumnElement[bool]:
     """
     return and_(
         ConversationRun.tenant_id == context.tenant_id,
+        ~select(Conversation.id)
+        .where(
+            Conversation.id == ConversationRun.conversation_id, Conversation.source == ROOM_SOURCE
+        )
+        .exists(),
         or_(ConversationRun.user_id == context.user_id, Agent.user_id == context.user_id),
     )
 

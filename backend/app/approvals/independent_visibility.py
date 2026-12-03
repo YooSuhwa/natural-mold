@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select
@@ -27,8 +28,13 @@ from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.independent_job_runs import job_run_lineage
 
+if TYPE_CHECKING:
+    from app.authz.room_execution_context import RoomExecutionContext
 
-async def chat_approval_source(db: AsyncSession, run: ConversationRun) -> str:
+
+async def chat_approval_source(
+    db: AsyncSession, run: ConversationRun, *, room_context: RoomExecutionContext | None = None
+) -> str:
     """Derive the approval label for a CHAT run, including a bound independent child."""
     if run.org_id is None or run.tenant_id is None:
         raise unsupported_run_source()
@@ -47,6 +53,19 @@ async def chat_approval_source(db: AsyncSession, run: ConversationRun) -> str:
         )
     ).one_or_none()
     if binding is None:
+        raise unsupported_run_source()
+    if room_context is not None:
+        from app.approvals.room_recording import matches_room_run
+        from app.authz.room_execution_scope import room_execution_preflight_current
+
+        if (
+            binding.source == ROOM_SOURCE
+            and binding.id is None
+            and room_context.access == "execute"
+            and room_execution_preflight_current(db, room_context)
+            and matches_room_run(run, room_context)
+        ):
+            return "room"
         raise unsupported_run_source()
     if binding.id is None and binding.source in PRIVATE_CHAT_SOURCES | {"ui", "draft", "side_chat"}:
         return "chat"
@@ -102,9 +121,11 @@ async def readable_approval(db: AsyncSession, context: OrgContext) -> ColumnElem
     )
     independent = source.where(Conversation.source == INDEPENDENT_JOB_SOURCE).exists()
     # Personal approval rules cannot authorize an unbound room assignment.
-    personal = ~source.where(
-        Conversation.source.in_(DEDICATED_CHAT_SOURCES | {ROOM_SOURCE})
-    ).exists()
+    personal = and_(
+        ApprovalRequest.room_assignment_id.is_(None),
+        ApprovalRequest.source != ROOM_SOURCE,
+        ~source.where(Conversation.source.in_(DEDICATED_CHAT_SOURCES | {ROOM_SOURCE})).exists(),
+    )
     if current_authz().enforces("agent"):
         try:
             confirmed = await authorized_independent_approval_ids(db, context, None)
@@ -156,8 +177,12 @@ async def independent_job_approval_is_current(
     context: OrgContext,
 ) -> bool:
     """Ordinary rows keep their own policy; an independent child must still be waiting."""
-    if row.kind != "tool" or row.conversation_id is None:
-        return True
+    if row.room_assignment_id is not None or row.source == ROOM_SOURCE:
+        from app.approvals.room_visibility import room_approval_is_current
+
+        return await room_approval_is_current(db, row, context)
+    if row.conversation_id is None:
+        return row.kind != "tool"
     source = await db.scalar(
         select(Conversation.source).where(Conversation.id == row.conversation_id)
     )

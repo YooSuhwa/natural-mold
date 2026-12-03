@@ -14,9 +14,9 @@ membership classes skipped — and then, exactly like the gateway path, decides
 liveness through the prepared registry: a live local lease is never touched;
 ``LEASE_MISSING`` fails the run ``prepared_run_lease_missing`` (worker loss is
 the cause, whatever the authority state; linked claimed/pending inputs fail and
-linked API/trigger envelopes are projected by ``transition_run``), and a
-``canceling`` orphan becomes ``canceled`` with the dead owner's cancellation
-acknowledged. Nothing is read beyond these rows and nothing is rebuilt.
+linked API/trigger envelopes are projected by ``transition_run``). A Room
+orphan also records the lost lease during a pending stop, so the requester
+can confirm its outcome. Other canceling orphans are acknowledged as canceled.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from app.agent_runtime.prepared_run_registry import (
     get_prepared_run_registry,
 )
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import agent_lifecycle_locks
@@ -112,7 +112,7 @@ async def terminalize_denied_orphan(
     ):
         await db.rollback()
         return False
-    if run.status == "canceling":
+    if run.status == "canceling" and row.conversation_source != ROOM_SOURCE:
         await transition_run(db, run, "canceled", cancellation_ack_worker_id=run.worker_instance_id)
     else:
         inputs = await db.scalars(

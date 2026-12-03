@@ -869,6 +869,40 @@ async def recover_conversation_queue() -> None:
     await recover()
 
 
+async def recover_room_work() -> None:
+    from app.services.room_work_command_recovery import recover_room_commands
+    from app.services.room_work_lifecycle import recover_room_assignment_lifecycle
+    from app.services.room_work_recovery import recover_waiting_room_assignments
+
+    # Settle finished turns before admitting the next input. Each pass can
+    # still progress when another pass fails.
+    for name, sweep in (
+        ("assignment lifecycle", recover_room_assignment_lifecycle),
+        ("commands", recover_room_commands),
+        ("waiting assignments", recover_waiting_room_assignments),
+    ):
+        try:
+            await sweep()
+        except Exception as error:  # noqa: BLE001 - all durable passes retry on the next tick
+            logger.error("Room %s sweep failed: %s", name, type(error).__name__)
+
+
+def register_room_work_recovery_job() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    job_id = LeaderSchedulerJobId.ROOM_WORK_RECOVERY
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=job_id,
+        args=[job_id],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+
+
 def register_conversation_queue_recovery_job() -> None:
     scheduler = get_scheduler()
     if not scheduler.running:

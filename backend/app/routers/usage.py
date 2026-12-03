@@ -8,11 +8,31 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.agent_usage_access import agent_usage_gate
+from app.authz.org_context import OrgContext
 from app.authz.policies import RES, SELF, authz_policy
-from app.dependencies import CurrentUser, get_company_db, get_current_user, get_db
+from app.authz.room_access import authorize_room
+from app.authz.runtime import get_authz
+from app.authz.service import AuthzService
+from app.dependencies import CurrentUser, get_company_db, get_current_user, get_db, get_org_context
+from app.schemas.token_usage import RoomUsageResponse
 from app.services import usage_aggregate, usage_service
+from app.services.room_usage import room_spend
 
 router = APIRouter(prefix="/api", tags=["usage"])
+
+
+@router.get("/rooms/{room_id}/usage")
+@authz_policy(RES("room", "can_view", param="room_id", min_visible="can_view"))
+async def get_room_usage(
+    room_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> RoomUsageResponse:
+    """Aggregate the authenticated viewer's bills for this room."""
+    room = await authorize_room(db, context, room_id, authz=authz)
+    spend = await room_spend(db, room_id=room.id, viewer=context)
+    return RoomUsageResponse.model_validate(spend, from_attributes=True)
 
 
 @router.get("/agents/{agent_id}/usage")

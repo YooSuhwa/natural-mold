@@ -198,6 +198,9 @@ async def _user_memory_context_in(
 
     cfg.memory_recall_block = None
     cfg.memory_search_scopes = None
+    if cfg.room_execution is not None:
+        cfg.recalled_memories = None
+        return "", []
     user_uuid = _parse_uuid(cfg.user_id)
     if user_uuid is None:
         return "", []
@@ -263,7 +266,8 @@ async def memory_write_policy_in(
     assert_pre_marker("_memory_write_policy_for_run")
     user_uuid = _parse_uuid(cfg.user_id)
     if (
-        (isinstance(cfg, OrganizationChatConfig) and not cfg.memory_writes_allowed)
+        cfg.room_execution is not None
+        or (isinstance(cfg, OrganizationChatConfig) and not cfg.memory_writes_allowed)
         or user_uuid is None
         or not memory_access(cfg.run_path).write_tools
     ):

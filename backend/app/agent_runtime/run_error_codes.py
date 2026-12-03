@@ -36,21 +36,40 @@ DENIAL_RUN_ERROR_CODES: Mapping[str, str] = {
 _INHERITED = frozenset(DENIAL_RUN_ERROR_CODES.values())
 _CODE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}(:[A-Za-z0-9_]{1,64})?")
 _MAX_CHAIN = 8
-_PROTECTED_RUN_CODES = frozenset(DENIAL_RUN_ERROR_CODES.values()) | {
-    REFUSAL_RUN_ERROR_CODE,
-    PartialModelStreamError.code,
-    "recovery_output_started",
-    "recovery_policy_changed",
-    "recovery_checkpoint_unavailable",
-    "recovery_steer_unconfirmed",
-    "recovery_model_attempt_limit",
-    "recovery_model_attempt_unproven",
-    "recovery_tool_not_allowed",
-    "recovery_effect_unconfirmed",
-    "tool_call_in_progress",
-    "tool_receipt_conflict",
-    "tool_result_unavailable",
-}
+ROOM_BUDGET_RUN_CODES = frozenset(
+    f"room_budget_{reason}"
+    for reason in (
+        "assignment_limit",
+        "run_limit",
+        "concurrent_runs",
+        "elapsed",
+        "auto_streak",
+        "auto_spend",
+        "request_spend",
+        "room_spend",
+        "unmeasured_spend",
+        "unquoted_model",
+    )
+)
+_PROTECTED_RUN_CODES = (
+    frozenset(DENIAL_RUN_ERROR_CODES.values())
+    | {
+        REFUSAL_RUN_ERROR_CODE,
+        PartialModelStreamError.code,
+        "recovery_output_started",
+        "recovery_policy_changed",
+        "recovery_checkpoint_unavailable",
+        "recovery_steer_unconfirmed",
+        "recovery_model_attempt_limit",
+        "recovery_model_attempt_unproven",
+        "recovery_tool_not_allowed",
+        "recovery_effect_unconfirmed",
+        "tool_call_in_progress",
+        "tool_receipt_conflict",
+        "tool_result_unavailable",
+    }
+    | ROOM_BUDGET_RUN_CODES
+)
 
 
 class _ProtectedStreamError(Exception):
@@ -108,8 +127,12 @@ def run_error_code(error: BaseException | None, default: str) -> str:
     from app.chat_recovery.identity import RecoveryPolicyChanged
     from app.chat_recovery.model_attempts import RecoveryModelAttemptBlocked
     from app.chat_recovery.receipts import ToolRecoveryBlocked
+    from app.services.room_work_budget import RoomBudgetExceeded
 
     for item in _chain(error):
+        if isinstance(item, RoomBudgetExceeded):
+            budget_code = f"room_budget_{item.reason}"
+            return budget_code if budget_code in ROOM_BUDGET_RUN_CODES else default
         if isinstance(item, GateRejected):
             return item.reason.value
         if isinstance(item, _ProtectedStreamError):

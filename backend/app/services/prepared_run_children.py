@@ -16,7 +16,11 @@ from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
-from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
+from app.agent_runtime.credential_resolution import (
+    resolve_llm_api_key_for_agent,
+    resolved_llm_credential_id,
+    resolved_llm_credential_version,
+)
 from app.agent_runtime.identity import derive_child_agent_run_identity
 from app.agent_runtime.prepared_run_input_builder import PreparedChildSource
 from app.agent_runtime.prepared_run_input_policy import (
@@ -24,6 +28,7 @@ from app.agent_runtime.prepared_run_input_policy import (
     lease_model_spec,
     unsupported,
 )
+from app.agent_runtime.room_credentials import room_actor_policy
 from app.agent_runtime.run_secrets import collect_cfg_secret_values
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
@@ -94,6 +99,8 @@ async def resolve_prepared_children(
         api_key = await resolve_llm_api_key_for_agent(
             db, child, AgentCredentialAccess(context, identity)
         )
+        child_credential_id = resolved_llm_credential_id()
+        child_credential_version = resolved_llm_credential_version()
         child_runtime = await bind_authorized_runtime(
             plan, path="subagent", db=db, identity=identity, conversation_id=cfg.thread_id
         )
@@ -111,6 +118,20 @@ async def resolve_prepared_children(
             agent_id=str(child.id),
             user_id=str(child.user_id),
             provider_api_keys={child.model.provider: api_key} if api_key else None,
+            model_id=str(child.model.id),
+            llm_credential_id=str(child.llm_credential_id) if child.llm_credential_id else None,
+            agent_owner_user_id=str(identity.agent_owner_user_id),
+            caller_user_id=str(identity.caller_user_id) if identity.caller_user_id else None,
+            credential_subject_user_id=str(identity.credential_subject_user_id),
+            identity_mode=identity.identity_mode,
+            agent_runtime_name=identity.runtime_name,
+            model_default_credential_id=(
+                str(child.model.default_credential_id)
+                if child.model.default_credential_id
+                else None
+            ),
+            resolved_model_credential_id=child_credential_id,
+            resolved_model_credential_version=child_credential_version,
             run_path="subagent",
         )
         policy = await write_policy(child_cfg, db, is_trigger_mode=is_trigger_mode)
@@ -123,6 +144,7 @@ async def resolve_prepared_children(
         out.versions[f"child:{child.id}:updated_at"] = updated
         out.children.append(
             PreparedChildSource(
+                room_actor_policy=room_actor_policy(child_cfg) if cfg.room_execution else None,
                 runtime_name=identity.runtime_name,
                 agent_id=child.id,
                 display_name=child.name,

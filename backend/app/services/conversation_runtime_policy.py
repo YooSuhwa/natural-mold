@@ -20,7 +20,9 @@ from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_gateway import (
     acquire_execution_proof,
     extend_proof_conversation,
+    held_conversation,
 )
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.organization_execution_proof import (
     ExecutionTransactionProof,
     execution_scope,
@@ -28,7 +30,6 @@ from app.authz.organization_execution_proof import (
 )
 from app.authz.private_actor import require_private_actor
 from app.authz.run_agent_loader import require_shared_run_agent, run_agent_scope_predicate
-from app.authz.scoping import private_scope_predicate
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import AppError
 from app.models.agent import (
@@ -96,8 +97,8 @@ async def ensure_conversation_runtime_policy_from_locked_proof(
     """
     proof.require_live(db)
     proof.require_scope(execution_scope(target.context))
-    conversation = proof.cursor.held_row(LockClass.CONVERSATION, target.conversation_id)
-    if not isinstance(conversation, Conversation):
+    conversation = held_conversation(db, target.conversation_id, context=target.context)
+    if conversation is None:
         raise conversation_not_found()
     if conversation.agent_id not in proof.agent_ids:
         raise agent_not_found()
@@ -153,7 +154,7 @@ async def ensure_conversation_runtime_policy(
                 select(Conversation.agent_id)
                 .where(
                     Conversation.id == target.conversation_id,
-                    private_scope_predicate(Conversation, target.context),
+                    execution_conversation_predicate(target.context),
                 )
                 .execution_options(autoflush=False)
             )

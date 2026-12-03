@@ -235,9 +235,16 @@ async def resolve_tool_risk(
     if runtime_profile != "standard":
         return None
     tenant = await db.get(Tenant, tenant_id)
-    saved = policy_from_settings(tenant.settings if tenant else None)
+    return await tool_risk_from_settings(db, tenant_id, tenant.settings if tenant else None)
+
+
+async def tool_risk_from_settings(
+    db: AsyncSession, tenant_id: uuid.UUID, tenant_settings: dict[str, Any] | None
+) -> ToolRiskPolicy | None:
+    """Resolve the company's current tool policies from its settings projection."""
+    saved = policy_from_settings(tenant_settings)
     tools = await tool_policies(db, tenant_id)
-    for key in catalog_off(tenant.settings if tenant else None):
+    for key in catalog_off(tenant_settings):
         tools[key] = replace(tools.get(key, ToolPolicy()), enabled=False)
     if saved is None:
         return policy_from_actions(None, tools=tools)

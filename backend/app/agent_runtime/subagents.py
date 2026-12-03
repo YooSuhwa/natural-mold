@@ -6,7 +6,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.credential_access import AgentCredentialAccess
-from app.agent_runtime.credential_resolution import resolve_llm_api_key_for_agent
+from app.agent_runtime.credential_resolution import (
+    resolve_llm_api_key_for_agent,
+    resolved_llm_credential_id,
+    resolved_llm_credential_version,
+)
 from app.agent_runtime.identity import (
     AgentRunIdentity,
     AgentRunSource,
@@ -130,7 +134,12 @@ async def build_subagents_config(
         allowed = {link.sub_agent_id for link in plan.sub_agent_links}
         links = [link for link in links if link.sub_agent_id in allowed]
     tracked_conversation = None
-    if links and parent_cfg.run_path == "chat" and not is_trigger_mode:
+    if (
+        links
+        and parent_cfg.run_path == "chat"
+        and not is_trigger_mode
+        and not parent_cfg.room_execution
+    ):
         from app.child_tasks.persistence import has_open_child_tasks
         from app.guardrails.events import parse_uuid
 
@@ -164,6 +173,8 @@ async def build_subagents_config(
             child,
             AgentCredentialAccess(parent_cfg.org_context, child_identity),
         )
+        child_credential_id = resolved_llm_credential_id()
+        child_credential_version = resolved_llm_credential_version()
         child_runtime = await chat_service.prepare_authorized_runtime(
             child,
             path="subagent",
@@ -202,6 +213,13 @@ async def build_subagents_config(
             identity_mode=child_identity.identity_mode,
             agent_runtime_name=child_identity.runtime_name,
             usage_root_agent_id=parent_cfg.usage_root_agent_id or parent_cfg.agent_id,
+            model_default_credential_id=(
+                str(child.model.default_credential_id)
+                if child.model.default_credential_id
+                else None
+            ),
+            resolved_model_credential_id=child_credential_id,
+            resolved_model_credential_version=child_credential_version,
             run_path="subagent",
         )
         # ADR-021 H1 — fold the child's eager secrets (LLM key, tool/MCP creds,

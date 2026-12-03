@@ -126,23 +126,25 @@ def _protected_tree(path: str) -> FilesystemPermission:
 def add_scoped_offload_permissions(
     permissions: list[FilesystemPermission],
     artifacts_root: str,
+    include_history: bool = True,
 ) -> list[FilesystemPermission]:
     """Allow exact actor-scoped Deep Agents history and spill references."""
 
     root = canonicalize_virtual_path(artifacts_root)
     for segment in root.strip("/").split("/"):
         _validate_rule_segment(segment)
+    directories = (
+        ["conversation_history", "large_tool_results"]
+        if include_history
+        else ["large_tool_results"]
+    )
     scoped = [
         FilesystemPermission(
             operations=["read"],
-            paths=_path_and_descendants(f"{root}/conversation_history"),
+            paths=_path_and_descendants(f"{root}/{directory}"),
             mode="allow",
-        ),
-        FilesystemPermission(
-            operations=["read"],
-            paths=_path_and_descendants(f"{root}/large_tool_results"),
-            mode="allow",
-        ),
+        )
+        for directory in directories
     ]
     return [*scoped, *permissions]
 

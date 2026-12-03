@@ -229,13 +229,14 @@ async def _stream_langgraph_body(
                     source=moldy_source,
                     profile=cfg.runtime_profile,
                 )
+            input_rate, output_rate = cfg.stream_token_rates
             async for chunk in langgraph_attr("stream_agent_response_langgraph")(
                 agent,
                 actual_input,
                 config,
                 trace_sink=protocol_trace,
-                cost_per_input_token=cfg.cost_per_input_token,
-                cost_per_output_token=cfg.cost_per_output_token,
+                cost_per_input_token=input_rate,
+                cost_per_output_token=output_rate,
                 usage_sink=usage_sink,
                 msg_id_sink=msg_id_sink,
                 error_sink=stream_errors,

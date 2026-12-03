@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.memory_paths import memory_access, state_has_outside_content
 from app.agent_runtime.tools.agent_memo import agent_memo_tools
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.database import async_session, tenant_session
 from app.exceptions import ValidationError
 from app.models.conversation import Conversation
@@ -137,7 +138,7 @@ def build_memory_tools(
     user_uuid = context.user_id
     agent_uuid = _parse_uuid(agent_id)
     conversation_uuid = _parse_uuid(conversation_id)
-    if user_uuid is None:
+    if user_uuid is None or isinstance(context, RoomExecutionContext):
         return []
 
     async def _origin(db: AsyncSession, state: Mapping[str, Any] | None) -> str:

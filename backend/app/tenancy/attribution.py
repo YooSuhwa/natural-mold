@@ -23,12 +23,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstanceState
 
 from app.authz.org_context import OrgContext
 
 if TYPE_CHECKING:
     from app.models.agent import Agent
+    from app.models.conversation_run import ConversationRun
 
 InvokerType = Literal["user", "schedule", "api", "subagent"]
 ExecutionSource = Literal["chat", "trigger", "api", "workflow"]
@@ -150,6 +153,48 @@ def usage_columns(run: object) -> dict[str, object]:
     return {"caller_user_id": loaded(run, "user_id"), **{n: loaded(run, n) for n in names}}
 
 
+async def run_usage_columns(db: AsyncSession, run: ConversationRun) -> dict[str, object]:
+    """Look up a physical room run's immutable assignment, including on late settlement."""
+    from app.models.conversation import Conversation
+    from app.models.room_work import RoomRequest
+    from app.models.room_work_execution import RoomAssignmentRun
+
+    values = usage_columns(run)
+    mapping = (
+        await db.execute(
+            select(
+                Conversation.source,
+                RoomAssignmentRun.room_id,
+                RoomAssignmentRun.request_id,
+                RoomAssignmentRun.assignment_id,
+                RoomRequest.requester_user_id,
+            )
+            .select_from(Conversation)
+            .outerjoin(
+                RoomAssignmentRun,
+                (RoomAssignmentRun.run_id == run.id)
+                & (RoomAssignmentRun.conversation_id == Conversation.id)
+                & (RoomAssignmentRun.org_id == values["org_id"])
+                & (RoomAssignmentRun.tenant_id == values["tenant_id"]),
+            )
+            .outerjoin(RoomRequest, RoomRequest.id == RoomAssignmentRun.request_id)
+            .where(
+                Conversation.id == run.conversation_id,
+            )
+        )
+    ).one()
+    if mapping.source != "room":
+        return values
+    if mapping.assignment_id is None or mapping.requester_user_id != values["caller_user_id"]:
+        raise AttributionNotLoadedError("room run has no matching physical billing assignment")
+    return {
+        **values,
+        "room_id": mapping.room_id,
+        "room_request_id": mapping.request_id,
+        "room_assignment_id": mapping.assignment_id,
+    }
+
+
 def run_attribution_metadata(run: object) -> dict[str, str]:
     """Q22 audit split read back from an attributed run row (empty for older rows)."""
     if loaded(run, "invoker_type") is None:
@@ -168,5 +213,6 @@ __all__ = [
     "attribute_run",
     "loaded",
     "run_attribution_metadata",
+    "run_usage_columns",
     "usage_columns",
 ]

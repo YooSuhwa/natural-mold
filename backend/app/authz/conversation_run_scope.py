@@ -9,9 +9,15 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.authz.execution_lock_cursor import ExecutionProofError, LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_gateway import acquire_execution_proof, lock_row
+from app.authz.organization_execution_gateway import (
+    acquire_execution_proof,
+    held_conversation,
+    lock_row,
+)
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.organization_execution_proof import live_proof
 from app.authz.private_actor import require_private_actor
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.run_agent_loader import run_agent_scope_predicate
 from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.exceptions import AppError
@@ -38,6 +44,9 @@ class RunExecutionTarget:
 async def lock_executable_run(
     db: AsyncSession, target: RunExecutionTarget
 ) -> ConversationRun | None:
+    context = target.conversation.context
+    if isinstance(context, RoomExecutionContext) and context.run_id != target.run_id:
+        return None
     conversation = await lock_run_conversation(db, target.conversation)
     if conversation is None:
         return None
@@ -61,15 +70,23 @@ async def lock_executable_run(
 
 
 def private_run_predicate(context: OrgContext) -> ColumnElement[bool]:
-    return (
+    scoped_conversation = (
         select(Conversation.id)
         .where(
             Conversation.id == ConversationRun.conversation_id,
             Conversation.user_id == ConversationRun.user_id,
-            private_scope_predicate(Conversation, context),
+            execution_conversation_predicate(context),
         )
         .exists()
     )
+    if isinstance(context, RoomExecutionContext):
+        return and_(
+            scoped_conversation,
+            ConversationRun.id == context.run_id,
+            ConversationRun.agent_id == context.agent_id,
+            private_scope_predicate(ConversationRun, context),
+        )
+    return scoped_conversation
 
 
 def owned_run_predicate(context: OrgContext) -> ColumnElement[bool]:
@@ -134,16 +151,22 @@ async def lock_run_conversation(
     """
     try:
         await require_private_actor(db, target.context)
-        proof = await acquire_execution_proof(
+        await acquire_execution_proof(
             db,
             target.context,
             root_agent_id=target.agent_id,
             conversation_ids=(target.conversation_id,),
         )
-    except (AppError, ExecutionProofError):
+    except AppError as error:
+        if isinstance(target.context, RoomExecutionContext) and (
+            error.code == "ROOM_READ_ONLY" or error.status == 409 or error.status == 503
+        ):
+            raise
         return None
-    conversation = proof.cursor.held_row(LockClass.CONVERSATION, target.conversation_id)
-    if not isinstance(conversation, Conversation) or conversation.agent_id != target.agent_id:
+    except ExecutionProofError:
+        return None
+    conversation = held_conversation(db, target.conversation_id, context=target.context)
+    if conversation is None or conversation.agent_id != target.agent_id:
         return None
     # The caller's own agent, or (``agent`` enforced) one of this organization shared to
     # them: the run decided ``agent#can_run`` before the proof (owner-only rejected every

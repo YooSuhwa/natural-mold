@@ -196,6 +196,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         # A sandboxed command sees its own copies at fixed paths and the image's PATH.
         sandboxed = settings.skill_sandbox_enabled
+        if ctx.requires_sandbox and not sandboxed:
+            return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
             await record_sandbox_denial(
                 ctx, descriptor, reason_code="sandbox_unsupported", executable="unknown"

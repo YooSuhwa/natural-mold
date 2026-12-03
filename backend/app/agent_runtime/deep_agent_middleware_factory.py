@@ -33,11 +33,17 @@ def build_moldy_filesystem_middleware_impl(
     backend: Any,
     permissions: list[FilesystemPermission] | None,
     filesystem_tool_names: tuple[str, ...],
-    add_scoped_permissions: Callable[[list[FilesystemPermission], Any], list[FilesystemPermission]],
+    add_scoped_permissions: Callable[
+        [list[FilesystemPermission], str, bool], list[FilesystemPermission]
+    ],
 ) -> FilesystemMiddleware:
     effective_permissions = permissions
     if permissions is not None and isinstance(backend, ScopedOffloadBackend):
-        effective_permissions = add_scoped_permissions(permissions, backend.artifacts_root)
+        effective_permissions = add_scoped_permissions(
+            permissions,
+            backend.artifacts_root,
+            f"{backend.artifacts_root}/conversation_history/" in backend.routes,
+        )
     return MoldyFilesystemMiddleware(
         backend=backend,
         tools=cast(list[FsToolName], list(filesystem_tool_names)),

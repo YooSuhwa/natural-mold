@@ -42,6 +42,10 @@ class JobCanceled(Exception):
     """Raised by ``JobContext.check_canceled`` once someone asked to cancel the job."""
 
 
+class JobDeferred(Exception):
+    """The job is intact, but a precondition temporarily prevents starting it."""
+
+
 _TYPES: dict[str, JobType] = {}
 MAX_NAME: Final = 64
 

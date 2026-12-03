@@ -36,6 +36,9 @@ def configure_run_steering(run: ConversationRun, cfg: AgentConfig) -> None:
     """
     from app.services.conversation_run_steers import CONVERSATION_STEERS
 
+    if cfg.room_execution is not None:
+        cfg.steer_store = None
+        return
     steer, inbox = run_feature(run, CHAT_STEER), run_feature(run, INBOX_DELIVERY)
     if steer is None and inbox is None:
         return

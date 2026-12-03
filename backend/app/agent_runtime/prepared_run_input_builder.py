@@ -32,6 +32,7 @@ from app.agent_runtime.prepared_run_tool_inputs import (
     merged_origins,
     prepared_tool_set,
 )
+from app.agent_runtime.room_credentials import RoomActorPolicy, prepared_actor_policies
 from app.agent_runtime.runtime.goal_run import (
     GOAL_READ_BUILTINS,
     GoalRunMiddleware,
@@ -86,6 +87,7 @@ class PreparedChildSource:
     tool_configs: tuple[Mapping[str, Any], ...] = ()
     middleware_configs: tuple[Mapping[str, Any], ...] = ()
     agent_id: UUID | None = None
+    room_actor_policy: RoomActorPolicy | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,9 +347,14 @@ def build_preparation_inputs(
         else (),
     )
     return PreparationInputs(
+        room_actor_policies=prepared_actor_policies(
+            cfg, sources.children if allow_children else ()
+        ),
         conversation_gate=cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
-        private_summary_history=isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat",
+        private_summary_history=cfg.room_execution is not None
+        or (isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat"),
         independent_job=cfg.independent_job,
+        room_context=cfg.room_execution,
         thread_id=cfg.thread_id,
         system_prompt=prompt,
         messages=tuple(convert_to_langchain_messages(sources.messages_history)),

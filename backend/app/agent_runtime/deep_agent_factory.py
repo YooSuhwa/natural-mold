@@ -497,10 +497,12 @@ def build_agent_impl(
     # last puts tool receipts inside the existing guardrail and connection checks.
     if prepared_task_middleware is None:
         from app.agent_runtime.recovery_tool_middleware import with_recovery_fence
+        from app.agent_runtime.room_call_guard import guard_room_children
 
         compatible_middleware, compatible_subagents = with_recovery_fence(
             compatible_middleware, compatible_subagents
         )
+        compatible_subagents = guard_room_children(compatible_middleware, compatible_subagents)
     if conversation_gate is not None and (
         conversation_gate.mode == "enforce"
         or conversation_gate.mode == "observe"

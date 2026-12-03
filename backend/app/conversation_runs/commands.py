@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput, JsonValue
@@ -63,7 +64,7 @@ def is_legacy(metadata: Mapping[str, Any] | None) -> bool:
     return (metadata or {}).get(PROTOCOL_KEY) == LEGACY_PROTOCOL
 
 
-def _identity(
+def command_identity(
     context: OrgContext,
     *,
     run_id: uuid.UUID,
@@ -72,6 +73,17 @@ def _identity(
     parent_run_id: uuid.UUID | None,
     checkpoint_id: str | None,
 ) -> DeliveryIdentity:
+    purpose = _PURPOSE
+    if isinstance(context, RoomExecutionContext):
+        if (
+            source != "resume"
+            or parent_run_id is None
+            or conversation_id != context.conversation_id
+        ):
+            raise CommandUnavailable("the room has no stored resume")
+        purpose = (
+            f"conversation_run_inputs.room_resume.v1/{context.assignment_id}/{context.binding_id}"
+        )
     return DeliveryIdentity(
         context.tenant_id,
         context.org_id,
@@ -82,7 +94,7 @@ def _identity(
         source,
         parent_run_id,
         checkpoint_id or "",
-        purpose=_PURPOSE,
+        purpose=purpose,
     )
 
 
@@ -101,7 +113,7 @@ async def store_command(
         raise ValueError("only an edit, a regeneration or a resume is stored as a command")
     sealed = await admit_private_delivery(
         db,
-        _identity(
+        command_identity(
             context,
             run_id=run.id,
             conversation_id=run.conversation_id,
@@ -236,13 +248,19 @@ async def load_command(
             )
         )
     ).one_or_none()
+    if isinstance(context, RoomExecutionContext):
+        from app.services.room_work_resume import verify_room_resume_input
+
+        if row is None or row.source != "resume" or run_id != context.run_id:
+            raise CommandUnavailable("the room has no stored resume")
+        await verify_room_resume_input(db, context, queued)
     sealed = queued.input_payload.get(_SEALED) if isinstance(queued.input_payload, dict) else None
     if row is None or row.source != queued.source or not isinstance(sealed, str):
         raise CommandUnavailable("the run has no stored command")
     try:
         payload = await open_delivery(
             db,
-            _identity(
+            command_identity(
                 context,
                 run_id=run_id,
                 conversation_id=queued.conversation_id,
@@ -259,13 +277,17 @@ async def load_command(
         raise CommandUnavailable("the stored command is malformed")
     parent = None
     if row.parent_run_id is not None:
-        parent = await db.scalar(
-            select(ConversationRun).where(
-                ConversationRun.id == row.parent_run_id,
-                ConversationRun.conversation_id == queued.conversation_id,
-                private_run_predicate(context),
+        if isinstance(context, RoomExecutionContext):
+            # The typed worker has proven this exact input, child and linked parent above.
+            parent = await db.get(ConversationRun, row.parent_run_id)
+        else:
+            parent = await db.scalar(
+                select(ConversationRun).where(
+                    ConversationRun.id == row.parent_run_id,
+                    ConversationRun.conversation_id == queued.conversation_id,
+                    private_run_predicate(context),
+                )
             )
-        )
         if parent is None or parent.status != "interrupted":
             raise CommandUnavailable("the answered run no longer waits")
     return StoredCommand(
@@ -404,6 +426,13 @@ async def _respond_input(
         resume = build_resume_payload(InputRespondParams.model_validate(stored))
     except ValidationError as exc:
         raise CommandUnavailable("the stored answer is malformed") from exc
+    if isinstance(context, RoomExecutionContext):
+        from app.services.room_work_resume import prepare_room_resume_answer
+
+        if cfg.run_path != "chat" or cfg.org_context != context:
+            raise CommandUnavailable("the room resume has a different execution scope")
+        # Room checkpoints are selected by the physical parent, even for sibling interrupts.
+        return await prepare_room_resume_answer(db, context, parent, resume, command.payload)
     # The answer was checked against these interrupts when it was accepted. It is checked
     # again: the checkpoint is what the resumed graph will actually read.
     interrupts = await load_run_interrupts(db, conversation, context, parent.id)

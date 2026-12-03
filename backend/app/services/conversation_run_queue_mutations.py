@@ -11,6 +11,7 @@ from app.authz.conversation_scope import lock_private_conversation
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_many, lock_query
+from app.authz.room_execution_context import RoomExecutionContext
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs.commands import COMMAND_SOURCES
 from app.conversation_runs.sources import AGENT_SOURCES
@@ -54,7 +55,7 @@ async def require_queue_executable(
     try:
         return await require_executable_conversation(db, conversation_id, context)
     except AppError as exc:
-        if exc.code == "AGENT_ARCHIVED":
+        if isinstance(context, RoomExecutionContext) or exc.code == "AGENT_ARCHIVED":
             raise
         raise queue_input_not_found() from exc
 

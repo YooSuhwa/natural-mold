@@ -129,7 +129,7 @@ def collect_protocol_usage_event(
         if first_token_at is not None and "tokens_per_second" in timing:
             sink_payload["tokens_per_second"] = timing["tokens_per_second"]
     if usage_sink is not None:
-        if bounded_usage and "estimated_cost" not in sink_payload:
+        if "estimated_cost" not in sink_payload:
             usage_sink.pop("estimated_cost", None)
         usage_sink.update(sink_payload)
 

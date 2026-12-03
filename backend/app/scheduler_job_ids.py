@@ -25,6 +25,7 @@ class LeaderSchedulerJobId(StrEnum):
     AUTHZ_ALERT = "authz_backlog_alert"
     AUTHZ_DELEGATION_VALIDATE = "authz_delegation_validate"
     ROOM_MEMBERSHIP_RECOVERY = "room_membership_recovery"
+    ROOM_WORK_RECOVERY = "room_work_recovery"
     CHAT_ARCHIVE_EXPIRY = "chat_archive_expiry"
     RETENTION_SWEEP = "retention_sweep"
     TENANT_PURGE = "tenant_purge"

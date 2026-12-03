@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 from contextvars import ContextVar
-from dataclasses import replace
 from typing import Literal
 
 from sqlalchemy import select
@@ -36,6 +35,7 @@ from app.authz.org_context import OrgContext
 from app.authz.run_decisions import require_decided
 from app.authz.runtime import runtime_authz
 from app.authz.scoping import private_scoped
+from app.authz.service import AuthzService
 from app.authz.service_types import Verdict
 from app.config import settings
 from app.credentials import service as credential_service
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 
 LlmCredentialScope = Literal["personal", "tenant"]
-_resolved_credential: ContextVar[tuple[LlmCredentialScope, str] | None] = ContextVar(
+_resolved_credential: ContextVar[tuple[LlmCredentialScope, str, str] | None] = ContextVar(
     "resolved_llm_credential", default=None
 )
 
@@ -73,8 +73,20 @@ def resolved_llm_credential_id() -> str | None:
     return resolved[1] if resolved else None
 
 
+def resolved_llm_credential_version() -> str | None:
+    """Revision of the credential whose bytes the runtime has already bound."""
+    resolved = _resolved_credential.get()
+    return resolved[2] if resolved else None
+
+
 def _used(cred: Credential) -> None:
-    _resolved_credential.set(("tenant" if cred.scope == "tenant" else "personal", str(cred.id)))
+    _resolved_credential.set(
+        (
+            "tenant" if cred.scope == "tenant" else "personal",
+            str(cred.id),
+            cred.updated_at.isoformat(),
+        )
+    )
 
 
 class LLMCredentialRequiredError(AppError):
@@ -116,7 +128,7 @@ async def resolve_llm_api_key_for_agent(
     """
 
     _resolved_credential.set(None)
-    subject = replace(access.context, user_id=access.identity.credential_subject_user_id)
+    subject = access.subject_context
     subject_user_id = subject.user_id
     model = getattr(agent, "model", None)
     if _allows_keyless_dev_model(model):
@@ -274,7 +286,11 @@ def _credential_owned_by_subject(cred: Credential, subject: OrgContext) -> bool:
 
 
 async def llm_credential_delegated(
-    cred: Credential, agent: Agent, access: AgentCredentialAccess
+    cred: Credential,
+    agent: Agent,
+    access: AgentCredentialAccess,
+    *,
+    authz: AuthzService | None = None,
 ) -> bool:
     """Tier 1 delegation (11.3): a credential the run does not own is usable when the
     11.1 decision subject (``agent:A`` for fixed runs, ``user:caller`` for caller-identity
@@ -289,7 +305,7 @@ async def llm_credential_delegated(
     subject = subject_for_agent(agent, context, access.identity)
     try:
         await require_decided(  # F-06: memoized, so a lease decides it before its locks
-            runtime_authz(),
+            authz or runtime_authz(),
             subject.principal,
             "can_use",
             f"credential:{cred.id}",
@@ -306,7 +322,12 @@ async def llm_credential_delegated(
 
 
 async def _company_usable(
-    db: AsyncSession, cred: Credential, agent: Agent, access: AgentCredentialAccess
+    db: AsyncSession,
+    cred: Credential,
+    agent: Agent,
+    access: AgentCredentialAccess,
+    *,
+    authz: AuthzService | None = None,
 ) -> bool:
     context = access.context
     return await company_credential_usable(
@@ -316,6 +337,7 @@ async def _company_usable(
         org_id=context.org_id,
         tenant_id=context.tenant_id,
         run_source=subject_for_agent(agent, context, access.identity).principal.run_source,
+        authz=authz,
     )
 
 

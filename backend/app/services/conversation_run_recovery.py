@@ -12,22 +12,29 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
 from app.authz.conversation_run_scope import (
     RunConversationTarget,
     RunExecutionTarget,
     lock_executable_run,
 )
 from app.authz.conversation_scope import resolve_conversation_actor
+from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.timing import takeover_before
 from app.config import settings
-from app.conversation_gate.decisions import GateRejected
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs.site import runs_held_by_workers
 from app.database import SessionTenant, tenant_session
 from app.exceptions import AppError
-from app.guardrails.pinning import guardrails_for_takeover
+from app.guardrails.pinning import (
+    admission_policy_for_run,
+    guardrails_for_takeover,
+    queue_admission_policy,
+)
 from app.jobs import wake
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt, utc_now_naive
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
@@ -46,6 +53,7 @@ from app.services.conversation_run_recovery_checkpoint import (
 from app.services.conversation_run_state import transition_run
 from app.services.conversation_run_task_registry import RunTaskRegistry
 from app.services.conversation_run_worker import get_run_task_registry, start_conversation_run
+from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import configure_run_steering
 
 logger = logging.getLogger(__name__)
@@ -61,6 +69,7 @@ class _Candidate:
     tenant_id: uuid.UUID
     org_id: uuid.UUID
     generation: int
+    conversation_source: str
 
 
 def _matches(run: ConversationRun | None, row: _Candidate, stale_before: datetime) -> bool:
@@ -108,10 +117,13 @@ async def _stop(
     db: AsyncSession, run: ConversationRun, code: str, *, authorized: bool = True
 ) -> None:
     """Preserve partial output and hold pending work for a person's review."""
-    parent = await db.get(Conversation, run.conversation_id)
-    if parent is not None:
-        parent.queue_paused = True
-        parent.queue_paused_at = parent.queue_paused_at or utc_now_naive()
+    # Room budgets park the specific assignment. The same thread can later serve a
+    # fresh assignment and must not inherit a conversation-wide manual pause.
+    if code not in ROOM_BUDGET_RUN_CODES and code != "quota_exceeded":
+        parent = await db.get(Conversation, run.conversation_id)
+        if parent is not None:
+            parent.queue_paused = True
+            parent.queue_paused_at = parent.queue_paused_at or utc_now_naive()
     queued = await db.scalar(
         select(ConversationRunInput)
         .where(ConversationRunInput.run_id == run.id, ConversationRunInput.status == "claimed")
@@ -127,6 +139,43 @@ async def _stop(
     await db.commit()
 
 
+async def _external_effect_needs_review(db: AsyncSession, run_id: uuid.UUID, *, room: bool) -> bool:
+    receipt = ConversationRunToolReceipt
+    query = select(receipt.tool_call_id).where(
+        receipt.run_id == run_id, receipt.effect_kind != "read"
+    )
+    if not room:
+        query = query.where(receipt.status == "started")
+    # A replacement Room worker may not repeat a completed external write either.
+    # Read only its presence; never load the stored arguments or result.
+    return await db.scalar(query.limit(1)) is not None
+
+
+async def _require_room_recovery_admission(
+    db: AsyncSession, run: ConversationRun, context: OrgContext
+) -> None:
+    if (
+        not isinstance(context, RoomExecutionContext)
+        or context.run_id != run.id
+        or context.input_id is None
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    item = await db.scalar(
+        select(ConversationRunInput)
+        .where(
+            ConversationRunInput.id == context.input_id,
+            ConversationRunInput.run_id == run.id,
+            ConversationRunInput.status == "claimed",
+        )
+        .execution_options(populate_existing=True)
+    )
+    if item is None:
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    policy = await queue_admission_policy(db, item, context, conversation_source=ROOM_SOURCE)
+    if policy != admission_policy_for_run(run.metadata_json, context.tenant_id):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+
+
 async def _recover(
     row: _Candidate,
     *,
@@ -136,11 +185,20 @@ async def _recover(
     company_session: Callable[[SessionTenant], AsyncSession],
 ) -> bool:
     scope = SessionTenant(tenant_id=row.tenant_id, user_id=row.user_id)
+    room = row.conversation_source == ROOM_SOURCE
     # The platform sweep discovers identifiers. All private configuration is hydrated in
     # the original tenant, after current actor, agent and conversation authorization.
     async with company_session(scope) as db:
+        stop_code = "recovery_authority_revoked"
         try:
-            context = await resolve_conversation_actor(db, row.conversation_id, row.user_id)
+            if room:
+                from app.authz.room_execution_scope import room_context_for_run
+
+                context = await room_context_for_run(
+                    db, row.id, conversation_id=row.conversation_id
+                )
+            else:
+                context = await resolve_conversation_actor(db, row.conversation_id, row.user_id)
             if row.agent_id is None:
                 run = None
             else:
@@ -148,46 +206,73 @@ async def _recover(
                     row.id, RunConversationTarget(row.conversation_id, row.agent_id, context)
                 )
                 run = await lock_executable_run(db, target)
-        except AppError:
+        except RoomBudgetExceeded as error:
+            stop_code = run_error_code(error, stop_code)
+            run = None
+        except AppError as error:
+            if room and error.status >= 500:
+                raise
             run = None
         if run is None:
             # The gateway refused authority. Release its locks before entering the narrow
             # terminal-only path. Recheck owner and heartbeat after reacquiring the row.
             await db.rollback()
-            async with session_factory() as terminal_db:
+            terminal_session = company_session(scope) if room else session_factory()
+            async with terminal_session as terminal_db:
                 lost = await lock_orphan_for_terminal_status(terminal_db, row)
                 if lost is not None and _matches(lost, row, stale_before):
-                    await _stop(terminal_db, lost, "recovery_authority_revoked", authorized=False)
+                    if room and (
+                        lost.status == "canceling"
+                        or await _external_effect_needs_review(terminal_db, lost.id, room=True)
+                    ):
+                        stop_code = "recovery_effect_unconfirmed"
+                    await _stop(terminal_db, lost, stop_code, authorized=False)
             return False
         if not _matches(run, row, stale_before):
             return False
         # Even when the checkpoint is missing or recovery was switched off, an
         # outstanding external send needs a confirmation prompt before a human retries.
-        unconfirmed = await db.scalar(
-            select(ConversationRunToolReceipt.tool_call_id)
-            .where(
-                ConversationRunToolReceipt.run_id == run.id,
-                ConversationRunToolReceipt.status == "started",
-                ConversationRunToolReceipt.effect_kind != "read",
-            )
-            .limit(1)
-        )
-        if unconfirmed is not None:
+        if await _external_effect_needs_review(db, run.id, room=room):
             await _stop(db, run, "recovery_effect_unconfirmed")
             return False
         if run.status == "canceling":
+            if room:
+                # Only the worker that actually stopped execution can acknowledge a Room
+                # cancellation. Its replacement cannot establish the external outcome.
+                await _stop(db, run, "recovery_effect_unconfirmed")
+                return False
             await transition_run(
                 db, run, "canceled", cancellation_ack_worker_id=run.worker_instance_id
             )
             await finalize_run_outputs_for_status(db, run, "canceled", append_terminal_event=True)
             await db.commit()
             return False
+        if room:
+            from app.models.room_work_execution import RoomAssignmentRun
+
+            stopped = await db.scalar(
+                select(RoomAssignmentRun.stop_code).where(RoomAssignmentRun.run_id == run.id)
+            )
+            if stopped == "quota_exceeded":
+                # The model guard committed its decision before the old worker died.
+                # A later quota reset cannot cause this physical turn to run again.
+                await _stop(db, run, stopped)
+                return False
         if not settings.chat_run_recovery_enabled:
             await _stop(db, run, "recovery_disabled")
             return False
         if run.recovery_attempts >= settings.chat_run_recovery_max_attempts:
             await _stop(db, run, "recovery_limit_reached")
             return False
+        if room:
+            try:
+                await _require_room_recovery_admission(db, run, context)
+            except GateRejected as error:
+                if error.status == 503 and error.reason != GateReason.STALE_POLICY:
+                    return False
+                # Never publish old output or resume its checkpoint under a different gate.
+                await _stop(db, run, "recovery_policy_changed", authorized=False)
+                return False
         owner = await db.get(User, row.user_id)
         if owner is None or not owner.is_active:
             await _stop(db, run, "recovery_authority_revoked")
@@ -195,7 +280,14 @@ async def _recover(
         user = queue_current_user(owner)
         try:
             cfg = await resolve_agent_context(db, row.conversation_id, user, context=context)
-        except (AppError, HTTPException, ValueError):
+        except RoomBudgetExceeded as error:
+            await _stop(
+                db, run, run_error_code(error, "recovery_authority_revoked"), authorized=False
+            )
+            return False
+        except (AppError, HTTPException, ValueError) as error:
+            if room and isinstance(error, AppError) and error.status >= 500:
+                raise
             await _stop(db, run, "recovery_authority_revoked", authorized=False)
             return False
         try:
@@ -256,7 +348,7 @@ async def _recover(
             registry=registry,
             recovery_fence=fence,
         )
-    except Exception:
+    except Exception as error:
         logger.exception("could not launch recovered conversation run id=%s", row.id)
         async with company_session(scope) as db:
             current = await lock_orphan_for_terminal_status(db, row)
@@ -265,7 +357,12 @@ async def _recover(
                 and current.owner_token == fence.owner_token
                 and current.status == "running"
             ):
-                await _stop(db, current, "recovery_launch_failed", authorized=False)
+                code = (
+                    run_error_code(error, "recovery_launch_failed")
+                    if isinstance(error, RoomBudgetExceeded)
+                    else "recovery_launch_failed"
+                )
+                await _stop(db, current, code, authorized=False)
         return False
     return True
 
@@ -308,6 +405,7 @@ async def recover_stale_chat_runs(
                 Conversation.tenant_id,
                 Conversation.org_id,
                 ConversationRun.owner_generation,
+                Conversation.source,
             )
             .join(Conversation, Conversation.id == ConversationRun.conversation_id)
             .where(

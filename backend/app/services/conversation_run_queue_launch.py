@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.agent_runtime.run_error_codes import ROOM_BUDGET_RUN_CODES, run_error_code
 from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_agent_checks import require_agent_run
@@ -26,7 +27,8 @@ from app.guardrails.pinning import (
     admission_policy_for_run,
     queue_admission_policy,
 )
-from app.models.conversation import Conversation
+from app.jobs.registry import JobDeferred
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
@@ -38,6 +40,8 @@ from app.services.chat_resource_context_integration import (
 )
 from app.services.chat_resource_context_sources import ResourceContextScope
 from app.services.conversation_run_worker import RunTaskAlreadyRegisteredError
+from app.services.room_queue_binding import room_start_deferred
+from app.services.room_work_budget import RoomBudgetExceeded
 
 logger = logging.getLogger("app.services.conversation_run_queue_worker")
 
@@ -47,6 +51,15 @@ def facade_attr(name: str) -> Any:
     from app.services import conversation_run_queue_worker
 
     return getattr(conversation_run_queue_worker, name)
+
+
+def _defer_room_start(error: Exception, source: str, expected_run_id: uuid.UUID | None) -> bool:
+    if source != ROOM_SOURCE or not isinstance(error, AppError) or not room_start_deferred(error):
+        return False
+    if expected_run_id is not None:
+        # Give back this physical job's lease until the Room can accept work again.
+        raise JobDeferred from error
+    return True
 
 
 async def launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
@@ -59,14 +72,16 @@ async def launch_claimed_input(input_id: uuid.UUID) -> ConversationRun | None:
         return await _launch_claimed_input(input_id, leave_to_workers=True)
 
 
-async def launch_claimed_input_here(input_id: uuid.UUID) -> ConversationRun | None:
+async def launch_claimed_input_here(
+    input_id: uuid.UUID, *, expected_run_id: uuid.UUID | None = None
+) -> ConversationRun | None:
     """Launch in this process: the worker that holds the run's job."""
     with fresh_run_decision_scope():
-        return await _launch_claimed_input(input_id)
+        return await _launch_claimed_input(input_id, expected_run_id=expected_run_id)
 
 
 async def _launch_claimed_input(
-    input_id: uuid.UUID, *, leave_to_workers: bool = False
+    input_id: uuid.UUID, *, leave_to_workers: bool = False, expected_run_id: uuid.UUID | None = None
 ) -> ConversationRun | None:
     registry = facade_attr("get_run_task_registry")()
     cfg: AgentConfig | None = None
@@ -77,6 +92,8 @@ async def _launch_claimed_input(
     async with facade_attr("_company_session")(scope) as db:  # I-06: the input's company
         identity = await metadata.load_queue_input_identity(db, input_id)
         if identity is None or identity.run_id is None or identity.status != "claimed":
+            return None
+        if expected_run_id is not None and identity.run_id != expected_run_id:
             return None
         if leave_to_workers and await runs_held_by_workers(
             db, [identity.run_id], facade_attr("_session_factory")()
@@ -98,23 +115,45 @@ async def _launch_claimed_input(
             await load_agent_tree_for_execution(
                 db, AgentExecutionTarget(identity.agent_id, target.context, run=True)
             )
+        except RoomBudgetExceeded as exc:
+            await db.rollback()
+            await _fail_claimed_input(
+                input_id,
+                error_code=run_error_code(exc, "queue_rehydrate_failed"),
+                expected_run_id=identity.run_id,
+            )
+            return None
         except metadata.QueueBindingInvalidError:
-            await _fail_claimed_input(input_id, error_code="queue_binding_invalid")
+            await db.rollback()
+            await _fail_claimed_input(
+                input_id, error_code="queue_binding_invalid", expected_run_id=identity.run_id
+            )
             return None
         except AppError as exc:
-            if exc.code == "authz_unavailable":
+            if _defer_room_start(exc, identity.conversation_source, expected_run_id) or (
+                exc.code == "authz_unavailable"
+            ):
                 # Keep the committed claim for the existing recovery sweep.
                 return None
             from app.services.conversation_goal_worker import stop_reservations_on_denial
 
-            await stop_reservations_on_denial(db, identity.conversation_id, scope, exc)
-            is_active = await db.scalar(select(User.is_active).where(User.id == identity.user_id))
-            error_code = (
-                "queue_user_unavailable" if is_active is not True else "queue_rehydrate_failed"
-            )
+            if identity.conversation_source == ROOM_SOURCE:
+                error_code = "authority_revoked"
+            else:
+                await stop_reservations_on_denial(db, identity.conversation_id, scope, exc)
+                is_active = await db.scalar(
+                    select(User.is_active).where(User.id == identity.user_id)
+                )
+                error_code = (
+                    "queue_user_unavailable" if is_active is not True else "queue_rehydrate_failed"
+                )
             # Terminal cleanup opens its own session and locks this conversation again.
             await db.commit()
-            await _fail_claimed_input(input_id, error_code=error_code)
+            await _fail_claimed_input(
+                input_id, error_code=error_code, expected_run_id=identity.run_id
+            )
+            return run
+        if identity.conversation_source == ROOM_SOURCE and run.status != "queued":
             return run
         local_task = registry.get(target.run.id)
         if local_task is not None and not local_task.done():
@@ -129,14 +168,25 @@ async def _launch_claimed_input(
                         Conversation.source,
                     )
                     .select_from(ConversationRunInput)
-                    .where(ConversationRunInput.id == input_id),
+                    .where(
+                        ConversationRunInput.id == input_id,
+                        ConversationRunInput.run_id == run.id,
+                        ConversationRunInput.status == "claimed",
+                        Conversation.source == identity.conversation_source,
+                    ),
                     conversation_input_parent(),
                     target.context,
                 )
             )
         ).one_or_none()
         if row is None or user is None or row[0].agent_id is None:
-            await _fail_claimed_input(input_id, error_code="queue_rehydrate_failed")
+            # Cleanup takes the same locks in a fresh session. Keep the identity
+            # returned to the caller readable after rolling back those locks.
+            db.expunge(run)
+            await db.rollback()
+            await _fail_claimed_input(
+                input_id, error_code="queue_rehydrate_failed", expected_run_id=identity.run_id
+            )
             return run
         queued, selected, source = row
         context = target.context
@@ -197,9 +247,15 @@ async def _launch_claimed_input(
                 )
                 if config_transform is not None:
                     cfg = config_transform(resolved)
+        except RoomBudgetExceeded as exc:
+            error_code = run_error_code(exc, "queue_rehydrate_failed")
         except GateRejected as exc:
+            if _defer_room_start(exc, source, expected_run_id):
+                return None
             error_code = exc.code
         except (AppError, HTTPException, ValueError) as exc:
+            if _defer_room_start(exc, source, expected_run_id):
+                return None
             logger.warning(
                 "queued input rehydration failed input_id=%s", input_id, exc_info=not protected
             )
@@ -262,8 +318,10 @@ async def _launch_claimed_input(
             executor += "_langgraph"
 
     if error_code is not None or cfg is None:
-        await _fail_claimed_input(input_id, error_code=error_code or "queue_rehydrate_failed")
-        return run
+        await _fail_claimed_input(
+            input_id, error_code=error_code or "queue_rehydrate_failed", expected_run_id=run_id
+        )
+        return None if error_code in ROOM_BUDGET_RUN_CODES else run
 
     local_task = registry.get(run_id)
     if local_task is not None and not local_task.done():
@@ -285,16 +343,36 @@ async def _launch_claimed_input(
         local_task = registry.get(run_id)
         if local_task is None or local_task.done():
             raise
+    except RoomBudgetExceeded as exc:
+        await _fail_claimed_input(
+            input_id,
+            error_code=run_error_code(exc, "queue_rehydrate_failed"),
+            expected_run_id=run_id,
+        )
+        return None
+    except AppError as exc:
+        if _defer_room_start(exc, identity.conversation_source, expected_run_id):
+            return None
+        if identity.conversation_source != ROOM_SOURCE or exc.status not in {403, 404}:
+            raise
+        await _fail_claimed_input(input_id, error_code="authority_revoked", expected_run_id=run_id)
     return run
 
 
-async def _fail_claimed_input(input_id: uuid.UUID, *, error_code: str) -> None:
+async def _fail_claimed_input(
+    input_id: uuid.UUID, *, error_code: str, expected_run_id: uuid.UUID | None = None
+) -> None:
     scope = await facade_attr("_input_company")(input_id)
     if scope is None:
         return
     async with facade_attr("_company_session")(scope) as db:  # I-06: the input's company
         identity = await metadata.load_queue_input_identity(db, input_id)
-        if identity is None or identity.run_id is None:
+        if (
+            identity is None
+            or identity.run_id is None
+            or identity.status != "claimed"
+            or (expected_run_id is not None and expected_run_id != identity.run_id)
+        ):
             return
         conversation = (
             await db.execute(
@@ -317,7 +395,7 @@ async def _fail_claimed_input(input_id: uuid.UUID, *, error_code: str) -> None:
             .with_for_update(of=ConversationRunInput)
             .options(metadata.INPUT_TERMINAL_OPTIONS)
         )
-        if queued is None or queued.run_id != run.id:
+        if queued is None or queued.run_id != run.id or queued.status != "claimed":
             return
         queued.status = "failed"
         queued.revision += 1
@@ -334,7 +412,12 @@ async def _fail_claimed_input(input_id: uuid.UUID, *, error_code: str) -> None:
         # A decision can already be committed when execution authority is withdrawn.
         # Use the terminal run's bound identity to close dependent work.
         context = None
-        if run.source == "resume" and run.org_id is not None and run.tenant_id is not None:
+        if (
+            identity.conversation_source != ROOM_SOURCE
+            and run.source == "resume"
+            and run.org_id is not None
+            and run.tenant_id is not None
+        ):
             context = OrgContext(org_id=run.org_id, tenant_id=run.tenant_id, user_id=run.user_id)
         await db.commit()
 

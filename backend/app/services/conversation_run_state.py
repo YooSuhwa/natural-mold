@@ -17,6 +17,7 @@ from app.jobs import wake
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, RUN_TERMINAL_STATUSES, ConversationRun
 from app.services.conversation_run_creation import ALLOWED_TRANSITIONS, RunStatus, utc_now_naive
 from app.services.conversation_run_envelope_projection import project_owned_envelopes
+from app.services.room_assignment_run_state import observe_room_run
 
 
 async def transition_run(
@@ -56,6 +57,7 @@ async def transition_run(
             raise ValueError("Cancellation acknowledgment requires the owning worker")
 
     now = utc_now_naive()
+    previous_status = run.status
     run.status = status
     if last_event_id:
         run.last_event_id = last_event_id
@@ -97,6 +99,7 @@ async def transition_run(
         await clear_private_delivery(db, run)
     await project_owned_envelopes(db, run, api_answer=api_answer)
     await db.flush()
+    await observe_room_run(db, run, previous_status=previous_status)
     # Readers wait on the run or on its conversation. Cleanup paths load identity-only
     # rows, so the conversation is announced only when it is at hand.
     await wake.announce(db, run.id)

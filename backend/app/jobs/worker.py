@@ -29,7 +29,7 @@ from app.conversation_runs.site import CHAT_JOBS, RUN_JOBS, serve_runs, stop_ser
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service, wake
 from app.jobs.context import JobContext
-from app.jobs.registry import JobCanceled, JobFailed
+from app.jobs.registry import JobCanceled, JobDeferred, JobFailed
 from app.models.job import Job
 
 logger = logging.getLogger(__name__)
@@ -258,6 +258,10 @@ class Worker:
         keeper = asyncio.create_task(self._keep_lease(beat, job_type.lease_seconds))
         try:
             result = await job_type.handler(context)
+        except JobDeferred:
+            async with company() as db:
+                await service.defer_start(db, claim.job_id, self.worker_id, attempt=claim.attempt)
+            return
         except JobCanceled:
             async with company() as db:
                 await service.canceled(db, claim.job_id, self.worker_id, attempt=claim.attempt)

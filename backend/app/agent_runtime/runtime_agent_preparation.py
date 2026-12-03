@@ -259,6 +259,17 @@ async def _prepare_agent(
     을 None 으로 강제 override 하여 위험 도구 승인 게이트도 자동 통과.
     """
     assert_pre_marker("_prepare_agent")
+    room = cfg.room_execution
+    if room is not None and (
+        is_trigger_mode
+        or cfg.runtime_profile != "standard"
+        or cfg.run_path != "chat"
+        or cfg.agent_id != str(room.agent_id)
+        or cfg.thread_id != str(room.conversation_id)
+        or room.run_id is None
+        or run_id != str(room.run_id)
+    ):
+        raise PermissionError("room_run_binding_mismatch")
     if isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig | WorkflowEditGraphConfig):
         configurable = {"thread_id": cfg.thread_id, **checkpoint_tenant(cfg.org_context.tenant_id)}
         if run_id is not None:
@@ -355,19 +366,28 @@ async def _prepare_agent(
 
     # 5. 에이전트 빌드 — create_deep_agent + checkpointer
     build_started = time.perf_counter()
-    archive_scope = (
-        chat_archive_build(
-            components.backend,
-            writes_enabled=settings.chat_archive_writes_enabled,
-            retention_days=cfg.archive_days if isinstance(cfg, OrganizationChatConfig) else None,
+    if cfg.room_execution is not None:
+        if not isinstance(components.backend, ScopedOffloadBackend):
+            raise ValueError("room_scoped_backend_required")
+        # A room's checkpoint may compact, but neither it nor its actors may
+        # retain the evicted messages or media in a separate history file.
+        archive_scope = chat_archive_build(
+            components.backend, writes_enabled=False, retention_days=0
         )
-        if isinstance(components.backend, ScopedOffloadBackend)
+    elif (
+        isinstance(components.backend, ScopedOffloadBackend)
         and cfg.archive_owner_user_id is not None
         and cfg.run_path == "chat"
         and cfg.runtime_profile == "standard"
         and not is_trigger_mode
-        else nullcontext()
-    )
+    ):
+        archive_scope = chat_archive_build(
+            components.backend,
+            writes_enabled=settings.chat_archive_writes_enabled,
+            retention_days=cfg.archive_days if isinstance(cfg, OrganizationChatConfig) else None,
+        )
+    else:
+        archive_scope = nullcontext()
     saver = protect_checkpointer(
         _fenced_saver(),
         cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,

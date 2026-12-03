@@ -755,6 +755,31 @@ def _message_text(message: BaseMessage) -> str:
     return str(content)
 
 
+def _room_fixture_script(messages: list[BaseMessage]) -> str | None:
+    """Select an existing synthetic response from the fixture agent's own instructions.
+
+    Room admission freezes the human input. Its test agent can still request a
+    known scripted response, just as a live provider would follow that agent's
+    instructions. Inspect only system messages and leave the transcript untouched.
+    """
+    for message in messages:
+        if message.type == "system":
+            match = re.search(
+                r"<rooms-acceptance-script>(E2E_[A-Z0-9_]{1,80})</rooms-acceptance-script>",
+                _message_text(message),
+            )
+            if match:
+                script = match[1].partition("_ROOMS_")[0]
+                if script in {
+                    DAILY_GREETING_MARKER,
+                    HITL_EDIT_MARKER,
+                    TOKEN_USAGE_MARKER,
+                    TOOL_GROUP_MARKER,
+                }:
+                    return script
+    return None
+
+
 # Workflow agent steps (순번 23): the structured output tool ``ToolStrategy`` binds. The scripted
 # model answers it with values made from its schema; this marker turns yes/no fields to yes.
 WORKFLOW_OUTPUT_TOOL = "WorkflowOutput"
@@ -927,6 +952,7 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        room_script = _room_fixture_script(messages)
         assistant_edit_marker = "E2E_ASSISTANT_EDIT:"
         if (
             "update_system_prompt" in self._bound_tool_names
@@ -1033,7 +1059,7 @@ class E2EScriptedChatModel(BaseChatModel):
             if MEMORY_SAVE_MARKER in human_text or MEMORY_PROPOSE_MARKER in human_text:
                 message = AIMessage(content=MEMORY_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
-            if TOOL_GROUP_MARKER in human_text:
+            if TOOL_GROUP_MARKER in human_text or room_script == TOOL_GROUP_MARKER:
                 message = AIMessage(content=TOOL_GROUP_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
             if _is_ask_user_fruit_request(human_text):
@@ -1079,7 +1105,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
-        if TOKEN_USAGE_MARKER in human_text:
+        if TOKEN_USAGE_MARKER in human_text or room_script == TOKEN_USAGE_MARKER:
             message = AIMessage(
                 content=TOKEN_USAGE_CONTENT,
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
@@ -1134,7 +1160,7 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if _is_hitl_edit_request(human_text):
+        if _is_hitl_edit_request(human_text) or room_script == HITL_EDIT_MARKER:
             # ONE edit_file call → an edit-capable approval card (수정 button +
             # field editor). Fresh args dict so the module constant can't be
             # mutated downstream.
@@ -1218,7 +1244,7 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if TOOL_GROUP_MARKER in human_text:
+        if TOOL_GROUP_MARKER in human_text or room_script == TOOL_GROUP_MARKER:
             # ONE AIMessage with N≥2 consecutive same-tool calls + 1 different
             # tool. _tool_group_tool_calls() builds fresh dicts every call so the
             # downstream graph cannot mutate shared module state across runs.
@@ -1242,7 +1268,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 )
                 return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if DAILY_GREETING_MARKER in human_text:
+        if DAILY_GREETING_MARKER in human_text or room_script == DAILY_GREETING_MARKER:
             message = AIMessage(
                 content=DAILY_GREETING_CONTENT,
                 usage_metadata={"input_tokens": 18, "output_tokens": 7, "total_tokens": 25},

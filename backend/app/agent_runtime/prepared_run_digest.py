@@ -13,6 +13,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from app.agent_runtime.room_runtime_identity import room_execution_identity
 from app.agent_runtime.runtime_config import TOOL_ACCESS_CLASSES, PreparedRunBinding
 
 DIGEST_SCHEMA_VERSION = 1
@@ -55,6 +56,7 @@ def canonical_digest_bytes(material: PreparedRunDigestMaterial) -> bytes:
     if unknown:
         raise ValueError(f"tool_access_class_unknown:{','.join(unknown)}")
     binding = material.binding
+    room = binding.room_context
     document = {
         "schema_version": DIGEST_SCHEMA_VERSION,
         "binding": {
@@ -67,6 +69,7 @@ def canonical_digest_bytes(material: PreparedRunDigestMaterial) -> bytes:
             "thread_id": binding.thread_id,
             "participant_paths": sorted(binding.participant_paths),
             **({"independent_job": True} if binding.independent_job else {}),
+            **({"room": room_execution_identity(room)} if room is not None else {}),
         },
         "versions": _strings("versions", material.versions),
         "snapshot_digests": _strings("snapshot_digests", material.snapshot_digests),

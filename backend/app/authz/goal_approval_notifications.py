@@ -12,7 +12,7 @@ from app.authz.scoping import private_scope_predicate
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.chat_notification_outbox import ChatNotificationOutbox
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_goal import ConversationGoal
 from app.models.notification import Notification
 
@@ -52,6 +52,9 @@ async def accessible_goal_approvals(
             ref.org_id == ctx.org_id,
             ref.tenant_id == ctx.tenant_id,
             Notification.target_id == request.id,
+            request.source == "chat",
+            request.room_assignment_id.is_(None),
+            Conversation.source != ROOM_SOURCE,
             request.run_id == ref.run_id,
             request.conversation_id == ref.conversation_id,
             request.subject_user_id == ctx.user_id,

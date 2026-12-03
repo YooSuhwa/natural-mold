@@ -30,7 +30,12 @@ from app.database import async_session, tenant_session
 from app.exceptions import ConflictError
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
-from app.models.conversation import AGENT_BUILDER_SOURCE, INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import (
+    AGENT_BUILDER_SOURCE,
+    INDEPENDENT_JOB_SOURCE,
+    ROOM_SOURCE,
+    Conversation,
+)
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 
@@ -178,6 +183,10 @@ async def record_interrupted_run(
             return []
         if target.source == INDEPENDENT_JOB_SOURCE:
             return await _record_independent_run(db, run_id, context, secret_values)
+        if target.source == ROOM_SOURCE:
+            from app.approvals.room_recording import record_parked_room_run
+
+            return await record_parked_room_run(db, run_id, context)
         if not await lock_active_notice_recipient(db, context, nowait=False):
             return []
         # Admission locks the conversation before creating any new run. A resume can

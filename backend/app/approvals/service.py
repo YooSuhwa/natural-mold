@@ -19,15 +19,17 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import lazyload, load_only
 
 from app.agent_runtime.memory_paths import origin_run_path, unsupported_run_source
 from app.agent_runtime.protocol_redaction import REDACTED_SENSITIVE_FIELD, redact_protocol_data
 from app.approvals.independent_visibility import chat_approval_source
 from app.approvals.recorded_interrupts import recorded_approval_displays
+from app.approvals.room_display import room_action_metadata
 from app.authz import registration
 from app.authz.audit_actions import (
     APPROVAL_DECIDED,
@@ -39,10 +41,15 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import lock_query
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.exceptions import AppError
 from app.models.approval_request import APPROVAL_SOURCES, ApprovalRequest
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services import audit_service
+
+if TYPE_CHECKING:
+    from app.authz.room_execution_context import RoomExecutionContext
 
 _TOOL_SOURCES: Final = frozenset(APPROVAL_SOURCES).difference(("registration",))
 _NOT_APPROVALS: Final = frozenset({"ask_user"})
@@ -140,6 +147,14 @@ def args_digest(payload: Mapping[str, Any]) -> str:
     return digest([[a.get("name"), a.get("args")] for a in actions])
 
 
+def room_action_display(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The metadata-only Room inbox accepts parameterless decisions for this checkpoint."""
+    return [
+        room_action_metadata(_allowed(payload, i, action.get("name")))
+        for i, action in enumerate(approval_actions(payload) or [])
+    ]
+
+
 @dataclass(frozen=True, slots=True)
 class PendingInterrupt:
     interrupt_id: str
@@ -161,18 +176,44 @@ class RunOrigin:
     workflow_step_run_id: uuid.UUID | None = None
 
 
-async def _inherited(db: AsyncSession, run: ConversationRun, source: str) -> ApprovalRequest | None:
+async def _inherited(
+    db: AsyncSession, run: ConversationRun, source: str, room_assignment_id: uuid.UUID | None
+) -> ApprovalRequest | None:
     """Every approval claimed by a resume must agree with the verified execution source."""
-    rows = list(
-        await db.scalars(select(ApprovalRequest).where(ApprovalRequest.resumed_run_id == run.id))
-    )
+    query = select(ApprovalRequest).where(ApprovalRequest.resumed_run_id == run.id)
+    if room_assignment_id is not None:
+        query = query.options(
+            load_only(
+                ApprovalRequest.source,
+                ApprovalRequest.conversation_id,
+                ApprovalRequest.org_id,
+                ApprovalRequest.tenant_id,
+                ApprovalRequest.subject_user_id,
+                ApprovalRequest.room_assignment_id,
+                ApprovalRequest.trigger_id,
+                ApprovalRequest.trigger_run_id,
+                ApprovalRequest.api_run_id,
+                ApprovalRequest.workflow_run_id,
+                ApprovalRequest.workflow_step_run_id,
+                raiseload=True,
+            )
+        )
+    rows = list(await db.scalars(query))
     for row in rows:
-        if (row.source, row.conversation_id, row.org_id, row.tenant_id, row.subject_user_id) != (
+        if (
+            row.source,
+            row.conversation_id,
+            row.org_id,
+            row.tenant_id,
+            row.subject_user_id,
+            row.room_assignment_id,
+        ) != (
             source,
             run.conversation_id,
             run.org_id,
             run.tenant_id,
             run.user_id,
+            room_assignment_id,
         ):
             raise unsupported_run_source()
     return rows[0] if rows else None
@@ -185,6 +226,7 @@ async def record_pending(
     *,
     origin: RunOrigin,
     secret_values: Iterable[str] | None = (),
+    room_context: RoomExecutionContext | None = None,
 ) -> list[ApprovalRequest]:
     """One pending row per approval interrupt of ``run`` (idempotent per interrupt)."""
     if run.tenant_id is None:
@@ -192,23 +234,58 @@ async def record_pending(
     # Multiple inbox, worker and recovery producers share (run, interrupt) keys.
     # Serialize before looking for existing rows so unrelated new approvals in
     # the same checkpoint are not rolled back by a duplicate insert.
-    locked_run = await lock_query(
-        db,
-        LockClass.RUN,
-        select(ConversationRun).where(ConversationRun.id == run.id).with_for_update(),
-    )
+    query = select(ConversationRun).where(ConversationRun.id == run.id).with_for_update()
+    if room_context is not None:
+        query = query.where(
+            ConversationRun.conversation_id == room_context.conversation_id,
+            private_scope_predicate(ConversationRun, room_context),
+            ConversationRun.status == "interrupted",
+        ).options(
+            lazyload("*"),
+            load_only(
+                ConversationRun.id,
+                ConversationRun.tenant_id,
+                ConversationRun.org_id,
+                ConversationRun.user_id,
+                ConversationRun.agent_id,
+                ConversationRun.conversation_id,
+                ConversationRun.parent_run_id,
+                ConversationRun.source,
+                ConversationRun.run_source,
+                ConversationRun.runtime_policy_version,
+                ConversationRun.runtime_policy_hash,
+                raiseload=True,
+            ),
+        )
+    locked_run = await lock_query(db, LockClass.RUN, query)
     if locked_run is None:
         return []
     run = locked_run
     secrets = list(secret_values) if secret_values is not None else None
-    displays = await recorded_approval_displays(db, run) if secrets is None else {}
     path = await origin_run_path(db, run)
     if path not in _TOOL_SOURCES:
         raise unsupported_run_source()
-    source = await chat_approval_source(db, run) if path == "chat" else path
+    if path == "chat":
+        source = await chat_approval_source(db, run, room_context=room_context)
+    else:
+        if room_context is not None or await db.scalar(
+            select(Conversation.id).where(
+                Conversation.id == run.conversation_id, Conversation.source == ROOM_SOURCE
+            )
+        ):
+            raise unsupported_run_source()
+        source = path
     if origin.source is not None and origin.source != source:
         raise unsupported_run_source()
-    parent = await _inherited(db, run, source) if run.parent_run_id is not None else None
+    assignment_id = room_context.assignment_id if room_context is not None else None
+    parent = (
+        await _inherited(db, run, source, assignment_id) if run.parent_run_id is not None else None
+    )
+    displays = (
+        await recorded_approval_displays(db, run)
+        if secrets is None and room_context is None
+        else {}
+    )
     trigger_id = origin.trigger_id or (parent.trigger_id if parent else None)
     trigger_run_id = origin.trigger_run_id or (parent.trigger_run_id if parent else None)
     api_run_id = origin.api_run_id or (parent.api_run_id if parent else None)
@@ -229,7 +306,7 @@ async def record_pending(
         if exists is not None:
             continue
         hashed = args_digest(interrupt.payload)
-        earlier = await db.scalar(
+        attempts = (
             select(func.count())
             .select_from(ApprovalRequest)
             .where(
@@ -237,8 +314,13 @@ async def record_pending(
                 ApprovalRequest.args_digest == hashed,
             )
         )
+        if room_context is not None:
+            attempts = attempts.where(ApprovalRequest.room_assignment_id == assignment_id)
+        earlier = await db.scalar(attempts)
         display = displays.get(interrupt.interrupt_id)
-        if (
+        if room_context is not None:
+            actions = room_action_display(interrupt.payload)
+        elif (
             display is not None
             and args_digest(display) == hashed
             and display.get("review_configs") == interrupt.payload.get("review_configs")
@@ -256,13 +338,18 @@ async def record_pending(
             agent_id=run.agent_id,
             agent_name=origin.agent_name[:200],
             source=source,
+            room_assignment_id=assignment_id,
             trigger_id=trigger_id,
             trigger_run_id=trigger_run_id,
             api_run_id=api_run_id,
             workflow_run_id=workflow_run_id,
             workflow_step_run_id=workflow_step_run_id,
             subject_user_id=run.user_id,
-            requester_user_id=run.on_behalf_of_user_id or run.user_id,
+            requester_user_id=(
+                room_context.user_id
+                if room_context is not None
+                else run.on_behalf_of_user_id or run.user_id
+            ),
             decider_user_id=run.user_id,
             actions=actions,
             args_digest=hashed,
@@ -433,22 +520,32 @@ async def due_for_expiry(db: AsyncSession, *, limit: int = 100) -> list[Approval
     )
 
 
-async def due_for_notice(db: AsyncSession, *, limit: int = 100) -> list[ApprovalRequest]:
-    soon = now() + timedelta(minutes=settings.approval_expiring_notice_minutes)
-    return list(
-        (
-            await db.execute(
-                select(ApprovalRequest)
-                .where(
-                    ApprovalRequest.status == "pending",
-                    ApprovalRequest.expires_at <= soon,
-                    ApprovalRequest.expires_at > now(),
-                    ApprovalRequest.expiring_notified_at.is_(None),
-                )
-                .order_by(ApprovalRequest.expires_at)
-                .limit(limit)
+async def due_for_notice(
+    db: AsyncSession,
+    *,
+    limit: int = 100,
+    after: tuple[datetime, uuid.UUID] | None = None,
+) -> list[ApprovalRequest]:
+    stamp = now()
+    query = select(ApprovalRequest).where(
+        ApprovalRequest.status == "pending",
+        ApprovalRequest.expires_at > stamp,
+        ApprovalRequest.expires_at
+        <= stamp + timedelta(minutes=settings.approval_expiring_notice_minutes),
+        ApprovalRequest.expiring_notified_at.is_(None),
+    )
+    if after is not None:
+        deadline, ident = after
+        query = query.where(
+            or_(
+                ApprovalRequest.expires_at > deadline,
+                and_(ApprovalRequest.expires_at == deadline, ApprovalRequest.id > ident),
             )
-        ).scalars()
+        )
+    return list(
+        await db.scalars(
+            query.order_by(ApprovalRequest.expires_at, ApprovalRequest.id).limit(limit)
+        )
     )
 
 
@@ -464,7 +561,9 @@ async def pending_for_run(db: AsyncSession, run_id: uuid.UUID) -> list[ApprovalR
     )
 
 
-async def _mine(db: AsyncSession, context: OrgContext) -> ColumnElement[bool]:
+async def _mine(
+    db: AsyncSession, context: OrgContext, *, pending: bool, include_rooms: bool = True
+) -> ColumnElement[bool]:
     """The caller's requests to decide in the current organization (or the company's).
 
     A registration request has no one decider (tool-governance-plan G9): company
@@ -472,17 +571,32 @@ async def _mine(db: AsyncSession, context: OrgContext) -> ColumnElement[bool]:
     """
     from app.approvals.independent_visibility import readable_approval
 
+    personal = await readable_approval(db, context)
     own = and_(
-        await readable_approval(db, context),
+        personal,
         ApprovalRequest.kind != "registration",
         ApprovalRequest.decider_user_id == context.user_id,
         or_(ApprovalRequest.org_id == context.org_id, ApprovalRequest.org_id.is_(None)),
     )
+    if include_rooms:
+        from app.approvals.room_visibility import authorized_room_approval_ids
+
+        try:
+            confirmed = await authorized_room_approval_ids(db, context, pending=pending)
+        except AppError as error:
+            if error.status < 500:
+                raise
+            # A remote Room ACL failure cannot hide the caller's independent personal inbox.
+            confirmed = set()
+        if confirmed:
+            own = or_(own, ApprovalRequest.id.in_(confirmed))
     scope = await registration.decider_scope(db, context)
     if scope is None:
         return own
     registrations = and_(
-        ApprovalRequest.kind == "registration", ApprovalRequest.tenant_id == context.tenant_id
+        personal,
+        ApprovalRequest.kind == "registration",
+        ApprovalRequest.tenant_id == context.tenant_id,
     )
     if scope == "organization":
         registrations = and_(registrations, ApprovalRequest.org_id == context.org_id)
@@ -513,7 +627,9 @@ async def list_for_decider(
     The same rows, read rules and decision path as the whole inbox: a conversation that
     is not the caller's, or has no such task, lists nothing.
     """
-    query = select(ApprovalRequest).where(await _mine(db, context))
+    query = select(ApprovalRequest).where(
+        await _mine(db, context, pending=pending, include_rooms=parent_conversation_id is None)
+    )
     if parent_conversation_id is not None:
         query = query.where(_of_parent(context, parent_conversation_id))
     if pending:
@@ -531,7 +647,7 @@ async def pending_count(db: AsyncSession, context: OrgContext) -> int:
     count = await db.scalar(
         select(func.count())
         .select_from(ApprovalRequest)
-        .where(await _mine(db, context), ApprovalRequest.status == "pending")
+        .where(await _mine(db, context, pending=True), ApprovalRequest.status == "pending")
     )
     return int(count or 0)
 
@@ -539,6 +655,26 @@ async def pending_count(db: AsyncSession, context: OrgContext) -> int:
 async def _audit(
     db: AsyncSession, row: ApprovalRequest, action: str, *, outcome: str, actor_type: str
 ) -> None:
+    # Personal and organization audit readers do not necessarily have room execution access.
+    metadata = {
+        "source": row.source,
+        "status": row.status,
+        "channel": row.channel,
+        "decision_no": row.decision_no,
+    }
+    run_id = None
+    name = None
+    if row.room_assignment_id is None and row.source != ROOM_SOURCE:
+        run_id = row.run_id
+        name = ", ".join(a.get("name", "") for a in row.actions)[:200] or None
+        metadata.update(
+            attempt=row.attempt,
+            interrupt_id=row.interrupt_id,
+            args_digest=row.args_digest,
+            decider_user_id=str(row.decider_user_id),
+            decided_by=str(row.decided_by) if row.decided_by else None,
+            decisions=list(row.decisions or []),
+        )
     await audit_service.record_event(
         db,
         actor_type=actor_type,
@@ -546,26 +682,15 @@ async def _audit(
         action=action,
         target_type="approval_request",
         target_id=row.id,
-        target_name_snapshot=", ".join(a.get("name", "") for a in row.actions)[:200] or None,
+        target_name_snapshot=name,
         target_owner_user_id=row.subject_user_id,
         owner_user_id=row.subject_user_id,
         outcome=outcome,
         reason_code=row.reason if action != APPROVAL_REQUESTED else None,
-        run_id=row.run_id,
+        run_id=run_id,
         tenant_id=row.tenant_id,
         org_id=row.org_id,
-        metadata={
-            "source": row.source,
-            "status": row.status,
-            "channel": row.channel,
-            "decision_no": row.decision_no,
-            "attempt": row.attempt,
-            "interrupt_id": row.interrupt_id,
-            "args_digest": row.args_digest,
-            "decider_user_id": str(row.decider_user_id),
-            "decided_by": str(row.decided_by) if row.decided_by else None,
-            "decisions": list(row.decisions or []),
-        },
+        metadata=metadata,
     )
 
 

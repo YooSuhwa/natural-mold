@@ -5,6 +5,7 @@ import uuid
 
 from fastapi import HTTPException
 from sqlalchemy import Select, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.executor import (
     execute_agent_stream,
@@ -16,16 +17,22 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.agent_execution_scope import AgentExecutionTarget, load_agent_tree_for_execution
 from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import resolve_conversation_actor
+from app.authz.room_execution_scope import room_context_for_input
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
-from app.conversation_runs.jobs import enqueue_run, protected_job_type
-from app.conversation_runs.site import CHAT_JOBS, RUN_JOB, runs_on_worker, serving_runs
+from app.conversation_runs.jobs import enqueue_run, protected_job_type, room_job_type
+from app.conversation_runs.site import (
+    CHAT_JOBS,
+    RUN_JOB,
+    runs_on_worker,
+    serving_runs,
+)
 from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.database import SessionTenant, platform_session, platform_sessions, tenant_session
 from app.database import async_session as database_session
 from app.exceptions import AppError
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
@@ -46,6 +53,7 @@ from app.services.conversation_run_worker import (
     start_conversation_run,
 )
 from app.services.conversation_stream_service import resolve_agent_context
+from app.services.room_queue_binding import pending_room_input
 
 async_session = None
 logger = logging.getLogger(__name__)
@@ -98,9 +106,26 @@ async def dispatch_next_for_conversation(
     platform = _session_factory()
     worker_available = {name: await runs_on_worker(platform, name) for name in CHAT_JOBS}
     async with _company_session(scope) as db:
+        source = await db.scalar(
+            select(Conversation.source).where(Conversation.id == conversation_id)
+        )
+        room_input_id = None
+        if source == ROOM_SOURCE:
+            room_input_id = await pending_room_input(db, conversation_id)
+            if room_input_id is None:
+                return None
         try:
-            context = await resolve_conversation_actor(db, conversation_id, owner_id)
-        except AppError as exc:
+            context = (
+                await room_context_for_input(db, room_input_id, conversation_id=conversation_id)
+                if room_input_id is not None
+                else await resolve_conversation_actor(db, conversation_id, owner_id)
+            )
+        except (AppError, HTTPException) as exc:
+            if room_input_id is not None:
+                await _room_claim_denied(db, room_input_id, exc)
+                return None
+            if not isinstance(exc, AppError):
+                raise
             from app.services.conversation_goal_worker import stop_reservations_on_denial
 
             if await stop_reservations_on_denial(db, conversation_id, scope, exc):
@@ -113,10 +138,13 @@ async def dispatch_next_for_conversation(
                     conversation_id=conversation_id,
                     context=context,
                 )
-        except HTTPException as exc:
+        except (AppError, HTTPException) as exc:
+            if room_input_id is not None:
+                await _room_claim_denied(db, room_input_id, exc)
+                return None
             # The conversation stopped being executable (e.g. its organization was archived
             # while the previous run finished): nothing to dispatch, not a teardown error.
-            if exc.status_code != 404:
+            if not isinstance(exc, HTTPException) or exc.status_code != 404:
                 raise
             return None
         if claimed is None:
@@ -128,6 +156,8 @@ async def dispatch_next_for_conversation(
         job_type = (
             protected_job_type(claimed.input.admission_detector_version) if protected else RUN_JOB
         )
+        if source == ROOM_SOURCE:
+            job_type = room_job_type(claimed.input.admission_detector_version)
         handed = worker_available[job_type]
         # Only an agent-started task can receive a parent instruction.
         handed = handed or claimed.input.source == PARENT_INSTRUCTION
@@ -138,6 +168,18 @@ async def dispatch_next_for_conversation(
     if not handed:
         await launch_claimed_input(input_id)
     return claimed.input
+
+
+async def _room_claim_denied(
+    db: AsyncSession, input_id: uuid.UUID, denial: AppError | HTTPException
+) -> None:
+    from app.services.room_input_denial import settle_room_queue_denial
+
+    # A budget decision can follow insertion of the physical run. Discard the whole
+    # claim before recording the result against the independent, committed delivery.
+    await db.rollback()
+    await settle_room_queue_denial(db, input_id, denial)
+    await db.commit()
 
 
 __all__ = ["dispatch_next_for_conversation", "launch_claimed_input", "recover_conversation_queue"]

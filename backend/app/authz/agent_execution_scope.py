@@ -14,6 +14,7 @@ from app.authz.execution_transaction_tracker import claimed_locks
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_proof import execution_scope, live_proof
 from app.authz.private_actor import require_private_actor
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.run_agent_loader import authorize_shared_tree, run_agent_predicate
 from app.error_codes import agent_not_found
 from app.models.agent import Agent
@@ -87,6 +88,17 @@ async def _executable_agents(
 ) -> tuple[AgentTreeSnapshot, Select[tuple[Agent]]]:
     """Lock and validate the tree before either projecting IDs or loading its agents."""
     proof = live_proof(db)
+    if proof is None and isinstance(target.context, RoomExecutionContext):
+        # The worker loads its agent tree before locking the run. Lock the room
+        # first, including on a new session that has only a persisted run ID.
+        from app.authz.organization_execution_gateway import acquire_execution_proof
+
+        proof = await acquire_execution_proof(
+            db,
+            target.context,
+            root_agent_id=target.root_agent_id,
+            conversation_ids=(target.context.conversation_id,),
+        )
     if proof is None:
         # Canonical order: the parent/member/User prefix precedes any
         # lifecycle advisory lock even when no execution proof is issued.

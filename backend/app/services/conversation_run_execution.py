@@ -27,6 +27,7 @@ from app.conversation_gate.decisions import GateRejected
 from app.conversation_gate.history_ids import historical_input_scope
 from app.conversation_runs.commands import is_legacy
 from app.dependencies import CurrentUser
+from app.exceptions import AppError
 from app.guardrails.history import RefusedTurnInputs, watch_refused_input
 from app.observability.conversation_privacy import (
     conversation_trace_scope,
@@ -65,12 +66,39 @@ from app.services.conversation_run_transitions import _execution_target
 from app.services.conversation_stream_service import StreamCtx
 from app.services.goal_sandbox_runner import run_if_eligible as run_goal_sandbox
 from app.services.partial_model_output import PARTIAL_STREAM_ERROR, capture_partial_output
+from app.services.room_queue_binding import room_start_deferred
+from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.run_feature_settings import PROMPT_CACHE, configure_run_steering, run_feature
 from app.services.stream_attempt_owner import stream_attempt_owner
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
 AgentStreamExecutor = Callable[..., AsyncGenerator[str, None]]
+
+
+async def _settle_personal_conversation(
+    run_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    cfg: AgentConfig,
+    *,
+    has_goal: bool,
+    protected: bool,
+) -> None:
+    if cfg.room_execution is not None:
+        return
+    from app.conversation_messages.service import reply_after_run
+
+    await settle_terminal_steers(
+        _tenant_session, conversation_id=conversation_id, run_id=run_id, context=cfg.org_context
+    )
+    if has_goal:
+        from app.services.conversation_goal_worker import reconcile_committed_goal
+
+        try:
+            await reconcile_committed_goal(run_id, conversation_id, cfg.org_context)
+        except Exception:
+            logger.error("goal decision pending recovery run_id=%s", run_id, exc_info=not protected)
+    await reply_after_run(run_id, cfg.org_context)
 
 
 async def _run_conversation(
@@ -110,6 +138,7 @@ async def _run_conversation(
     workerless_cancel_before_start = False
     rejected_before_start = False
     has_goal_attempt = False
+    private_callbacks = cfg.room_execution is None
     executor_exhausted_normally = False
     refused_input = RefusedTurnInputs()
     terminal_delivery = OwnerTerminalDelivery(
@@ -272,6 +301,10 @@ async def _run_conversation(
             final_status = "canceled"
             await _publish_message_end(ctx, status="canceled")
     except Exception as exc:
+        room_prestart = start is None and fence is None and cfg.room_execution is not None
+        if room_prestart and isinstance(exc, AppError) and room_start_deferred(exc):
+            # No owner acquired the run. Release its local task so a fresh claim can resume it.
+            return
         registry.mark_finishing(run_id)  # the body ended: a later stop must not tear this
         final_status = "failed"
         if isinstance(exc, GateRejected):
@@ -279,13 +312,15 @@ async def _run_conversation(
         failure = protected_stream_error(exc) if protected else exc
         rejected_before_start = (
             start is None and fence is None and isinstance(failure, GateRejected)
-        )
+        ) or (room_prestart and isinstance(exc, (AppError, RoomBudgetExceeded)))
         finalize_needed = (
             finalize_needed
             or rejected_before_start
             or isinstance(exc, prepared_start.PreparedStartError)
         )
         error_code = run_error_code(failure, "runtime_error")
+        if room_prestart and isinstance(exc, AppError) and exc.status in {403, 404}:
+            error_code = "authority_revoked"
         error_message = _redact_run_error_message(
             public_stream_error_message(failure), cfg.secret_values
         )
@@ -385,7 +420,7 @@ async def _run_conversation(
                                 cfg.secret_values,
                             )
                         }
-                        if moldy_source == "resume"
+                        if private_callbacks and moldy_source == "resume"
                         else {}
                     ),
                     terminal_event_for_status=(
@@ -449,14 +484,15 @@ async def _run_conversation(
                 if not commit_first:
                     effective_status = await _finalize_run_status()
                 if (
-                    terminal_status_committed
+                    private_callbacks
+                    and terminal_status_committed
                     and effective_status == "completed"
                     and moldy_source == "chat"
                 ):
                     from app.services.ag_ui_prepared_display import prepare_run_display_best_effort
 
                     await prepare_run_display_best_effort(conversation_id, run_id, cfg.org_context)
-                if moldy_source == "resume" and terminal_status_committed:
+                if private_callbacks and moldy_source == "resume" and terminal_status_committed:
                     # Successful API/step outputs were masked in the terminal transaction.
                     await settle_best_effort(
                         run_id,
@@ -525,25 +561,9 @@ async def _run_conversation(
                 dispatch_next_for_conversation,
             )
 
-            await settle_terminal_steers(
-                _tenant_session,
-                conversation_id=conversation_id,
-                run_id=run_id,
-                context=cfg.org_context,
+            await _settle_personal_conversation(
+                run_id, conversation_id, cfg, has_goal=has_goal_attempt, protected=protected
             )
-            if has_goal_attempt:
-                from app.services.conversation_goal_worker import reconcile_committed_goal
-
-                try:
-                    await reconcile_committed_goal(run_id, conversation_id, cfg.org_context)
-                except Exception:
-                    logger.error(
-                        "goal decision pending recovery run_id=%s", run_id, exc_info=not protected
-                    )
-            from app.conversation_messages.service import reply_after_run
-
-            # A request another conversation sent, handled by this run, is answered once.
-            await reply_after_run(run_id, cfg.org_context)
             if cfg.independent_job:
                 # The conversation that started this work is given its end (best effort
                 # here; the queue recovery settles what a stopped worker leaves).

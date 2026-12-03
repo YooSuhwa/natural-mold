@@ -33,6 +33,7 @@ from app.authz.credential_binding_scope import account_bindings, binding_of
 from app.authz.error_codes import authorization_error
 from app.authz.org_context import active_memberships
 from app.authz.principal import Principal
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.run_decisions import require_decided
 from app.authz.runtime import runtime_authz
 from app.authz.service import AuthzService
@@ -65,6 +66,8 @@ CREDENTIAL_POLICY_COLUMNS = load_only(
     Credential.status,
     Credential.definition_key,
     Credential.scope,
+    Credential.updated_at,
+    Credential.allowed_hosts,
     raiseload=True,
 )
 
@@ -130,10 +133,17 @@ class RunCredentialResolver:
             not_found=not_found,
         )
 
-    async def _shared(self, row: Resource) -> Credential | None:
+    async def _shared(self, row: Resource, *, metadata_only: bool = False) -> Credential | None:
         if row.credential_id is None:
             return None
-        if "credential" not in inspect(row).unloaded:
+        if metadata_only and self.db is not None:
+            credential = await self.db.get(
+                Credential,
+                row.credential_id,
+                options=[CREDENTIAL_POLICY_COLUMNS],
+                populate_existing=True,
+            )
+        elif "credential" not in inspect(row).unloaded:
             credential = row.credential
         elif self.db is not None:
             credential = await self.db.get(Credential, row.credential_id)
@@ -243,11 +253,13 @@ class RunCredentialResolver:
                 self._opened[credential.id] = None
         return self._opened[credential.id]
 
-    async def credential_for(self, row: Resource, kind: str) -> Credential | None:
+    async def credential_for(
+        self, row: Resource, kind: str, *, metadata_only: bool = False
+    ) -> Credential | None:
         """Resolve the authorized binding row without opening or refreshing its secret."""
         if row.credential_mode == "per_user":
-            return await self.bound(row, kind)
-        return await self._shared(row)
+            return await self.bound(row, kind, metadata_only=metadata_only)
+        return await self._shared(row, metadata_only=metadata_only)
 
     def _resolved(
         self, credential: Credential, row: Resource, kind: str, values: dict[str, Any] | None
@@ -262,6 +274,11 @@ class RunCredentialResolver:
             credential_subject_id=credential.user_id,
             allowed_hosts=tuple(credential.allowed_hosts or ()),
             values=SecretValues(values),
+            revision=(
+                credential.updated_at.isoformat()
+                if isinstance(self.subject.context, RoomExecutionContext)
+                else None
+            ),
         )
 
     async def tool(self, tool: Tool) -> ResolvedCredential | None:

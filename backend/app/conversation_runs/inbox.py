@@ -33,8 +33,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.conversation_input_scope import owned_input_predicate
 from app.authz.conversation_scope import load_private_conversation
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
 from app.conversation_gate.policy import GateScope
 from app.conversation_runs.labels import render
@@ -48,7 +50,7 @@ from app.conversation_runs.sources import (
 )
 from app.exceptions import AppError
 from app.guardrails.pinning import pin_admission_guardrails
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.conversation_run_steer import ConversationRunSteer
@@ -63,6 +65,7 @@ from app.services.conversation_run_queue_persistence import (
 )
 
 if TYPE_CHECKING:
+    from app.services.room_work_resume import RoomResumeInput
     from app.services.steer_inputs import SteerExtras
 
 _DELIVERY: Final = uuid.UUID("5d3a2c1e-9d0b-4c58-9a51-1f6f2d0c7a10")
@@ -154,6 +157,14 @@ class AgentInput:
 type InboxPost = UserMessage | UserSteer | StartedInput | AgentInput
 
 
+@dataclass(frozen=True, slots=True)
+class RoomAssignmentInput:
+    """Deliver the message already admitted to this specific assignment."""
+
+    context: RoomExecutionContext
+    delivery_id: uuid.UUID
+
+
 def _sender_binding(sender: InputSender | None) -> dict[str, JsonValue] | None:
     if sender is None:
         return None
@@ -162,6 +173,8 @@ def _sender_binding(sender: InputSender | None) -> dict[str, JsonValue] | None:
 
 def inbox_gate_value(post: InboxPost) -> tuple[GateScope, dict[str, JsonValue]]:
     """Bind every writable field and the destination; keep ORM state out of the proof."""
+    if isinstance(post.context, RoomExecutionContext):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if isinstance(post, UserMessage):
         source, target = "chat", post.conversation_id
         body: dict[str, JsonValue] = {
@@ -240,7 +253,7 @@ async def admit_inbox_post(db: AsyncSession, post: InboxPost) -> InboxReceipt:
 
 async def post_to_inbox(
     db: AsyncSession,
-    post: InboxPost,
+    post: InboxPost | RoomAssignmentInput | RoomResumeInput,
     *,
     admitted: Admitted | None = None,
     policy_version: str | None = None,
@@ -250,6 +263,25 @@ async def post_to_inbox(
     After the commit a ``next_run`` receipt needs ``dispatch_next_for_conversation`` (the
     queue recovery also finds it); the other placements need nothing.
     """
+    if isinstance(post, RoomAssignmentInput):
+        from app.conversation_gate.room_delivery import record_room_input
+
+        if admitted is not None or policy_version is not None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        stored = await record_room_input(db, post.context, post.delivery_id)
+        return InboxReceipt("next_run", stored.created, input=stored.input)
+    if isinstance(post.context, RoomExecutionContext):
+        from app.services.room_work_resume import RoomResumeInput, record_room_resume_input
+
+        if (
+            not isinstance(post, RoomResumeInput)
+            or admitted is not None
+            or policy_version is not None
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        return InboxReceipt("started", True, input=await record_room_resume_input(db, post))
+    if not isinstance(post, (UserMessage, UserSteer, StartedInput, AgentInput)):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     # The caller can still mutate nested JSON while an ownership lookup is awaiting I/O.
     if isinstance(post, AgentInput):
         post = replace(post, details=dict(post.details))
@@ -336,6 +368,13 @@ async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversati
     a job's conversation, and a message between conversations stays with one owner.
     """
     sender = post.sender
+    if target.source == ROOM_SOURCE:
+        raise _not_found()
+    origin = select(Conversation.id).where(
+        Conversation.id == sender.conversation_id,
+        Conversation.source != ROOM_SOURCE,
+        private_scope_predicate(Conversation, post.context),
+    )
     if post.source in (PARENT_INSTRUCTION, SUBAGENT_RESULT):
         parent, child = (
             (sender.conversation_id, target.id)
@@ -348,6 +387,7 @@ async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversati
                 IndependentChatJob.parent_conversation_id == parent,
                 IndependentChatJob.child_conversation_id == child,
                 private_scope_predicate(IndependentChatJob, post.context),
+                origin.exists(),
             )
         )
         if job is None:
@@ -355,13 +395,7 @@ async def _require_sender(db: AsyncSession, post: AgentInput, target: Conversati
         return
     if target.source == INDEPENDENT_JOB_SOURCE or sender.conversation_id in (None, target.id):
         raise _not_found()
-    origin = await db.scalar(
-        select(Conversation.id).where(
-            Conversation.id == sender.conversation_id,
-            private_scope_predicate(Conversation, post.context),
-        )
-    )
-    if origin is None:
+    if await db.scalar(origin) is None:
         raise _not_found()
 
 

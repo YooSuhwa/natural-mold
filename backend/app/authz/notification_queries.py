@@ -9,6 +9,8 @@ a target they can no longer see keeps only its type — no id, no name, no link.
 OpenFGA outage hides every target rather than failing the bell. A ``grant.received``
 target also keeps its name (not its link) while the share is still active: the sharer
 disclosed it, even where the type's legacy rule (owner only) does not yet open it.
+Personal chat-work notices require a surviving receipt and personal origin before
+pagination, unread counts or mutations. Room approvals use their own assignment check.
 """
 
 import base64
@@ -26,6 +28,11 @@ from app.authz.goal_approval_notifications import accessible_goal_approvals, is_
 from app.authz.notifications import APPROVAL_KINDS, INDEPENDENT_APPROVAL_MARKER, RETENTION, now
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal
+from app.authz.room_approval_notifications import (
+    ROOM_APPROVAL_TARGET,
+    readable_room_approval_notices,
+    room_approval_notice_links,
+)
 from app.authz.service import AuthzService
 from app.authz.share_targets import SHARE_TYPES
 from app.authz.tenant_scoping import tenant_role_query
@@ -41,18 +48,33 @@ from app.schemas.notification import (
     NotificationView,
     UnreadCount,
 )
-from app.services.chat_notification_access import WORK_TARGET, accessible_work_targets
+from app.services.chat_notification_access import (
+    WORK_TARGET,
+    accessible_work_targets,
+    personal_work_notice_scope,
+)
+
+
+async def _readable_scope(
+    db: AsyncSession, ctx: OrgContext, scope: ColumnElement[bool]
+) -> ColumnElement[bool]:
+    return and_(
+        scope,
+        personal_work_notice_scope(),
+        await readable_room_approval_notices(db, ctx, scope),
+    )
 
 
 async def _scope(db: AsyncSession, ctx: OrgContext) -> ColumnElement[bool]:
     roles = set(await db.scalars(tenant_role_query(ctx.tenant_id, ctx.user_id)))
     org = Notification.org_id == ctx.org_id
-    return and_(
+    scope = and_(
         Notification.user_id == ctx.user_id,
         Notification.tenant_id == ctx.tenant_id,
         Notification.created_at >= now() - RETENTION,
         or_(org, Notification.org_id.is_(None)) if "admin" in roles else org,
     )
+    return await _readable_scope(db, ctx, scope)
 
 
 def _encode(row: Notification) -> str:
@@ -126,6 +148,14 @@ async def _still_shared(
 async def _views(
     db: AsyncSession, authz: AuthzService, ctx: OrgContext, rows: Sequence[Notification]
 ) -> list[NotificationView]:
+    room_links = await room_approval_notice_links(
+        db,
+        {
+            row.target_id
+            for row in rows
+            if row.target_type == ROOM_APPROVAL_TARGET and row.target_id
+        },
+    )
     kept = await _accessible(db, authz, ctx, rows)
     independent_ids = {
         row.target_id for row in rows if row.target_id and _is_independent_approval(row)
@@ -143,6 +173,25 @@ async def _views(
     }
     views: list[NotificationView] = []
     for row in rows:
+        if row.target_type == ROOM_APPROVAL_TARGET:
+            link = room_links.get(row.target_id) if row.target_id is not None else None
+            if link is not None:
+                views.append(
+                    NotificationView(
+                        id=row.id,
+                        kind=row.kind,
+                        org_id=row.org_id,
+                        target=NotificationTarget(
+                            type="approval_request", id=row.target_id, accessible=True
+                        ),
+                        actor=None,
+                        payload={"source": "room"},
+                        link=link,
+                        read_at=row.read_at,
+                        created_at=row.created_at,
+                    )
+                )
+            continue
         goal_approval = is_goal_approval(row)
         payload = {
             k: v
@@ -230,15 +279,16 @@ async def unread_count(db: AsyncSession, ctx: OrgContext) -> UnreadCount:
         OrganizationMember.tenant_id == ctx.tenant_id,
         OrganizationMember.status == "active",
     )
+    org_scope = and_(
+        Notification.user_id == ctx.user_id,
+        Notification.tenant_id == ctx.tenant_id,
+        Notification.org_id.in_(member_orgs),
+        Notification.created_at >= now() - RETENTION,
+        unread,
+    )
     per_org = await db.execute(
         select(Notification.org_id, func.count())
-        .where(
-            Notification.user_id == ctx.user_id,
-            Notification.tenant_id == ctx.tenant_id,
-            Notification.org_id.in_(member_orgs),
-            Notification.created_at >= now() - RETENTION,
-            unread,
-        )
+        .where(await _readable_scope(db, ctx, org_scope))
         .group_by(Notification.org_id)
     )
     return UnreadCount(

@@ -2,10 +2,17 @@
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, and_, false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_locks import (
+    execution_conversation_predicate,
+    extend_proof_conversation,
+    held_conversation,
+    matches_execution_conversation,
+)
+from app.authz.organization_execution_proof import execution_scope, live_proof
 from app.authz.private_actor import (
     PrivateResourceActor,
     private_actor_current_predicate,
@@ -13,7 +20,8 @@ from app.authz.private_actor import (
     resolve_private_actor,
 )
 from app.authz.published_conversation import PublishedConversationContext
-from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.scoping import private_scope_predicate
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import AppError
 from app.models.conversation import (
@@ -28,7 +36,30 @@ async def readable_conversation(
     db: AsyncSession, conversation: Conversation | None, context: OrgContext
 ) -> Conversation | None:
     """Check a background child's live delegation after its normal ownership lookup."""
-    if conversation is None or conversation.source == ROOM_SOURCE:
+    if conversation is None:
+        return None
+    if isinstance(context, RoomExecutionContext):
+        if not matches_execution_conversation(conversation, context):
+            return None
+        from app.authz.room_execution_scope import (
+            recheck_room_execution,
+            recheck_room_execution_locked,
+        )
+
+        try:
+            proof = live_proof(db)
+            if proof is None:
+                await recheck_room_execution(db, context)
+            elif proof.scope == execution_scope(context):
+                await recheck_room_execution_locked(db, context)
+            else:
+                return None
+        except AppError as error:
+            if error.status not in (403, 404):
+                raise
+            return None
+        return conversation
+    if conversation.source == ROOM_SOURCE:
         return None
     if isinstance(context, PublishedConversationContext):
         return (
@@ -65,6 +96,12 @@ async def can_read_conversation_run_id(
     db: AsyncSession, conversation: Conversation, run_id: UUID | None, context: OrgContext
 ) -> bool:
     """Ordinary conversations allow legacy traces; child reads require a managed run ID."""
+    if isinstance(context, RoomExecutionContext):
+        return (
+            run_id is not None
+            and run_id == context.run_id
+            and await readable_conversation(db, conversation, context) is not None
+        )
     if conversation.source == ROOM_SOURCE:
         return False
     if conversation.source != INDEPENDENT_JOB_SOURCE:
@@ -89,6 +126,8 @@ def conversation_read_predicate(
     """
     if isinstance(context, PublishedConversationContext):
         return None
+    if isinstance(context, RoomExecutionContext):
+        return false()
     actor = PrivateResourceActor(context.user_id, context.org_id, context.tenant_id)
     return and_(
         private_actor_current_predicate(actor),
@@ -109,11 +148,9 @@ async def load_private_conversation(
 ) -> Conversation | None:
     await require_private_actor(db, context)
     row = await db.scalar(
-        private_scoped(
-            select(Conversation).where(Conversation.id == conversation_id),
-            Conversation,
-            context,
-        )
+        select(Conversation)
+        .where(Conversation.id == conversation_id, execution_conversation_predicate(context))
+        .execution_options(autoflush=False)
     )
     return await readable_conversation(db, row, context)
 
@@ -125,7 +162,11 @@ async def resolve_conversation_actor(
     conversation = (
         await db.execute(
             select(Conversation.user_id, Conversation.org_id, Conversation.tenant_id)
-            .where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+            .where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == user_id,
+                Conversation.source != ROOM_SOURCE,
+            )
             .execution_options(autoflush=False)
         )
     ).one_or_none()
@@ -151,20 +192,42 @@ def require_conversation_agent_id(conversation: Conversation) -> UUID:
 async def lock_private_conversation(
     db: AsyncSession, conversation_id: UUID, context: OrgContext
 ) -> Conversation:
-    from app.authz.organization_execution_gateway import held_conversation
+    proof = live_proof(db)
+    if proof is not None:
+        if proof.scope != execution_scope(context):
+            raise conversation_not_found()
+        row = held_conversation(db, conversation_id, context=context)
+        if row is not None:
+            return row
+        candidate = await db.scalar(
+            select(Conversation.id)
+            .where(Conversation.id == conversation_id, execution_conversation_predicate(context))
+            .execution_options(autoflush=False)
+        )
+        if candidate is None:
+            raise conversation_not_found()
+        row = await extend_proof_conversation(db, proof, context, conversation_id)
+        if row is None:
+            raise conversation_not_found()
+        return row
+    if isinstance(context, RoomExecutionContext):
+        from app.authz.organization_execution_gateway import acquire_execution_proof
 
-    row = held_conversation(db, conversation_id)
-    if row is None:
+        if context.conversation_id != conversation_id:
+            raise conversation_not_found()
+        await acquire_execution_proof(
+            db, context, root_agent_id=context.agent_id, conversation_ids=(conversation_id,)
+        )
+        row = held_conversation(db, conversation_id, context=context)
+    else:
         await _require_current_actor(db, context)
         row = await db.scalar(
             select(Conversation)
-            .where(
-                Conversation.id == conversation_id, private_scope_predicate(Conversation, context)
-            )
+            .where(Conversation.id == conversation_id, execution_conversation_predicate(context))
             .with_for_update(of=Conversation)
             .execution_options(populate_existing=True, autoflush=False)
         )
-    if row is None or row.source == ROOM_SOURCE:
+    if row is None:
         raise conversation_not_found()
     return row
 
@@ -174,9 +237,9 @@ async def require_private_conversation(
 ) -> Conversation:
     await _require_current_actor(db, context)
     row = await db.scalar(
-        private_scoped(
-            select(Conversation).where(Conversation.id == conversation_id), Conversation, context
-        ).execution_options(populate_existing=True, autoflush=False)
+        select(Conversation)
+        .where(Conversation.id == conversation_id, execution_conversation_predicate(context))
+        .execution_options(populate_existing=True, autoflush=False)
     )
     row = await readable_conversation(db, row, context)
     if row is None:

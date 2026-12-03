@@ -126,6 +126,7 @@ class ConnectionGuardPolicy:
     checks: Mapping[str, Recheck] = field(default_factory=dict)
     actor_user_id: str | None = None
     read_states: StateReader = read_credential_states
+    notify_connection_owners: bool = True
 
     @property
     def interactive(self) -> bool:
@@ -229,6 +230,7 @@ def build_connection_guard_policy(
         guarded=guarded,
         checks=_checks(plan, matched) if plan is not None else {},
         actor_user_id=cfg.caller_user_id or cfg.agent_owner_user_id or cfg.user_id,
+        notify_connection_owners=cfg.room_execution is None,
     )
 
 

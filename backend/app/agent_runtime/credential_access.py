@@ -10,3 +10,14 @@ from app.authz.org_context import OrgContext
 class AgentCredentialAccess:
     context: OrgContext
     identity: AgentRunIdentity
+
+    @property
+    def subject_context(self) -> OrgContext:
+        """A credential account in the organization. Its identity cannot dispatch room work."""
+        return OrgContext(
+            self.context.org_id,
+            self.context.tenant_id,
+            self.identity.credential_subject_user_id,
+            self.context.is_super_user
+            and self.context.user_id == self.identity.credential_subject_user_id,
+        )

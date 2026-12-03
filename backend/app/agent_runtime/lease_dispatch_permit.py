@@ -92,6 +92,22 @@ async def open_dispatch_permit(
     context = _context(lease)
     async with session_factory() as db:
         try:
+            if (room := binding.room_context) is not None:
+                from app.agent_runtime.room_credentials import (
+                    prepared_room_actor_policy,
+                    recheck_room_actor,
+                )
+                from app.authz.room_execution_scope import recheck_room_execution
+
+                policy = prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)
+                await recheck_room_execution(
+                    db,
+                    room,
+                    before_model=kind in {"provider", "summary"},
+                    before_tool=kind not in {"provider", "summary"},
+                    model_id=policy.model_id,
+                )
+                await recheck_room_actor(db, room, policy)
             if binding.independent_job:
                 from app.authz.independent_job_execution import authorize_independent_job_execution
 
@@ -103,7 +119,9 @@ async def open_dispatch_permit(
                 ):
                     raise DispatchDeniedError("independent_job_unavailable")
             proof = await acquire_execution_proof(
-                db, context, lease=None if binding.independent_job else lease
+                db,
+                room or context,
+                lease=None if binding.independent_job or room is not None else lease,
             )
             registry.acquire(binding, token=lease.token, digest=lease.digest)
         except AppError as error:

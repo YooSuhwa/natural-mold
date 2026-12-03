@@ -18,8 +18,10 @@ from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.agent_runtime.identity import AgentRunIdentity
 from app.agent_runtime.mcp_auth_context import mcp_auth_fields
+from app.agent_runtime.room_resource_connections import room_connection_fields
 from app.authz import tool_blocks
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.private_actor import require_private_actor
 from app.authz.registration_state import registered
 from app.authz.run_agent_loader import attach_shared_conversation_agent
@@ -85,11 +87,8 @@ async def get_owned_conversation_with_agent(
     with db.no_autoflush:
         await require_private_actor(db, context)
         result = await db.execute(
-            private_scoped(
-                select(Conversation).where(Conversation.id == conversation_id),
-                Conversation,
-                context,
-            )
+            select(Conversation)
+            .where(Conversation.id == conversation_id, execution_conversation_predicate(context))
             .outerjoin(
                 Agent,
                 and_(Conversation.agent_id == Agent.id, private_scope_predicate(Agent, context)),
@@ -207,6 +206,7 @@ async def build_tools_config(
                 "credentials": resolved.values.reveal() if resolved else None,
                 "credential_id": str(resolved.credential_id) if resolved else None,
                 "credential_destination": destination_config(resolved, identity, agent.user_id),
+                **room_connection_fields(context, tool, resolved),
                 **default_config(tool.approval_default),
                 **actor,
             }
@@ -259,6 +259,7 @@ async def build_tools_config(
                 "credentials": resolution.credentials,
                 # F-12: cache identity + typed auth errors (who can re-authorize).
                 **mcp_auth_fields(server, resolution.resolved, runtime_actor_user_id, identity),
+                **room_connection_fields(context, server, resolution.resolved),
                 "credential_destination": destination_config(
                     resolution.resolved, identity, agent.user_id
                 ),

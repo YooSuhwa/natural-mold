@@ -17,7 +17,7 @@ from app.config import settings
 from app.exceptions import AppError
 from app.models.approval_request import ApprovalRequest
 from app.models.chat_notification_outbox import ChatNotificationOutbox
-from app.models.conversation import Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_goal import ConversationGoal, GoalTransitionIntent
 from app.models.conversation_run import ConversationRun
 from app.models.notification import Notification
@@ -90,7 +90,7 @@ async def publish_goal_approval(
         .where(
             Conversation.id == ref.conversation_id,
             private_scope_predicate(Conversation, ctx),
-            Conversation.source != "independent_job",
+            Conversation.source.not_in((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)),
             Conversation.agent_lifecycle_state == "active",
         )
         .with_for_update()
@@ -165,6 +165,7 @@ async def publish_goal_approval(
         request is None
         or request.kind != "tool"
         or request.source != "chat"
+        or request.room_assignment_id is not None
         or request.status != "pending"
         or service.aware(request.expires_at) <= service.now()
         or request.tenant_id != ref.tenant_id

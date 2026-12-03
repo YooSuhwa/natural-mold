@@ -21,6 +21,7 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
     owned_run_predicate,
 )
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.worker_conversation_scope import WorkerConversationTarget, load_worker_conversation
 from app.chat_recovery.identity import ATTACHMENT_LOADER, recovery_runtime_digest
 from app.chat_recovery.model_attempts import new_model_attempt_budget
@@ -239,6 +240,9 @@ async def _transition_to_running(
                 ),
             )
         except AppError:
+            if isinstance(target.conversation.context, RoomExecutionContext):
+                # Room starts distinguish a pause from withdrawal at the physical run boundary.
+                raise
             run = await session.scalar(
                 select(ConversationRun)
                 .where(

@@ -13,6 +13,7 @@ from app.authz.conversation_maintenance import (
     lock_maintenance_conversation,
 )
 from app.authz.platform_scope import PlatformScope
+from app.models.conversation import ROOM_SOURCE
 from app.models.conversation_run import ConversationRun, run_attribution_attrs
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import conversation_run_service
@@ -115,7 +116,9 @@ async def finalize_workerless_cancel_before_start(
                 "canceled",
                 allow_workerless_cancellation_ack=True,
             )
-            if bound_input is not None:
+            if bound_input is not None and conversation.source != ROOM_SOURCE:
+                # Room inputs retain their claim. Its physical run carries the canceled
+                # status, just as it does when cancellation arrives after execution starts.
                 bound_input.status = "canceled"
                 bound_input.run_id = None
                 bound_input.revision += 1

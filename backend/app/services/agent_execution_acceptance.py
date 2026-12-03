@@ -27,6 +27,8 @@ from app.authz.organization_execution_gateway import (
     prepare_delivery_key,
 )
 from app.authz.organization_execution_proof import ExecutionTransactionProof
+from app.authz.room_access import room_not_found
+from app.authz.room_execution_context import RoomExecutionContext
 from app.conversation_gate.ingress import Admitted, admit_unenforced, require_admitted
 from app.conversation_gate.policy import GateScope
 from app.feature_settings import child_instructions_allowed
@@ -45,6 +47,11 @@ from app.services.conversation_run_envelope_projection import (
     workflow_step_status_for_run,
 )
 from app.services.conversation_run_service import RunSource
+from app.services.room_run_admission import (
+    RoomRunAdmission,
+    RoomRunOperation,
+    issue_room_run_admission,
+)
 from app.tenancy.attribution import (
     RunAttribution,
     attribute_child,
@@ -265,10 +272,47 @@ def _preview_value(request: OwnedExecutionRequest) -> tuple[GateScope, dict[str,
 async def admit_chat_execution(
     db: AsyncSession, request: OwnedExecutionRequest
 ) -> OwnedExecutionAcceptance:
+    if isinstance(request.context, RoomExecutionContext):
+        raise room_not_found()
     if request.source != "chat":
         raise ExecutionOwnershipError("Expected a chat execution")
     scope, body = _preview_value(request)
     return await accept_owned_execution(db, request, admitted=admit_unenforced(scope, body))
+
+
+async def admit_room_input_execution(
+    db: AsyncSession, context: RoomExecutionContext
+) -> OwnedExecutionAcceptance:
+    return await _admit_room_execution(db, context, "chat")
+
+
+async def admit_room_resume_execution(
+    db: AsyncSession, context: RoomExecutionContext
+) -> OwnedExecutionAcceptance:
+    return await _admit_room_execution(db, context, "resume")
+
+
+async def _admit_room_execution(
+    db: AsyncSession, context: RoomExecutionContext, operation: RoomRunOperation
+) -> OwnedExecutionAcceptance:
+    if not isinstance(context, RoomExecutionContext):
+        raise room_not_found()
+    proof = await acquire_execution_proof(
+        db, context, root_agent_id=context.agent_id, conversation_ids=(context.conversation_id,)
+    )
+    admission = await issue_room_run_admission(db, proof, context, operation)
+    request = OwnedExecutionRequest(
+        context.conversation_id,
+        context.agent_id,
+        context,
+        source="chat",
+        input_preview=None,
+        run_source=operation,
+        parent_run_id=context.run_id,
+        interrupt_id=admission.interrupt_id,
+        run_metadata=admission.metadata,
+    )
+    return await _accept_execution(db, request, proof, room_admission=admission)
 
 
 async def accept_owned_execution(
@@ -284,6 +328,8 @@ async def accept_owned_execution(
     Conversation) is obtained before the envelope is validated or the run is
     created; every later lock follows the proof's cursor.
     """
+    if isinstance(request.context, RoomExecutionContext):
+        raise room_not_found()
     # The business source distinguishes chat from Agent API. Both can have CHANNEL
     # principal attribution; the latter continues through its own envelope contract.
     if request.source in ("chat", "channel"):
@@ -298,6 +344,16 @@ async def accept_owned_execution(
         root_agent_id=request.root_agent_id,
         conversation_ids=(request.conversation_id,),
     )
+    return await _accept_execution(db, request, proof)
+
+
+async def _accept_execution(
+    db: AsyncSession,
+    request: OwnedExecutionRequest,
+    proof: ExecutionTransactionProof,
+    *,
+    room_admission: RoomRunAdmission | None = None,
+) -> OwnedExecutionAcceptance:
     executable = await load_agent_tree_for_execution(
         db, AgentExecutionTarget(request.root_agent_id, request.context, run=True)
     )
@@ -320,6 +376,7 @@ async def accept_owned_execution(
         metadata=request.run_metadata,
         allow_legacy_resume=request.allow_legacy_resume,
         attribution=attribution,
+        room_admission=room_admission,
     )
     paths = _participant_paths(executable.snapshot)
     participants = tuple(
@@ -332,7 +389,9 @@ async def accept_owned_execution(
     )
     child_modes: dict[uuid.UUID, str | None] = {}
     if request.source == "chat":
-        if run.source == "resume":
+        if room_admission is not None:
+            child_modes = {agent_id: agent.identity_mode for agent_id, agent in agents.items()}
+        elif run.source == "resume":
             # Preserve the original binding even if tracking, identity or links changed
             # while the parent was interrupted. Old tasks never gain retrospective control.
             if run.parent_run_id is not None:

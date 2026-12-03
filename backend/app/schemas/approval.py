@@ -29,6 +29,8 @@ class ApprovalView(BaseModel):
     kind: str = "tool"
     # ``None`` for a workflow approval node (``kind="business"``), which has no conversation.
     conversation_id: uuid.UUID | None
+    room_id: uuid.UUID | None = None
+    assignment_id: uuid.UUID | None = None
     workflow_run_id: uuid.UUID | None = None
     # ``kind="registration"``: the tool or MCP server waiting for an administrator.
     resource_type: str | None = None

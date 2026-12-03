@@ -228,6 +228,8 @@ async def set_archived(
     room = await _room_for_change(db, context, authz, room_id, "can_archive")
     if archive != (room.archived_at is not None):
         now = datetime.now(UTC)
+        if archive:
+            room.work_generation += 1
         room.archived_at = now if archive else None
         room.updated_at = room.last_activity_at = now
         await record_room_event(

@@ -1,0 +1,329 @@
+"""Bind native pending inputs to the exact physical run of a private Room assignment."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from datetime import timedelta
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import Text, cast, func, literal, select, update
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
+
+from app.agent_runtime.ag_ui_v1_interrupt_payload import interrupt_fields
+from app.agent_runtime.conversation_checkpointer import conversation_checkpointer
+from app.approvals import service
+from app.authz.org_context import OrgContext
+from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.room_execution_scope import room_execution_preflight_current
+from app.authz.scoping import private_scope_predicate
+from app.config import settings
+from app.models.approval_request import ApprovalRequest
+from app.models.conversation import ROOM_SOURCE, Conversation
+from app.models.conversation_run import ConversationRun
+from app.models.room_work import RoomAssignment
+from app.models.room_work_wait import RoomQuestionWait
+from app.services.ag_ui_pending_checkpoint import (
+    _journal_namespaces,  # noqa: PLC2701
+    _selected_head,  # noqa: PLC2701
+    decode_pending_checkpoint,
+)
+from app.tenancy.checkpoint_audit import CHECKPOINT_TENANT_KEY
+
+type RoomWaitKind = Literal["approval", "question", "connection"]
+
+
+def matches_room_run(run: ConversationRun, context: RoomExecutionContext) -> bool:
+    return (
+        context.access in ("execute", "decision")
+        and run.run_source == "CHAT"
+        and (run.id, run.conversation_id, run.agent_id, run.tenant_id, run.org_id, run.user_id)
+        == (
+            context.run_id,
+            context.conversation_id,
+            context.agent_id,
+            context.tenant_id,
+            context.org_id,
+            context.user_id,
+        )
+    )
+
+
+async def room_checkpoint_interrupts(
+    db: AsyncSession, run: ConversationRun, room_context: RoomExecutionContext
+) -> list[service.PendingInterrupt]:
+    """Read only unanswered root cells still owned by this run, after its Room entry gate."""
+    if not matches_room_run(run, room_context) or not room_execution_preflight_current(
+        db, room_context
+    ):
+        return []
+    return await _paused_cells(db, run, room_context)
+
+
+async def room_resume_checkpoint_interrupts(
+    db: AsyncSession,
+    child: ConversationRun,
+    parent: ConversationRun,
+    context: RoomExecutionContext,
+) -> list[service.PendingInterrupt]:
+    """The admitted resume worker rechecks the one predecessor its stored receipt consumed."""
+    from app.authz.room_execution_wait import check_resumed_room_intent
+
+    if (
+        context.access != "execute"
+        or not matches_room_run(child, context)
+        or not room_execution_preflight_current(db, context)
+    ):
+        return []
+    assignment = await db.get(RoomAssignment, context.assignment_id)
+    if assignment is None:
+        return []
+    await check_resumed_room_intent(db, child, parent, assignment)
+    return await _paused_cells(db, parent, context)
+
+
+async def _paused_cells(
+    db: AsyncSession,
+    run: ConversationRun,
+    room_context: RoomExecutionContext,
+) -> list[service.PendingInterrupt]:
+    thread = str(run.conversation_id)
+    coordinates = (
+        await db.execute(
+            select(
+                Conversation.active_branch_checkpoint_id,
+                ConversationRun.metadata_json["room_interrupts"],
+            )
+            .join(ConversationRun, ConversationRun.conversation_id == Conversation.id)
+            .where(
+                Conversation.id == run.conversation_id,
+                Conversation.source == ROOM_SOURCE,
+                Conversation.agent_id == room_context.agent_id,
+                private_scope_predicate(Conversation, room_context),
+                ConversationRun.id == run.id,
+                ConversationRun.status == "interrupted",
+                ConversationRun.interrupt_id.is_not(None),
+                ConversationRun.cancel_requested_at.is_(None),
+            )
+        )
+    ).one_or_none()
+    if coordinates is None:
+        return []
+    selected, snapshot = coordinates
+    saver = await conversation_checkpointer(thread, room_context, db=db)
+    saved = await _selected_head(saver, thread, room_context.tenant_id, selected)
+    if (
+        saved is None
+        or saved.metadata.get("moldy_run_id") != str(run.id)
+        or saved.metadata.get(CHECKPOINT_TENANT_KEY) != str(room_context.tenant_id)
+    ):
+        return []
+    try:
+        pending = decode_pending_checkpoint(saved)
+    except (TypeError, ValueError, AttributeError):
+        return []
+    if pending is None or run.interrupt_id not in pending.native_kinds:
+        return []
+    if snapshot is not None and (
+        not isinstance(snapshot, dict)
+        or set(snapshot) != set(pending.native_kinds)
+        or not all(value is True for value in snapshot.values())
+    ):
+        return []
+    namespaces = await _journal_namespaces(db, run.conversation_id, run.id, pending)
+    if namespaces is None:
+        return []
+    return [
+        service.PendingInterrupt(item["id"], item["value"], namespaces.get(item["id"], []))
+        for item in pending.interrupts
+    ]
+
+
+def room_wait_kind(interrupt: service.PendingInterrupt) -> RoomWaitKind | None:
+    """A native connection, a question, or a metadata-only tool decision."""
+    payload = interrupt.payload
+    reason = interrupt_fields(payload)["reason"]
+    if reason == "moldy.auth_required":
+        return "connection"
+    if reason == "moldy.ask_user":
+        return "question"
+    if reason != "moldy.tool_approval":
+        return None
+    actions = payload.get("action_requests")
+    if not isinstance(actions, list) or not actions:
+        return None
+    if all(isinstance(action, Mapping) and action.get("name") == "ask_user" for action in actions):
+        return "question"
+    allowed = service.room_action_display(payload)
+    if allowed and all(action["allowed_decisions"] for action in allowed):
+        return "approval"
+    return None
+
+
+async def record_room_wait(
+    db: AsyncSession,
+    run: ConversationRun,
+    room_context: RoomExecutionContext,
+    *,
+    new_approvals: list[ApprovalRequest] | None = None,
+) -> RoomWaitKind | None:
+    """Within the locked transition, persist private cells; the observer parks the room turn."""
+    if room_context.access != "execute":
+        return None
+    interrupts = await room_checkpoint_interrupts(db, run, room_context)
+    kinds: dict[str, RoomWaitKind | None] = {
+        item.interrupt_id: room_wait_kind(item) for item in interrupts
+    }
+    primary = kinds.get(run.interrupt_id or "")
+    if primary is None or None in kinds.values():
+        return None
+    approvals = [item for item in interrupts if kinds[item.interrupt_id] == "approval"]
+    existing_approvals = {
+        row.interrupt_id: row
+        for row in await db.scalars(
+            select(ApprovalRequest)
+            .where(ApprovalRequest.run_id == run.id)
+            .options(
+                load_only(
+                    ApprovalRequest.interrupt_id,
+                    ApprovalRequest.status,
+                    ApprovalRequest.source,
+                    ApprovalRequest.room_assignment_id,
+                    ApprovalRequest.args_digest,
+                    ApprovalRequest.namespace,
+                    raiseload=True,
+                )
+            )
+        )
+    }
+    existing_waits = {
+        row.interrupt_id: row
+        for row in await db.scalars(
+            select(RoomQuestionWait)
+            .where(RoomQuestionWait.run_id == run.id)
+            .options(
+                load_only(
+                    RoomQuestionWait.interrupt_id,
+                    RoomQuestionWait.kind,
+                    RoomQuestionWait.status,
+                    RoomQuestionWait.assignment_id,
+                    raiseload=True,
+                )
+            )
+        )
+    }
+    for item in interrupts:
+        ident = item.interrupt_id
+        approval, wait = existing_approvals.get(ident), existing_waits.get(ident)
+        if approval is not None and (
+            kinds[ident] != "approval"
+            or approval.status != "pending"
+            or approval.source != ROOM_SOURCE
+            or approval.room_assignment_id != room_context.assignment_id
+            or approval.args_digest != service.args_digest(item.payload)
+            or list(item.namespace) != approval.namespace
+        ):
+            return None
+        if wait is not None and (
+            kinds[ident] != wait.kind
+            or wait.status != "pending"
+            or wait.assignment_id != room_context.assignment_id
+        ):
+            return None
+    # Retain only the slot identifiers, so a reader can authenticate siblings of the
+    # run's primary interrupt without opening the checkpointer or exposing its cells.
+    await _stamp_room_interrupts(db, run.id, sorted(kinds))
+    if approvals:
+        rows = await service.record_pending(
+            db,
+            run,
+            approvals,
+            origin=service.RunOrigin(source=ROOM_SOURCE),
+            room_context=room_context,
+        )
+        if new_approvals is not None:
+            new_approvals.extend(rows)
+    for item in interrupts:
+        kind = kinds[item.interrupt_id]
+        if kind == "approval" or item.interrupt_id in existing_waits:
+            continue
+        db.add(
+            RoomQuestionWait(
+                tenant_id=room_context.tenant_id,
+                org_id=room_context.org_id,
+                room_id=room_context.room_id,
+                request_id=room_context.request_id,
+                task_id=room_context.task_id,
+                assignment_id=room_context.assignment_id,
+                conversation_id=run.conversation_id,
+                run_id=run.id,
+                interrupt_id=item.interrupt_id,
+                target_user_id=room_context.user_id,
+                kind=kind,
+                status="pending",
+                expires_at=service.now() + timedelta(minutes=settings.approval_ttl_minutes),
+            )
+        )
+    await db.flush()
+    return primary
+
+
+async def _stamp_room_interrupts(db: AsyncSession, run_id: UUID, identifiers: list[str]) -> None:
+    """Merge one safe JSON member without hydrating the run's private command metadata."""
+    values = json.dumps(dict.fromkeys(identifiers, True))
+    column = ConversationRun.metadata_json
+    if db.get_bind().dialect.name == "postgresql":
+        base = func.coalesce(
+            func.nullif(cast(column, JSONB), cast(literal("null"), JSONB)),
+            cast(literal("{}"), JSONB),
+        )
+        stamped = func.jsonb_set(
+            base, literal(["room_interrupts"], type_=ARRAY(Text)), cast(literal(values), JSONB)
+        )
+    else:
+        base = func.coalesce(func.nullif(column, "null"), "{}")
+        stamped = func.json_set(base, "$.room_interrupts", func.json(values))
+    await db.execute(
+        update(ConversationRun)
+        .where(ConversationRun.id == run_id, column["room_interrupts"].as_string().is_(None))
+        .values(metadata_json=stamped)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def record_parked_room_run(
+    db: AsyncSession, run_id: UUID, context: OrgContext
+) -> list[ApprovalRequest]:
+    """Reconcile a committed parked assignment; an old terminal hook cannot create a new wait."""
+    from app.approvals.recording import notify_requested
+    from app.authz.room_execution_scope import room_context_for_run
+    from app.exceptions import AppError
+
+    try:
+        room_context = await room_context_for_run(db, run_id, actor=context)
+        await acquire_execution_proof(db, room_context)
+    except AppError as exc:
+        if exc.status in (403, 404, 409):
+            return []
+        raise
+    assignment = await db.get(RoomAssignment, room_context.assignment_id)
+    run = await db.get(ConversationRun, run_id)
+    if run is None or assignment is None or assignment.status != "waiting":
+        return []
+    expected = (
+        assignment.hold_reason if assignment.wait_reason == "held" else assignment.wait_reason
+    )
+    if expected not in ("approval", "question", "connection"):
+        return []
+    new_approvals: list[ApprovalRequest] = []
+    reason = await record_room_wait(db, run, room_context, new_approvals=new_approvals)
+    if reason is None or reason != expected:
+        await db.rollback()
+        return []
+    await notify_requested(db, new_approvals)
+    await db.commit()
+    return new_approvals

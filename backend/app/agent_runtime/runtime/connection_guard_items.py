@@ -41,7 +41,7 @@ DETAILS = {
     "auth_required": "the connection this tool needs is not usable; it must be reconnected",
     "tool_not_allowed": "this tool is not part of the agent's authorized tools",
     "authz_unavailable": "permission could not be checked; try again later",
-    "owner_reconnect_required": "the connection must be repaired by its owner (notified)",
+    "owner_reconnect_required": "the connection must be repaired by its owner",
     "skipped": "skipped by the user",
     "cancelled": "the run was cancelled by the user",
     "reconnected": "the connection was updated; call the tool again if it is still needed",
