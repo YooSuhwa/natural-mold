@@ -456,8 +456,8 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
         ),
     },
     ("agent_runtime/recovery_tool_middleware.py", "RecoveryToolMiddleware.awrap_tool_call"): {
-        "request.tool is ask_user and request.tool_call.get('name') == ask_user.name": (
-            "Only the application question tool can use the durable Room wait as its receipt."
+        "(request.tool is ask_user or native_question) and request.tool_call.get('name') == ask_user.name": (
+            "Only the built-in question or its pinned Room variant can use the requester's durable wait."
         ),
         "RoomAssignmentRun.run_id == fence.run_id": (
             "Find the question's Room assignment using the current worker's run."

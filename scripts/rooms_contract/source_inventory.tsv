@@ -86,6 +86,8 @@ agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	None if binding.inde
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	binding.independent_job or room is not None	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	lock_room_dispatch_owner(db, room, current_run_fence())	switch
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	prepared_room_actor_policy(lease, kind=kind, descriptor_id=descriptor_id)	switch
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_locked_clock(db, room, policy.tools)	room-actor
+agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_locked_news(db, room, policy.tools)	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	recheck_room_execution(db, room, before_model=kind in {'provider', 'summary'}, before_tool=kind not in {'provider', 'summary'}, model_id=policy.model_id)	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None	room-actor
 agent_runtime/lease_dispatch_permit.py	open_dispatch_permit	room is not None and kind == 'provider'	room-runtime
@@ -131,15 +133,19 @@ agent_runtime/prepared_run_transaction.py	_binding	room is not None and ((room.t
 agent_runtime/prepared_run_transaction.py	_binding	room_context=room	room-proof
 agent_runtime/prepared_task_middleware.py	PreparedTaskDispatchMiddleware._dispatch.execute	await RecoveryToolMiddleware().awrap_tool_call(admitted, launch)	switch
 agent_runtime/prepared_task_middleware.py	PreparedTaskDispatchMiddleware._dispatch.execute	reservation.room_work	room-recovery
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	(request.tool is ask_user or native_question) and request.tool_call.get('name') == ask_user.name	switch
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	RoomAssignmentRun.conversation_id == fence.conversation_id	switch
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	RoomAssignmentRun.run_id == fence.run_id	switch
-agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	request.tool is ask_user and request.tool_call.get('name') == ask_user.name	switch
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_question_runtime_enabled(admission_policy_for_run(metadata, fence.tenant.tenant_id))	room-controls
+agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_run is None or metadata.get(ROOM_CONTROL_METADATA_KEY) != ROOM_CONTROL_VERSION or (not room_question_runtime_enabled(admission_policy_for_run(metadata, fence.tenant.tenant_id)))	room-controls
 agent_runtime/recovery_tool_middleware.py	RecoveryToolMiddleware.awrap_tool_call	room_run is not None	switch
 agent_runtime/room_actor_access.py	_require_child	Principal('agent', root.agent_id, ctx.org_id, 'CHAT', acting_user_id=ctx.user_id)	room-actor
 agent_runtime/room_actor_access.py	_require_pins	ConversationRun.run_source == 'CHAT'	room-actor
 agent_runtime/room_actor_access.py	_root_identity	source=AgentRunSource.CHAT	room-actor
 agent_runtime/room_actor_access.py	room_actor_access	not isinstance(context, RoomExecutionContext) or context.access != 'execute' or identity.caller_user_id != context.user_id	room-actor
 agent_runtime/room_call_guard.py	RoomCallGuard.for_config	room is None	room-actor
+agent_runtime/room_call_guard.py	RoomCallGuard.verify	recheck_locked_clock(db, self.context, self.policy.tools)	room-actor
+agent_runtime/room_call_guard.py	RoomCallGuard.verify	recheck_locked_news(db, self.context, self.policy.tools)	room-actor
 agent_runtime/room_call_guard.py	RoomCallGuard.verify	recheck_room_execution(db, self.context, before_model=before_model, before_tool=before_tool, model_id=model_id)	room-actor
 agent_runtime/room_clock_approval.py	bind_run_clock	metadata.get('room_approval_clock_id') != resource	room-controls
 agent_runtime/room_clock_approval.py	bind_run_clock	recovering or 'room_approval_clock_id' in metadata	room-controls
@@ -147,6 +153,15 @@ agent_runtime/room_clock_approval.py	bind_run_clock	resource is not None	room-co
 agent_runtime/room_clock_approval.py	bind_run_clock	resource_id	room-controls
 agent_runtime/room_clock_approval.py	is_clock_resource	isinstance(tool, Tool) and tool.definition_key == _KEY and (tool.is_system is True and tool.user_id is None and (tool.org_id is None) and (tool.tenant_id is None) or (tool.is_system is False and context is not None and ((tool.org_id, tool.tenant_id) == (context.org_id, context.tenant_id)))) and (tool.enabled is True) and (tool.registration_state == 'approved') and (tool.credential_mode == 'none') and (tool.credential_id is None) and (tool.parameters in ({}, None))	room-controls
 agent_runtime/room_clock_approval.py	is_room_clock_config	config.get('_room_clock_selection') is _SELECTION and config.get('definition_key') == _KEY	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	connection.clock_policy_digest is None	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	join: Agent.id == AgentToolLink.agent_id	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	join: AgentToolLink.tool_id == Tool.id	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	room_policy_semantic_digest(policy) != connection.clock_policy_digest	switch
+agent_runtime/room_clock_approval.py	recheck_locked_clock	row is None or not is_clock_resource(row[0], room) or (not clock_approval_configured(row[1]))	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	where: Agent.id == room.agent_id	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	where: AgentToolLink.link_status == 'active'	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	where: Tool.definition_key == _KEY	room-controls
+agent_runtime/room_clock_approval.py	recheck_locked_clock	where: Tool.id == connection.resource_id	room-controls
 agent_runtime/room_clock_approval.py	room_clock_configs	len(selected) != 1	room-controls
 agent_runtime/room_clock_approval.py	room_clock_configs	link.link_status == 'active' and is_clock_resource(link.tool, plan.subject.context)	room-controls
 agent_runtime/room_clock_approval.py	room_clock_configs	plan is None or policy is None or (not room_clock_policy_allows(policy)) or (not clock_approval_configured(configs))	room-controls
@@ -208,8 +223,17 @@ agent_runtime/room_news_access.py	_current_context	recheck_room_execution(db, co
 agent_runtime/room_news_access.py	_current_context	room_context_for_approval(db, context.approval_id, actor=context, stage=context.access)	credential
 agent_runtime/room_news_access.py	_current_context	room_context_for_question(db, context.question_id, actor=context, stage=context.access)	credential
 agent_runtime/room_news_access.py	_current_context	room_execution_preflight_current(db, context)	credential
+agent_runtime/room_news_access.py	_locked_resource	found is None	room-actor
 agent_runtime/room_news_access.py	_locked_resource	not _personal_context(context) or proof is None or (not room_execution_preflight_current(db, context))	credential
 agent_runtime/room_news_access.py	_locked_resource	room_execution_preflight_current(db, context)	credential
+agent_runtime/room_news_access.py	_locked_resource	room_policy_semantic_digest(current) != policy_digest	switch
+agent_runtime/room_news_access.py	_locked_resource	run is None or run_news_selection(run) != selection	room-actor
+agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.agent_id == context.agent_id	room-actor
+agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.conversation_id == context.conversation_id	room-actor
+agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.id == context.run_id	room-actor
+agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.is_active.is_(True)	room-actor
+agent_runtime/room_news_access.py	_locked_resource	where: ConversationRun.status == 'running'	room-actor
+agent_runtime/room_news_access.py	_locked_resource	where: private_scope_predicate(ConversationRun, context)	room-actor
 agent_runtime/room_news_access.py	_personal_context	isinstance(context, RoomExecutionContext) and context.control_version == ROOM_CONTROL_VERSION and (context.identity_mode == 'per_user') and (context.credential_subject_user_id == context.user_id) and (context.run_id is not None)	credential
 agent_runtime/room_news_access.py	_plan_tools	link.link_status == 'active' and link.tool is not None and (link.tool.definition_key == news_definition.key)	credential
 agent_runtime/room_news_access.py	_plan_tools	not _personal_context(context) or plan.agent.id != context.agent_id or plan.subject.context != context or (plan.subject.principal != Principal.for_user(context)) or (plan.subject.account_user_id != context.user_id) or plan.subject.read_only	credential
@@ -262,7 +286,8 @@ agent_runtime/room_news_connection.py	require_run_news_connection	where: Convers
 agent_runtime/room_news_connection.py	require_run_news_connection	where: RoomAssignmentRun.assignment_id == context.assignment_id	credential
 agent_runtime/room_news_connection.py	require_run_news_connection	where: RoomAssignmentRun.binding_id == context.binding_id	credential
 agent_runtime/room_news_connection.py	require_run_news_connection	where: private_scope_predicate(ConversationRun, context)	credential
-agent_runtime/room_resource_connections.py	recheck_resource_connections	not isinstance(ctx, RoomExecutionContext) or entry.credential_id is None	room-controls
+agent_runtime/room_resource_connections.py	recheck_resource_connections	not is_clock_resource(tool, ctx) or not clock_approval_configured(plan.agent.middleware_configs)	switch
+agent_runtime/room_resource_connections.py	recheck_resource_connections	not isinstance(ctx, RoomExecutionContext) or entry.credential_id is None	switch
 agent_runtime/room_resource_connections.py	recheck_resource_connections	require_room_news_selection(db, ctx, RoomNewsSelection(entry.resource_id, entry.credential_id), plan=plan)	switch
 agent_runtime/room_resource_connections.py	room_connection_fields	not isinstance(context, RoomExecutionContext)	credential
 agent_runtime/room_text_surface.py	configure_room_text	cfg.room_execution is None or cfg.run_path != 'chat' or cfg.runtime_profile != 'standard'	room-runtime
@@ -442,6 +467,7 @@ approvals/room_recording.py	room_resume_checkpoint_interrupts	room_execution_pre
 approvals/room_visibility.py	approval_views	row.source == ROOM_SOURCE or row.room_assignment_id is not None	approval
 approvals/room_visibility.py	authorized_room_approval_ids	ApprovalRequest.source == ROOM_SOURCE	approval
 approvals/room_visibility.py	authorized_room_approval_ids	room_context_for_approval(db, approval_id, actor=context, stage='decision' if status == 'pending' else 'history')	approval
+approvals/room_visibility.py	pending_room_approval_tool	room_context_for_approval(db, row.id, actor=viewer, stage='decision', authz=authz)	approval
 approvals/room_visibility.py	pending_room_approval_tool	room_context_for_approval(db, row.id, actor=viewer, stage='decision', authz=authz)	approval
 approvals/room_visibility.py	room_approval_locations	ApprovalRequest.source == ROOM_SOURCE	approval
 approvals/room_waits.py	_identity	source='room'	room-resume
@@ -1646,7 +1672,9 @@ services/conversation_side_chat_service.py	get_or_create_side_chat	source='side_
 services/conversation_side_chat_service.py	promote_side_chat	conversation.source != 'side_chat'	no-side
 services/conversation_side_chat_service.py	promote_side_chat	conversation.source = 'ui'	no-side
 services/conversation_stream_persistence.py	build_artifact_recorder	not cfg.agent_id or cfg.room_execution is not None	hide-files
-services/conversation_stream_persistence.py	build_persist_callback._callback	policy is not None and policy.surface == 'room_text'	room-lineage
+services/conversation_stream_persistence.py	build_persist_callback._callback	Conversation.source == ROOM_SOURCE	room-journal
+services/conversation_stream_persistence.py	build_persist_callback._callback	fence is not None and run is not None and isinstance(admitted, dict) and (admitted.get('surface') == 'room_text')	room-journal
+services/conversation_stream_persistence.py	build_persist_callback._callback	owner != checked_room_owner and await session.scalar(select(RoomAssignmentRun.id).join(Conversation, Conversation.id == RoomAssignmentRun.conversation_id).where(RoomAssignmentRun.run_id == run.id, RoomAssignmentRun.conversation_id == conversation_id, RoomAssignmentRun.tenant_id == fence.tenant.tenant_id, RoomAssignmentRun.org_id == fence.tenant.org_id, Conversation.source == ROOM_SOURCE)) is not None	room-journal
 services/conversation_stream_persistence.py	finalize_trace	conversation.source != ROOM_SOURCE	hide-files
 services/e2e_mcp_apps_fixture_service.py	create_fixture_records	source='chat'	fixture
 services/goal_sandbox_policy.py	_conversation	conversation is None or conversation.agent_id != agent_id or conversation.source != 'ui' or (conversation.side_chat_parent_id is not None) or (conversation.agent_lifecycle_state != 'active')	no-goal
@@ -1803,6 +1831,7 @@ services/room_file_attribution.py	published_file_views	where: RoomMemberPeriod.o
 services/room_file_attribution.py	published_file_views	where: RoomMemberPeriod.room_id == room_id	room-audience
 services/room_file_attribution.py	published_file_views	where: RoomMemberPeriod.tenant_id == actor.tenant_id	room-audience
 services/room_file_attribution.py	published_file_views	where: a.id.in_(assignment_ids)	room-audience
+services/room_file_attribution.py	published_file_views	where: or_(RoomMemberPeriod.valid_until.is_(None), RoomMemberPeriod.valid_until > datetime.now(UTC))	room-file-publication
 services/room_file_attribution.py	published_file_views	where: t.org_id == actor.org_id	room-audience
 services/room_file_attribution.py	published_file_views	where: t.room_id == room_id	room-audience
 services/room_file_attribution.py	published_file_views	where: t.tenant_id == actor.tenant_id	room-audience
@@ -1828,6 +1857,7 @@ services/room_file_names.py	rename_file	current_period != period	room-file-publi
 services/room_file_names.py	rename_file	inspect_room_file(policy, scope=file_scope(actor, room_id, 'rename', command.id), filename=body.name, media_type=original.media_type, content=original.content, direction='ingress')	switch
 services/room_file_names.py	rename_file	saved is not None	room-file-publication
 services/room_file_names.py	rename_file	source.version != command.expected_version	room-file-publication
+services/room_file_publications.py	_public_views	[view for view in views if view.id in remaining]	switch
 services/room_file_publications.py	_published	join: RoomFilePublication.id == RoomFileVersion.id	room-file-publication
 services/room_file_publications.py	_published	pair is None	room-file-publication
 services/room_file_publications.py	_published	retained_file_policy(db, actor.tenant_id, record)	room-file-publication
@@ -2014,6 +2044,9 @@ services/room_message_versions.py	assignment_input_version	where: RoomMessageVer
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.tenant_id == assignment.tenant_id	room-version
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.version == assignment.input_version	room-version
 services/room_progress_dispatcher.py	_candidates	after is not None	room-lineage
+services/room_progress_dispatcher.py	_candidates	frames.c.type == 'object'	room-worker
+services/room_progress_dispatcher.py	_candidates	func.json_type(chunk.events) == 'array'	room-worker
+services/room_progress_dispatcher.py	_candidates	func.json_typeof(cast(chunk.events, JSON)) == 'array'	room-worker
 services/room_progress_dispatcher.py	_candidates	func.replace(trace_key, '-', '') == run_key	room-lineage
 services/room_progress_dispatcher.py	_candidates	is_postgres(db)	room-lineage
 services/room_progress_dispatcher.py	_candidates	is_postgres(db)	room-lineage
@@ -2027,12 +2060,12 @@ services/room_progress_dispatcher.py	_candidates	where: Conversation.source == R
 services/room_progress_dispatcher.py	_candidates	where: assignment.hold_reason.is_(None)	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: assignment.status == 'running'	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: assignment.wait_reason.is_(None)	room-lineage
-services/room_progress_dispatcher.py	_candidates	where: cast(frames.c.value[ROOM_OWNER_GENERATION].as_string(), String) == cast(run.owner_generation, String)	room-lineage
+services/room_progress_dispatcher.py	_candidates	where: cast(frame[ROOM_OWNER_GENERATION].as_string(), String) == cast(run.owner_generation, String)	room-worker
 services/room_progress_dispatcher.py	_candidates	where: chunk.assistant_msg_id == trace.assistant_msg_id	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: chunk.conversation_id == physical.conversation_id	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: chunk.message_event_id == trace.id	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: chunk.seq_end > func.coalesce(seen, 0)	room-lineage
-services/room_progress_dispatcher.py	_candidates	where: frames.c.value['method'].as_string() == 'messages'	room-lineage
+services/room_progress_dispatcher.py	_candidates	where: frame['method'].as_string() == 'messages'	room-worker
 services/room_progress_dispatcher.py	_candidates	where: horizon.is_not(None)	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: marker.owner_generation == run.owner_generation	room-lineage
 services/room_progress_dispatcher.py	_candidates	where: marker.run_id == run.id	room-lineage
@@ -2219,9 +2252,12 @@ services/room_timeline_assignments.py	_recipient	scope.require_actor(actor)	room
 services/room_timeline_assignments.py	_wait_item	resolver(db, event.origin_id, actor=actor, stage='history', authz=scope.authz)	room-audience
 services/room_timeline_assignments.py	project_current_wait	approval.source == 'room'	room-audience
 services/room_timeline_audience.py	RoomTimelineAudience.batch	(p, 'can_view', obj) not in rights	switch
+services/room_timeline_audience.py	RoomTimelineAudience.batch	checks = {(p, permission, obj) for p in principals.values() for permission in ('can_view', 'can_post')}	switch
+services/room_timeline_audience.py	RoomTimelineAudience.batch	policy_identity = (policy.version, room_policy_semantic_digest(policy))	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	rights = await authz.permitted_checks(list(checks), consistency='HIGHER_CONSISTENCY') if multiplayer else checks	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	scope.visibility_version != room.journal_visibility_version	switch
 services/room_timeline_audience.py	RoomTimelineAudience.batch	scope.writable != (setting.value is True and room.archived_at is None and ((p, 'can_post', obj) in rights))	switch
+services/room_timeline_audience.py	RoomTimelineAudience.batch	viewer.policy_identity != policy_identity	switch
 services/room_timeline_cursor.py	_scope	fields = ['moldy.room.timeline.v1', str(actor.tenant_id), str(actor.org_id), str(room_id), str(actor.user_id), str(assignment_id) if assignment_id else 'summary', visibility, purpose]	switch
 services/room_timeline_cursor.py	open_position	tag != 'room-timeline-v1' or expires <= int(time.time()) or position > through or (not hmac.compare_digest(scope, expected))	switch
 services/room_timeline_messages.py	_current	safe is not None	room-projection

@@ -74,10 +74,12 @@ async def _queued(case: Case) -> RoomAssignment:
     await db.flush()
     assignment = await _new_attempt(
         db,
+        rows.actor,
         rows.request,
         rows.task,
         rows.roster,
         rows.agent,
+        authz=case.authz,
         attempt_no=2,
         input_version=rows.assignment.input_version,
     )
@@ -386,10 +388,12 @@ async def test_archived_queued_attempt_remains_canceled_after_the_room_is_restor
     await db.flush()
     fresh = await _new_attempt(
         db,
+        rows.actor,
         rows.request,
         rows.task,
         rows.roster,
         rows.agent,
+        authz=case.authz,
         attempt_no=3,
         input_version=old.input_version,
     )
