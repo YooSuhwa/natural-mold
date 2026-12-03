@@ -120,12 +120,14 @@ export async function assignments({ requester, manager, state, expect, roomRow, 
     manager.page.setViewportSize({ width: 390, height: 844 }),
   ])
   await Promise.all(sessions.map(({ page }) => checkChoices(page, state, expect)))
-  await writeFile(state.edit_barrier, '', { flag: 'wx', mode: 0o600 })
+  await Promise.all([state.edit_barrier, state.short_barrier].map((file) =>
+    writeFile(file, '', { flag: 'wx', mode: 0o600 })))
   const directMessageIds = await Promise.all([
     send(requester, 'E2E_VISUAL_SLOW_STREAM 자료 조사 요청', { agentId: state.agent_a }),
     send(manager, 'E2E_ROOM_LITERAL_MENTION 검토 요청', { agentId: state.agent_b }),
   ])
-  await expect.poll(() => access(state.edit_started).then(() => true, () => false), completion).toBe(true)
+  await Promise.all([state.edit_started, state.short_started].map((file) =>
+    expect.poll(() => access(file).then(() => true, () => false), completion).toBe(true)))
   assert.notEqual(...directMessageIds)
   const links = await Promise.all(directMessageIds.map((id, index) =>
     linkFor(roomRow(sessions[index].page, id), expect)))
@@ -141,6 +143,7 @@ export async function assignments({ requester, manager, state, expect, roomRow, 
     await expect(assignmentCard(row)).toHaveAttribute(assignmentAttr, assignmentIds[author], ui)
     await expect(assignmentCard(row)).toHaveAttribute(statusAttr, pending, ui)
   })))
+  await unlink(state.short_barrier)
   await Promise.all(sessions.map(({ page }) => page.reload({ waitUntil: 'domcontentloaded' })))
   await expect(roomRow(manager.page, directMessageIds[0])).toBeVisible(ui)
   await manager.context.setOffline(true)

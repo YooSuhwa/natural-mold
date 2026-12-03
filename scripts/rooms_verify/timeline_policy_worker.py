@@ -101,17 +101,22 @@ def observe(directory: Path) -> Iterator[None]:
             record(kind)
             if kind in {"model_stream", "model_generate"}:
                 messages = sys._getframe(1).f_locals["messages"]
-                if model.VISUAL_SLOW_STREAM_MARKER in model.E2EScriptedChatModel._latest_human_text(
+                text = model.E2EScriptedChatModel._latest_human_text(
                     sys._getframe(1).f_locals["self"], messages
+                )
+                for marker, name in (
+                    (model.VISUAL_SLOW_STREAM_MARKER, "edit"),
+                    (model.ROOM_LITERAL_MENTION_MARKER, "short"),
                 ):
-                    barrier = directory / "hold-browser-edit"
-                    if barrier.exists():
-                        (directory / "browser-model-entered").touch(mode=0o600)
-                        record("browser_edit_model_held")
+                    barrier = directory / f"hold-browser-{name}"
+                    if marker not in text or not barrier.exists():
+                        continue
+                    (directory / f"browser-{name}-entered").touch(mode=0o600)
+                    record(f"browser_{name}_model_held")
                     deadline = time.monotonic() + 120
                     while barrier.exists():
                         if time.monotonic() >= deadline:
-                            raise TimeoutError("Browser did not finish the concurrent edit")
+                            raise TimeoutError("Browser did not release the observed provider call")
                         time.sleep(0.05)
                 model_instructions(directory, messages, record)
                 record_retry_input(directory, messages, record)
