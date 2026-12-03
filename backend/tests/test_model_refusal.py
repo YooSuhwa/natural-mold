@@ -222,7 +222,15 @@ async def test_an_allowed_provider_gets_exactly_one_resend() -> None:
     assert "모델의 안전 정책" in str((await _last(agent, config)).content)
 
 
-async def test_a_filtered_response_ends_in_a_notice_without_a_second_send() -> None:
+async def test_a_filtered_response_ends_in_a_notice_without_a_second_send(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.conversation_gate import runtime_ids
+
+    # The first generated identity overlaps a numeric detector match from a real checkpoint.
+    safe_id = uuid.UUID("abfabfab-cdaf-4abe-bcde-efabcdefabcd")
+    candidates = iter([uuid.UUID("fafd1879-0906-4d7c-bf5d-bcb413d7ae94"), safe_id])
+    monkeypatch.setattr(runtime_ids, "uuid4", candidates.__next__)
     filtered = AIMessage(content="", response_metadata={"finish_reason": "content_filter"})
     primary = _model("openai", filtered)
 
@@ -230,6 +238,7 @@ async def test_a_filtered_response_ends_in_a_notice_without_a_second_send() -> N
 
     assert len(primary.seen) == 1
     notice = await _last(agent, config)
+    assert notice.id == str(safe_id)
     assert "분류: content_filter" in str(notice.content)
     assert notice.response_metadata[MODEL_REFUSAL] == {
         "kind": "content_filter",

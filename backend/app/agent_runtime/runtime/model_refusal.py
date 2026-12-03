@@ -28,6 +28,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage
 
 from app.agent_runtime.stream_retry_policy import room_dispatch_denied
+from app.conversation_gate.runtime_ids import new_model_call_id
 from app.guardrails.history import (
     BLOCKED_SLOTS,
     REFUSED_INPUTS,
@@ -325,6 +326,7 @@ def _notice(refusal: Refusal, messages: Sequence[BaseMessage]) -> tuple[AIMessag
     inputs = current_inputs(messages)
     since = messages[inputs[-1][0] + 1 :] if inputs else []
     notice = AIMessage(
+        id=str(new_model_call_id()),
         content=refusal_notice(refusal),
         response_metadata={
             REFUSED_INPUTS: [human.id or offset for offset, (_, human) in enumerate(inputs)],
