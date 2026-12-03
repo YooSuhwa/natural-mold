@@ -56,6 +56,7 @@ ROOM_SURFACES = {
     ("GET", "/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"): "current-room-avatar",
     ("GET", "/api/rooms/{room_id}/snapshot"): "room-timeline",
     ("GET", "/api/rooms/{room_id}/history"): "room-timeline",
+    ("POST", "/api/rooms/{room_id}/read"): "recipient-read-position",
     ("GET", "/api/rooms/{room_id}/ag-ui"): "observe-room",
     ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/snapshot"): "assignment-detail",
     ("GET", "/api/rooms/{room_id}/assignments/{assignment_id}/ag-ui"): "observe-assignment",

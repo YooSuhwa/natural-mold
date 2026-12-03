@@ -385,3 +385,27 @@ async def test_thread_history_excludes_other_threads_and_rejects_reused_position
     [tombstone] = restored.json()["messages"]
     assert tombstone["id"] == root and tombstone["state"] == "deleted"
     assert "body" not in tombstone and tombstone["author"]["kind"] == "anonymous"
+
+
+async def test_explicit_read_stops_at_page_horizon_and_get_never_marks(
+    raw_client: AsyncClient, writer: RoomWriter, member: AuthSession, db: AsyncSession
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.room_read import RoomReadPosition
+
+    base = f"/api/rooms/{writer.room}"
+    await writer.accept("room_post", text="First")
+    legacy = await raw_client.get(f"{base}/history")
+    assert "readWindow" not in legacy.json()
+    response = await raw_client.get(f"{base}/history", params={"read_evidence": True})
+    window = response.json()["readWindow"]
+    assert window["rows"] == {}
+    assert await db.scalar(select(RoomReadPosition.id)) is None
+    await writer.accept("room_post", text="After the page")
+    for key, status in ((legacy.json()["cursor"], 409), (window["token"], 204)):
+        mark = await raw_client.post(
+            f"{base}/read", json={"window": key, "markAll": True}, headers=member.headers()
+        )
+        assert mark.status_code == status, mark.text
+    assert await db.scalar(select(RoomReadPosition.last_read_seq)) == 1

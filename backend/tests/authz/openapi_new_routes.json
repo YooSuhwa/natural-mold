@@ -21349,6 +21349,23 @@
           },
           {
             "in": "query",
+            "name": "thread",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Thread"
+            }
+          },
+          {
+            "in": "query",
             "name": "around",
             "required": false,
             "schema": {
@@ -21362,6 +21379,42 @@
                 }
               ],
               "title": "Around"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bidirectional",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Bidirectional",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "read_evidence",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Read Evidence",
+              "type": "boolean"
             }
           },
           {
@@ -21382,7 +21435,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RoomTimelineSnapshot"
+                  "$ref": "#/components/schemas/RoomHistoryPage"
                 }
               }
             },
@@ -21443,6 +21496,52 @@
           }
         },
         "summary": "Room Participants",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
+    "/api/rooms/{room_id}/read": {
+      "post": {
+        "operationId": "report_room_read_api_rooms__room_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomReadReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Room Read",
         "tags": [
           "rooms"
         ]
@@ -58136,6 +58235,127 @@
       "title": "RoomGrantResult",
       "type": "object"
     },
+    "RoomHistoryPage": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Aftercursor"
+        },
+        "assignmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Assignmentid"
+        },
+        "assignments": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineAssignment"
+          },
+          "title": "Assignments",
+          "type": "array"
+        },
+        "cursor": {
+          "title": "Cursor",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineMessage"
+          },
+          "title": "Messages",
+          "type": "array"
+        },
+        "nextCursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Nextcursor"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/RoomRosterEntry"
+          },
+          "title": "Participants",
+          "type": "array"
+        },
+        "progress": {
+          "items": {
+            "$ref": "#/components/schemas/RoomTimelineProgress"
+          },
+          "title": "Progress",
+          "type": "array"
+        },
+        "readWindow": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomReadWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roomId": {
+          "format": "uuid",
+          "title": "Roomid",
+          "type": "string"
+        },
+        "threadId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Threadid"
+        },
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "roomId",
+        "messages",
+        "assignments",
+        "items",
+        "participants",
+        "cursor"
+      ],
+      "title": "RoomHistoryPage",
+      "type": "object"
+    },
     "RoomHumanOut": {
       "properties": {
         "display_name": {
@@ -58210,6 +58430,28 @@
       "additionalProperties": false,
       "properties": {},
       "title": "RoomLifecycleCommand",
+      "type": "object"
+    },
+    "RoomObservedRow": {
+      "additionalProperties": false,
+      "properties": {
+        "messageId": {
+          "format": "uuid",
+          "title": "Messageid",
+          "type": "string"
+        },
+        "proof": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Proof",
+          "type": "string"
+        }
+      },
+      "required": [
+        "messageId",
+        "proof"
+      ],
+      "title": "RoomObservedRow",
       "type": "object"
     },
     "RoomPage": {
@@ -58375,6 +58617,72 @@
         "can_revoke"
       ],
       "title": "RoomPublishedFileView",
+      "type": "object"
+    },
+    "RoomReadReport": {
+      "additionalProperties": false,
+      "properties": {
+        "markAll": {
+          "default": false,
+          "title": "Markall",
+          "type": "boolean"
+        },
+        "observed": {
+          "items": {
+            "$ref": "#/components/schemas/RoomObservedRow"
+          },
+          "maxItems": 100,
+          "title": "Observed",
+          "type": "array"
+        },
+        "threadId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Threadid"
+        },
+        "window": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Window",
+          "type": "string"
+        }
+      },
+      "required": [
+        "window"
+      ],
+      "title": "RoomReadReport",
+      "type": "object"
+    },
+    "RoomReadWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "format": "uuid"
+          },
+          "title": "Rows",
+          "type": "object"
+        },
+        "token": {
+          "title": "Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "rows"
+      ],
+      "title": "RoomReadWindow",
       "type": "object"
     },
     "RoomRosterEntry": {

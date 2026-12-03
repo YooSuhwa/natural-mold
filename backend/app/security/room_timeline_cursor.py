@@ -20,7 +20,7 @@ _PREFIX = "mrc1."
 _LIFETIME = 24 * 60 * 60
 _ALPHABET = str.maketrans({"+": "-", "/": "_"})
 _BASE64 = str.maketrans({"-": "+", "_": "/"})
-Purpose = Literal["stream", "history", "history_after"]
+Purpose = Literal["stream", "history", "history_after", "read_window", "read_row"]
 
 
 @dataclass(frozen=True, slots=True)

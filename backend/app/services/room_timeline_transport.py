@@ -24,6 +24,7 @@ from app.models.room_journal import RoomEvent
 from app.schemas.room_timeline import RoomHistoryPage
 from app.security.room_timeline_cursor import open_position, snapshot_required
 from app.services.room_journal import journal_watermark, snapshot_journal
+from app.services.room_read_positions import issue_read_window
 from app.services.room_timeline_audience import (
     DENIED,
     RESET,
@@ -111,6 +112,7 @@ class RoomTimelineTransport:
         before: str | None = None,
         thread_id: UUID | None = None,
         bidirectional: bool = False,
+        read_evidence: bool = False,
         around: UUID | None = None,
         after: str | None = None,
     ) -> RoomHistoryPage:
@@ -141,7 +143,8 @@ class RoomTimelineTransport:
             )
             _check_scope(scope, fresh)
             if (
-                assignment_id
+                read_evidence
+                or assignment_id
                 or thread_id
                 or page.items
                 or page.assignments
@@ -158,11 +161,16 @@ class RoomTimelineTransport:
                     around=around,
                     after=after,
                 )
+            window = (
+                await issue_read_window(db, actor, fresh, page, through) if read_evidence else None
+            )
             _live_session(expires)
         # Pre-3-4 clients accept only nextCursor in their history schema.
         if not bidirectional:
             page.next_after = None
-        return snapshot_response(actor, fresh, page, through)
+        response = snapshot_response(actor, fresh, page, through)
+        response.read_window = window
+        return response
 
     async def observe(
         self,

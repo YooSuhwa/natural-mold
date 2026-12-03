@@ -151,9 +151,15 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
     },
     ("routers/room_timeline.py", "room_history"): {
         "opened.reader.snapshot(opened.actor, opened.expires, room_id, None, before=before, "
-        "thread_id=thread, bidirectional=bidirectional or thread is not None or after is not None, "
+        "thread_id=thread, read_evidence=read_evidence, bidirectional=bidirectional or "
+        "thread is not None or after is not None, "
         "around=around, after=after, limit=limit)": (
             "Read bounded Room or thread history with its authenticated viewer and fixed horizon."
+        ),
+    },
+    ("routers/room_timeline.py", "report_room_read"): {
+        "record_room_read(db, actor, room_id, report)": (
+            "Check current recipient authority and page evidence before changing read state."
         ),
     },
     ("routers/room_timeline.py", "room_observation"): {
@@ -458,7 +464,10 @@ SWITCHES: dict[tuple[str, str], dict[str, str]] = {
             "Record and replay prepared Room tool effects through the physical worker receipt."
         ),
     },
-    ("agent_runtime/recovery_tool_middleware.py", "RecoveryToolMiddleware.awrap_tool_call"): {
+    (
+        "agent_runtime/recovery_tool_middleware.py",
+        "RecoveryToolMiddleware.awrap_tool_call",
+    ): {
         "(request.tool is ask_user or native_question) and request.tool_call.get('name') == ask_user.name": (
             "Only the built-in question or its pinned Room variant can use the requester's durable wait."
         ),

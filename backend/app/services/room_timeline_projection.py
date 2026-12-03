@@ -54,6 +54,7 @@ class TimelinePage:
     assignments: list[RoomTimelineAssignment] = field(default_factory=list)
     items: list[RoomTimelineItem] = field(default_factory=list)
     progress: list[RoomTimelineProgress] = field(default_factory=list)
+    message_positions: dict[UUID, int] = field(default_factory=dict)
     next_before: int | None = None
     next_after: int | None = None
 
@@ -325,10 +326,11 @@ def _page(
     scope: TimelineScope, rows: list[tuple[int, Bundle]], *, next_before: int | None
 ) -> TimelinePage:
     page = TimelinePage(scope.directory.roster, next_before=next_before)
-    for _, bundle in sorted(rows, key=lambda entry: entry[0]):
+    for position, bundle in sorted(rows, key=lambda entry: entry[0]):
         for item in bundle:
             if isinstance(item, RoomTimelineMessage):
                 page.messages.append(item)
+                page.message_positions[item.id] = position
             elif isinstance(item, RoomTimelineAssignment):
                 page.assignments.append(item)
             elif isinstance(item, RoomTimelineProgress):
@@ -336,6 +338,90 @@ def _page(
             else:
                 page.items.append(item)
     return page
+
+
+def is_unread_candidate(message: RoomTimelineMessage) -> bool:
+    return message.state in ("posted", "edited") and not message.author.is_self
+
+
+async def follows_read_thread(
+    db: AsyncSession, actor: OrgContext, scope: TimelineScope, *, through: int, joined: int
+) -> bool:
+    root = scope.thread_id
+    if root is None:
+        return True
+    q = RoomRequest
+    requested = await db.scalar(
+        select(q.id)
+        .where(
+            q.room_id == scope.room_id,
+            q.tenant_id == scope.tenant_id,
+            q.org_id == scope.org_id,
+            q.message_id == root,
+            q.requester_user_id == scope.user_id,
+            q.member_period_id == scope.period_id,
+        )
+        .limit(1)
+    )
+    if requested is not None:
+        return True
+    query = _latest(scope, through)
+    position = query.selected_columns.position
+    query = query.where(
+        position > joined, RoomEvent.audience == "room", RoomEvent.kind.in_(_MESSAGES)
+    )
+    before = through + 1
+    while before > joined:
+        rows = await _take(db, actor, scope, query.where(position < before), 16)
+        for _, bundle in rows:
+            for row in bundle:
+                if (
+                    isinstance(row, RoomTimelineMessage)
+                    and row.state in ("posted", "edited")
+                    and (
+                        (row.author.is_self and row.reply_to_id is not None)
+                        or any(
+                            person.kind == "user" and person.id == actor.user_id
+                            for person in row.mentions
+                        )
+                    )
+                ):
+                    return True
+        if len(rows) < 16:
+            return False
+        before = rows[-1][0]
+    return False
+
+
+async def previous_read_candidate(
+    db: AsyncSession,
+    actor: OrgContext,
+    scope: TimelineScope,
+    *,
+    through: int,
+    before: int,
+    joined: int,
+) -> int:
+    """Find the preceding visible message that counts for this recipient."""
+    query = _latest(scope, through)
+    position = query.selected_columns.position
+    query = query.where(
+        position > joined,
+        RoomEvent.audience == "room",
+        RoomEvent.kind.in_((*_MESSAGES, "result.published")),
+    )
+    while before > joined:
+        rows = await _take(db, actor, scope, query.where(position < before), 16)
+        for offset, bundle in rows:
+            if any(
+                isinstance(item, RoomTimelineMessage) and is_unread_candidate(item)
+                for item in bundle
+            ):
+                return offset
+        if len(rows) < 16:
+            break
+        before = rows[-1][0]
+    return joined
 
 
 async def project_timeline_page(

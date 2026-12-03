@@ -12,13 +12,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.client import AuthzUnavailable
 from app.authz.org_context import OrgContext
 from app.authz.policies import RES, authz_policy
-from app.dependencies import access_expires_at, get_current_user, get_db, get_org_context
+from app.dependencies import (
+    access_expires_at,
+    get_current_user,
+    get_db,
+    get_org_context,
+    verify_csrf,
+)
 from app.exceptions import AppError
-from app.schemas.room_timeline import RoomHistoryPage, RoomTimelineSnapshot
+from app.schemas.room_timeline import RoomHistoryPage, RoomReadReport, RoomTimelineSnapshot
+from app.services.room_read_positions import record_room_read
 from app.services.room_timeline_stream_capacity import RoomStreamBusy
 from app.services.room_timeline_transport import RoomTimelineTransport
 
@@ -105,6 +113,7 @@ async def room_history(
     around: UUID | None = None,
     after: Cursor = None,
     bidirectional: bool = False,
+    read_evidence: bool = False,
     limit: PageSize = 50,
 ) -> RoomHistoryPage:
     response.headers["Cache-Control"] = "private, no-store"
@@ -117,11 +126,26 @@ async def room_history(
         None,
         before=before,
         thread_id=thread,
+        read_evidence=read_evidence,
         bidirectional=bidirectional or thread is not None or after is not None,
         around=around,
         after=after,
         limit=limit,
     )
+
+
+@router.post("/read", status_code=204)
+@authz_policy(_READ)
+async def report_room_read(
+    room_id: UUID,
+    report: RoomReadReport,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    actor: Annotated[OrgContext, Depends(get_org_context)],
+    _csrf: Annotated[None, Depends(verify_csrf)],
+) -> Response:
+    await record_room_read(db, actor, room_id, report)
+    await db.commit()
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/ag-ui", response_class=StreamingResponse, responses=_SSE_RESPONSE)

@@ -143,7 +143,8 @@ DELETE	/api/rooms/{room_id}/files/{version_id}	header.X-Client-Request-Id,path.r
 GET	/api/rooms/{room_id}/files/{version_id}/download	path.room_id,path.version_id,related	published-room-file
 GET	/api/rooms/{room_id}/files/{version_id}/preview	path.room_id,path.version_id,related	published-room-file
 POST	/api/rooms/{room_id}/files/{version_id}/rename	body.client_request_id,body.expected_version,body.name,path.room_id,path.version_id,related	rename-room-file
-GET	/api/rooms/{room_id}/history	path.room_id,query.after,query.around,query.before,query.bidirectional,query.limit,query.thread,related,response.items[].answer.answerToken,response.messages[].threadId,response.threadId	room-timeline
+GET	/api/rooms/{room_id}/history	path.room_id,query.after,query.around,query.before,query.bidirectional,query.limit,query.read_evidence,query.thread,related,response.items[].answer.answerToken,response.messages[].threadId,response.threadId	room-timeline
+POST	/api/rooms/{room_id}/read	body.markAll,body.observed,body.observed[].messageId,body.observed[].proof,body.threadId,body.window,path.room_id,related	recipient-read-position
 GET	/api/rooms/{room_id}/snapshot	path.room_id,query.limit,related,response.items[].answer.answerToken,response.messages[].threadId	room-timeline
 GET	/api/rooms/{room_id}/usage	related	requester-usage
 GET	/api/shares/{share_token}	related	deny-related-row

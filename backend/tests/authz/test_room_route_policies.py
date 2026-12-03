@@ -14,6 +14,7 @@ POLICIES = {
     ("POST", "/commands"): "can_view",
     ("GET", "/snapshot"): "can_view",
     ("GET", "/history"): "can_view",
+    ("POST", "/read"): "can_view",
     ("GET", "/ag-ui"): "can_view",
     ("GET", "/assignments/{assignment_id}/snapshot"): "can_view",
     ("GET", "/assignments/{assignment_id}/ag-ui"): "can_view",

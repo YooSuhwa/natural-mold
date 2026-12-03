@@ -193,6 +193,7 @@ class RoomMemberPeriod(_RoomChild, Base):
             postgresql_where=text("ended_at IS NULL"),
             sqlite_where=text("ended_at IS NULL"),
         ),
+        Index("uq_room_period_read_scope", "id", "room_id", "org_id", "tenant_id", unique=True),
         Index("ix_room_member_period_history", "room_id", "user_id", "joined_at"),
         CheckConstraint("ended_at IS NULL OR ended_at >= joined_at", name="ck_room_period_ended"),
         CheckConstraint(

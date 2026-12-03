@@ -164,7 +164,31 @@ class RoomTimelineSnapshot(_TimelineModel):
         return self
 
 
+class RoomReadWindow(_TimelineModel):
+    token: str
+    rows: dict[UUID, str]
+
+
+class RoomObservedRow(_TimelineModel):
+    message_id: UUID
+    proof: str = Field(min_length=1, max_length=300)
+
+
+class RoomReadReport(_TimelineModel):
+    window: str = Field(min_length=1, max_length=300)
+    thread_id: UUID | None = None
+    observed: list[RoomObservedRow] = Field(default_factory=list, max_length=100)
+    mark_all: bool = False
+
+    @model_validator(mode="after")
+    def _one_action(self) -> Self:
+        if self.mark_all == bool(self.observed) or (self.mark_all and self.thread_id is not None):
+            raise ValueError("Report observed rows or explicitly mark a room read")
+        return self
+
+
 class RoomHistoryPage(RoomTimelineSnapshot):
+    read_window: RoomReadWindow | None = None
     thread_id: UUID | None = None
     after_cursor: str | None = None
 
