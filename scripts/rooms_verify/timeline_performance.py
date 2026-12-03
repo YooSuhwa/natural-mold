@@ -46,7 +46,11 @@ def _record_failure(name: str) -> Callable[[Probe], Probe]:
                 return await probe(fixture, stack, output, cohort=cohort, policy=policy)
             except (Exception, asyncio.CancelledError) as error:
                 path = output / name
-                details = json.loads(path.read_bytes()) if path.exists() else {"policy": policy}
+                details = (
+                    json.loads(path.read_bytes())
+                    if path.exists()
+                    else {"policy": policy}
+                )
                 details["status"] = "failed"
                 details["error_type"] = type(error).__name__
                 _save(output, name, details)
@@ -66,12 +70,16 @@ def _check_lane(
     reader_counts: tuple[int, ...] = (100,),
 ) -> Timing:
     if len(set(stack.api_bases)) != 2 or policy not in {"off", "enforce"}:
-        raise ValueError("Expected two independent isolated replicas and a measured policy")
+        raise ValueError(
+            "Expected two independent isolated replicas and a measured policy"
+        )
     for base in stack.api_bases:
         _isolated_admin(base)
     size = len(cohort.readers)
     if size not in reader_counts or len({r.user_id for r in cohort.readers}) != size:
-        raise ValueError(f"Expected different ordinary users in a cohort of size {reader_counts}")
+        raise ValueError(
+            f"Expected different ordinary users in a cohort of size {reader_counts}"
+        )
     if any(r.tenant_id != fixture.tenant_id for r in cohort.readers):
         raise ValueError("Reader cohort spans companies")
     return Timing.configured()
@@ -102,7 +110,9 @@ async def _policy(fixture: Any, mode: str, *, rooms: bool) -> dict[str, Any]:
         on_detection="redact",
     )
     account = await _company_admin(fixture)
-    async with httpx.AsyncClient(base_url=fixture.api_base, timeout=20, trust_env=False) as client:
+    async with httpx.AsyncClient(
+        base_url=fixture.api_base, timeout=20, trust_env=False
+    ) as client:
         await login(client, account, str(fixture.org_id))
         path = f"/api/tenants/{fixture.tenant_id}/guardrails/conversation-gate"
         response = await client.get(path)
@@ -111,8 +121,12 @@ async def _policy(fixture: Any, mode: str, *, rooms: bool) -> dict[str, Any]:
         paths: list[GatePath] = ["web_ingress", "web_output"]
         if rooms:
             paths.extend(["room_ingress", "room_output"])
-        if current.configured != config or any(current.effective[key] != mode for key in paths):
-            raise ValueError("Effective product paths do not share the requested policy")
+        if current.configured != config or any(
+            current.effective[key] != mode for key in paths
+        ):
+            raise ValueError(
+                "Effective product paths do not share the requested policy"
+            )
         return {
             "policy_version": current.policy_version,
             "configured_policy": current.configured.model_dump(mode="json"),
@@ -195,7 +209,9 @@ async def _other_traffic(cohort: Any) -> dict:
     return {key: distribution(values) for key, values in result.items()}
 
 
-async def _mixed_traffic(cohort: Any, policy: str, report: dict[str, Any], timing: Timing) -> None:
+async def _mixed_traffic(
+    cohort: Any, policy: str, report: dict[str, Any], timing: Timing
+) -> None:
     async with asyncio.TaskGroup() as group:
         normal = group.create_task(_normal_series(cohort, policy, timing))
         other = group.create_task(_other_traffic(cohort))
@@ -223,7 +239,11 @@ async def _idle_transactions(stack: Any) -> list[dict]:
         )
         output, _ = await proc.communicate()
         row["local_owners"] = sorted(
-            {owners[int(pid)] for pid in output.split() if pid.isdigit() and int(pid) in owners}
+            {
+                owners[int(pid)]
+                for pid in output.split()
+                if pid.isdigit() and int(pid) in owners
+            }
         )
     return transactions
 
@@ -259,7 +279,9 @@ async def _released(stack: Any) -> dict:
             return last
         await asyncio.sleep(0.2)
     last["open_transactions"] = await _idle_transactions(stack)
-    raise RuntimeError(f"Resources remaining ten seconds after the last disconnect: {last}")
+    raise RuntimeError(
+        f"Resources remaining ten seconds after the last disconnect: {last}"
+    )
 
 
 async def _human_only_effects(fixture: Any, cohort: Any) -> dict:
@@ -283,7 +305,9 @@ async def _human_only_effects(fixture: Any, cohort: Any) -> dict:
                 .where(model.tenant_id == fixture.tenant_id, model.room_id.in_(rooms))
             )
         if any(counts.values()):
-            raise RuntimeError("Human-only posts or reconnections created agent work or billing")
+            raise RuntimeError(
+                "Human-only posts or reconnections created agent work or billing"
+            )
         return counts
 
 
@@ -300,11 +324,18 @@ def _thresholds(receipt: dict[str, Any], timing: Timing) -> list[str]:
             ):
                 failures.append(f"{label}: pool timeout / Room DB budget")
             if any(
-                n != 1 for r in window["replicas"] for n in r["peak_room_reader_loops"].values()
+                n != 1
+                for r in window["replicas"]
+                for n in r["peak_room_reader_loops"].values()
             ):
-                failures.append(f"{label}: multiple shared readers for one room and replica")
+                failures.append(
+                    f"{label}: multiple shared readers for one room and replica"
+                )
             assigned_rooms = 10 if label == "shards_100" else 1
-            if any(len(r["peak_room_reader_loops"]) != assigned_rooms for r in window["replicas"]):
+            if any(
+                len(r["peak_room_reader_loops"]) != assigned_rooms
+                for r in window["replicas"]
+            ):
                 failures.append(f"{label}: missing shared reader for a subscribed room")
         if trial["commit_to_client_apply_ms"]["p95"] > timing.latency_ms:
             failures.append(f"{label}: commit-to-apply p95")
@@ -346,7 +377,10 @@ def _thresholds(receipt: dict[str, Any], timing: Timing) -> list[str]:
         ]
         api_reduction = 1 - room_api / control_api
         receipt.setdefault("api_select_reduction", {})[room] = api_reduction
-        if room == "shared_100" and min(reduction, api_reduction) < timing.sql_reduction:
+        if (
+            room == "shared_100"
+            and min(reduction, api_reduction) < timing.sql_reduction
+        ):
             failures.append("100 distinct readers: idle SELECT reduction")
     solo = receipt["private_control"]["normal_chat"]["submit_to_terminal_ms"]["p95"]
     for label, trial in trials.items():
@@ -370,7 +404,9 @@ async def verify(
     control = await verify_control(fixture, stack, output, cohort=cohort, policy=policy)
     current = await _policy(fixture, policy, rooms=True)
     if current["policy_version"] != control["policy_version"]:
-        raise ValueError("Room and ordinary controls did not share the same company policy version")
+        raise ValueError(
+            "Room and ordinary controls did not share the same company policy version"
+        )
     report: dict[str, Any] = {
         "status": "running",
         "policy": policy,
@@ -387,14 +423,22 @@ async def verify(
         ("shards_100", 100),
         ("same_owner_100_tabs", 100),
     ):
-        actors = [cohort.readers[0]] * n if label == "same_owner_100_tabs" else cohort.readers[:n]
+        actors = (
+            [cohort.readers[0]] * n
+            if label == "same_owner_100_tabs"
+            else cohort.readers[:n]
+        )
         rooms = (
-            [r.room_id for r in actors] if label == "shards_100" else [cohort.shared_room_id] * n
+            [r.room_id for r in actors]
+            if label == "shards_100"
+            else [cohort.shared_room_id] * n
         )
 
         traffic: dict[str, Any] = {}
 
-        def checkpoint(result: dict, key: str = label, traffic_result: dict = traffic) -> None:
+        def checkpoint(
+            result: dict, key: str = label, traffic_result: dict = traffic
+        ) -> None:
             result.update(traffic_result)
             report["latest_trial"] = key
             report["trials"][key] = result
@@ -407,7 +451,9 @@ async def verify(
             rooms,
             timing,
             checkpoint=checkpoint,
-            while_writing=lambda results=traffic: _mixed_traffic(cohort, policy, results, timing),
+            while_writing=lambda results=traffic: _mixed_traffic(
+                cohort, policy, results, timing
+            ),
             same_owner_tabs=label == "same_owner_100_tabs",
         )
         if label == "shared_100":
@@ -434,38 +480,68 @@ async def verify_hot(
     fixture: Any, stack: Any, output: Path, *, cohort: Any, policy: str
 ) -> dict[str, Any]:
     """Measure a single busy room during tuning, with a matched regular-chat control."""
+    return await _single_room_trial(
+        fixture, stack, output, cohort, policy, same_owner=False
+    )
+
+
+@_record_failure("performance-tabs.json")
+async def verify_tabs(
+    fixture: Any, stack: Any, output: Path, *, cohort: Any, policy: str
+) -> dict[str, Any]:
+    """Run only the previously failing single-account tab condition with the same fixtures."""
+    return await _single_room_trial(
+        fixture, stack, output, cohort, policy, same_owner=True
+    )
+
+
+async def _single_room_trial(
+    fixture: Any,
+    stack: Any,
+    output: Path,
+    cohort: Any,
+    policy: str,
+    *,
+    same_owner: bool,
+) -> dict[str, Any]:
     from timeline_performance_trials import load_trial
 
+    file = "performance-tabs.json" if same_owner else "performance-hot.json"
+    label = "same_owner_100_tabs" if same_owner else "shared_100"
+    actors = [cohort.readers[0]] * 100 if same_owner else cohort.readers
     timing = _check_lane(fixture, stack, cohort, policy)
     report: dict[str, Any] = {
         "status": "running",
-        "scope": "100 distinct readers in one room; see the full S10 run for all scenarios.",
+        "scope": label,
+        "distinct_subscribing_accounts": len({r.user_id for r in actors}),
         "policy": policy,
         **await _policy(fixture, policy, rooms=True),
         "idle_transactions_before_opening": await _idle_transactions(stack),
     }
 
     def save(trial: dict) -> None:
-        report["shared_100"] = trial
-        _save(output, "performance-hot.json", report)
+        report[label] = trial
+        _save(output, file, report)
 
-    _save(output, "performance-hot.json", report)
+    _save(output, file, report)
     await normal_turn(cohort.control, 0, policy)
     report["normal_chat"] = await _normal_series(cohort, policy, timing)
     trial = await load_trial(
         stack,
         cohort,
-        cohort.readers,
-        [cohort.shared_room_id] * len(cohort.readers),
+        actors,
+        [cohort.shared_room_id] * len(actors),
         timing,
         checkpoint=save,
+        same_owner_tabs=same_owner,
         while_writing=lambda: _mixed_traffic(cohort, policy, report, timing),
     )
     trial["stage"] = "checking_disconnect"
     save(trial)
     latest = await stack.measure()
     report["ordinary_chat_admissions_by_replica"] = {
-        str(replica["id"]): replica.get("chat_admissions", []) for replica in latest["replicas"]
+        str(replica["id"]): replica.get("chat_admissions", [])
+        for replica in latest["replicas"]
     }
     report["last_disconnect"] = await _released(stack)
     trial["stage"] = "completed"
@@ -475,15 +551,31 @@ async def verify_hot(
         / report["normal_chat"]["submit_to_terminal_ms"]["p95"]
     )
     report["mixed_to_solo_chat_p95"] = ratio
-    report["latency_target_met"] = trial["commit_to_client_apply_ms"]["p95"] <= timing.latency_ms
+    report["latency_target_met"] = (
+        trial["commit_to_client_apply_ms"]["p95"] <= timing.latency_ms
+    )
     report["mixed_chat_target_met"] = ratio <= timing.normal_target_ratio
     report["mixed_chat_within_limit"] = ratio <= timing.normal_limit_ratio
+    if same_owner:
+        # Match the release condition that failed: 8 admitted tabs on each replica, 60 writes.
+        if trial["tab_admission"]["accepted_by_replica"] != [8, 8] or (
+            trial["writes_accepted"],
+            trial["expected_deliveries"],
+            trial["applied_deliveries"],
+        ) != (60, 960, 960):
+            raise AssertionError(
+                "The accepted tabs or expected publication count changed"
+            )
+        if trial["idle"]["pool_timeouts"] or trial["steady"]["pool_timeouts"]:
+            raise AssertionError("A database pool expired during the focused tab trial")
     report["status"] = (
-        "passed" if report["latency_target_met"] and report["mixed_chat_within_limit"] else "failed"
+        "passed"
+        if report["latency_target_met"] and report["mixed_chat_within_limit"]
+        else "failed"
     )
-    _save(output, "performance-hot.json", report)
+    _save(output, file, report)
     if report["status"] == "failed":
-        raise RuntimeError("The 100-reader diagnostic missed its delivery or ordinary-chat target")
+        raise RuntimeError(f"{label} missed its delivery or ordinary-chat target")
     return report
 
 
