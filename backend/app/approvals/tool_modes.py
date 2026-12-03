@@ -109,6 +109,20 @@ class Decision:
     # A second rule that also asks when it holds (the company's, beside the agent's).
     also: Condition | None = None
 
+    def for_arguments(self, args: Mapping[str, Any]) -> Literal["hidden", "ask", "auto"]:
+        """Resolve both conditional rules against the arguments of this invocation."""
+        if self.kind != "when":
+            return self.kind
+        if self.rule is None:
+            return "ask"
+        try:
+            values = {"args": args}
+            if holds(self.rule, values) or (self.also is not None and holds(self.also, values)):
+                return "ask"
+        except Exception:  # noqa: BLE001 - an unreadable conditional rule requires approval
+            return "ask"
+        return "auto"
+
     @property
     def reason(self) -> str:
         return REASONS[self.layer]
@@ -508,19 +522,14 @@ def _described(entry: Mapping[str, Any], reason: str) -> dict[str, Any]:
     return {**dict(entry), "description": description}
 
 
-def _when(
-    entry: Mapping[str, Any], rule: Condition, reason: str, also: Condition | None = None
-) -> dict[str, Any]:
-    rules = [rule, also] if also is not None else [rule]
-
+def _when(entry: Mapping[str, Any], decision: Decision) -> dict[str, Any]:
     def when(request: Any) -> bool:
         try:
-            values = {"args": request.tool_call.get("args") or {}}
-            return any(holds(one, values) for one in rules)
-        except Exception:  # noqa: BLE001 - a rule that cannot be read asks (plan 3.4)
+            return decision.for_arguments(request.tool_call.get("args") or {}) != "auto"
+        except Exception:  # noqa: BLE001 - an unreadable tool invocation requires approval
             return True
 
-    return {**_described(entry, reason), "when": when}
+    return {**_described(entry, decision.reason), "when": when}
 
 
 def _dispatched(
@@ -536,13 +545,7 @@ def _dispatched(
     def when(request: Any) -> bool:
         try:
             args = request.tool_call.get("args") or {}
-            decision = found(args)
-            if decision.kind == "auto":
-                return False
-            if decision.kind == "when" and decision.rule is not None:
-                rules = [decision.rule] if decision.also is None else [decision.rule, decision.also]
-                return any(holds(one, {"args": args}) for one in rules)
-            return True  # ``ask``, and a part the company switched off since
+            return found(args).for_arguments(args) != "auto"
         except Exception:  # noqa: BLE001 - a call that cannot be read asks (plan 3.4)
             return True
 
@@ -631,7 +634,7 @@ def apply(
             if decision.layer != "risk_default":  # the default ask keeps its own wording
                 result[name] = _described(base, decision.reason)
         elif decision.kind == "when" and decision.rule is not None:
-            result[name] = _when(base, decision.rule, decision.reason, decision.also)
+            result[name] = _when(base, decision)
         else:
             result.pop(name, None)
             if level_of(tool) != ToolRiskLevel.READ_ONLY:
@@ -690,7 +693,7 @@ def _tightened(
             )
         elif decision.kind == "when" and decision.rule is not None:
             if company or not result.get(tool.name):
-                result[tool.name] = _when(approval_entry(tool), decision.rule, decision.reason)
+                result[tool.name] = _when(approval_entry(tool), decision)
         elif company and decision.kind == "auto":
             result.pop(tool.name, None)  # the company's own answer for this tool
     return result
