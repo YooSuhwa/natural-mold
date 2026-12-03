@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_agent_checks import bind_request_authz
+from app.authz.conversation_agent_checks import request_authz_service
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.dependencies import get_db, get_org_context, verify_csrf
@@ -17,7 +17,7 @@ from app.services import child_tasks_api
 router = APIRouter(
     prefix="/api/conversations/{conversation_id}/child-tasks",
     tags=["conversation-child-tasks"],
-    dependencies=[Depends(bind_request_authz)],
+    dependencies=[Depends(request_authz_service)],
 )
 Db = Annotated[AsyncSession, Depends(get_db)]
 Context = Annotated[OrgContext, Depends(get_org_context)]

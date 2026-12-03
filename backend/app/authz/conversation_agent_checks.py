@@ -7,6 +7,7 @@ decision so ``AUTHZ_MODE=legacy`` stays byte-identical (no extra query, no
 sample), ``shadow`` records the legacy answer and ``enforce`` asks OpenFGA.
 """
 
+from collections.abc import AsyncIterator
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.principal import Principal
-from app.authz.run_decisions import open_request_memo, require_decided
+from app.authz.run_decisions import fresh_run_decision_scope, open_request_memo, require_decided
 from app.authz.runtime import get_authz, runtime_authz
 from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService, Verdict
@@ -28,14 +29,22 @@ AGENT_MIN_VISIBLE = "can_run"
 _request_authz: ContextVar[AuthzService | None] = ContextVar("conversation_authz", default=None)
 
 
-async def bind_request_authz(authz: AuthzService = Depends(get_authz)) -> AuthzService:
-    """Route dependency: service-level checks in this request use the route's service.
+async def request_authz_service(
+    authz: AuthzService = Depends(get_authz),
+) -> AsyncIterator[AuthzService]:
+    """Bind the route's authorization service and decision memo for this request only."""
+    token = _request_authz.set(authz)
+    try:
+        with fresh_run_decision_scope():
+            yield authz
+    finally:
+        _request_authz.reset(token)
 
-    Keeps ``get_authz`` overrides and its shadow request stamp for decisions made
-    deep in the run-preparation services; background work falls back to the process one.
-    """
+
+async def bind_request_authz(authz: AuthzService) -> AuthzService:
+    """Initialize an explicit execution context outside a FastAPI request."""
     _request_authz.set(authz)
-    open_request_memo()  # F-06: one decision per (principal, object) in this request
+    open_request_memo()
     return authz
 
 

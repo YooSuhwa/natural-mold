@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_agent_checks import bind_request_authz
+from app.authz.conversation_agent_checks import request_authz_service
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
 from app.authz.service import AuthzService
@@ -66,7 +66,7 @@ async def post_ag_ui_run(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-    _authz: AuthzService = Depends(bind_request_authz),
+    _authz: AuthzService = Depends(request_authz_service),
 ) -> StreamingResponse:
     conversation = await owned_conversation(conversation_id, db, context)
     with _private_submission(request):

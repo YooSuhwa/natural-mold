@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_agent_checks import bind_request_authz, require_agent_run
+from app.authz.conversation_agent_checks import request_authz_service, require_agent_run
 from app.authz.conversation_scope import lock_private_conversation, require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
@@ -63,7 +63,7 @@ async def put_conversation_goal(
     payload: GoalWriteRequest,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
-    authz: AuthzService = Depends(bind_request_authz),
+    authz: AuthzService = Depends(request_authz_service),
 ) -> GoalResponse:
     await _require_goal_execution(db, conversation_id, context, authz)
     conversation = await lock_private_conversation(db, conversation_id, context)
@@ -79,7 +79,7 @@ async def change_conversation_goal_state(
     payload: GoalActionRequest,
     db: AsyncSession = Depends(get_db),
     context: OrgContext = Depends(get_org_context),
-    authz: AuthzService = Depends(bind_request_authz),
+    authz: AuthzService = Depends(request_authz_service),
 ) -> GoalResponse:
     if payload.action == "resume":
         await _require_goal_execution(db, conversation_id, context, authz)

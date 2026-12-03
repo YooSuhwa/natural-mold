@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_agent_checks import bind_request_authz
+from app.authz.conversation_agent_checks import request_authz_service
 from app.authz.org_context import OrgContext
 from app.authz.policies import RES, authz_policy
 from app.authz.service import AuthzService
@@ -30,7 +30,7 @@ async def post_room_command(
     run_input: RunAgentInput,
     db: Annotated[AsyncSession, Depends(get_db)],
     actor: Annotated[OrgContext, Depends(get_org_context)],
-    authz: Annotated[AuthzService, Depends(bind_request_authz)],
+    authz: Annotated[AuthzService, Depends(request_authz_service)],
     _csrf: Annotated[None, Depends(verify_csrf)],
 ) -> StreamingResponse:
     return await submit_room_command(db, actor, authz, room_id, run_input)

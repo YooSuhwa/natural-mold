@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.conversation_agent_checks import bind_request_authz, require_agent_run
+from app.authz.conversation_agent_checks import request_authz_service, require_agent_run
 from app.authz.conversation_scope import load_private_conversation, require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.policies import PRIVATE, authz_policy
@@ -144,7 +144,7 @@ async def promote_conversation_run_input(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-    _authz: AuthzService = Depends(bind_request_authz),
+    _authz: AuthzService = Depends(request_authz_service),
 ) -> ConversationRunInputResponse:
     await _executable_conversation(db, conversation_id, context)
     if payload.target_run_id is not None:
@@ -212,7 +212,7 @@ async def resume_conversation_run_inputs(
     user: CurrentUser = Depends(get_current_user),
     context: OrgContext = Depends(get_org_context),
     _csrf: None = Depends(verify_csrf),
-    authz: AuthzService = Depends(bind_request_authz),
+    authz: AuthzService = Depends(request_authz_service),
 ) -> ConversationRunInputListResponse:
     executable = await _executable_conversation(db, conversation_id, context)
     await require_agent_run(context, executable.agent_id, authz=authz)
