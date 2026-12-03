@@ -3,7 +3,7 @@
 import asyncio
 from collections import Counter, defaultdict
 from collections.abc import Iterator
-from contextlib import AsyncExitStack, contextmanager, suppress
+from contextlib import AsyncExitStack, ExitStack, contextmanager, suppress
 from uuid import UUID, uuid4
 
 import pytest
@@ -374,3 +374,24 @@ async def test_bulk_frame_checks_yield_without_a_db_slot_and_remain_bounded() ->
         # Once the current interactive burst has had its turn, the next frame
         # must not pay the full timeout again while that same request is open.
         await asyncio.wait_for(capacity.before_fanout(50), 0.05)
+
+
+async def test_slow_private_stream_leaves_a_new_head_start_for_a_later_submit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import room_timeline_stream_capacity as scheduling
+
+    capacity = RoomStreamCapacity()
+    monkeypatch.setattr(scheduling, "_INTERACTIVE_HEAD_START_SECONDS", 0)
+    with ExitStack() as slow_stream:
+        slow_stream.enter_context(capacity.private_submission())
+        await capacity.before_fanout(50)
+        monkeypatch.setattr(scheduling, "_INTERACTIVE_HEAD_START_SECONDS", 10)
+        with capacity.private_submission():
+            waiting = asyncio.create_task(capacity.before_fanout(50))
+            await asyncio.sleep(0)
+            assert not waiting.done()
+            slow_stream.close()
+            await asyncio.sleep(0)
+            assert not waiting.done()
+        await asyncio.wait_for(waiting, 1)

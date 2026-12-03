@@ -49,19 +49,22 @@ class RoomStreamCapacity:
 
     @contextmanager
     def private_submission(self) -> Iterator[None]:
-        """Give an interactive submit a turn until its response headers are ready."""
-        if not self._private_submissions:
-            self._private_deadline = (
-                asyncio.get_running_loop().time() + _INTERACTIVE_HEAD_START_SECONDS
-            )
-            self._private_idle.clear()
+        """Give the opening of an authenticated chat stream one bounded turn."""
+        now = asyncio.get_running_loop().time()
+        if not self._private_submissions or now >= self._private_deadline:
+            self._private_deadline = now + _INTERACTIVE_HEAD_START_SECONDS
+            self._private_submissions = 0
+            self._private_idle = asyncio.Event()
+        burst = self._private_idle
         self._private_submissions += 1
         try:
             yield
         finally:
-            self._private_submissions -= 1
-            if not self._private_submissions:
-                self._private_idle.set()
+            # A previous stream can finish while a newer burst is still starting.
+            if burst is self._private_idle:
+                self._private_submissions -= 1
+                if not self._private_submissions:
+                    burst.set()
 
     async def before_fanout(self, readers: int) -> None:
         # Defer bulk work before acquiring a DB slot or making any permission decision.
