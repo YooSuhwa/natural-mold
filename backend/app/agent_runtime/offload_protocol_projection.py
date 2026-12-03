@@ -235,4 +235,6 @@ def _project_value(data: Any, *, context: _ProjectionContext) -> Any:
 def project_offload_egress_data(data: Any, *, roots: Collection[Path] | None = None) -> Any:
     """Copy protocol data and replace trusted internal paths with logical IDs."""
 
+    if isinstance(data, str) and ("/" not in data or not contains_internal_offload_marker(data)):
+        return data
     return _project_value(data, context=_ProjectionContext(_frozen_roots(roots)))

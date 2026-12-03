@@ -15,6 +15,15 @@ _ACTOR = "c" * 32
 _SESSION = "session_0123456789abcdef0123456789abcdef.md"
 
 
+def test_plain_chat_text_does_not_resolve_storage_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected_lookup() -> Path:
+        pytest.fail("A message without an internal path does not need the runtime directory")
+
+    monkeypatch.setattr("app.agent_runtime.runtime_config.runtime_data_dir", unexpected_lookup)
+    for text in ("공개 소식", "https://example.org/document", ""):
+        assert project_offload_egress_data(text) == text
+
+
 def test_structural_summary_projects_valid_history_and_keeps_raw_state() -> None:
     path = f"/.moldy-offload/{_OWNER}/{_CONVERSATION}/{_ACTOR}/conversation_history/{_SESSION}"
     raw = {
