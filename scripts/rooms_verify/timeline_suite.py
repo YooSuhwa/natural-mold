@@ -27,22 +27,15 @@ async def _preflight(stack: TimelineStack, fixture: Any) -> dict:
     owners = []
     for url in stack.api_bases:
         peer = replace(fixture, api_base=url)
-        async with (
-            peer.client("requester") as member,
-            peer.client("outsider") as outsider,
-        ):
-            room = (
-                await checked(member, "GET", f"/api/rooms/{peer.room_id}", 200)
-            ).json()
+        async with peer.client("requester") as member, peer.client("outsider") as outsider:
+            room = (await checked(member, "GET", f"/api/rooms/{peer.room_id}", 200)).json()
             owners.append(room["owner_user_id"])
             await checked(outsider, "GET", f"/api/rooms/{peer.room_id}", 404)
     if (
         owners != [str(fixture.manager_id)] * 2
         or len({entry["pid"] for entry in stack.history}) != 2
     ):
-        raise AssertionError(
-            "Two distinct API processes must serve the same confirmed Room"
-        )
+        raise AssertionError("Two distinct API processes must serve the same confirmed Room")
     return {
         "application_processes": 2,
         "member_reads": 2,
@@ -67,11 +60,8 @@ async def run_case(stack: TimelineStack, folder: Path, case: str, policy: str) -
                 return {
                     "ordinary_accounts": len(cohort.readers),
                     "room_shards": len(cohort.sharded_room_ids),
-                    "own_conversations": len(
-                        {reader.conversation_id for reader in cohort.readers}
-                    ),
-                    "separate_tenant": cohort.other_tenant.tenant_id
-                    != cohort.control.tenant_id,
+                    "own_conversations": len({reader.conversation_id for reader in cohort.readers}),
+                    "separate_tenant": cohort.other_tenant.tenant_id != cohort.control.tenant_id,
                 }
             if case == "performance-control":
                 from timeline_performance import verify_control as probe
@@ -126,9 +116,7 @@ async def run(folder: Path, case: str, policy: str) -> None:
                 await stack.start_replica(0)
                 await stack.start_replica(1)
                 async with authz_runtime(FastAPI()):
-                    await init_checkpointer(
-                        settings.database_url_sync, min_size=1, max_size=2
-                    )
+                    await init_checkpointer(settings.database_url_sync, min_size=1, max_size=2)
                     try:
                         if case in ("policy", "browser"):
                             from timeline_policy_worker import start_policy_worker
