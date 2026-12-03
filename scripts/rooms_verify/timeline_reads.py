@@ -125,7 +125,8 @@ async def verify(fixture: WorkFixture, stack: TimelineStack, _output: Path) -> d
             await checked(second, "GET", history, 200, params={**params, "around": new, "limit": 1})
         ).json()["readWindow"]
         await checked(second, "POST", read, 204, json=report(fresh, new))
-        assert (await _state(fixture))[0] > seq[late]
+        latest_read = await _state(fixture)
+        assert latest_read is not None and latest_read[0] > seq[late]
         await revoke(author, fixture.room_grant_id)
         await checked(second, "POST", read, 404, json=report(fresh, new))
     return {
