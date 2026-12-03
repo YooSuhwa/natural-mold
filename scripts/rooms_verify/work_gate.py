@@ -30,21 +30,22 @@ from e2e_runner_environment import assert_node22, build_lane_environment
 SCENARIOS = ("targets", "approval", "runtime", "limits", "omission", "visibility", "browser")
 
 
-def stage_probes(repo: Path) -> dict[str, str]:
+def stage_probes(repo: Path, source_dir: Path = HERE) -> dict[str, str]:
     target = repo / "scripts/rooms_verify"
     target.mkdir(exist_ok=True)
     manifest = {}
     for source in sorted(
         [
-            *HERE.glob("work_*.py"),
-            *HERE.glob("work_*.mjs"),
-            HERE / "room_http.py",
-            HERE / "room_fixtures.py",
-            HERE / "room_rls.py",
+            *source_dir.glob("work_*.py"),
+            *source_dir.glob("work_*.mjs"),
+            source_dir / "room_http.py",
+            source_dir / "room_fixtures.py",
+            source_dir / "room_rls.py",
         ]
     ):
         destination = target / source.name
-        destination.write_bytes(source.read_bytes())
+        if source != destination:
+            destination.write_bytes(source.read_bytes())
         manifest[source.name] = digest(destination)
     return manifest
 
@@ -209,6 +210,7 @@ def main() -> None:
         "status": "failed",
     }
     helper_paths = (
+        "rooms_verify/work_gate.py",
         "ag_ui_acceptance/native_postgres.py",
         "ag_ui_acceptance/openfga.py",
         "ag_ui_acceptance/processes.py",
@@ -235,7 +237,7 @@ def main() -> None:
                 require_protocol=False,
                 backend_only=not browser,
             )
-            receipt["probes_sha256"] = stage_probes(repo)
+            receipt["probes_sha256"] = stage_probes(repo, repo / "scripts/rooms_verify")
             receipt["dependencies"] = json.loads((root / "source-dependencies.json").read_bytes())
             receipt["openfga_model_sha256"] = digest(repo / "backend/app/authz/model.json")
             run_isolated_cases(repo, root, output, cases, receipt)
