@@ -60,9 +60,14 @@ def _create_room_messages() -> None:
         sa.Column("target_agent_ids", sa.JSON(), server_default="[]", nullable=False),
         sa.Column("body_digest", sa.String(64)),
         sa.Column("policy_version", sa.String(64)),
+        sa.Column("policy_semantic_digest", sa.String(64)),
         sa.Column("detector_version", sa.String(128)),
         _timestamp("updated_at"),
         _timestamp("created_at"),
+        sa.CheckConstraint(
+            "policy_semantic_digest IS NULL OR length(policy_semantic_digest) = 64",
+            name="ck_room_message_policy_semantics",
+        ),
         sa.UniqueConstraint("id", "room_id", "author_user_id", name="uq_room_message_actor"),
         sa.UniqueConstraint("id", "room_id", name="uq_room_messages_room"),
         sa.UniqueConstraint(
@@ -85,6 +90,9 @@ def _create_room_requests() -> None:
         sa.Column("requester_user_id", sa.Uuid(), nullable=False),
         sa.Column("member_period_id", sa.Uuid(), nullable=False),
         sa.Column("auto_run_streak", sa.Integer(), server_default="0", nullable=False),
+        sa.Column(
+            "initial_input_consumed", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
         sa.Column("run_count", sa.Integer(), server_default="0", nullable=False),
         sa.Column(
             "retained_priced_usd",
@@ -529,6 +537,7 @@ def _create_room_assignment_runs() -> None:
         sa.Column("conversation_id", sa.Uuid(), nullable=False),
         sa.Column("run_id", sa.Uuid(), nullable=False),
         sa.Column("request_run_number", sa.Integer(), nullable=False),
+        sa.Column("turn_kind", sa.String(16), server_default="requester", nullable=False),
         sa.Column("parent_run_id", sa.Uuid()),
         sa.Column("input_id", sa.Uuid(), nullable=False),
         sa.Column(
@@ -540,6 +549,7 @@ def _create_room_assignment_runs() -> None:
         ),
         sa.Column("stop_code", sa.String(32)),
         sa.Column("observed_status", sa.String(20)),
+        sa.Column("unmeasured_aux_calls", sa.Integer(), server_default="0", nullable=False),
         sa.Column("request_id", sa.Uuid(), nullable=False),
         sa.Column("task_id", sa.Uuid(), nullable=False),
         _timestamp("created_at"),
@@ -550,6 +560,11 @@ def _create_room_assignment_runs() -> None:
         ),
         sa.CheckConstraint(
             "stop_code IS NULL OR stop_code = 'quota_exceeded'", name="ck_room_run_stop_code"
+        ),
+        sa.CheckConstraint("unmeasured_aux_calls >= 0", name="ck_room_run_unmeasured_calls"),
+        sa.CheckConstraint(
+            "turn_kind IN ('requester','automatic','continuation','resume')",
+            name="ck_room_run_turn_kind",
         ),
         sa.CheckConstraint(
             "parent_run_id IS NULL OR run_id <> parent_run_id", name="ck_room_run_parent"
@@ -938,7 +953,8 @@ def _install_execution_guards() -> None:
         columns = [
             c["name"]
             for c in sa.inspect(db).get_columns(table)
-            if not c.get("computed") and c["name"] not in {"stop_code", "observed_status"}
+            if not c.get("computed")
+            and c["name"] not in {"stop_code", "observed_status", "unmeasured_aux_calls"}
         ]
         changed = " OR ".join(f"OLD.{name} IS DISTINCT FROM NEW.{name}" for name in columns)
         if table == "room_assignment_runs":
@@ -950,6 +966,7 @@ def _install_execution_guards() -> None:
                 " OR (OLD.observed_status IS NOT NULL AND "
                 "NEW.observed_status IS DISTINCT FROM OLD.observed_status)"
             )
+            changed += " OR NEW.unmeasured_aux_calls < OLD.unmeasured_aux_calls"
         trigger = f"CREATE TRIGGER ck_{table}_immutable BEFORE UPDATE ON {table} FOR EACH ROW "
         if db.dialect.name == "postgresql":
             op.execute(
@@ -993,7 +1010,7 @@ def _require_unused_work_schema() -> None:
     checks = [f"EXISTS (SELECT 1 FROM {table})" for table in _TABLES]  # noqa: S608 - frozen names
     checks.extend(
         (
-            "EXISTS (SELECT 1 FROM rooms WHERE spend_cap_usd IS NOT NULL)",
+            "EXISTS (SELECT 1 FROM rooms WHERE spend_cap_usd IS NOT NULL OR work_generation <> 0)",
             "EXISTS (SELECT 1 FROM approval_requests WHERE room_assignment_id IS NOT NULL "
             "OR room_resume_encrypted IS NOT NULL OR source = 'room')",
             "EXISTS (SELECT 1 FROM token_usages WHERE room_id IS NOT NULL "
@@ -1002,7 +1019,7 @@ def _require_unused_work_schema() -> None:
     )
     if db.scalar(sa.text("SELECT " + " OR ".join(checks))):
         raise RuntimeError(
-            "Archive Room work and spending settings before downgrading i72_room_work"
+            "Archive Room work, lifecycle and spending settings before downgrading i72_room_work"
         )
 
 

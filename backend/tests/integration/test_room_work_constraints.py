@@ -148,6 +148,17 @@ def test_assignment_allows_history_and_one_current_attempt() -> None:
 def test_inbox_and_physical_run_have_one_immutable_assignment() -> None:
     with rls_lab() as lab, lab.admin.begin() as db:
         ids = insert_work_graph(db, lab.tenant_a)
+        messages = _table(db, "room_messages")
+        edit = messages.update().where(messages.c.id == ids[messages.name])
+        assert (
+            _reject(db, edit.values(policy_semantic_digest="short"), "23514")
+            == "ck_room_message_policy_semantics"
+        )
+        db.execute(edit.values(policy_semantic_digest="a" * 64))
+
+        requests = _table(db, "room_requests")
+        first_input = requests.c.initial_input_consumed
+        assert db.scalar(sa.select(first_input).where(requests.c.id == ids[requests.name])) is False
         deliveries = _table(db, "room_deliveries")
         accepted = _row(db, deliveries, ids[deliveries.name])
         # A different delivery key cannot accept an inbox row for the second time.
@@ -158,6 +169,7 @@ def test_inbox_and_physical_run_have_one_immutable_assignment() -> None:
         }
         runs = _table(db, "room_assignment_runs")
         physical = _row(db, runs, ids[runs.name])
+        assert physical["turn_kind"] == "requester"
         physical = {key: value for key, value in physical.items() if runs.c[key].computed is None}
         duplicate = {
             **physical,
@@ -177,10 +189,30 @@ def test_inbox_and_physical_run_have_one_immutable_assignment() -> None:
             change = table.update().where(table.c.id == ids[name]).values({field: 2})
             assert _reject(db, change, "23514") == invariant
 
-        # The sole mutation admitted on physical provenance is a one-way recorded quota stop.
+        # Quota stops and unmeasured auxiliary calls remain visible after recovery.
         marked = runs.update().where(runs.c.id == ids[runs.name])
+        assert (
+            _reject(db, marked.values(turn_kind="automatic"), "23514")
+            == "ck_room_assignment_runs_immutable"
+        )
+        assert (
+            _reject(db, runs.insert().values({**duplicate, "turn_kind": "unknown"}), "23514")
+            == "ck_room_run_turn_kind"
+        )
         db.execute(marked.values(stop_code="quota_exceeded"))
         assert (
             _reject(db, marked.values(stop_code=None), "23514")
             == "ck_room_assignment_runs_immutable"
+        )
+
+        assert physical["unmeasured_aux_calls"] == 0
+        counter = runs.c.unmeasured_aux_calls
+        assert db.scalar(marked.values(unmeasured_aux_calls=counter + 1).returning(counter)) == 1
+        assert (
+            _reject(db, marked.values(unmeasured_aux_calls=counter - 1), "23514")
+            == "ck_room_assignment_runs_immutable"
+        )
+        assert (
+            _reject(db, runs.insert().values({**duplicate, "unmeasured_aux_calls": -1}), "23514")
+            == "ck_room_run_unmeasured_calls"
         )

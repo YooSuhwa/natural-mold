@@ -131,7 +131,13 @@ def test_i72_preserves_i71_rows_and_refuses_lossy_downgrade(
             command.downgrade(cfg, BEFORE)
         with lab.admin.begin() as db:
             assert db.scalar(sa.select(rooms.c.spend_cap_usd).where(existing)) == Decimal("2.50")
-            db.execute(rooms.update().where(existing).values(spend_cap_usd=None))
+            db.execute(rooms.update().where(existing).values(spend_cap_usd=None, work_generation=1))
+        # A room can be archived and restored before its first assignment.
+        with pytest.raises(RuntimeError, match=TARGET):
+            command.downgrade(cfg, BEFORE)
+        with lab.admin.begin() as db:
+            assert db.scalar(sa.select(rooms.c.work_generation).where(existing)) == 1
+            db.execute(rooms.update().where(existing).values(work_generation=0))
             graph = insert_work_graph(db, lab.tenant_b)
         with pytest.raises(RuntimeError, match=TARGET):
             command.downgrade(cfg, BEFORE)

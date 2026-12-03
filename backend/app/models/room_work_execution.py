@@ -209,6 +209,11 @@ class RoomAssignmentRun(_TaskRecord, Created, Base):
             name="fk_room_assignment_run_input",
             ondelete="CASCADE",
         ),
+        CheckConstraint(
+            "turn_kind IN ('requester','automatic','continuation','resume')",
+            name="ck_room_run_turn_kind",
+        ),
+        CheckConstraint("unmeasured_aux_calls >= 0", name="ck_room_run_unmeasured_calls"),
         CheckConstraint("request_run_number >= 1", name="ck_room_request_run_number"),
         CheckConstraint(
             "parent_run_id IS NULL OR run_id <> parent_run_id", name="ck_room_run_parent"
@@ -235,6 +240,9 @@ class RoomAssignmentRun(_TaskRecord, Created, Base):
     conversation_id: Mapped[UUID] = mapped_column()
     run_id: Mapped[UUID] = mapped_column()
     request_run_number: Mapped[int] = mapped_column()
+    turn_kind: Mapped[str] = mapped_column(String(16), server_default="requester")
+    # Provider moderation has no token/cost receipt; retain each charge obligation.
+    unmeasured_aux_calls: Mapped[int] = mapped_column(server_default="0")
     parent_run_id: Mapped[UUID | None] = mapped_column()
     input_id: Mapped[UUID] = mapped_column()
     # Only the original run consumes an accepted room delivery. Resumes have a
