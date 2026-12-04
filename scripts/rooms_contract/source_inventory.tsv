@@ -2528,3 +2528,7 @@ services/room_work_budget.py	reserve_room_run_budget	'TRIGGER' if request.automa
 services/room_work_budget.py	reserve_room_run_budget	source is None or run.user_id != request.requester_user_id or run.agent_id != assignment.agent_id or (run.run_source != ('TRIGGER' if request.automation_event_id else 'CHAT')) or (run.source != ('chat' if source in (ROOM_HANDOFF, ROOM_PEER_QUESTION) else source))	room-automation
 services/room_work_resume.py	_resume_pair	where: ConversationRun.run_source == context.attribution_source	room-automation
 services/room_work_resume.py	_resume_pair	where: parent.run_source == context.attribution_source	room-automation
+authz/room_execution_scope.py	_resolve	automation	room-automation
+authz/room_execution_scope.py	_resolve	automation	room-automation
+authz/room_execution_scope.py	_resolve	automation	room-automation
+authz/room_work_audience.py	_require_run_detail	automation_id	room-automation

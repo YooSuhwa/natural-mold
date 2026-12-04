@@ -315,6 +315,12 @@ async def finish_command(
             continue
         if key in {"messageVersion", "version"} and type(val) is int and val >= 1:
             continue
+        if (
+            key == "automationKind"
+            and receipt.operation == "room_post"
+            and val in ("schedule", "webhook")
+        ):
+            continue
         if key == "workStatus" and isinstance(val, str) and val in WORK_STATUSES:
             continue
         raise _invalid()
