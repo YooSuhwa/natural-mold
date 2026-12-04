@@ -46,6 +46,19 @@ class LimitTarget:
     tenant_id: UUID
     org_id: UUID | None = None
     oversight: bool = True
+    edit_member_limits: bool = False
+
+
+async def may_edit_member_limits(db: AsyncSession, actor: OrgControlActor, org_id: UUID) -> bool:
+    try:
+        control = await load_org_control(
+            db, actor, OrgControlTarget(org_id, lock_organization=False)
+        )
+    except AppError as error:
+        if error.code in {"not_found", "permission_required", "organization_unavailable"}:
+            return False
+        raise
+    return "can_manage_members" in control.permissions
 
 
 async def _tenant(db: AsyncSession, actor: OrgControlActor, tenant_id: UUID, write: bool) -> None:
@@ -149,7 +162,8 @@ async def resolve_limit_target(
     elif scope == "user":
         org = org_id or current.org_id
         tenant_id, oversight = await _user(db, actor, scope_id, org, write)
-        target = LimitTarget(scope, scope_id, tenant_id, org, oversight)
+        editable = write or (oversight and await may_edit_member_limits(db, actor, org))
+        target = LimitTarget(scope, scope_id, tenant_id, org, oversight, editable)
     else:
         tenant_id, agent_org = await _agent(db, actor, scope_id, write)
         target = LimitTarget(scope, scope_id, tenant_id, agent_org)

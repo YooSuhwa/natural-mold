@@ -35,6 +35,27 @@ Its manifest records selected/executed tests, failures and cleanup checks. Logs
 are exported under `output/e2e-captures/`; they are not committed. No shared/main
 DB migration, reused development server, or production credential is needed.
 
+## Member spending limits, 2026-12-04
+
+The personal usage page now reports the current organization's billing month. Its cost,
+token count, request count and average can be lower than the previous all-organization,
+all-time totals. Filters apply to the history, chart and CSV. The legacy
+`GET /api/usage/daily` still includes all organizations for the caller.
+
+Run `pnpm test:e2e:scripted --project=scripted-full e2e/member-usage-limits.spec.ts`
+from `frontend/` with Node 22. Separate administrator and member sessions verify
+weekly and monthly balances, mobile and keyboard interaction, a rejected submission,
+and a provider call stopped on resume. The second scenario compares the chart, table
+and downloaded CSV with the scoped API across both organizations and all three axes.
+
+Roll out migration `i99_member_weekly_limit` first. Keep `WEEKLY_LIMIT_WRITES_ENABLED`
+at its default of false until all API, run and scheduler workers enforce weekly limits.
+Then enable writes on every API instance. Turning off writes still allows explicit
+clears and preserves enforcement of stored values. Downgrading the migration drops
+the weekly member column. A month-only worker can admit over-budget runs after
+weekly policies are in use. Settlement happens after a run and an overloaded or failed
+spend writer can lose postings.
+
 ## Guardrail recovery, 2026-11-28
 
 An authenticated AG-UI HTTP check on isolated PostgreSQL 16 applied the company

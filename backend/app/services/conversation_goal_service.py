@@ -226,6 +226,8 @@ async def save_goal(
     from app.schemas.conversation_scope import ConversationPromotion
     from app.services.chat.conversations import promote_draft_conversation
 
+    if goal is None:
+        await _check_spend(db, conversation)
     marks = await _watermarks(db, conversation.id)
     seq = marks.latest_received
     if conversation.source == "draft":
@@ -303,6 +305,15 @@ async def _target_predecessor(
     )
 
 
+async def _check_spend(db: AsyncSession, conversation: Conversation) -> None:
+    await UsageLimits.check(
+        db,
+        Subject(
+            conversation.tenant_id, conversation.org_id, conversation.user_id, conversation.agent_id
+        ),
+    )
+
+
 async def _check_admission(db: AsyncSession, conversation: Conversation) -> None:
     from app.services.conversation_goal_interrupts import waiting_goal_input_reason
 
@@ -310,9 +321,7 @@ async def _check_admission(db: AsyncSession, conversation: Conversation) -> None
     if agent_id is None:
         raise _conflict("goal_agent_unavailable")
     await refuse_run(db, tenant_id=conversation.tenant_id, agent_id=agent_id)
-    await UsageLimits.check(
-        db, Subject(conversation.tenant_id, conversation.org_id, conversation.user_id, agent_id)
-    )
+    await _check_spend(db, conversation)
     if conversation.queue_paused:
         raise _conflict("queue_paused")
     if reason := await waiting_goal_input_reason(

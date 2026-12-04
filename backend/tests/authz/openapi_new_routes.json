@@ -13297,6 +13297,134 @@
         ]
       }
     },
+    "/api/me/usage/daily": {
+      "get": {
+        "description": "History and CSV rows billed to the caller in the active organization.",
+        "operationId": "get_my_daily_spend_api_me_usage_daily_get",
+        "parameters": [
+          {
+            "description": "Aggregate axis.",
+            "in": "query",
+            "name": "target_kind",
+            "required": true,
+            "schema": {
+              "description": "Aggregate axis.",
+              "enum": [
+                "user",
+                "agent",
+                "model"
+              ],
+              "title": "Target Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional single target id; omit for all targets.",
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional single target id; omit for all targets.",
+              "title": "Target Id"
+            }
+          },
+          {
+            "description": "Inclusive start date (default: today - 30d).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive start date (default: today - 30d).",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Inclusive end date (default: today).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Inclusive end date (default: today).",
+              "title": "To"
+            }
+          },
+          {
+            "description": "``date`` returns one row per day. ``target`` returns one row per (date, target_id) pair so the dashboard can render multi-series.",
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "date",
+              "description": "``date`` returns one row per day. ``target`` returns one row per (date, target_id) pair so the dashboard can render multi-series.",
+              "enum": [
+                "date",
+                "target"
+              ],
+              "title": "Group By",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Get My Daily Spend Api Me Usage Daily Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get My Daily Spend",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/memories": {
       "get": {
         "operationId": "list_memories_api_memories_get",
@@ -16911,7 +17039,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UsageLimitView"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrgPolicyLimitView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UsageLimitView"
+                    }
+                  ],
+                  "title": "Response Get Org Limits Api Orgs  Org Id  Limits Get"
                 }
               }
             },
@@ -16978,7 +17114,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UsageLimitView"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrgPolicyLimitView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UsageLimitView"
+                    }
+                  ],
+                  "title": "Response Put Org Limits Api Orgs  Org Id  Limits Put"
                 }
               }
             },
@@ -31102,7 +31246,7 @@
     },
     "/api/usage/daily": {
       "get": {
-        "description": "Daily spend aggregates for the current user.\n\nTenancy is enforced inside :func:`usage_aggregate.get_daily_spend` — the\n``user`` axis filters on ``DailySpendUser.user_id`` directly while\n``agent`` / ``model`` join through ``Agent.user_id`` so a user only ever\nsees rows they contributed to.",
+        "description": "Daily spend aggregates for the current user across organizations.",
         "operationId": "get_daily_spend_api_usage_daily_get",
         "parameters": [
           {
@@ -34312,6 +34456,16 @@
             }
           ],
           "title": "Physicalrunid"
+        },
+        "quotaStop": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SnapshotQuotaStop"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "runId": {
           "anyOf": [
@@ -38945,6 +39099,42 @@
         "jobs"
       ],
       "title": "AuthzOpsStatus",
+      "type": "object"
+    },
+    "BillingMonthTotals": {
+      "properties": {
+        "cost_usd": {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Cost Usd",
+          "type": "string"
+        },
+        "request_count": {
+          "title": "Request Count",
+          "type": "integer"
+        },
+        "resets_at": {
+          "format": "date-time",
+          "title": "Resets At",
+          "type": "string"
+        },
+        "starts_at": {
+          "format": "date-time",
+          "title": "Starts At",
+          "type": "string"
+        },
+        "total_tokens": {
+          "title": "Total Tokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "starts_at",
+        "resets_at",
+        "cost_usd",
+        "total_tokens",
+        "request_count"
+      ],
+      "title": "BillingMonthTotals",
       "type": "object"
     },
     "Body_create_upload_api_uploads_post": {
@@ -50809,6 +50999,40 @@
       "title": "MemberCreate",
       "type": "object"
     },
+    "MemberDefaults": {
+      "properties": {
+        "month": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Month"
+        },
+        "week": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Week"
+        }
+      },
+      "required": [
+        "week",
+        "month"
+      ],
+      "title": "MemberDefaults",
+      "type": "object"
+    },
     "MemberExitPreview": {
       "description": "Step (1)-(2) of S15: what the removal transfers, revokes and stops.",
       "properties": {
@@ -50910,6 +51134,62 @@
         "status"
       ],
       "title": "MemberPatch",
+      "type": "object"
+    },
+    "MemberPeriod": {
+      "properties": {
+        "limit": {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Limit",
+          "type": "string"
+        },
+        "period": {
+          "enum": [
+            "week",
+            "month"
+          ],
+          "title": "Period",
+          "type": "string"
+        },
+        "remaining": {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Remaining",
+          "type": "string"
+        },
+        "resets_at": {
+          "format": "date-time",
+          "title": "Resets At",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "member",
+            "org_default"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "starts_at": {
+          "format": "date-time",
+          "title": "Starts At",
+          "type": "string"
+        },
+        "used": {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Used",
+          "type": "string"
+        }
+      },
+      "required": [
+        "period",
+        "source",
+        "limit",
+        "used",
+        "remaining",
+        "starts_at",
+        "resets_at"
+      ],
+      "title": "MemberPeriod",
       "type": "object"
     },
     "MemberRemoval": {
@@ -54308,8 +54588,37 @@
       "type": "object"
     },
     "MyUsageLimit": {
-      "description": "What a member sees on ``/settings/usage``: their own limit and what is left.",
+      "description": "Current organization budget.\n\nLegacy limit, used, remaining, resets_at, blocked and blocked_scope are monthly-only\ncompatibility fields pending retirement.",
       "properties": {
+        "available_amount": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Available Amount"
+        },
+        "available_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "shared",
+                "week",
+                "month",
+                "agent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Available Reason"
+        },
         "blocked": {
           "default": false,
           "title": "Blocked",
@@ -54332,6 +54641,23 @@
           ],
           "title": "Blocked Scope"
         },
+        "blocking_reasons": {
+          "items": {
+            "enum": [
+              "shared",
+              "week",
+              "month",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "title": "Blocking Reasons",
+          "type": "array"
+        },
+        "is_blocked": {
+          "title": "Is Blocked",
+          "type": "boolean"
+        },
         "limit": {
           "anyOf": [
             {
@@ -54344,9 +54670,28 @@
           ],
           "title": "Limit"
         },
+        "month_totals": {
+          "$ref": "#/components/schemas/BillingMonthTotals"
+        },
         "org_id": {
           "format": "uuid",
           "title": "Org Id",
+          "type": "string"
+        },
+        "periods": {
+          "items": {
+            "$ref": "#/components/schemas/MemberPeriod"
+          },
+          "title": "Periods",
+          "type": "array"
+        },
+        "recovery": {
+          "enum": [
+            "none",
+            "reset",
+            "policy_change"
+          ],
+          "title": "Recovery",
           "type": "string"
         },
         "remaining": {
@@ -54366,6 +54711,18 @@
           "title": "Resets At",
           "type": "string"
         },
+        "retry_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retry At"
+        },
         "used": {
           "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
           "title": "Used",
@@ -54375,7 +54732,15 @@
       "required": [
         "org_id",
         "resets_at",
-        "used"
+        "used",
+        "periods",
+        "available_amount",
+        "available_reason",
+        "is_blocked",
+        "blocking_reasons",
+        "recovery",
+        "retry_at",
+        "month_totals"
       ],
       "title": "MyUsageLimit",
       "type": "object"
@@ -54816,11 +55181,24 @@
             }
           ],
           "title": "Default Member Limit"
+        },
+        "default_member_weekly_limit": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,21}0*$)\\d{0,12}\\.\\d{0,8}0*$)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Default Member Weekly Limit"
         }
       },
-      "required": [
-        "default_member_limit"
-      ],
       "title": "OrgMemberDefaultUpdate",
       "type": "object"
     },
@@ -54895,6 +55273,289 @@
         "items"
       ],
       "title": "OrgMemberUsagePage",
+      "type": "object"
+    },
+    "OrgPolicyLimitView": {
+      "description": "Editable organization policy, including an explicit null when uncapped.",
+      "properties": {
+        "active_runs": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Active Runs"
+        },
+        "allocated": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Allocated"
+        },
+        "concurrent_run_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Concurrent Run Limit"
+        },
+        "default_member_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Default Member Limit"
+        },
+        "default_member_weekly_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Default Member Weekly Limit"
+        },
+        "effective_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effective Limit"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "member_default_cap": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Member Default Cap"
+        },
+        "member_defaults": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MemberDefaults"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "member_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Member Limit"
+        },
+        "members": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Members"
+        },
+        "monthly_spend_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Monthly Spend Limit"
+        },
+        "org_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Org Id"
+        },
+        "parent_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Limit"
+        },
+        "remaining": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remaining"
+        },
+        "request_rate_limit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Rate Limit"
+        },
+        "resets_at": {
+          "format": "date-time",
+          "title": "Resets At",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "tenant",
+            "org",
+            "user",
+            "agent"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "used": {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "title": "Used",
+          "type": "string"
+        },
+        "weekly_effective_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Effective Limit"
+        },
+        "weekly_limits_writable": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Limits Writable"
+        },
+        "weekly_remaining": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Remaining"
+        },
+        "weekly_resets_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Resets At"
+        },
+        "weekly_spend_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Spend Limit"
+        },
+        "weekly_used": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Used"
+        }
+      },
+      "required": [
+        "scope",
+        "id",
+        "used",
+        "resets_at",
+        "member_default_cap"
+      ],
+      "title": "OrgPolicyLimitView",
       "type": "object"
     },
     "OrgRetentionUpdate": {
@@ -64943,6 +65604,52 @@
       "title": "SkillUsageSummaryResponse",
       "type": "object"
     },
+    "SnapshotQuotaStop": {
+      "description": "Only public recovery information from the committed usage guard message.",
+      "properties": {
+        "blocking_reasons": {
+          "items": {
+            "enum": [
+              "shared",
+              "week",
+              "month",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Blocking Reasons",
+          "type": "array"
+        },
+        "recovery": {
+          "enum": [
+            "reset",
+            "policy_change"
+          ],
+          "title": "Recovery",
+          "type": "string"
+        },
+        "retry_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retry At"
+        }
+      },
+      "required": [
+        "blocking_reasons",
+        "recovery",
+        "retry_at"
+      ],
+      "title": "SnapshotQuotaStop",
+      "type": "object"
+    },
     "SnapshotSubagent": {
       "additionalProperties": false,
       "properties": {
@@ -71799,6 +72506,22 @@
             }
           ],
           "title": "Request Rate Limit"
+        },
+        "weekly_spend_limit": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,21}0*$)\\d{0,12}\\.\\d{0,8}0*$)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Spend Limit"
         }
       },
       "title": "UsageLimitUpdate",
@@ -71853,6 +72576,18 @@
           ],
           "title": "Default Member Limit"
         },
+        "default_member_weekly_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Default Member Weekly Limit"
+        },
         "effective_limit": {
           "anyOf": [
             {
@@ -71869,6 +72604,16 @@
           "format": "uuid",
           "title": "Id",
           "type": "string"
+        },
+        "member_defaults": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MemberDefaults"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "member_limit": {
           "anyOf": [
@@ -71970,6 +72715,77 @@
           "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
           "title": "Used",
           "type": "string"
+        },
+        "weekly_effective_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Effective Limit"
+        },
+        "weekly_limits_writable": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Limits Writable"
+        },
+        "weekly_remaining": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Remaining"
+        },
+        "weekly_resets_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Resets At"
+        },
+        "weekly_spend_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Spend Limit"
+        },
+        "weekly_used": {
+          "anyOf": [
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Weekly Used"
         }
       },
       "required": [

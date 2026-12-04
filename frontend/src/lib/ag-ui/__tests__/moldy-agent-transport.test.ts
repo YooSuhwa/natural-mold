@@ -175,6 +175,36 @@ describe('MoldyAgUiAgent HTTP contract', () => {
     },
   )
 
+  it('passes the full spend recovery to the composer on HTTP 429', async () => {
+    const stop = {
+      blocking_reasons: ['shared', 'week'],
+      recovery: 'reset',
+      retry_at: '2027-01-01T00:00:00Z',
+    }
+    intercept(() =>
+      Response.json(
+        {
+          error: {
+            code: 'quota_exceeded',
+            details: {
+              ...stop,
+              kind: 'monthly_spend',
+              resets_at: '2026-12-07T00:00:00Z',
+            },
+          },
+        },
+        { status: 429 },
+      ),
+    )
+    const onQuotaDenied = vi.fn()
+    const onAccepted = vi.fn()
+    const agent = new MoldyAgUiAgent({ conversationId: threadId, onQuotaDenied, onAccepted })
+    agent.messages = [message]
+    await expect(agent.runAgent({ runId: publicRunId })).rejects.toMatchObject({ status: 429 })
+    expect(onQuotaDenied).toHaveBeenCalledExactlyOnceWith(stop)
+    expect(onAccepted).not.toHaveBeenCalled()
+  })
+
   it('projects gate RUN_ERROR to its public code and notice on reconnect', async () => {
     const observer = vi.fn()
     intercept(({ url }) =>

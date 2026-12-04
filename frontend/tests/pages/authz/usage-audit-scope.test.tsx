@@ -1,6 +1,7 @@
 import UsagePage from '@/app/settings/usage/page'
 import AuditSettingsPage from '@/app/settings/audit/page'
 import AdminAuditSettingsPage from '@/app/settings/admin-audit/page'
+import budget from '../../fixtures/member-usage-limits.json'
 import { render, screen, waitFor } from '../../test-utils'
 
 // Plan 13.9 row 12: /usage, /settings/usage, /settings/audit stay personal for every
@@ -39,12 +40,20 @@ describe('personal usage and audit scope', () => {
     mocks.session.mockReturnValue({ data: member, isPending: false })
   })
 
-  it('usage asks only the personal endpoints, whatever the caller can do in the org', async () => {
+  it.each([false, true])('keeps usage personal for operator=%s', async (is_super_user) => {
+    mocks.session.mockReturnValue({ data: { ...member, is_super_user }, isPending: false })
+    mocks.apiFetch.mockImplementation(async (path: string) => {
+      if (path === '/api/me/organizations') return [{ id: budget.org_id, is_active: true }]
+      if (path === '/api/me/usage-limits') return budget
+      return []
+    })
     render(<UsagePage />)
-    await waitFor(() => expect(mocks.apiFetch).toHaveBeenCalled())
-    const paths = mocks.apiFetch.mock.calls.map(([path]) => String(path))
-    expect(paths.every((path) => path.startsWith('/api/usage/'))).toBe(true)
-    expect(paths.some((path) => path.includes('/api/orgs/'))).toBe(false)
+    await waitFor(() => {
+      const paths = mocks.apiFetch.mock.calls.map(([path]) => String(path).split('?')[0])
+      expect(new Set(paths)).toEqual(
+        new Set(['/api/me/organizations', '/api/me/usage-limits', '/api/me/usage/daily']),
+      )
+    })
   })
 
   it('a member without can_view_audit sees only their own activity', () => {

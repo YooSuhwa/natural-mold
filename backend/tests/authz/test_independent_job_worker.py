@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -31,7 +32,7 @@ from app.models.mcp_server import McpServer
 from app.models.mcp_tool import AgentMcpToolLink, McpTool
 from app.models.memory import UserMemorySettings
 from app.models.model import Model
-from app.models.organization import Tenant
+from app.models.organization import OrganizationMember, Tenant
 from app.schemas.independent_chat_job import IndependentJobCreate
 from app.services import (
     conversation_run_worker,
@@ -390,14 +391,19 @@ async def test_child_approves_one_tool_after_parent_finished(
     assert handoff.server.calls == 1
 
 
+@pytest.mark.parametrize("weekly", [True, False])
 async def test_recovered_child_rechecks_new_spend_cap_before_its_first_send(
-    db: AsyncSession, handoff: Handoff
+    db: AsyncSession, handoff: Handoff, weekly: bool
 ) -> None:
-    tenant = await db.get(Tenant, handoff.context.tenant_id)
-    assert tenant is not None
-    # Simulate a different process committing a lower limit. The local
-    # below-threshold cache from the original admission remains populated.
-    tenant.limits = {**tenant.limits, "monthly_spend_limit": "0"}
+    # A separate worker has lowered the cap since the original admission.
+    if weekly:
+        member = await db.get_one(
+            OrganizationMember, (handoff.context.org_id, handoff.context.user_id)
+        )
+        member.weekly_spend_limit = Decimal(0)
+    else:
+        tenant = await db.get_one(Tenant, handoff.context.tenant_id)
+        tenant.limits = {**tenant.limits, "monthly_spend_limit": "0"}
     await db.commit()
     await recover_conversation_queue()
     child = await qkit.await_run(handoff.job.child_run_id)

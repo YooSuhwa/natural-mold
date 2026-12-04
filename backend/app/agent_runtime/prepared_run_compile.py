@@ -103,6 +103,7 @@ def compile_children(
     projector: PreparedStateProjector,
     admission_factory: AdmissionFactory,
     guards: Mapping[str, Middleware] | None,
+    usage_guard: Middleware | None = None,
     compile_child: Callable[..., Any] | None,
     interrupt_on: dict[str, Any] | None,
     skills: list[str] | None,
@@ -141,6 +142,8 @@ def compile_children(
             tail.append(SubAgentMiddleware(backend=backend, subagents=entries))
         if guards is not None:
             head.append(guards[child.child_id])
+        if usage_guard is not None:
+            head.append(usage_guard)
         spec = prepared_child_spec(
             child,
             backend=backend,

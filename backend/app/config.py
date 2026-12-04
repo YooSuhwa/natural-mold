@@ -347,6 +347,7 @@ class Settings(AuthzSettings):
     # Rate limiting (slowapi). Public endpoints (/api/shares/{token}*) are
     # auth-free + walk LangGraph state, so cap per-IP throughput. Disable in
     # tests to avoid coupling timing to assertions.
+    weekly_limit_writes_enabled: bool = False
     rate_limit_enabled: bool = True
     share_public_rate_limit: str = "60/minute"
 

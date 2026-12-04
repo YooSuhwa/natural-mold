@@ -17,7 +17,7 @@ from app.approvals import recording, service
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.conversation_scope import lock_private_conversation
 from app.authz.notification_queries import list_notifications, mark_all_read, unread_count
-from app.authz.notifications import _lock_key
+from app.authz.notifications import lock_notification_key
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.database import SessionTenant, tenant_session
@@ -622,7 +622,7 @@ async def test_goal_edit_waits_until_validated_notice_is_committed(
         editor_pid = await editor.scalar(text("SELECT pg_backend_pid()"))
         assert gate_pid is not None and worker_pid is not None and editor_pid is not None
         # Stop the real notifier just after target validation but before its INSERT.
-        await _lock_key(gate, ctx.user_id, ref.kind, ref.id, ctx.tenant_id, ctx.org_id)
+        await lock_notification_key(gate, ctx.user_id, ref.kind, ref.id, ctx.tenant_id, ctx.org_id)
         async with asyncio.TaskGroup() as racers:
             delivery = racers.create_task(
                 outbox.drain_chat_notification_outbox(worker, tenant_id=ctx.tenant_id)

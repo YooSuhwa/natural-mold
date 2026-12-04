@@ -45,6 +45,7 @@ from app.services.chat.image_description_usage import (
     settle_image_description_usage,
 )
 from app.storage.paths import ForeignTenantPathError
+from app.tenancy.limits import Subject, UsageLimits
 
 logger = logging.getLogger(__name__)
 Description = ImageDescriptionReady | ImageDescriptionUnavailable
@@ -270,6 +271,11 @@ class DescriptionRun:
                     allowed = await _checked_target(
                         db, scope, self.run_id, key, require_running=True
                     )
+                    subject = Subject(
+                        self.context.tenant_id, self.context.org_id, self.context.user_id
+                    )
+                    if await UsageLimits.blocking(db, subject) is not None:
+                        raise ImageDescriptionDenied("budget_limit")
                 answer = await describe_image(
                     allowed, image=image, mime_type=mime, question=question
                 )

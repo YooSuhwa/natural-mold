@@ -100,8 +100,8 @@ def _denial(error: AppError | HTTPException) -> tuple[str, str]:
         code = details.get("code") if details else None
     if status == 429:
         kind = details.get("kind") if details else None
-        if kind == "monthly_spend":
-            return "waiting", "monthly_spend"
+        if kind in ("monthly_spend", "weekly_spend"):
+            return "waiting", str(kind)
         return "queued", str(kind) if kind in ("rate", "concurrent_runs") else "quota_exceeded"
     if status == 503:
         return "queued", "authz_unavailable" if code == "authz_unavailable" else "unavailable"
@@ -201,8 +201,11 @@ async def release_room_input_budget_hold(db: AsyncSession, assignment: RoomAssig
         else:
             assignment.outcome = outcome
         return False
-    if any(state.exceeded for state in await UsageLimits.states(db, subject)):
-        assignment.outcome = "prelaunch_monthly_spend"
+    blocked = next(
+        (state for state in await UsageLimits.states(db, subject) if state.exceeded), None
+    )
+    if blocked is not None:
+        assignment.outcome = f"prelaunch_{blocked.spend_kind}"
         return False
     _queue(assignment, None)
     return True

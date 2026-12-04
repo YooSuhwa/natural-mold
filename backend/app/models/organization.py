@@ -138,6 +138,9 @@ class OrganizationMember(Base):
             "monthly_spend_limit IS NULL OR monthly_spend_limit >= 0",
             name="ck_organization_members_monthly_spend_limit",
         ),
+        CheckConstraint(
+            "weekly_spend_limit >= 0", name="ck_organization_members_weekly_spend_limit"
+        ),
         Index("ix_org_members_user", "user_id", "status"),
         PrimaryKeyConstraint(name="pk_organization_members"),
     )
@@ -148,6 +151,7 @@ class OrganizationMember(Base):
     )
     status: Mapped[str] = mapped_column(String(20), server_default="active")
     monthly_spend_limit: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
+    weekly_spend_limit: Mapped[Decimal | None] = mapped_column(Numeric(20, 8))
     invited_by: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL", name="fk_organization_members_invited_by_users")
     )

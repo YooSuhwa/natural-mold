@@ -473,3 +473,27 @@ async def test_old_generated_user_id_requires_the_receipt_of_its_checkpoint_run(
     with pytest.raises(GateRejected) as rejected:
         await case.load()
     assert rejected.value.reason == GateReason.POLICY_BLOCKED
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_quota_stop_only_projects_recovery_on_assistant_link(case: Case) -> None:
+    marker = {
+        "code": "quota_exceeded",
+        "kind": "weekly_spend",
+        "blocking_reasons": ["week", "month"],
+        "recovery": "reset",
+        "retry_at": "2027-01-01T00:00:00Z",
+        "limit": "CANARY-SUPER-SECRET",
+    }
+    for ref in case.history.messages:
+        if isinstance(ref.message, (HumanMessage, AIMessage)):
+            ref.message.additional_kwargs["moldy_stop"] = marker
+    view = await case.load()
+    links = view.model_dump(mode="json", by_alias=True)["messageLinks"]
+    assert "quotaStop" not in links[0]
+    assert links[-1]["messageId"] == view.active_tip_message_id
+    assert links[-1]["quotaStop"] == {
+        "blocking_reasons": ["week", "month"],
+        "recovery": "reset",
+        "retry_at": "2027-01-01T00:00:00Z",
+    }

@@ -1273,6 +1273,12 @@ class E2EScriptedChatModel(BaseChatModel):
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
+        if "E2E_MEMBER_CONTEXT_USAGE" in human_text:
+            message = AIMessage(
+                content="컨텍스트 사용량 확인을 마쳤습니다.",
+                usage_metadata={"input_tokens": 96_000, "output_tokens": 8, "total_tokens": 96_008},
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if TOKEN_USAGE_MARKER in human_text or room_script == TOKEN_USAGE_MARKER:
             message = AIMessage(
                 content=TOKEN_USAGE_CONTENT,

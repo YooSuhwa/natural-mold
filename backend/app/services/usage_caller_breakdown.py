@@ -19,6 +19,7 @@ from typing import Any, Literal
 from sqlalchemy import Row, Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.org_context import OrgContext
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.token_usage import TokenUsage
 
@@ -63,6 +64,7 @@ async def own_daily_rows(
     from_date: date_type,
     to_date: date_type,
     by_target: bool,
+    context: OrgContext | None = None,
 ) -> list[Row[Any]]:
     """``/usage/daily`` agent/model axes: rows labelled like the aggregate tables'."""
     day = func.date(TokenUsage.created_at)
@@ -82,6 +84,10 @@ async def own_daily_rows(
         TokenUsage.created_at >= datetime.combine(from_date, time.min),
         TokenUsage.created_at < datetime.combine(to_date + timedelta(days=1), time.min),
     )
+    if context is not None:
+        query = query.where(
+            TokenUsage.org_id == context.org_id, TokenUsage.tenant_id == context.tenant_id
+        )
     if target_id is not None:
         query = query.where(target == target_id)
     query = query.group_by(*groups).order_by(*(group.asc() for group in groups))

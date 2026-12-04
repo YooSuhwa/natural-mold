@@ -1,4 +1,4 @@
-import type { UsageLimitView } from '@/lib/types/org-governance'
+import type { UsageLimitView, VersionedUsageLimit } from '@/lib/types/org-governance'
 import type { OrganizationView } from '@/lib/types/organization'
 
 export const orgApiMock = {
@@ -66,8 +66,11 @@ export const governanceApiMock = {
   },
 }
 
-export function makeLimitView(overrides: Partial<UsageLimitView> = {}): UsageLimitView {
+export function makeLimitView(overrides: Partial<UsageLimitView> = {}): VersionedUsageLimit {
   return {
+    version: 'policy-version',
+    member_default_cap: '100',
+    weekly_limits_writable: true,
     scope: 'org',
     id: 'org-1',
     org_id: 'org-1',

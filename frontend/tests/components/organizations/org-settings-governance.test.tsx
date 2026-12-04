@@ -11,6 +11,7 @@ import {
   resetGovernanceMocks,
 } from './org-admin-mocks'
 
+vi.mock('@/lib/auth/session', () => ({ useSession: () => ({ data: { id: 'admin' } }) }))
 vi.mock('@/lib/api/organizations', async () => (await import('./org-admin-mocks')).orgApiMock)
 vi.mock(
   '@/lib/api/org-governance',
@@ -99,22 +100,22 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
   it.each([
     { savedConsent: null, expected: true },
     { savedConsent: true, expected: false },
-  ])('updates workspace consent from $savedConsent to $expected with the version', async ({
-    savedConsent,
-    expected,
-  }) => {
-    featureApi.organization.mockResolvedValue(workspaceFeatures(savedConsent))
-    featureApi.putOrganization.mockResolvedValue(workspaceFeatures(expected))
-    render(<OrganizationSettingsContent />)
+  ])(
+    'updates workspace consent from $savedConsent to $expected with the version',
+    async ({ savedConsent, expected }) => {
+      featureApi.organization.mockResolvedValue(workspaceFeatures(savedConsent))
+      featureApi.putOrganization.mockResolvedValue(workspaceFeatures(expected))
+      render(<OrganizationSettingsContent />)
 
-    const workspace = await screen.findByRole('switch', { name: WORKSPACE_LABEL })
-    expect(workspace).toHaveAttribute('aria-checked', String(savedConsent ?? false))
-    const save = screen.getByRole('button', { name: '정책 저장' })
-    expect(save).toBeDisabled()
-    await userEvent.click(workspace)
-    expect(featureApi.putOrganization).toHaveBeenCalledWith('org-1', WORKSPACE, expected, VERSION)
-    expect(orgAdminApi.update).not.toHaveBeenCalled()
-  })
+      const workspace = await screen.findByRole('switch', { name: WORKSPACE_LABEL })
+      expect(workspace).toHaveAttribute('aria-checked', String(savedConsent ?? false))
+      const save = screen.getByRole('button', { name: '정책 저장' })
+      expect(save).toBeDisabled()
+      await userEvent.click(workspace)
+      expect(featureApi.putOrganization).toHaveBeenCalledWith('org-1', WORKSPACE, expected, VERSION)
+      expect(orgAdminApi.update).not.toHaveBeenCalled()
+    },
+  )
 
   it('previews deletions before a shorter retention is saved, then confirms', async () => {
     api.putRetention
@@ -286,14 +287,15 @@ describe('OrganizationSettingsContent governance sections (S08)', () => {
     render(<OrganizationSettingsContent />)
 
     expect(await screen.findByText('이번 달 사용 $12.50 / 한도 $100.00')).toBeInTheDocument()
-    const input = screen.getByLabelText('구성원 기본 월 한도(USD)')
+    await userEvent.click(screen.getByRole('checkbox', { name: '구성원 기본 월간 한도' }))
+    const input = screen.getByLabelText('구성원 기본 월간 한도 금액(USD)')
     await userEvent.type(input, '200')
-    expect(screen.getByText('조직 한도보다 클 수 없어요.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '기본 한도 저장' })).toBeDisabled()
+    expect(screen.getByText('상위 월간 한도를 초과했어요.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
     await userEvent.clear(input)
     await userEvent.type(input, '20')
-    await userEvent.click(screen.getByRole('button', { name: '기본 한도 저장' }))
-    expect(api.putMemberDefault).toHaveBeenCalledWith('org-1', '20', VERSION)
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+    expect(api.putMemberDefault).toHaveBeenCalledWith('org-1', { month: '20' }, 'policy-version')
   })
 
   it('is read-only for members and hides usage limits (fail closed)', async () => {

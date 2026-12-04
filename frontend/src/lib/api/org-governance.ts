@@ -1,4 +1,5 @@
-import { apiFetch } from './client'
+import { throwApiError } from './errors'
+import { apiFetch, apiFetchResponse } from './client'
 import { organizationVersionHeader } from './organizations'
 import type { DirectoryPage, DirectoryQuery } from '@/lib/types/organization'
 import type {
@@ -15,7 +16,17 @@ import type {
   ResearchSearchPolicy,
   ResearchSearchPolicyView,
   UsageLimitView,
+  VersionedUsageLimit,
+  MemberLimitChanges,
 } from '@/lib/types/org-governance'
+
+async function readPolicy(path: string): Promise<VersionedUsageLimit> {
+  const response = await apiFetchResponse(path)
+  if (!response.ok) await throwApiError(response, 'UNKNOWN_ERROR')
+  const view: UsageLimitView = await response.json()
+  const tag = response.headers.get('ETag')
+  return { ...view, version: tag?.match(/^"([^"]+)"$/)?.[1] ?? null }
+}
 
 function orgPath(orgId: string): string {
   return `/api/orgs/${encodeURIComponent(orgId)}`
@@ -52,23 +63,26 @@ export const orgGovernanceApi = {
       body: JSON.stringify(data),
     }),
 
-  getLimits: (orgId: string) => apiFetch<UsageLimitView>(`${orgPath(orgId)}/limits`),
-  putMemberDefault: (orgId: string, defaultMemberLimit: string | null, version: string) =>
+  getLimits: (orgId: string) => readPolicy(`${orgPath(orgId)}/limits`),
+  putMemberDefault: (orgId: string, limits: MemberLimitChanges, version: string) =>
     apiFetch<UsageLimitView>(`${orgPath(orgId)}/limits`, {
       method: 'PUT',
       headers: organizationVersionHeader(version),
-      body: JSON.stringify({ default_member_limit: defaultMemberLimit }),
+      body: JSON.stringify({
+        default_member_limit: limits.month,
+        default_member_weekly_limit: limits.week,
+      }),
     }),
   getUserLimit: (orgId: string, userId: string) => {
     const params = new URLSearchParams({ scope: 'user', id: userId, org_id: orgId })
-    return apiFetch<UsageLimitView>(`/api/usage-limits?${params.toString()}`)
+    return readPolicy(`/api/usage-limits?${params.toString()}`)
   },
-  putUserLimit: (orgId: string, userId: string, limit: string | null, version: string) => {
+  putUserLimit: (orgId: string, userId: string, limits: MemberLimitChanges, version: string) => {
     const params = new URLSearchParams({ scope: 'user', id: userId, org_id: orgId })
     return apiFetch<UsageLimitView>(`/api/usage-limits?${params.toString()}`, {
       method: 'PUT',
       headers: organizationVersionHeader(version),
-      body: JSON.stringify({ monthly_spend_limit: limit }),
+      body: JSON.stringify({ monthly_spend_limit: limits.month, weekly_spend_limit: limits.week }),
     })
   },
 

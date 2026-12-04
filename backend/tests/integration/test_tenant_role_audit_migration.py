@@ -81,13 +81,14 @@ async def test_scoped_role_history_survives_upgrade_and_role_revocation(
 ) -> None:
     with rls_lab() as lab:
         config = alembic_config(lab.admin_url)
-        await asyncio.to_thread(command.downgrade, config, "i68_conversation_gate")
         engine = create_async_engine(async_url(lab.admin_url))
         maker = async_sessionmaker(engine, expire_on_commit=False)
         sessions = NativeSessions(maker, maker, maker)
         try:
             company = await seed_admin_race(sessions)
             other = await seed_admin_race(sessions)
+            # Seed with the current ORM before exercising the historical audit schema.
+            await asyncio.to_thread(command.downgrade, config, "i68_conversation_gate")
             # Both actors in the other company's PUT also belonged to a third company.
             async with maker.begin() as db:
                 db.add_all(

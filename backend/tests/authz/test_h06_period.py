@@ -83,3 +83,24 @@ async def test_rows_outside_the_window_are_not_counted(db: AsyncSession) -> None
         )
     await db.commit()
     assert await spend_used(db, "tenant", TEST_TENANT_ID, period) == Decimal(2)
+
+
+@pytest.mark.parametrize(
+    ("settings", "moment", "start", "end"),
+    [
+        (SEOUL, "2026-12-06T23:59:59Z", "2026-11-30", "2026-12-07"),
+        (SEOUL, "2026-12-07T00:00:00Z", "2026-12-07", "2026-12-14"),
+        (SEOUL, "2026-12-14T00:00:00Z", "2026-12-14", "2026-12-21"),
+        (SEOUL, "2027-01-01T00:00:00Z", "2026-12-28", "2027-01-04"),
+        (NEW_YORK, "2026-03-09T23:59:59Z", "2026-03-03", "2026-03-10"),
+        (NEW_YORK, "2026-03-10T00:00:00Z", "2026-03-10", "2026-03-17"),
+    ],
+)
+def test_week_uses_the_local_monday_and_whole_utc_days(
+    settings: dict[str, str], moment: str, start: str, end: str
+) -> None:
+    week = period_of(settings, datetime.fromisoformat(moment), kind="week")
+    assert week.start == date.fromisoformat(start)
+    assert week.end == date.fromisoformat(end)
+    assert week.starts_at == datetime.fromisoformat(start + "T00:00:00Z")
+    assert week.resets_at == datetime.fromisoformat(end + "T00:00:00Z")

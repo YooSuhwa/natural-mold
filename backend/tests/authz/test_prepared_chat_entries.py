@@ -155,6 +155,74 @@ async def test_edit_and_regenerate_seed_the_exact_fork_checkpoint(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["edit", "regenerate", "resume"])
+async def test_weekly_budget_stops_accepted_branch_before_provider_dispatch(
+    db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    from decimal import Decimal
+
+    from app.models.organization import OrganizationMember
+    from app.tenancy.limits import reset_cache
+
+    awaiting = AIMessage("", tool_calls=[{"name": "lookup", "args": {}, "id": "review"}])
+    harness = await ekit.setup(
+        db, tmp_path, monkeypatch, [awaiting if source == "resume" else AIMessage("first")]
+    )
+    ctx = harness.seeded.graph.context
+    member = await db.get_one(OrganizationMember, (ctx.org_id, ctx.user_id))
+    member.weekly_spend_limit = Decimal(10)
+    await db.commit()
+    reset_cache()
+    first = await ekit.run_through_worker(
+        harness,
+        harness.seeded.run_id,
+        await ekit.entry_cfg(harness),
+        [{"role": "user", "content": "first question"}],
+        execute_agent_stream,
+    )
+    assert first.status == ("interrupted" if source == "resume" else "completed")
+    assert kit.SENDS.count(harness.seeded.root_model) == 1
+    thread = str(harness.seeded.request.conversation_id)
+    cp = checkpointer.get_checkpointer()
+    head = await cp.aget_tuple({"configurable": {"thread_id": thread}})
+    assert head is not None and head.parent_config is not None
+    parent = head.parent_config.get("configurable")
+    assert parent is not None
+    fork = str(parent["checkpoint_id"])
+    if source == "resume":
+        payload = {"decisions": [{"type": "approve"}]}
+        cfg = await ekit.entry_cfg(harness)
+        executor = resume_agent_stream
+    else:
+        payload = await build_fork_overwrite_input(
+            cp, thread, fork, append=[HumanMessage("changed")] if source == "edit" else []
+        )
+        cfg = await ekit.entry_cfg(harness, checkpoint_id=fork)
+        executor = execute_agent_stream
+    member.weekly_spend_limit = Decimal(0)
+    await db.commit()
+    reset_cache()
+    harness.script([AIMessage("should not dispatch")])
+    row = await ekit.run_through_worker(
+        harness,
+        await ekit.queued_run(harness, source=source),
+        cfg,
+        payload,
+        executor,
+        moldy_source=source,
+    )
+    assert row.status == "completed", (row.status, row.error_code)
+    assert kit.SENDS.count(harness.seeded.root_model) == 1
+    head = await cp.aget_tuple({"configurable": {"thread_id": thread}})
+    assert head is not None
+    from app.agent_runtime.checkpoint_messages import checkpoint_messages
+
+    messages = await checkpoint_messages(cp, head)
+    assert messages[-1].additional_kwargs["moldy_stop"]["blocking_reasons"] == ["week"]
+    reset_cache()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "executors",
     [

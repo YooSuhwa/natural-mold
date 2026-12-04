@@ -6,7 +6,7 @@ organization rows), grouped per organization. ``my_usage_limit`` answers
 month and what is left under every higher limit — never the higher amounts themselves.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -15,19 +15,24 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.usage_limit_queries import billed_user_rows
 from app.models.daily_spend_user import DailySpendUser
 from app.models.organization import Organization
 from app.models.token_usage import TokenUsage
 from app.schemas.org_usage import UsageTotals
-from app.schemas.usage_limits import MyUsageLimit, TenantOrgUsage, TenantUsageSummary
+from app.schemas.usage_limits import (
+    BillingMonthTotals,
+    MemberPeriod,
+    MyUsageLimit,
+    TenantOrgUsage,
+    TenantUsageSummary,
+)
+from app.tenancy.limit_balance import balance_of
 from app.tenancy.limit_usage import (
     Subject,
-    limit_states,
-    load_org,
     load_tenant,
-    member_limit,
     period_of,
-    spend_used,
+    subject_states,
 )
 
 
@@ -104,22 +109,60 @@ async def tenant_usage(
     )
 
 
-async def my_usage_limit(db: AsyncSession, context: OrgContext) -> MyUsageLimit:
+async def my_usage_limit(
+    db: AsyncSession, context: OrgContext, *, now: datetime | None = None
+) -> MyUsageLimit:
+    moment = now or datetime.now(UTC)
     tenant = await load_tenant(db, context.tenant_id)
-    org = await load_org(db, context.org_id)
-    period = period_of(tenant.settings if tenant else None)
-    limit = await member_limit(db, org, context.user_id) if org else None
-    used = await spend_used(db, "user", context.user_id, period, org_id=context.org_id)
+    settings = tenant.settings if tenant else None
+    month = period_of(settings, moment)
+    week = period_of(settings, moment, kind="week")
     subject = Subject(context.tenant_id, context.org_id, context.user_id)
-    states = [state for state in await limit_states(db, subject) if state.scope != "agent"]
-    remaining = [state.remaining for state in states if state.remaining is not None]
-    blocked = next((state for state in states if state.exceeded), None)
+    totals = (
+        await db.execute(
+            select(*_sums()).where(
+                billed_user_rows(context.user_id, context),
+                DailySpendUser.date >= month.start,
+                DailySpendUser.date < month.end,
+            )
+        )
+    ).one()
+    states = await subject_states(db, subject, tenant, month, week, member_month_cost=totals.cost)
+    budget = balance_of(states)
+    monthly = balance_of(tuple(s for s in states if s.period.kind == "month"))
+    personal = [
+        MemberPeriod(
+            period=s.period.kind,
+            source=s.source,
+            limit=s.limit,
+            used=s.used,
+            remaining=s.remaining,
+            starts_at=s.period.starts_at,
+            resets_at=s.period.resets_at,
+        )
+        for s in states
+        if s.source is not None and s.limit is not None and s.remaining is not None
+    ]
     return MyUsageLimit(
         org_id=context.org_id,
-        resets_at=period.resets_at,
-        limit=limit,
-        used=used,
-        remaining=min(remaining) if remaining else None,
-        blocked=blocked is not None,
-        blocked_scope=blocked.scope if blocked else None,
+        resets_at=month.resets_at,
+        limit=next((p.limit for p in personal if p.period == "month"), None),
+        used=totals.cost,
+        remaining=monthly.amount,
+        blocked=bool(monthly.blocked),
+        blocked_scope=monthly.blocked[0].scope if monthly.blocked else None,
+        periods=personal,
+        available_amount=budget.amount,
+        available_reason=budget.reason,
+        is_blocked=bool(budget.blocked),
+        blocking_reasons=list(budget.reasons),
+        recovery=budget.recovery,
+        retry_at=budget.retry_at,
+        month_totals=BillingMonthTotals(
+            starts_at=month.starts_at,
+            resets_at=month.resets_at,
+            cost_usd=totals.cost,
+            total_tokens=totals.tokens_in + totals.tokens_out,
+            request_count=totals.requests,
+        ),
     )

@@ -117,9 +117,16 @@ async def test_run_stops_before_the_next_model_call_once_the_limit_is_reached(
     assert model.calls == 1
     assert isinstance(messages[-2], ToolMessage) and messages[-2].content == "done q"
     assert isinstance(messages[-1], AIMessage) and messages[-1].content == STOP_MESSAGE
-    assert messages[-1].additional_kwargs["moldy_stop"] == {
+    stop = messages[-1].additional_kwargs["moldy_stop"]
+    assert stop["resets_at"] and stop["retry_at"] == stop["resets_at"]
+    assert stop == {
         "code": "quota_exceeded",
         "scope": "agent",
+        "kind": "monthly_spend",
+        "resets_at": stop["resets_at"],
+        "blocking_reasons": ["agent"],
+        "recovery": "reset",
+        "retry_at": stop["resets_at"],
     }
 
 

@@ -198,7 +198,6 @@ function OrgMembersBody({ organization }: { organization: OrganizationSummary })
         <MemberLimitDialog
           orgId={organization.id}
           member={limiting}
-          version={version}
           onClose={() => setLimiting(null)}
         />
       ) : null}

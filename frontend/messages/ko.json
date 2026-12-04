@@ -439,6 +439,25 @@
     }
   },
   "orgAdmin": {
+    "budgetForm": {
+      "ownWeek": "개인 주간 한도",
+      "ownMonth": "개인 월간 한도",
+      "defaultWeek": "구성원 기본 주간 한도",
+      "defaultMonth": "구성원 기본 월간 한도",
+      "amount": "{period} 금액(USD)",
+      "unset": "한도 없음",
+      "inherited": "조직 기본값 따름 · {amount}",
+      "cap": "상위 월간 한도 {amount}",
+      "invalid": "0 이상의 금액을 입력해 주세요. 소수점 아래 8자리까지 쓸 수 있어요.",
+      "overCap": "상위 월간 한도를 초과했어요.",
+      "weeklyLocked": "지금은 주간 한도를 해제할 수만 있어요.",
+      "weekAboveMonth": "주간 한도가 월간 한도보다 커서 주간 제한이 적용되지 않을 수 있어요.",
+      "conflict": "정책이 변경됐어요. 현재 저장된 값은 주간 {week}, 월간 {month}입니다. 입력한 값과 비교해 주세요.",
+      "review": "현재 값 확인",
+      "cancel": "취소",
+      "save": "저장",
+      "saved": "사용 한도를 저장했습니다."
+    },
     "researchSearch": {
       "title": "리서치 검색 제공자",
       "description": "조사할 때 검색어를 보낼 제공자와 호출 순서를 정합니다.",
@@ -651,7 +670,7 @@
       },
       "limits": {
         "title": "사용 한도",
-        "description": "이번 달 조직 사용량과 회사가 정한 조직 한도(읽기 전용), 구성원 기본 월 한도입니다.",
+        "description": "조직의 월간 사용량을 확인하고 구성원에게 적용할 기본 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 한도 {limit}",
         "noLimit": "없음",
         "resets": "{date}에 초기화돼요.",
@@ -691,7 +710,7 @@
         "suspend": "정지",
         "reactivate": "재활성화",
         "remove": "제거",
-        "limit": "월 한도",
+        "limit": "사용 한도",
         "grants": "기능 권한"
       },
       "role": {
@@ -738,8 +757,8 @@
         "revoked": "초대를 취소했습니다."
       },
       "limit": {
-        "title": "{name} 님의 월 한도",
-        "description": "이 조직 안에서의 월 사용 한도입니다. 비우면 조직 기본값을 따릅니다.",
+        "title": "{name} 님의 사용 한도",
+        "description": "이 조직에서 적용할 주간·월간 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 적용 한도 {limit}",
         "noLimit": "없음",
         "label": "월 한도(USD)",
@@ -7895,6 +7914,47 @@
     }
   },
   "usage": {
+    "memberBudget": {
+      "lessThanCent": "$0.01 미만",
+      "panelTitle": "컨텍스트와 사용 한도",
+      "open": "컨텍스트와 사용 한도 열기 · {context}",
+      "unknownContext": "컨텍스트 크기 미설정",
+      "unknownShort": "미설정",
+      "beforeFirst": "첫 응답 전",
+      "contextUsed": "{used} / {limit} 토큰 · {percent}%",
+      "available": "이 조직에서 남은 내 예산",
+      "unset": "설정된 한도 없음",
+      "binding": "{reason} 기준",
+      "remaining": "{amount} 남음",
+      "usedOf": "{used} 사용 / 한도 {limit}",
+      "resets": "{when} 갱신",
+      "exhausted": "{reasons} 소진",
+      "separator": " · ",
+      "retryAt": "{when} 재사용 예상",
+      "policyChange": "관리자가 한도를 변경하면 사용할 수 있어요",
+      "resize": "사용량 시트 크기 조절",
+      "settings": "설정에서 사용량 보기",
+      "overview": "내 사용 한도",
+      "billingMonth": "청구 월 · {start} – {end}",
+      "history": "현재 조직의 내 사용 이력",
+      "error": "사용량을 불러오지 못했어요.",
+      "retry": "다시 조회",
+      "loading": "사용량 조회 중",
+      "period": {
+        "week": "이번 주",
+        "month": "이번 달"
+      },
+      "source": {
+        "member": "개인 한도",
+        "org_default": "조직 기본값"
+      },
+      "reason": {
+        "week": "주간 한도",
+        "month": "월간 한도",
+        "shared": "조직 예산",
+        "agent": "이 에이전트의 월 예산"
+      }
+    },
     "pageTitle": "사용량",
     "subtitle": "기간별 토큰 사용량과 비용을 한눈에 확인하세요.",
     "totalTokens": "총 토큰",

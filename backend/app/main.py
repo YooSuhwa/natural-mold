@@ -295,6 +295,7 @@ def create_app() -> FastAPI:
         # CORS expose_headers 에 명시해야 한다. 누락 시 browser fetch.headers.get
         # 은 항상 null 을 반환해 auto-resume 가 silent no-op.
         expose_headers=[
+            "ETag",
             "X-Run-Id",
             "X-Resume-Mode",
             "X-Request-Id",

@@ -128,6 +128,7 @@ agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	interactive
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	not trigger and (not cfg.independent_job) and cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate)	room-question
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_context=cfg.room_execution	room-proof
 agent_runtime/prepared_run_input_builder.py	build_preparation_inputs	room_question_runtime_enabled(cfg.conversation_gate)	room-question
+agent_runtime/prepared_run_materializer.py	materialize_prepared_lease	room=binding.room_context	room-cost
 agent_runtime/prepared_run_materializer.py	materialize_prepared_lease	room_context=binding.room_context	room-sandbox
 agent_runtime/prepared_run_transaction.py	_binding	context if isinstance(context, RoomExecutionContext) else None	room-proof
 agent_runtime/prepared_run_transaction.py	_binding	room != (context if isinstance(context, RoomExecutionContext) else None)	room-proof

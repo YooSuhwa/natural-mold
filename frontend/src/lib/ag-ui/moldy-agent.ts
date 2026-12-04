@@ -27,7 +27,8 @@ import {
   signalForOrgScope,
   type OrgScopeToken,
 } from '@/lib/org-scope/org-scope-signal'
-import { parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
+import type { BudgetRecovery } from '@/lib/types/usage'
+import { quotaStop, parseWireChatSnapshot, type WireChatSnapshot } from './chat-history-types'
 import { parseHistoryPage } from './chat-history-page'
 import { initialChatRunId, moldyCommandInput, type MoldyRunOptions } from './moldy-agent-input'
 import { composerCommandId } from './web-command-id'
@@ -42,6 +43,7 @@ export interface MoldyAgUiAgentOptions {
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: () => number | undefined
   readonly conversationId: string
+  readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly onBeforeSubmit?: () => void
   readonly onAccepted?: (receipt: MoldyAgUiAcceptance) => void
   readonly onRunClaimed?: (binding: { publicRunId: string; physicalRunId: string }) => void
@@ -308,6 +310,10 @@ export class MoldyAgUiAgent extends HttpAgent {
         signal,
       })
     } catch (error) {
+      if (error instanceof ApiError && error.status === 429 && error.code === 'quota_exceeded') {
+        const parsed = quotaStop.safeParse(error.details)
+        if (parsed.success) session.options.onQuotaDenied?.(parsed.data)
+      }
       if (localInputId && error instanceof ApiError && conversationGateFailure(error.code))
         display?.replace(localInputId, '')
       throw error

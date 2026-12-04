@@ -90,7 +90,9 @@ const runtimeWebServers = [
             backendPort,
           ),
           cwd: backendSourceRoot,
-          env: independentJobEnv,
+          env: e2eLane === 'scripted' && e2eProject === 'scripted-full'
+            ? { ...independentJobEnv, WEEKLY_LIMIT_WRITES_ENABLED: 'true' }
+            : independentJobEnv,
           port: backendPort,
           reuseExistingServer: false,
           timeout: webServerTimeout,

@@ -72,12 +72,14 @@ from app.agent_runtime.prepared_run_support import (
 )
 from app.agent_runtime.prepared_subagent_catalog import ROOT_PATH, build_prepared_child_catalog
 from app.agent_runtime.prepared_task_tool_handler import PreparedStateProjector
+from app.agent_runtime.runtime.usage_guard import UsageLimitGuardMiddleware, configured_guard
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import tool_node_names
 from app.agent_runtime.tool_access_policy import ToolOrigin
 from app.conversation_gate.checkpoint import ProtectedCheckpointSaver, protect_checkpointer
 from app.guardrails.run import guard_for
 from app.tenancy.checkpoint_audit import run_configurable
+from app.tenancy.limits import Subject
 
 Trace = Callable[[str], None]
 
@@ -241,11 +243,20 @@ async def materialize_prepared_lease(
         controls = prepared_child_controls(
             inputs.child_task_agents, lease=lease, catalog=catalog, session_factory=session_factory
         )
+        subject = Subject(binding.tenant_id, binding.org_id, binding.user_id, binding.agent_id)
+        root_budget = await configured_guard(
+            subject, sessions=session_factory, room=binding.room_context
+        )
+        # A child bills the root subject, but only the root can stop the Room assignment.
+        child_budget = (
+            UsageLimitGuardMiddleware(subject, sessions=session_factory) if root_budget else None
+        )
         trace("install_interceptors")
         runnables, _final_specs = compile_children(
             catalog,
             admission_factory=lambda: admission,
             guards=guards,
+            usage_guard=child_budget,
             child_controls=controls,
             compile_child=seams.compile_child,
             guard=guard,
@@ -256,7 +267,12 @@ async def materialize_prepared_lease(
         root = compile_root(
             runnables=runnables,
             admission_factory=lambda: admission,
-            app_middleware=(guards[ROOT_PATH], *inputs.custom_middleware, *inputs.root_middleware),
+            app_middleware=(
+                guards[ROOT_PATH],
+                *((root_budget,) if root_budget else ()),
+                *inputs.custom_middleware,
+                *inputs.root_middleware,
+            ),
             checkpointer=saver,
             child_controls=controls,
             guard=guard,

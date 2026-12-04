@@ -312,6 +312,10 @@ async def execute(
     if result is None:
         return StepOutcome("waiting")
     outcome = result.outcome
+    if outcome.status == "quota_exceeded":
+        return StepOutcome(
+            "failed", error_code="quota_exceeded", error_message="사용 한도에 도달해 멈췄어요."
+        )
     if outcome.status == "ok":
         return StepOutcome("completed", output=outcome.value)
     messages = {
