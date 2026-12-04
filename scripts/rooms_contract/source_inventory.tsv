@@ -2512,3 +2512,6 @@ tenancy/attribution.py	attribute_run	_SOURCES[source]	billing
 tenancy/attribution.py	attribute_run	source in ('chat', 'workflow')	billing
 tenancy/attribution.py	run_usage_columns	mapping.source != 'room'	billing
 workflows/chat_tool.py	workflow_tools_for_run	not specs or cfg.run_path != 'chat'	no-workflow
+@room-plan	Bind admission to the current requester, exact Room roster and frozen consent for each planned agent.
+services/room_collaboration.py	participant_pin	load_room_work_actor(db, actor, request.room_id, agent_id, authz)	room-plan
+services/room_collaboration.py	participant_pin	require_room_writable(state)	room-plan

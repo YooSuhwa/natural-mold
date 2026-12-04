@@ -96,7 +96,13 @@ async def company_candidates(
 
 
 async def participant_pin(
-    db: AsyncSession, actor: OrgContext, request: RoomRequest, agent_id: UUID, authz: AuthzService
+    db: AsyncSession,
+    actor: OrgContext,
+    request: RoomRequest,
+    agent_id: UUID,
+    authz: AuthzService,
+    *,
+    automatic: bool,
 ) -> str:
     state = await load_room_work_actor(db, actor, request.room_id, agent_id, authz)
     require_room_writable(state)
@@ -108,6 +114,15 @@ async def participant_pin(
         db, actor.tenant_id, settings, resource_key=(DELEGATION.key, ref.key)
     )
     if company and (company.switched_off(DELEGATION) or company.switched_off(ref)):
+        raise GateRejected(GateReason.POLICY_BLOCKED)
+    if (
+        automatic
+        and company
+        and any(
+            company.always_asks(resource) or company.tool_asks(resource)
+            for resource in (DELEGATION, ref)
+        )
+    ):
         raise GateRejected(GateReason.POLICY_BLOCKED)
     terms = await consent_terms(db, actor, request, state.agent, authz=authz)
     return recovery_digest(actor.tenant_id, "room-plan-consent", terms)
@@ -157,7 +172,7 @@ async def start_plan(
         raise stale()
     await check_assignment_budget(db, request, additional=len(plan.parallel) + len(plan.following))
     pins = {
-        str(agent): await participant_pin(db, actor, request, agent, authz)
+        str(agent): await participant_pin(db, actor, request, agent, authz, automatic=automatic)
         for agent in sorted(plan.participants)
     }
     request.plan_state = "running"

@@ -51,7 +51,7 @@ ENTRIES = {
     "scheduler.recover_room_work": (
         "dispatch",
         "recover_room_assignment_lifecycle recover_room_commands recover_parked_peer_children "
-        "recover_waiting_room_assignments",
+        "recover_collaboration_plans recover_waiting_room_assignments",
     ),
     "scheduler.sweep_stale_conversation_runs": ("dispatch", "sweep_stale_conversation_runs"),
     "scheduler.sweep_recoverable_chat_runs": ("dispatch", "sweep_recoverable_chat_runs"),
@@ -311,6 +311,25 @@ ENTRIES = {
     "services.room_work_command_scope.active_period": (
         "assignment",
         "room_execution_period rooms_multiplayer room_not_found",
+    ),
+    "services.room_collaboration.start_direct_synthesis": (
+        "assignment", "timeline_scope start_plan target_agent_ids",
+        "Bind synthesis to the requester's declared agents and current timeline scope.",
+    ),
+    "services.room_collaboration.participant_pin": (
+        "assignment", "load_room_work_actor require_room_writable consent_terms",
+        "Bind each candidate's current room membership, company policy and billing identity.",
+    ),
+    "services.room_task_controls.execute_task_control": (
+        "assignment", "authorize_task_control timeline_scope plan_token start_plan",
+        "Confirm the exact recommendation only under its original requester's current scope.",
+    ),
+    "services.room_collaboration_recovery.advance_plan": (
+        "assignment", "lock_room_command timeline_scope participant_pin resolve_public_result_reply execute_task_control",
+        "Check the live requester and exact published dependencies before starting a successor.",
+    ),
+    "services.room_collaboration_recovery.recover_collaboration_plans": (
+        "dispatch", "platform_session tenant_session advance_plan",
     ),
     "services.room_peer_recovery.recover_parked_peer_children": (
         "dispatch",

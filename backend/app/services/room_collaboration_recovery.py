@@ -93,9 +93,9 @@ async def advance_plan(
             return
     if index < len(plan.parallel):
         step = steps[index]
-        if await participant_pin(db, actor, request, step.agent_id, authz) != run["pins"].get(
-            str(step.agent_id)
-        ):
+        if await participant_pin(
+            db, actor, request, step.agent_id, authz, automatic=run["automatic"]
+        ) != run["pins"].get(str(step.agent_id)):
             raise stale()
         task_id = uuid5(request.id, "unassigned" if index == 0 else f"plan-task:{index}")
         command = RoomAssign.model_validate(
@@ -139,9 +139,9 @@ async def advance_plan(
         request.plan_state, request.plan_next_check_at = "completed", None
         return
     step = steps[index]
-    if await participant_pin(db, actor, request, step.agent_id, authz) != run["pins"].get(
-        str(step.agent_id)
-    ):
+    if await participant_pin(
+        db, actor, request, step.agent_id, authz, automatic=run["automatic"]
+    ) != run["pins"].get(str(step.agent_id)):
         raise stale()
     materials = []
     by_id = {p.id: p for p in parents}
