@@ -59901,6 +59901,11 @@
           "title": "Canfollowup",
           "type": "boolean"
         },
+        "canHandoff": {
+          "default": false,
+          "title": "Canhandoff",
+          "type": "boolean"
+        },
         "canPublish": {
           "default": false,
           "title": "Canpublish",

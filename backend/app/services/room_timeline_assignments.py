@@ -209,6 +209,15 @@ async def project_assignment(
         can_retry=can_retry,
         can_publish=can_publish,
         can_followup=can_followup,
+        can_handoff=bool(
+            live
+            and detail
+            and requester
+            and attempt.status == "completed"
+            and not attempt.hold_reason
+            and "can_request" in scope.permissions
+            and room_text_commands_available()
+        ),
     )
 
 

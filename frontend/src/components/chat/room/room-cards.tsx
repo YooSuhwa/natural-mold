@@ -14,6 +14,7 @@ import {
   type RoomFollowupStatus,
 } from './room-cards-followup'
 import { useRoomParticipantLabel } from './room-author-label'
+import { RoomResultHandoff, type HandoffAction } from './room-result-handoff'
 
 export interface RoomRequestCardsProps {
   requestId: string
@@ -27,6 +28,7 @@ export interface RoomRequestCardsProps {
   onOpenAssignment?: (assignmentId: string) => void
   onCancelAssignment?: AssignmentAction
   onRequestAgain?: AssignmentAction
+  onHandoff?: HandoffAction
   onFollowup?: RoomFollowupAction
   onOpenFile?: (fileVersionId: string) => void
   onOpenResultMessage?: (messageId: string) => void
@@ -226,6 +228,7 @@ function RoomTaskCards({
   items = [],
   participants,
   foldPeerExchanges,
+  onHandoff,
   onOpenAssignment,
   onCancelAssignment,
   onRequestAgain,
@@ -343,12 +346,21 @@ function RoomTaskCards({
                 item.kind === 'wait' ? (
                   <Fragment key={`${item.id}:${item.version}`}>{renderInlineWait?.(item)}</Fragment>
                 ) : (
-                  <PublishedItem
-                    key={item.id}
-                    item={item}
-                    onOpenFile={onOpenFile}
-                    onOpenResultMessage={onOpenResultMessage}
-                  />
+                  <Fragment key={item.id}>
+                    <PublishedItem
+                      item={item}
+                      onOpenFile={onOpenFile}
+                      onOpenResultMessage={onOpenResultMessage}
+                    />
+                    {onHandoff && item.kind === 'result' && (
+                      <RoomResultHandoff
+                        assignment={assignment}
+                        participants={participants ?? []}
+                        item={item}
+                        submit={onHandoff}
+                      />
+                    )}
+                  </Fragment>
                 ),
               )}
             {!assignment.detailAllowed && (

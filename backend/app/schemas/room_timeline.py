@@ -59,6 +59,7 @@ class RoomTimelineAssignment(_TimelineModel):
     can_cancel: bool = False
     can_publish: bool = False
     can_retry: bool = False
+    can_handoff: bool = Field(default=False, exclude_if=lambda value: not value)
     can_followup: bool = False
 
 

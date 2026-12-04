@@ -52,6 +52,7 @@ SCENARIOS = (
     "peer_restart",
     "peer_late",
     "handoff",
+    "handoff_browser",
     "peer_parallel_browser",
     "builder_scope",
     "work_browser",

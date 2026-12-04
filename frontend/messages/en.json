@@ -9286,6 +9286,19 @@
       "peerPending": "Awaiting reply",
       "peerDone": "Reply received",
       "peerLate": "Late reply",
+      "handoff": {
+        "action": "Hand off result",
+        "recipient": "Next assignee",
+        "choose": "Choose an assignee",
+        "purpose": "Next task",
+        "investigate": "Investigate sources",
+        "draft": "Draft",
+        "review": "Review",
+        "aggregate": "Aggregate results",
+        "confirm": "Hand off this result",
+        "error": "Handoff failed. Check the task status and permissions.",
+        "sent": "Handed off to the next assignee."
+      },
       "peerHistory": "Teammate activity",
       "peerDetail": "View teammate task",
       "followup": {

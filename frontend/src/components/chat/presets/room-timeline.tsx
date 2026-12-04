@@ -294,6 +294,7 @@ export function RoomTimeline({
                       onJumpMessage={focusMessage}
                       onOpenThread={openThread}
                       onOpenAssignment={openAssignment}
+                      onHandoff={canRequest ? submit : undefined}
                       onOpenFile={setFileId}
                       onEdit={
                         canPost
@@ -400,6 +401,7 @@ export function RoomTimeline({
               canPost={canPost}
               close={() => changeRoomLayer(room.id, 'thread', null)}
               assignment={openAssignment}
+              onHandoff={canRequest ? submit : undefined}
               openFile={setFileId}
               composer={(target, work, reset) =>
                 canPost ? (

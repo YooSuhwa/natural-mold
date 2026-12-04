@@ -39,7 +39,9 @@ async def completed(fx: WorkFixture, assignment_id: UUID) -> RoomAssignmentResul
             await asyncio.sleep(0.4)
 
 
-async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
+async def verify(
+    fx: WorkFixture, stack: TimelineStack, folder: Path, *, browser: bool = False
+) -> dict:
     other = replace(fx, api_base=stack.api_bases[1])
     async with (
         fx.client() as requester,
@@ -83,6 +85,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         await checked(
             requester, "POST", route, 404, json=handoff(first.id, first.version + 1)
         )
+        if browser:
+            from timeline_handoff_browser import submit_from_card
+
+            start = await submit_from_card(fx, stack, folder, parent, first.id)
         admitted, _ = await command(requester, fx.room_id, start)
         repeated, _ = await command(replay, fx.room_id, start)
         assert admitted == repeated

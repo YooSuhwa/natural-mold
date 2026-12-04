@@ -122,6 +122,7 @@ export const roomAssignment = z.strictObject({
   canCancel: z.boolean(),
   canPublish: z.boolean(),
   canRetry: z.boolean(),
+  canHandoff: optional(z.boolean()),
   canFollowup: z.boolean().default(false),
 })
 

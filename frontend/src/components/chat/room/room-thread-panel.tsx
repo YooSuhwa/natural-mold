@@ -12,6 +12,7 @@ import { readThreadPage } from '../presets/room-history-access'
 import type { RoomTimelineState } from '@/lib/ag-ui/room-store'
 import type { RoomPage, RoomTimelineAssignment, RoomTimelineMessage } from '@/lib/ag-ui/room-types'
 import { RoomMessageRow } from './room-rows'
+import type { HandoffAction } from './room-result-handoff'
 import { useRoomNoticeReceipt } from './room-notice-receipt'
 import { useRoomReadVisibility } from './room-read-visibility'
 
@@ -26,6 +27,7 @@ interface Props {
   canPost: boolean
   close: () => void
   assignment: (id: string) => void
+  onHandoff?: HandoffAction
   openFile: (id: string) => void
   composer: (
     target: RoomTimelineMessage,
@@ -45,6 +47,7 @@ export function RoomThreadPanel({
   close,
   assignment,
   openFile,
+  onHandoff,
   composer,
 }: Props) {
   const t = useTranslations('roomThread')
@@ -290,6 +293,7 @@ export function RoomThreadPanel({
             onJumpMessage={jump}
             onReply={canPost ? () => setTargetId(m.id) : undefined}
             onOpenFile={openFile}
+            onHandoff={onHandoff}
             foldPeerExchanges
             onOpenAssignment={assignment}
           />

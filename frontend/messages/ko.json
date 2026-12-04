@@ -9286,6 +9286,19 @@
       "peerPending": "회신 대기",
       "peerDone": "회신 완료",
       "peerLate": "늦은 회신",
+      "handoff": {
+        "action": "결과 인계",
+        "recipient": "다음 담당자",
+        "choose": "담당자 선택",
+        "purpose": "맡길 작업",
+        "investigate": "근거 조사",
+        "draft": "초안 작성",
+        "review": "검토",
+        "aggregate": "결과 취합",
+        "confirm": "이 결과로 인계",
+        "error": "인계하지 못했습니다. 작업 상태와 권한을 확인해 주세요.",
+        "sent": "다음 담당자에게 인계했습니다."
+      },
       "peerHistory": "동료 협업 내역",
       "peerDetail": "동료 작업 보기",
       "followup": {
