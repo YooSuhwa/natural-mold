@@ -21,15 +21,15 @@ try {
     for (const checkbox of [previous, lead]) {
       const [change] = await Promise.all([
         manager.page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/agents/')),
-        checkbox.check(),
+        checkbox.click(),
       ])
       assert.equal(change.status(), 200)
       await expect(checkbox).toBeChecked(timing)
     }
     await expect(previous).not.toBeChecked(timing)
-    await lead.uncheck()
+    await lead.click()
     await expect(lead).not.toBeChecked(timing)
-    await lead.check()
+    await lead.click()
     await expect(lead).toBeChecked(timing)
     await Promise.all([manager, requester].map(s => openRoom(s, state.room_id)))
     await requester.page.getByRole('tab', {name:'참여자'}).click()
