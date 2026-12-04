@@ -100,6 +100,7 @@ def observe(directory: Path) -> Iterator[None]:
                 for marker, name in (
                     (model.VISUAL_SLOW_STREAM_MARKER, "edit"),
                     (model.ROOM_LITERAL_MENTION_MARKER, "short"),
+                    ("E2E_ROOM_PEER_COUNT ALPHA", "peer"),
                 ):
                     barrier = directory / f"hold-browser-{name}"
                     if marker not in text or not barrier.exists():
