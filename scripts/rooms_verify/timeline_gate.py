@@ -50,6 +50,7 @@ SCENARIOS = (
     "peer_retirement",
     "peer_depth",
     "peer_restart",
+    "peer_late",
     "peer_parallel_browser",
     "builder_scope",
     "work_browser",

@@ -118,7 +118,7 @@ async def run(folder: Path, case: str, policy: str) -> None:
                 async with authz_runtime(FastAPI()):
                     await init_checkpointer(settings.database_url_sync, min_size=1, max_size=2)
                     try:
-                        if case in ("policy", "browser", "peer_parallel_browser", "peer_cancel"):
+                        if case in ("policy", "browser", "peer_parallel_browser", "peer_cancel", "peer_late"):
                             from timeline_policy_worker import start_policy_worker
 
                             await start_policy_worker(stack.worker)
