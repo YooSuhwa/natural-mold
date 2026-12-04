@@ -14,6 +14,7 @@ from app.authz.service import AuthzService
 from app.chat_recovery.identity import recovery_digest
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.guardrails.policy import tool_risk_from_settings
+from app.models.agent import Agent
 from app.models.organization import Tenant
 from app.models.room import Room
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
@@ -84,7 +85,6 @@ async def planned_step(
 async def plan_progress(
     db: AsyncSession, request: RoomRequest, assignment_id: UUID
 ) -> RoomPlanProgress | None:
-
     if request.plan_state is None:
         return None
     step = await planned_step(db, request.id, assignment_id)
@@ -123,20 +123,10 @@ async def company_candidates(
     return [entry for entry, ref in refs if not policy.switched_off(ref)]
 
 
-async def participant_pin(
-    db: AsyncSession,
-    actor: OrgContext,
-    request: RoomRequest,
-    agent_id: UUID,
-    authz: AuthzService,
-    *,
-    automatic: bool,
-) -> str:
-    state = await load_room_work_actor(db, actor, request.room_id, agent_id, authz)
-    require_room_writable(state)
-    if actor.user_id != request.requester_user_id or state.period.id != request.member_period_id:
-        raise room_not_found()
-    ref = agent_ref(agent_id, state.agent.name)
+async def require_plan_policy(
+    db: AsyncSession, actor: OrgContext, agent: Agent, *, automatic: bool
+) -> None:
+    ref = agent_ref(agent.id, agent.name)
     settings = await db.scalar(select(Tenant.settings).where(Tenant.id == actor.tenant_id))
     company = await tool_risk_from_settings(
         db, actor.tenant_id, settings, resource_key=(DELEGATION.key, ref.key)
@@ -152,6 +142,22 @@ async def participant_pin(
         )
     ):
         raise GateRejected(GateReason.POLICY_BLOCKED)
+
+
+async def participant_pin(
+    db: AsyncSession,
+    actor: OrgContext,
+    request: RoomRequest,
+    agent_id: UUID,
+    authz: AuthzService,
+    *,
+    automatic: bool,
+) -> str:
+    state = await load_room_work_actor(db, actor, request.room_id, agent_id, authz)
+    require_room_writable(state)
+    if actor.user_id != request.requester_user_id or state.period.id != request.member_period_id:
+        raise room_not_found()
+    await require_plan_policy(db, actor, state.agent, automatic=automatic)
     terms = await consent_terms(db, actor, request, state.agent, authz=authz)
     return recovery_digest(actor.tenant_id, "room-plan-consent", terms)
 

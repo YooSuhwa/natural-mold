@@ -442,11 +442,11 @@ async def recheck_room_command_consent(
         raise room_not_found()
     current = await consent_terms(db, context, request, target, authz=authz)
     if receipt.snapshot.get("plan_step") is not None:
-        from app.chat_recovery.identity import recovery_digest
-        from app.services.room_collaboration import checked_step
+        from app.services.room_collaboration import checked_step, require_plan_policy
 
         step = checked_step(request, receipt)
         run = (request.routing_verdict or {}).get("plan_run") or {}
+        await require_plan_policy(db, context, target, automatic=run["automatic"])
         if request.plan_state != "running" or run.get("pins", {}).get(
             str(step.agent_id)
         ) != recovery_digest(request.tenant_id, "room-plan-consent", current):
