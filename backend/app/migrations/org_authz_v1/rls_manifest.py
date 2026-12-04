@@ -109,6 +109,8 @@ DIRECT_TENANT: Final = frozenset(
         "room_member_periods",
         "room_message_versions",
         "room_messages",
+        "room_automations",
+        "room_automation_events",
         "room_peer_delegations",
         "room_progress_sources",
         "room_read_positions",

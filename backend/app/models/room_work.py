@@ -119,6 +119,12 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     __tablename__ = "room_requests"
     __table_args__ = (
         _room_fk("room_requests"),
+        ForeignKeyConstraint(
+            ["automation_event_id", "room_id"],
+            ["room_automation_events.id", "room_automation_events.room_id"],
+            name="fk_room_request_automation_event",
+        ),
+        UniqueConstraint("automation_event_id", name="uq_room_request_automation_event"),
         CheckConstraint(
             "plan_state IN ('running','completed','stopped')", name="ck_room_request_plan_state"
         ),
@@ -176,6 +182,7 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     input_version: Mapped[int | None] = mapped_column()
     requester_user_id: Mapped[UUID] = mapped_column()
     member_period_id: Mapped[UUID] = mapped_column()
+    automation_event_id: Mapped[UUID | None] = mapped_column()
     plan_state: Mapped[str | None] = mapped_column(String(12))
     plan_next_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     routing_verdict: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))

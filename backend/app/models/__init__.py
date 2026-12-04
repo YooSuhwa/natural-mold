@@ -106,6 +106,7 @@ from app.models.room import (
     RoomMemberPeriod,
 )
 from app.models.room_assignment_status import RoomAssignmentStatusOutbox
+from app.models.room_automation import RoomAutomation, RoomAutomationEvent
 from app.models.room_file import (
     RoomFileCandidate,
     RoomFileObject,
@@ -276,6 +277,8 @@ __all__ = [
     "RoomCommandReceipt",
     "RoomEvent",
     "RoomMessageVersion",
+    "RoomAutomation",
+    "RoomAutomationEvent",
     "RoomPeerDelegation",
     "RoomRouterCall",
     "RoomSupplement",
