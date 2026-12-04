@@ -133,6 +133,8 @@ async def _model_terms(
     agent: Agent,
     access: AgentCredentialAccess,
     authz: AuthzService | None,
+    *,
+    unattended: bool = False,
 ) -> tuple[list[dict[str, object]], bool]:
     try:
         ids = [agent.model_id, *(UUID(raw) for raw in agent.model_fallback_list or ())]
@@ -155,6 +157,7 @@ async def _model_terms(
         result.append(
             {
                 "model_id": str(model_id),
+                **({"keyless": _allows_keyless_dev_model(model)} if unattended else {}),
                 "route_digest": recovery_digest(
                     access.context.tenant_id, "room-consent-model", route
                 ),
@@ -287,6 +290,8 @@ async def _actor_terms(
     agent: Agent,
     identity: AgentRunIdentity,
     authz: AuthzService | None,
+    *,
+    unattended: bool = False,
 ) -> dict[str, object]:
     if (agent.tenant_id, agent.org_id) != (
         requester.tenant_id,
@@ -294,7 +299,7 @@ async def _actor_terms(
     ) or agent.archived_at is not None:
         raise room_not_found()
     access = AgentCredentialAccess(requester, identity)
-    models, catalog_zero = await _model_terms(db, agent, access, authz)
+    models, catalog_zero = await _model_terms(db, agent, access, authz, unattended=unattended)
     connections = await _resource_terms(db, agent, access, authz)
     workflow_ids = await db.scalars(
         select(AgentWorkflowLink.workflow_id)
@@ -385,7 +390,7 @@ async def room_connection_terms(
         )
     else:
         identity = chat_identity(root, requester)
-    actors = [await _actor_terms(db, requester, root, identity, authz)]
+    actors = [await _actor_terms(db, requester, root, identity, authz, unattended=unattended)]
     # Custom subagents are built one hop deep; per-user children keep the original caller.
     children = await db.scalars(
         query.join(AgentSubAgentLink, AgentSubAgentLink.sub_agent_id == Agent.id)
@@ -400,7 +405,12 @@ async def room_connection_terms(
             raise room_not_found()
         actors.append(
             await _actor_terms(
-                db, requester, child, derive_child_agent_run_identity(identity, child), authz
+                db,
+                requester,
+                child,
+                derive_child_agent_run_identity(identity, child),
+                authz,
+                unattended=unattended,
             )
         )
     zero_quote = all(actor["catalog_zero_only"] is True for actor in actors)

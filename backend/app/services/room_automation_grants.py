@@ -108,7 +108,11 @@ def _select_connections(
                 model["credential_candidates"] = [c for c in candidates if UUID(c["id"]) in allowed]
             if model["input_unit_price"] is None or model["output_unit_price"] is None:
                 raise grant_error()
-            if model is member["models"][0] and candidates and not model["credential_candidates"]:
+            if (
+                model is member["models"][0]
+                and not model["keyless"]
+                and not model["credential_candidates"]
+            ):
                 raise grant_error()
         for resource in member["connections"]:
             if binding := resource.get("credential"):
