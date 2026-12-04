@@ -336,6 +336,26 @@ function RoomTaskCards({
                 {t(`status.${status}`)}
               </Badge>
             </div>
+            {assignment.handoff && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span>
+                  {t('handoff.source', { purpose: t(`handoff.${assignment.handoff.purpose}`) })}
+                </span>
+                {[assignment.handoff, ...(assignment.handoff.materials ?? [])].map((ref, index) =>
+                  onOpenResultMessage ? (
+                    <Button
+                      key={ref.resultId}
+                      variant="link"
+                      size="sm"
+                      className="h-auto px-0"
+                      onClick={() => onOpenResultMessage(ref.resultId)}
+                    >
+                      {t('handoff.resultNumber', { number: index + 1 })}
+                    </Button>
+                  ) : null,
+                )}
+              </div>
+            )}
             {exchanges}
             {reason && localizedReasons.has(reason) && (
               <p className="text-sm text-muted-foreground">{t(`wait.${reason}`)}</p>

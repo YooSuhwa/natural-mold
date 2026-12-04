@@ -1,3 +1,4 @@
+import { roomHandoff } from './room-handoff'
 import { z } from 'zod'
 
 export type { RoomCommand, RoomCommandReceipt } from './room-command'
@@ -123,6 +124,7 @@ export const roomAssignment = z.strictObject({
   canPublish: z.boolean(),
   canRetry: z.boolean(),
   canHandoff: optional(z.boolean()),
+  handoff: optional(roomHandoff),
   canFollowup: z.boolean().default(false),
 })
 

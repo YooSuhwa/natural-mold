@@ -9287,6 +9287,8 @@
       "peerDone": "Reply received",
       "peerLate": "Late reply",
       "handoff": {
+        "source": "Sources for {purpose}",
+        "resultNumber": "Result {number}",
         "materials": "Other published results to include",
         "action": "Hand off result",
         "recipient": "Next assignee",

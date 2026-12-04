@@ -180,6 +180,7 @@ async def project_assignment(
             )
         )
     )
+    from app.services.room_handoffs import visible_handoff
     from app.services.room_peer_summary import peer_exchanges
 
     exchanges = await peer_exchanges(db, actor, scope, attempt, request) if work.has_text else []
@@ -204,6 +205,7 @@ async def project_assignment(
         wait_reason=reason,
         assignee=scope.directory.author("agent", attempt.agent_id),
         peer_exchanges=exchanges,
+        handoff=await visible_handoff(db, actor, attempt, scope.authz) if detail else None,
         detail_allowed=detail,
         can_cancel=can_cancel,
         can_retry=can_retry,

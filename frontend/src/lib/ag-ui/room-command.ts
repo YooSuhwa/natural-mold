@@ -1,3 +1,4 @@
+import { roomHandoff } from './room-handoff'
 import type { BaseEvent, RunAgentInput } from '@ag-ui/core'
 import { lastValueFrom, take, timeout, toArray, type Observable } from 'rxjs'
 import { z } from 'zod'
@@ -98,17 +99,7 @@ const commandSchema = z.discriminatedUnion('operation', [
   }),
   z.strictObject({
     operation: z.literal('room_assign'),
-    handoff: z
-      .strictObject({
-        resultId: id,
-        version: z.number().int().positive(),
-        materials: z
-          .array(z.strictObject({ resultId: id, version: z.number().int().positive() }))
-          .max(15)
-          .optional(),
-        purpose: z.enum(['investigate', 'draft', 'review', 'aggregate']),
-      })
-      .optional(),
+    handoff: roomHandoff.optional(),
     taskId: id,
     expectedAssignmentId: id.nullable(),
     agentId: id,

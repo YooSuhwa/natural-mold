@@ -58847,6 +58847,48 @@
       "title": "RoomGrantResult",
       "type": "object"
     },
+    "RoomHandoff": {
+      "additionalProperties": false,
+      "properties": {
+        "materials": {
+          "default": [],
+          "items": {
+            "$ref": "#/components/schemas/RoomResultReference"
+          },
+          "maxItems": 15,
+          "title": "Materials",
+          "type": "array"
+        },
+        "purpose": {
+          "enum": [
+            "investigate",
+            "draft",
+            "review",
+            "aggregate"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        },
+        "resultId": {
+          "format": "uuid",
+          "title": "Resultid",
+          "type": "string"
+        },
+        "version": {
+          "maximum": 2147483647.0,
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "resultId",
+        "version",
+        "purpose"
+      ],
+      "title": "RoomHandoff",
+      "type": "object"
+    },
     "RoomHistoryPage": {
       "additionalProperties": false,
       "properties": {
@@ -59494,6 +59536,28 @@
       "title": "RoomReadWindow",
       "type": "object"
     },
+    "RoomResultReference": {
+      "additionalProperties": false,
+      "properties": {
+        "resultId": {
+          "format": "uuid",
+          "title": "Resultid",
+          "type": "string"
+        },
+        "version": {
+          "maximum": 2147483647.0,
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "resultId",
+        "version"
+      ],
+      "title": "RoomResultReference",
+      "type": "object"
+    },
     "RoomRosterEntry": {
       "properties": {
         "avatarColor": {
@@ -59920,6 +59984,16 @@
           "default": false,
           "title": "Detailallowed",
           "type": "boolean"
+        },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomHandoff"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "id": {
           "format": "uuid",

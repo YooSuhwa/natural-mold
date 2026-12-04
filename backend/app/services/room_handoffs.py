@@ -64,6 +64,24 @@ async def handoff_command(db: AsyncSession, assignment: RoomAssignment) -> RoomW
     return command if command and "handoff" in command.snapshot else None
 
 
+async def visible_handoff(
+    db: AsyncSession, actor: OrgContext, assignment: RoomAssignment, authz: AuthzService
+) -> RoomHandoff | None:
+    command = await handoff_command(db, assignment)
+    if command is None or command.actor_user_id != actor.user_id:
+        return None
+    handoff = RoomHandoff.model_validate(command.snapshot["handoff"])
+    for ref in (handoff, *handoff.materials):
+        result = await resolve_public_result_reply(
+            db, actor, assignment.room_id, ref.result_id, authz=authz
+        )
+        if result is None or result.version != ref.version or result.audience != "room":
+            return None
+        if ref is handoff and result.assignment_id != command.expected_assignment_id:
+            return None
+    return handoff
+
+
 async def checked_handoff(
     db: AsyncSession,
     actor: OrgContext,

@@ -8,6 +8,7 @@ from pydantic.alias_generators import to_camel
 
 from app.schemas.room import RoomTimestamp
 from app.schemas.room_authors import RoomRosterEntry, RoomTimelineAuthor
+from app.schemas.room_handoff import RoomHandoff
 
 
 class _TimelineModel(BaseModel):
@@ -59,6 +60,7 @@ class RoomTimelineAssignment(_TimelineModel):
     can_cancel: bool = False
     can_publish: bool = False
     can_retry: bool = False
+    handoff: RoomHandoff | None = Field(default=None, exclude_if=lambda value: value is None)
     can_handoff: bool = Field(default=False, exclude_if=lambda value: not value)
     can_followup: bool = False
 

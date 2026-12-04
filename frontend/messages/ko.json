@@ -9287,6 +9287,8 @@
       "peerDone": "회신 완료",
       "peerLate": "늦은 회신",
       "handoff": {
+        "source": "{purpose}에 사용한 선행 결과",
+        "resultNumber": "결과 {number}",
         "materials": "함께 전달할 공개 결과",
         "action": "결과 인계",
         "recipient": "다음 담당자",
