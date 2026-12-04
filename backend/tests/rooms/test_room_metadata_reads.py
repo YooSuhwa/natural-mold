@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -19,6 +20,7 @@ from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.migrations.org_authz_v1.contracts import ORG, TENANT
 from app.models.organization import Tenant
 from app.models.room import Room, RoomInstructionVersion, RoomMemberPeriod
+from app.models.room_automation import RoomAutomation
 from app.models.room_journal import RoomCommandReceipt
 from app.schemas.conversation_gate import (
     SETTINGS_KEY,
@@ -27,7 +29,7 @@ from app.schemas.conversation_gate import (
     DetectionAction,
     GateMode,
 )
-from app.services import room_file_objects
+from app.services import room_automations, room_file_objects
 from app.services.tenants.versioning import bump_timestamp
 from app.storage.object_store import LocalObjectStore
 from tests.authz.d04_support import allow
@@ -68,6 +70,40 @@ async def _created_room(
     created = await client.post(ROOMS, json=payload, headers=member.headers())
     assert created.status_code == 201, created.text
     return await db.get_one(Room, UUID(created.json()["id"])), payload
+
+
+async def test_automation_labels_follow_current_policy_and_revocation_remains_available(
+    db: AsyncSession,
+) -> None:
+    fixture = await make_direct_work(db)
+    actor, room_id = fixture.actor, fixture.room.id
+    row = RoomAutomation(
+        id=uuid4(),
+        room_id=room_id,
+        org_id=actor.org_id,
+        tenant_id=actor.tenant_id,
+        user_id=actor.user_id,
+        member_period_id=fixture.period.id,
+        room_agent_id=uuid4(),
+        agent_id=fixture.agents[0].id,
+        kind="webhook",
+        status="active",
+        name=PRIVATE,
+        instruction_encrypted="fixture",
+        consent_digest="fixture",
+        allowed_credential_ids=[],
+        max_cost_usd=Decimal("1"),
+    )
+    db.add(row)
+    await db.commit()
+    await _policy(db, tenant_id=actor.tenant_id)
+    [shown] = await room_automations.list_owned(db, actor, room_id, fixture.authz)
+    assert shown.name == "[이메일]"
+    await _policy(db, tenant_id=actor.tenant_id, action="block")
+    [blocked] = await room_automations.list_owned(db, actor, room_id, fixture.authz)
+    assert blocked.name is None
+    stopped = await room_automations.stop(db, actor, room_id, row.id, fixture.authz)
+    assert stopped.status == "revoked" and stopped.name is None
 
 
 async def test_empty_room_activity_is_opt_in(

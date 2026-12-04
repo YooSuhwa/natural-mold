@@ -328,7 +328,11 @@ ENTRIES = {
         "assignment", "room_execution_period",
         "Return occurrence anchors only to the original owner in their original membership period.",
     ),
-    "services.room_automations.list_owned": (
+    "services.room_automations.stop": (
+        "assignment", "room_execution_period",
+        "Require the original owner and membership period when stopping a Room grant.",
+    ),
+    "services.room_automations.list_owned.snapshot": (
         "assignment", "room_execution_period",
         "Scope grants to their original owner, organization, and membership period.",
     ),

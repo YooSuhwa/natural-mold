@@ -41,6 +41,7 @@
     "instruction": "담당자에게 보낼 요청",
     "budget": "실행 한 건의 비용 한도(USD)",
     "connections": "이 작업에 허용할 연결",
+    "connectionId": "연결 {id}",
     "noConnections": "이 작업에는 연결이 필요하지 않습니다.",
     "required": " (필수)",
     "kind": "시작 방식",

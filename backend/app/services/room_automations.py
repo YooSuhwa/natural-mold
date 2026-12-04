@@ -44,6 +44,7 @@ from app.services.room_automation_grants import (
 from app.services.room_journal import claim_command, command_digests, finish_command
 from app.services.room_message_command_access import authorize_message_command
 from app.services.room_message_commands import apply_message, prepare_message
+from app.services.room_metadata_reads import publish_room_labels
 
 
 def token_hash(token: str) -> str:
@@ -53,19 +54,27 @@ def token_hash(token: str) -> str:
 async def list_owned(
     db: AsyncSession, actor: OrgContext, room_id: UUID, authz: AuthzService
 ) -> list[RoomAutomationView]:
-    await authorize_room(db, actor, room_id, "can_manage_work", authz=authz)
-    rows = await db.scalars(
-        select(RoomAutomation)
-        .where(
-            private_scope_predicate(RoomAutomation, actor),
-            RoomAutomation.room_id == room_id,
-            RoomAutomation.member_period_id.in_(
-                room_execution_period(actor, room_id, multiplayer=rooms_multiplayer(authz))
-            ),
+    async def snapshot() -> list[RoomAutomationView]:
+        await authorize_room(db, actor, room_id, "can_manage_work", authz=authz)
+        rows = await db.scalars(
+            select(RoomAutomation)
+            .where(
+                private_scope_predicate(RoomAutomation, actor),
+                RoomAutomation.room_id == room_id,
+                RoomAutomation.member_period_id.in_(
+                    room_execution_period(actor, room_id, multiplayer=rooms_multiplayer(authz))
+                ),
+            )
+            .order_by(RoomAutomation.created_at, RoomAutomation.id)
+            .execution_options(populate_existing=True)
         )
-        .order_by(RoomAutomation.created_at, RoomAutomation.id)
-    )
-    return [RoomAutomationView.model_validate(row) for row in rows]
+        return [RoomAutomationView.model_validate(row) for row in rows]
+
+    before = await snapshot()
+    async with publish_room_labels(db, actor, [row.name for row in before]) as labels:
+        if before != await snapshot():
+            raise grant_error()
+        return [row.model_copy(update={"name": labels[row.name]}) for row in before]
 
 
 async def fixed_agents(
@@ -173,7 +182,10 @@ async def create(
     )
     db.add(row)
     await db.flush()
-    return CreatedRoomAutomation(automation=RoomAutomationView.model_validate(row), token=key)
+    return CreatedRoomAutomation(
+        automation=RoomAutomationView.model_validate(row).model_copy(update={"name": None}),
+        token=key,
+    )
 
 
 async def stop(
@@ -187,6 +199,9 @@ async def stop(
             private_scope_predicate(RoomAutomation, actor),
             RoomAutomation.id == automation_id,
             RoomAutomation.room_id == room_id,
+            RoomAutomation.member_period_id.in_(
+                room_execution_period(actor, room_id, multiplayer=rooms_multiplayer(authz))
+            ),
         )
         .with_for_update()
     )
@@ -195,7 +210,7 @@ async def stop(
     row.status = "revoked" if row.kind == "webhook" else "paused"
     row.next_fire_at = row.token_hash = None
     await db.flush()
-    return RoomAutomationView.model_validate(row)
+    return RoomAutomationView.model_validate(row).model_copy(update={"name": None})
 
 
 async def locate_webhook(automation_id: UUID, bearer: str) -> OrgContext:

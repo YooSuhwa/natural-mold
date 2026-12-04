@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.room_access import authorize_room, room_not_found
 from app.authz.room_execution_actor import load_room_work_actor, require_room_writable
+from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
 from app.chat_recovery.identity import recovery_digest
 from app.exceptions import AppError
@@ -18,6 +19,7 @@ from app.models.room_automation import RoomAutomation, RoomAutomationEvent
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.schemas.room_automation import RoomConnectionOption, RoomTiming
 from app.security.ag_ui_delivery_envelope import DeliveryIdentity
+from app.services.room_metadata_reads import publish_room_labels
 from app.services.room_work_consent import room_connection_terms
 from app.workflows.starts import check_timing, next_fire
 
@@ -78,14 +80,29 @@ async def _connection_terms(
 async def connection_options(
     db: AsyncSession, actor: OrgContext, room_id: UUID, agent_id: UUID, authz: AuthzService
 ) -> list[RoomConnectionOption]:
-    _, _, terms = await _connection_terms(db, actor, room_id, agent_id, None, authz)
-    eligible, required = _select_connections(terms, actor, None)
-    rows = await db.execute(
-        select(Credential.id, Credential.name)
-        .where(Credential.id.in_(eligible | required), Credential.tenant_id == actor.tenant_id)
-        .order_by(Credential.name, Credential.id)
-    )
-    return [RoomConnectionOption(id=key, name=name, required=key in required) for key, name in rows]
+    async def snapshot() -> tuple[UUID, UUID, list[RoomConnectionOption]]:
+        period, roster, terms = await _connection_terms(db, actor, room_id, agent_id, None, authz)
+        eligible, required = _select_connections(terms, actor, None)
+        rows = await db.execute(
+            select(Credential.id, Credential.name)
+            .where(Credential.id.in_(eligible | required), Credential.tenant_id == actor.tenant_id)
+            .order_by(Credential.name, Credential.id)
+        )
+        return (
+            period,
+            roster,
+            [
+                RoomConnectionOption(id=key, name=name, required=key in required)
+                for key, name in rows
+            ],
+        )
+
+    before = await snapshot()
+    options = before[2]
+    async with publish_room_labels(db, actor, [row.name for row in options]) as labels:
+        if before != await snapshot():
+            raise grant_error()
+        return [row.model_copy(update={"name": labels[row.name]}) for row in options]
 
 
 def _select_connections(
@@ -160,9 +177,14 @@ async def execution_grant(
             event.id == request.automation_event_id,
             event.room_id == request.room_id,
             RoomAutomation.room_id == request.room_id,
-            RoomAutomation.tenant_id == request.tenant_id,
-            RoomAutomation.org_id == request.org_id,
-            RoomAutomation.user_id == request.requester_user_id,
+            private_scope_predicate(
+                RoomAutomation,
+                OrgContext(
+                    tenant_id=request.tenant_id,
+                    org_id=request.org_id,
+                    user_id=request.requester_user_id,
+                ),
+            ),
             RoomAutomation.member_period_id == request.member_period_id,
             RoomAutomation.room_agent_id == assignment.room_agent_id,
             RoomAutomation.agent_id == assignment.agent_id,

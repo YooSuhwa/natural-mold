@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class RoomConnectionOption(BaseModel):
     id: UUID
-    name: str
+    name: str | None
     required: bool
 
 
@@ -47,7 +47,7 @@ class RoomAutomationView(BaseModel):
     id: UUID
     room_id: UUID
     agent_id: UUID
-    name: str
+    name: str | None
     kind: Literal["schedule", "webhook"]
     status: Literal["active", "paused", "finished", "revoked"]
     next_fire_at: datetime | None

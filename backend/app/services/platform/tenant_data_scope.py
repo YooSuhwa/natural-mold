@@ -49,6 +49,10 @@ SECRET_COLUMNS: Final[Mapping[str, frozenset[str]]] = {
     "conversation_runs": frozenset({"owner_token"}),
     # Company export has no recipient-specific room content authorization.
     "rooms": frozenset({"name", "purpose"}),
+    "room_automations": frozenset(
+        {"name", "token_hash", "consent_digest", "allowed_credential_ids", "schedule"}
+    ),
+    "room_automation_events": frozenset({"key_digest"}),
     "room_agents": frozenset({"agent_name_snapshot"}),
     "room_instruction_versions": frozenset({"body", "body_digest"}),
     "room_progress_sources": frozenset({"prefix_digest"}),

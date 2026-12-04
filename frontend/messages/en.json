@@ -41,6 +41,7 @@
     "instruction": "Instruction for the agent",
     "budget": "Cost limit per run (USD)",
     "connections": "Connections allowed for this work",
+    "connectionId": "Connection {id}",
     "noConnections": "No connections are required for this work.",
     "required": " (required)",
     "kind": "Start from",

@@ -1,6 +1,7 @@
 """Publish room settings to a current member under the company's current output policy."""
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -164,6 +165,18 @@ async def _require_policy(
     current = await _policy(db, actor)
     if (inspected.version if inspected else None) != (current.version if current else None):
         raise GateRejected(GateReason.STALE_POLICY)
+
+
+@asynccontextmanager
+async def publish_room_labels(
+    db: AsyncSession, actor: OrgContext, names: Sequence[str | None]
+) -> AsyncIterator[dict[str | None, str | None]]:
+    """Inspect a read snapshot off-connection; the caller rechecks its source before delivery."""
+    policy = await _policy(db, actor)
+    await db.commit()
+    labels = {name: await _text(policy, name) for name in dict.fromkeys(names)}
+    yield labels
+    await _require_policy(db, actor, policy)
 
 
 async def room_detail(

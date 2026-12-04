@@ -21,14 +21,14 @@ type Kind = 'schedule' | 'webhook'
 type Automation = {
   id: string
   agent_id: string
-  name: string
+  name: string | null
   kind: Kind
   status: 'active' | 'paused' | 'finished' | 'revoked'
   max_cost_usd: string
   next_fire_at: string | null
 }
 type Occurrence = { automation_id: string; occurrence_id: string; message_id: string }
-type Connection = { id: string; name: string; required: boolean }
+type Connection = { id: string; name: string | null; required: boolean }
 type Created = { automation: Automation; token: string | null }
 
 export function RoomAutomations({ roomId }: { roomId: string }) {
@@ -177,7 +177,7 @@ function RoomTriggers({ roomId }: { roomId: string }) {
                     )
                   }
                 />
-                {c.name}
+                {c.name ?? t('connectionId', { id: c.id.slice(0, 8) })}
                 {c.required && t('required')}
               </label>
             ))}
@@ -245,7 +245,7 @@ function RoomTriggers({ roomId }: { roomId: string }) {
           {data.triggers.map((a) => (
             <li className="flex items-center gap-3 py-2" key={a.id}>
               <span>
-                {a.name} · {t(a.kind)} · {t(a.status)}
+                {a.name ? a.name + ' · ' : ''} {t(a.kind)} · {t(a.status)}
               </span>
               {a.next_fire_at && (
                 <time dateTime={a.next_fire_at}>{new Date(a.next_fire_at).toLocaleString()}</time>
@@ -274,7 +274,9 @@ function RoomTriggers({ roomId }: { roomId: string }) {
                 className="underline"
                 href={'/projects/' + roomId + '?thread=' + r.message_id + '&msg=' + r.message_id}
               >
-                {data.triggers.find((a) => a.id === r.automation_id)?.name} · {t('open')}
+                {[data.triggers.find((a) => a.id === r.automation_id)?.name, t('open')]
+                  .filter(Boolean)
+                  .join(' · ')}
               </Link>
             </li>
           ))}
