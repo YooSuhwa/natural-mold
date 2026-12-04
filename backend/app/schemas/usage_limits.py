@@ -2,14 +2,35 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.org_usage import UsageTotals
 
 LimitScope = Literal["tenant", "org", "user", "agent"]
+
+
+SpendAmount = Annotated[Decimal, Field(ge=0, max_digits=20, decimal_places=8)]
+
+
+class MemberDefaults(BaseModel):
+    week: Decimal | None
+    month: Decimal | None
+
+
+class OrgMemberDefaultUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_member_limit: SpendAmount | None = None
+    default_member_weekly_limit: SpendAmount | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one member limit")
+        return self
 
 
 class UsageLimitView(BaseModel):
@@ -25,6 +46,11 @@ class UsageLimitView(BaseModel):
     id: UUID
     org_id: UUID | None = None
     monthly_spend_limit: Decimal | None = None
+    weekly_spend_limit: Decimal | None = None
+    weekly_effective_limit: Decimal | None = None
+    default_member_weekly_limit: Decimal | None = None
+    member_defaults: MemberDefaults | None = Field(default=None, exclude_if=lambda v: v is None)
+    weekly_limits_writable: bool | None = Field(default=None, exclude_if=lambda v: v is None)
     effective_limit: Decimal | None = None
     used: Decimal
     remaining: Decimal | None = None
@@ -39,6 +65,12 @@ class UsageLimitView(BaseModel):
     request_rate_limit: int | None = None
 
 
+class OrgPolicyLimitView(UsageLimitView):
+    """Editable organization policy, including an explicit null when uncapped."""
+
+    member_default_cap: Decimal | None
+
+
 class UsageLimitUpdate(BaseModel):
     """A full replacement of the scope's limits; omitted fields keep their value.
 
@@ -48,7 +80,8 @@ class UsageLimitUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    monthly_spend_limit: Decimal | None = Field(default=None, ge=0, max_digits=20, decimal_places=8)
+    monthly_spend_limit: SpendAmount | None = None
+    weekly_spend_limit: SpendAmount | None = None
     default_member_limit: Decimal | None = Field(
         default=None, ge=0, max_digits=20, decimal_places=8
     )

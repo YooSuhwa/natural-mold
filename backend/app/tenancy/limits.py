@@ -46,9 +46,12 @@ CACHE_SECONDS: Final = 10.0
 NEAR_PERCENT: Final = Decimal(80)
 _CACHE: OrderedDict[Subject, tuple[float, tuple[LimitState, ...]]] = OrderedDict()
 _CACHE_LIMIT: Final = 4096
+_cache_generation = 0
 
 
 def reset_cache() -> None:
+    global _cache_generation
+    _cache_generation += 1
     _CACHE.clear()
 
 
@@ -78,7 +81,11 @@ class UsageLimits:
         now = time.monotonic()
         if cached is not None and now - cached[0] < CACHE_SECONDS:
             return cached[1]
+        generation = _cache_generation
         states = await limit_states(db, subject)
+        if generation != _cache_generation:
+            # A local policy commit invalidated this in-flight read.
+            return states
         if _near(states):
             _CACHE.pop(subject, None)  # ≥ 80%: every check reads fresh aggregates
             return states

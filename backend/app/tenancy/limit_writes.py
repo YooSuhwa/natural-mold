@@ -25,14 +25,21 @@ from app.authz.error_codes import authorization_error
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
 from app.authz.usage_limit_access import LimitTarget
 from app.authz.usage_limit_queries import org_member
-from app.exceptions import ValidationError
+from app.config import settings
+from app.exceptions import ConflictError, ValidationError
 from app.models.agent import Agent
 from app.models.organization import Organization, Tenant
-from app.schemas.usage_limits import UsageLimitUpdate, UsageLimitView
+from app.schemas.usage_limits import OrgMemberDefaultUpdate, UsageLimitUpdate, UsageLimitView
 from app.services import audit_service
 from app.services.tenants.versioning import bump_timestamp, require_current_version
-from app.tenancy.limit_settings import COMPANY_ONLY, limit_view, parent_of, require_within
-from app.tenancy.limits import reset_cache
+from app.tenancy.limit_settings import (
+    COMPANY_ONLY,
+    limit_view,
+    member_cap,
+    parent_of,
+    require_within,
+)
+from app.tenancy.limit_usage import decimal_limit
 
 _TARGET_TYPES = {"tenant": "tenant", "org": "organization", "user": "user", "agent": "agent"}
 
@@ -77,9 +84,17 @@ async def _lock(write: LimitWrite, target: LimitTarget) -> _Locked:
         )
         if agent is None:
             raise authorization_error("not_found")
-    found = _Locked(locked.tenant, org, agent)
-    require_current_version(_version(target, found), write.expected_version)
-    return found
+    return _Locked(locked.tenant, org, agent)
+
+
+def _check_write(
+    write: LimitWrite, target: LimitTarget, rows: _Locked, weekly: Decimal | None
+) -> None:
+    if weekly is not None and not settings.weekly_limit_writes_enabled:
+        raise ConflictError(
+            "weekly_limits_not_enabled", "주간 한도 설정이 아직 활성화되지 않았습니다."
+        )
+    require_current_version(_version(target, rows), write.expected_version)
 
 
 def _version(target: LimitTarget, rows: _Locked) -> datetime:
@@ -115,11 +130,17 @@ async def _snapshot(db: AsyncSession, target: LimitTarget, rows: _Locked) -> dic
         return {
             "monthly_spend_limit": _text(rows.org.monthly_spend_limit),
             "default_member_limit": _text(rows.org.settings.get("default_member_limit")),
+            "default_member_weekly_limit": _text(
+                rows.org.settings.get("default_member_weekly_limit")
+            ),
         }
     member = await org_member(db, rows.org.id, target.scope_id)
     if member is None:
         raise authorization_error("not_found")
-    return {"monthly_spend_limit": _text(member.monthly_spend_limit)}
+    return {
+        "monthly_spend_limit": _text(member.monthly_spend_limit),
+        "weekly_spend_limit": _text(member.weekly_spend_limit),
+    }
 
 
 async def _audit(
@@ -156,6 +177,7 @@ async def _apply(write: LimitWrite, target: LimitTarget, payload: UsageLimitUpda
     db, sent, spend = write.db, payload.model_fields_set, payload.monthly_spend_limit
     if "monthly_spend_limit" in sent:
         require_within(target, spend, parent_of(target, rows.tenant, rows.org))
+    _check_write(write, target, rows, payload.weekly_spend_limit)
     before = await _snapshot(db, target, rows)
     if target.scope == "tenant":
         dumped = payload.model_dump(mode="json")
@@ -166,17 +188,19 @@ async def _apply(write: LimitWrite, target: LimitTarget, payload: UsageLimitUpda
         rows.agent.monthly_spend_limit = spend
     elif "monthly_spend_limit" in sent and target.scope == "org" and rows.org is not None:
         rows.org.monthly_spend_limit = spend
-    elif "monthly_spend_limit" in sent and rows.org is not None:
+    elif target.scope == "user" and rows.org is not None:
         member = await org_member(db, rows.org.id, target.scope_id)
         if member is None:
             raise authorization_error("not_found")
-        member.monthly_spend_limit = spend
+        if "monthly_spend_limit" in sent and member.monthly_spend_limit != spend:
+            member.monthly_spend_limit = spend
+        if "weekly_spend_limit" in sent and member.weekly_spend_limit != payload.weekly_spend_limit:
+            member.weekly_spend_limit = payload.weekly_spend_limit
     after = await _snapshot(db, target, rows)
     if after != before:
         _bump(target, rows)
         await _audit(write, target, before, after)
     await db.flush()
-    reset_cache()
 
 
 async def save_limits(
@@ -184,28 +208,41 @@ async def save_limits(
 ) -> UsageLimitView:
     if target.scope != "tenant":
         _reject_fields(payload, COMPANY_ONLY)
+    if target.scope != "user":
+        _reject_fields(payload, ("weekly_spend_limit",))
     _reject_fields(payload, ("default_member_limit",))  # organization policy: /orgs/{id}/limits
     await _apply(write, target, payload)
     return await limit_view(write.db, target)
 
 
 async def save_default_member_limit(
-    write: LimitWrite, target: LimitTarget, value: Decimal | None
+    write: LimitWrite, target: LimitTarget, payload: OrgMemberDefaultUpdate
 ) -> UsageLimitView:
     """The organization policy ``default_member_limit`` (S08, ``can_manage_policy``)."""
     rows = await _lock(write, target)
     if rows.org is None:
         raise authorization_error("not_found")
-    member_target = LimitTarget("user", target.scope_id, target.tenant_id, rows.org.id)
-    require_within(member_target, value, parent_of(member_target, rows.tenant, rows.org))
+    org = rows.org
+    if "default_member_limit" in payload.model_fields_set:
+        require_within(
+            LimitTarget("user", target.scope_id, target.tenant_id, org.id),
+            payload.default_member_limit,
+            member_cap(rows.tenant, org),
+        )
+    _check_write(write, target, rows, payload.default_member_weekly_limit)
     before = await _snapshot(write.db, target, rows)
-    rows.org.settings = {**rows.org.settings, "default_member_limit": _text(value)}
+    changes = {
+        key: None if value is None else format(value, "f")
+        for key, value in payload.model_dump(exclude_unset=True).items()
+        if decimal_limit(org.settings.get(key)) != value
+    }
+    if changes:
+        org.settings = {**org.settings, **changes}
     after = await _snapshot(write.db, target, rows)
     if after != before:
         _bump(target, rows)
         await _audit(write, target, before, after)
     await write.db.flush()
-    reset_cache()
     return await limit_view(write.db, target)
 
 
