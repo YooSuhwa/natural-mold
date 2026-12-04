@@ -156,6 +156,13 @@ async def _delivery(
         return None
     visible = await db.scalar(
         select(RoomMessageVersion.id)
+        .where(
+            ~select(RoomRequest.id)
+            .where(
+                RoomRequest.id == attempt.request_id, RoomRequest.automation_event_id.is_not(None)
+            )
+            .exists()
+        )
         .join(
             RoomMessage,
             (RoomMessageVersion.message_id == RoomMessage.id)

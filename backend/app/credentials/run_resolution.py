@@ -241,6 +241,13 @@ class RunCredentialResolver:
         return True
 
     async def _open(self, credential: Credential) -> dict[str, Any] | None:
+        from app.authz.room_execution_context import RoomExecutionContext
+
+        context = self.subject.context
+        if isinstance(context, RoomExecutionContext):
+            allowed = context.allowed_connections
+            if allowed is not None and credential.id not in allowed:
+                raise subject_mismatch()
         if credential.id not in self._opened:
             try:
                 self._opened[credential.id] = await (

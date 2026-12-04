@@ -149,7 +149,7 @@ async def authorize_task_control(
             RoomRequest.org_id == actor.org_id,
         )
     )
-    if request is None:
+    if request is None or (request.automation_event_id and not isinstance(command, RoomCancel)):
         raise room_not_found()
     post = await require_room_work_audience(
         db, actor, room_id, RoomPostAudience(request.message_id), authz=authz

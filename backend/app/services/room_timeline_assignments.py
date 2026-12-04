@@ -127,7 +127,8 @@ async def project_assignment(
     )
     message = work.message
     can_retry = bool(
-        live
+        not request.automation_event_id
+        and live
         and room_text_commands_available()
         and detail
         and message.current_version

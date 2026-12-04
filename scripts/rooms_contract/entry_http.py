@@ -81,6 +81,8 @@ AUDIT_ACTIVITY = {
 
 # In addition to the native command, the directory and ACL routes accept these writes.
 ROOM_MANAGEMENT_WRITES = {
+    ("POST", "/api/rooms/{room_id}/automations"),
+    ("POST", "/api/rooms/{room_id}/automations/{automation_id}/stop"),
     ("POST", "/api/rooms"),
     ("PATCH", "/api/rooms/{room_id}"),
     ("DELETE", "/api/rooms/{room_id}"),
@@ -119,6 +121,10 @@ def room_reads(app: FastAPI) -> set[str]:
 
 # Include binary, opaque, and identifier-free responses as well as typed projections.
 ROOM_READ_PATHS = {
+    "/api/rooms/{room_id}/automations",
+    "/api/rooms/{room_id}/automations/agents",
+    "/api/rooms/{room_id}/automations/agents/{agent_id}/connections",
+    "/api/rooms/{room_id}/automations/occurrences",
     "/api/rooms",
     "/api/rooms/{room_id}",
     "/api/rooms/{room_id}/agent-candidates",

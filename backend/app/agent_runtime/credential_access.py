@@ -16,11 +16,7 @@ class AgentCredentialAccess:
     @property
     def allowed_connections(self) -> frozenset[UUID] | None:
         ctx = self.context
-        if isinstance(ctx, RoomExecutionContext) and ctx.automation_event_id is not None:
-            return frozenset(
-                UUID(raw) for raw in (ctx.allowed_connection_ids or "").split(",") if raw
-            )
-        return None
+        return ctx.allowed_connections if isinstance(ctx, RoomExecutionContext) else None
 
     def permits_connection(self, credential_id: UUID) -> bool:
         allowed = self.allowed_connections

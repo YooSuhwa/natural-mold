@@ -51,9 +51,18 @@ function RoomLoading() {
 }
 
 function RoomActions({ room, showTransfer }: { room: RoomGovernance; showTransfer: boolean }) {
+  const t = useTranslations('roomAutomation')
   return (
     <>
       <RoomListLink />
+      {!room.archived_at && room.permissions.includes('can_manage_work') && (
+        <Link
+          href={'/always-on/' + room.id}
+          className={buttonVariants({ variant: 'outline', size: 'sm' })}
+        >
+          {t('title')}
+        </Link>
+      )}
       {showTransfer && !room.archived_at && room.permissions.includes('can_govern') && (
         <RoomGovernanceTransfer roomId={room.id} />
       )}

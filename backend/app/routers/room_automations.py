@@ -18,9 +18,11 @@ from app.schemas.room_automation import (
     RoomAutomationCreate,
     RoomAutomationReceipt,
     RoomAutomationView,
+    RoomConnectionOption,
     RoomSignal,
 )
 from app.services import room_automations
+from app.services.room_automation_grants import connection_options
 
 router = APIRouter(tags=["rooms"])
 MANAGE = RES("room", "can_manage_work", param="room_id", min_visible="can_view")
@@ -29,6 +31,28 @@ Actor = Annotated[OrgContext, Depends(get_org_context)]
 Authz = Annotated[AuthzService, Depends(request_authz_service)]
 Csrf = Annotated[None, Depends(verify_csrf)]
 PATH = "/api/rooms/{room_id}/automations"
+
+
+@router.get(PATH + "/agents")
+@authz_policy(MANAGE)
+async def room_automation_agents(room_id: UUID, db: DB, actor: Actor, authz: Authz) -> list[UUID]:
+    return await room_automations.fixed_agents(db, actor, room_id, authz)
+
+
+@router.get(PATH + "/occurrences")
+@authz_policy(MANAGE)
+async def room_automation_occurrences(
+    room_id: UUID, db: DB, actor: Actor, authz: Authz
+) -> list[RoomAutomationReceipt]:
+    return await room_automations.recent_occurrences(db, actor, room_id, authz)
+
+
+@router.get(PATH + "/agents/{agent_id}/connections")
+@authz_policy(MANAGE)
+async def room_automation_connections(
+    room_id: UUID, agent_id: UUID, db: DB, actor: Actor, authz: Authz
+) -> list[RoomConnectionOption]:
+    return await connection_options(db, actor, room_id, agent_id, authz)
 
 
 @router.get(PATH)

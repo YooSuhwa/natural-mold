@@ -13,9 +13,10 @@ from app.authz.room_execution_actor import load_room_work_actor, require_room_wr
 from app.authz.service import AuthzService
 from app.chat_recovery.identity import recovery_digest
 from app.exceptions import AppError
+from app.models.credential import Credential
 from app.models.room_automation import RoomAutomation, RoomAutomationEvent
 from app.models.room_work import RoomAssignment, RoomRequest
-from app.schemas.room_automation import RoomTiming
+from app.schemas.room_automation import RoomConnectionOption, RoomTiming
 from app.security.ag_ui_delivery_envelope import DeliveryIdentity
 from app.services.room_work_consent import room_connection_terms
 from app.workflows.starts import check_timing, next_fire
@@ -55,15 +56,14 @@ def normalize_schedule(timing: RoomTiming) -> RoomTiming:
     )
 
 
-async def grant_terms(
+async def _connection_terms(
     db: AsyncSession,
     actor: OrgContext,
     room_id: UUID,
     agent_id: UUID,
-    allowed: set[UUID],
-    budget: Decimal,
+    budget: Decimal | None,
     authz: AuthzService,
-) -> tuple[UUID, UUID, str]:
+) -> tuple[UUID, UUID, dict[str, object]]:
     await authorize_room(db, actor, room_id, "can_manage_work", authz=authz)
     state = await load_room_work_actor(db, actor, room_id, agent_id, authz)
     require_room_writable(state)
@@ -72,6 +72,25 @@ async def grant_terms(
     terms = await room_connection_terms(
         db, actor, room_id, state.agent, budget, authz=authz, unattended=True
     )
+    return state.period.id, state.roster.id, terms
+
+
+async def connection_options(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, agent_id: UUID, authz: AuthzService
+) -> list[RoomConnectionOption]:
+    _, _, terms = await _connection_terms(db, actor, room_id, agent_id, None, authz)
+    eligible, required = _select_connections(terms, actor, None)
+    rows = await db.execute(
+        select(Credential.id, Credential.name)
+        .where(Credential.id.in_(eligible | required), Credential.tenant_id == actor.tenant_id)
+        .order_by(Credential.name, Credential.id)
+    )
+    return [RoomConnectionOption(id=key, name=name, required=key in required) for key, name in rows]
+
+
+def _select_connections(
+    terms: dict[str, object], actor: OrgContext, allowed: set[UUID] | None
+) -> tuple[set[UUID], set[UUID]]:
     actors = terms["actors"]
     if not isinstance(actors, list):
         raise grant_error()
@@ -85,7 +104,8 @@ async def grant_terms(
         for model in member["models"]:
             candidates = model["credential_candidates"]
             eligible.update(UUID(candidate["id"]) for candidate in candidates)
-            model["credential_candidates"] = [c for c in candidates if UUID(c["id"]) in allowed]
+            if allowed is not None:
+                model["credential_candidates"] = [c for c in candidates if UUID(c["id"]) in allowed]
             if model["input_unit_price"] is None or model["output_unit_price"] is None:
                 raise grant_error()
             if model is member["models"][0] and candidates and not model["credential_candidates"]:
@@ -98,11 +118,25 @@ async def grant_terms(
                 for c in resource.get("credentials", [])
                 if c.get("credential_id")
             )
+    return eligible, required
+
+
+async def grant_terms(
+    db: AsyncSession,
+    actor: OrgContext,
+    room_id: UUID,
+    agent_id: UUID,
+    allowed: set[UUID],
+    budget: Decimal,
+    authz: AuthzService,
+) -> tuple[UUID, UUID, str]:
+    period, roster, terms = await _connection_terms(db, actor, room_id, agent_id, budget, authz)
+    eligible, required = _select_connections(terms, actor, allowed)
     if not required <= allowed <= eligible | required:
         raise grant_error()
     return (
-        state.period.id,
-        state.roster.id,
+        period,
+        roster,
         recovery_digest(actor.tenant_id, "room-automation-grant", terms),
     )
 

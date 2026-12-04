@@ -15,8 +15,8 @@ from app.authz.service import AuthzService
 from app.exceptions import AppError, ConflictError
 from app.models.room import Room
 from app.models.room_journal import RoomMessageVersion
-from app.models.room_work import RoomMessage
-from app.schemas.room_message_commands import RoomHide, RoomMessageCommand, RoomPost
+from app.models.room_work import RoomMessage, RoomRequest
+from app.schemas.room_message_commands import RoomEdit, RoomHide, RoomMessageCommand, RoomPost
 from app.services.room_membership import room_people
 from app.services.room_message_public_origin import has_public_message_origin
 from app.services.room_reply_anchors import CheckedReply, recheck_reply_anchor
@@ -133,6 +133,14 @@ async def authorize_message_command(
     message, version = current
     await authorize_room(db, actor, room_id, access="read", authz=authz)
     if not await has_public_message_origin(db, message):
+        raise room_not_found()
+    if isinstance(command, RoomEdit) and await db.scalar(
+        select(RoomRequest.id).where(
+            RoomRequest.room_id == room_id,
+            RoomRequest.message_id == message.id,
+            RoomRequest.automation_event_id.is_not(None),
+        )
+    ):
         raise room_not_found()
     own = message.authored_in_period(actor.user_id, period)
     if (isinstance(command, RoomHide) and own) or (not isinstance(command, RoomHide) and not own):

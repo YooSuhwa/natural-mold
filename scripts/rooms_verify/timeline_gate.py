@@ -41,6 +41,8 @@ SCENARIOS = (
     "company_route",
     "company_collaboration",
     "direct_collaboration",
+    "automation",
+    "automation_browser",
     "collaboration_browser",
     "single_candidate",
     "routing_builder",

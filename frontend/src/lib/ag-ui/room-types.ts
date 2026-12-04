@@ -81,6 +81,7 @@ export const roomMessage = z
       .transform((value) => value ?? null),
     author,
     mentions: z.array(author.refine((value) => value.kind === 'user' || value.kind === 'agent')),
+    automationKind: z.enum(['schedule', 'webhook']).optional(),
     canEdit: z.boolean(),
     canDelete: z.boolean(),
     canHide: z.boolean(),

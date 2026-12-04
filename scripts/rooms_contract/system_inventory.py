@@ -316,6 +316,22 @@ ENTRIES = {
         "assignment", "timeline_scope start_plan target_agent_ids",
         "Bind synthesis to the requester's declared agents and current timeline scope.",
     ),
+    "services.room_automation_grants._connection_terms": (
+        "assignment", "load_room_work_actor require_room_writable",
+        "Require a live fixed-owner source, Room enrollment, and explicitly selected connections.",
+    ),
+    "services.room_automations.fire": (
+        "dispatch", "claim_command finish_command require_room_control_workers",
+        "Deduplicate the token-authenticated or scheduled occurrence under the original owner's grant.",
+    ),
+    "services.room_automations.recent_occurrences": (
+        "assignment", "room_execution_period",
+        "Return occurrence anchors only to the original owner in their original membership period.",
+    ),
+    "services.room_automations.list_owned": (
+        "assignment", "room_execution_period",
+        "Scope grants to their original owner, organization, and membership period.",
+    ),
     "services.room_collaboration.participant_pin": (
         "assignment", "load_room_work_actor require_room_writable consent_terms",
         "Bind each candidate's current room membership, company policy and billing identity.",

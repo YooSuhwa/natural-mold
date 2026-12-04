@@ -81,3 +81,4 @@ services.room_work_resume.admit_room_resume	room_context_for_run	db, run.id, act
 services.room_peer_reply.record_child_reply	room_context_for_run	db, peer.parent_run_id, actor=actor, authz=authz	context
 services.room_peer_reply.read_worker_peer_reply	recheck_room_execution	db, context, authz=authz, before_tool=True	validate
 services.room_collaboration.participant_pin	load_room_work_actor	db, actor, request.room_id, agent_id, authz	state
+services.room_automation_grants._connection_terms	load_room_work_actor	db, actor, room_id, agent_id, authz	state

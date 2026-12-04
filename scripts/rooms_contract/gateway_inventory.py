@@ -247,6 +247,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/conversation_gate_admin:update",
     },
     "require_room_control_workers": {
+        "services/room_automations:fire",
         "services/room_request_routing:_assign_selected",
         "conversation_gate/room_text:require_room_text_workers",
         "services/room_followups:prepare_room_followup",
@@ -326,6 +327,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_work_resume:room_parent_admission_policy",
     },
     "read_room_text_policy": {
+        "services/room_automations:create",
         "services/room_handoffs:checked_handoff",
         "services/room_peer_child:current_peer_question",
         "agent_runtime/room_clock_approval:recheck_locked_clock",
@@ -350,6 +352,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_result_recovery:recover_room_result",
     },
     "recheck_room_policy": {
+        "services/room_automations:create",
         "services/room_peer_delegations:admit_peer_question",
         "conversation_gate/room_model_materials:recheck_locked_materials",
         "conversation_gate/room_model_supplements:confirm_supplement_reply",
@@ -438,6 +441,7 @@ EXPECTED: dict[str, set[str]] = {
     # Check the entire persisted field in the current recipient's direction. Snapshot
     # and stream issue cursors for the same viewer, membership period, and disclosure scope.
     "checked_message_text": {
+        "services/room_automations:create",
         "services/room_handoffs:checked_handoff",
         "approvals/room_native_peer:pending_peer_review",
         "services/room_peer_child:peer_execution_text",
@@ -697,6 +701,7 @@ EXPECTED: dict[str, set[str]] = {
     # These opens return private commands or requester-only control decisions.
     # Room approval and connection answers bind their own purpose, attempt and interrupt.
     "DeliveryIdentity": {
+        "services/room_automation_grants:instruction_identity",
         "services/room_peer_child:current_peer_question",
         "services/room_peer_delegations:admit_peer_question",
         "approvals/room_questions:_identity",
@@ -706,6 +711,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
     },
     "open_delivery": {
+        "services/room_automations:fire",
         "services/room_peer_child:current_peer_question",
         "approvals/room_questions:read_sealed_room_answer",
         "approvals/room_waits:load_room_resume",

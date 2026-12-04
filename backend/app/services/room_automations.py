@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command
 from app.authz.room_access import authorize_room, room_not_found, rooms_multiplayer
+from app.authz.room_agent_scope import live_room_agent_predicate
 from app.authz.room_work_provenance_scope import room_execution_period
 from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
@@ -19,6 +20,8 @@ from app.chat_recovery.identity import recovery_digest
 from app.conversation_gate.room_text import read_room_text_policy, require_room_control_workers
 from app.conversation_gate.stream_text import checked_message_text
 from app.database import platform_session
+from app.models.agent import Agent
+from app.models.room import RoomAgent
 from app.models.room_automation import RoomAutomation, RoomAutomationEvent
 from app.models.room_work import RoomRequest
 from app.schemas.room_automation import (
@@ -63,6 +66,60 @@ async def list_owned(
         .order_by(RoomAutomation.created_at, RoomAutomation.id)
     )
     return [RoomAutomationView.model_validate(row) for row in rows]
+
+
+async def fixed_agents(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, authz: AuthzService
+) -> list[UUID]:
+    await authorize_room(db, actor, room_id, "can_manage_work", authz=authz)
+    return list(
+        await db.scalars(
+            select(Agent.id)
+            .join(RoomAgent, live_room_agent_predicate())
+            .where(
+                RoomAgent.room_id == room_id,
+                private_scope_predicate(Agent, actor),
+                Agent.identity_mode == "fixed",
+                Agent.archived_at.is_(None),
+            )
+            .order_by(Agent.id)
+        )
+    )
+
+
+async def recent_occurrences(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, authz: AuthzService
+) -> list[RoomAutomationReceipt]:
+    await authorize_room(db, actor, room_id, "can_manage_work", authz=authz)
+    event = RoomAutomationEvent
+    rows = await db.execute(
+        select(RoomAutomation.id, event.id, RoomRequest.id, RoomRequest.message_id)
+        .select_from(RoomAutomation)
+        .join(event, event.automation_id == RoomAutomation.id)
+        .join(RoomRequest, RoomRequest.automation_event_id == event.id)
+        .where(
+            private_scope_predicate(RoomAutomation, actor),
+            RoomAutomation.room_id == room_id,
+            event.room_id == room_id,
+            RoomRequest.room_id == room_id,
+            RoomRequest.requester_user_id == actor.user_id,
+            RoomRequest.member_period_id == RoomAutomation.member_period_id,
+            RoomAutomation.member_period_id.in_(
+                room_execution_period(actor, room_id, multiplayer=rooms_multiplayer(authz))
+            ),
+        )
+        .order_by(event.created_at.desc(), event.id)
+        .limit(50)
+    )
+    return [
+        RoomAutomationReceipt(
+            automation_id=automation,
+            occurrence_id=occurrence,
+            request_id=request,
+            message_id=message,
+        )
+        for automation, occurrence, request, message in rows
+    ]
 
 
 async def create(

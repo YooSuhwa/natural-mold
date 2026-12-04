@@ -48,6 +48,12 @@ class RoomExecutionContext(OrgContext):
             raise ValueError("room execution authority must be resolved from persisted work")
 
     @property
+    def allowed_connections(self) -> frozenset[UUID] | None:
+        if self.automation_event_id is None:
+            return None
+        return frozenset(UUID(raw) for raw in (self.allowed_connection_ids or "").split(",") if raw)
+
+    @property
     def root_source(self) -> AgentRunSource:
         return (
             AgentRunSource.TRIGGER if self.automation_event_id is not None else AgentRunSource.CHAT

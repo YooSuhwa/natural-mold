@@ -146,6 +146,9 @@ function ProjectedMessage({
                 ))}
               </ul>
             )}
+            {message.automationKind && (
+              <p className="text-xs text-muted-foreground">{t(message.automationKind)}</p>
+            )}
             {message.body !== null && (
               <p
                 data-room-message-body

@@ -364,5 +364,7 @@ async def apply_message(
                     file_version_ids=files,
                     authz=authz,
                 )
+        if automation is not None:
+            result["automationKind"] = automation[1].kind
         result.update(requestId=str(request.id), assignmentIds=[str(i) for i in attempts])
     return result

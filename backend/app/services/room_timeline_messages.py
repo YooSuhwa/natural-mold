@@ -47,6 +47,7 @@ class StoredRoomMessage:
     body: str | None = field(repr=False)
     user_ids: tuple[UUID, ...] = ()
     agent_ids: tuple[UUID, ...] = ()
+    automation_kind: Literal["schedule", "webhook"] | None = None
 
 
 def _verified_tombstone(
@@ -229,8 +230,15 @@ def _admitted_text(
         return None
     except (TypeError, ValueError, AttributeError):
         return None
+    kind = (command.result or {}).get("automationKind")
     return StoredRoomMessage(
-        source, current.version, current.state, admitted.body, users, admitted.agent_ids
+        source,
+        current.version,
+        current.state,
+        admitted.body,
+        users,
+        admitted.agent_ids,
+        "schedule" if kind == "schedule" else "webhook" if kind == "webhook" else None,
     )
 
 
@@ -391,7 +399,8 @@ async def project_message(
         body=visible.body,
         author=author,
         mentions=mentions,
-        can_edit=can_edit,
+        automation_kind=visible.automation_kind,
+        can_edit=can_edit and visible.automation_kind is None,
         can_delete=can_delete,
         can_hide=can_hide,
     )

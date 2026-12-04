@@ -173,6 +173,7 @@ async def _require_run_detail(
             a.identity_mode,
             a.credential_subject_user_id,
             run.resource_owner_user_id,
+            r.automation_event_id,
         )
         .select_from(link)
         .join(a, and_(a.id == link.assignment_id, a.binding_id == link.binding_id))
@@ -219,15 +220,15 @@ async def _require_run_detail(
     record = (await db.execute(statement)).tuples().one_or_none()
     if record is None:
         raise room_not_found()
-    agent_id, roster_id, mode, subject_id, owner_id = record
+    agent_id, roster_id, mode, subject_id, owner_id, automation_id = record
     state = await load_room_work_actor(db, actor, room_id, agent_id, authz, include_policy=False)
     identity = resolve_agent_run_identity(
         agent_id=agent_id,
         agent_owner_user_id=state.agent.user_id,
         runtime_name=state.agent.runtime_name,
         identity_mode=state.agent.identity_mode,
-        caller_user_id=actor.user_id,
-        source=AgentRunSource.CHAT,
+        caller_user_id=None if automation_id else actor.user_id,
+        source=AgentRunSource.TRIGGER if automation_id else AgentRunSource.CHAT,
     )
     if (
         state.period.id,

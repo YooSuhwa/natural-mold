@@ -8,6 +8,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+class RoomConnectionOption(BaseModel):
+    id: UUID
+    name: str
+    required: bool
+
+
 class RoomTiming(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["interval", "cron", "once"]
