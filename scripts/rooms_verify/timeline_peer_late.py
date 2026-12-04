@@ -26,9 +26,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         verify_turn(fx, stack, sender=fx.agent_a, target=fx.agent_b),
         verify_turn(fx, stack, role="manager", sender=fx.agent_b, target=fx.agent_a),
     )
-    assert all(
-        row["parent_resumes"] == 1 and row["child_replies"] == 1 for row in reciprocal
-    )
+    assert all(row["parent_resumes"] == 1 and row["child_replies"] == 1 for row in reciprocal)
     fx = await fx.sibling_room()
     files = stack.logs / "observations"
     hold = files / "hold-browser-peer"
@@ -66,9 +64,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                                 )
                             )
                         ).one()
-                        child = await db.get_one(
-                            RoomAssignment, peer.child_assignment_id
-                        )
+                        child = await db.get_one(RoomAssignment, peer.child_assignment_id)
                         if child.status == "completed":
                             run = (
                                 await db.scalars(
@@ -85,9 +81,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 await command(
                     requester,
                     fx.room_id,
-                    command_input(
-                        fx.room_id, "room_cancel", uuid4(), assignmentId=str(parent)
-                    ),
+                    command_input(fx.room_id, "room_cancel", uuid4(), assignmentId=str(parent)),
                 )
             await recover_parked_peer_children()
             await recover_parked_peer_children()
@@ -117,11 +111,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                             },
                         )
                     ).json()
-                    (card,) = [
-                        row
-                        for row in snapshot["assignments"]
-                        if row["id"] == str(parent)
-                    ]
+                    (card,) = [row for row in snapshot["assignments"] if row["id"] == str(parent)]
                     exchanges = card.get("peerExchanges", [])
                     if viewer == "requester":
                         (late,) = exchanges

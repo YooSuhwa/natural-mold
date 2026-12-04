@@ -174,7 +174,7 @@ def provision(
         )
         pg.assert_application_access()
         receipt["rls_application_role_checked"] = True
-        if case in {"company_route","company_collaboration"}:
+        if case in {"company_route", "company_collaboration"}:
             from e2e_runner_proxy import read_proxy_receipt, start_live_proxy_at, stop_live_proxy
 
             proxy = start_live_proxy_at(logs, dict(os.environ))

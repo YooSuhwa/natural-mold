@@ -34,9 +34,7 @@ async def settled(fx: WorkFixture, source: str) -> tuple[UUID, UUID]:
                             RoomRequest,
                             RoomRequest.automation_event_id == RoomAutomationEvent.id,
                         )
-                        .join(
-                            RoomAssignment, RoomAssignment.request_id == RoomRequest.id
-                        )
+                        .join(RoomAssignment, RoomAssignment.request_id == RoomRequest.id)
                         .outerjoin(
                             RoomAssignmentRun,
                             RoomAssignmentRun.assignment_id == RoomAssignment.id,
@@ -49,9 +47,7 @@ async def settled(fx: WorkFixture, source: str) -> tuple[UUID, UUID]:
                     )
                 ).all()
                 if rows:
-                    assert len(rows) == 1, (
-                        "Each automation occurrence must produce one run"
-                    )
+                    assert len(rows) == 1, "Each automation occurrence must produce one run"
                     root, status, run = rows[0]
                     assert status not in {"failed", "blocked", "cancelled"}, (
                         status,
@@ -87,9 +83,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 r'File "[^"]*/(app/[^"]+)", line (\d+), in (\w+)',
                 log.read_text(errors="replace"),
             )
-            frames.extend(
-                f"{log.name} {file}:{line} {func}" for file, line, func in matches[-25:]
-            )
+            frames.extend(f"{log.name} {file}:{line} {func}" for file, line, func in matches[-25:])
         (_folder / "failure-frames.txt").write_text("\n".join(frames))
         raise
 
@@ -106,9 +100,7 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
     )
     async with fx.client("manager") as manager, fx.client("outsider") as outsider:
         await checked(outsider, "GET", path, 404)
-        await checked(
-            manager, "POST", path, 404, json={**body, "agent_id": str(fx.agent_b)}
-        )
+        await checked(manager, "POST", path, 404, json={**body, "agent_id": str(fx.agent_b)})
         await checked(
             manager,
             "POST",
@@ -122,12 +114,8 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
         signal = {"event_id": "delivery-1"}
         headers = {"Authorization": "Bearer " + created["token"]}
         async with (
-            httpx.AsyncClient(
-                base_url=stack.api_bases[0], timeout=25, trust_env=False
-            ) as first,
-            httpx.AsyncClient(
-                base_url=stack.api_bases[1], timeout=25, trust_env=False
-            ) as second,
+            httpx.AsyncClient(base_url=stack.api_bases[0], timeout=25, trust_env=False) as first,
+            httpx.AsyncClient(base_url=stack.api_bases[1], timeout=25, trust_env=False) as second,
         ):
             await checked(first, "POST", hook, 404, json=signal)
             receipts = await asyncio.gather(
@@ -160,9 +148,7 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
                     "kind": "schedule",
                     "schedule": {
                         "kind": "once",
-                        "config": {
-                            "at": (datetime.now(UTC) + timedelta(seconds=3)).isoformat()
-                        },
+                        "config": {"at": (datetime.now(UTC) + timedelta(seconds=3)).isoformat()},
                     },
                 },
             )
@@ -175,9 +161,7 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
         async with fx.db("manager") as db:
             original = await db.get_one(RoomAutomation, UUID(scheduled))
             assert original.schedule is not None
-            due = datetime.fromisoformat(original.schedule["config"]["at"]).astimezone(
-                UTC
-            )
+            due = datetime.fromisoformat(original.schedule["config"]["at"]).astimezone(UTC)
             replay = await fire(
                 db,
                 fx.actor("manager"),
@@ -201,18 +185,14 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
                     "kind": "schedule",
                     "schedule": {
                         "kind": "once",
-                        "config": {
-                            "at": (datetime.now(UTC) + timedelta(seconds=8)).isoformat()
-                        },
+                        "config": {"at": (datetime.now(UTC) + timedelta(seconds=8)).isoformat()},
                     },
                 },
             )
         ).json()["automation"]["id"]
         await checked(manager, "POST", path + f"/{paused}/stop", 200)
         active = (await checked(manager, "POST", path, 201, json=body)).json()
-        async with httpx.AsyncClient(
-            base_url=stack.api_bases[1], trust_env=False
-        ) as external:
+        async with httpx.AsyncClient(base_url=stack.api_bases[1], trust_env=False) as external:
             address = "/hooks/rooms/" + active["automation"]["id"]
             auth = {"Authorization": "Bearer " + active["token"]}
             async with fx.db("manager") as db:
@@ -247,9 +227,7 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
         async with fx.db("manager") as db:
             events = list(
                 await db.scalars(
-                    select(RoomAutomationEvent.id).where(
-                        RoomAutomationEvent.room_id == fx.room_id
-                    )
+                    select(RoomAutomationEvent.id).where(RoomAutomationEvent.room_id == fx.room_id)
                 )
             )
             assert len(events) == 2

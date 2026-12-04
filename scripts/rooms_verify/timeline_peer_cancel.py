@@ -42,9 +42,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             canceled, _ = await command(
                 writer,
                 fx.room_id,
-                command_input(
-                    fx.room_id, "room_cancel", uuid4(), assignmentId=str(parent_id)
-                ),
+                command_input(fx.room_id, "room_cancel", uuid4(), assignmentId=str(parent_id)),
             )
             assert canceled["status"] in ("applied", "accepted", "stopping")
     finally:
@@ -57,11 +55,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 )
             )
             parent = await db.get_one(RoomAssignment, parent_id)
-            if (
-                peer is not None
-                and peer.status == "closed"
-                and parent.status == "canceled"
-            ):
+            if peer is not None and peer.status == "closed" and parent.status == "canceled":
                 child = await db.get_one(RoomAssignment, peer.child_assignment_id)
                 if child.status in ("completed", "canceled", "failed", "rejected"):
                     wait = await db.get_one(RoomQuestionWait, peer.id)

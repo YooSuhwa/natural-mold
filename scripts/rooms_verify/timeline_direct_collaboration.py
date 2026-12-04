@@ -52,9 +52,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             recipient_ids=(fx.agent_a, fx.agent_b),
         )
         assert len(opinions["assignmentIds"]) == 2
-        await asyncio.gather(
-            *(completed(fx, UUID(i)) for i in opinions["assignmentIds"])
-        )
+        await asyncio.gather(*(completed(fx, UUID(i)) for i in opinions["assignmentIds"]))
         roots = [UUID(opinions["requestId"])]
         for remove_recipient in (False, True):
             body = command_input(
@@ -63,8 +61,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 uuid4(),
                 text="E2E_ROOM_HANDOFF_STABLE",
                 recipientIds=[
-                    {"kind": "agent", "id": str(a)}
-                    for a in (fx.agent_a, fx.agent_b, fx.agent_c)
+                    {"kind": "agent", "id": str(a)} for a in (fx.agent_a, fx.agent_b, fx.agent_c)
                 ],
                 aggregateAgentId=str(fx.agent_c),
             )
@@ -73,12 +70,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             root = UUID(receipt["requestId"])
             roots.append(root)
             before = await wait_plan(fx, root, "awaiting_publication")
-            assert {a.agent_id for a in before} == {fx.agent_a, fx.agent_b} and len(
-                before
-            ) == 2
-            private = await completed(
-                fx, next(a.id for a in before if a.agent_id == fx.agent_b)
-            )
+            assert {a.agent_id for a in before} == {fx.agent_a, fx.agent_b} and len(before) == 2
+            private = await completed(fx, next(a.id for a in before if a.agent_id == fx.agent_b))
             assert not private.was_room_safe and private.approved_receipt_id is None
             if remove_recipient:
                 await checked(
@@ -88,9 +81,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                     204,
                 )
                 stopped = await wait_plan(fx, root, "stopped")
-                assert len(stopped) == 2 and fx.agent_c not in [
-                    a.agent_id for a in stopped
-                ]
+                assert len(stopped) == 2 and fx.agent_c not in [a.agent_id for a in stopped]
                 continue
             await command(
                 user,
@@ -121,7 +112,9 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                         .where(RoomAssignmentRun.request_id.in_(roots))
                         .group_by(RoomAssignmentRun.request_id)
                     )
-                ).tuples().all()
+                )
+                .tuples()
+                .all()
             )
             assert calls == 0 and [counts[root] for root in roots] == [2, 3, 2]
     return {

@@ -49,9 +49,7 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
         await command(requester, fx.room_id, start)
         successor = await completed(fx, await successor_for(fx, start))
         assert successor.body == root.body and not successor.was_room_safe
-        await checked(
-            requester, "POST", route, 404, json=handoff(successor, fx.agent_c)
-        )
+        await checked(requester, "POST", route, 404, json=handoff(successor, fx.agent_c))
         await command(
             requester,
             fx.room_id,
@@ -64,9 +62,7 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
                 expectedVersion=successor.version,
             ),
         )
-        denied = await checked(
-            requester, "POST", route, 409, json=handoff(successor, fx.agent_c)
-        )
+        denied = await checked(requester, "POST", route, 409, json=handoff(successor, fx.agent_c))
         assert "ROOM_HANDOFF_NO_PROGRESS" in str(denied.json())
         async with fx.db() as db:
             db.add(
@@ -77,16 +73,12 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
                 )
             )
             await db.commit()
-        await checked(
-            requester, "POST", route, 422, json=handoff(successor, fx.agent_b)
-        )
+        await checked(requester, "POST", route, 422, json=handoff(successor, fx.agent_b))
         async with fx.db() as db:
             request = await db.get_one(RoomRequest, old.request_id)
             request.max_assignments = 2
             await db.commit()
-        await checked(
-            requester, "POST", route, 409, json=handoff(successor, fx.agent_a)
-        )
+        await checked(requester, "POST", route, 409, json=handoff(successor, fx.agent_a))
         async with fx.db() as db:
             count = await db.scalar(
                 select(func.count())

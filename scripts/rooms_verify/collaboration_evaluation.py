@@ -80,11 +80,7 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
         start = time.monotonic()
         result = None
         try:
-            tasks = (
-                {case.task: (case.agent, "지난 초안")}
-                if case.task and case.agent
-                else {}
-            )
+            tasks = {case.task: (case.agent, "지난 초안")} if case.task and case.agent else {}
             result = await ask_router(
                 model, case.text, list(case.candidates), tasks, collaboration=True
             )
@@ -99,10 +95,7 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
             and (plan.product if plan else None) == product
             and first == expected_first
             and following == expected_following
-            and (
-                plan is not None
-                or (result.candidate == case.agent and result.task == case.task)
-            )
+            and (plan is not None or (result.candidate == case.agent and result.task == case.task))
         )
         rows.append(
             {
@@ -110,9 +103,7 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
                 "correct": correct,
                 "kind": result.kind if result else "unavailable",
                 "plan": plan.model_dump(mode="json") if plan else None,
-                "assigned": str(result.candidate)
-                if result and result.candidate
-                else None,
+                "assigned": str(result.candidate) if result and result.candidate else None,
                 "expected_parallel": sorted(map(str, expected_first)),
                 "expected_following": [
                     [str(agent), purpose] for agent, purpose in expected_following
@@ -127,9 +118,7 @@ async def evaluate(model: ResolvedSystemModel) -> dict:
         "model": model.model_name,
         "total": len(rows),
         "correct": sum(r["correct"] for r in rows),
-        "p95_ms": sorted(r["elapsed_ms"] for r in rows)[
-            math.ceil(len(rows) * 0.95) - 1
-        ],
+        "p95_ms": sorted(r["elapsed_ms"] for r in rows)[math.ceil(len(rows) * 0.95) - 1],
         "profile": routing_profile(model, collaboration=True),
         "cases": rows,
     }

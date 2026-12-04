@@ -45,9 +45,7 @@ async def decide(
                         RoomPeerDelegation,
                         RoomPeerDelegation.parent_assignment_id == RoomAssignment.id,
                     )
-                    .where(
-                        RoomAssignment.id == parent, ApprovalRequest.status == "pending"
-                    )
+                    .where(RoomAssignment.id == parent, ApprovalRequest.status == "pending")
                 )
             ).all()
             if rows:
@@ -86,13 +84,10 @@ async def decide(
     ):
         detail_path = f"/api/rooms/{fx.room_id}/assignments/{parent}/snapshot"
         detail = (await checked(decider, "GET", detail_path, 200)).json()
-        (approval,) = [
-            item["approval"] for item in detail["items"] if item.get("approval")
-        ]
+        (approval,) = [item["approval"] for item in detail["items"] if item.get("approval")]
         assert approval["tool"] == "ask_room_agent"
         assert (
-            approval["peer"]["targetName"]
-            and approval["peer"]["question"] == "E2E_ROOM_PEER_COUNT"
+            approval["peer"]["targetName"] and approval["peer"]["question"] == "E2E_ROOM_PEER_COUNT"
         )
         async with fx.client("manager") as manager:
             await checked(manager, "GET", detail_path, 404)

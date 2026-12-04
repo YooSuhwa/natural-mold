@@ -313,43 +313,53 @@ ENTRIES = {
         "room_execution_period rooms_multiplayer room_not_found",
     ),
     "services.room_collaboration.start_direct_synthesis": (
-        "assignment", "timeline_scope start_plan target_agent_ids",
+        "assignment",
+        "timeline_scope start_plan target_agent_ids",
         "Bind synthesis to the requester's declared agents and current timeline scope.",
     ),
     "services.room_automation_grants._connection_terms": (
-        "assignment", "load_room_work_actor require_room_writable",
+        "assignment",
+        "load_room_work_actor require_room_writable",
         "Require a live fixed-owner source, Room enrollment, and explicitly selected connections.",
     ),
     "services.room_automations.fire": (
-        "dispatch", "claim_command finish_command require_room_control_workers",
+        "dispatch",
+        "claim_command finish_command require_room_control_workers",
         "Deduplicate the token-authenticated or scheduled occurrence under the original owner's grant.",
     ),
     "services.room_automations.recent_occurrences": (
-        "assignment", "room_execution_period",
+        "assignment",
+        "room_execution_period",
         "Return occurrence anchors only to the original owner in their original membership period.",
     ),
     "services.room_automations.stop": (
-        "assignment", "room_execution_period",
+        "assignment",
+        "room_execution_period",
         "Require the original owner and membership period when stopping a Room grant.",
     ),
     "services.room_automations.list_owned.snapshot": (
-        "assignment", "room_execution_period",
+        "assignment",
+        "room_execution_period",
         "Scope grants to their original owner, organization, and membership period.",
     ),
     "services.room_collaboration.participant_pin": (
-        "assignment", "load_room_work_actor require_room_writable consent_terms",
+        "assignment",
+        "load_room_work_actor require_room_writable consent_terms",
         "Bind each candidate's current room membership, company policy and billing identity.",
     ),
     "services.room_task_controls.execute_task_control": (
-        "assignment", "authorize_task_control timeline_scope plan_token start_plan",
+        "assignment",
+        "authorize_task_control timeline_scope plan_token start_plan",
         "Confirm the exact recommendation only under its original requester's current scope.",
     ),
     "services.room_collaboration_recovery.advance_plan": (
-        "assignment", "lock_room_command timeline_scope participant_pin resolve_public_result_reply execute_task_control",
+        "assignment",
+        "lock_room_command timeline_scope participant_pin resolve_public_result_reply execute_task_control",
         "Check the live requester and exact published dependencies before starting a successor.",
     ),
     "services.room_collaboration_recovery.recover_collaboration_plans": (
-        "dispatch", "platform_session tenant_session advance_plan",
+        "dispatch",
+        "platform_session tenant_session advance_plan",
     ),
     "services.room_peer_recovery.recover_parked_peer_children": (
         "dispatch",
@@ -385,20 +395,27 @@ ENTRIES = {
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
     "approvals.room_native_peer.pending_peer_review": (
-        "approval", "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
-        "current_peer_question checked_message_text", "Only the requester can inspect the pending peer call.",
+        "approval",
+        "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
+        "current_peer_question checked_message_text",
+        "Only the requester can inspect the pending peer call.",
     ),
     "services.room_peer_transcript.peer_transcript": (
-        "approval", "room_policy_semantic_digest checked_peer_source authorize_result_preview "
+        "approval",
+        "room_policy_semantic_digest checked_peer_source authorize_result_preview "
         "resolve_public_result_reply checked_message_text",
         "Recheck the original question and only expose a reply in its authorized result scope.",
     ),
     "services.room_peer_summary.peer_exchanges": (
-        "approval", "load_room_work_actor assignment_detail_authority assignment_policy_current "
-        "public_peer_origin", "Expose exchange metadata only within its admitted and current audience.",
+        "approval",
+        "load_room_work_actor assignment_detail_authority assignment_policy_current "
+        "public_peer_origin",
+        "Expose exchange metadata only within its admitted and current audience.",
     ),
     "services.room_peer_summary.public_peer_origin": (
-        "assignment", "current_room_result_is_public", "Verify the fixed parent's physical input grade.",
+        "assignment",
+        "current_room_result_is_public",
+        "Verify the fixed parent's physical input grade.",
     ),
     "services.room_handoffs.checked_handoff": (
         "assignment",
@@ -413,10 +430,12 @@ ENTRIES = {
         "Verify the parked parent, requester, live target and encrypted question before each delivery.",
     ),
     "agent_runtime.room_peer_tool.RoomPeerTool.for_config.ask": (
-        "dispatch", "replaying_peer_wait admit_peer_question interrupt read_worker_peer_reply",
+        "dispatch",
+        "replaying_peer_wait admit_peer_question interrupt read_worker_peer_reply",
     ),
     "services.room_peer_reply.read_worker_peer_reply": (
-        "assignment", "recheck_room_execution acquire_execution_proof lock_room_dispatch_owner "
+        "assignment",
+        "recheck_room_execution acquire_execution_proof lock_room_dispatch_owner "
         "peer_reply_pointer _result recovery_digest",
     ),
     "services.room_peer_reply.record_child_reply": (

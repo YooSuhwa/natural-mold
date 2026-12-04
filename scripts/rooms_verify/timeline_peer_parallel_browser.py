@@ -56,12 +56,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                     await asyncio.sleep(1)
                 else:
                     raise TimeoutError("Both browser sessions must open their Room")
-                evidence, _ = await asyncio.gather(
-                    verify_parallel(fx, stack, folder), browser
-                )
-                evidence["browser"] = json.loads(
-                    (folder / "peer-browser.json").read_text()
-                )
+                evidence, _ = await asyncio.gather(verify_parallel(fx, stack, folder), browser)
+                evidence["browser"] = json.loads((folder / "peer-browser.json").read_text())
                 return evidence
             finally:
                 barrier.unlink(missing_ok=True)

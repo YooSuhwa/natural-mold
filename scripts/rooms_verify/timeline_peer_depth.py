@@ -28,14 +28,12 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
             async with fx.db() as db:
                 states = (
                     await db.scalars(
-                        select(RoomAssignment).where(
-                            RoomAssignment.request_id == request
-                        )
+                        select(RoomAssignment).where(RoomAssignment.request_id == request)
                     )
                 ).all()
-                assert not any(
-                    s.status in ("failed", "canceled", "rejected") for s in states
-                ), [(s.status, s.outcome) for s in states]
+                assert not any(s.status in ("failed", "canceled", "rejected") for s in states), [
+                    (s.status, s.outcome) for s in states
+                ]
                 if len(states) == 3 and all(s.status == "completed" for s in states):
                     peers = (
                         await db.scalars(
@@ -56,7 +54,9 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
                                     RoomAssignmentResult.body,
                                 ).where(RoomAssignmentResult.request_id == request)
                             )
-                        ).tuples().all()
+                        )
+                        .tuples()
+                        .all()
                     )
                     leaf = "Further peer tool absent."
                     assert outputs == {

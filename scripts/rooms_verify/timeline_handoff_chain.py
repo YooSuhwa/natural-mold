@@ -30,9 +30,7 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
         first = result = results[0]
         async with fx.db() as db:
             task = (await db.get_one(RoomAssignment, first.assignment_id)).task_id
-        materials = [
-            {"resultId": str(r.id), "version": r.version} for r in results[1:6]
-        ]
+        materials = [{"resultId": str(r.id), "version": r.version} for r in results[1:6]]
         targets = [
             fx.agent_b,
             fx.agent_c,
@@ -61,8 +59,7 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
             successor = await successor_for(fx, start)
             result = await completed(fx, successor)
             expected = (
-                " ".join(f"Evidence item {i}." for i in range(1, 7))
-                + f" Review pass {index}."
+                " ".join(f"Evidence item {i}." for i in range(1, 7)) + f" Review pass {index}."
             )
             assert result.body == expected and not result.was_room_safe
             assert result.conversation_id != first.conversation_id
@@ -88,9 +85,7 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
             ]
             assert [a.agent_id for a in attempts[1:]] == targets
             physical = (
-                await db.scalars(
-                    select(RoomAssignmentRun).where(RoomAssignmentRun.task_id == task)
-                )
+                await db.scalars(select(RoomAssignmentRun).where(RoomAssignmentRun.task_id == task))
             ).all()
             assert len(physical) == len({r.conversation_id for r in physical}) == 7
         return {

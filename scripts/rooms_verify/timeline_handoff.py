@@ -31,9 +31,7 @@ async def completed(fx: WorkFixture, assignment_id: UUID) -> RoomAssignmentResul
                 )
                 state = await db.get_one(RoomAssignment, assignment_id)
                 if state.status not in ("queued", "running", "waiting", "completed"):
-                    raise AssertionError(
-                        f"Assignment ended {state.status}: {state.outcome}"
-                    )
+                    raise AssertionError(f"Assignment ended {state.status}: {state.outcome}")
                 if row and state.status == "completed":
                     return row
             await asyncio.sleep(0.4)
@@ -102,18 +100,12 @@ async def verify(
         start = handoff(first.id, first.version)
         route = f"/api/rooms/{fx.room_id}/commands"
         await checked(manager, "POST", route, 404, json=start)
-        await checked(
-            requester, "POST", route, 404, json=handoff(uuid4(), first.version)
-        )
-        await checked(
-            requester, "POST", route, 404, json=handoff(first.id, first.version + 1)
-        )
+        await checked(requester, "POST", route, 404, json=handoff(uuid4(), first.version))
+        await checked(requester, "POST", route, 404, json=handoff(first.id, first.version + 1))
         if browser:
             from timeline_handoff_browser import submit_from_card
 
-            start = await submit_from_card(
-                fx, stack, folder, parent, first.id, team_lead=team_lead
-            )
+            start = await submit_from_card(fx, stack, folder, parent, first.id, team_lead=team_lead)
         admitted, _ = await command(requester, fx.room_id, start)
         repeated, _ = await command(replay, fx.room_id, start)
         assert admitted == repeated
@@ -124,11 +116,7 @@ async def verify(
         async with fx.db() as db:
             old = await db.get_one(RoomAssignment, parent)
             new = await db.get_one(RoomAssignment, successor)
-            assert (
-                not old.is_current
-                and new.is_current
-                and new.attempt_no == old.attempt_no + 1
-            )
+            assert not old.is_current and new.is_current and new.attempt_no == old.attempt_no + 1
             assert (
                 new.agent_id == fx.agent_c
                 and new.task_id == task

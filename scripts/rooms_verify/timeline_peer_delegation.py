@@ -39,8 +39,7 @@ async def verify_turn(
         fx.room_id,
         "room_post",
         uuid4(),
-        text=f"E2E_ROOM_PEER_DELEGATE {target or fx.agent_b}"
-        + (f" {marker}" if marker else ""),
+        text=f"E2E_ROOM_PEER_DELEGATE {target or fx.agent_b}" + (f" {marker}" if marker else ""),
         recipientIds=[{"kind": "agent", "id": str(sender or fx.agent_a)}],
     )
     async with (
@@ -99,16 +98,12 @@ async def verify_turn(
                         .where(RoomAssignmentRun.request_id == request)
                     )
                 ).all()
-                raise AssertionError(
-                    f"Room assignment did not finish: {details}; runs={runs}"
-                )
+                raise AssertionError(f"Room assignment did not finish: {details}; runs={runs}")
             if peer is not None and len(results) == 2 and peer.status == "delivered":
                 assert len(states) == 2
                 assert all(s.status == "completed" for s in states)
                 bodies = {r.assignment_id: r.body for r in results}
-                expected = (
-                    f"Reviewed {marker}." if marker else "Seven reviewed records."
-                )
+                expected = f"Reviewed {marker}." if marker else "Seven reviewed records."
                 assert bodies[peer.child_assignment_id] == expected
                 assert bodies[parent_id] == f"Peer answer received: {expected}"
                 assert all(not r.was_room_safe for r in results)
@@ -153,6 +148,4 @@ async def verify_turn(
                     "replicas": 2,
                 }
         await asyncio.sleep(1)
-    raise AssertionError(
-        f"Peer reply timeout: {details}, {peer.status if peer else None}"
-    )
+    raise AssertionError(f"Peer reply timeout: {details}, {peer.status if peer else None}")

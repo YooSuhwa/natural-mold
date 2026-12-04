@@ -42,9 +42,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
     other = replace(fx, api_base=stack.api_bases[1])
     async with fx.client("manager") as user, other.client("manager") as replay:
         room = (
-            await checked(
-                user, "POST", "/api/rooms", 201, json={"request_id": str(uuid4())}
-            )
+            await checked(user, "POST", "/api/rooms", 201, json={"request_id": str(uuid4())})
         ).json()["id"]
         await checked(
             user,
@@ -86,9 +84,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 [fx.agent_a, fx.agent_c, fx.agent_b],
             ),
         ]:
-            body = command_input(
-                room, "room_post", uuid4(), text=text, requestAgent=True
-            )
+            body = command_input(room, "room_post", uuid4(), text=text, requestAgent=True)
             receipt, _ = await command(user, room, body)
             assert (await command(replay, room, body))[0] == receipt
             root_id = UUID(receipt["requestId"])
@@ -111,10 +107,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                             verdict.get("kind"),
                             root.plan_state,
                         )
-                        assert (
-                            root.plan_state == "running"
-                            or root.plan_state == "completed"
-                        ), (
+                        assert root.plan_state == "running" or root.plan_state == "completed", (
                             product,
                             root.plan_state,
                             [(a.status, a.outcome) for a in attempts],
@@ -137,9 +130,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                             if product == "synthesis":
                                 assert [
                                     row.agent_id
-                                    for row in sorted(
-                                        attempts, key=lambda a: a.attempt_no
-                                    )
+                                    for row in sorted(attempts, key=lambda a: a.attempt_no)
                                 ] == agents
                             calls = (
                                 await db.scalars(
