@@ -171,3 +171,26 @@ async def test_member_alerts_keep_legacy_month_in_its_org_and_dedupe_per_recipie
         (OTHER_ORG_ID, TEST_USER_ID, "week", 100),
         (OTHER_ORG_ID, TEST_USER_ID, "month", 100),
     }
+
+
+async def test_member_thresholds_restart_each_week(db: AsyncSession, agent: UUID) -> None:
+    from datetime import timedelta
+
+    now = datetime(2026, 12, 4, tzinfo=UTC)
+    subject = limits.Subject(TEST_TENANT_ID, TEST_ORG_ID, TEST_USER_ID)
+    for moment in [now, now + timedelta(days=7)]:
+        week = period_of({}, moment, kind="week")
+        for used in [8, 8, 10, 10]:
+            await limit_alerts.send_alerts(
+                [LimitState("user", TEST_USER_ID, Decimal(10), Decimal(used), week)],
+                subject,
+            )
+    rows = (
+        await db.scalars(
+            select(Notification).where(
+                Notification.user_id == TEST_USER_ID, Notification.kind == limit_alerts.KIND
+            )
+        )
+    ).all()
+    assert sorted(row.payload["threshold"] for row in rows) == [80, 80, 100, 100]
+    assert len({row.target_id for row in rows}) == 4

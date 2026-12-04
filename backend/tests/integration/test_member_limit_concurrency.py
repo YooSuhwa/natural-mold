@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.authz.usage_limit_access import LimitTarget
 from app.config import settings
@@ -92,4 +92,73 @@ async def test_two_warning_writers_send_one_per_threshold_and_period(
                     ("week", 100),
                 ]
         finally:
+            await engine.dispose()
+
+
+async def test_concurrent_reader_cannot_restore_the_precommit_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import Response
+    from starlette.requests import Request
+
+    from app.routers.usage_limits import put_usage_limit
+    from app.tenancy import limits
+    from app.tenancy.limit_usage import LimitState, Subject
+
+    subject = Subject(TEST_TENANT_ID, TEST_ORG_ID, ME.id)
+    target = LimitTarget("user", ME.id, TEST_TENANT_ID, TEST_ORG_ID)
+    monkeypatch.setattr(settings, "weekly_limit_writes_enabled", True)
+    read, release = asyncio.Event(), asyncio.Event()
+    with rls_lab() as lab:
+        engine = create_async_engine(async_url(lab.admin_url))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        limits.reset_cache()
+        try:
+            async with sessions() as writer, sessions() as reader:
+                await ensure_unit_scope(writer, ME)
+                await writer.commit()
+
+                async def set_week(value: int) -> None:
+                    version = etag(await version_of(writer, target))
+                    await put_usage_limit(
+                        UsageLimitUpdate(weekly_spend_limit=Decimal(value)),
+                        Request({"type": "http", "headers": []}),
+                        Response(),
+                        None,
+                        target,
+                        version,
+                        ME,
+                        writer,
+                    )
+
+                await set_week(20)
+                original = limits.limit_states
+
+                async def delayed(db: AsyncSession, who: Subject) -> tuple[LimitState, ...]:
+                    result = await original(db, who)
+                    read.set()
+                    await release.wait()
+                    return result
+
+                monkeypatch.setattr(limits, "limit_states", delayed)
+                pending = asyncio.create_task(limits.UsageLimits.states(reader, subject))
+                try:
+                    await asyncio.wait_for(read.wait(), 5)
+                    await set_week(10)
+                finally:
+                    release.set()
+                assert (await pending)[0].limit == 20
+                assert (await limits.UsageLimits.states(reader, subject))[0].limit == 10
+                version = etag(await version_of(writer, target))
+                await save_limits(
+                    LimitWrite(writer, ME, None, version),
+                    target,
+                    UsageLimitUpdate(weekly_spend_limit=Decimal(0)),
+                )
+                assert (await limit_view(reader, target)).weekly_spend_limit == 10
+                await writer.rollback()
+                assert (await limit_view(reader, target)).weekly_spend_limit == 10
+                assert (await limits.UsageLimits.states(reader, subject))[0].limit == 10
+        finally:
+            limits.reset_cache()
             await engine.dispose()

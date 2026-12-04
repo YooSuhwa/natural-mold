@@ -428,6 +428,7 @@ describe('orgSwitchLandingPath', () => {
     const { orgSwitchLandingPath } = await import('@/lib/providers/org-context-provider')
     expect(orgSwitchLandingPath('/settings/appearance')).toBe('/settings/appearance')
     expect(orgSwitchLandingPath('/settings/security')).toBe('/settings/security')
+    expect(orgSwitchLandingPath('/settings/usage')).toBe('/settings/usage')
     expect(orgSwitchLandingPath('/settings/memory')).toBe('/settings/memory')
     expect(orgSwitchLandingPath('/settings/organization/members')).toBe('/')
     expect(orgSwitchLandingPath('/settings/credentials')).toBe('/')

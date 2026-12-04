@@ -186,7 +186,9 @@ async def test_weekly_budget_stops_accepted_branch_before_provider_dispatch(
     cp = checkpointer.get_checkpointer()
     head = await cp.aget_tuple({"configurable": {"thread_id": thread}})
     assert head is not None and head.parent_config is not None
-    fork = str(head.parent_config["configurable"]["checkpoint_id"])
+    parent = head.parent_config.get("configurable")
+    assert parent is not None
+    fork = str(parent["checkpoint_id"])
     if source == "resume":
         payload = {"decisions": [{"type": "approve"}]}
         cfg = await ekit.entry_cfg(harness)

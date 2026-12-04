@@ -20,6 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.usage_limit_queries import billed_user_rows
 from app.models.agent import Agent
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
@@ -111,10 +112,8 @@ async def _user_rows(
         columns.append(table.user_id.label("target_id"))
         groups.append(table.user_id)
     query = select(*columns).where(
-        table.date >= from_date, table.date <= to_date, table.user_id == user_id
+        table.date >= from_date, table.date <= to_date, billed_user_rows(user_id, context)
     )
-    if context is not None:
-        query = query.where(table.org_id == context.org_id, table.tenant_id == context.tenant_id)
     if target_id is not None:
         query = query.where(table.user_id == target_id)
     query = query.group_by(*groups).order_by(*(group.asc() for group in groups))

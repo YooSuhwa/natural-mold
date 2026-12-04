@@ -40,6 +40,7 @@ const ROLE_INDEPENDENT_SETTINGS = new Set([
   '/settings/appearance',
   '/settings/security',
   '/settings/memory',
+  '/settings/usage',
 ])
 
 export function orgSwitchLandingPath(pathname: string | null): string {

@@ -230,3 +230,56 @@ async def test_weekly_start_refuses_without_accepting_a_run(
         )
         is None
     )
+
+
+async def test_week_boundary_invalidates_a_live_cache_and_reopens_the_gate(
+    db: AsyncSession, agent: Agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date, tzinfo
+
+    from app.models.daily_spend_user import DailySpendUser
+    from app.models.organization import OrganizationMember
+    from app.tenancy import limit_usage
+
+    moment = datetime.fromisoformat("2026-12-06T23:59:59+00:00")
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            return moment.astimezone(tz)
+
+    monkeypatch.setattr(limits, "datetime", Clock)
+    monkeypatch.setattr(limit_usage, "datetime", Clock)
+    member = await db.get_one(OrganizationMember, (TEST_ORG_ID, TEST_USER_ID))
+    member.weekly_spend_limit, member.monthly_spend_limit = Decimal(20), Decimal(50)
+    for day, cost in [(date(2026, 11, 30), "1"), (date(2026, 12, 4), "12.50")]:
+        db.add(
+            DailySpendUser(
+                tenant_id=TEST_TENANT_ID,
+                org_id=TEST_ORG_ID,
+                user_id=TEST_USER_ID,
+                date=day,
+                total_cost_usd=Decimal(cost),
+            )
+        )
+    await db.commit()
+    subject = limits.subject_of(attribution(agent.id))
+    old = await limits.UsageLimits.states(db, subject)
+    assert [s.used for s in old] == [Decimal("13.50"), Decimal("12.50")]
+    moment = datetime.fromisoformat("2026-12-07T00:00:00+00:00")
+    fresh = await limits.UsageLimits.states(db, subject)
+    assert [s.used for s in fresh] == [0, Decimal("12.50")]
+    moment = datetime.fromisoformat("2026-12-06T23:59:59+00:00")
+    member.weekly_spend_limit = Decimal("13.50")
+    await db.commit()
+    details = (await _refused(db, agent.id)).details or {}
+    assert details["kind"] == "weekly_spend"
+    moment = datetime.fromisoformat("2026-12-07T00:00:00+00:00")
+    await admit_run(db, attribution(agent.id), enforce=True)
+    member.weekly_spend_limit = Decimal(0)
+    await db.commit()
+    limits.reset_cache()
+    for instant in ["2026-12-13T23:59:59+00:00", "2026-12-14T00:00:00+00:00"]:
+        moment = datetime.fromisoformat(instant)
+        details = (await _refused(db, agent.id)).details or {}
+        assert details["recovery"] == "policy_change" and details["retry_at"] is None

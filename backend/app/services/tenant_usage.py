@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.usage_limit_queries import billed_user_rows
 from app.models.daily_spend_user import DailySpendUser
 from app.models.organization import Organization
 from app.models.token_usage import TokenUsage
@@ -120,9 +121,7 @@ async def my_usage_limit(
     totals = (
         await db.execute(
             select(*_sums()).where(
-                DailySpendUser.tenant_id == context.tenant_id,
-                DailySpendUser.org_id == context.org_id,
-                DailySpendUser.user_id == context.user_id,
+                billed_user_rows(context.user_id, context),
                 DailySpendUser.date >= month.start,
                 DailySpendUser.date < month.end,
             )
