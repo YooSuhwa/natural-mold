@@ -1,5 +1,6 @@
 """Worker progress markers contain no transcript and follow the owning run and original member."""
 
+import asyncio
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -176,6 +177,8 @@ async def test_room_progress_role_is_tenant_confined_and_export_purge_are_scoped
                 assert list(db.scalars(sa.select(RoomProgressSource.room_id))) == [graph["rooms"]]
     finally:
         app.dispose()
+    # The lifecycle service exports the current schema after the migration-specific RLS checks.
+    await asyncio.to_thread(command.upgrade, alembic_config(lab.admin_url), "head")
     for setting in ("data_root", "artifact_storage_dir", "upload_dir"):
         monkeypatch.setattr(settings, setting, str(tmp_path / setting))
     engine = create_async_engine(async_url(lab.app_url))

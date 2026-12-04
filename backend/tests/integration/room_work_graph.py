@@ -148,8 +148,14 @@ def insert_work_graph(
                 confirmed_sources={"owner": None},
             )
         )
+    # The graph also seeds pre-i96 schemas that have no team-lead flag.
+    roster = Base.metadata.tables[RoomAgent.__tablename__]
+    if db.dialect.name == "postgresql":
+        roster = sa.Table(
+            RoomAgent.__tablename__, sa.MetaData(), autoload_with=db, resolve_fks=False
+        )
     db.execute(
-        sa.insert(RoomAgent).values(
+        roster.insert().values(
             id=ids["room_agents"],
             **room_scope,
             agent_id=agent,

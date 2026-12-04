@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import func, insert, inspect, select, text, update
+from sqlalchemy import delete, func, insert, inspect, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -19,6 +19,7 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command
 from app.config import settings
 from app.database import platform_session, tenant_session
+from app.models.notification import Notification
 from app.models.organization import Tenant
 from app.models.room import Room, RoomMemberPeriod
 from app.models.room_assignment_status import RoomAssignmentStatusOutbox
@@ -304,7 +305,7 @@ async def test_terminal_source_can_commit_while_room_command_waits_for_assignmen
 async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_backfill(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with rls_lab() as database:
+    with rls_lab(revision="i77_room_status_outbox") as database:
         config = alembic_config(database.admin_url)
         monkeypatch.setattr(settings, "db_rls_enabled", True)
         monkeypatch.setattr(settings, "database_url", async_url(database.app_url))
@@ -312,6 +313,8 @@ async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_ba
         with database.admin.begin() as connection:
             ids = insert_work_graph(connection, database.tenant_a)
             _anchor(connection, ids, "room")
+        # Upgrade the original i77 membership before exercising the current projector.
+        await asyncio.to_thread(command.upgrade, config, "head")
         with pytest.raises(RuntimeError, match="outstanding Room status"):
             await asyncio.to_thread(command.downgrade, config, "i76_room_results")
         actor, room_id = _actor(ids), ids["rooms"]
@@ -325,6 +328,24 @@ async def test_i77_downgrade_preserves_committed_transitions_and_skips_legacy_ba
                 await owner.commit()
                 journal_ids = list(await owner.scalars(select(RoomEvent.id)))
                 assert len(journal_ids) > 1
+            # Later releases publish a notification for the same transition. Verify their
+            # independent retention guard before removing just this disposable fixture's notice.
+            with pytest.raises(RuntimeError, match="Retained Room notices"):
+                await asyncio.to_thread(command.downgrade, config, "i76_room_results")
+            with database.admin.begin() as connection:
+                removed = connection.execute(
+                    delete(Notification)
+                    .where(
+                        Notification.tenant_id == ids["tenants"],
+                        Notification.user_id == actor.user_id,
+                        Notification.target_id.in_(journal_ids),
+                        Notification.kind.in_(
+                            ("room.completed", "room.failed", "room.connection", "room.question")
+                        ),
+                    )
+                    .returning(Notification.id)
+                ).all()
+                assert removed
             await asyncio.to_thread(command.downgrade, config, "i76_room_results")
             with database.admin.connect() as connection:
                 assert not inspect(connection).has_table(RoomAssignmentStatusOutbox.__tablename__)
