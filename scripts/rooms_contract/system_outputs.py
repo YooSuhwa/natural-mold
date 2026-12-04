@@ -49,7 +49,7 @@ ENTRIES = {
     "services.room_result_grade._public_input_policy": (
         "assignment",
         "_assignment_supplements supplement_id read_execution_text result_file_format_for_row "
-        "room_result_sources_public "
+        "_plan_input_version room_result_sources_public "
         "_fixed_agent_tree",
     ),
     "services.room_result_grade._private_model_input": (
@@ -438,10 +438,17 @@ ENTRIES = {
 
 FORWARDED = {
     "services.room_result_grade._public_input_policy": (
-        "read_execution_text(db, message, assignment.input_version)",
+        "_plan_input_version(db, assignment, request)",
+        "read_execution_text(db, message, version)",
         "room_result_sources_public(db, actor, room_id=assignment.room_id, message_id=message.id, "
-        "message_version=assignment.input_version, "
+        "message_version=version, "
         "instruction_version_id=assignment.instruction_version_id)",
+    ),
+    "services.room_result_grade._plan_input_version": (
+        "handoff_command(db, assignment)",
+        "checked_step(request, receipt)",
+        "resolve_public_result_reply(db, actor, request.room_id, ref.result_id, authz=current_authz())",
+        "expected[0] != str(receipt.expected_assignment_id)",
     ),
     "services.room_result_grade.current_room_result_is_public": (
         "run.user_id != request.requester_user_id",

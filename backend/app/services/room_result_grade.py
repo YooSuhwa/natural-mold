@@ -101,7 +101,7 @@ async def _plan_input_version(
     verdict = request.routing_verdict or {}
     plan = RoomCollaborationPlan.model_validate(verdict.get("plan"))
     index = receipt.snapshot["plan_step"]
-    if index < len(plan.parallel):
+    if type(index) is not int or index < len(plan.parallel):
         return None
     attempts = verdict["plan_run"]["attempts"]
     expected = attempts[:index] if index == len(plan.parallel) else attempts[index - 1 : index]

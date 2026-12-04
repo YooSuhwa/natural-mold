@@ -28,6 +28,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().scalar(
+        sa.text("SELECT 1 FROM room_requests WHERE plan_state IS NOT NULL LIMIT 1")
+    ):
+        raise RuntimeError(
+            "Retain collaboration plans and their execution state before downgrading Rooms."
+        )
     op.drop_index("ix_room_request_plan_due", table_name="room_requests")
     op.drop_constraint("ck_room_request_plan_state", "room_requests", type_="check")
     op.drop_column("room_requests", "plan_next_check_at")

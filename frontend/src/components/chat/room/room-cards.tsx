@@ -269,6 +269,12 @@ function RoomTaskCards({
           assignment.status,
         )
         const color = statusColors[status]
+        const plan = assignment.planStep
+        const ownItems = items.filter((item) => item.assignmentId === assignment.id)
+        const awaitingPublication =
+          plan?.output === 'contribution' &&
+          (plan.state === 'running' || plan.state === 'awaiting_publication') &&
+          ownItems.some((item) => item.kind === 'result' && item.status === 'preview')
         const reason = assignment.waitReason
         const exchanges = assignment.peerExchanges?.map((exchange) => {
           const recipient = label(exchange.recipient, participants)
@@ -341,9 +347,7 @@ function RoomTaskCards({
               <p className="text-sm text-muted-foreground">
                 {routing(`output.${assignment.planStep.output}`)} ·{' '}
                 {routing(`step.${assignment.planStep.purpose}`)}
-                {assignment.planStep.state === 'awaiting_publication' && (
-                  <> · {routing('awaitingPublication')}</>
-                )}
+                {awaitingPublication && <> · {routing('awaitingPublication')}</>}
                 {assignment.planStep.state === 'stopped' && <> · {routing('planStopped')}</>}
               </p>
             )}
@@ -371,30 +375,28 @@ function RoomTaskCards({
             {reason && localizedReasons.has(reason) && (
               <p className="text-sm text-muted-foreground">{t(`wait.${reason}`)}</p>
             )}
-            {items
-              .filter((item) => item.assignmentId === assignment.id)
-              .map((item) =>
-                item.kind === 'wait' ? (
-                  <Fragment key={`${item.id}:${item.version}`}>{renderInlineWait?.(item)}</Fragment>
-                ) : (
-                  <Fragment key={item.id}>
-                    <PublishedItem
+            {ownItems.map((item) =>
+              item.kind === 'wait' ? (
+                <Fragment key={`${item.id}:${item.version}`}>{renderInlineWait?.(item)}</Fragment>
+              ) : (
+                <Fragment key={item.id}>
+                  <PublishedItem
+                    item={item}
+                    onOpenFile={onOpenFile}
+                    onOpenResultMessage={onOpenResultMessage}
+                  />
+                  {onHandoff && item.kind === 'result' && (
+                    <RoomResultHandoff
+                      assignment={assignment}
+                      participants={participants ?? []}
                       item={item}
-                      onOpenFile={onOpenFile}
-                      onOpenResultMessage={onOpenResultMessage}
+                      items={items}
+                      submit={onHandoff}
                     />
-                    {onHandoff && item.kind === 'result' && (
-                      <RoomResultHandoff
-                        assignment={assignment}
-                        participants={participants ?? []}
-                        item={item}
-                        items={items}
-                        submit={onHandoff}
-                      />
-                    )}
-                  </Fragment>
-                ),
-              )}
+                  )}
+                </Fragment>
+              ),
+            )}
             {!assignment.detailAllowed && (
               <p className="text-xs text-muted-foreground">{t('restricted')}</p>
             )}
