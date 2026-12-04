@@ -41,6 +41,20 @@ from tests.authz.unit_scope_fixture import unit_context
 OWNER, RUNNER = uuid.uuid4(), uuid.uuid4()
 
 
+def _source_config(path: str) -> AgentConfig:
+    return AgentConfig(
+        provider="openai",
+        model_name="test",
+        api_key=None,
+        base_url=None,
+        system_prompt="test",
+        tools_config=[],
+        thread_id=str(uuid.uuid4()),
+        org_context=unit_context(RUNNER),
+        run_path=path,
+    )
+
+
 def _identity(mode: str, source: AgentRunSource, caller: uuid.UUID | None = RUNNER) -> Any:
     return resolve_agent_run_identity(
         agent_id=uuid.uuid4(),
@@ -188,8 +202,8 @@ async def test_a_dedicated_graph_without_children_needs_no_child_identity(
 def test_child_preparation_keeps_the_parent_source(
     path: str, trigger_mode: bool, expected: AgentRunSource
 ) -> None:
-    cfg = SimpleNamespace(run_path=path)
-    assert _child_source(cast(Any, cfg), is_trigger_mode=trigger_mode) is expected
+    cfg = _source_config(path)
+    assert _child_source(cfg, is_trigger_mode=trigger_mode) is expected
 
 
 @pytest.mark.parametrize("invalid", ["room", "CHAT", "", None])
@@ -200,9 +214,7 @@ def test_unknown_values_cannot_produce_an_execution_or_credential_subject(
         _source_to_agent_run_source(cast(Any, invalid))
     for trigger_mode in (False, True):
         with pytest.raises(AgentIdentityError):
-            _child_source(
-                cast(Any, SimpleNamespace(run_path=invalid)), is_trigger_mode=trigger_mode
-            )
+            _child_source(_source_config(cast(Any, invalid)), is_trigger_mode=trigger_mode)
     with pytest.raises(AgentIdentityError):
         _identity(AGENT_IDENTITY_FIXED, cast(Any, invalid))
     malformed = replace(_identity(AGENT_IDENTITY_FIXED, AgentRunSource.CHAT), source=invalid)
