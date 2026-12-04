@@ -3,6 +3,7 @@ import { ScopedIntlProvider } from '@/i18n/scoped-messages'
 
 const PROJECTS_NAMESPACES = [
   'roomDetail',
+  'roomAutomation',
   'roomAgents',
   'roomChat',
   'roomTimeline',
