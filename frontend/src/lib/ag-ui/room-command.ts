@@ -269,7 +269,7 @@ function matchesTarget(command: RoomCommand, receipt: RoomCommandReceipt): boole
         ? agents >= 2 &&
           command.recipientIds?.some(
             (p) => p.kind === 'agent' && p.id === command.aggregateAgentId,
-          ) &&
+          ) === true &&
           receipt.requestId !== undefined &&
           receipt.taskId !== undefined &&
           assignments === undefined

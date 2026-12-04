@@ -336,7 +336,11 @@ async def submit_room_command(
             receipt, replayed = await claim_command(db, actor, **key)
             if not replayed:
                 await finish_command(db, receipt, await apply(receipt))
-                if isinstance(command, RoomPost) and command.ids("agent"):
+                if (
+                    isinstance(command, RoomPost)
+                    and command.ids("agent")
+                    and command.aggregate_agent_id is None
+                ):
                     await project_initial_room_statuses(db, actor, receipt)
     if receipt is None or receipt.result is None:
         raise _invalid()
