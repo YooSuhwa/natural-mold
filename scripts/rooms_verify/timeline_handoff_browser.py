@@ -13,7 +13,13 @@ from work_fixtures import WorkFixture
 
 
 async def submit_from_card(
-    fx: WorkFixture, stack: TimelineStack, folder: Path, predecessor: UUID, result: UUID
+    fx: WorkFixture,
+    stack: TimelineStack,
+    folder: Path,
+    predecessor: UUID,
+    result: UUID,
+    *,
+    team_lead: bool = False,
 ) -> dict:
     async with production_web() as server:
         with TemporaryDirectory(dir=server.logs) as temp:
@@ -30,6 +36,7 @@ async def submit_from_card(
                         "api_url": stack.api_bases[0],
                         "second_api_url": stack.api_bases[1],
                         "from": str(predecessor),
+                        "team_lead": team_lead,
                         "agent": str(fx.agent_c),
                         "result": str(result),
                         "payload": str(payload),

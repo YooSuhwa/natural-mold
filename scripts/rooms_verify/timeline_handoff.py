@@ -58,7 +58,12 @@ async def successor_for(fx: WorkFixture, start: dict) -> UUID:
 
 
 async def verify(
-    fx: WorkFixture, stack: TimelineStack, folder: Path, *, browser: bool = False
+    fx: WorkFixture,
+    stack: TimelineStack,
+    folder: Path,
+    *,
+    browser: bool = False,
+    team_lead: bool = False,
 ) -> dict:
     other = replace(fx, api_base=stack.api_bases[1])
     async with (
@@ -106,7 +111,9 @@ async def verify(
         if browser:
             from timeline_handoff_browser import submit_from_card
 
-            start = await submit_from_card(fx, stack, folder, parent, first.id)
+            start = await submit_from_card(
+                fx, stack, folder, parent, first.id, team_lead=team_lead
+            )
         admitted, _ = await command(requester, fx.room_id, start)
         repeated, _ = await command(replay, fx.room_id, start)
         assert admitted == repeated

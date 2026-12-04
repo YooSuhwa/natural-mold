@@ -54,6 +54,7 @@ const participant = z
     currentDisplayName: optionalLabel,
     ...identityFields,
     isSelf: z.boolean(),
+    isTeamLead: optional(z.boolean()),
     canMention: z.boolean(),
     canRequest: z.boolean(),
     description: optional(

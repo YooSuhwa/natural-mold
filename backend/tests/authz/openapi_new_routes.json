@@ -58188,6 +58188,11 @@
           "title": "Display Name",
           "type": "string"
         },
+        "is_team_lead": {
+          "default": false,
+          "title": "Is Team Lead",
+          "type": "boolean"
+        },
         "role": {
           "enum": [
             "member",
@@ -58211,6 +58216,17 @@
     "RoomAgentUpdate": {
       "additionalProperties": false,
       "properties": {
+        "is_team_lead": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Is Team Lead"
+        },
         "role": {
           "enum": [
             "member",
@@ -59643,6 +59659,11 @@
         "isSelf": {
           "default": false,
           "title": "Isself",
+          "type": "boolean"
+        },
+        "isTeamLead": {
+          "default": false,
+          "title": "Isteamlead",
           "type": "boolean"
         },
         "kind": {

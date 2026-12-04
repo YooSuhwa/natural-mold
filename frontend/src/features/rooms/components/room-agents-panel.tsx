@@ -224,6 +224,26 @@ function AgentRoster({ roomId, agents, canManage, onHistory }: RoomAgentsPanelPr
                   {t('history')}
                 </Button>
                 {canManage && agent.availability === 'available' ? (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(agent.is_team_lead)}
+                      disabled={busy}
+                      aria-label={t('teamLeadAgent', { name: agentLabel(agent) })}
+                      onChange={(e) =>
+                        update.mutate({
+                          agent_id: agent.agent_id,
+                          role: agent.role,
+                          is_team_lead: e.target.checked,
+                        })
+                      }
+                    />
+                    {t('teamLead')}
+                  </label>
+                ) : (
+                  agent.is_team_lead && <span className="text-sm">{t('teamLead')}</span>
+                )}
+                {canManage && agent.availability === 'available' ? (
                   <RolePicker
                     value={agent.role}
                     label={t('agentRole', { name: agentLabel(agent) })}

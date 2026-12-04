@@ -163,6 +163,7 @@ async def _roster_source(
             candidate_predicate(Agent, "agent", actor),
             Agent.updated_at,
             Agent.description,
+            RoomAgent.is_team_lead,
         )
         .join(Agent, live_room_agent_predicate())
         .where(
@@ -226,13 +227,24 @@ async def _roster_source(
                 else None,
             )
         )
-    for agent_id, role, owner, current_name, has_image, _, image_version, description in agents:
+    for (
+        agent_id,
+        role,
+        owner,
+        current_name,
+        has_image,
+        _,
+        image_version,
+        description,
+        is_team_lead,
+    ) in agents:
         entries.append(
             RoomRosterEntry(
                 kind="agent",
                 id=agent_id,
                 display_name=current_name,
                 role_label=role,
+                is_team_lead=is_team_lead,
                 owner_display_name=owner_names.get(owner),
                 can_mention=can_post,
                 can_request="can_request" in permissions

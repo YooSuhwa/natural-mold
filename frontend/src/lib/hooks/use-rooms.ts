@@ -24,7 +24,13 @@ import type { MySettings } from '@/lib/types/feature-settings'
 import type { OrganizationSummary } from '@/lib/types/organization'
 import type { User } from '@/lib/types/user'
 import type { RoomWorkGroup } from '@/lib/types/room-work'
-import type { RoomAgentInvite, RoomListFilter, RoomPage, RoomUpdate } from '@/lib/types/room'
+import type {
+  RoomAgentInvite,
+  RoomAgentUpdate,
+  RoomListFilter,
+  RoomPage,
+  RoomUpdate,
+} from '@/lib/types/room'
 import { featureSettingKeys, useMySettings } from './use-feature-settings'
 import { useActiveOrganization } from './use-organizations'
 
@@ -441,7 +447,7 @@ export function useInviteRoomAgent(id: string) {
 }
 
 export function useUpdateRoomAgent(id: string) {
-  return useRoomMutation((body: RoomAgentInvite) => roomsApi.updateAgent(id, body))
+  return useRoomMutation((body: RoomAgentUpdate) => roomsApi.updateAgent(id, body))
 }
 
 export function useRemoveRoomAgent(id: string) {

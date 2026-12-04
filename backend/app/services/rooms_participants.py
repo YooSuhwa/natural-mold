@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from uuid import UUID
 
-from sqlalchemy import Row, Select, and_, func, literal, or_, select, tuple_
+from sqlalchemy import Row, Select, and_, func, literal, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -70,6 +70,7 @@ def _agent_out(member: RoomAgent, *, available: bool, name: str) -> RoomAgentOut
             "agent_id": member.agent_id_snapshot,
             "display_name": name,
             "role": member.role,
+            "is_team_lead": available and member.is_team_lead,
             "availability": "available" if available else "unavailable",
         }
     )
@@ -501,6 +502,7 @@ async def update_agent_role(
     agent_id: UUID,
     role: RoomAgentRole,
     label: _PreparedLabel | None = None,
+    is_team_lead: bool | None = None,
 ) -> tuple[RoomAgentOut, bool]:
     membership, available = await _member(db, context, room, authz, agent_id)
     name = await _approved_name(
@@ -514,10 +516,24 @@ async def update_agent_role(
             membership.id, membership.agent_owner_id_snapshot, membership.agent_name_snapshot
         ),
     )
-    changed = membership.role != role
+    changed = membership.role != role or (
+        is_team_lead is not None and membership.is_team_lead != is_team_lead
+    )
     if changed:
         if not available:
             raise ConflictError("ROOM_AGENT_UNAVAILABLE", "Room agent is unavailable")
+        if is_team_lead is True:
+            await db.execute(
+                update(RoomAgent)
+                .where(
+                    _member_scope(room, context),
+                    RoomAgent.is_team_lead,
+                    RoomAgent.id != membership.id,
+                )
+                .values(is_team_lead=False)
+            )
+        if is_team_lead is not None:
+            membership.is_team_lead = is_team_lead
         membership.role = role
         await db.flush()
     return _agent_out(membership, available=available, name=name), changed

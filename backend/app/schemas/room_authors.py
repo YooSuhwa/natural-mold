@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from app.schemas.auth import AvatarColor
@@ -37,6 +37,7 @@ class RoomRosterEntry(_RoomAuthorDisplay):
     kind: ParticipantKind
     id: UUID
     display_name: str
+    is_team_lead: bool = Field(default=False, exclude_if=lambda value: not value)
     can_mention: bool
     can_request: bool
 

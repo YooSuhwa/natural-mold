@@ -259,7 +259,14 @@ async def change_room_agent_role(
     _csrf: CSRF,
 ) -> RoomAgentOut:
     member, _ = await rooms.change_agent(
-        db, context, authz, room_id, agent_id, body.role, invite=False
+        db,
+        context,
+        authz,
+        room_id,
+        agent_id,
+        body.role,
+        invite=False,
+        is_team_lead=body.is_team_lead,
     )
     return member
 

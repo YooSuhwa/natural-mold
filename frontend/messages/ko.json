@@ -4476,6 +4476,8 @@
     "loading": "에이전트를 찾고 있습니다.",
     "noCandidates": "초대할 수 있는 에이전트가 없습니다.",
     "role": "룸 역할",
+    "teamLead": "팀장",
+    "teamLeadAgent": "{name} 팀장 지정",
     "agentRole": "{name}의 룸 역할",
     "roles": {
       "member": "멤버",

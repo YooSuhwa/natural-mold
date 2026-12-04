@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -102,6 +103,13 @@ class RoomAgent(_RoomChild, Created, Base):
             "agent_id IS NULL OR agent_id = agent_id_snapshot", name="ck_room_agents_snapshot"
         ),
         Index("ix_room_agents_agent", "agent_id"),
+        Index(
+            "uq_room_agents_team_lead",
+            "room_id",
+            unique=True,
+            postgresql_where=text("is_team_lead"),
+            sqlite_where=text("is_team_lead"),
+        ),
         CheckConstraint(
             "role IN ('member','researcher','writer','reviewer')", name="ck_room_agents_role"
         ),
@@ -120,6 +128,7 @@ class RoomAgent(_RoomChild, Created, Base):
     agent_owner_id_snapshot: Mapped[UUID] = mapped_column()
     member_kind: Mapped[str] = mapped_column(String(24), server_default="moldy_agent")
     remote_ref: Mapped[str | None] = mapped_column(Text)
+    is_team_lead: Mapped[bool] = mapped_column(default=False, server_default=false())
     role: Mapped[str] = mapped_column(String(24), server_default="member")
 
 

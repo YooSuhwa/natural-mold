@@ -3,6 +3,7 @@ import type { RoomAgentWorkPage, RoomWorkGroup, RoomWorkPage } from '@/lib/types
 import type {
   RoomAgentCandidate,
   RoomAgentInvite,
+  RoomAgentUpdate,
   RoomAgentParticipant,
   RoomCreateResult,
   RoomDetail,
@@ -92,10 +93,10 @@ export const roomsApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateAgent: (id: string, { agent_id, role }: RoomAgentInvite) =>
+  updateAgent: (id: string, { agent_id, role, is_team_lead }: RoomAgentUpdate) =>
     apiFetch<RoomAgentParticipant>(agentPath(id, agent_id), {
       method: 'PATCH',
-      body: JSON.stringify({ role }),
+      body: JSON.stringify({ role, is_team_lead }),
     }),
   removeAgent: (id: string, agentId: string) =>
     apiFetch<void>(agentPath(id, agentId), { method: 'DELETE' }),

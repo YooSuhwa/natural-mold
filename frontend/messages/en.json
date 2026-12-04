@@ -4476,6 +4476,8 @@
     "loading": "Looking for agents…",
     "noCandidates": "No agents are available to invite.",
     "role": "Room role",
+    "teamLead": "Team lead",
+    "teamLeadAgent": "Set {name} as team lead",
     "agentRole": "Room role for {name}",
     "roles": {
       "member": "Member",

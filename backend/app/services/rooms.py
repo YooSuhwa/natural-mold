@@ -258,6 +258,7 @@ async def change_agent(
     role: RoomAgentRole,
     *,
     invite: bool,
+    is_team_lead: bool | None = None,
 ) -> tuple[RoomAgentOut, bool]:
     room = await authorize_room(db, context, room_id, "can_manage_agents", authz=authz)
     require_writable(room)
@@ -266,15 +267,34 @@ async def change_agent(
     )
     room = await _room_for_change(db, context, authz, room_id, "can_manage_agents")
     require_writable(room)
-    mutate = rooms_participants.invite_agent if invite else rooms_participants.update_agent_role
-    member, changed = await mutate(
-        db, context, room, authz, agent_id=agent_id, role=role, label=label
-    )
+    if invite:
+        member, changed = await rooms_participants.invite_agent(
+            db, context, room, authz, agent_id=agent_id, role=role, label=label
+        )
+    else:
+        member, changed = await rooms_participants.update_agent_role(
+            db,
+            context,
+            room,
+            authz,
+            agent_id=agent_id,
+            role=role,
+            label=label,
+            is_team_lead=is_team_lead,
+        )
     if changed:
         room.updated_at = room.last_activity_at = datetime.now(UTC)
         action = audit_actions.ROOM_AGENT_INVITE if invite else audit_actions.ROOM_AGENT_ROLE_CHANGE
         await record_room_event(
-            db, room, context.user_id, action, {"agent_id": str(agent_id), "role": role}
+            db,
+            room,
+            context.user_id,
+            action,
+            {
+                "agent_id": str(agent_id),
+                "role": role,
+                **({"is_team_lead": is_team_lead} if is_team_lead is not None else {}),
+            },
         )
     await db.commit()
     return member, changed

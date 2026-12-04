@@ -85,13 +85,17 @@ class RoomGovernance(RoomLifecycle):
     permissions: list[str]
 
 
-class RoomAgentUpdate(BaseModel):
+class _RoomAgentRole(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: RoomAgentRole
 
 
-class RoomAgentInvite(RoomAgentUpdate):
+class RoomAgentUpdate(_RoomAgentRole):
+    is_team_lead: bool | None = None
+
+
+class RoomAgentInvite(_RoomAgentRole):
     agent_id: UUID
 
 
@@ -105,6 +109,7 @@ class RoomAgentCandidates(BaseModel):
 
 
 class RoomAgentOut(RoomAgentCandidate):
+    is_team_lead: bool = Field(default=False, exclude_if=lambda value: not value)
     role: RoomAgentRole
     availability: Literal["available", "unavailable"]
 

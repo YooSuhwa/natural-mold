@@ -112,6 +112,8 @@ export function RoomResultHandoff({
               const selected = purposes.find((p) => p === e.target.value)
               if (selected) {
                 setPurpose(selected)
+                if (!agent && selected === 'aggregate')
+                  setAgent(candidates.find((p) => p.isTeamLead)?.id ?? '')
                 setState('idle')
               }
             }}

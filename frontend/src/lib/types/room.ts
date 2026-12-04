@@ -60,6 +60,7 @@ export interface RoomAgentCandidate {
 }
 
 export interface RoomAgentParticipant extends RoomAgentCandidate {
+  is_team_lead?: boolean
   role: RoomAgentRole
   availability: 'available' | 'unavailable'
 }
@@ -80,6 +81,8 @@ export interface RoomAgentInvite {
   agent_id: string
   role: RoomAgentRole
 }
+
+export type RoomAgentUpdate = RoomAgentInvite & { is_team_lead?: boolean }
 
 export interface RoomUpdate {
   response_mode: RoomResponseMode
