@@ -344,7 +344,11 @@ ENTRIES = {
         "Debit and persist one physical run link under the request and room limits.",
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
-    "services.room_peer_child.checked_peer_source": (
+    "approvals.room_native_peer.pending_peer_review": (
+        "approval", "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
+        "current_peer_question checked_message_text", "Only the requester can inspect the pending peer call.",
+    ),
+    "services.room_peer_child.current_peer_question": (
         "assignment",
         "load_room_work_actor require_room_writable assignment_policy_current "
         "peer_decision checked_message_text open_delivery",

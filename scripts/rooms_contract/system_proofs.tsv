@@ -9,6 +9,7 @@ agent_runtime.room_news_connection.require_news_receipt_access	room_context_for_
 approvals.room_questions._answer	room_context_for_question	db, row.id, actor=actor, stage='decision'	context
 approvals.room_questions.load_room_answer	room_context_for_question	db, ids[0], stage='resume'	context
 approvals.room_recording.record_parked_room_run	room_context_for_run	db, run_id, actor=context	room_context
+approvals.room_native_peer.pending_peer_review	room_context_for_approval	db, row.id, actor=actor, authz=authz	context
 approvals.room_visibility.authorized_room_approval_ids	room_context_for_approval	db, approval_id, actor=context, stage='decision' if status == 'pending' else 'history'	validate
 approvals.room_visibility.pending_room_approval_tool	room_context_for_approval	db, row.id, actor=viewer, authz=authz, stage='decision'	context
 approvals.room_visibility.pending_room_approval_tool	room_context_for_approval	db, row.id, actor=viewer, authz=authz, stage='decision'	fresh

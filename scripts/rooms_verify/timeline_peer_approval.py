@@ -2,10 +2,14 @@
 
 # ruff: noqa: S101 -- product acceptance assertions.
 import asyncio
+import json
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
+from ag_ui_acceptance.processes import command
+from timeline_browser_server import BrowserServer, production_web
 from room_http import checked
 from sqlalchemy import select
 from timeline_stack import TimelineStack
@@ -18,7 +22,11 @@ from app.models.room_work import RoomAssignment
 
 
 async def decide(
-    fx: WorkFixture, stack: TimelineStack, parent: UUID, decision: str
+    fx: WorkFixture,
+    stack: TimelineStack,
+    parent: UUID,
+    decision: str,
+    server: BrowserServer | None,
 ) -> None:
     for _ in range(120):
         async with fx.db() as db:
@@ -88,10 +96,34 @@ async def decide(
         )
         async with fx.client("manager") as manager:
             await checked(manager, "GET", detail_path, 404)
-        response = await checked(decider, "POST", path, 200, json=body)
-        assert response.json()["status"] == (
-            "approved" if decision == "approve" else "rejected"
-        )
+        if server is not None:
+            state = {
+                "app_url": server.origin,
+                "api_url": stack.api_bases[0],
+                "second_api_url": stack.api_bases[1],
+                "org_id": str(fx.org_id),
+                "room_id": str(fx.room_id),
+                "approval": approval,
+                "requester": fx.identities.accounts["requester"],
+                "manager": fx.identities.accounts["manager"],
+            }
+            with tempfile.NamedTemporaryFile(mode="w", dir=server.logs) as config:
+                json.dump(state, config)
+                config.flush()
+                await asyncio.to_thread(
+                    command,
+                    "peer-review-browser",
+                    ["node", str(Path(__file__).with_suffix(".mjs")), config.name],
+                    server.web,
+                    server.env,
+                    server.logs,
+                    timeout=240,
+                )
+        else:
+            response = await checked(decider, "POST", path, 200, json=body)
+            assert response.json()["status"] == (
+                "approved" if decision == "approve" else "rejected"
+            )
         await checked(replay, "POST", path, 409, json=body)
 
 
@@ -108,7 +140,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             )
         )
         await db.commit()
-    return {
-        "rejection": await verify_turn(fx, stack, "reject"),
-        "approval": await verify_turn(fx, stack, "approve"),
-    }
+    rejection = await verify_turn(fx, stack, "reject")
+    async with production_web() as server:
+        approval = await verify_turn(fx, stack, "approve", server)
+    return {"rejection": rejection, "approval": approval, "browser_approvals": 1}

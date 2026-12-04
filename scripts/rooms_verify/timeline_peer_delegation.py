@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from timeline_browser_server import BrowserServer
 from timeline_client import command, command_input
 from timeline_stack import TimelineStack
 from work_fixtures import WorkFixture
@@ -24,7 +25,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
 
 
 async def verify_turn(
-    fx: WorkFixture, stack: TimelineStack, decision: str | None = None
+    fx: WorkFixture,
+    stack: TimelineStack,
+    decision: str | None = None,
+    server: BrowserServer | None = None,
 ) -> dict:
     post = command_input(
         fx.room_id,
@@ -46,7 +50,7 @@ async def verify_turn(
     if decision:
         from timeline_peer_approval import decide
 
-        await decide(fx, stack, parent_id, decision)
+        await decide(fx, stack, parent_id, decision, server)
     for _ in range(180):
         async with fx.db() as db:
             states = (

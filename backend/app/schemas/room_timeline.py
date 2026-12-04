@@ -97,7 +97,7 @@ class RoomPeerReview(_TimelineModel):
 class RoomTimelineApproval(_TimelineModel):
     approval_id: UUID
     tool: Literal["current_datetime", "naver_search_news", "ask_room_agent"]
-    peer: RoomPeerReview | None = None
+    peer: RoomPeerReview | None = Field(default=None, exclude_if=lambda value: value is None)
     decisions: tuple[Literal["approve"], Literal["reject"]] = ("approve", "reject")
 
 

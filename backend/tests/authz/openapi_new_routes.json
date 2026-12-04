@@ -59141,6 +59141,29 @@
       "title": "RoomParticipants",
       "type": "object"
     },
+    "RoomPeerReview": {
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "maxLength": 8000,
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "targetName": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Targetname",
+          "type": "string"
+        }
+      },
+      "required": [
+        "targetName",
+        "question"
+      ],
+      "title": "RoomPeerReview",
+      "type": "object"
+    },
     "RoomProposalExecution": {
       "properties": {
         "identity_mode": {
@@ -59749,10 +59772,21 @@
           "title": "Decisions",
           "type": "array"
         },
+        "peer": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomPeerReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "tool": {
           "enum": [
             "current_datetime",
-            "naver_search_news"
+            "naver_search_news",
+            "ask_room_agent"
           ],
           "title": "Tool",
           "type": "string"
