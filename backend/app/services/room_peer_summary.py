@@ -14,6 +14,7 @@ from app.models.organization import Tenant
 from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun
+from app.models.room_work_wait import RoomQuestionWait
 from app.schemas.room_timeline import RoomPeerExchange
 from app.services.room_peer_transcript import peer_transcript
 from app.services.room_result_grade import current_room_result_is_public
@@ -58,7 +59,10 @@ async def peer_exchanges(
             RoomPeerDelegation.public_summary,
             RoomPeerDelegation.parent_run_id,
             RoomPeerDelegation.child_assignment_id,
+            RoomPeerDelegation.created_at,
+            RoomQuestionWait.decided_at,
         )
+        .outerjoin(RoomQuestionWait, RoomQuestionWait.id == RoomPeerDelegation.id)
         .where(
             RoomPeerDelegation.parent_assignment_id == parent.id,
             RoomPeerDelegation.parent_task_id == parent.task_id,
@@ -100,7 +104,7 @@ async def peer_exchanges(
     )
     settings = await db.scalar(select(Tenant.settings).where(Tenant.id == actor.tenant_id))
     result = []
-    for ident, target_id, roster_id, status, public, run_id, child_id in rows:
+    for ident, target_id, roster_id, status, public, run_id, child_id, asked_at, decided_at in rows:
         entry = scope.directory.get("agent", target_id)
         if entry is None or not entry.can_request:
             continue
@@ -160,6 +164,8 @@ async def peer_exchanges(
                 id=uuid5(NAMESPACE_URL, f"moldy-room-peer-summary:{ident}"),
                 recipient=scope.directory.author("agent", target_id),
                 detail_assignment_id=detail_id,
+                asked_at=asked_at,
+                replied_at=decided_at if status == "delivered" else None,
                 replied=status == "delivered",
                 late=status == "closed",
                 question=question if detail_surface else None,

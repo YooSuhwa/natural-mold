@@ -59144,6 +59144,11 @@
     "RoomPeerExchange": {
       "additionalProperties": false,
       "properties": {
+        "askedAt": {
+          "format": "date-time",
+          "title": "Askedat",
+          "type": "string"
+        },
         "detailAssignmentId": {
           "anyOf": [
             {
@@ -59184,6 +59189,18 @@
           "title": "Replied",
           "type": "boolean"
         },
+        "repliedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Repliedat"
+        },
         "reply": {
           "anyOf": [
             {
@@ -59199,6 +59216,7 @@
       "required": [
         "id",
         "recipient",
+        "askedAt",
         "replied"
       ],
       "title": "RoomPeerExchange",

@@ -108,6 +108,8 @@ export const roomAssignment = z.strictObject({
       z.strictObject({
         id,
         recipient: author,
+        askedAt: optional(z.iso.datetime({ offset: true })),
+        repliedAt: optional(z.iso.datetime({ offset: true })),
         replied: z.boolean(),
         late: optional(z.boolean()),
         question: optional(z.string()),

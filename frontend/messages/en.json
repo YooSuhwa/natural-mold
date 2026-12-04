@@ -9283,6 +9283,9 @@
       "peerAsked": "Question · {sender} → {recipient}",
       "peerLateReply": "Late reply · {recipient} → {sender}",
       "peerReplied": "Reply · {recipient} → {sender}",
+      "peerPending": "Awaiting reply",
+      "peerDone": "Reply received",
+      "peerLate": "Late reply",
       "peerHistory": "Teammate activity",
       "peerDetail": "View teammate task",
       "followup": {

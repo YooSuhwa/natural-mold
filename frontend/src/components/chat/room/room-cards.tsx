@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type ReactNode } from 'react'
 import { ChevronRightIcon, FileTextIcon, RotateCcwIcon, SquareIcon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useFormatter, useTranslations } from 'next-intl'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type {
@@ -234,6 +234,13 @@ function RoomTaskCards({
   onOpenFile,
   onOpenResultMessage,
 }: Omit<RoomRequestCardsProps, 'requestId' | 'messageId'>) {
+  const format = useFormatter()
+  const clock = (stamp: string | undefined) =>
+    stamp ? (
+      <time className="text-xs tabular-nums text-muted-foreground" dateTime={stamp}>
+        {format.dateTime(new Date(stamp), { hour: '2-digit', minute: '2-digit' })}
+      </time>
+    ) : null
   const t = useTranslations('roomTimeline.assignments')
   const label = useRoomParticipantLabel()
   const [receipt, setReceipt] = useState<FollowupReceipt | null>(null)
@@ -262,7 +269,7 @@ function RoomTaskCards({
         const exchanges = assignment.peerExchanges?.map((exchange) => {
           const recipient = label(exchange.recipient, participants)
           const detailId = exchange.detailAssignmentId
-          return (
+          const rows = (
             <div
               key={exchange.id}
               data-room-peer-exchange={exchange.id}
@@ -271,7 +278,7 @@ function RoomTaskCards({
               <p
                 className={foldPeerExchanges ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-1'}
               >
-                {t('peerAsked', { sender: name, recipient })}
+                {t('peerAsked', { sender: name, recipient })} {clock(exchange.askedAt)}
                 {exchange.question && <> · {exchange.question}</>}
               </p>
               {(exchange.replied || exchange.late) && (
@@ -280,7 +287,8 @@ function RoomTaskCards({
                     foldPeerExchanges ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-1'
                   }
                 >
-                  {t(exchange.late ? 'peerLateReply' : 'peerReplied', { sender: name, recipient })}
+                  {t(exchange.late ? 'peerLateReply' : 'peerReplied', { sender: name, recipient })}{' '}
+                  {clock(exchange.repliedAt)}
                   {exchange.reply && <> · {exchange.reply}</>}
                 </p>
               )}
@@ -295,6 +303,18 @@ function RoomTaskCards({
                 </Button>
               )}
             </div>
+          )
+          if (!foldPeerExchanges) return rows
+          const finished = exchange.replied || exchange.late
+          return (
+            <details key={exchange.id} open={!finished}>
+              <summary className="cursor-pointer text-sm font-medium">
+                {t('peerHistory')} · {name} → {recipient} ·{' '}
+                {t(exchange.late ? 'peerLate' : finished ? 'peerDone' : 'peerPending')}{' '}
+                {clock(exchange.repliedAt ?? exchange.askedAt)}
+              </summary>
+              {rows}
+            </details>
           )
         })
         return (
@@ -313,14 +333,7 @@ function RoomTaskCards({
                 {t(`status.${status}`)}
               </Badge>
             </div>
-            {foldPeerExchanges && exchanges?.length ? (
-              <details>
-                <summary className="cursor-pointer text-sm font-medium">{t('peerHistory')}</summary>
-                <div className="grid gap-2 pt-2">{exchanges}</div>
-              </details>
-            ) : (
-              exchanges
-            )}
+            {exchanges}
             {reason && localizedReasons.has(reason) && (
               <p className="text-sm text-muted-foreground">{t(`wait.${reason}`)}</p>
             )}

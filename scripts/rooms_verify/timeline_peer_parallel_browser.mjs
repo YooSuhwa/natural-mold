@@ -31,6 +31,16 @@ try {
   step = 'refresh'
   await desktop.page.reload({waitUntil:'domcontentloaded'})
   await expect(thread(desktop,'ALPHA').getByText(/^질문 · /)).toBeVisible(timing)
+  step = 'pending-thread'
+  const pendingRow = thread(desktop,'ALPHA')
+  await expect(pendingRow.getByText(/^질문 · /)).not.toContainText('E2E_ROOM_PEER_COUNT ALPHA')
+  await expect(pendingRow.locator('[data-room-peer-exchange] time')).toHaveCount(1)
+  await pendingRow.getByRole('button',{name:'스레드 열기',exact:true}).click()
+  const pendingPanel = desktop.page.getByRole('complementary',{name:'스레드',exact:true})
+  const pendingHistory = pendingPanel.locator('details').filter({hasText:'회신 대기'})
+  await expect(pendingHistory.getByText(/^질문 · /)).toContainText('E2E_ROOM_PEER_COUNT ALPHA',timing)
+  await expect(pendingHistory.getByText(/^질문 · /)).toBeVisible(timing)
+  await pendingPanel.getByRole('button',{name:'룸 대화로 돌아가기',exact:true}).click()
   step = 'disconnect'
   await mobile.context.setOffline(true)
   try {
@@ -91,7 +101,7 @@ try {
   await desktop.page.keyboard.press('Escape')
   await expect(panel).toBeHidden(timing)
   await writeFile(state.evidence,JSON.stringify({desktop_width:1280,mobile_width:390,
-    private_exchange_visible_to_other:0,desktop_refreshes:1,mobile_reconnections:1,child_detail_opened:1,thread_history_expanded:2,thread_history_collapsed:1}))
+    private_exchange_visible_to_other:0,desktop_refreshes:1,mobile_reconnections:1,child_detail_opened:1,thread_history_expanded:2,thread_history_collapsed:1,pending_thread_open:1}))
 } catch (error) {
   throw new Error('Parallel peer browser failed at '+step+' ('+error.name+')')
 } finally {
