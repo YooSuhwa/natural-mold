@@ -66,11 +66,7 @@ function OrganizationSettingsBody({ organization }: { organization: Organization
       <OrgMemoryRecallSection orgId={view.id} canEdit={access.canManagePolicy} />
       <OrgRetentionSection orgId={view.id} canEdit={access.canManagePolicy} />
       {access.canViewUsage ? (
-        <OrgLimitsSection
-          orgId={view.id}
-          version={view.updated_at}
-          canEdit={access.canManagePolicy}
-        />
+        <OrgLimitsSection orgId={view.id} canEdit={access.canManagePolicy} />
       ) : null}
       {/* Policy A: a default organization is never archivable — no lifecycle control at all. */}
       {access.canManagePolicy && !view.is_default ? (

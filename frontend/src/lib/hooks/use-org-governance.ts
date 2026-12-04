@@ -11,6 +11,8 @@ import type {
   OrgRetentionUpdate,
   ResearchSearchPolicy,
 } from '@/lib/types/org-governance'
+import { useSession } from '@/lib/auth/session'
+import type { MemberLimitChanges } from '@/lib/types/org-governance'
 import { requiredQueryValue } from './required-query-value'
 
 // Keys live under `org-admin/<orgId>` so an org switch purges them and every
@@ -63,15 +65,22 @@ export function useSaveResearchSearch(orgId: string) {
 }
 
 export function useOrgLimits(orgId: string | null | undefined, enabled = true) {
-  return useOrgQuery(keys.limits(orgId), orgId, orgGovernanceApi.getLimits, enabled)
+  const user = useSession().data
+  return useOrgQuery(
+    [...keys.limits(orgId), user?.id],
+    orgId,
+    orgGovernanceApi.getLimits,
+    enabled && !!user,
+  )
 }
 
 export function useOrgUserLimit(orgId: string | null | undefined, userId: string | null) {
+  const user = useSession().data
   return useOrgQuery(
-    keys.userLimit(orgId, userId),
+    [...keys.userLimit(orgId, userId), user?.id],
     orgId,
     (id) => orgGovernanceApi.getUserLimit(id, requiredQueryValue(userId, 'user id')),
-    !!userId,
+    !!userId && !!user,
   )
 }
 
@@ -108,10 +117,13 @@ export function useOrgInvitations(orgId: string | null | undefined, query: Direc
 function useGovernanceWrite<Variables, Result>(
   orgId: string,
   mutationFn: (variables: Variables) => Promise<Result>,
+  refreshUsage = false,
 ) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn,
+    onSuccess: () =>
+      refreshUsage ? qc.invalidateQueries({ queryKey: ['usage', 'me'] }) : undefined,
     onSettled: () => qc.invalidateQueries({ queryKey: organizationQueryKeys.orgAll(orgId) }),
   })
 }
@@ -127,16 +139,18 @@ export function useSaveOrgRetention(orgId: string) {
 export function useSaveMemberDefaultLimit(orgId: string) {
   return useGovernanceWrite(
     orgId,
-    ({ limit, version }: { limit: string | null; version: string }) =>
+    ({ limit, version }: { limit: MemberLimitChanges; version: string }) =>
       orgGovernanceApi.putMemberDefault(orgId, limit, version),
+    true,
   )
 }
 
 export function useSaveUserLimit(orgId: string) {
   return useGovernanceWrite(
     orgId,
-    ({ userId, limit, version }: { userId: string; limit: string | null; version: string }) =>
+    ({ userId, limit, version }: { userId: string; limit: MemberLimitChanges; version: string }) =>
       orgGovernanceApi.putUserLimit(orgId, userId, limit, version),
+    true,
   )
 }
 

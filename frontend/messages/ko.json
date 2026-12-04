@@ -439,6 +439,25 @@
     }
   },
   "orgAdmin": {
+    "budgetForm": {
+      "ownWeek": "개인 주간 한도",
+      "ownMonth": "개인 월간 한도",
+      "defaultWeek": "구성원 기본 주간 한도",
+      "defaultMonth": "구성원 기본 월간 한도",
+      "amount": "{period} 금액(USD)",
+      "unset": "한도 없음",
+      "inherited": "조직 기본값 따름 · {amount}",
+      "cap": "상위 월간 한도 {amount}",
+      "invalid": "0 이상의 금액을 입력해 주세요. 소수점 아래 8자리까지 쓸 수 있어요.",
+      "overCap": "상위 월간 한도를 초과했어요.",
+      "weeklyLocked": "지금은 주간 한도를 해제할 수만 있어요.",
+      "weekAboveMonth": "주간 한도가 월간 한도보다 커서 주간 제한이 적용되지 않을 수 있어요.",
+      "conflict": "정책이 변경됐어요. 현재 저장된 값은 주간 {week}, 월간 {month}입니다. 입력한 값과 비교해 주세요.",
+      "review": "현재 값 확인",
+      "cancel": "취소",
+      "save": "저장",
+      "saved": "사용 한도를 저장했습니다."
+    },
     "researchSearch": {
       "title": "리서치 검색 제공자",
       "description": "조사할 때 검색어를 보낼 제공자와 호출 순서를 정합니다.",
@@ -651,7 +670,7 @@
       },
       "limits": {
         "title": "사용 한도",
-        "description": "이번 달 조직 사용량과 회사가 정한 조직 한도(읽기 전용), 구성원 기본 월 한도입니다.",
+        "description": "조직의 월간 사용량을 확인하고 구성원에게 적용할 기본 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 한도 {limit}",
         "noLimit": "없음",
         "resets": "{date}에 초기화돼요.",
@@ -691,7 +710,7 @@
         "suspend": "정지",
         "reactivate": "재활성화",
         "remove": "제거",
-        "limit": "월 한도",
+        "limit": "사용 한도",
         "grants": "기능 권한"
       },
       "role": {
@@ -738,8 +757,8 @@
         "revoked": "초대를 취소했습니다."
       },
       "limit": {
-        "title": "{name} 님의 월 한도",
-        "description": "이 조직 안에서의 월 사용 한도입니다. 비우면 조직 기본값을 따릅니다.",
+        "title": "{name} 님의 사용 한도",
+        "description": "이 조직에서 적용할 주간·월간 한도를 설정합니다.",
         "usage": "이번 달 사용 {used} / 적용 한도 {limit}",
         "noLimit": "없음",
         "label": "월 한도(USD)",

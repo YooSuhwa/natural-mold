@@ -439,6 +439,25 @@
     }
   },
   "orgAdmin": {
+    "budgetForm": {
+      "ownWeek": "Personal weekly limit",
+      "ownMonth": "Personal monthly limit",
+      "defaultWeek": "Default weekly member limit",
+      "defaultMonth": "Default monthly member limit",
+      "amount": "{period} amount (USD)",
+      "unset": "No limit",
+      "inherited": "Use organization default · {amount}",
+      "cap": "Monthly cap {amount}",
+      "invalid": "Enter a nonnegative amount with up to 8 decimal places.",
+      "overCap": "This amount exceeds the monthly cap.",
+      "weeklyLocked": "You can only clear the existing weekly limit at this time.",
+      "weekAboveMonth": "The weekly limit exceeds the monthly limit and may never take effect.",
+      "conflict": "The policy changed. The saved limits are {week} weekly and {month} monthly. Compare them with your entries.",
+      "review": "Confirm current values",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "Usage limits saved."
+    },
     "researchSearch": {
       "title": "Research search providers",
       "description": "Choose which providers receive research queries and in what order.",
@@ -651,7 +670,7 @@
       },
       "limits": {
         "title": "Usage limits",
-        "description": "This month's organization usage against the company-set limit (read-only), and the default monthly limit for members.",
+        "description": "View monthly organization usage and set default limits for members.",
         "usage": "Used this month {used} / limit {limit}",
         "noLimit": "none",
         "resets": "Resets on {date}.",
@@ -691,7 +710,7 @@
         "suspend": "Suspend",
         "reactivate": "Reactivate",
         "remove": "Remove",
-        "limit": "Monthly limit",
+        "limit": "Usage limits",
         "grants": "Capabilities"
       },
       "role": {
@@ -738,8 +757,8 @@
         "revoked": "Invitation revoked."
       },
       "limit": {
-        "title": "Monthly limit for {name}",
-        "description": "The monthly spend limit within this organization. Leave empty to use the organization default.",
+        "title": "Usage limits for {name}",
+        "description": "Set the weekly and monthly limits for this membership.",
         "usage": "Used this month {used} / applied limit {limit}",
         "noLimit": "none",
         "label": "Monthly limit (USD)",

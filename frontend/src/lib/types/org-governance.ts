@@ -64,6 +64,15 @@ export type LimitScope = 'tenant' | 'org' | 'user' | 'agent'
 
 /** Backend `UsageLimitView`; amounts are decimal strings. */
 export interface UsageLimitView {
+  weekly_spend_limit?: string | null
+  weekly_effective_limit?: string | null
+  weekly_used?: string | null
+  weekly_remaining?: string | null
+  weekly_resets_at?: string | null
+  default_member_weekly_limit?: string | null
+  member_default_cap?: string | null
+  member_defaults?: { week: string | null; month: string | null }
+  weekly_limits_writable?: boolean
   scope: LimitScope
   id: string
   org_id: string | null
@@ -133,3 +142,6 @@ export interface InvitationCreate {
   role?: InvitationRole | null
   group_ids?: string[]
 }
+
+export type MemberLimitChanges = { week?: string | null; month?: string | null }
+export type VersionedUsageLimit = UsageLimitView & { version: string | null }
