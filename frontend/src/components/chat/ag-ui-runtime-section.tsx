@@ -1,5 +1,6 @@
 'use client'
 
+import { usageQueryKeys } from '@/lib/query-keys/usage'
 import {
   useCallback,
   useEffect,
@@ -150,7 +151,7 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const [claimedRunId, setClaimedRunId] = useState<string | null>(null)
   const { onStreamEnd, onRuntimeStatusChange } = props
   const onSettled = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['usage', 'me'] })
+    void queryClient.invalidateQueries({ queryKey: usageQueryKeys.personal })
     onStreamEnd(false)
   }, [queryClient, onStreamEnd])
   const isRunning = useDurableAgUiHistory({

@@ -14,6 +14,7 @@ type DisplayDateOptions = {
 }
 
 type DisplayNumberOptions = {
+  readonly currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay']
   readonly currency?: string
   readonly fallback?: string
   readonly locale?: string
@@ -137,6 +138,7 @@ function formatDisplayDateWith(value: DisplayDateValue, options: ResolvedDisplay
 
 function numberFormatOptions(options: DisplayNumberOptions): Intl.NumberFormatOptions {
   const formatOptions: Intl.NumberFormatOptions = {}
+  if (options.currencyDisplay !== undefined) formatOptions.currencyDisplay = options.currencyDisplay
   if (options.currency !== undefined) formatOptions.currency = options.currency
   if (options.maximumFractionDigits !== undefined) {
     formatOptions.maximumFractionDigits = options.maximumFractionDigits

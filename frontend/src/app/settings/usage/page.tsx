@@ -32,6 +32,7 @@ import { ResourcePage, ResourcePanel } from '@/components/shared/resource-layout
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { SpendLineChart } from '@/components/usage/spend-line-chart'
 import { SpendBarChart } from '@/components/usage/spend-bar-chart'
+import { formatDisplayNumber } from '@/lib/utils/display-format'
 import { formatCostUsd, formatRequests, formatTokens } from '@/components/usage/format'
 import { SettingsShell } from '../_components/settings-shell'
 
@@ -174,7 +175,7 @@ export default function UsagePage() {
           />
           <SummaryCard
             label={t('summary.monthTokens')}
-            value={totals ? totals.total_tokens.toLocaleString(locale) : '—'}
+            value={totals ? formatDisplayNumber(totals.total_tokens, { locale }) : '—'}
           />
           <SummaryCard
             label={t('summary.monthRequests')}

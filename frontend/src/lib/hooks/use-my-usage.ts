@@ -1,5 +1,6 @@
 'use client'
 
+import { usageQueryKeys } from '@/lib/query-keys/usage'
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSession } from '@/lib/auth/session'
@@ -12,7 +13,7 @@ function useUsageScope() {
   const org = useActiveOrganization()
   const orgId = org.activeOrganization?.id
   return {
-    key: ['usage', 'me', user.data?.id, orgId] as const,
+    userId: user.data?.id,
     orgId,
     ready: !!user.data?.id && !!orgId && !user.isError && !org.isError,
     error: user.isError || org.isError,
@@ -30,7 +31,7 @@ const refresh = {
 export function useMyUsageBudget(enabled = true) {
   const scope = useUsageScope()
   const query = useQuery({
-    queryKey: [...scope.key, 'limits'],
+    queryKey: usageQueryKeys.memberLimits(scope.userId, scope.orgId),
     enabled: enabled && scope.ready,
     queryFn: async ({ signal }) => {
       const result = await usageApi.myLimits(signal)
@@ -64,7 +65,7 @@ export function useMyUsageBudget(enabled = true) {
 export function useMyDailyUsage(params: UsageDailyParams) {
   const scope = useUsageScope()
   const query = useQuery({
-    queryKey: [...scope.key, 'daily', params],
+    queryKey: usageQueryKeys.memberDaily(scope.userId, scope.orgId, params),
     queryFn: ({ signal }) => usageApi.myDaily(params, signal),
     enabled: scope.ready,
     ...refresh,

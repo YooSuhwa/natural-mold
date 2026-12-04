@@ -1,5 +1,6 @@
 'use client'
 
+import { usageQueryKeys } from '@/lib/query-keys/usage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { orgGovernanceApi } from '@/lib/api/org-governance'
 import { organizationQueryKeys } from '@/lib/query-keys/organizations'
@@ -123,7 +124,7 @@ function useGovernanceWrite<Variables, Result>(
   return useMutation({
     mutationFn,
     onSuccess: () =>
-      refreshUsage ? qc.invalidateQueries({ queryKey: ['usage', 'me'] }) : undefined,
+      refreshUsage ? qc.invalidateQueries({ queryKey: usageQueryKeys.personal }) : undefined,
     onSettled: () => qc.invalidateQueries({ queryKey: organizationQueryKeys.orgAll(orgId) }),
   })
 }

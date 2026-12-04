@@ -4,28 +4,29 @@ import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { useMyUsageBudget } from '@/lib/hooks/use-my-usage'
+import { formatDisplayDateTime, formatDisplayUsd } from '@/lib/utils/display-format'
 import type { BudgetRecovery } from '@/lib/types/usage'
 
 export function budgetAmount(value: string, locale: string, lessThanCent: string): string {
   const n = Number(value)
   if (n > 0 && n < 0.01) return lessThanCent
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: 'USD',
-    currencyDisplay: 'narrowSymbol',
-  }).format(n)
+  return formatDisplayUsd(n, { locale, currencyDisplay: 'narrowSymbol', maximumFractionDigits: 2 })
 }
 
 export function budgetDate(value: string, locale: string) {
-  return new Intl.DateTimeFormat(locale, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    weekday: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  }).format(new Date(value))
+  return formatDisplayDateTime(value, {
+    locale,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    format: {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      weekday: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    },
+  })
 }
 
 export function BudgetNotice({ budget }: { budget: BudgetRecovery }) {
