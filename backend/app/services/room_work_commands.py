@@ -626,7 +626,24 @@ async def advance_room_work_command(
     if command.status in {"held", "ready"}:
         try:
             await check_assignment_budget(db, scope.request)
-            await check_deferred_room_message(db, scope.request, command, actor, authz)
+            if "handoff" in command.snapshot:
+                from app.services.room_handoffs import checked_handoff
+
+                if scope.current is None or command.target_agent_id is None:
+                    raise stale()
+                material = await checked_handoff(
+                    db,
+                    actor,
+                    scope.request,
+                    scope.current,
+                    command.target_agent_id,
+                    RoomHandoff.model_validate(command.snapshot["handoff"]),
+                    authz or current_authz(),
+                )
+                if material.progress_digest != command.snapshot.get("handoff_digest"):
+                    raise GateRejected(GateReason.STALE_POLICY)
+            else:
+                await check_deferred_room_message(db, scope.request, command, actor, authz)
         except GateRejected as error:
             if error.reason == GateReason.STALE_POLICY or error.status == 422:
                 _end_deferred(command, scope, "rejected")
@@ -636,6 +653,11 @@ async def advance_room_work_command(
             if error.reason in DISPATCH_WAIT_BUDGET_REASONS:
                 return
             _end_deferred(command, scope, "rejected")
+            return
+        except AppError as error:
+            if error.status not in {403, 404, 409}:
+                raise
+            _end_deferred(command, scope, "superseded")
             return
     if command.status == "held":
         old = scope.current

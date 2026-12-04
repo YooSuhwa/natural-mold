@@ -5,6 +5,10 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from langchain_core.messages import HumanMessage
+from app.agent_runtime.checkpoint_messages import checkpoint_messages, run_checkpoint
+from app.agent_runtime.checkpointer import get_checkpointer
+from app.models.room_work_command import RoomWorkCommand
 from room_http import checked
 from sqlalchemy import func, select
 from timeline_client import command, command_input, post
@@ -82,7 +86,26 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         admitted, _ = await command(requester, fx.room_id, start)
         repeated, _ = await command(replay, fx.room_id, start)
         assert admitted == repeated
-        successor = UUID(admitted["assignmentId"])
+        assert admitted["workStatus"] in {"applied", "stopping"}
+        async with asyncio.timeout(100):
+            while True:
+                async with fx.db() as db:
+                    control = (
+                        await db.scalars(
+                            select(RoomWorkCommand).where(
+                                RoomWorkCommand.client_request_id
+                                == UUID(
+                                    start["forwardedProps"]["moldy"]["clientRequestId"]
+                                )
+                            )
+                        )
+                    ).one()
+                    if control.status == "applied" and control.result_assignment_id:
+                        successor = control.result_assignment_id
+                        break
+                    assert control.status in {"ready", "stopping"}, control.status
+                await asyncio.sleep(0.4)
+        assert successor != parent
         final = await completed(fx, successor)
         async with fx.db() as db:
             old = await db.get_one(RoomAssignment, parent)
@@ -119,9 +142,18 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 )
                 == 2
             )
-            assert "Reviewed ALPHA." in str(
-                queued.input_payload
-            ) and "E2E_ROOM_PEER_COUNT" not in str(queued.input_payload)
+        saver = get_checkpointer()
+        saved = await run_checkpoint(
+            str(final.conversation_id),
+            str(final.run_id),
+            saver=saver,
+            tenant_id=fx.tenant_id,
+        )
+        assert saved
+        messages = await checkpoint_messages(saver, saved)
+        inputs = [m.content for m in messages if isinstance(m, HumanMessage)]
+        assert len(inputs) == 1 and "Reviewed ALPHA." in str(inputs[0])
+        assert "E2E_ROOM_PEER_COUNT" not in str(messages)
         return {
             "task_count": 1,
             "attempts": 2,
