@@ -124,6 +124,13 @@ export const roomAssignment = z.strictObject({
   canCancel: z.boolean(),
   canPublish: z.boolean(),
   canRetry: z.boolean(),
+  planStep: optional(
+    z.strictObject({
+      purpose: z.enum(['opinion', 'investigate', 'draft', 'review', 'aggregate']),
+      output: z.enum(['opinion', 'contribution', 'final']),
+      state: z.enum(['running', 'completed', 'stopped', 'awaiting_publication']),
+    }),
+  ),
   canHandoff: optional(z.boolean()),
   handoff: optional(roomHandoff),
   canFollowup: z.boolean().default(false),

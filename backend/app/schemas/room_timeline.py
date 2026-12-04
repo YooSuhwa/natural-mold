@@ -43,7 +43,14 @@ class RoomPeerExchange(_TimelineModel):
     reply: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class RoomPlanProgress(_TimelineModel):
+    purpose: Literal["opinion", "investigate", "draft", "review", "aggregate"]
+    output: Literal["opinion", "contribution", "final"]
+    state: Literal["running", "completed", "stopped", "awaiting_publication"]
+
+
 class RoomTimelineAssignment(_TimelineModel):
+    plan_step: RoomPlanProgress | None = Field(default=None, exclude_if=lambda value: value is None)
     id: UUID
     request_id: UUID
     message_id: UUID

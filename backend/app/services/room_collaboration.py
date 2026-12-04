@@ -20,6 +20,7 @@ from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
 from app.schemas.room_authors import RoomRosterEntry
 from app.schemas.room_collaboration import RoomCollaborationPlan, RoomPlanStep
+from app.schemas.room_timeline import RoomPlanProgress
 from app.services.room_timeline_scope import RoomTimelineScope
 from app.services.room_work_budget import check_assignment_budget
 from app.services.room_work_command_scope import stale
@@ -78,6 +79,33 @@ async def planned_step(
     if receipt is None or receipt.snapshot.get("plan_step") is None:
         return None
     return checked_step(request, receipt)
+
+
+async def plan_progress(
+    db: AsyncSession, request: RoomRequest, assignment_id: UUID
+) -> RoomPlanProgress | None:
+
+    if request.plan_state is None:
+        return None
+    step = await planned_step(db, request.id, assignment_id)
+    if step is None:
+        return None
+    verdict = request.routing_verdict or {}
+    plan = RoomCollaborationPlan.model_validate(verdict["plan"])
+    awaiting = (verdict.get("plan_run") or {}).get("awaiting_publication")
+    return RoomPlanProgress.model_validate(
+        {
+            "purpose": step.purpose,
+            "output": "opinion"
+            if plan.product == "opinions"
+            else "final"
+            if step == plan.following[-1]
+            else "contribution",
+            "state": "awaiting_publication"
+            if request.plan_state == "running" and awaiting == str(assignment_id)
+            else request.plan_state,
+        }
+    )
 
 
 async def company_candidates(

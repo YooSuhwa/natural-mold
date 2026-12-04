@@ -77,21 +77,73 @@ async def _private_model_input(db: AsyncSession, assignment: RoomAssignment, run
     return bool(await db.scalar(select(affected.exists())))
 
 
+async def _plan_input_version(
+    db: AsyncSession, assignment: RoomAssignment, request: RoomRequest
+) -> int | None:
+    """A planned handoff may use only the preceding steps' published result versions."""
+    from app.authz.conversation_agent_checks import current_authz
+    from app.schemas.room_collaboration import RoomCollaborationPlan
+    from app.schemas.room_handoff import RoomHandoff
+    from app.services.room_collaboration import checked_step
+    from app.services.room_handoffs import handoff_command
+    from app.services.room_result_projection import resolve_public_result_reply
+
+    if assignment.input_version is not None:
+        return (
+            assignment.input_version if assignment.input_message_id == request.message_id else None
+        )
+    if request.plan_state is None or assignment.input_message_id is not None:
+        return None
+    receipt = await handoff_command(db, assignment)
+    if receipt is None or receipt.snapshot.get("plan_step") is None:
+        return None
+    checked_step(request, receipt)
+    verdict = request.routing_verdict or {}
+    plan = RoomCollaborationPlan.model_validate(verdict.get("plan"))
+    index = receipt.snapshot["plan_step"]
+    if index < len(plan.parallel):
+        return None
+    attempts = verdict["plan_run"]["attempts"]
+    expected = attempts[:index] if index == len(plan.parallel) else attempts[index - 1 : index]
+    handoff = RoomHandoff.model_validate(receipt.snapshot["handoff"])
+    refs = (handoff, *handoff.materials)
+    if len(expected) != len(refs) or expected[0] != str(receipt.expected_assignment_id):
+        return None
+    from app.models.room_result import RoomAssignmentResult
+
+    actor = OrgContext(
+        tenant_id=request.tenant_id, org_id=request.org_id, user_id=request.requester_user_id
+    )
+    for ref, earlier in zip(refs, expected, strict=True):
+        # Verify the backward edge before entering the recursive visibility projection.
+        record = await db.get(RoomAssignmentResult, ref.result_id)
+        if record is None or (record.request_id, str(record.assignment_id), record.version) != (
+            request.id,
+            earlier,
+            ref.version,
+        ):
+            return None
+        view = await resolve_public_result_reply(
+            db, actor, request.room_id, ref.result_id, authz=current_authz()
+        )
+        if view is None or view.audience != "room" or view.status != "published":
+            return None
+    return request.input_version
+
+
 async def _public_input_policy(
     db: AsyncSession, assignment: RoomAssignment, request: RoomRequest
 ) -> str | None:
     if (
         assignment.supplement_id is not None
         or assignment.identity_mode != AGENT_IDENTITY_FIXED
-        or assignment.input_version is None
         or (
             assignment.request_id,
-            assignment.input_message_id,
             assignment.room_id,
             assignment.org_id,
             assignment.tenant_id,
         )
-        != (request.id, request.message_id, request.room_id, request.org_id, request.tenant_id)
+        != (request.id, request.room_id, request.org_id, request.tenant_id)
     ):
         return None
     # A queued instruction enters the immutable initial delivery for this attempt.
@@ -111,7 +163,10 @@ async def _public_input_policy(
     )
     if message is None:
         return None
-    source = await read_execution_text(db, message, assignment.input_version)
+    version = await _plan_input_version(db, assignment, request)
+    if version is None:
+        return None
+    source = await read_execution_text(db, message, version)
     if not source.product or not source.policy_semantic_digest:
         return None
     from app.services.room_file_materials import (
@@ -132,7 +187,7 @@ async def _public_input_policy(
         actor,
         room_id=assignment.room_id,
         message_id=message.id,
-        message_version=assignment.input_version,
+        message_version=version,
         instruction_version_id=assignment.instruction_version_id,
     ):
         return None

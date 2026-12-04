@@ -61,6 +61,11 @@ async def advance_plan(
     ):
         raise stale()
     plan = RoomCollaborationPlan.model_validate(verdict["plan"])
+    eligible = {
+        entry.id for entry in scope.directory.roster if entry.kind == "agent" and entry.can_request
+    }
+    if not plan.participants <= eligible:
+        raise stale()
     steps = (*plan.parallel, *plan.following)
     attempts = [UUID(x) for x in run["attempts"]]
     index = len(attempts)
@@ -87,6 +92,7 @@ async def advance_plan(
                 **verdict,
                 "plan_run": {
                     **run,
+                    "awaiting_publication": None,
                     "attempts": [*run["attempts"], str(prior.result_assignment_id)],
                 },
             }
@@ -160,9 +166,14 @@ async def advance_plan(
             )
             .limit(1)
         )
-        if result is None or not await resolve_public_result_reply(
-            db, actor, room_id, result.id, authz=authz
-        ):
+        if result is None:
+            return
+        if not await resolve_public_result_reply(db, actor, room_id, result.id, authz=authz):
+            if run.get("awaiting_publication") != str(parent.id):
+                request.routing_verdict = {
+                    **verdict,
+                    "plan_run": {**run, "awaiting_publication": str(parent.id)},
+                }
             return
         materials.append({"resultId": str(result.id), "version": result.version})
     anchor = by_id[active[0]]

@@ -244,6 +244,7 @@ function RoomTaskCards({
         {format.dateTime(new Date(stamp), { hour: '2-digit', minute: '2-digit' })}
       </time>
     ) : null
+  const routing = useTranslations('roomWork.routing')
   const t = useTranslations('roomTimeline.assignments')
   const label = useRoomParticipantLabel()
   const [receipt, setReceipt] = useState<FollowupReceipt | null>(null)
@@ -336,6 +337,16 @@ function RoomTaskCards({
                 {t(`status.${status}`)}
               </Badge>
             </div>
+            {assignment.planStep && (
+              <p className="text-sm text-muted-foreground">
+                {routing(`output.${assignment.planStep.output}`)} ·{' '}
+                {routing(`step.${assignment.planStep.purpose}`)}
+                {assignment.planStep.state === 'awaiting_publication' && (
+                  <> · {routing('awaitingPublication')}</>
+                )}
+                {assignment.planStep.state === 'stopped' && <> · {routing('planStopped')}</>}
+              </p>
+            )}
             {assignment.handoff && (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span>

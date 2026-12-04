@@ -180,6 +180,7 @@ async def project_assignment(
             )
         )
     )
+    from app.services.room_collaboration import plan_progress
     from app.services.room_handoffs import visible_handoff
     from app.services.room_peer_summary import peer_exchanges
 
@@ -205,6 +206,7 @@ async def project_assignment(
         wait_reason=reason,
         assignee=scope.directory.author("agent", attempt.agent_id),
         peer_exchanges=exchanges,
+        plan_step=await plan_progress(db, request, attempt.id) if detail else None,
         handoff=await visible_handoff(db, actor, attempt, scope.authz) if detail else None,
         detail_allowed=detail,
         can_cancel=can_cancel,

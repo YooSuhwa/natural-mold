@@ -9479,6 +9479,9 @@
       "failed": "Check access to the room and the original request."
     },
     "routing": {
+      "output": { "opinion": "Individual answer", "contribution": "Intermediate result", "final": "Final result" },
+      "awaitingPublication": "Publish this result to start the next step.",
+      "planStopped": "Further assignments in this plan have stopped.",
       "opinions": "Individual opinions",
       "synthesis": "One final result",
       "startPlan": "Start this plan",

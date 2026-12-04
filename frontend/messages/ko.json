@@ -9479,6 +9479,9 @@
       "failed": "현재 룸이나 요청의 권한을 확인해 주세요."
     },
     "routing": {
+      "output": { "opinion": "개별 답변", "contribution": "중간 결과", "final": "최종 결과" },
+      "awaitingPublication": "공개하면 다음 담당자가 작업을 시작합니다.",
+      "planStopped": "이 계획의 후속 배정이 중단됐습니다.",
       "opinions": "개별 의견",
       "synthesis": "최종 결과 한 건",
       "startPlan": "이 계획으로 요청",
