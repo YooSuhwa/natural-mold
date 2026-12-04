@@ -10,7 +10,7 @@ from sqlalchemy import select
 from timeline_browser_server import BrowserServer
 from timeline_client import command, command_input
 from timeline_stack import TimelineStack
-from work_fixtures import WorkFixture
+from work_fixtures import Role, WorkFixture
 
 from app.models.conversation_run import ConversationRun
 from app.models.room_peer_delegation import RoomPeerDelegation
@@ -29,17 +29,23 @@ async def verify_turn(
     stack: TimelineStack,
     decision: str | None = None,
     server: BrowserServer | None = None,
+    *,
+    role: Role = "requester",
+    sender: UUID | None = None,
+    target: UUID | None = None,
+    marker: str | None = None,
 ) -> dict:
     post = command_input(
         fx.room_id,
         "room_post",
         uuid4(),
-        text=f"E2E_ROOM_PEER_DELEGATE {fx.agent_b}",
-        recipientIds=[{"kind": "agent", "id": str(fx.agent_a)}],
+        text=f"E2E_ROOM_PEER_DELEGATE {target or fx.agent_b}"
+        + (f" {marker}" if marker else ""),
+        recipientIds=[{"kind": "agent", "id": str(sender or fx.agent_a)}],
     )
     async with (
-        fx.client() as writer,
-        replace(fx, api_base=stack.api_bases[1]).client() as other,
+        fx.client(role) as writer,
+        replace(fx, api_base=stack.api_bases[1]).client(role) as other,
     ):
         receipt, _ = await command(writer, fx.room_id, post)
         replay, _ = await command(other, fx.room_id, post)
@@ -52,7 +58,7 @@ async def verify_turn(
 
         await decide(fx, stack, parent_id, decision, server)
     for _ in range(180):
-        async with fx.db() as db:
+        async with fx.db(role) as db:
             states = (
                 await db.execute(
                     select(
@@ -100,10 +106,11 @@ async def verify_turn(
                 assert len(states) == 2
                 assert all(s.status == "completed" for s in states)
                 bodies = {r.assignment_id: r.body for r in results}
-                assert bodies[peer.child_assignment_id] == "Seven reviewed records."
-                assert (
-                    bodies[parent_id] == "Peer answer received: Seven reviewed records."
+                expected = (
+                    f"Reviewed {marker}." if marker else "Seven reviewed records."
                 )
+                assert bodies[peer.child_assignment_id] == expected
+                assert bodies[parent_id] == f"Peer answer received: {expected}"
                 assert all(not r.was_room_safe for r in results)
                 runs = (
                     await db.execute(
@@ -129,6 +136,15 @@ async def verify_turn(
                     (wait.resumed_run_id, peer.parent_run_id)
                 ]
                 return {
+                    **(
+                        {
+                            "parent": str(parent_id),
+                            "child": str(peer.child_assignment_id),
+                            "message": receipt["messageId"],
+                        }
+                        if marker
+                        else {}
+                    ),
                     "assignments": 2,
                     "worker_runs": 3,
                     "child_replies": 1,

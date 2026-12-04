@@ -2092,6 +2092,8 @@ services/room_peer_reply.py	_result	room_execution_preflight_current(db, context
 services/room_peer_reply.py	read_worker_peer_reply	recheck_room_execution(db, context, authz=authz, before_tool=True)	room-peer
 services/room_peer_reply.py	read_worker_peer_reply	run.cancel_requested_at or run.source != 'resume' or run.parent_run_id != peer.parent_run_id or (peer.status != 'delivered') or (wait.status != 'resumed') or (wait.kind != 'peer_reply') or (wait.resumed_run_id != run.id) or (wait.run_id != run.parent_run_id) or (wait.assignment_id != context.assignment_id) or (wait.target_user_id != context.user_id)	room-peer
 services/room_peer_reply.py	record_child_reply	room_context_for_run(db, peer.parent_run_id, actor=actor, authz=authz)	room-peer
+services/room_peer_summary.py	peer_exchanges	load_room_work_actor(db, owner, scope.room_id, parent.agent_id, scope.authz)	room-peer
+services/room_peer_summary.py	peer_exchanges	load_room_work_actor(db, owner, scope.room_id, target_id, scope.authz)	room-peer
 services/room_progress_dispatcher.py	_candidates	after is not None	room-lineage
 services/room_progress_dispatcher.py	_candidates	frames.c.type == 'object'	room-worker
 services/room_progress_dispatcher.py	_candidates	func.json_type(chunk.events) == 'array'	room-worker

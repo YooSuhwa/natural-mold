@@ -103,6 +103,16 @@ export const roomAssignment = z.strictObject({
     .nullish()
     .transform((value) => value ?? null),
   assignee: author,
+  peerExchanges: optional(
+    z.array(
+      z.strictObject({
+        id,
+        recipient: author,
+        replied: z.boolean(),
+        detailAssignmentId: optional(id),
+      }),
+    ),
+  ),
   detailAllowed: z.boolean(),
   canCancel: z.boolean(),
   canPublish: z.boolean(),

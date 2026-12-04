@@ -202,6 +202,12 @@ async def admit_peer_question(
         str(target_id),
         "room_peer_delegations.question.v1",
     )
+    from app.services.room_peer_summary import public_peer_origin
+
+    automatic = all(
+        layer.decide_child(agent_ref(target_id, fresh.agent.name)).kind == "auto"
+        for layer in (plan, live)
+    )
     row = RoomPeerDelegation(
         id=receipt_id,
         tenant_id=room.tenant_id,
@@ -215,6 +221,9 @@ async def admit_peer_question(
         target_roster_id=fresh.roster.id,
         target_agent_id=target_id,
         depth=depth,
+        public_summary=automatic
+        and fresh.agent.identity_mode == "fixed"
+        and await public_peer_origin(db, assignment, run.id),
         call_digest=call_digest,
         argument_digest=digest,
         policy_digest=room_policy_semantic_digest(policy),

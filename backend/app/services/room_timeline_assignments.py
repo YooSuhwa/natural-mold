@@ -180,6 +180,8 @@ async def project_assignment(
             )
         )
     )
+    from app.services.room_peer_summary import peer_exchanges
+
     return RoomTimelineAssignment(
         id=attempt.id,
         request_id=request.id,
@@ -192,6 +194,9 @@ async def project_assignment(
         if detail and event.audience == "requester" and event.wait_reason in _REASONS
         else None,
         assignee=scope.directory.author("agent", attempt.agent_id),
+        peer_exchanges=await peer_exchanges(db, actor, scope, attempt, request)
+        if work.has_text
+        else [],
         detail_allowed=detail,
         can_cancel=can_cancel,
         can_retry=can_retry,

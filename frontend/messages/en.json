@@ -9280,6 +9280,9 @@
       "supplementNeedsReview": "A follow-up instruction could not be delivered."
     },
     "assignments": {
+      "peerAsked": "Question · {sender} → {recipient}",
+      "peerReplied": "Reply · {recipient} → {sender}",
+      "peerDetail": "View teammate task",
       "followup": {
         "open": "Add instructions",
         "openLabel": "Add instructions to attempt {number} for {name}",

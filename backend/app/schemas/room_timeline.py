@@ -30,6 +30,13 @@ class RoomTimelineMessage(_TimelineModel):
     can_hide: bool = False
 
 
+class RoomPeerExchange(_TimelineModel):
+    id: UUID
+    recipient: RoomTimelineAuthor
+    detail_assignment_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    replied: bool
+
+
 class RoomTimelineAssignment(_TimelineModel):
     id: UUID
     request_id: UUID
@@ -40,6 +47,9 @@ class RoomTimelineAssignment(_TimelineModel):
     status: Literal["queued", "running", "waiting", "completed", "failed", "canceled", "rejected"]
     wait_reason: str | None = None
     assignee: RoomTimelineAuthor
+    peer_exchanges: list[RoomPeerExchange] = Field(
+        default_factory=list, exclude_if=lambda rows: not rows
+    )
     detail_allowed: bool = False
     can_cancel: bool = False
     can_publish: bool = False

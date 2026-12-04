@@ -59141,6 +59141,42 @@
       "title": "RoomParticipants",
       "type": "object"
     },
+    "RoomPeerExchange": {
+      "additionalProperties": false,
+      "properties": {
+        "detailAssignmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Detailassignmentid"
+        },
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "recipient": {
+          "$ref": "#/components/schemas/RoomTimelineAuthor"
+        },
+        "replied": {
+          "title": "Replied",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "recipient",
+        "replied"
+      ],
+      "title": "RoomPeerExchange",
+      "type": "object"
+    },
     "RoomPeerReview": {
       "additionalProperties": false,
       "properties": {
@@ -59844,6 +59880,13 @@
           "format": "uuid",
           "title": "Messageid",
           "type": "string"
+        },
+        "peerExchanges": {
+          "items": {
+            "$ref": "#/components/schemas/RoomPeerExchange"
+          },
+          "title": "Peerexchanges",
+          "type": "array"
         },
         "requestId": {
           "format": "uuid",

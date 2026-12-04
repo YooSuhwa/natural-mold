@@ -92,6 +92,8 @@ export function readRoomPage(store: RoomReadScope, input: unknown): RoomPage {
   for (const assignment of page.assignments) {
     requireMatch(!store.assignmentId || assignment.id === store.assignmentId)
     checkAuthor(store.roomId, assignment.assignee)
+    for (const exchange of assignment.peerExchanges ?? [])
+      checkAuthor(store.roomId, exchange.recipient)
   }
   for (const item of page.items) checkItem(store, item)
   for (const progress of page.progress)
@@ -164,6 +166,8 @@ export class RoomObservation {
             (!this.store.assignmentId || this.store.assignmentId === content.id),
         )
         checkAuthor(this.store.roomId, content.assignee)
+        for (const exchange of content.peerExchanges ?? [])
+          checkAuthor(this.store.roomId, exchange.recipient)
         this.changes.push({ kind: 'assignment', data: content })
         return
       }

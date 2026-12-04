@@ -44,6 +44,7 @@ SCENARIOS = (
     "peer_builder",
     "peer_delegation",
     "peer_approval",
+    "peer_parallel",
     "builder_scope",
     "work_browser",
     "agent_history",

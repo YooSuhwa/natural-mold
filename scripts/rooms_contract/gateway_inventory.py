@@ -633,6 +633,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_result_projection:resolve_public_result_reply",
     },
     "current_room_result_is_public": {
+        "services/room_peer_summary:public_peer_origin",
         "services/room_result_projection:_load_result_source",
         "services/room_result_recovery:recover_room_result",
     },

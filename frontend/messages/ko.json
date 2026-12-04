@@ -9280,6 +9280,9 @@
       "supplementNeedsReview": "전달되지 않은 보충 지시가 있습니다."
     },
     "assignments": {
+      "peerAsked": "질문 · {sender} → {recipient}",
+      "peerReplied": "회신 · {recipient} → {sender}",
+      "peerDetail": "동료 작업 보기",
       "followup": {
         "open": "보충 지시",
         "openLabel": "{name}의 {number}회차에 보충 지시",

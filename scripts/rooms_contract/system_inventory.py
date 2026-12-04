@@ -348,6 +348,13 @@ ENTRIES = {
         "approval", "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
         "current_peer_question checked_message_text", "Only the requester can inspect the pending peer call.",
     ),
+    "services.room_peer_summary.peer_exchanges": (
+        "approval", "load_room_work_actor assignment_detail_authority assignment_policy_current "
+        "public_peer_origin", "Expose exchange metadata only within its admitted and current audience.",
+    ),
+    "services.room_peer_summary.public_peer_origin": (
+        "assignment", "current_room_result_is_public", "Verify the fixed parent's physical input grade.",
+    ),
     "services.room_peer_child.current_peer_question": (
         "assignment",
         "load_room_work_actor require_room_writable assignment_policy_current "
