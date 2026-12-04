@@ -48,10 +48,23 @@ async def decide(
                 path = f"/api/approvals/{row.id}/decision"
                 break
             assignment = await db.get_one(RoomAssignment, parent)
-            assert assignment.status not in ("completed", "failed", "rejected"), (
-                assignment.status,
-                assignment.outcome,
-            )
+            if assignment.status in ("completed", "failed", "rejected"):
+                from app.models.conversation_run import ConversationRun
+                from app.models.room_work_execution import RoomAssignmentRun
+
+                codes = (
+                    await db.execute(
+                        select(ConversationRun.status, ConversationRun.error_code)
+                        .join(
+                            RoomAssignmentRun,
+                            RoomAssignmentRun.run_id == ConversationRun.id,
+                        )
+                        .where(RoomAssignmentRun.assignment_id == parent)
+                    )
+                ).all()
+                raise AssertionError(
+                    f"Pending review ended {assignment.status} {assignment.outcome} {codes}"
+                )
         await asyncio.sleep(1)
     else:
         raise AssertionError("The peer approval was not recorded")
@@ -78,8 +91,8 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             ResourcePolicy(
                 tenant_id=fx.tenant_id,
                 resource_key=f"agent:{fx.agent_b}",
-                default_mode="ask",
-                allowed_modes=["ask"],
+                default_mode="always",
+                allowed_modes=["always"],
             )
         )
         await db.commit()
