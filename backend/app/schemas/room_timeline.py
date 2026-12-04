@@ -89,9 +89,15 @@ type RoomTimelineAnswer = Annotated[
 ]
 
 
+class RoomPeerReview(_TimelineModel):
+    target_name: str = Field(min_length=1, max_length=100)
+    question: str = Field(min_length=1, max_length=8000)
+
+
 class RoomTimelineApproval(_TimelineModel):
     approval_id: UUID
-    tool: Literal["current_datetime", "naver_search_news"]
+    tool: Literal["current_datetime", "naver_search_news", "ask_room_agent"]
+    peer: RoomPeerReview | None = None
     decisions: tuple[Literal["approve"], Literal["reject"]] = ("approve", "reject")
 
 

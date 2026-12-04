@@ -104,6 +104,26 @@ async def checked_peer_source(
     conversation_id: UUID,
     authz: AuthzService,
 ) -> tuple[RoomWorkActor, GatePolicy, str]:
+    target, policy, question, decision = await current_peer_question(
+        db, actor, peer, parent, request, conversation_id, authz
+    )
+    if decision != "auto":
+        from app.approvals.room_native_peer import requester_approved_peer
+
+        if decision != "ask" or not await requester_approved_peer(db, peer, actor.user_id):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
+    return target, policy, question
+
+
+async def current_peer_question(
+    db: AsyncSession,
+    actor: OrgContext,
+    peer: RoomPeerDelegation,
+    parent: RoomAssignment,
+    request: RoomRequest,
+    conversation_id: UUID,
+    authz: AuthzService,
+) -> tuple[RoomWorkActor, GatePolicy, str, str]:
     if (
         (
             request.tenant_id,
@@ -184,12 +204,9 @@ async def checked_peer_source(
         target.agent,
         question,
     )
-    if decision != "auto":
-        from app.approvals.room_native_peer import requester_approved_peer
-
-        if decision != "ask" or not await requester_approved_peer(db, peer, actor.user_id):
-            raise GateRejected(GateReason.POLICY_BLOCKED)
-    return target, policy, question
+    if decision == "hidden":
+        raise GateRejected(GateReason.POLICY_BLOCKED)
+    return target, policy, question, decision
 
 
 async def start_parked_peer_child(

@@ -76,6 +76,18 @@ async def decide(
         replace(fx, api_base=stack.api_bases[1]).client() as decider,
         fx.client() as replay,
     ):
+        detail_path = f"/api/rooms/{fx.room_id}/assignments/{parent}/snapshot"
+        detail = (await checked(decider, "GET", detail_path, 200)).json()
+        (approval,) = [
+            item["approval"] for item in detail["items"] if item.get("approval")
+        ]
+        assert approval["tool"] == "ask_room_agent"
+        assert (
+            approval["peer"]["targetName"]
+            and approval["peer"]["question"] == "E2E_ROOM_PEER_COUNT"
+        )
+        async with fx.client("manager") as manager:
+            await checked(manager, "GET", detail_path, 404)
         response = await checked(decider, "POST", path, 200, json=body)
         assert response.json()["status"] == (
             "approved" if decision == "approve" else "rejected"

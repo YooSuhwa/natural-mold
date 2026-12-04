@@ -9256,8 +9256,10 @@
       "accepted": "결정을 보냈습니다.",
       "unavailable": "현재 처리할 수 있는 요청이 없습니다.",
       "failed": "처리 여부를 확인할 수 없습니다. 현재 요청을 다시 확인하세요.",
+      "peerRecipient": "받는 에이전트 · {name}",
       "tools": {
         "current_datetime": "현재 시각 확인",
+        "ask_room_agent": "동료에게 질문 보내기",
         "naver_search_news": "네이버 뉴스 검색 결과 건수 확인"
       }
     },

@@ -111,6 +111,12 @@ function PrivateWait({ roomId, item, load, onAnswer }: Props) {
       ) : opened?.approval ? (
         <div className="moldy-muted-panel grid gap-2 p-3">
           <p className="text-sm font-medium">{t(`tools.${opened.approval.tool}`)}</p>
+          {opened.approval.peer ? (
+            <div className="grid gap-1 text-sm">
+              <p>{t('peerRecipient', { name: opened.approval.peer.targetName })}</p>
+              <p className="whitespace-pre-wrap break-words">{opened.approval.peer.question}</p>
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {opened.approval.decisions.map((action) => (
               <Button

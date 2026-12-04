@@ -9256,8 +9256,10 @@
       "accepted": "Decision submitted.",
       "unavailable": "This request is no longer available.",
       "failed": "Couldn’t confirm the outcome. Check the current request again.",
+      "peerRecipient": "Recipient: {name}",
       "tools": {
         "current_datetime": "Get the current time",
+        "ask_room_agent": "Send a question to a teammate",
         "naver_search_news": "Count Naver News search results"
       }
     },

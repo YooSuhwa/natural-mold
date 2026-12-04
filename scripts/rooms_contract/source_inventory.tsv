@@ -402,6 +402,7 @@ approvals/room_native_connection.py	require_product_connection	not room_executio
 approvals/room_native_connection.py	require_product_connection	require_run_news_connection(db, context, run, cell.credential_id)	credential
 approvals/room_native_connection.py	require_product_connection	room_execution_preflight_current(db, context)	credential
 approvals/room_native_peer.py	peer_wait_reason	context.control_version != ROOM_CONTROL_VERSION or context.run_id is None	room-resume
+approvals/room_native_peer.py	pending_peer_review	room_context_for_approval(db, row.id, actor=actor, authz=authz)	room-resume
 approvals/room_native_peer.py	requester_approved_peer	ApprovalRequest.source == 'room'	room-resume
 approvals/room_news_dispatch.py	check_news_approval_pin	await _write_once(db, run.id, _APPROVAL, digest)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	hmac.compare_digest(candidate, stored)	room-audit
@@ -2073,12 +2074,12 @@ services/room_message_versions.py	assignment_input_version	where: RoomMessageVer
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.room_id == assignment.room_id	room-version
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.tenant_id == assignment.tenant_id	room-version
 services/room_message_versions.py	assignment_input_version	where: RoomMessageVersion.version == assignment.input_version	room-version
-services/room_peer_child.py	checked_peer_source	load_room_work_actor(db, actor, peer.room_id, parent.agent_id, authz)	room-peer
-services/room_peer_child.py	checked_peer_source	load_room_work_actor(db, actor, peer.room_id, peer.target_agent_id, authz)	room-peer
-services/room_peer_child.py	checked_peer_source	not room_question_runtime_enabled(policy) or room_policy_semantic_digest(policy) != peer.policy_digest	room-peer
-services/room_peer_child.py	checked_peer_source	require_room_writable(sender)	room-peer
-services/room_peer_child.py	checked_peer_source	require_room_writable(target)	room-peer
-services/room_peer_child.py	checked_peer_source	room_question_runtime_enabled(policy)	room-peer
+services/room_peer_child.py	current_peer_question	load_room_work_actor(db, actor, peer.room_id, parent.agent_id, authz)	room-peer
+services/room_peer_child.py	current_peer_question	load_room_work_actor(db, actor, peer.room_id, peer.target_agent_id, authz)	room-peer
+services/room_peer_child.py	current_peer_question	not room_question_runtime_enabled(policy) or room_policy_semantic_digest(policy) != peer.policy_digest	room-peer
+services/room_peer_child.py	current_peer_question	require_room_writable(sender)	room-peer
+services/room_peer_child.py	current_peer_question	require_room_writable(target)	room-peer
+services/room_peer_child.py	current_peer_question	room_question_runtime_enabled(policy)	room-peer
 services/room_peer_delegations.py	admit_peer_question	load_room_work_actor(db, room, room.room_id, target_id, authz, include_policy=False)	room-peer
 services/room_peer_delegations.py	admit_peer_question	load_room_work_actor(db, room, room.room_id, target_id, authz, local_only=True, include_policy=False)	room-peer
 services/room_peer_delegations.py	admit_peer_question	recheck_room_execution(db, room, authz=authz, before_tool=True)	room-peer

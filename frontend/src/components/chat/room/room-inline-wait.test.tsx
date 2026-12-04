@@ -52,6 +52,7 @@ it('renders nothing for a coarse wait or a closed request and does not probe the
 })
 
 it.each([
+  ['ask_room_agent', '동료에게 질문 보내기', 'approve', '실행 승인', 'approved'],
   ['current_datetime', '현재 시각 확인', 'reject', '실행 거절', 'rejected'],
   ['naver_search_news', '네이버 뉴스 검색 결과 건수 확인', 'approve', '실행 승인', 'approved'],
 ] as const)(
@@ -60,7 +61,14 @@ it.each([
     const props = fresh()
     props.load.mockResolvedValue({
       ...approval,
-      approval: { approvalId: 'wait', tool, decisions: ['approve', 'reject'] },
+      approval: {
+        approvalId: 'wait',
+        tool,
+        decisions: ['approve', 'reject'],
+        ...(tool === 'ask_room_agent' && {
+          peer: { targetName: '자료 조사', question: '검토한 자료는 몇 건인가요?' },
+        }),
+      },
     })
     const fetch = vi.fn().mockResolvedValue(
       Response.json({
@@ -77,6 +85,10 @@ it.each([
     expect(props.load).not.toHaveBeenCalled()
     await u.click(screen.getByRole('button', { name: '도구 승인 검토' }))
     expect(await screen.findByText(label)).toBeInTheDocument()
+    if (tool === 'ask_room_agent') {
+      expect(screen.getByText('받는 에이전트 · 자료 조사')).toBeInTheDocument()
+      expect(screen.getByText('검토한 자료는 몇 건인가요?')).toBeInTheDocument()
+    }
     expect(screen.queryByRole('dialog')).toBeNull()
     await u.click(screen.getByRole('button', { name: action }))
     expect(await screen.findByText('결정을 보냈습니다.')).toBeInTheDocument()

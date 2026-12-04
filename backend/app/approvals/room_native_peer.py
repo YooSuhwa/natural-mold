@@ -10,12 +10,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals.service import PendingInterrupt
+from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
+from app.authz.service import AuthzService
 from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation_run import ConversationRun
 from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment
+from app.schemas.room_timeline import RoomPeerReview
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -193,3 +196,62 @@ async def apply_peer_decision(
     else:
         raise room_not_found()
     await db.flush()
+
+
+async def pending_peer_review(
+    db: AsyncSession, actor: OrgContext, row: ApprovalRequest, authz: AuthzService
+) -> RoomPeerReview | None:
+    from app.approvals import service
+    from app.approvals.room_recording import room_checkpoint_interrupts
+    from app.authz.room_execution_scope import room_context_for_approval
+    from app.conversation_gate.stream_text import checked_message_text
+    from app.models.room_work import RoomRequest
+    from app.services.room_peer_child import current_peer_question
+
+    pending = (
+        select(RoomPeerDelegation)
+        .join(RoomAssignment, RoomAssignment.id == RoomPeerDelegation.parent_assignment_id)
+        .join(ApprovalRequest, ApprovalRequest.run_id == RoomPeerDelegation.parent_run_id)
+        .where(
+            RoomPeerDelegation.parent_run_id == row.run_id,
+            RoomAssignment.id == row.room_assignment_id,
+            RoomAssignment.wait_reason == "peer_approval",
+            RoomPeerDelegation.status == "approval",
+            RoomPeerDelegation.tenant_id == actor.tenant_id,
+            RoomPeerDelegation.org_id == actor.org_id,
+            ApprovalRequest.id == row.id,
+            ApprovalRequest.room_assignment_id == RoomAssignment.id,
+            ApprovalRequest.status == "pending",
+            ApprovalRequest.decider_user_id == actor.user_id,
+            ApprovalRequest.expires_at > service.now(),
+        )
+    )
+    peer = await db.scalar(pending)
+    if peer is None:
+        return None
+    context = await room_context_for_approval(db, row.id, actor=actor, authz=authz)
+    run = await db.get_one(ConversationRun, peer.parent_run_id)
+    slots = await room_checkpoint_interrupts(db, run, context)
+    if (
+        len(slots) != 1
+        or not isinstance(slot := slots[0], RoomNativePeerWait)
+        or slot.receipt_id != peer.id
+        or slot.interrupt_id != row.interrupt_id
+        or await peer_wait_reason(db, context, slot) != "peer_approval"
+        or service.args_digest(peer_review_slot(peer, slot.interrupt_id).payload) != row.args_digest
+    ):
+        return None
+    parent = await db.get_one(RoomAssignment, context.assignment_id)
+    request = await db.get_one(RoomRequest, context.request_id)
+    target, policy, question, _ = await current_peer_question(
+        db, context, peer, parent, request, context.conversation_id, authz
+    )
+    label = await checked_message_text(policy, target.agent.name, direction="egress")
+    question = await checked_message_text(policy, question, direction="egress")
+    if not label.strip() or len(label) > 100 or not question.strip() or len(question) > 8000:
+        return None
+    if service.aware(row.expires_at) <= service.now() or not await db.scalar(
+        pending.with_only_columns(RoomPeerDelegation.id)
+    ):
+        return None
+    return RoomPeerReview(target_name=label, question=question)

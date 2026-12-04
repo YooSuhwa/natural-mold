@@ -145,11 +145,19 @@ const roomWaitAnswer = z.discriminatedUnion('kind', [
   }),
 ])
 
-const waitApproval = z.strictObject({
-  approvalId: id,
-  tool: z.enum(['current_datetime', 'naver_search_news']),
-  decisions: z.tuple([z.literal('approve'), z.literal('reject')]),
-})
+const waitApproval = z
+  .strictObject({
+    approvalId: id,
+    tool: z.enum(['current_datetime', 'naver_search_news', 'ask_room_agent']),
+    peer: optional(
+      z.strictObject({
+        targetName: z.string().min(1).max(100),
+        question: z.string().min(1).max(8000),
+      }),
+    ),
+    decisions: z.tuple([z.literal('approve'), z.literal('reject')]),
+  })
+  .refine((value) => (value.tool === 'ask_room_agent') === Boolean(value.peer))
 
 export const roomProgress = z
   .strictObject({

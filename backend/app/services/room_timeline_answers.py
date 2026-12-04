@@ -90,6 +90,19 @@ async def pending_wait_controls(
                 )
                 .execution_options(populate_existing=True)
             )
+            if approval is not None:
+                from app.approvals.room_native_peer import pending_peer_review
+
+                peer = await pending_peer_review(db, actor, approval, scope.authz)
+                if peer is not None:
+                    return WaitControls(
+                        can_decide=True,
+                        approval=RoomTimelineApproval(
+                            approval_id=target.wait_id, tool="ask_room_agent", peer=peer
+                        )
+                        if detail
+                        else None,
+                    )
             tool = (
                 await pending_room_approval_tool(db, approval, actor, authz=scope.authz)
                 if approval is not None
