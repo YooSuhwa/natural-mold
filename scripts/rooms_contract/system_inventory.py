@@ -53,14 +53,8 @@ ENTRIES = {
         "recover_room_assignment_lifecycle recover_room_commands recover_parked_peer_children "
         "recover_waiting_room_assignments",
     ),
-    "scheduler.sweep_stale_conversation_runs": (
-        "dispatch",
-        "sweep_stale_conversation_runs",
-    ),
-    "scheduler.sweep_recoverable_chat_runs": (
-        "dispatch",
-        "sweep_recoverable_chat_runs",
-    ),
+    "scheduler.sweep_stale_conversation_runs": ("dispatch", "sweep_stale_conversation_runs"),
+    "scheduler.sweep_recoverable_chat_runs": ("dispatch", "sweep_recoverable_chat_runs"),
     "services.conversation_run_queue_worker.dispatch_next_for_conversation": (
         "assignment",
         "pending_room_input room_context_for_input resolve_conversation_actor "
@@ -151,10 +145,7 @@ ENTRIES = {
         "dispatch",
         "recover_stale_chat_runs",
     ),
-    "services.conversation_run_recovery.recover_stale_chat_runs": (
-        "dispatch",
-        "_recover",
-    ),
+    "services.conversation_run_recovery.recover_stale_chat_runs": ("dispatch", "_recover"),
     "services.conversation_run_recovery._recover": (
         "assignment",
         "resolve_conversation_actor room_context_for_run lock_executable_run "
@@ -191,10 +182,7 @@ ENTRIES = {
         "dispatch",
         "bound_deliveries dispatch_ag_ui_run",
     ),
-    "services.ag_ui_deferred_delivery.dispatch_ag_ui_run": (
-        "dispatch",
-        "_company _start_delivery",
-    ),
+    "services.ag_ui_deferred_delivery.dispatch_ag_ui_run": ("dispatch", "_company _start_delivery"),
     "services.ag_ui_deferred_delivery.dispatch_ag_ui_run_here": (
         "dispatch",
         "_company _start_delivery",
@@ -208,10 +196,7 @@ ENTRIES = {
         "personal",
         "require_private_conversation open_delivery enqueue_run prepare_resume_delivery",
     ),
-    "services.ag_ui_deferred_delivery._fail_before_start": (
-        "terminal",
-        "transition_run",
-    ),
+    "services.ag_ui_deferred_delivery._fail_before_start": ("terminal", "transition_run"),
     "services.conversation_resume_execution.resume_conversation": (
         "personal",
         "require_unprotected_resume claim_resume enqueue_stored_run start_conversation_run",
@@ -250,18 +235,9 @@ ENTRIES = {
         "personal",
         "dispatch_next_for_conversation",
     ),
-    "routers.independent_chat_jobs.create_job": (
-        "personal",
-        "enqueue_run launch_claimed_input",
-    ),
-    "services.ag_ui_start.wake_queued_start": (
-        "personal",
-        "dispatch_next_for_conversation",
-    ),
-    "services.ag_ui_submission.submit_ag_ui_run": (
-        "personal",
-        "dispatch_ag_ui_run enqueue_run",
-    ),
+    "routers.independent_chat_jobs.create_job": ("personal", "enqueue_run launch_claimed_input"),
+    "services.ag_ui_start.wake_queued_start": ("personal", "dispatch_next_for_conversation"),
+    "services.ag_ui_submission.submit_ag_ui_run": ("personal", "dispatch_ag_ui_run enqueue_run"),
     "services.conversation_run_steers.submit_user_steer": (
         "personal",
         "dispatch_next_for_conversation",
@@ -327,10 +303,7 @@ ENTRIES = {
         "require_room_work_actor consent_terms",
         "Before execution, compare the current connection terms with the requester's consent.",
     ),
-    "services.room_work_commands._terms": (
-        "assignment",
-        "_user_scope require_room_work_actor",
-    ),
+    "services.room_work_commands._terms": ("assignment", "_user_scope require_room_work_actor"),
     "services.room_work_command_scope.command_scope": (
         "assignment",
         "lock_room_command authorize_room active_period member_period_id work_generation",
@@ -341,7 +314,8 @@ ENTRIES = {
     ),
     "services.room_peer_recovery.recover_parked_peer_children": (
         "dispatch",
-        "platform_session tenant_session start_parked_peer_child record_child_reply retire_failed_peer retire_ended_parent",
+        "platform_session tenant_session start_parked_peer_child record_child_reply "
+        "retire_failed_peer retire_ended_parent",
     ),
     "services.room_work_recovery.recover_waiting_room_assignments": (
         "dispatch",
@@ -372,21 +346,15 @@ ENTRIES = {
     ),
     # The write gate, current attempt and physical run are bound before dispatch.
     "approvals.room_native_peer.pending_peer_review": (
-        "approval",
-        "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
-        "current_peer_question checked_message_text",
-        "Only the requester can inspect the pending peer call.",
+        "approval", "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
+        "current_peer_question checked_message_text", "Only the requester can inspect the pending peer call.",
     ),
     "services.room_peer_summary.peer_exchanges": (
-        "approval",
-        "load_room_work_actor assignment_detail_authority assignment_policy_current "
-        "public_peer_origin",
-        "Expose exchange metadata only within its admitted and current audience.",
+        "approval", "load_room_work_actor assignment_detail_authority assignment_policy_current "
+        "public_peer_origin", "Expose exchange metadata only within its admitted and current audience.",
     ),
     "services.room_peer_summary.public_peer_origin": (
-        "assignment",
-        "current_room_result_is_public",
-        "Verify the fixed parent's physical input grade.",
+        "assignment", "current_room_result_is_public", "Verify the fixed parent's physical input grade.",
     ),
     "services.room_peer_child.current_peer_question": (
         "assignment",
@@ -395,12 +363,10 @@ ENTRIES = {
         "Verify the parked parent, requester, live target and encrypted question before each delivery.",
     ),
     "agent_runtime.room_peer_tool.RoomPeerTool.for_config.ask": (
-        "dispatch",
-        "replaying_peer_wait admit_peer_question interrupt read_worker_peer_reply",
+        "dispatch", "replaying_peer_wait admit_peer_question interrupt read_worker_peer_reply",
     ),
     "services.room_peer_reply.read_worker_peer_reply": (
-        "assignment",
-        "recheck_room_execution acquire_execution_proof lock_room_dispatch_owner "
+        "assignment", "recheck_room_execution acquire_execution_proof lock_room_dispatch_owner "
         "peer_reply_pointer _result recovery_digest",
     ),
     "services.room_peer_reply.record_child_reply": (
@@ -426,10 +392,7 @@ ENTRIES = {
         "lock_room_command _target require_admitted_room_message "
         "create_room_request check_assignment_budget _new_attempt dispatch_room_assignment",
     ),
-    "services.room_work._target": (
-        "assignment",
-        "load_room_work_actor require_room_writable",
-    ),
+    "services.room_work._target": ("assignment", "load_room_work_actor require_room_writable"),
     "services.room_work.rotate_attempt": (
         "assignment",
         "lock_room_command _target check_assignment_budget rotation_supplement "
@@ -580,10 +543,7 @@ ENTRIES = {
         "park_room_interrupt _unconfirmed_effect finish_requested_stop",
     ),
     # These independently registered handlers cannot consume an internal room conversation.
-    "conversation_runs.triggers.register_jobs": (
-        "personal",
-        "job:TRIGGER_JOB/run_trigger_job",
-    ),
+    "conversation_runs.triggers.register_jobs": ("personal", "job:TRIGGER_JOB/run_trigger_job"),
     "conversation_runs.triggers.run_trigger_job": ("personal", "execute_trigger"),
     "agent_api.run_jobs.register_jobs": ("personal", "job:API_JOB/run_wait_job"),
     "agent_api.run_jobs.run_wait_job": (
@@ -596,14 +556,8 @@ ENTRIES = {
         "personal",
         "build_agent_config_for_loaded_agent accept_owned_execution",
     ),
-    "services.memory_trigger_memo.register_jobs": (
-        "personal",
-        "job:TRIGGER_MEMO_JOB/_run_job",
-    ),
-    "services.memory_consolidation.register_jobs": (
-        "personal",
-        "job:CONSOLIDATE_JOB/_run_job",
-    ),
+    "services.memory_trigger_memo.register_jobs": ("personal", "job:TRIGGER_MEMO_JOB/_run_job"),
+    "services.memory_consolidation.register_jobs": ("personal", "job:CONSOLIDATE_JOB/_run_job"),
     "services.memory_index.register_jobs": ("personal", "job:INDEX_JOB/_run"),
     "jobs.builtin.register_builtin": (
         "dispatch",

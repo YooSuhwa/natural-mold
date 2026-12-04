@@ -1043,10 +1043,14 @@ class E2EScriptedChatModel(BaseChatModel):
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
         peer = re.search(
-            r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})(?: (ALPHA|BETA|UNAVAILABLE))?", human_text
+            r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})(?: (ALPHA|BETA|UNAVAILABLE|LIMIT))?"
+            r"(?: VIA ([0-9a-f-]{36}))?",
+            human_text,
         )
         if peer:
             question = "E2E_ROOM_PEER_COUNT" + (f" {peer.group(2)}" if peer.group(2) else "")
+            if peer.group(3):
+                question = f"E2E_ROOM_PEER_DELEGATE {peer.group(3)} LIMIT"
             if isinstance(messages[-1], ToolMessage) and messages[-1].name == "ask_room_agent":
                 reply = AIMessage(content="Peer answer received: " + str(messages[-1].content))
             else:
@@ -1060,6 +1064,10 @@ class E2EScriptedChatModel(BaseChatModel):
                         }
                     ],
                 )
+            return ChatResult(generations=[ChatGeneration(message=reply)])
+        if "E2E_ROOM_PEER_COUNT LIMIT" in human_text:
+            state = "present" if "ask_room_agent" in self._bound_tool_names else "absent"
+            reply = AIMessage(content=f"Further peer tool {state}.")
             return ChatResult(generations=[ChatGeneration(message=reply)])
         if "E2E_ROOM_PEER_COUNT UNAVAILABLE" in human_text:
             raise RuntimeError("Scripted peer unavailable")
