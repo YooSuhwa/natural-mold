@@ -185,8 +185,14 @@ async def admit_peer_question(
             or existing.policy_digest != room_policy_semantic_digest(policy)
         ):
             raise GateRejected(GateReason.INVALID_ADMISSION)
+        if existing.status not in ("accepted", "approval") or existing.child_task_id is not None:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        # The original call can be replayed by a new owner before the interrupt is durable.
+        # Ownership of this same run was already checked while holding its current fence.
+        existing.owner_generation = run.owner_generation
         if "ask" in decisions and existing.status == "accepted":
             existing.status = "approval"
+            existing.public_summary = False
         return existing
     request = await db.get_one(RoomRequest, room.request_id)
     await check_assignment_budget(db, request)

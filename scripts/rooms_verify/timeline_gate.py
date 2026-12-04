@@ -46,6 +46,7 @@ SCENARIOS = (
     "peer_approval",
     "peer_parallel",
     "peer_failure",
+    "peer_cancel",
     "peer_parallel_browser",
     "builder_scope",
     "work_browser",

@@ -76,3 +76,46 @@ async def retire_failed_peer(
     parent.force_new_conversation = True
     await db.flush()
     return True
+
+
+async def retire_ended_parent(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, peer_id: UUID
+) -> bool:
+    from app.services.room_work_stop import stop_assignment
+
+    await lock_room_command(db, actor, room_id)
+    peer = await db.scalar(
+        select(RoomPeerDelegation)
+        .join(RoomRequest, RoomRequest.id == RoomPeerDelegation.request_id)
+        .where(
+            RoomPeerDelegation.id == peer_id,
+            RoomPeerDelegation.room_id == room_id,
+            RoomPeerDelegation.org_id == actor.org_id,
+            RoomPeerDelegation.tenant_id == actor.tenant_id,
+            RoomRequest.requester_user_id == actor.user_id,
+            RoomPeerDelegation.status.in_(("accepted", "approval", "waiting", "replied")),
+        )
+        .with_for_update()
+    )
+    if peer is None:
+        return False
+    parent = await db.get_one(RoomAssignment, peer.parent_assignment_id, with_for_update=True)
+    if parent.is_current and parent.status not in (*TERMINAL_PEER_FAILURES, "completed"):
+        return False
+    if peer.child_assignment_id is not None:
+        child = await db.get_one(RoomAssignment, peer.child_assignment_id, with_for_update=True)
+        if (child.task_id, child.request_id, child.room_id) != (
+            peer.child_task_id,
+            peer.request_id,
+            room_id,
+        ):
+            return False
+        if (
+            child.is_current
+            and child.status in ("queued", "running", "waiting")
+            and child.wait_reason != "result_unknown"
+        ):
+            await stop_assignment(db, child)
+    peer.status = "closed"
+    await db.flush()
+    return True
