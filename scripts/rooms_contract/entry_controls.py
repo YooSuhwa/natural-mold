@@ -4,16 +4,23 @@ from collections.abc import Iterator
 from typing import Any
 
 
-def _fields(schema: dict[str, Any], definitions: dict[str, Any], prefix: str = "") -> Iterator[str]:
+def _fields(
+    schema: dict[str, Any], definitions: dict[str, Any], prefix: str = ""
+) -> Iterator[str]:
     if reference := schema.get("$ref"):
-        yield from _fields(definitions[reference.rsplit("/", 1)[1]], definitions, prefix)
+        yield from _fields(
+            definitions[reference.rsplit("/", 1)[1]], definitions, prefix
+        )
         return
     if "discriminator" in schema:
         key = schema["discriminator"]["propertyName"]
         for value, model in _tagged_models(schema, definitions):
             yield from _fields(model, definitions, f"{prefix}[{key}={value}]")
         return
-    if schema.get("type") == "object" and schema.get("additionalProperties") is not False:
+    if (
+        schema.get("type") == "object"
+        and schema.get("additionalProperties") is not False
+    ):
         yield f"{prefix}.*"
     for name, child in schema.get("properties", {}).items():
         path = f"{prefix}.{name}" if prefix else name
@@ -103,7 +110,18 @@ COMMAND_FIELDS = {
     },
     "room_cancel": _COMMON | {"assignmentId"},
     "room_retry": _COMMON | _REVISION | {"assignmentId"},
-    "room_assign": _COMMON | _TASK | {"agentId"},
+    "room_assign": _COMMON
+    | _TASK
+    | {
+        "agentId",
+        "handoff",
+        "handoff.purpose",
+        "handoff.resultId",
+        "handoff.version",
+        "handoff.materials",
+        "handoff.materials[].resultId",
+        "handoff.materials[].version",
+    },
     "room_confirm": _COMMON | _TASK | {"decision"},
     "room_decide_assignment": _COMMON | _TASK | {"proposalId", "decision"},
     "room_publish": _COMMON | {"assignmentId", "resultId", "expectedVersion"},

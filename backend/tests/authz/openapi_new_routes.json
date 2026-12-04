@@ -60343,6 +60343,18 @@
           ],
           "title": "Name"
         },
+        "resultVersion": {
+          "anyOf": [
+            {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resultversion"
+        },
         "sha256": {
           "anyOf": [
             {

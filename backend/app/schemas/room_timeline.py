@@ -118,6 +118,7 @@ class RoomTimelineApproval(_TimelineModel):
 
 
 class RoomTimelineItem(_TimelineModel):
+    result_version: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None)
     id: UUID
     kind: Literal["wait", "result", "file", "supplement"]
     assignment_id: UUID | None = None

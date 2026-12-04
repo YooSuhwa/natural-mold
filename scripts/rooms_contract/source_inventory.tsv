@@ -61,6 +61,7 @@
 @separate-queue	Reject generic private enqueue for room. Restore a verified current assignment, input proof, budget and authority before exactly-once room claim/launch.
 @sets	Keep room outside DEDICATED_CHAT_SOURCES. Private exclusions at individual callers close room separately, preserving the bound approval-inbox exception.
 @switch	See the exact expression and its Rooms expectation in source_inventory_switches.py.
+@room-handoff	Deliver only the selected currently published result to the authorized successor with the original requester and exact physical sender bound to its queue input.
 @web	Keep ui/draft private web policy separate. Resolve room_ingress/room_output and a matching checked first-write proof; private web compatibility cannot attest a room payload.
 agent_api/run_acceptance.py	create_run_row	Conversation.source != ROOM_SOURCE	private-only
 agent_runtime/agent_stream_execution.py	_stream_with_secrets	cfg.room_text_only	room-runtime
@@ -657,8 +658,9 @@ authz/room_execution_provenance.py	_check_approval	stage == 'decision'	room-resu
 authz/room_execution_provenance.py	_check_approval	stage == 'history'	room-resume
 authz/room_execution_provenance.py	_delivery	(queued.sender_task_id, queued.sender_run_id, queued.sender_conversation_id) != (row.task_id, None, None)	room-peer
 authz/room_execution_provenance.py	_delivery	queued.source == 'chat'	room-peer
-authz/room_execution_provenance.py	_delivery	queued.source == ROOM_PEER_QUESTION	room-peer
-authz/room_execution_provenance.py	_delivery	queued.source not in ('chat', ROOM_PEER_QUESTION) or queued.client_request_id != f'room:{queued.id}'	room-peer
+authz/room_execution_provenance.py	_delivery	queued.source == ROOM_HANDOFF	room-handoff
+authz/room_execution_provenance.py	_delivery	queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF)	room-handoff
+authz/room_execution_provenance.py	_delivery	queued.source not in ('chat', ROOM_PEER_QUESTION, ROOM_HANDOFF) or queued.client_request_id != f'room:{queued.id}'	room-handoff
 authz/room_execution_provenance.py	_delivery	row is None	room-lineage
 authz/room_execution_provenance.py	_delivery	sender is None or (queued.sender_task_id, queued.sender_run_id, queued.sender_conversation_id) != (sender.task_id, sender.run_id, sender.conversation_id)	room-peer
 authz/room_execution_provenance.py	_delivery	where: RoomPeerDelegation.child_task_id == d.task_id	room-peer
@@ -768,9 +770,11 @@ authz/room_execution_scope.py	_remember	checks is None	room-proof
 authz/room_execution_scope.py	_remember	transaction is None or state is None	room-proof
 authz/room_execution_scope.py	_resolve	(before_model or before_tool) and (not draining or assignment.wait_reason is not None or assignment.hold_reason is not None)	room-proof
 authz/room_execution_scope.py	_resolve	(before_model or before_tool) and assignment.input_version is None	room-peer
+authz/room_execution_scope.py	_resolve	(command := (await handoff_command(db, assignment))) is not None	room-handoff
 authz/room_execution_scope.py	_resolve	RoomExecutionContext(issuer=_ISSUER, org_id=state.actor.org_id, tenant_id=state.actor.tenant_id, user_id=state.actor.user_id, is_super_user=state.actor.is_super_user, room_id=state.room.id, request_id=request.id, task_id=assignment.task_id, assignment_id=assignment.id, attempt_no=assignment.attempt_no, instruction_version_id=assignment.instruction_version_id, control_version=await load_run_control_version(db, run) if run is not None else None, binding_id=binding.id, conversation_id=binding.conversation_id, agent_id=assignment.agent_id, room_agent_id=state.roster.id, member_period_id=state.period.id, agent_owner_user_id=identity.agent_owner_user_id, identity_mode=identity.identity_mode, credential_subject_user_id=identity.credential_subject_user_id, policy_version=assignment.policy_version, policy_hash=assignment.policy_hash, input_id=rows.input_id, run_id=run.id if run else None, approval_id=rows.approval.id if rows.approval else None, question_id=entry.id if entry.kind == 'question' else None, access=access)	room-proof
 authz/room_execution_scope.py	_resolve	access == 'execute'	room-proof
 authz/room_execution_scope.py	_resolve	actor is not None and (actor.org_id, actor.tenant_id, actor.user_id) != (requester.org_id, requester.tenant_id, requester.user_id)	room-proof
+authz/room_execution_scope.py	_resolve	assignment.attempt_no > 1	room-handoff
 authz/room_execution_scope.py	_resolve	assignment.identity_mode != identity.identity_mode or assignment.credential_subject_user_id != identity.credential_subject_user_id	room-proof
 authz/room_execution_scope.py	_resolve	assignment.instruction_version_id is not None	room-proof
 authz/room_execution_scope.py	_resolve	check_room_call_budget(db, room_id=state.room.id, request_id=request.id, run_id=run.id if run else None, before_model=before_model, model_id=model_id)	room-proof
@@ -1099,11 +1103,11 @@ conversation_gate/room_control_protocol.py	bound_room_controls	not enabled or po
 conversation_gate/room_control_protocol.py	bound_room_controls	room_question_runtime_enabled(policy)	room-controls
 conversation_gate/room_control_protocol.py	check_state_slots	room_question_runtime_enabled(policy)	room-controls
 conversation_gate/room_control_protocol.py	control_requested	room_question_runtime_enabled(policy)	room-controls
-conversation_gate/room_delivery.py	_check_stored_input	ROOM_PEER_QUESTION if value.sender else 'chat'	room-peer
-conversation_gate/room_delivery.py	_check_stored_input	row.id != value.delivery.id or row.conversation_id != context.conversation_id or row.user_id != context.user_id or (row.agent_id != context.agent_id) or (row.client_request_id != f'room:{row.id}') or (row.source != (ROOM_PEER_QUESTION if value.sender else 'chat')) or (row.delivery_key != value.delivery.delivery_key) or (row.sender_task_id != (value.sender.task_id if value.sender else context.task_id)) or (row.input_payload != value.payload) or (row.attachment_ids != []) or (row.checkpoint_id is not None) or (row.sender_run_id != (value.sender.run_id if value.sender else None)) or (row.sender_conversation_id != (value.sender.conversation_id if value.sender else None)) or (row.image_description_admission is not None) or (row.reply_state is not None) or (admission_policy_for_input(row, context) != value.policy)	room-peer
+conversation_gate/room_delivery.py	_check_stored_input	row.id != value.delivery.id or row.conversation_id != context.conversation_id or row.user_id != context.user_id or (row.agent_id != context.agent_id) or (row.client_request_id != f'room:{row.id}') or (row.source != (value.sender.source if value.sender else 'chat')) or (row.delivery_key != value.delivery.delivery_key) or (row.sender_task_id != (value.sender.task_id if value.sender else context.task_id)) or (row.input_payload != value.payload) or (row.attachment_ids != []) or (row.checkpoint_id is not None) or (row.sender_run_id != (value.sender.run_id if value.sender else None)) or (row.sender_conversation_id != (value.sender.conversation_id if value.sender else None)) or (row.image_description_admission is not None) or (row.reply_state is not None) or (admission_policy_for_input(row, context) != value.policy)	room-handoff
+conversation_gate/room_delivery.py	_check_stored_input	value.sender.source if value.sender else 'chat'	room-handoff
 conversation_gate/room_delivery.py	_delivery_value	not isinstance(context, RoomExecutionContext) or context.access != 'execute'	separate-queue
 conversation_gate/room_delivery.py	_delivery_value	recheck_room_execution_locked(db, context)	separate-queue
-conversation_gate/room_delivery.py	record_room_input	ROOM_PEER_QUESTION if value.sender else 'chat'	room-peer
+conversation_gate/room_delivery.py	record_room_input	value.sender.source if value.sender else 'chat'	room-handoff
 conversation_gate/room_delivery.py	verify_room_input	not isinstance(context, RoomExecutionContext) or row.id != context.input_id or row.run_id != context.run_id or (row.status not in {'pending', 'claimed'})	separate-queue
 conversation_gate/room_files.py	inspect_room_file	scope.tenant_id != policy.tenant_id or policy.surface != 'room_text' or (not policy.matches_ingress_read(policy.version))	privacy
 conversation_gate/room_files.py	require_checked_file	not isinstance(value, InspectedRoomFile) or value.scope != scope or scope.tenant_id != policy.tenant_id or (value.direction != direction) or (policy.surface != 'room_text') or (not policy.matches_ingress_read(policy.version)) or (not hmac.compare_digest(value.seal, _signature(value))) or (hashlib.sha256(value.content).hexdigest() != value.sha256)	privacy
@@ -1650,7 +1654,7 @@ services/conversation_run_queue_launch.py	_launch_claimed_input	gate is not None
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source != ROOM_SOURCE or exc.status not in {403, 404}	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE and run.status != 'queued'	separate-queue
-services/conversation_run_queue_launch.py	_launch_claimed_input	isinstance(context, RoomExecutionContext) and source == ROOM_SOURCE and (queued.source == ROOM_PEER_QUESTION)	room-proof
+services/conversation_run_queue_launch.py	_launch_claimed_input	isinstance(context, RoomExecutionContext) and source == ROOM_SOURCE and (queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF))	room-handoff
 services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	resolved.runtime_profile != 'standard' or resolved.run_path != 'chat'	separate-queue
 services/conversation_run_queue_mutations.py	require_queue_executable	isinstance(context, RoomExecutionContext) or exc.code == 'AGENT_ARCHIVED'	separate-queue
@@ -1941,6 +1945,8 @@ services/room_followup_steer.py	room_steer_target	room_context_for_run(db, curre
 services/room_followup_steer.py	room_steer_target	run.run_source == 'CHAT'	room-supplement
 services/room_followups.py	_source	load_room_work_actor(db, actor, room_id, attempt.agent_id, authz or current_authz(), include_policy=False)	room-supplement
 services/room_followups.py	_source	require_room_writable(state)	room-supplement
+services/room_handoffs.py	checked_handoff	load_room_work_actor(db, actor, request.room_id, target_id, authz)	room-handoff
+services/room_handoffs.py	checked_handoff	require_room_writable(target)	room-handoff
 services/room_input_denial.py	settle_room_queue_denial	room_context_for_input(db, input_id)	room-recovery
 services/room_journal.py	_lookup	compare_digest(receipt.request_digest, digests.select(receipt.digest_version)[1])	room-journal
 services/room_journal.py	_lookup	receipt is not None and (not receipt.digest_version.startswith('tenant-hmac-v1:') or not compare_digest(receipt.request_digest, digests.select(receipt.digest_version)[1]))	room-journal
@@ -2425,6 +2431,7 @@ services/room_work_budget.py	_dispatch_budget	'resume' if assignment.queue_prior
 services/room_work_budget.py	_dispatch_budget	input_source is None and source == 'chat' and (assignment.input_version is None)	room-peer
 services/room_work_budget.py	_turn_kind	'continuation' if request.initial_input_consumed else 'requester'	switch
 services/room_work_budget.py	_turn_kind	assignment.attempt_no > 1	switch
+services/room_work_budget.py	_turn_kind	return 'automatic'	room-handoff
 services/room_work_budget.py	_turn_kind	return 'automatic'	switch
 services/room_work_budget.py	_turn_kind	return 'automatic'	switch
 services/room_work_budget.py	_turn_kind	return 'resume'	switch
@@ -2437,7 +2444,7 @@ services/room_work_budget.py	reserve_room_run_budget	request.auto_run_streak += 
 services/room_work_budget.py	reserve_room_run_budget	request.auto_run_streak = 0	switch
 services/room_work_budget.py	reserve_room_run_budget	request.initial_input_consumed = True	switch
 services/room_work_budget.py	reserve_room_run_budget	run.metadata_json = {**metadata, ROOM_CONTROL_METADATA_KEY: ROOM_CONTROL_VERSION}	switch
-services/room_work_budget.py	reserve_room_run_budget	source is None or run.user_id != request.requester_user_id or run.agent_id != assignment.agent_id or (run.run_source != 'CHAT') or (run.source != ('chat' if source == ROOM_PEER_QUESTION else source))	room-peer
+services/room_work_budget.py	reserve_room_run_budget	source is None or run.user_id != request.requester_user_id or run.agent_id != assignment.agent_id or (run.run_source != 'CHAT') or (run.source != ('chat' if source in (ROOM_HANDOFF, ROOM_PEER_QUESTION) else source))	room-handoff
 services/room_work_budget.py	reserve_room_run_budget	turn_kind=kind	switch
 services/room_work_commands.py	_terms	require_room_work_actor(db, requester, command.room_id, command.target_agent_id, retained=retained, authz=authz)	room-state
 services/room_work_consent.py	recheck_room_command_consent	isinstance(context, RoomExecutionContext) and (context.room_id, context.request_id, context.task_id, context.assignment_id, context.agent_id, context.room_agent_id) != (assignment.room_id, assignment.request_id, assignment.task_id, assignment.id, assignment.agent_id, assignment.room_agent_id)	room-state

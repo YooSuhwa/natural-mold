@@ -150,8 +150,8 @@ async def verify(
             )
         saver = get_checkpointer()
         saved = await run_checkpoint(
-            str(final.conversation_id),
-            str(final.run_id),
+            final.conversation_id,
+            final.run_id,
             saver=saver,
             tenant_id=fx.tenant_id,
         )

@@ -357,6 +357,7 @@ function RoomTaskCards({
                         assignment={assignment}
                         participants={participants ?? []}
                         item={item}
+                        items={items}
                         submit={onHandoff}
                       />
                     )}

@@ -280,6 +280,7 @@ EXPECTED: dict[str, set[str]] = {
     # A semantic pin includes the actual rules and detector. Only a recorded subsequent
     # command may accept an unrelated company settings revision.
     "room_policy_semantic_digest": {
+        "services/room_handoffs:checked_handoff",
         "agent_runtime/room_peer_tool:peer_targets",
         "agent_runtime/room_peer_tool:RoomPeerTool.matches",
         "agent_runtime/room_peer_tool:RoomPeerTool.for_config.ask",
@@ -325,6 +326,7 @@ EXPECTED: dict[str, set[str]] = {
         "services/room_work_resume:room_parent_admission_policy",
     },
     "read_room_text_policy": {
+        "services/room_handoffs:checked_handoff",
         "services/room_peer_child:current_peer_question",
         "agent_runtime/room_clock_approval:recheck_locked_clock",
         "agent_runtime/room_news_access:_locked_resource",
@@ -436,6 +438,7 @@ EXPECTED: dict[str, set[str]] = {
     # Check the entire persisted field in the current recipient's direction. Snapshot
     # and stream issue cursors for the same viewer, membership period, and disclosure scope.
     "checked_message_text": {
+        "services/room_handoffs:checked_handoff",
         "approvals/room_native_peer:pending_peer_review",
         "services/room_peer_child:peer_execution_text",
         "services/room_peer_reply:_result",

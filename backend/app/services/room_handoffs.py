@@ -105,11 +105,23 @@ async def checked_handoff(
     if not await latest_room_result_run(db, previous, result.run_id):
         raise stale()
     policy = await read_room_text_policy(db, actor.tenant_id)
-    body = f"{_PURPOSES[handoff.purpose]}\n\n{projected.body}"
+    bodies = [projected.body]
+    for reference in sorted(handoff.materials, key=lambda material: material.result_id):
+        material = await resolve_public_result_reply(
+            db, actor, request.room_id, reference.result_id, authz=authz
+        )
+        if material is None or (material.version, material.status, material.audience) != (
+            reference.version,
+            "published",
+            "room",
+        ):
+            raise room_not_found()
+        bodies.append(material.body)
+    body = "\n\n".join([_PURPOSES[handoff.purpose], *bodies])
     if await checked_message_text(policy, body, direction="ingress") != body:
         raise GateRejected(GateReason.POLICY_BLOCKED)
     digest = recovery_digest(
-        actor.tenant_id, "room-handoff-content", [handoff.purpose, projected.body]
+        actor.tenant_id, "room-handoff-content", [handoff.purpose, *sorted(bodies)]
     )
     source = ExecutionText(
         body,

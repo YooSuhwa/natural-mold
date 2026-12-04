@@ -361,6 +361,12 @@ ENTRIES = {
     "services.room_peer_summary.public_peer_origin": (
         "assignment", "current_room_result_is_public", "Verify the fixed parent's physical input grade.",
     ),
+    "services.room_handoffs.checked_handoff": (
+        "assignment",
+        "load_room_work_actor require_room_writable resolve_public_result_reply "
+        "latest_room_result_run checked_message_text tool_risk_from_settings",
+        "Bind the published predecessor, original requester and live recipient before handoff.",
+    ),
     "services.room_peer_child.current_peer_question": (
         "assignment",
         "load_room_work_actor require_room_writable assignment_policy_current "

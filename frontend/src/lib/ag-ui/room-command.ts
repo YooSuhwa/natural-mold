@@ -102,6 +102,10 @@ const commandSchema = z.discriminatedUnion('operation', [
       .strictObject({
         resultId: id,
         version: z.number().int().positive(),
+        materials: z
+          .array(z.strictObject({ resultId: id, version: z.number().int().positive() }))
+          .max(15)
+          .optional(),
         purpose: z.enum(['investigate', 'draft', 'review', 'aggregate']),
       })
       .optional(),

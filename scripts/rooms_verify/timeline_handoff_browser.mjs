@@ -14,9 +14,10 @@ try {
     browserSession(browser, state, state.manager, state.second_api_url, { width: 390, height: 844 }),
   ])
   await Promise.all([requester, manager].map(session => openRoom(session, state.room_id)))
-  const card = session => roomRegion(session.page).locator(`[data-room-assignment-id="${state.from}"]`)
+  const card = session => roomRegion(session.page).locator(`[data-room-assignment-id="${state.from}"][data-room-assignment-status]`)
   for (const session of [requester, manager]) {
-    await expect(card(session)).toContainText('Reviewed ALPHA.', timing)
+    await expect(card(session).getByRole('button', {name: '결과 메시지로 이동'})).toBeVisible(timing)
+    await expect(roomRegion(session.page).locator(`[data-moldy-message-id="${state.result}"]`)).toContainText('Reviewed ALPHA.', timing)
   }
   const action = session => card(session).locator('summary').filter({ hasText: '결과 인계' })
   await expect(action(manager)).toHaveCount(0)

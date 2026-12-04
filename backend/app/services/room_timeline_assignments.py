@@ -440,6 +440,7 @@ async def project_result(
         kind="result",
         assignment_id=assignment_id,
         message_id=view.id if public else None,
+        result_version=view.version if public else None,
         version=2 if public and event.origin_kind == "publication" else view.version,
         status=view.status,
         can_publish=scope.writable and room_text_commands_available() and view.can_publish,

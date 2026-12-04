@@ -189,6 +189,7 @@ export const roomItem = z
   .strictObject({
     id,
     kind: z.enum(['wait', 'result', 'file', 'supplement']),
+    resultVersion: optional(version),
     assignmentId: id.nullish().transform((value) => value ?? null),
     messageId: id.nullish(),
     version,
