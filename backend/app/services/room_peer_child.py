@@ -17,6 +17,7 @@ from app.authz.room_execution_actor import (
     require_room_writable,
 )
 from app.authz.room_peer_sender import peer_sender
+from app.authz.scoping import private_scope_predicate
 from app.authz.service import AuthzService
 from app.chat_recovery.identity import recovery_digest
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -82,9 +83,7 @@ async def _question(
             ConversationRun.metadata_json["room_peer_wait"]["interrupt"].as_string()
             == ConversationRun.interrupt_id,
             ConversationRun.cancel_requested_at.is_(None),
-            ConversationRun.org_id == actor.org_id,
-            ConversationRun.tenant_id == actor.tenant_id,
-            ConversationRun.user_id == actor.user_id,
+            private_scope_predicate(ConversationRun, actor),
         )
     )
     if conversation_id is None:
