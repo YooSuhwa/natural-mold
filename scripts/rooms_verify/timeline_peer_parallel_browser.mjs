@@ -56,8 +56,25 @@ try {
     session.wire.report()
   }
   step = 'detail'
-  await thread(desktop,'ALPHA').getByRole('button',{name:'동료 작업 보기',exact:true}).click()
-  await expect.poll(()=>new URL(desktop.page.url()).searchParams.get('assignment'),timing).toBeTruthy()
+  const scope = '/api/rooms/' + state.room_id
+  const snapshot = await desktop.context.request.get(desktop.base + scope + '/snapshot')
+  assert.equal(snapshot.status(), 200)
+  const row = thread(desktop,'ALPHA')
+  const messageId = await row.getAttribute('data-moldy-message-id')
+  const parent = (await snapshot.json()).assignments.find(a => a.messageId === messageId && a.peerExchanges?.length)
+  const child = parent?.peerExchanges[0].detailAssignmentId
+  assert.ok(child && child !== parent.id)
+  const [detail] = await Promise.all([
+    desktop.page.waitForResponse(res => new URL(res.url()).pathname === scope + '/assignments/' + child + '/snapshot'),
+    row.getByRole('button',{name:'동료 작업 보기',exact:true}).click(),
+  ])
+  assert.equal(detail.status(),200)
+  assert.equal((await detail.json()).assignmentId,child)
+  const panel = desktop.page.getByRole('dialog', {name:'배정 상세',exact:true})
+  await expect(panel).toBeVisible(timing)
+  await expect.poll(()=>desktop.wire.report().startedDetails,timing).toBeGreaterThan(0)
+  await desktop.page.keyboard.press('Escape')
+  await expect(panel).toBeHidden(timing)
   await writeFile(state.evidence,JSON.stringify({desktop_width:1280,mobile_width:390,
     private_exchange_visible_to_other:0,desktop_refreshes:1,mobile_reconnections:1,child_detail_opened:1}))
 } catch (error) {
