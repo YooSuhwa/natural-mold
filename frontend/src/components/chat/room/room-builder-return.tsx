@@ -3,9 +3,7 @@
 import { useState, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useQuery } from '@tanstack/react-query'
-import { builderApi } from '@/lib/api/builder'
-import { roomsApi } from '@/lib/api/rooms'
+import { roomBuilderActions, useRoomBuilderReturn } from '@/lib/hooks/use-room-builder-return'
 import { Button } from '@/components/ui/button'
 import { ResourceShareDialog } from '@/components/sharing/resource-share-dialog'
 import { canonicalRoomId } from '@/features/rooms/room-id'
@@ -23,7 +21,7 @@ export function BuildRoomAgent({ roomId, taskId }: { roomId: string; taskId: str
     setFailed(false)
     try {
       key.current ??= crypto.randomUUID()
-      const session = await builderApi.start(t('initial'), key.current, undefined, {
+      const session = await roomBuilderActions.start(t('initial'), key.current, undefined, {
         room_id: roomId,
         task_id: taskId,
       })
@@ -58,20 +56,7 @@ export function BuilderReturnChoice({
 }) {
   const sessionId = canonicalRoomId(useSearchParams()?.get('builderSession') ?? '')
   const t = useTranslations('roomWork.builder')
-  const query = useQuery({
-    queryKey: ['room-builder-return', roomId, sessionId],
-    queryFn: async ({ signal }) => {
-      if (!sessionId) return null
-      const { room_id, agent_id, open, own_request, confirmation_key } =
-        await builderApi.roomReturn(sessionId, signal)
-      return room_id === roomId && confirmation_key && agent_id
-        ? { agent_id, open, own_request }
-        : null
-    },
-    enabled: !!sessionId,
-    retry: false,
-    gcTime: 0,
-  })
+  const query = useRoomBuilderReturn(roomId, sessionId)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
@@ -83,7 +68,7 @@ export function BuilderReturnChoice({
     setBusy(true)
     setFailed(false)
     try {
-      const fresh = await builderApi.roomReturn(session)
+      const fresh = await roomBuilderActions.roomReturn(session)
       if (
         fresh.room_id !== roomId ||
         !fresh.open ||
@@ -93,7 +78,7 @@ export function BuilderReturnChoice({
       )
         throw new Error('Room request changed')
       if (action === 'invite')
-        await roomsApi.inviteAgent(roomId, { agent_id: fresh.agent_id, role: 'member' })
+        await roomBuilderActions.inviteAgent(roomId, { agent_id: fresh.agent_id, role: 'member' })
       else if (action === 'confirm') {
         await submit(
           {

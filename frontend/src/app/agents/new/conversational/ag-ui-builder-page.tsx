@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { builderApi } from '@/lib/api/builder'
+import { roomBuilderActions } from '@/lib/hooks/use-room-builder-return'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import type { BuilderChatOptions } from '@/components/chat/moldy-chat-options'
 import { BuilderPageShell } from './builder-page-shell'
@@ -46,7 +46,7 @@ export function AgUiBuilderPage({ params }: { readonly params: BuilderPageParams
       if (!atBuilder()) return
       let destination = `/agents/${agentId}`
       try {
-        const target = await builderApi.roomReturn(roomSessionId)
+        const target = await roomBuilderActions.roomReturn(roomSessionId)
         if (target.agent_id === agentId)
           destination = `/projects/${target.room_id}?panel=work&builderSession=${roomSessionId}`
       } catch {
