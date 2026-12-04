@@ -1,5 +1,6 @@
 """A workflow step preserves the reason a real, guarded agent stopped mid-graph."""
 
+import asyncio
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -9,6 +10,7 @@ from httpx import AsyncClient
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime import agent_stream_runner
@@ -16,6 +18,7 @@ from app.agent_runtime.runtime import usage_guard
 from app.agent_runtime.runtime_config import AgentConfig
 from app.hooks import HookRegistry, SpendHook
 from app.hooks.builtin import spend_hook
+from app.models.daily_spend_user import DailySpendUser
 from app.models.organization import OrganizationMember
 from app.services.spend_writer import DailySpendUpdateQueue
 from tests.authz.h03_support import TEST_ORG_ID, TEST_USER_ID
@@ -60,6 +63,8 @@ async def test_agent_step_records_the_guard_outcome(
         ]
     )
     completed_tools = []
+    at_tool: asyncio.Future[AgentConfig] = asyncio.get_running_loop().create_future()
+    release_tool = asyncio.Event()
 
     async def prepare(cfg: AgentConfig, **kwargs: Any) -> tuple[Any, list[Any], dict[str, Any]]:
         guards = await usage_guard.with_usage_guard([], cfg)
@@ -69,16 +74,8 @@ async def test_agent_step_records_the_guard_outcome(
         async def finish_step() -> str:
             """Finish the current unit of work before returning to the agent."""
             if charge:
-                other = replace(
-                    cfg,
-                    thread_id="other-chat",
-                    output_schema=None,
-                    cost_per_input_token=1,
-                    cost_per_output_token=1,
-                )
-                async for _ in agent_stream_runner.execute_agent_stream(other, []):
-                    pass
-                await queue.stop()
+                at_tool.set_result(cfg)
+                await release_tool.wait()
             completed_tools.append("done")
             return "done"
 
@@ -91,7 +88,33 @@ async def test_agent_step_records_the_guard_outcome(
 
     monkeypatch.setattr(agent_stream_runner, "_prepare_agent", prepare)
     run = await _start(client, workflow_id)
-    assert await _job(run["id"]) == {"outcome": "failed"}
+    # Start the payer outside the waiting graph so its events and hook accounting
+    # belong to an independent root run, just as they would for a second user request.
+    step = asyncio.create_task(_job(run["id"]))
+    try:
+        if charge:
+            cfg = await asyncio.wait_for(at_tool, timeout=10)
+            payer = replace(
+                cfg,
+                thread_id="other-chat",
+                output_schema=None,
+                cost_per_input_token=1,
+                cost_per_output_token=1,
+            )
+            async for _ in agent_stream_runner.execute_agent_stream(payer, []):
+                pass
+            await queue.stop()
+            async with TestSession() as observer:
+                posted = await observer.scalar(
+                    select(func.sum(DailySpendUser.total_cost_usd)).filter_by(
+                        user_id=TEST_USER_ID, org_id=TEST_ORG_ID
+                    )
+                )
+                assert posted == Decimal(10)
+    finally:
+        release_tool.set()
+        outcome = await asyncio.wait_for(step, timeout=10)
+    assert outcome == {"outcome": "failed"}
     detail = (await client.get(f"/api/workflow-runs/{run['id']}")).json()
     expected = "quota_exceeded" if charge else "output_schema_invalid"
     assert (detail["status"], detail["error_code"]) == ("failed", expected)
