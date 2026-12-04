@@ -1042,6 +1042,10 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        if "E2E_ROOM_HANDOFF_STABLE" in human_text or "Unchanged reference." in human_text:
+            return ChatResult(
+                generations=[ChatGeneration(message=AIMessage(content="Unchanged reference."))]
+            )
         sample = re.search(r"E2E_ROOM_HANDOFF_SAMPLE ([1-9])", human_text)
         if sample:
             answer = f"Evidence item {sample.group(1)}."

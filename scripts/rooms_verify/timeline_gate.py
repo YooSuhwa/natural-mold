@@ -54,6 +54,7 @@ SCENARIOS = (
     "handoff",
     "handoff_browser",
     "handoff_chain",
+    "handoff_limits",
     "peer_parallel_browser",
     "builder_scope",
     "work_browser",
