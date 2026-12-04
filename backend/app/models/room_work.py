@@ -120,6 +120,16 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     __table_args__ = (
         _room_fk("room_requests"),
         CheckConstraint(
+            "plan_state IN ('running','completed','stopped')", name="ck_room_request_plan_state"
+        ),
+        Index(
+            "ix_room_request_plan_due",
+            "plan_next_check_at",
+            "id",
+            postgresql_where=text("plan_state = 'running'"),
+            sqlite_where=text("plan_state = 'running'"),
+        ),
+        CheckConstraint(
             "routing_disposition IN ('open','dismissed','canceled')",
             name="ck_room_request_disposition",
         ),
@@ -166,6 +176,8 @@ class RoomRequest(_RoomChild, Timestamps, Base):
     input_version: Mapped[int | None] = mapped_column()
     requester_user_id: Mapped[UUID] = mapped_column()
     member_period_id: Mapped[UUID] = mapped_column()
+    plan_state: Mapped[str | None] = mapped_column(String(12))
+    plan_next_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     routing_verdict: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     routing_disposition: Mapped[str | None] = mapped_column(String(12))
     initial_input_consumed: Mapped[bool] = mapped_column(Boolean, server_default=false())

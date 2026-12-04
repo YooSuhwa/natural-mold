@@ -100,6 +100,10 @@ const commandSchema = z.discriminatedUnion('operation', [
   z.strictObject({
     operation: z.literal('room_assign'),
     handoff: roomHandoff.optional(),
+    planToken: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     taskId: id,
     expectedAssignmentId: id.nullable(),
     agentId: id,

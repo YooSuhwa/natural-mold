@@ -38,6 +38,7 @@ def _verdict(
 ) -> dict:
     return {
         "kind": choice.kind,
+        **({"plan": choice.plan.model_dump(mode="json")} if choice.plan else {}),
         "reason": choice.reason,
         "candidate": str(choice.candidate) if choice.candidate else None,
         "task": str(choice.task) if choice.task else None,
@@ -110,8 +111,14 @@ async def _assign_selected(
                 )
             except SystemModelNotConfiguredError:
                 return
-        if routing_profile(system) != profile:
+        if profile not in (routing_profile(system), routing_profile(system, collaboration=True)):
             return
+    if verdict.get("plan") is not None:
+        from app.services.room_collaboration import start_plan
+
+        await start_plan(db, actor, authz, room, fresh, task_id, current, automatic=True)
+        await db.commit()
+        return
     command = RoomAssign.model_validate(
         {
             "operation": "room_assign",
@@ -208,9 +215,16 @@ async def route_request(
     await db.commit()
     if not reserved:
         return
+    collaboration = False
     start = time.monotonic()
     try:
-        result = await ask_router(system, text, candidates, tasks)
+        collaboration = settings.rooms_evaluated_routing_profiles.get(
+            actor.tenant_id
+        ) == routing_profile(system, collaboration=True)
+        if collaboration:
+            result = await ask_router(system, text, candidates, tasks, collaboration=True)
+        else:
+            result = await ask_router(system, text, candidates, tasks)
     except Exception:
         # Provider errors can include prompt content. Keep the existing manual choice.
         result = fallback
@@ -238,7 +252,7 @@ async def route_request(
             select(RoomAssignment.id).where(RoomAssignment.task_id == task_id).limit(1)
         )
     ):
-        profile = routing_profile(system)
+        profile = routing_profile(system, collaboration=collaboration)
         fresh.routing_verdict = {
             **_verdict(result, current, model=system.model_name, elapsed=elapsed),
             "profile": profile,

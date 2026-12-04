@@ -115,6 +115,7 @@ COMMAND_FIELDS = {
     | {
         "agentId",
         "handoff",
+        "planToken",
         "handoff.purpose",
         "handoff.resultId",
         "handoff.version",

@@ -147,6 +147,10 @@ async def admit_peer_question(
         raise room_not_found()
     run = await lock_room_dispatch_owner(db, room, current_run_fence())
     assignment = await db.get_one(RoomAssignment, room.assignment_id, populate_existing=True)
+    from app.services.room_collaboration import planned_step
+
+    if await planned_step(db, room.request_id, room.assignment_id):
+        raise room_not_found()
     if (
         run.cancel_requested_at is not None
         or not assignment.is_current

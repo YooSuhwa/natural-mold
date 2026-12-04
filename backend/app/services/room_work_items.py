@@ -236,6 +236,13 @@ async def _task_items(
                     ),
                     None,
                 )
+                if routing.recommended_id and verdict.get("plan") and request.plan_state is None:
+                    from app.schemas.room_collaboration import RoomCollaborationPlan
+                    from app.services.room_collaboration import plan_token
+
+                    plan = RoomCollaborationPlan.model_validate(verdict["plan"])
+                    if plan.participants <= set(routing.candidate_ids):
+                        routing.plan, routing.plan_token = plan, plan_token(request)
                 if routing.recommended_id and verdict.get("kind") == "existing_task":
                     previous = await db.scalar(
                         select(RoomRequest.message_id)

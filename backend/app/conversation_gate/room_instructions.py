@@ -140,12 +140,27 @@ async def check_instruction_pin(
 
 
 async def read_run_instructions(db: AsyncSession, context: RoomExecutionContext) -> str | None:
+    from app.services.room_collaboration import planned_step
+
+    step = await planned_step(db, context.request_id, context.assignment_id)
+    instruction = None
+    if step:
+        directions = {
+            "opinion": "Give your own individual opinion.",
+            "investigate": "Investigate the evidence and report your findings.",
+            "draft": "Write the requested draft.",
+            "review": "Review the selected materials and return the reviewed result.",
+            "aggregate": "Synthesize the selected materials into one final result.",
+        }
+        instruction = (
+            "This assignment is one step of the requester's Room plan. " + directions[step.purpose]
+        )
     if context.instruction_version_id is None:
-        return None
+        return instruction
     from app.authz.room_execution_scope import recheck_room_execution
 
     await recheck_room_execution(db, context)
     version = await _approved_version(
         db, context.tenant_id, context.org_id, context.room_id, context.instruction_version_id
     )
-    return version.body
+    return "\n\n".join(filter(None, (version.body, instruction)))

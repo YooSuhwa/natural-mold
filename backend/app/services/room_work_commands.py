@@ -424,6 +424,7 @@ async def apply_room_work_command(
     input_version: int | None = None,
     supplement_id: UUID | None = None,
     handoff: RoomHandoff | None = None,
+    plan_step: int | None = None,
     authz: AuthzService | None = None,
 ) -> RoomCommandReceipt:
     _validate(operation, target_agent_id, proposal_id)
@@ -444,6 +445,10 @@ async def apply_room_work_command(
         "input_version": input_version,
         "supplement_id": str(supplement_id) if supplement_id else None,
     }
+    if plan_step is not None:
+        if scope.request.plan_state != "running" or operation != "reassign":
+            raise stale()
+        args["plan_step"] = plan_step
     if handoff is not None:
         if operation != "reassign" or context.user_id != scope.request.requester_user_id:
             raise room_not_found()
@@ -463,6 +468,8 @@ async def apply_room_work_command(
             prior.task_id != task_id
             or prior.operation != operation
             or prior.expected_assignment_id != expected_assignment_id
+            or prior.snapshot.get("handoff") != args.get("handoff")
+            or prior.snapshot.get("plan_step") != plan_step
             or any(prior.snapshot.get(key) != value for key, value in args.items())
         ):
             raise ConflictError(

@@ -34,6 +34,12 @@ export interface RoomWorkItem {
   attempt_no: number | null
   detail_allowed: boolean
   routing_choices?: {
+    plan?: {
+      product: 'opinions' | 'synthesis'
+      parallel: RoomPlanStep[]
+      following: RoomPlanStep[]
+    } | null
+    plan_token?: string | null
     candidate_ids: string[]
     can_invite: boolean
     no_action_suggested?: boolean
@@ -69,4 +75,9 @@ export interface RoomAgentWorkPage {
     files: RoomFileVersion[]
   }[]
   has_more: boolean
+}
+
+type RoomPlanStep = {
+  agent_id: string
+  purpose: 'opinion' | 'investigate' | 'draft' | 'review' | 'aggregate'
 }

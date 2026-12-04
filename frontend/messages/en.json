@@ -9477,6 +9477,16 @@
       "failed": "Check access to the room and the original request."
     },
     "routing": {
+      "opinions": "Individual opinions",
+      "synthesis": "One final result",
+      "startPlan": "Start this plan",
+      "step": {
+        "opinion": "Individual opinion",
+        "investigate": "Research",
+        "draft": "Draft",
+        "review": "Review",
+        "aggregate": "Synthesize"
+      },
       "noAction": "This message may not need agent work. You can still choose an agent.",
       "openExisting": "Open the related task thread",
       "recommend": "Assign this request to {name}?",

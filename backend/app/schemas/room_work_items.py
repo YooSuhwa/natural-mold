@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.schemas.room import RoomTimestamp
 from app.schemas.room_authors import RoomTimelineAuthor
+from app.schemas.room_collaboration import RoomCollaborationPlan
 from app.schemas.room_files import RoomFileView
 from app.schemas.room_timeline import RoomTimelineAssignment
 
@@ -46,6 +47,8 @@ class RoomRoutingThread(BaseModel):
 
 
 class RoomRoutingChoices(BaseModel):
+    plan: RoomCollaborationPlan | None = None
+    plan_token: str | None = None
     candidate_ids: list[UUID]
     can_invite: bool
     no_action_suggested: bool = False

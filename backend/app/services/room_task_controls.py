@@ -46,6 +46,12 @@ class _TaskTarget(RoomCommandBase):
 class RoomAssign(_TaskTarget):
     operation: Literal["room_assign"]
     agent_id: UUID = Field(alias="agentId")
+    plan_token: str | None = Field(
+        default=None,
+        alias="planToken",
+        pattern=r"^[0-9a-f]{64}$",
+        exclude_if=lambda value: value is None,
+    )
     handoff: RoomHandoff | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -152,6 +158,16 @@ async def authorize_task_control(
         isinstance(command, RoomAssign)
         and command.handoff is not None
         and (attempt_id is None or actor.user_id != request.requester_user_id)
+    ):
+        raise room_not_found()
+    if (
+        isinstance(command, RoomAssign)
+        and command.plan_token is not None
+        and (
+            command.handoff is not None
+            or attempt_id is not None
+            or actor.user_id != request.requester_user_id
+        )
     ):
         raise room_not_found()
     requester = actor
@@ -285,9 +301,34 @@ async def execute_task_control(
     command: RoomTaskControl,
     *,
     authz: AuthzService | None,
+    plan_step: int | None = None,
 ) -> dict[str, object]:
-    await lock_room_command(db, actor, room_id)
+    room = await lock_room_command(db, actor, room_id)
     target = await authorize_task_control(db, actor, room_id, command, authz=authz, replay=False)
+    if isinstance(command, RoomAssign) and command.plan_token is not None:
+        from app.services.room_collaboration import plan_token, start_plan
+        from app.services.room_timeline_scope import timeline_scope
+
+        if command.plan_token != plan_token(target.request) or (
+            target.request.routing_verdict or {}
+        ).get("candidate") != str(command.agent_id):
+            raise stale()
+        scope = await timeline_scope(db, actor, room_id=room_id, authz=authz or current_authz())
+        started = await start_plan(
+            db,
+            actor,
+            authz or current_authz(),
+            room,
+            target.request,
+            target.task_id,
+            scope,
+            automatic=False,
+        )
+        return {
+            "taskId": str(target.task_id),
+            "workStatus": "applied",
+            "assignmentId": started["assignmentId"],
+        }
     if task_control_starts_work(command) and not isinstance(command, RoomRetry):
         await _check_control_source(db, actor, target, command, authz)
     receipt = await apply_room_work_command(
@@ -299,6 +340,7 @@ async def execute_task_control(
         operation=_operation(command),
         client_request_id=command.client_request_id,
         target_agent_id=command.agent_id if isinstance(command, RoomAssign) else None,
+        plan_step=plan_step,
         handoff=command.handoff if isinstance(command, RoomAssign) else None,
         proposal_id=command.proposal_id if isinstance(command, RoomDecideAssignment) else None,
         input_message_id=command.message_id if isinstance(command, RoomRetry) else None,

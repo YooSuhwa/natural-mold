@@ -29,6 +29,7 @@ export function RoomRoutingChoice({
   const candidates = participants.filter(
     (p) => p.kind === 'agent' && p.canRequest && choices.candidate_ids.includes(p.id),
   )
+  const planToken = choices.plan_token
   const previous = choices.existing_thread
   const recommended = candidates.find((p) => p.id === choices.recommended_id)
   const [inviting, setInviting] = useState(false)
@@ -65,6 +66,42 @@ export function RoomRoutingChoice({
           ? t('recommend', { name: label(recommended, participants) })
           : t(choices.no_action_suggested ? 'noAction' : candidates.length ? 'choose' : 'empty')}
       </p>
+      {choices.plan && planToken && recommended && (
+        <div className="grid gap-2">
+          <p className="text-sm font-medium">{t(choices.plan.product)}</p>
+          <ol className="list-inside list-decimal text-sm">
+            {[...choices.plan.parallel, ...choices.plan.following].map((step) => {
+              const target = candidates.find((p) => p.id === step.agent_id)
+              return (
+                target && (
+                  <li key={step.agent_id + step.purpose}>
+                    {label(target, participants)} · {t(`step.${step.purpose}`)}
+                  </li>
+                )
+              )
+            })}
+          </ol>
+          <Button
+            size="sm"
+            className="justify-self-start"
+            disabled={busy}
+            onClick={() =>
+              void decide(
+                {
+                  operation: 'room_assign',
+                  agentId: recommended.id,
+                  taskId,
+                  expectedAssignmentId: null,
+                  planToken: planToken,
+                },
+                planToken,
+              )
+            }
+          >
+            {t('startPlan')}
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {previous && (
           <Button

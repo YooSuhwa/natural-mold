@@ -58338,6 +58338,43 @@
       "title": "RoomAuthorRoster",
       "type": "object"
     },
+    "RoomCollaborationPlan": {
+      "additionalProperties": false,
+      "properties": {
+        "following": {
+          "items": {
+            "$ref": "#/components/schemas/RoomPlanStep"
+          },
+          "maxItems": 7,
+          "title": "Following",
+          "type": "array"
+        },
+        "parallel": {
+          "items": {
+            "$ref": "#/components/schemas/RoomPlanStep"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Parallel",
+          "type": "array"
+        },
+        "product": {
+          "enum": [
+            "opinions",
+            "synthesis"
+          ],
+          "title": "Product",
+          "type": "string"
+        }
+      },
+      "required": [
+        "product",
+        "parallel",
+        "following"
+      ],
+      "title": "RoomCollaborationPlan",
+      "type": "object"
+    },
     "RoomCreate": {
       "additionalProperties": false,
       "properties": {
@@ -59303,6 +59340,33 @@
       "title": "RoomPeerReview",
       "type": "object"
     },
+    "RoomPlanStep": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "format": "uuid",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "opinion",
+            "investigate",
+            "draft",
+            "review",
+            "aggregate"
+          ],
+          "title": "Purpose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "purpose"
+      ],
+      "title": "RoomPlanStep",
+      "type": "object"
+    },
     "RoomProposalExecution": {
       "properties": {
         "identity_mode": {
@@ -59759,6 +59823,27 @@
           "default": false,
           "title": "No Action Suggested",
           "type": "boolean"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RoomCollaborationPlan"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plan_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Plan Token"
         },
         "recommended_id": {
           "anyOf": [

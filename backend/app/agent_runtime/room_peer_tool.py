@@ -51,6 +51,10 @@ async def peer_targets(
     plan: ToolApprovalPlan,
     authz: AuthzService,
 ) -> PeerTargets:
+    from app.services.room_collaboration import planned_step
+
+    if await planned_step(db, context.request_id, context.assignment_id):
+        return ()
     room = await db.get_one(Room, context.room_id)
     current_policy = await read_room_publication_policy(db, context.tenant_id)
     if room_policy_semantic_digest(policy) != room_policy_semantic_digest(current_policy):

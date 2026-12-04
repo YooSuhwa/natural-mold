@@ -314,7 +314,10 @@ async def _turn_kind(
         command = await handoff_command(db, assignment)
         if command is None or command.actor_user_id != request.requester_user_id:
             raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})
-        if assignment.requester_supplement_consumed:
+        if (
+            command.snapshot.get("plan_step") is not None
+            or assignment.requester_supplement_consumed
+        ):
             return "automatic"
         if consume:
             assignment.requester_supplement_consumed = True
