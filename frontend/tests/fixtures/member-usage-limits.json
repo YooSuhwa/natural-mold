@@ -1,0 +1,42 @@
+{
+  "org_id": "563aab2d-817f-527d-9d45-9791e6dd85a5",
+  "limit": "50.00000000",
+  "used": "12.50000000",
+  "remaining": "37.50000000",
+  "resets_at": "2027-01-01T00:00:00Z",
+  "blocked": false,
+  "blocked_scope": null,
+  "periods": [
+    {
+      "period": "week",
+      "source": "member",
+      "limit": "20.00000000",
+      "used": "12.50000000",
+      "remaining": "7.50000000",
+      "starts_at": "2026-11-30T00:00:00Z",
+      "resets_at": "2026-12-07T00:00:00Z"
+    },
+    {
+      "period": "month",
+      "source": "member",
+      "limit": "50.00000000",
+      "used": "12.50000000",
+      "remaining": "37.50000000",
+      "starts_at": "2026-12-01T00:00:00Z",
+      "resets_at": "2027-01-01T00:00:00Z"
+    }
+  ],
+  "available_amount": "7.50000000",
+  "available_reason": "week",
+  "is_blocked": false,
+  "blocking_reasons": [],
+  "recovery": "none",
+  "retry_at": null,
+  "month_totals": {
+    "starts_at": "2026-12-01T00:00:00Z",
+    "resets_at": "2027-01-01T00:00:00Z",
+    "cost_usd": "12.50000000",
+    "total_tokens": 625000,
+    "request_count": 25
+  }
+}

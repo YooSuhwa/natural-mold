@@ -48,6 +48,9 @@ class UsageLimitView(BaseModel):
     monthly_spend_limit: Decimal | None = None
     weekly_spend_limit: Decimal | None = None
     weekly_effective_limit: Decimal | None = None
+    weekly_used: Decimal | None = None
+    weekly_remaining: Decimal | None = None
+    weekly_resets_at: datetime | None = None
     default_member_weekly_limit: Decimal | None = None
     member_defaults: MemberDefaults | None = Field(default=None, exclude_if=lambda v: v is None)
     weekly_limits_writable: bool | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -90,8 +93,34 @@ class UsageLimitUpdate(BaseModel):
     request_rate_limit: int | None = Field(default=None, ge=0)
 
 
+LimitReason = Literal["shared", "week", "month", "agent"]
+Recovery = Literal["none", "reset", "policy_change"]
+
+
+class MemberPeriod(BaseModel):
+    period: Literal["week", "month"]
+    source: Literal["member", "org_default"]
+    limit: Decimal
+    used: Decimal
+    remaining: Decimal
+    starts_at: datetime
+    resets_at: datetime
+
+
+class BillingMonthTotals(BaseModel):
+    starts_at: datetime
+    resets_at: datetime
+    cost_usd: Decimal
+    total_tokens: int
+    request_count: int
+
+
 class MyUsageLimit(BaseModel):
-    """What a member sees on ``/settings/usage``: their own limit and what is left."""
+    """Current organization budget.
+
+    Legacy limit, used, remaining, resets_at, blocked and blocked_scope are monthly-only
+    compatibility fields pending retirement.
+    """
 
     org_id: UUID
     resets_at: datetime
@@ -100,6 +129,14 @@ class MyUsageLimit(BaseModel):
     remaining: Decimal | None = None
     blocked: bool = False
     blocked_scope: LimitScope | None = None
+    periods: list[MemberPeriod]
+    available_amount: Decimal | None
+    available_reason: LimitReason | None
+    is_blocked: bool
+    blocking_reasons: list[LimitReason]
+    recovery: Recovery
+    retry_at: datetime | None
+    month_totals: BillingMonthTotals
 
 
 class TenantOrgUsage(UsageTotals):

@@ -209,3 +209,49 @@ async def test_user_isolation(client: AsyncClient) -> None:
     assert all(row["total_tokens_in"] != 99999 for row in data)
     # Use seeds variable so flake8 stays happy.
     assert seeds["user_id"] == TEST_USER_ID
+
+
+@pytest.mark.asyncio
+async def test_my_daily_filters_billed_organization_on_every_axis(client: AsyncClient) -> None:
+    from sqlalchemy import update
+
+    from tests.authz.d04_support import OTHER_ORG_ID
+
+    seeds = await _seed_basic()
+    today = date_type.today()
+    async with TestSession() as db:
+        await db.execute(
+            update(DailySpendUser).values(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID)
+        )
+        db.add(
+            DailySpendUser(
+                date=today,
+                user_id=TEST_USER_ID,
+                tenant_id=TEST_TENANT_ID,
+                org_id=OTHER_ORG_ID,
+                total_cost_usd=Decimal("9"),
+                request_count=1,
+            )
+        )
+        await db.execute(update(TokenUsage).values(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID))
+        await db.execute(
+            update(TokenUsage)
+            .where(TokenUsage.agent_id == seeds["agent_b"])
+            .values(org_id=OTHER_ORG_ID)
+        )
+        await db.commit()
+    for axis, expected in [("user", 0.004), ("agent", 0.003), ("model", 0.003)]:
+        for group in ("date", "target"):
+            params = {
+                "target_kind": axis,
+                "group_by": group,
+                "from": today.isoformat(),
+                "to": today.isoformat(),
+            }
+            rows = await client.get("/api/me/usage/daily", params=params)
+            assert rows.status_code == 200
+            assert [row["total_cost_usd"] for row in rows.json()] == [expected]
+    old = await client.get(
+        "/api/usage/daily", params={"target_kind": "user", "from": today.isoformat()}
+    )
+    assert old.json()[0]["total_cost_usd"] == 9.004

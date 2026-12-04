@@ -8,7 +8,7 @@ still stop at the higher one), and the sum of lower limits may exceed the higher
 views show it as ``allocated``. Saves live in ``limit_writes``.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -86,7 +86,8 @@ async def _member(db: AsyncSession, org_id: UUID, user_id: UUID) -> Organization
 
 async def limit_view(db: AsyncSession, target: LimitTarget) -> UsageLimitView:
     tenant, org = await rows(db, target)
-    period = period_of(tenant.settings)
+    now = datetime.now(UTC)
+    period = period_of(tenant.settings, now)
     used = await spend_used(db, target.scope, target.scope_id, period, org_id=target.org_id)
     parent = parent_of(target, tenant, org)
     view = UsageLimitView(
@@ -138,6 +139,11 @@ async def limit_view(db: AsyncSession, target: LimitTarget) -> UsageLimitView:
         view.weekly_effective_limit = (
             member.weekly_spend_limit if member.weekly_spend_limit is not None else defaults.week
         )
+        week = period_of(tenant.settings, now, kind="week")
+        view.weekly_resets_at = week.resets_at
+        view.weekly_used = await spend_used(db, "user", target.scope_id, week, org_id=org.id)
+        if view.weekly_effective_limit is not None:
+            view.weekly_remaining = max(Decimal(0), view.weekly_effective_limit - view.weekly_used)
         if target.edit_member_limits:
             view.member_defaults = defaults
         view.effective_limit = await member_limit(db, org, target.scope_id)

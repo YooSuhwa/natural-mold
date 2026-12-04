@@ -19,6 +19,7 @@ from typing import Any, Literal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.org_context import OrgContext
 from app.models.agent import Agent
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
@@ -94,6 +95,7 @@ async def _user_rows(
     from_date: date_type,
     to_date: date_type,
     group_by: GroupBy,
+    context: OrgContext | None,
 ) -> list[Any]:
     """``daily_spend_user`` rows for the current user (the billed requester)."""
     table = DailySpendUser
@@ -111,6 +113,8 @@ async def _user_rows(
     query = select(*columns).where(
         table.date >= from_date, table.date <= to_date, table.user_id == user_id
     )
+    if context is not None:
+        query = query.where(table.org_id == context.org_id, table.tenant_id == context.tenant_id)
     if target_id is not None:
         query = query.where(table.user_id == target_id)
     query = query.group_by(*groups).order_by(*(group.asc() for group in groups))
@@ -126,6 +130,7 @@ async def get_daily_spend(
     from_date: date_type | None = None,
     to_date: date_type | None = None,
     group_by: GroupBy = "date",
+    context: OrgContext | None = None,
 ) -> list[dict[str, Any]]:
     """Return aggregated daily spend rows.
 
@@ -136,7 +141,7 @@ async def get_daily_spend(
 
     from_date, to_date = _resolve_window(from_date, to_date)
     if target_kind == "user":
-        rows = await _user_rows(db, user_id, target_id, from_date, to_date, group_by)
+        rows = await _user_rows(db, user_id, target_id, from_date, to_date, group_by, context)
     else:
         # F-14: agent/model breakdowns are the user's own billed usage (caller_user_id),
         # so they add up to the user total and never show other callers' cost.
@@ -148,6 +153,7 @@ async def get_daily_spend(
             from_date=from_date,
             to_date=to_date,
             by_target=group_by == "target",
+            context=context,
         )
 
     # -- Resolve labels for ``group_by=target`` ----------------------------
