@@ -269,7 +269,13 @@ function RoomTaskCards({
               className="grid gap-1 text-sm"
             >
               <p>{t('peerAsked', { sender: name, recipient })}</p>
+              {exchange.question && (
+                <p className="whitespace-pre-wrap wrap-anywhere">{exchange.question}</p>
+              )}
               {exchange.replied && <p>{t('peerReplied', { sender: name, recipient })}</p>}
+              {exchange.reply && (
+                <p className="whitespace-pre-wrap wrap-anywhere">{exchange.reply}</p>
+              )}
               {detailId && onOpenAssignment && (
                 <Button
                   size="sm"

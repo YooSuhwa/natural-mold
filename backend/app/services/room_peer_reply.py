@@ -159,6 +159,7 @@ async def record_child_reply(
     if now >= service.aware(wait.expires_at):
         raise room_not_found()
     wait.status, wait.decided_at = "answered", now
+    peer.reply_result_id = result_id
     peer.status = "replied"
     parent.queued_at, parent.queue_priority = now, 1
     parent.status, parent.wait_reason = "queued", "turn"

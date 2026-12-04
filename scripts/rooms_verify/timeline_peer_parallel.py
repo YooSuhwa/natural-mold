@@ -47,6 +47,11 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                         continue
                     assert len(exchanges) == 1 and exchanges[0]["replied"]
                     assert exchanges[0]["recipient"]["id"] == str(fx.agent_c)
+                    marker = "ALPHA" if evidence is public else "BETA"
+                    assert exchanges[0]["question"] == f"E2E_ROOM_PEER_COUNT {marker}"
+                    assert exchanges[0].get("reply") == (
+                        f"Reviewed {marker}." if owner == viewer else None
+                    )
                     assert exchanges[0].get("detailAssignmentId") == (
                         evidence["child"] if viewer == owner else None
                     )

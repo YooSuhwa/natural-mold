@@ -207,6 +207,7 @@ async def admit_peer_question(
         # Ownership of this same run was already checked while holding its current fence.
         existing.owner_generation = run.owner_generation
         existing.public_summary = existing.public_summary and public_summary
+        existing.public_question = existing.public_question and existing.public_summary
         if "ask" in decisions and existing.status == "accepted":
             existing.status = "approval"
         return existing
@@ -238,6 +239,7 @@ async def admit_peer_question(
         target_agent_id=target_id,
         depth=len(ancestry),
         public_summary=public_summary,
+        public_question=public_summary,
         call_digest=call_digest,
         argument_digest=digest,
         policy_digest=room_policy_semantic_digest(policy),

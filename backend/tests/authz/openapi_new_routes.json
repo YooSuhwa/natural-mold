@@ -59161,12 +59161,34 @@
           "title": "Id",
           "type": "string"
         },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Question"
+        },
         "recipient": {
           "$ref": "#/components/schemas/RoomTimelineAuthor"
         },
         "replied": {
           "title": "Replied",
           "type": "boolean"
+        },
+        "reply": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reply"
         }
       },
       "required": [

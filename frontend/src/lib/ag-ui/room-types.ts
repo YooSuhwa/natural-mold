@@ -109,6 +109,8 @@ export const roomAssignment = z.strictObject({
         id,
         recipient: author,
         replied: z.boolean(),
+        question: optional(z.string()),
+        reply: optional(z.string()),
         detailAssignmentId: optional(id),
       }),
     ),

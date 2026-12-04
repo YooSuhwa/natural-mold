@@ -15,6 +15,7 @@ from app.models.room_peer_delegation import RoomPeerDelegation
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun
 from app.schemas.room_timeline import RoomPeerExchange
+from app.services.room_peer_transcript import peer_transcript
 from app.services.room_result_grade import current_room_result_is_public
 from app.services.room_timeline_scope import RoomTimelineScope
 from app.services.room_work import assignment_policy_current, room_agent_runtime_policy
@@ -144,12 +145,17 @@ async def peer_exchanges(
                 except AppError as error:
                     if error.status not in (403, 404):
                         raise
+        question, reply = await peer_transcript(
+            db, actor, owner, scope, parent, request, ident, requester=requester
+        )
         result.append(
             RoomPeerExchange(
                 id=uuid5(NAMESPACE_URL, f"moldy-room-peer-summary:{ident}"),
                 recipient=scope.directory.author("agent", target_id),
                 detail_assignment_id=detail_id,
                 replied=status == "delivered",
+                question=question,
+                reply=reply,
             )
         )
     return result

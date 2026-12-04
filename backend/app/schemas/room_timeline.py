@@ -35,6 +35,8 @@ class RoomPeerExchange(_TimelineModel):
     recipient: RoomTimelineAuthor
     detail_assignment_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     replied: bool
+    question: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    reply: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RoomTimelineAssignment(_TimelineModel):

@@ -2,7 +2,15 @@
 
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, String, Text, UniqueConstraint, false
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -68,6 +76,12 @@ class RoomPeerDelegation(_RoomChild, Created, Base):
     child_task_id: Mapped[UUID | None] = mapped_column()
     child_assignment_id: Mapped[UUID | None] = mapped_column()
     public_summary: Mapped[bool] = mapped_column(server_default=false())
+    public_question: Mapped[bool] = mapped_column(server_default=false())
+    reply_result_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "room_assignment_results.id", name="fk_room_peer_reply_result", ondelete="SET NULL"
+        )
+    )
     depth: Mapped[int] = mapped_column()
     call_digest: Mapped[str] = mapped_column(String(64))
     argument_digest: Mapped[str] = mapped_column(String(64))
