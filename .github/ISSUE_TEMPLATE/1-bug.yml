@@ -1,0 +1,127 @@
+name: 🐞 버그 신고
+description: 몰디가 잘못 동작하는 것을 봤을 때 알려 주세요.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        버그 하나에 이슈 하나로 올려 주세요. 이 이슈는 누구나 볼 수 있습니다.
+        보안 취약점은 이 양식 대신 이슈 선택 화면의 **보안 취약점 신고**로 알려 주세요.
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: 올리기 전에 확인
+      options:
+        - label: 열린 이슈와 닫힌 이슈에서 같은 문제를 찾아봤습니다.
+          required: true
+        - label: 보안 취약점이 아닙니다.
+          required: true
+        - label: 로그와 스크린샷에서 API 키·토큰·쿠키·개인정보를 지웠습니다.
+          required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 무엇이 잘못됐나요?
+      description: 본 그대로 적어 주세요. 오류 문구는 고치지 말고 그대로 붙여 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 어떻게 동작해야 하나요?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+      description: 결과에 영향을 주는 에이전트 설정(모델, 붙인 도구·스킬·MCP 서버, 승인 설정)도 적어 주세요.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      description: 해당하는 것을 모두 고르세요.
+      multiple: true
+      options:
+        - 채팅 화면
+        - 에이전트 빌더·설정
+        - 실행 런타임
+        - 도구·MCP
+        - 스킬
+        - 워크플로
+        - 예약 실행
+        - 승인·승인함
+        - 기억(메모리)
+        - 지식 검색(RAG)
+        - 모델·LLM 연결
+        - 자격증명
+        - 파일·산출물
+        - 가드레일·개인정보 보호
+        - 인증·로그인
+        - 회사·권한 관리
+        - 마켓플레이스·공유
+        - 하위 에이전트·A2A
+        - Agent API
+        - 관측·감사·평가
+        - 배포·운영
+        - 문서
+        - 잘 모르겠음
+    validations:
+      required: true
+  - type: dropdown
+    id: regression
+    attributes:
+      label: 예전에는 됐나요?
+      options:
+        - 예, 이전 버전에서는 됐습니다
+        - 아니요, 처음부터 안 됐습니다
+        - 모르겠습니다
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 버전(커밋)
+      description: "`git rev-parse --short HEAD` 결과나 컨테이너 이미지 태그"
+      placeholder: 예) 9a70206e5
+    validations:
+      required: true
+  - type: input
+    id: last_good
+    attributes:
+      label: 마지막으로 되던 버전
+      description: 예전에는 됐다면, 알고 있는 마지막 정상 커밋이나 태그
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 실행 환경
+      options:
+        - 로컬 개발 (uv·pnpm)
+        - docker-compose
+        - Kubernetes
+        - 기타
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 사용한 모델
+      description: 모델 응답과 관련된 문제라면 적어 주세요.
+      placeholder: 예) openai:gpt-5.4-mini
+  - type: textarea
+    id: logs
+    attributes:
+      label: 로그·오류 메시지
+      description: 백엔드 로그나 브라우저 콘솔 출력. 자동으로 코드 블록이 됩니다.
+      render: shell
+  - type: textarea
+    id: notes
+    attributes:
+      label: 더 알려 줄 것
+      description: 스크린샷, 관련 이슈, 짐작 가는 원인
