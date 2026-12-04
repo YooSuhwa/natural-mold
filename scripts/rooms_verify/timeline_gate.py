@@ -43,6 +43,7 @@ SCENARIOS = (
     "routing_builder",
     "peer_builder",
     "peer_delegation",
+    "peer_approval",
     "builder_scope",
     "work_browser",
     "agent_history",

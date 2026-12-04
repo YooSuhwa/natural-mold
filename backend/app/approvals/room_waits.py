@@ -55,13 +55,32 @@ def _identity(row: ApprovalRequest) -> DeliveryIdentity:
 async def _checked_interrupt(
     db: AsyncSession, row: ApprovalRequest, context: RoomExecutionContext
 ) -> service.PendingInterrupt:
+    from app.approvals.room_native_peer import (
+        RoomNativePeerWait,
+        peer_review_slot,
+        peer_wait_reason,
+    )
     from app.approvals.room_product_tool_resume import product_wait_policy, verify_product_tool_slot
     from app.approvals.room_recording import room_checkpoint_interrupts
+    from app.models.room_peer_delegation import RoomPeerDelegation
 
     run = await db.get(ConversationRun, row.run_id)
     if run is not None:
         pending = await room_checkpoint_interrupts(db, run, context)
         for item in pending:
+            if isinstance(item, RoomNativePeerWait):
+                if (
+                    len(pending) != 1
+                    or row.interrupt_id != item.interrupt_id
+                    or row.namespace
+                    or await peer_wait_reason(db, context, item) != "peer_approval"
+                ):
+                    break
+                peer = await db.get_one(RoomPeerDelegation, item.receipt_id)
+                slot = peer_review_slot(peer, item.interrupt_id)
+                if service.args_digest(slot.payload) == row.args_digest:
+                    return slot
+                break
             if (
                 item.interrupt_id == row.interrupt_id
                 and list(item.namespace) == row.namespace
@@ -132,7 +151,6 @@ async def decide_room_approval(
     if setting.reason == "operator_stop":
         raise _missing()
     types = [str(item["type"]) for item in decisions]
-    blob = await admit_private_delivery(db, _identity(row), types)
     try:
         await service.claim(
             db,
@@ -145,13 +163,18 @@ async def decide_room_approval(
         )
     except service.ApprovalStale as exc:
         raise InboxError("approval_stale", "the approval request was already decided") from exc
+    if assignment.wait_reason == "peer_approval" or assignment.hold_reason == "peer_approval":
+        from app.approvals.room_native_peer import apply_peer_decision
+
+        await apply_peer_decision(db, context, assignment, row, enabled=setting.value is True)
+        return
     if expiry:
         from app.services.room_followup_review import mark_followup_review
 
         await mark_followup_review(
             db, assignment_id=assignment.id, source_run_id=row.run_id, placement="held"
         )
-    row.room_resume_encrypted = blob
+    row.room_resume_encrypted = await admit_private_delivery(db, _identity(row), types)
     assignment.queue_priority = 1
     assignment.queued_at = service.now()
     if setting.value is True:
@@ -329,7 +352,7 @@ async def retire_unresumable(db: AsyncSession, row: ApprovalRequest, *, revoked:
     if assignment is None or not assignment.is_current or assignment.status != "waiting":
         return True
     reason = assignment.hold_reason if assignment.wait_reason == "held" else assignment.wait_reason
-    if reason not in ("approval", "question", "connection"):
+    if reason not in ("approval", "question", "connection", "peer_approval"):
         return True
     latest_run = await db.scalar(
         select(RoomAssignmentRun.run_id)

@@ -20,6 +20,12 @@ from app.models.room_work_wait import RoomQuestionWait
 
 
 async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
+    return await verify_turn(fx, stack)
+
+
+async def verify_turn(
+    fx: WorkFixture, stack: TimelineStack, decision: str | None = None
+) -> dict:
     post = command_input(
         fx.room_id,
         "room_post",
@@ -37,6 +43,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
         assert len(receipt["assignmentIds"]) == 1
     parent_id = UUID(receipt["assignmentIds"][0])
     request = UUID(receipt["requestId"])
+    if decision:
+        from timeline_peer_approval import decide
+
+        await decide(fx, stack, parent_id, decision)
     for _ in range(180):
         async with fx.db() as db:
             states = (
@@ -64,6 +74,10 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 )
             ).all()
             details = [(s.status, s.wait_reason, s.outcome) for s in states]
+            if decision == "reject" and peer is not None and peer.status == "closed":
+                assert len(states) == 1 and states[0].status == "rejected"
+                assert peer.child_task_id is None and not results
+                return {"rejected": 1, "child_assignments": 0}
             if any(s.status in {"failed", "rejected", "canceled"} for s in states):
                 runs = (
                     await db.execute(

@@ -179,15 +179,16 @@ async def checked_peer_source(
             agent_ref(target.agent.id, target.agent.name).key,
         ),
     )
-    if (
-        peer_decision(
-            ToolApprovalPlan("chat", settings=runtime.effective.tool_approval, company=company),
-            target.agent,
-            question,
-        )
-        != "auto"
-    ):
-        raise GateRejected(GateReason.POLICY_BLOCKED)
+    decision = peer_decision(
+        ToolApprovalPlan("chat", settings=runtime.effective.tool_approval, company=company),
+        target.agent,
+        question,
+    )
+    if decision != "auto":
+        from app.approvals.room_native_peer import requester_approved_peer
+
+        if decision != "ask" or not await requester_approved_peer(db, peer, actor.user_id):
+            raise GateRejected(GateReason.POLICY_BLOCKED)
     return target, policy, question
 
 

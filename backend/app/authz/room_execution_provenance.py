@@ -384,7 +384,8 @@ def _check_approval(
         if (
             row.status != "pending"
             or assignment.status != "waiting"
-            or reason not in ("approval", "question", "connection")
+            or reason not in ("approval", "question", "connection", "peer_approval")
+            or (reason == "peer_approval" and row.interrupt_id != run.interrupt_id)
         ):
             raise room_not_found()
     elif stage != "resume" or row.status not in ("approved", "edited", "rejected", "expired"):

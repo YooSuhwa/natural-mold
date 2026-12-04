@@ -303,9 +303,10 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             room.conversation_id,
             room.run_id,
         )
-        assert [m["content"] for m in queued.input_payload["messages"]] == [
-            f"룸 동료 에이전트가 보낸 질문입니다.\n\n{question}"
-        ]
+        messages = queued.input_payload["messages"]
+        assert isinstance(messages, list) and len(messages) == 1
+        assert isinstance(messages[0], dict)
+        assert messages[0]["content"] == f"룸 동료 에이전트가 보낸 질문입니다.\n\n{question}"
         await db.commit()
     from app.exceptions import AppError
 

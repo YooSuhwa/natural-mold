@@ -302,6 +302,20 @@ async def record_room_wait(
                 cell.interrupt_id,
             ):
                 raise GateRejected(GateReason.INVALID_ADMISSION)
+            if reason == "peer_approval":
+                from app.approvals.room_native_peer import peer_review_slot
+                from app.models.room_peer_delegation import RoomPeerDelegation
+
+                peer = await db.get_one(RoomPeerDelegation, cell.receipt_id)
+                rows = await service.record_pending(
+                    db,
+                    run,
+                    [peer_review_slot(peer, cell.interrupt_id)],
+                    origin=service.RunOrigin(source=ROOM_SOURCE),
+                    room_context=room_context,
+                )
+                if new_approvals is not None:
+                    new_approvals.extend(rows)
         return reason
     kinds: dict[str, RoomWaitKind | None] = {
         item.interrupt_id: room_wait_kind(item) for item in interrupts
@@ -462,7 +476,7 @@ async def record_parked_room_run(
     expected = (
         assignment.hold_reason if assignment.wait_reason == "held" else assignment.wait_reason
     )
-    if expected not in ("approval", "question", "connection"):
+    if expected not in ("approval", "question", "connection", "peer_approval", "peer_reply"):
         return []
     new_approvals: list[ApprovalRequest] = []
     reason = await record_room_wait(db, run, room_context, new_approvals=new_approvals)

@@ -402,6 +402,7 @@ approvals/room_native_connection.py	require_product_connection	not room_executio
 approvals/room_native_connection.py	require_product_connection	require_run_news_connection(db, context, run, cell.credential_id)	credential
 approvals/room_native_connection.py	require_product_connection	room_execution_preflight_current(db, context)	credential
 approvals/room_native_peer.py	peer_wait_reason	context.control_version != ROOM_CONTROL_VERSION or context.run_id is None	room-resume
+approvals/room_native_peer.py	requester_approved_peer	ApprovalRequest.source == 'room'	room-resume
 approvals/room_news_dispatch.py	check_news_approval_pin	await _write_once(db, run.id, _APPROVAL, digest)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	hmac.compare_digest(candidate, stored)	room-audit
 approvals/room_news_dispatch.py	check_news_approval_pin	issue	room-audit
@@ -466,6 +467,8 @@ approvals/room_recording.py	record_room_wait	(wait.kind, wait.status, wait.run_i
 approvals/room_recording.py	record_room_wait	approval is not None and (kinds[ident] != 'approval' or approval.status != 'pending' or approval.source != ROOM_SOURCE or (approval.room_assignment_id != room_context.assignment_id) or (approval.args_digest != service.args_digest(item.payload)) or (list(item.namespace) != approval.namespace))	room-resume
 approvals/room_recording.py	record_room_wait	room_context.access != 'execute'	room-resume
 approvals/room_recording.py	record_room_wait	room_context=room_context	room-resume
+approvals/room_recording.py	record_room_wait	room_context=room_context	room-resume
+approvals/room_recording.py	record_room_wait	source=ROOM_SOURCE	room-resume
 approvals/room_recording.py	record_room_wait	source=ROOM_SOURCE	room-resume
 approvals/room_recording.py	record_room_wait	wait is not None and (kinds[ident] != wait.kind or wait.status != 'pending' or wait.assignment_id != room_context.assignment_id)	room-resume
 approvals/room_recording.py	room_checkpoint_interrupts	not matches_room_run(run, room_context) or not room_execution_preflight_current(db, room_context)	room-resume
@@ -647,7 +650,7 @@ authz/room_execution_provenance.py	_assignment	where: model.tenant_id == a.tenan
 authz/room_execution_provenance.py	_check_approval	assignment.wait_reason == 'held'	room-resume
 authz/room_execution_provenance.py	_check_approval	row.resumed_run_id is not None	room-resume
 authz/room_execution_provenance.py	_check_approval	row.room_assignment_id != assignment.id or (row.conversation_id, row.tenant_id, row.org_id, row.agent_id) != (run.conversation_id, run.tenant_id, run.org_id, run.agent_id) or (row.policy_version, row.policy_hash) != (run.runtime_policy_version, run.runtime_policy_hash) or ((row.subject_user_id, row.requester_user_id, row.decider_user_id) != (requester,) * 3) or (not row.interrupt_id) or (run.status != 'interrupted') or (not run.interrupt_id)	room-resume
-authz/room_execution_provenance.py	_check_approval	row.status != 'pending' or assignment.status != 'waiting' or reason not in ('approval', 'question', 'connection')	room-resume
+authz/room_execution_provenance.py	_check_approval	row.status != 'pending' or assignment.status != 'waiting' or reason not in ('approval', 'question', 'connection', 'peer_approval') or (reason == 'peer_approval' and row.interrupt_id != run.interrupt_id)	room-resume
 authz/room_execution_provenance.py	_check_approval	stage != 'resume' or row.status not in ('approved', 'edited', 'rejected', 'expired')	room-resume
 authz/room_execution_provenance.py	_check_approval	stage == 'decision'	room-resume
 authz/room_execution_provenance.py	_check_approval	stage == 'history'	room-resume
@@ -1638,6 +1641,7 @@ services/conversation_run_queue_claim.py	claim_next_input	source='chat'	separate
 services/conversation_run_queue_claim.py	claim_next_input	version is not None and queued.source == 'chat' and (conversation.active_branch_checkpoint_id is None) and (queued.checkpoint_id is None)	separate-queue
 services/conversation_run_queue_launch.py	_defer_room_start	source != ROOM_SOURCE or not isinstance(error, AppError) or (not room_start_deferred(error))	separate-queue
 services/conversation_run_queue_launch.py	_fail_claimed_input	identity.conversation_source != ROOM_SOURCE and run.source == 'resume' and (run.org_id is not None) and (run.tenant_id is not None)	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	'chat' if peer_turn or queued.source in {'steer', 'goal_followup'} or queued.source in AGENT_SOURCES else queued.source	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	Conversation.source == identity.conversation_source	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	_defer_room_start(exc, identity.conversation_source, expected_run_id)	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	_defer_room_start(exc, identity.conversation_source, expected_run_id) or exc.code == 'authz_unavailable'	separate-queue
@@ -1645,6 +1649,7 @@ services/conversation_run_queue_launch.py	_launch_claimed_input	gate is not None
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source != ROOM_SOURCE or exc.status not in {403, 404}	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	identity.conversation_source == ROOM_SOURCE and run.status != 'queued'	separate-queue
+services/conversation_run_queue_launch.py	_launch_claimed_input	isinstance(context, RoomExecutionContext) and source == ROOM_SOURCE and (queued.source == ROOM_PEER_QUESTION)	room-proof
 services/conversation_run_queue_launch.py	_launch_claimed_input	queued.source == 'resume'	separate-queue
 services/conversation_run_queue_launch.py	_launch_claimed_input	resolved.runtime_profile != 'standard' or resolved.run_path != 'chat'	separate-queue
 services/conversation_run_queue_mutations.py	require_queue_executable	isinstance(context, RoomExecutionContext) or exc.code == 'AGENT_ARCHIVED'	separate-queue
