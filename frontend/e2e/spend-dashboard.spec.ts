@@ -1,11 +1,13 @@
 import { test, expect } from './fixtures'
+import { MOCK_ORGANIZATIONS } from './helpers/organization-mock'
+import budget from '../tests/fixtures/member-usage-limits.json'
 
 // E2E: /usage Spend Dashboard (M10).
 //
 // Backend interactions are mocked via Playwright `page.route` so this spec
 // runs whether or not FastAPI is up. Coverage:
 //
-//   1. Summary cards render (this-month rollup from /api/usage/summary).
+//   1. Summary cards render (current organization billing month from /api/me/usage-limits).
 //   2. Default 30d filter shows the line chart with one point per day.
 //   3. Toggling group_by=Target re-fetches and renders the bar chart.
 //   4. Raw-data table reflects the current group_by.
@@ -18,14 +20,7 @@ const isoDate = (offsetDays: number) => {
   return d.toISOString().slice(0, 10)
 }
 
-const SUMMARY = {
-  period: '30d',
-  total_tokens: 245_123,
-  prompt_tokens: 145_000,
-  completion_tokens: 100_123,
-  estimated_cost_usd: 12.345,
-  by_agent: [],
-}
+const SUMMARY = { ...budget, org_id: MOCK_ORGANIZATIONS[0].id }
 
 // 10 daily entries with monotonic cost so the line chart paints something
 // meaningful and the table has rows to render.
@@ -61,15 +56,18 @@ const DAILY_BY_TARGET = [
 ]
 
 test.describe('Spend Dashboard', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/me/organizations', (route) =>
+      route.fulfill({ json: MOCK_ORGANIZATIONS }),
+    )
+    await page.route('**/api/me/usage-limits', (route) => route.fulfill({ json: SUMMARY }))
+  })
+
   test('renders summary cards, line chart for date grouping, bar chart on toggle', async ({
     page,
   }) => {
-    await page.route('**/api/usage/summary**', (route) =>
-      route.fulfill({ json: SUMMARY }),
-    )
-
     let dailyCalls = 0
-    await page.route('**/api/usage/daily**', (route) => {
+    await page.route('**/api/me/usage/daily**', (route) => {
       dailyCalls += 1
       const url = new URL(route.request().url())
       const groupBy = url.searchParams.get('group_by')
@@ -81,6 +79,7 @@ test.describe('Spend Dashboard', () => {
 
     // Summary cards — 4 cards, current month rollup.
     await expect(page.getByText('이번 달 비용')).toBeVisible()
+    await expect(page.getByText('625,000', { exact: true })).toBeVisible()
     await expect(page.getByText('이번 달 토큰')).toBeVisible()
     await expect(page.getByText('이번 달 요청')).toBeVisible()
     await expect(page.getByText('평균 비용/요청')).toBeVisible()
@@ -116,12 +115,7 @@ test.describe('Spend Dashboard', () => {
   })
 
   test('CSV download button enabled when entries exist', async ({ page }) => {
-    await page.route('**/api/usage/summary**', (route) =>
-      route.fulfill({ json: SUMMARY }),
-    )
-    await page.route('**/api/usage/daily**', (route) =>
-      route.fulfill({ json: DAILY_BY_DATE }),
-    )
+    await page.route('**/api/me/usage/daily**', (route) => route.fulfill({ json: DAILY_BY_DATE }))
 
     await page.goto('/usage')
 
@@ -131,10 +125,7 @@ test.describe('Spend Dashboard', () => {
   })
 
   test('empty state renders when daily aggregate has no entries', async ({ page }) => {
-    await page.route('**/api/usage/summary**', (route) =>
-      route.fulfill({ json: { ...SUMMARY, total_tokens: 0, estimated_cost_usd: 0 } }),
-    )
-    await page.route('**/api/usage/daily**', (route) => route.fulfill({ json: [] }))
+    await page.route('**/api/me/usage/daily**', (route) => route.fulfill({ json: [] }))
 
     await page.goto('/usage')
 
