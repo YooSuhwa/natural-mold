@@ -64,9 +64,21 @@ try {
   const parent = (await snapshot.json()).assignments.find(a => a.messageId === messageId && a.peerExchanges?.length)
   const child = parent?.peerExchanges[0].detailAssignmentId
   assert.ok(child && child !== parent.id)
+  await row.getByRole('button', {name:'스레드 열기',exact:true}).click()
+  const threadPanel = desktop.page.getByRole('complementary', {name:'스레드',exact:true})
+  const history = threadPanel.locator('details').filter({hasText:'동료 협업 내역'})
+  const toggle = history.locator('summary')
+  await expect(toggle).toBeVisible(timing)
+  const openChild = history.getByRole('button',{name:'동료 작업 보기',exact:true})
+  await expect(openChild).toBeHidden(timing)
+  await toggle.click()
+  await expect(openChild).toBeVisible(timing)
+  await toggle.click()
+  await expect(openChild).toBeHidden(timing)
+  await toggle.click()
   const [detail] = await Promise.all([
     desktop.page.waitForResponse(res => new URL(res.url()).pathname === scope + '/assignments/' + child + '/snapshot'),
-    row.getByRole('button',{name:'동료 작업 보기',exact:true}).click(),
+    openChild.click(),
   ])
   assert.equal(detail.status(),200)
   assert.equal((await detail.json()).assignmentId,child)
@@ -76,7 +88,7 @@ try {
   await desktop.page.keyboard.press('Escape')
   await expect(panel).toBeHidden(timing)
   await writeFile(state.evidence,JSON.stringify({desktop_width:1280,mobile_width:390,
-    private_exchange_visible_to_other:0,desktop_refreshes:1,mobile_reconnections:1,child_detail_opened:1}))
+    private_exchange_visible_to_other:0,desktop_refreshes:1,mobile_reconnections:1,child_detail_opened:1,thread_history_expanded:2,thread_history_collapsed:1}))
 } catch (error) {
   throw new Error('Parallel peer browser failed at '+step+' ('+error.name+')')
 } finally {

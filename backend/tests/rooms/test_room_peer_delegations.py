@@ -380,6 +380,34 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
             db, claim.run.id, actor=scene.actor, authz=scene.authz
         )
         await recheck_room_execution(db, child_ctx, authz=scene.authz, before_model=True)
+    from app.agent_runtime.room_peer_tool import peer_targets
+
+    child_plan = replace(
+        plan,
+        audit=AuditTarget(
+            child_ctx.tenant_id,
+            child_ctx.org_id,
+            child_ctx.user_id,
+            str(child_ctx.agent_id),
+            str(child_ctx.conversation_id),
+        ),
+    )
+    with run_fence_scope(child_fence):
+        async with TestSession() as db:
+            offered = dict(await peer_targets(db, child_ctx, policy, child_plan, scene.authz))
+            assert str(room.agent_id) not in offered and str(child_ctx.agent_id) not in offered
+            with pytest.raises(GateRejected):
+                await admit_peer_question(
+                    db,
+                    child_ctx,
+                    policy,
+                    child_plan,
+                    target_id=room.agent_id,
+                    call_id="call_back_to_parent",
+                    question="Ask the parent again",
+                    authz=scene.authz,
+                )
+            assert await db.scalar(select(func.count()).select_from(RoomPeerDelegation)) == 1
     if not cancel_parent:
         from app.models.room_work_wait import RoomQuestionWait
         from app.services.room_result_recovery import recover_room_result

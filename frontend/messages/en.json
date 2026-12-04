@@ -9282,6 +9282,7 @@
     "assignments": {
       "peerAsked": "Question · {sender} → {recipient}",
       "peerReplied": "Reply · {recipient} → {sender}",
+      "peerHistory": "Teammate activity",
       "peerDetail": "View teammate task",
       "followup": {
         "open": "Add instructions",

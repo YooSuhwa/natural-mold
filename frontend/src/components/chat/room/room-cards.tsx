@@ -22,6 +22,7 @@ export interface RoomRequestCardsProps {
   assignments: readonly RoomTimelineAssignment[]
   items?: readonly RoomTimelineItem[]
   renderInlineWait?: (item: RoomTimelineItem) => ReactNode
+  foldPeerExchanges?: boolean
   participants?: readonly RoomRosterEntry[]
   onOpenAssignment?: (assignmentId: string) => void
   onCancelAssignment?: AssignmentAction
@@ -224,6 +225,7 @@ function RoomTaskCards({
   assignments,
   items = [],
   participants,
+  foldPeerExchanges,
   onOpenAssignment,
   onCancelAssignment,
   onRequestAgain,
@@ -257,6 +259,30 @@ function RoomTaskCards({
         )
         const color = statusColors[status]
         const reason = assignment.waitReason
+        const exchanges = assignment.peerExchanges?.map((exchange) => {
+          const recipient = label(exchange.recipient, participants)
+          const detailId = exchange.detailAssignmentId
+          return (
+            <div
+              key={exchange.id}
+              data-room-peer-exchange={exchange.id}
+              className="grid gap-1 text-sm"
+            >
+              <p>{t('peerAsked', { sender: name, recipient })}</p>
+              {exchange.replied && <p>{t('peerReplied', { sender: name, recipient })}</p>}
+              {detailId && onOpenAssignment && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="justify-self-start"
+                  onClick={() => onOpenAssignment(detailId)}
+                >
+                  {t('peerDetail')}
+                </Button>
+              )}
+            </div>
+          )
+        })
         return (
           <article
             key={assignment.id}
@@ -273,30 +299,14 @@ function RoomTaskCards({
                 {t(`status.${status}`)}
               </Badge>
             </div>
-            {assignment.peerExchanges?.map((exchange) => {
-              const recipient = label(exchange.recipient, participants)
-              const detailId = exchange.detailAssignmentId
-              return (
-                <div
-                  key={exchange.id}
-                  data-room-peer-exchange={exchange.id}
-                  className="grid gap-1 text-sm"
-                >
-                  <p>{t('peerAsked', { sender: name, recipient })}</p>
-                  {exchange.replied && <p>{t('peerReplied', { sender: name, recipient })}</p>}
-                  {detailId && onOpenAssignment && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="justify-self-start"
-                      onClick={() => onOpenAssignment(detailId)}
-                    >
-                      {t('peerDetail')}
-                    </Button>
-                  )}
-                </div>
-              )
-            })}
+            {foldPeerExchanges && exchanges?.length ? (
+              <details>
+                <summary className="cursor-pointer text-sm font-medium">{t('peerHistory')}</summary>
+                <div className="grid gap-2 pt-2">{exchanges}</div>
+              </details>
+            ) : (
+              exchanges
+            )}
             {reason && localizedReasons.has(reason) && (
               <p className="text-sm text-muted-foreground">{t(`wait.${reason}`)}</p>
             )}

@@ -25,7 +25,7 @@ interface Props {
   live: RoomTimelineState
   canPost: boolean
   close: () => void
-  assignment: (a: RoomTimelineAssignment) => void
+  assignment: (id: string) => void
   openFile: (id: string) => void
   composer: (
     target: RoomTimelineMessage,
@@ -257,10 +257,8 @@ export function RoomThreadPanel({
             onJumpMessage={jump}
             onReply={canPost ? () => setTargetId(m.id) : undefined}
             onOpenFile={openFile}
-            onOpenAssignment={(id) => {
-              const a = assignments.get(id)
-              if (a?.detailAllowed) assignment(a)
-            }}
+            foldPeerExchanges
+            onOpenAssignment={assignment}
           />
         ))}
         {(page?.afterCursor || windowed.after) && (

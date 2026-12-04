@@ -399,7 +399,7 @@ export function RoomTimeline({
               live={state}
               canPost={canPost}
               close={() => changeRoomLayer(room.id, 'thread', null)}
-              assignment={(a) => openAssignment(a.id)}
+              assignment={openAssignment}
               openFile={setFileId}
               composer={(target, work, reset) =>
                 canPost ? (
