@@ -59,3 +59,37 @@ async def test_two_writers_share_one_org_etag(monkeypatch: pytest.MonkeyPatch) -
                 )
         finally:
             await engine.dispose()
+
+
+async def test_two_warning_writers_send_one_per_threshold_and_period(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from app.models.notification import Notification
+    from app.tenancy import limit_alerts
+    from app.tenancy.limit_usage import LimitState, Subject, period_of
+
+    subject = Subject(TEST_TENANT_ID, TEST_ORG_ID, ME.id)
+    week = LimitState("user", ME.id, Decimal(10), Decimal(10), period_of({}, kind="week"))
+    month = replace(week, period=period_of({}))
+    with rls_lab() as lab:
+        engine = create_async_engine(async_url(lab.admin_url))
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(limit_alerts, "async_session", sessions)
+        try:
+            async with sessions() as db:
+                await ensure_unit_scope(db, ME)
+                await db.commit()
+            await asyncio.gather(
+                *(limit_alerts.send_alerts([week, month], subject) for _ in range(4))
+            )
+            await limit_alerts.send_alerts([replace(week, used=Decimal(8))], subject)
+            async with sessions() as db:
+                rows = list(await db.scalars(select(Notification).filter_by(user_id=ME.id)))
+                assert sorted((r.payload["period_kind"], r.payload["threshold"]) for r in rows) == [
+                    ("month", 100),
+                    ("week", 100),
+                ]
+        finally:
+            await engine.dispose()

@@ -260,3 +260,21 @@ async def test_structured_invoke_needs_a_schema(structured_cfg: AgentConfig) -> 
     structured_cfg.output_schema = None
     with pytest.raises(ValueError, match="output_schema"):
         await agent_invoke_runner.execute_agent_invoke_structured(structured_cfg, [])
+
+
+def test_structured_quota_stop_has_priority_over_stale_outputs() -> None:
+    from langchain_core.messages import AIMessage
+
+    from app.agent_runtime.structured_output import structured_outcome
+
+    stop = AIMessage(
+        content="Stopped", additional_kwargs={"moldy_stop": {"code": "quota_exceeded"}}
+    )
+    assert (
+        structured_outcome({"messages": [stop], "structured_response": GOOD}, SCHEMA).status
+        == "quota_exceeded"
+    )
+    assert (
+        structured_outcome({"messages": [AIMessage(content="Stopped")]}, SCHEMA).status
+        == "schema_invalid"
+    )

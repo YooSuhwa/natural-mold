@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from app.exceptions import ValidationError as AppValidationError
 
-OutputStatus = Literal["ok", "schema_invalid", "refused", "truncated"]
+OutputStatus = Literal["ok", "schema_invalid", "refused", "truncated", "quota_exceeded"]
 
 MAX_DEPTH: Final = 3
 MAX_PROPERTIES: Final = 50
@@ -190,6 +190,10 @@ def response_format_for(schema: Mapping[str, Any]) -> ToolStrategy[Any]:
 
 def structured_outcome(result: Mapping[str, Any], schema: Mapping[str, Any]) -> StructuredOutcome:
     """Read a finished run's state into an outcome; the value is re-validated here."""
+    last = _last_ai_message(result.get("messages") or [])
+    stop = (getattr(last, "additional_kwargs", None) or {}).get("moldy_stop")
+    if isinstance(stop, Mapping) and stop.get("code") == "quota_exceeded":
+        return StructuredOutcome("quota_exceeded")
     raw = result.get("structured_response")
     if raw is None:
         # A resumed run's state comes back through the checkpoint: read the answer from
@@ -202,7 +206,6 @@ def structured_outcome(result: Mapping[str, Any], schema: Mapping[str, Any]) -> 
         except ValidationError:
             return StructuredOutcome("schema_invalid")
         return StructuredOutcome("ok", value)
-    last = _last_ai_message(result.get("messages") or [])
     if last is not None:
         metadata = getattr(last, "response_metadata", None) or {}
         reason = metadata.get("finish_reason") or metadata.get("stop_reason")

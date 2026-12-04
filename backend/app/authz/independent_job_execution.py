@@ -15,6 +15,7 @@ from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.independent_job_runs import job_run_lineage
+from app.tenancy.limit_balance import balance_of
 from app.tenancy.limit_usage import Subject, limit_states
 from app.tenancy.limits import quota_error
 
@@ -111,7 +112,7 @@ async def authorize_independent_job_execution(
     # An independent worker can sit idle between sends. Read booked usage
     # afresh, even when ordinary model guards still have a below-threshold cache.
     subject = Subject(job.tenant_id, job.org_id, job.user_id, job.child_agent_id)
-    for state in await limit_states(db, subject):
-        if state.exceeded:
-            raise quota_error(state, amounts=False)
+    budget = balance_of(await limit_states(db, subject))
+    if budget.blocked:
+        raise quota_error(budget, amounts=False)
     return True

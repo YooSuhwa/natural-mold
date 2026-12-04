@@ -188,8 +188,45 @@ async def test_chat_start_answers_429_with_the_scope(
     error = response.json()["error"]
     assert error["code"] == "quota_exceeded"
     assert (error["details"]["kind"], error["details"]["scope"]) == ("monthly_spend", "agent")
-    assert set(error["details"]) == {"kind", "scope", "resets_at"}  # owner, no oversight
+    details = error["details"]
+    assert details == {
+        "kind": "monthly_spend",
+        "scope": "agent",
+        "resets_at": details["resets_at"],
+        "blocking_reasons": ["agent"],
+        "recovery": "reset",
+        "retry_at": details["resets_at"],
+    }  # owner without oversight receives recovery metadata only
     assert (
         await db.scalar(select(Conversation.source).where(Conversation.id == UUID(conversation_id)))
         == "draft"
+    )
+
+
+async def test_weekly_start_refuses_without_accepting_a_run(
+    client: AsyncClient, db: AsyncSession, agent: Agent
+) -> None:
+    from app.models.organization import OrganizationMember
+    from tests.authz.h03_support import TEST_ORG_ID
+
+    member = await db.get_one(OrganizationMember, (TEST_ORG_ID, TEST_USER_ID))
+    member.weekly_spend_limit = Decimal("1")
+    member.monthly_spend_limit = Decimal("2")
+    await db.commit()
+    await spend(db, "2", agent_id=agent.id)
+    mine = (await client.get("/api/me/usage-limits")).json()
+    draft = await client.post(f"/api/agents/{agent.id}/conversations/draft")
+    cid = draft.json()["id"]
+    response = await client.post(f"/api/conversations/{cid}/ag-ui/runs", json=ag_ui_run_input(cid))
+    assert response.status_code == 429
+    details = response.json()["error"]["details"]
+    assert details["kind"] == "weekly_spend" and details["scope"] == "user"
+    assert details["blocking_reasons"] == mine["blocking_reasons"] == ["week", "month"]
+    assert details["recovery"] == mine["recovery"] == "reset"
+    assert datetime.fromisoformat(details["retry_at"]) == datetime.fromisoformat(mine["retry_at"])
+    assert (
+        await db.scalar(
+            select(ConversationRun.id).where(ConversationRun.conversation_id == UUID(cid))
+        )
+        is None
     )

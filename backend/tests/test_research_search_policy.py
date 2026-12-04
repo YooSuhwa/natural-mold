@@ -113,16 +113,26 @@ async def test_wrong_tenant_or_organization_cannot_read_plan_or_spend(
     assert await attempt_count(db) == 0
 
 
+@pytest.mark.parametrize("weekly", [True, False])
 async def test_zero_search_or_exhausted_spend_limit_blocks_authorized_provider(
-    db: AsyncSession, actor: search.ResearchSearchActor
+    db: AsyncSession, actor: search.ResearchSearchActor, weekly: bool
 ) -> None:
     await set_policy(db, actor, monthly_attempt_limit=0)
     with pytest.raises(search.SearchPolicyError, match="budget is exhausted"):
         await search.reserve_attempt(actor, "searxng")
     await set_policy(db, actor)
-    await db.execute(
-        update(Organization).where(Organization.id == actor.org_id).values(monthly_spend_limit=0)
-    )
+    if weekly:
+        await db.execute(
+            update(OrganizationMember)
+            .filter_by(org_id=actor.org_id, user_id=actor.user_id)
+            .values(weekly_spend_limit=0)
+        )
+    else:
+        await db.execute(
+            update(Organization)
+            .where(Organization.id == actor.org_id)
+            .values(monthly_spend_limit=0)
+        )
     await db.commit()
     with pytest.raises(search.SearchPolicyError, match="spend limit is exhausted"):
         await search.reserve_attempt(actor, "tavily")

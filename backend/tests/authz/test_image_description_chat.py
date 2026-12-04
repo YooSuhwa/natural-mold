@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
@@ -30,6 +31,7 @@ from app.services.chat.attachment_inputs import prepare_attachment_inputs
 from app.services.chat.attachments import list_conversation_files
 from app.services.chat.image_description_admission import freeze_direct_admission
 from app.services.chat.image_description_input import question_digest
+from app.tenancy import limits
 from tests.conftest import TestSession
 
 if TYPE_CHECKING:
@@ -145,6 +147,27 @@ async def test_render_replay_and_revocation(
     assert (await _files(db, case)).image_description.reason == "policy_denied"
     assert "파란색" not in await _send(middleware, ref, QUESTION)
     wire.assert_awaited_once()
+
+
+@pytest.mark.parametrize("period", ["weekly", "monthly"])
+async def test_budget_denies_image_dispatch_without_new_usage(
+    case: Case, db: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, period: str
+) -> None:
+    ref, middleware = await _prepare(db, case, tmp_path, monkeypatch)
+    member = await db.get_one(OrganizationMember, (case.context.org_id, case.context.user_id))
+    setattr(member, f"{period}_spend_limit", Decimal(0))
+    await db.commit()
+    limits.reset_cache()
+    wire = AsyncMock()
+    monkeypatch.setattr(provider, "open_values", AsyncMock(return_value={"api_key": "test-dummy"}))
+    monkeypatch.setattr(provider, "send_image_description", wire)
+    result = await _send(middleware, ref, QUESTION)
+    wire.assert_not_awaited()
+    assert "허용된 이미지 설명 비용" in result
+    receipt = (await db.scalars(select(ChatImageDescription))).one()
+    assert (receipt.status, receipt.failure_code) == ("failed", "budget")
+    assert (await _files(db, case)).image_description.reason == "budget"
+    assert await db.scalar(select(TokenUsage.id)) is None
 
 
 @pytest.mark.parametrize("change", ["policy", "content", "mime", "cancel", "timeout"])

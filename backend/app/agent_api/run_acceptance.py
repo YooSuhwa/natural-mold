@@ -16,8 +16,8 @@ from app.agent_api.thread_runtime import create_api_conversation
 from app.agent_runtime.message_utils import RuntimeMessage, is_runtime_message
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 from app.authz.scoping import private_scoped
-from app.exceptions import ConflictError, NotFoundError, ValidationError
-from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment
+from app.exceptions import AppError, ConflictError, NotFoundError, ValidationError
+from app.models.agent_api import AgentApiRun, AgentApiThread, AgentDeployment, utc_now_naive
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.schemas.agent_api import AgentRunRequest
 from app.schemas.conversation_refs import JsonValue
@@ -116,17 +116,35 @@ async def create_run_row(
     )
     db.add(row)
     await db.flush()
-    await accept_owned_execution(
-        db,
-        OwnedExecutionRequest(
-            conversation_id=conversation_id,
-            root_agent_id=deployment.agent_id,
-            context=principal.context,
-            source="api",
-            input_preview=str(input_payload)[:500],
-            envelope=ExecutionEnvelopeRef(kind="api", envelope_id=row.id),
-        ),
-    )
+    try:
+        await accept_owned_execution(
+            db,
+            OwnedExecutionRequest(
+                conversation_id=conversation_id,
+                root_agent_id=deployment.agent_id,
+                context=principal.context,
+                source="api",
+                input_preview=str(input_payload)[:500],
+                envelope=ExecutionEnvelopeRef(kind="api", envelope_id=row.id),
+            ),
+        )
+    except AppError as exc:
+        if exc.code != "quota_exceeded" or (exc.details or {}).get("kind") not in (
+            "weekly_spend",
+            "monthly_spend",
+        ):
+            raise
+        # Expose the denied API attempt through the existing run-read contract.
+        # Nothing from the physical execution or its worker job is accepted.
+        row.status = "failed"
+        row.error_code = exc.code
+        row.error_message = exc.message
+        row.finished_at = utc_now_naive()
+        denied_run = row.public_id
+        await db.commit()
+        raise AppError(
+            exc.code, exc.message, exc.status, {**(exc.details or {}), "run_id": denied_run}
+        ) from exc
     if issue_job is not None:
         await issue_job(row)
     await db.commit()

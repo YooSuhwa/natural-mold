@@ -74,6 +74,10 @@ class LimitState:
     source: Literal["member", "org_default"] | None = None
 
     @property
+    def spend_kind(self) -> Literal["weekly_spend", "monthly_spend"]:
+        return "weekly_spend" if self.period.kind == "week" else "monthly_spend"
+
+    @property
     def reason(self) -> Literal["week", "month", "shared", "agent"]:
         if self.scope == "user":
             return self.period.kind
@@ -255,5 +259,8 @@ async def subject_states(
 
 async def limit_states(db: AsyncSession, subject: Subject) -> tuple[LimitState, ...]:
     tenant = await load_tenant(db, subject.tenant_id)
-    month = period_of(tenant.settings if tenant else None)
-    return await subject_states(db, subject, tenant, month, None)
+    moment = datetime.now(UTC)
+    settings = tenant.settings if tenant else None
+    month = period_of(settings, moment)
+    week = period_of(settings, moment, kind="week")
+    return await subject_states(db, subject, tenant, month, week)

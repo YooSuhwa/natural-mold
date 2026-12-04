@@ -148,6 +148,9 @@ def _record(step: WorkflowStepRun, status: str, outcome: Any, secret_values: Ite
         step.output = redact_protocol_data(
             "messages", outcome.value, secret_values=list(secret_values)
         )
+    elif status == "completed" and outcome is not None and outcome.status == "quota_exceeded":
+        step.status, step.error_code = "failed", "quota_exceeded"
+        step.error_message = "사용 한도에 도달해 멈췄어요."
     elif status == "completed":
         reason = outcome.status if outcome is not None else "schema_invalid"
         step.status, step.error_code = "failed", f"output_{reason}"

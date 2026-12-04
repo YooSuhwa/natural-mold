@@ -140,7 +140,7 @@ async def _prune(db: AsyncSession, user_id: UUID, stamp: datetime) -> None:
         _PRUNED.popitem(last=False)
 
 
-async def _lock_key(db: AsyncSession, *parts: object) -> None:
+async def lock_notification_key(db: AsyncSession, *parts: object) -> None:
     if db.get_bind().dialect.name != "postgresql":
         return
     digest = hashlib.sha256("|".join(map(str, parts)).encode()).digest()
@@ -253,7 +253,7 @@ async def notify(
             if target.id not in await authorized_independent_approval_ids(db, context, {target.id}):
                 continue
         await _prune(db, user_id, stamp)
-        await _lock_key(db, user_id, kind, target and target.id, tenant_id, org_id)
+        await lock_notification_key(db, user_id, kind, target and target.id, tenant_id, org_id)
         window = WINDOWS.get(kind, MERGE_WINDOW)
         row = await _merge_target(db, user_id, (tenant_id, org_id), kind, target, stamp - window)
         if row is None:
@@ -278,6 +278,7 @@ async def notify(
 __all__ = [
     "RETENTION",
     "Target",
+    "lock_notification_key",
     "notify",
     "resource_link",
     "resource_managers",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -29,6 +30,7 @@ from app.services.chat.conversation_mutations import set_active_branch
 from app.services.chat_notification_outbox import drain_chat_notification_outbox
 from app.services.conversation_goal_worker import capture_new_run, enqueue_reserved_followup
 from app.services.conversation_run_queue_claim import claim_next_input
+from app.tenancy.limits import reset_cache
 from tests.artifact_test_helpers import seed_artifact_conversation
 from tests.authz.unit_scope_fixture import TEST_ORG_ID, unit_context
 from tests.conftest import TEST_USER_ID, TestSession
@@ -120,6 +122,32 @@ async def _settle(db: AsyncSession, conversation: Conversation, run: Conversatio
 
 async def _events(db: AsyncSession) -> list[GoalTransitionIntent]:
     return list(await db.scalars(select(GoalTransitionIntent)))
+
+
+async def test_exhausted_week_denies_goal_creation_and_reserved_followup(
+    client: AsyncClient, db: AsyncSession, conversation: Conversation
+) -> None:
+    member = await db.get_one(OrganizationMember, (conversation.org_id, conversation.user_id))
+    member.weekly_spend_limit = Decimal(0)
+    await db.commit()
+    reset_cache()
+    denied = await client.put(_url(conversation), json=_body())
+    assert (denied.status_code, denied.json()["error"]["code"]) == (429, "quota_exceeded")
+    assert (await client.get(_url(conversation))).json()["goal"] is None
+    member.weekly_spend_limit = None
+    await db.commit()
+    reset_cache()
+    await _goal(client, conversation)
+    run = await _start(db, conversation)
+    member.weekly_spend_limit = Decimal(0)
+    await db.commit()
+    reset_cache()
+    await _finish(db, run)
+    await _settle(db, conversation, run)
+    goal = (await client.get(_url(conversation))).json()["goal"]
+    assert (goal["status"], goal["blocked_reason"]) == ("blocked", "usage_limit")
+    assert await db.scalar(select(ConversationRunInput.id)) is None
+    reset_cache()
 
 
 async def test_lifecycle_revision_and_enrollment(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -22,7 +23,11 @@ from app.jobs import registry, service
 from app.jobs.worker import Worker
 from app.models.agent_api import AgentApiKey, AgentApiRun, AgentDeployment
 from app.models.audit_event import AuditEvent
+from app.models.conversation_run import ConversationRun
+from app.models.daily_spend_user import DailySpendUser
 from app.models.job import Job
+from app.models.organization import OrganizationMember
+from app.tenancy import limits
 from tests.conftest import TestSession
 from tests.job_wait_helpers import waiting_for_job
 from tests.test_agent_runtime_public_api import (
@@ -290,6 +295,40 @@ async def test_a_run_waiting_for_a_worker_counts_against_the_company_limit(
     assert second.json()["error"]["code"] == "quota_exceeded"
     assert len(await _jobs()) == 1
     assert seen == []
+
+
+async def test_denied_member_spend_can_be_read_without_accepting_a_physical_run(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent, deployment, _, cleartext = await seed_deployed_agent_with_key(db)
+    from tests.authz.h03_support import ME
+    from tests.authz.unit_scope_fixture import ensure_unit_scope
+
+    await ensure_unit_scope(db, ME)
+    member = await db.get_one(OrganizationMember, (agent.org_id, agent.user_id))
+    member.weekly_spend_limit = Decimal(0)
+    await db.commit()
+    limits.reset_cache()
+    seen = _invoke(monkeypatch)
+    await _worker()
+    result = await client.post(
+        "/v1/runs/wait",
+        headers={"Authorization": f"Bearer {cleartext}"},
+        json={"agent_id": deployment.public_id, **BODY},
+    )
+    assert result.status_code == 429, result.text
+    error = result.json()["error"]
+    assert error["code"] == "quota_exceeded" and error["details"]["kind"] == "weekly_spend"
+    read = await client.get(
+        f"/v1/runs/{error['details']['run_id']}", headers={"Authorization": f"Bearer {cleartext}"}
+    )
+    assert read.status_code == 200, read.text
+    assert (read.json()["status"], read.json()["error"]["code"]) == ("failed", "quota_exceeded")
+    assert (await _run()).conversation_run_id is None
+    assert await db.scalar(select(ConversationRun.id)) is None
+    assert await db.scalar(select(DailySpendUser.id)) is None
+    assert await _jobs() == [] and seen == []
+    limits.reset_cache()
 
 
 async def test_the_run_is_not_accepted_when_its_job_cannot_be_issued(

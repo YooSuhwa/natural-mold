@@ -17,6 +17,7 @@ from app.exceptions import AppError
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
+from app.models.organization import OrganizationMember
 from app.models.room import Room
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_execution import RoomDelivery
@@ -27,6 +28,7 @@ from app.services.room_input_denial import release_room_input_budget_hold, settl
 from app.services.room_work import admit_room_request, dispatch_room_assignment
 from app.services.room_work_budget import RoomBudgetExceeded
 from app.services.room_work_commands import advance_room_work_command, apply_room_work_command
+from app.tenancy import limits
 from tests.authz.queue_resource_fixture import queue_resource_sql
 from tests.conftest import TestSession
 from tests.rooms.direct_work_fixture import DirectWork, make_direct_work
@@ -66,6 +68,7 @@ async def accepted(db: AsyncSession) -> Accepted:
         (RoomBudgetExceeded("concurrent_runs"), "waiting", "budget", "concurrent_runs"),
         (RoomBudgetExceeded("room_spend"), "waiting", "budget", "room_spend"),
         (denials.quota_exceeded("concurrent_runs", "tenant"), "queued", "turn", "concurrent_runs"),
+        (denials.quota_exceeded("weekly_spend", "user"), "waiting", "budget", "weekly_spend"),
         (denials.quota_exceeded("monthly_spend", "agent"), "waiting", "budget", "monthly_spend"),
         (denials.quota_exceeded("rate", "tenant"), "queued", "turn", "rate"),
         (denials.authz_unavailable(), "queued", "turn", "authz_unavailable"),
@@ -122,6 +125,48 @@ async def test_budget_hold_revalidates_limit_before_requeue(accepted: Accepted) 
             None,
         )
         assert await db.scalar(select(func.count()).select_from(ConversationRun)) == 0
+
+
+@pytest.mark.parametrize("weekly_first", [True, False], ids=["weekly", "monthly"])
+async def test_member_spend_hold_tracks_current_reason_until_recovered(
+    accepted: Accepted, weekly_first: bool
+) -> None:
+    actor = accepted.scene.actor
+    async with tenant_session(actor, maker=TestSession) as db:
+        member = await db.get_one(OrganizationMember, (actor.org_id, actor.user_id))
+        assignment = await db.get_one(RoomAssignment, accepted.assignment_id)
+        subject = limits.Subject(actor.tenant_id, actor.org_id, actor.user_id, assignment.agent_id)
+        for i, weekly in enumerate((weekly_first, not weekly_first)):
+            member.weekly_spend_limit = Decimal(0) if weekly else None
+            member.monthly_spend_limit = None if weekly else Decimal(0)
+            await db.commit()
+            limits.reset_cache()
+            if i == 0:
+                with pytest.raises(AppError) as denial:
+                    await limits.UsageLimits.check(db, subject)
+                await settle_room_queue_denial(db, accepted.input_id, denial.value)
+            assert not await release_room_input_budget_hold(db, assignment)
+            await db.commit()
+            await db.refresh(assignment)
+            reason = "prelaunch_weekly_spend" if weekly else "prelaunch_monthly_spend"
+            assert (assignment.status, assignment.wait_reason, assignment.outcome) == (
+                "waiting",
+                "budget",
+                reason,
+            )
+            assert await db.scalar(select(func.count()).select_from(ConversationRun)) == 0
+        member.weekly_spend_limit = member.monthly_spend_limit = None
+        await db.commit()
+        limits.reset_cache()
+        assert await release_room_input_budget_hold(db, assignment)
+        await db.commit()
+        assert (assignment.status, assignment.wait_reason, assignment.outcome) == (
+            "queued",
+            "turn",
+            None,
+        )
+        assert (await db.get_one(ConversationRunInput, accepted.input_id)).run_id is None
+    limits.reset_cache()
 
 
 @pytest.mark.parametrize("reason", ["elapsed", "run_limit", "request_spend"])

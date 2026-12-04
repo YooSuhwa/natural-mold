@@ -8,15 +8,17 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import feature_settings as features
+from app.exceptions import AppError
 from app.models.daily_spend_user import DailySpendUser
 from app.models.model import Model
-from app.models.organization import Tenant
+from app.models.organization import OrganizationMember, Tenant
 from app.models.room_router_call import RoomRouterCall
 from app.models.room_work import RoomRequest
 from app.models.token_usage import TokenUsage
 from app.services.room_router_usage import reserve_room_router_call, settle_room_router_call
 from app.services.room_usage import RoomSpend, room_spend
 from app.services.room_work_budget import RoomBudgetExceeded
+from app.tenancy.limits import reset_cache
 from tests.authz.e01_support import OTHER_USER_ID
 from tests.authz.unit_scope_fixture import unit_context
 from tests.rooms.direct_work_fixture import make_direct_work
@@ -47,6 +49,19 @@ async def test_preassignment_obligation_can_settle_after_unmeasured_response_onc
     assert not await reserve_room_router_call(
         db, context=unit_context(OTHER_USER_ID), model=model, credential_scope="tenant", **call
     )
+    member = await db.get_one(OrganizationMember, (work.actor.org_id, work.actor.user_id))
+    member.weekly_spend_limit = Decimal(0)
+    await db.commit()
+    reset_cache()
+    with pytest.raises(AppError) as denied:
+        await reserve_room_router_call(
+            db, context=work.actor, model=model, credential_scope="tenant", **call
+        )
+    assert (denied.value.status, (denied.value.details or {}).get("kind")) == (429, "weekly_spend")
+    assert await db.scalar(select(RoomRouterCall.id)) is None
+    member.weekly_spend_limit = None
+    await db.commit()
+    reset_cache()
     assert await reserve_room_router_call(
         db, context=work.actor, model=model, credential_scope="tenant", **call
     )

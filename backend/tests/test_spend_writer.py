@@ -14,7 +14,7 @@ from datetime import date as date_type
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.models.daily_spend_agent import DailySpendAgent
 from app.models.daily_spend_model import DailySpendModel
@@ -166,18 +166,44 @@ async def test_stop_drains_remaining_entries(queue: DailySpendUpdateQueue) -> No
 
 
 @pytest.mark.asyncio
-async def test_add_outside_running_loop_is_noop() -> None:
-    """``add`` from a sync context degrades to a warning instead of raising."""
+async def test_saturated_queue_warns_and_only_books_the_accepted_entry(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    queue = DailySpendUpdateQueue(max_queue_size=1)
+    queue._session_factory = TestSession
+    accepted, dropped = uuid.uuid4(), uuid.uuid4()
+    queue.add(_entry(accepted))
+    queue.add(_entry(dropped))
+    await queue.stop()
+    async with TestSession() as db:
+        assert list(await db.scalars(select(DailySpendUser.user_id))) == [accepted]
+    assert "spend queue is full" in caplog.text
 
-    q = DailySpendUpdateQueue()
-    # Calling without ``start`` and without an active loop binding
-    # should not raise — but the test runner *is* running an event loop, so
-    # we exercise the QueueFull degrade path instead by saturating it.
-    q._max_queue_size = 1  # type: ignore[assignment]
-    q._session_factory = TestSession  # type: ignore[assignment]
-    q.add(_entry(uuid.uuid4()))
-    # Second add should be silently dropped.
-    q.add(_entry(uuid.uuid4()))
+
+@pytest.mark.asyncio
+async def test_failed_batch_rolls_back_all_axes_and_logs_loss(
+    queue: DailySpendUpdateQueue, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with TestSession() as db:
+        await db.execute(
+            text(
+                "CREATE TRIGGER fail_agent_charge BEFORE INSERT ON daily_spend_agent "
+                "BEGIN SELECT RAISE(ABORT, 'simulated database failure'); END"
+            )
+        )
+        await db.commit()
+    try:
+        await queue.start()
+        queue.add(_entry(uuid.uuid4(), agent_id=uuid.uuid4()))
+        await asyncio.wait_for(queue.stop(), 5)
+        async with TestSession() as db:
+            assert await db.scalar(select(DailySpendUser.id)) is None
+            assert await db.scalar(select(DailySpendAgent.id)) is None
+        assert "spend batch flush raised" in caplog.text
+    finally:
+        async with TestSession() as db:
+            await db.execute(text("DROP TRIGGER fail_agent_charge"))
+            await db.commit()
 
 
 @pytest.mark.asyncio
