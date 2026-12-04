@@ -28,6 +28,7 @@ from app.services.agent_execution_owner import (
     stage_participant_cancel_intents,
 )
 from app.services.agent_lifecycle_locks import lock_agent_tree
+from app.services.room_agent_bindings import retire_room_agent
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +86,7 @@ async def stage_agent_archive(
     """Stage the complete durable archive mutation without committing."""
     locked_agent = (
         await db.execute(
-            select(Agent.id, Agent.archived_at)
+            select(Agent.id, Agent.org_id, Agent.tenant_id, Agent.archived_at)
             .where(Agent.id == request.agent_id)
             .with_for_update(of=Agent)
         )
@@ -103,6 +104,12 @@ async def stage_agent_archive(
             update(Agent)
             .where(Agent.id == request.agent_id, Agent.archived_at.is_(None))
             .values(archived_at=archived_at, archived_by=request.actor_user_id)
+        )
+        await retire_room_agent(
+            db,
+            agent_id=request.agent_id,
+            org_id=locked_agent.org_id,
+            tenant_id=locked_agent.tenant_id,
         )
 
     conversation_ids = tuple(

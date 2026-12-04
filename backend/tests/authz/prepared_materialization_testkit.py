@@ -147,6 +147,8 @@ def inputs(tmp_path: Path, **overrides: Any) -> PreparationInputs:
     (run_root / "output").mkdir(parents=True)
     builder = SnapshotCatalogBuilder()
     builder.add_bytes("/agents/a/AGENTS.md", b"frozen memory\n", kind="memory")
+    room = overrides.get("room_context")
+    output_path = f"/conversations/{room.conversation_id}" if room is not None else "/run/output"
     values: dict[str, Any] = {
         "thread_id": "",
         "system_prompt": "root prompt",
@@ -154,7 +156,7 @@ def inputs(tmp_path: Path, **overrides: Any) -> PreparationInputs:
         "model": spec("root"),
         "snapshot_catalog": builder.build(),
         "run_root": run_root,
-        "writable_roots": {"/run/output": run_root / "output"},
+        "writable_roots": {output_path: run_root / "output"},
         "forbidden_root": tmp_path / "data",
         "tools": (echo,),
         "tool_origins": (ECHO_ORIGIN,),

@@ -27,6 +27,11 @@ from app.authz.account_erasure import (
 from app.models.conversation_run import ConversationRun
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
+from app.services.room_usage_retention import (
+    lock_erased_room_budgets,
+    lock_erased_room_runs,
+    retain_erased_room_usage,
+)
 
 if TYPE_CHECKING:
     from app.authz.resource_lifecycle import LifecycleChange
@@ -177,9 +182,12 @@ async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
     by deleting its ownership rows.
     """
 
-    locked_user_id = await db.scalar(select(User.id).where(User.id == user_id).with_for_update())
-    if locked_user_id is None:
-        return
+    if await db.scalar(select(User.id).where(User.id == user_id).with_for_update()) is not None:
+        history = await _lock_inactive_account_history(db, user_id)
+        await _cleanup_locked_history(db, user_id, history)
+
+
+async def _lock_inactive_account_history(db: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
 
     # 1. Histories directly owned by the account, including agentless history. The
     # deterministic row-lock order matches run creation's User -> Conversation
@@ -198,6 +206,12 @@ async def cleanup_user_resources(db: AsyncSession, user_id: uuid.UUID) -> None:
         if active_run_id is not None:
             raise ActiveConversationRunConflict("user cleanup blocked by active conversation run")
 
+    return conv_rows
+
+
+async def _cleanup_locked_history(
+    db: AsyncSession, user_id: uuid.UUID, conv_rows: list[uuid.UUID]
+) -> None:
     offload_cleanup_failed = False
     if conv_rows:
         from app.agent_runtime import checkpointer as cp
@@ -298,6 +312,7 @@ async def delete_user(
         return DeletedUser(LifecycleChange())
     await require_account_resources_released(db, user_id)
     await lock_account_scopes(db, user_id)
+    await lock_erased_room_budgets(db, user_id)
     change = await revoke_account_grants(db, user_id, operator_id or user_id)
     user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
     if user is None:
@@ -305,8 +320,18 @@ async def delete_user(
     await require_account_resources_released(db, user_id)
     await require_no_account_grants(db, user_id)
     syncs = await capture_account(db, user_id)
-    await cleanup_user_resources(db, user_id)
+    history = await _lock_inactive_account_history(db, user_id)
+    await lock_erased_room_runs(db, user_id)
+    await _cleanup_locked_history(db, user_id, history)
     conversations, upload_paths = await _account_files(db, user_id)
+    from app.models.room_work import RoomMessage
+
+    await db.execute(
+        update(RoomMessage)
+        .where(RoomMessage.author_user_id == user_id, RoomMessage.author_name_snapshot.is_not(None))
+        .values(author_name_snapshot=None)
+    )
+    await retain_erased_room_usage(db, user_id)
     await db.delete(user)
     await db.flush()
     queued = [i for sync in syncs for i in await sync.queue(db)]  # membership rows cascade

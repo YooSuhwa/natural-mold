@@ -14,6 +14,7 @@ import pytest
 from deepagents.middleware.subagents import create_sub_agent
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +27,7 @@ from app.agent_runtime.prepared_run_registry import (
 )
 from app.agent_runtime.prepared_subagent_catalog import PreparedChildCatalogError
 from app.agent_runtime.runtime_hydration_guard import post_marker_execution
-from app.models.conversation_run import ConversationRun
+from app.models.conversation_run import ConversationRun, ConversationRunToolReceipt
 from app.models.conversation_run_input import ConversationRunInput
 from app.services import agent_execution_runtime
 from app.services.prepared_run_state import fail_prepared_run, mark_prepared_running
@@ -112,6 +113,7 @@ async def test_complete_lease_activates_after_commit_with_exact_trace(
     assert server.discoveries == 1 and transient == ["closed:sends=0"]
     row = await _run_row(queued.run_id)
     assert row.status == "running" and row.runtime_materialization_sha256 == lease.digest
+    assert row.owner_token is None and row.owner_generation == 0
     assert set(lease.binding.participant_paths) == {"root", "root/general-purpose", "root/helper"}
     assert "lookup" in lease.runnable.nodes["tools"].bound.tools_by_name
     assert {"tool:root:mcp:lookup", "child_launch:root/helper"} <= lease.descriptor_ids
@@ -123,6 +125,15 @@ async def test_complete_lease_activates_after_commit_with_exact_trace(
     assert result["messages"][-1].content == "done"
     assert kit.SENDS == ["root", "root", "helper", "root"] and kit.ECHOED == ["call-e"]
     assert spies.compiled == [] and "task" not in spies.executed
+    async with TestSession() as observed:
+        assert (
+            await observed.scalar(
+                select(ConversationRunToolReceipt.run_id).where(
+                    ConversationRunToolReceipt.run_id == queued.run_id
+                )
+            )
+            is None
+        )
     assert await registry.terminalize(queued.run_id) == "closed"
     assert factory.closes() == {"root": 1, "helper": 1}
 

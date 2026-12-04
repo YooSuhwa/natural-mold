@@ -11,7 +11,7 @@ from app.agent_runtime.run_metrics import RunMetricsSnapshot
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_metrics import ConversationRunMetrics
 from app.services.chat.usage import save_token_usage
-from app.tenancy.attribution import usage_columns
+from app.tenancy.attribution import run_usage_columns
 
 
 class RunMetricsPersistenceError(RuntimeError):
@@ -88,6 +88,9 @@ async def persist_run_metrics_and_usage(
             run_id=run.id,
             commit=False,
             # F-14: the run's org and attribution; whose key paid (plan P2 Q2).
-            attribution={**usage_columns(run), "llm_credential_scope": llm_credential_scope},
+            attribution={
+                **await run_usage_columns(db, run),
+                "llm_credential_scope": llm_credential_scope,
+            },
         )
     return metrics

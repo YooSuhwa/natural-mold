@@ -31,7 +31,9 @@ _ROLES = {
     "user": "user",
     "tool": "tool",
 }
-_MODEL_INPUT_NAMES = frozenset({"moldy_recalled_memories", "moldy_conversation_goal"})
+_MODEL_INPUT_NAMES = frozenset(
+    {"moldy_recalled_memories", "moldy_conversation_goal", "moldy_room_instructions"}
+)
 
 
 def _saved_field(message: BaseMessage | Mapping[str, Any], key: str) -> Any:

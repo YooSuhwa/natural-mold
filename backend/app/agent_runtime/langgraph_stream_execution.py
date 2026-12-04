@@ -34,6 +34,7 @@ from app.agent_runtime.runtime_config import (
 )
 from app.agent_runtime.streaming import StreamErrorRecord
 from app.conversation_gate.egress import execution_output_policy
+from app.conversation_gate.room_resume import verify_room_graph_command
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
@@ -124,9 +125,16 @@ async def _stream_langgraph_with_secrets(
     elif stream_input is _USE_PREPPED_LC_MESSAGES:
         bind_recoverable_input(lc_messages, run_id)
         actual_input = lc_messages or None
-    elif isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig) and isinstance(
-        stream_input, Command
+    elif isinstance(stream_input, Command) and (
+        isinstance(cfg, BuilderGraphConfig | AssistantGraphConfig)
+        or (
+            moldy_source == "resume"
+            and cfg.room_execution is not None
+            and str(cfg.room_execution.run_id) == run_id
+        )
     ):
+        # The Room worker has already checked the sealed response against the
+        # pending interrupt. Its fenced command resumes the existing checkpoint.
         actual_input = stream_input
     elif isinstance(cfg, WorkflowEditGraphConfig):
         if (
@@ -188,6 +196,7 @@ async def _stream_langgraph_body(
     stream (it books spend/audit outside the graph; hooks stay disabled).
     """
 
+    verify_room_graph_command(cfg, moldy_source, run_id, actual_input)
     output_policy = execution_output_policy(cfg, moldy_source)
     langgraph_attr("_append_run_message_id")(msg_id_sink, run_id)
 
@@ -229,13 +238,14 @@ async def _stream_langgraph_body(
                     source=moldy_source,
                     profile=cfg.runtime_profile,
                 )
+            input_rate, output_rate = cfg.stream_token_rates
             async for chunk in langgraph_attr("stream_agent_response_langgraph")(
                 agent,
                 actual_input,
                 config,
                 trace_sink=protocol_trace,
-                cost_per_input_token=cfg.cost_per_input_token,
-                cost_per_output_token=cfg.cost_per_output_token,
+                cost_per_input_token=input_rate,
+                cost_per_output_token=output_rate,
                 usage_sink=usage_sink,
                 msg_id_sink=msg_id_sink,
                 error_sink=stream_errors,
@@ -257,6 +267,7 @@ async def _stream_langgraph_body(
                 steer_receipts=steer_receipts,
                 run_metrics=run_metrics,
                 **({"output_policy": output_policy} if output_policy is not None else {}),
+                **({"room_controls_enabled": True} if cfg.room_controls_enabled else {}),
             ):
                 yield chunk
     except asyncio.CancelledError:

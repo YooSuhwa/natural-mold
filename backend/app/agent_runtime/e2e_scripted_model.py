@@ -31,6 +31,12 @@ from app.agent_runtime.e2e_langgraph_v3_script import (
     langgraph_v3_subagent_parts,
     langgraph_v3_subagent_response,
 )
+from app.agent_runtime.e2e_room_connection_script import (
+    ROOM_CONNECTION_HELD_MARKER,
+    ROOM_CONNECTION_MARKER,
+    room_connection_message,
+)
+from app.agent_runtime.e2e_room_progress_script import ROOM_PROGRESS_MARKER, ROOM_PROGRESS_PARTS
 from app.agent_runtime.e2e_runtime_filesystem_policy_script import (
     runtime_filesystem_policy_message,
 )
@@ -74,6 +80,15 @@ LANGGRAPH_V3_ARTIFACT_COMMAND = {
 }
 
 SLOW_STREAM_MARKER = "E2E_SLOW_STREAM"
+ROOM_LITERAL_MENTION_MARKER = "E2E_ROOM_LITERAL_MENTION"
+ROOM_LITERAL_MENTION_PARTS = (
+    "요청을 확인했습니다. ",
+    "다음 문장은 ",
+    "답변에 인용한 ",
+    "예시입니다. ",
+    "@검토 ",
+    "지금 실행",
+)
 # G2 — 런을 강제로 실패시켜 채팅 에러 버블 + retry(fork 재실행) 경로를
 # E2E/capture로 검증한다. 예외는 LangGraph 스트림에서 잡혀 run.status="failed"로
 # 이어진다(streaming.py). scripted 모델 게이트라 프로덕션엔 존재하지 않는다.
@@ -439,6 +454,10 @@ def _skill_builder_final_content(human_text: str) -> str | None:
     return None
 
 
+ROOM_CLOCK_APPROVAL_MARKER = "E2E_ROOM_CLOCK_APPROVAL"
+ROOM_CLOCK_APPROVAL_FINAL = "E2E room clock approval complete."
+ROOM_CLOCK_HELD_MARKER = "rooms_s15_held_clock_note"
+ROOM_CLOCK_HELD_FINAL = "E2E room clock continued with the held note."
 TOOL_GROUP_MARKER = "E2E_TOOL_GROUP"
 # Generic tool-call grouping fixture. ONE AIMessage emits N≥2 *consecutive*
 # tool_calls of the SAME tool (``current_datetime`` ×3) plus ONE call of a
@@ -600,6 +619,14 @@ ASK_USER_FRUIT_TOOL_ARGS = {
 # renderer (text input, multi-select option_list, multi-step question_flow) is
 # exercised. The follow-up turn (after the ToolMessage) streams ``final``.
 ASK_USER_VARIANTS: dict[str, dict[str, Any]] = {
+    "E2E_ASK_USER_ROOM_OPTION": {
+        "preface": "Choose a summary format.",
+        "args": {
+            "question": "Which private Room summary format should be used?",
+            "options": ["Private Room outline", "Private Room annotation"],
+        },
+        "final": "E2E room choice received.",
+    },
     "E2E_ASK_USER_TEXT": {
         "preface": "어떤 톤으로 작성할까요?",
         # mode omitted + no options → free-text input card (user-input-ui).
@@ -753,6 +780,94 @@ def _message_text(message: BaseMessage) -> str:
                 parts.append(item["text"])
         return "\n".join(parts)
     return str(content)
+
+
+def _room_fixture_script(messages: list[BaseMessage]) -> str | None:
+    """Select an existing synthetic response from the fixture agent's own instructions.
+
+    Room admission freezes the human input. Its test agent can still request a
+    known scripted response, just as a live provider would follow that agent's
+    instructions. Inspect only system messages and leave the transcript untouched.
+    """
+    for message in messages:
+        if message.type == "system":
+            match = re.search(
+                r"<rooms-acceptance-script>(E2E_[A-Z0-9_]{1,80})</rooms-acceptance-script>",
+                _message_text(message),
+            )
+            if match:
+                script = match[1].partition("_ROOMS_")[0]
+                if script in {
+                    ASK_USER_FRUIT_MARKER,
+                    DAILY_GREETING_MARKER,
+                    HITL_EDIT_MARKER,
+                    ROOM_CLOCK_APPROVAL_MARKER,
+                    ROOM_CONNECTION_MARKER,
+                    ROOM_LITERAL_MENTION_MARKER,
+                    TOKEN_USAGE_MARKER,
+                    TOOL_GROUP_MARKER,
+                }:
+                    return script
+    return None
+
+
+def _matches_clock_call(prior: BaseMessage | None, result: ToolMessage) -> bool:
+    calls = prior.tool_calls if isinstance(prior, AIMessage) else []
+    return len(calls) == 1 and (calls[0]["name"], calls[0]["args"], calls[0].get("id")) == (
+        "current_datetime",
+        {},
+        result.tool_call_id,
+    )
+
+
+def _room_clock_held_message(messages: list[BaseMessage], room_script: str | None) -> AIMessage:
+    # Observe the actual provider arguments: the worker adds its one held note after the
+    # approved tool result. Previous turns, content blocks and repeated notes cannot attest it.
+    if (
+        len(messages) >= 4
+        and isinstance(messages[-1], HumanMessage)
+        and messages[-1].content == ROOM_CLOCK_HELD_MARKER
+        and isinstance(result := messages[-2], ToolMessage)
+        and result.status == "success"
+        and result.name == "current_datetime"
+        and _matches_clock_call(messages[-3], result)
+        and sum(
+            isinstance(m, HumanMessage) and _message_text(m) == ROOM_CLOCK_HELD_MARKER
+            for m in messages
+        )
+        == 1
+    ):
+        source = next((m for m in reversed(messages[:-3]) if isinstance(m, HumanMessage)), None)
+        if source is not None and (
+            room_script == ROOM_CLOCK_APPROVAL_MARKER
+            or ROOM_CLOCK_APPROVAL_MARKER in _message_text(source)
+        ):
+            return AIMessage(content=ROOM_CLOCK_HELD_FINAL)
+    return AIMessage(content="E2E room clock held note unavailable.")
+
+
+def _room_clock_message(messages: list[BaseMessage], tools: Sequence[str]) -> AIMessage:
+    turn = sum(isinstance(message, HumanMessage) for message in messages)
+    last = messages[-1]
+    if isinstance(last, ToolMessage):
+        # The Room worker may replace a provider ID before checkpointing the call.
+        prior = next(
+            (m for m in reversed(messages[:-1]) if isinstance(m, (AIMessage, HumanMessage))), None
+        )
+        if _matches_clock_call(prior, last):
+            if _is_rejected_tool_message(last):
+                return AIMessage(content=HITL_REJECTED_ACK_CONTENT)
+            if last.status == "success":
+                return AIMessage(content=ROOM_CLOCK_APPROVAL_FINAL)
+        return AIMessage(content="E2E room clock result unavailable.")
+    if "current_datetime" not in tools:
+        return AIMessage(content="E2E room clock tool unavailable.")
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {"id": f"call_e2e_room_clock_turn_{turn}", "name": "current_datetime", "args": {}}
+        ],
+    )
 
 
 # Workflow agent steps (순번 23): the structured output tool ``ToolStrategy`` binds. The scripted
@@ -927,6 +1042,80 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        if "E2E_ROOM_HANDOFF_STABLE" in human_text or "Unchanged reference." in human_text:
+            return ChatResult(
+                generations=[ChatGeneration(message=AIMessage(content="Unchanged reference."))]
+            )
+        sample = re.search(r"E2E_ROOM_HANDOFF_SAMPLE ([1-9])", human_text)
+        if sample:
+            answer = f"Evidence item {sample.group(1)}."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+        if "Evidence item " in human_text:
+            numbers = sorted(set(re.findall(r"Evidence item ([1-9])\.", human_text)))
+            step = re.search(r"Review pass (\d+)", human_text)
+            stage = int(step.group(1)) + 1 if step else 1
+            answer = " ".join(f"Evidence item {n}." for n in numbers) + f" Review pass {stage}."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+        peer = re.search(
+            r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})(?: (ALPHA|BETA|UNAVAILABLE|LIMIT))?"
+            r"(?: VIA ([0-9a-f-]{36}))?",
+            human_text,
+        )
+        if peer:
+            question = "E2E_ROOM_PEER_COUNT" + (f" {peer.group(2)}" if peer.group(2) else "")
+            if peer.group(3):
+                question = f"E2E_ROOM_PEER_DELEGATE {peer.group(3)} LIMIT"
+            if isinstance(messages[-1], ToolMessage) and messages[-1].name == "ask_room_agent":
+                reply = AIMessage(content="Peer answer received: " + str(messages[-1].content))
+            else:
+                reply = AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "ask_room_agent",
+                            "id": "call_room_peer",
+                            "args": {"target_id": peer.group(1), "question": question},
+                        }
+                    ],
+                )
+            return ChatResult(generations=[ChatGeneration(message=reply)])
+        if "E2E_ROOM_PEER_COUNT LIMIT" in human_text:
+            state = "present" if "ask_room_agent" in self._bound_tool_names else "absent"
+            reply = AIMessage(content=f"Further peer tool {state}.")
+            return ChatResult(generations=[ChatGeneration(message=reply)])
+        if "E2E_ROOM_PEER_COUNT UNAVAILABLE" in human_text:
+            raise RuntimeError("Scripted peer unavailable")
+        if "E2E_ROOM_PEER_COUNT" in human_text:
+            marker = re.search(r"E2E_ROOM_PEER_COUNT (ALPHA|BETA)", human_text)
+            answer = f"Reviewed {marker.group(1)}." if marker else "Seven reviewed records."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+
+        room_script = _room_fixture_script(messages)
+        if (
+            human_text in {ROOM_CONNECTION_MARKER, ROOM_CONNECTION_HELD_MARKER}
+            or room_script == ROOM_CONNECTION_MARKER
+        ):
+            message = room_connection_message(
+                messages,
+                self._bound_tool_names,
+                agent_selected=room_script == ROOM_CONNECTION_MARKER,
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
+        if human_text == ROOM_CLOCK_HELD_MARKER:
+            return ChatResult(
+                generations=[
+                    ChatGeneration(message=_room_clock_held_message(messages, room_script))
+                ]
+            )
+        if ROOM_CLOCK_APPROVAL_MARKER in human_text or room_script == ROOM_CLOCK_APPROVAL_MARKER:
+            message = _room_clock_message(messages, self._bound_tool_names)
+            return ChatResult(generations=[ChatGeneration(message=message)])
+        if ROOM_LITERAL_MENTION_MARKER in human_text or room_script == ROOM_LITERAL_MENTION_MARKER:
+            message = AIMessage(
+                content="".join(ROOM_LITERAL_MENTION_PARTS),
+                usage_metadata=TOKEN_USAGE_METADATA.copy(),
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         assistant_edit_marker = "E2E_ASSISTANT_EDIT:"
         if (
             "update_system_prompt" in self._bound_tool_names
@@ -1033,10 +1222,10 @@ class E2EScriptedChatModel(BaseChatModel):
             if MEMORY_SAVE_MARKER in human_text or MEMORY_PROPOSE_MARKER in human_text:
                 message = AIMessage(content=MEMORY_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
-            if TOOL_GROUP_MARKER in human_text:
+            if TOOL_GROUP_MARKER in human_text or room_script == TOOL_GROUP_MARKER:
                 message = AIMessage(content=TOOL_GROUP_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
-            if _is_ask_user_fruit_request(human_text):
+            if _is_ask_user_fruit_request(human_text) or room_script == ASK_USER_FRUIT_MARKER:
                 message = AIMessage(content=ASK_USER_FRUIT_FINAL_CONTENT)
                 return ChatResult(generations=[ChatGeneration(message=message)])
             variant_done = _ask_user_variant(human_text)
@@ -1065,6 +1254,11 @@ class E2EScriptedChatModel(BaseChatModel):
         if SLOW_STREAM_MARKER in human_text:
             message = AIMessage(content="".join(SLOW_STREAM_PARTS))
             return ChatResult(generations=[ChatGeneration(message=message)])
+        if ROOM_PROGRESS_MARKER in human_text:
+            message = AIMessage(
+                content="".join(ROOM_PROGRESS_PARTS), usage_metadata=TOKEN_USAGE_METADATA.copy()
+            )
+            return ChatResult(generations=[ChatGeneration(message=message)])
         if VISUAL_SLOW_STREAM_MARKER in human_text:
             message = AIMessage(
                 content="".join(VISUAL_SLOW_STREAM_PARTS),
@@ -1079,7 +1273,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
-        if TOKEN_USAGE_MARKER in human_text:
+        if TOKEN_USAGE_MARKER in human_text or room_script == TOKEN_USAGE_MARKER:
             message = AIMessage(
                 content=TOKEN_USAGE_CONTENT,
                 usage_metadata=TOKEN_USAGE_METADATA.copy(),
@@ -1088,7 +1282,7 @@ class E2EScriptedChatModel(BaseChatModel):
         if _is_rich_output_request(human_text):
             message = AIMessage(content=CHAT_RICH_OUTPUT_CONTENT)
             return ChatResult(generations=[ChatGeneration(message=message)])
-        if _is_ask_user_fruit_request(human_text):
+        if _is_ask_user_fruit_request(human_text) or room_script == ASK_USER_FRUIT_MARKER:
             message = AIMessage(
                 content=ASK_USER_FRUIT_PREFACE_CONTENT,
                 tool_calls=[
@@ -1134,7 +1328,7 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if _is_hitl_edit_request(human_text):
+        if _is_hitl_edit_request(human_text) or room_script == HITL_EDIT_MARKER:
             # ONE edit_file call → an edit-capable approval card (수정 button +
             # field editor). Fresh args dict so the module constant can't be
             # mutated downstream.
@@ -1218,7 +1412,7 @@ class E2EScriptedChatModel(BaseChatModel):
             )
             return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if TOOL_GROUP_MARKER in human_text:
+        if TOOL_GROUP_MARKER in human_text or room_script == TOOL_GROUP_MARKER:
             # ONE AIMessage with N≥2 consecutive same-tool calls + 1 different
             # tool. _tool_group_tool_calls() builds fresh dicts every call so the
             # downstream graph cannot mutate shared module state across runs.
@@ -1242,7 +1436,7 @@ class E2EScriptedChatModel(BaseChatModel):
                 )
                 return ChatResult(generations=[ChatGeneration(message=message)])
 
-        if DAILY_GREETING_MARKER in human_text:
+        if DAILY_GREETING_MARKER in human_text or room_script == DAILY_GREETING_MARKER:
             message = AIMessage(
                 content=DAILY_GREETING_CONTENT,
                 usage_metadata={"input_tokens": 18, "output_tokens": 7, "total_tokens": 25},
@@ -1260,6 +1454,21 @@ class E2EScriptedChatModel(BaseChatModel):
         **kwargs: Any,
     ):
         human_text = self._latest_human_text(messages)
+        if ROOM_LITERAL_MENTION_MARKER in human_text or (
+            _room_fixture_script(messages) == ROOM_LITERAL_MENTION_MARKER
+        ):
+            for index, part in enumerate(ROOM_LITERAL_MENTION_PARTS):
+                if self.slow_stream_delay_seconds > 0:
+                    time.sleep(self.slow_stream_delay_seconds)
+                usage = (
+                    TOKEN_USAGE_METADATA.copy()
+                    if index == len(ROOM_LITERAL_MENTION_PARTS) - 1
+                    else None
+                )
+                yield ChatGenerationChunk(
+                    message=AIMessageChunk(content=part, usage_metadata=usage)
+                )
+            return
         if ERROR_MARKER in human_text:
             # RateLimitError prefix triggers public_stream_error_message masking so
             # the error bubble shows the production-representative provider failure
@@ -1288,8 +1497,13 @@ class E2EScriptedChatModel(BaseChatModel):
                     time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))
             return
-        if VISUAL_SLOW_STREAM_MARKER in human_text:
-            for part in VISUAL_SLOW_STREAM_PARTS:
+        if VISUAL_SLOW_STREAM_MARKER in human_text or ROOM_PROGRESS_MARKER in human_text:
+            parts = (
+                ROOM_PROGRESS_PARTS
+                if ROOM_PROGRESS_MARKER in human_text
+                else VISUAL_SLOW_STREAM_PARTS
+            )
+            for part in parts:
                 if self.slow_stream_delay_seconds > 0:
                     time.sleep(self.slow_stream_delay_seconds)
                 yield ChatGenerationChunk(message=AIMessageChunk(content=part))

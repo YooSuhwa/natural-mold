@@ -130,10 +130,10 @@ async def test_condition_context_is_injected_into_every_query(principal, subject
     assert all(q.user == subject and q.context == context for q in client.queries)
 
 
-def test_condition_time_is_normalized_to_utc():
-    offset = datetime(2026, 10, 17, 12, 4, 5, tzinfo=timezone(timedelta(hours=9)))
+def test_condition_time_preserves_subsecond_expiry_when_normalized_to_utc():
+    offset = datetime(2026, 10, 17, 12, 4, 5, 123456, tzinfo=timezone(timedelta(hours=9)))
     svc = AuthzService(RecordingClient(), mode="enforce", clock=lambda: offset)
-    assert svc.condition_context(user())["current_time"] == "2026-10-17T03:04:05Z"
+    assert svc.condition_context(user())["current_time"] == "2026-10-17T03:04:05.123456Z"
 
 
 @pytest.mark.parametrize("legacy", [Verdict.FORBIDDEN, Verdict.NOT_FOUND])

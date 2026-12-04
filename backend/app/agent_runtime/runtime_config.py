@@ -12,12 +12,16 @@ from langchain_core.tools import BaseTool
 
 from app.agent_runtime.runtime_policy import LEGACY_RUNTIME_POLICY, ResolvedRuntimePolicy
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
+from app.conversation_runs.room_controls import ROOM_CONTROL_VERSION
 
 if TYPE_CHECKING:
     from app.agent_runtime.attachment_inputs import AttachmentInputs
     from app.agent_runtime.builder_v3.state import BuilderState
     from app.agent_runtime.chat_steer_protocol import ChatSteerStore
+    from app.agent_runtime.room_actor_policy import RoomActorPolicy
+    from app.agent_runtime.room_skill_connections import RoomSkillConnection
     from app.authz.runtime_access_planner import RuntimeAccessPlan
     from app.conversation_gate.policy import GatePolicy
     from app.guardrails.rules import RuleSet
@@ -109,6 +113,7 @@ class AgentConfig:
     # Private conversation row owner verified during interactive chat hydration.
     archive_owner_user_id: str | None = field(default=None, kw_only=True)
     credential_subject_user_id: str | None = None
+    room_skill_connections: tuple[RoomSkillConnection, ...] = field(default=(), kw_only=True)
     identity_mode: str | None = None
     agent_runtime_name: str | None = None
     subagents_config: list[dict[str, Any]] | None = None
@@ -169,6 +174,8 @@ class AgentConfig:
     llm_credential_scope: str | None = None
     # Includes automatic matches and model defaults; llm_credential_id is the agent binding.
     resolved_model_credential_id: str | None = field(default=None, kw_only=True)
+    resolved_model_credential_version: str | None = field(default=None, kw_only=True)
+    model_default_credential_id: str | None = field(default=None, kw_only=True)
     # 1A: this conversation's attachment files and the model's vision support, loaded
     # by the run worker so preparation stays DB-free. ``None``: no attachments.
     attachment_inputs: AttachmentInputs | None = None
@@ -213,6 +220,43 @@ class AgentConfig:
     # (``app.conversation_messages``); decided when the chat config is built.
     conversation_messages: bool = field(default=False, kw_only=True)
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
+    room_peer_targets: tuple[tuple[str, str], ...] = field(default=(), kw_only=True, repr=False)
+    room_instructions: str | None = field(default=None, kw_only=True, repr=False)
+    room_resume_signature: bytes | None = field(default=None, kw_only=True, repr=False)
+
+    @property
+    def room_execution(self) -> RoomExecutionContext | None:
+        """The server-verified assignment carried through root and delegated configs."""
+        return self.org_context if isinstance(self.org_context, RoomExecutionContext) else None
+
+    @property
+    def room_text_only(self) -> bool:
+        return self.conversation_gate is not None and self.conversation_gate.surface == "room_text"
+
+    @property
+    def room_controls_enabled(self) -> bool:
+        room = self.room_execution
+        return (
+            self.room_text_only
+            and room is not None
+            and room.control_version == ROOM_CONTROL_VERSION
+        )
+
+    @property
+    def stream_token_rates(self) -> tuple[float | None, float | None]:
+        """One tariff can price an entire room stream only when its model route is unambiguous."""
+        if self.room_execution is not None:
+            from app.agent_runtime.middleware_registry import middleware_model_providers, never_runs
+
+            if self.model_fallback_chain or self.subagents_config or self.subagent_display_names:
+                return None, None
+            for config in self.middleware_configs or ():
+                kind = str(config.get("type"))
+                if not never_runs(kind) and any(
+                    middleware_model_providers(kind, config.get("params"))
+                ):
+                    return None, None
+        return self.cost_per_input_token, self.cost_per_output_token
 
     def __post_init__(self) -> None:
         # ADR-016 §6 — 프로덕션 callsite(``conversations`` 라우터,
@@ -225,6 +269,9 @@ class AgentConfig:
                 "AgentConfig.user_id is required when agent_id is set "
                 "(production callsite forgot to propagate authenticated user)."
             )
+        room = self.room_execution
+        if room is not None and self.thread_id != str(room.conversation_id):
+            raise ValueError("Room thread must be the conversation named by its binding")
 
 
 @dataclass
@@ -291,6 +338,7 @@ class PreparedRunBinding:
     thread_id: str
     participant_paths: tuple[str, ...] = ()
     independent_job: bool = field(default=False, kw_only=True)
+    room_context: RoomExecutionContext | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, eq=False, slots=True)
@@ -320,6 +368,8 @@ class PreparedRunLease:
     # Frozen union of every participant's effective capability descriptor IDs
     # (``lease_descriptor_ids``); leaf guards dispatch only IDs in this set.
     descriptor_ids: frozenset[str] = frozenset()
+
+    room_actor_policies: Mapping[str, RoomActorPolicy] = field(default_factory=dict, kw_only=True)
 
     def __reduce_ex__(self, protocol: object) -> NoReturn:
         raise TypeError("PreparedRunLease is process-local and cannot be serialized or copied")

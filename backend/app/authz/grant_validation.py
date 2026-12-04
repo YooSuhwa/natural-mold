@@ -23,10 +23,12 @@ from app.authz.tuples import tuples_for
 from app.exceptions import AppError
 from app.models.agent import Agent
 from app.models.authz import RELATIONS, RESOURCE_TYPES
-from app.models.organization import OrganizationMember
+from app.models.organization import OrganizationMember, TenantMember
 from app.models.organization_group import Group
+from app.models.user import User
 
 WRITABLE_KINDS = frozenset({"share", "delegation", "system_fanout"})
+ROOM_GRANT_LEVELS = ("member", "editor", "manager")
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +58,18 @@ def check_request(target: GrantTarget, request: GrantRequest) -> None:
         raise invalid("relation")
     if request.grant_kind not in WRITABLE_KINDS:
         raise invalid("grant_kind")
+    if target.resource_type == "room":
+        if request.grant_kind != "share" or request.principal_type not in ("user", "group"):
+            raise invalid("principal")
+        if request.relation not in ROOM_GRANT_LEVELS:
+            raise invalid("relation")
+        if request.condition_name is not None or request.condition_context is not None:
+            # Room membership intervals derive their expiry from the durable expires_at.
+            raise invalid("condition")
+        if request.source_link is not None:
+            raise invalid("source_link")
+    elif request.relation == "member":
+        raise invalid("relation")
     if (request.grant_kind == "delegation") != (request.principal_type == "agent"):
         raise invalid("delegation_principal")
 
@@ -73,7 +87,9 @@ async def check_target(db: AsyncSession, ctx: OrgContext, target: GrantTarget) -
         raise invalid("archived")
 
 
-async def check_principal(db: AsyncSession, ctx: OrgContext, request: GrantRequest) -> None:
+async def check_principal(
+    db: AsyncSession, ctx: OrgContext, request: GrantRequest, *, resource_type: str | None = None
+) -> None:
     principal = request.principal_id
     match request.principal_type:
         case "user":  # FOR SHARE: serializes with a member removal (E-02, FOR UPDATE)
@@ -84,10 +100,26 @@ async def check_principal(db: AsyncSession, ctx: OrgContext, request: GrantReque
                     OrganizationMember.user_id == principal,
                     OrganizationMember.status == "active",
                 )
-                .with_for_update(read=True)
+                .with_for_update(read=True, of=OrganizationMember)
             )
+            if resource_type == "room":
+                query = (
+                    query.join(User, User.id == OrganizationMember.user_id)
+                    .join(
+                        TenantMember,
+                        (TenantMember.user_id == OrganizationMember.user_id)
+                        & (TenantMember.tenant_id == OrganizationMember.tenant_id),
+                    )
+                    .where(
+                        OrganizationMember.tenant_id == ctx.tenant_id,
+                        User.is_active.is_(True),
+                        TenantMember.status == "active",
+                    )
+                )
         case "group":
             query = select(Group.id).where(Group.id == principal, Group.org_id == ctx.org_id)
+            if resource_type == "room":
+                query = query.where(Group.tenant_id == ctx.tenant_id)
         case "agent":
             query = select(Agent.id).where(
                 Agent.id == principal, Agent.org_id == ctx.org_id, Agent.archived_at.is_(None)

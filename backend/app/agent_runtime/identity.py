@@ -31,6 +31,13 @@ class AgentRunSource(StrEnum):
     SUBAGENT = "subagent"
     WORKFLOW = "workflow"
 
+    @classmethod
+    def require(cls, value: str) -> AgentRunSource:
+        try:
+            return cls(value)
+        except ValueError:
+            raise AgentIdentityError("unsupported agent run source") from None
+
 
 _HUMAN_STARTED = frozenset({AgentRunSource.CHAT, AgentRunSource.WORKFLOW})
 
@@ -82,6 +89,7 @@ def resolve_agent_run_identity(
 ) -> AgentRunIdentity:
     validate_runtime_name(runtime_name)
     validate_identity_mode(identity_mode)
+    source = AgentRunSource.require(source)
 
     if identity_mode == AGENT_IDENTITY_FIXED:
         subject = agent_owner_user_id

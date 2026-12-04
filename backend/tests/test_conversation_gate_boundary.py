@@ -23,6 +23,8 @@ CALLERS = {
     "post_to_inbox": {
         "conversation_runs/inbox:admit_inbox_post",
         "services/ag_ui_start:accept_start",
+        "services/room_assignment_inbox:deliver_room_input",
+        "services/room_work_resume:admit_room_resume",
     },
     "admit_inbox_post": {
         "async_tasks/results:deliver_result",
@@ -36,9 +38,33 @@ CALLERS = {
         "services/independent_jobs:_accept_authorized_job",
     },
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
+    "open_delivery": {
+        "services/room_automations:fire",
+        "services/room_peer_child:current_peer_question",
+        "approvals/room_questions:read_sealed_room_answer",
+        "approvals/room_waits:load_room_resume",
+        "conversation_runs/commands:load_command",
+        "services/ag_ui_deferred_delivery:_prepare",
+    },
+    "read_sealed_room_answer": {
+        "approvals/room_questions:load_room_answer",
+        "services/room_work_resume:admit_room_resume",
+    },
+    "inspect_room_text": {
+        "services/room_answer_commands:prepare_room_answer",
+        "services/room_followups:prepare_room_followup",
+        "services/room_message_commands:prepare_message",
+        "services/room_metadata:prepare_room_metadata",
+    },
     "admit_private_delivery": {
+        "services/room_automations:create",
+        "services/room_peer_delegations:admit_peer_question",
+        "services/room_peer_reply:record_child_reply",
+        "approvals/room_waits:decide_room_approval",
+        "approvals/room_questions:_answer",
         "conversation_runs/commands:store_command",
         "services/ag_ui_deferred_delivery:seal_ag_ui_delivery",
+        "services/room_work_resume:admit_room_resume",
     },
     "seal_ag_ui_delivery": {
         "services/ag_ui_accept_resume:accept_resume",
@@ -64,9 +90,17 @@ CALLERS = {
 # Goal continuations and the non-chat surfaces below have their own first-write owners.
 FIRST_WRITERS = {
     "Admitted": {"conversation_gate/ingress:_proof"},
+    "AdmittedRoomText": {"conversation_gate/room_text:inspect_room_text"},
+    "RoomMessage": {"services/room_message_commands:apply_message"},
+    "RoomMessageVersion": {"services/room_message_versions:append_message_version"},
+    "RoomSupplement": {"services/room_followups:apply_room_followup"},
+    "RoomInstructionVersion": {"services/room_metadata:apply_room_metadata"},
+    "record_room_input": {"conversation_runs/inbox:post_to_inbox"},
+    "record_room_resume_input": {"conversation_runs/inbox:post_to_inbox"},
     "_record_post": {"conversation_runs/inbox:post_to_inbox"},
     "_post_agent_input": {"conversation_runs/inbox:_record_post"},
     "ConversationRunInput": {
+        "conversation_gate/room_delivery:record_room_input",
         "services/conversation_run_queue_persistence:enqueue_input_with_result",
         "services/conversation_run_queue_persistence:persist_direct_input",
         "services/conversation_goal_worker:enqueue_reserved_followup",
@@ -83,7 +117,10 @@ FIRST_WRITERS = {
         "services/conversation_run_queue_persistence:enqueue_input",
         "services/conversation_run_steer_rollover:queue_at_end",
     },
-    "persist_direct_input": {"conversation_runs/inbox:_record_post"},
+    "persist_direct_input": {
+        "conversation_runs/inbox:_record_post",
+        "services/room_work_resume:record_room_resume_input",
+    },
     "admit_steer": {"conversation_runs/inbox:_record_post"},
     "admit_agent_steer": {"conversation_runs/inbox:_post_agent_input"},
     "input_payload=": {
@@ -95,6 +132,18 @@ FIRST_WRITERS = {
         "services/conversation_run_queue_promotion:apply_pending_input",
     },
     "delivery_encrypted=": {"services/ag_ui_delivery_scope:clear_private_delivery"},
+    "answer_encrypted=": {
+        "services/room_peer_reply:record_child_reply",
+        "approvals/room_questions:_answer",
+        "approvals/room_questions:link_room_answer",
+        "approvals/room_questions:retire_question_slots",
+        "approvals/room_waits:cancel_assignment_approvals",
+    },
+    "room_resume_encrypted=": {
+        "approvals/room_waits:decide_room_approval",
+        "approvals/room_waits:link_room_resume",
+        "approvals/room_waits:cancel_assignment_approvals",
+    },
     "assistant_initial_text=": {"services/assistant_conversation:create_manual_handoff"},
     "BuilderSession": {"services/builder_session_service:create_session"},
     "SkillBuilderSession": {"services/skill_builder_service:create_session"},
@@ -117,7 +166,10 @@ COLUMN_OWNERS = {
     "lines": {"MemoryProfileDoc"},
 }
 DEFERRED_SURFACES = {
-    "Conversation": {"services/chat/chat_execution_preparation:create_conversation"},
+    "Conversation": {
+        "services/chat/chat_execution_preparation:create_conversation",
+        "services/room_assignment_inbox:_bind_attempt",
+    },
     "title=": {
         "services/chat/conversation_mutations:update_conversation",
         "services/chat/conversation_mutations:maybe_set_auto_title",
@@ -152,12 +204,22 @@ DEFERRED_SURFACES = {
     "AgentTriggerRun": {"services/trigger_schedule_service:start_trigger_run"},
     "input_message=": {"services/trigger_control_service:update_trigger"},
     "inputs=": {"workflows/starts:update_schedule"},
-    "InputRespondParams": {"approvals/inbox:_respond", "workflows/chat_resume:resume_one"},
+    "InputRespondParams": {
+        "approvals/inbox:_respond",
+        "approvals/room_questions:load_room_answer",
+        "approvals/room_waits:load_room_resume",
+        "conversation_gate/room_resume:from_checkpoint",
+        "conversation_runs/commands:_respond_input",
+        "workflows/chat_resume:resume_one",
+    },
     "store_respond": {"services/conversation_resume_execution:resume_conversation"},
     "reason=": {
         "approvals/registrations:decide",
         "approvals/emergency:_cancel_approvals",
         "approvals/inbox:close",
+        "approvals/room_waits:cancel_assignment_approvals",
+        "approvals/room_waits:retire_other_room_slots",
+        "approvals/room_waits:retire_unresumable",
         "approvals/registrations:cancel_pending",
         "approvals/registrations:cancel_pending_row",
         "approvals/service:claim",
@@ -226,6 +288,18 @@ class WriterCalls(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         name = self._name(node.func)
         self._register(name)
+        if (
+            isinstance(node.func, ast.Attribute)
+            and name
+            in {
+                "model_validate",
+                "model_validate_json",
+                "model_validate_strings",
+                "model_construct",
+            }
+            and self._name(node.func.value) == "InputRespondParams"
+        ):
+            self._register("InputRespondParams")
         if name == "insert":
             table = (
                 node.args[0]
@@ -313,6 +387,27 @@ def new_entry(db, post, models):
     }
 
 
+def test_new_room_answer_reader_and_first_writer_require_registration() -> None:
+    source = """
+from app.schemas.conversation_resume import InputRespondParams as Reply
+from app.security.ag_ui_delivery_envelope import open_delivery as unseal
+async def copy_answer(db, identity, blob, models, row):
+    data = await unseal(db, identity, blob)
+    reply = Reply.model_validate(data)
+    row.answer_encrypted = blob
+    db.add(models.RoomMessageVersion(body=data))
+    return reply
+"""
+    owners = _sites(source)
+    assert owners == {
+        ("open_delivery", "copy_answer"),
+        ("InputRespondParams", "copy_answer"),
+        ("answer_encrypted=", "copy_answer"),
+        ("RoomMessageVersion", "copy_answer"),
+    }
+    assert all(f"services/room_copy:{owner}" not in REGISTERED[symbol] for symbol, owner in owners)
+
+
 def test_new_command_and_sender_types_require_an_admission_decision() -> None:
     assert set(get_args(StartOperation.__value__)) == {"send", "edit", "regenerate", "retry"}
     assert set(AGENT_SOURCES) == {
@@ -326,6 +421,7 @@ def test_new_command_and_sender_types_require_an_admission_decision() -> None:
 def test_every_moldy_chat_preset_has_a_registered_first_surface() -> None:
     first_surface = {
         "conversation": "admit_inbox_post",
+        "room": "inspect_room_text",
         "quote": "admit_inbox_post",
         "settingsTest": "admit_inbox_post",
         "settingsAssistant": "admit_inbox_post",

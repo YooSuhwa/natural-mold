@@ -231,6 +231,12 @@ def _interrupt_to_standard_chunk(
                 }
             ],
         }
+    if intr_value.get("type") == "room_peer_wait":
+        from app.approvals.room_native_peer import peer_wait_receipt
+
+        if peer_wait_receipt(intr_value) is not None:
+            return {"interrupt_id": intr_id, "type": "room_peer_wait"}
+        return None
     if intr_value.get("type") in {"auth_required", "workflow_wait"}:
         # Preserve native waits in SSE and checkpoint replay so their parent stays interrupted.
         return {"interrupt_id": intr_id, **intr_value}
@@ -448,7 +454,11 @@ async def stream_agent_response(
                 # (Anthropic / OpenAI prompt caching). content/tool 이벤트를
                 # yield하기 전에 sink를 갱신해야 user cancel/stream detach가
                 # 즉시 들어와도 이미 도착한 usage가 hook 경로에 남는다.
-                extracted = extract_usage_breakdown(msg)
+                extracted = extract_usage_breakdown(
+                    msg,
+                    cost_per_input_token=cost_per_input_token,
+                    cost_per_output_token=cost_per_output_token,
+                )
                 if extracted is not None:
                     usage_data = {
                         "prompt_tokens": extracted.prompt_tokens,
@@ -456,14 +466,11 @@ async def stream_agent_response(
                         "cache_creation_tokens": extracted.cache_creation_tokens,
                         "cache_read_tokens": extracted.cache_read_tokens,
                     }
-                    if usage_data and (cost_per_input_token or cost_per_output_token):
-                        prompt = usage_data.get("prompt_tokens", 0)
-                        completion = usage_data.get("completion_tokens", 0)
-                        cost = (prompt * (cost_per_input_token or 0)) + (
-                            completion * (cost_per_output_token or 0)
-                        )
-                        usage_data["estimated_cost"] = round(cost, 8)
+                    if extracted.estimated_cost is not None:
+                        usage_data["estimated_cost"] = extracted.estimated_cost
                     if usage_sink is not None:
+                        if extracted.estimated_cost is None:
+                            usage_sink.pop("estimated_cost", None)
                         usage_sink.update(usage_data)
                 # W6: AI 메시지의 raw id 수집 (caller가 sink 제공 시).
                 if msg_id_sink is not None and msg.type in ("ai", "AIMessageChunk"):
@@ -627,18 +634,6 @@ async def stream_agent_response(
                         "review_configs": [],
                     },
                 )
-
-        # Calculate estimated cost from model pricing if available. This is
-        # repeated after the stream loop for backwards compatibility with any
-        # future usage source that populates ``usage_data`` outside the chunk
-        # extraction path.
-        if usage_data and (cost_per_input_token or cost_per_output_token):
-            prompt = usage_data.get("prompt_tokens", 0)
-            completion = usage_data.get("completion_tokens", 0)
-            cost = (prompt * (cost_per_input_token or 0)) + (
-                completion * (cost_per_output_token or 0)
-            )
-            usage_data["estimated_cost"] = round(cost, 8)
 
         # Surface captured usage to the caller (executor → hook framework).
         # timing은 hook이 쓰지 않으므로 sink 갱신 이후, SSE emit 직전에만 병합한다.

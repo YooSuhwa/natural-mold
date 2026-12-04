@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.reconcile import ReconcileReport, Sessions, TupleStore, reconcile_store
+from app.authz.service import AuthzService
 from app.models.authz_reconcile_run import AuthzReconcileRun as Run
 from app.schemas.admin_authz import ReconcileCounts, ReconcileRunView, ReconcileStatus
 from app.services.cancel_deferred import finish_then_cancel
@@ -114,6 +115,7 @@ async def execute_run(
     *,
     drain: bool,
     now: datetime | None = None,
+    authz: AuthzService | None = None,
 ) -> ReconcileReport | None:
     """Run and record one claimed reconcile; never raises except cancellation."""
     await _set(sessions, run_id, status="running", started_at=_now())
@@ -124,7 +126,14 @@ async def execute_run(
     beat = asyncio.create_task(_heartbeat(sessions, run_id))
     try:
         report = await reconcile_store(
-            sessions, store, mode="repair", drain=drain, job_id=run_id, now=now, progress=progress
+            sessions,
+            store,
+            mode="repair",
+            drain=drain,
+            job_id=run_id,
+            now=now,
+            progress=progress,
+            authz=authz,
         )
     except asyncio.CancelledError:
         await asyncio.shield(_stop(beat))

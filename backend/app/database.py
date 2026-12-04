@@ -1,6 +1,6 @@
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import Protocol, overload
 from uuid import UUID
@@ -281,6 +281,56 @@ async def bind_identity(session: AsyncSession) -> None:
     if current is None:
         info[SCOPE_INFO_KEY] = _identity_values(None)
         await _apply_now(session, info[SCOPE_INFO_KEY])
+
+
+@asynccontextmanager
+async def _projection_tenant(
+    session: AsyncSession, tenant_id: UUID, *, from_scope: str
+) -> AsyncIterator[None]:
+    original = session.info.get(SCOPE_INFO_KEY)
+    bound_tenant = session_tenant(session)
+    if bound_tenant is not None and bound_tenant != tenant_id:
+        raise SessionScopeError("projection requires the same company")
+    if original is None or original.get("app.scope") != from_scope:
+        yield
+        return
+
+    # Flush caller writes in their original scope before narrowing this transaction.
+    await session.flush()
+    company = {"app.tenant_id": str(tenant_id)}
+    session.info[SCOPE_INFO_KEY] = company
+    try:
+        await _apply_now(session, company)
+        yield
+        await session.flush()
+    except BaseException:
+        session.info[SCOPE_INFO_KEY] = original
+        with suppress(SQLAlchemyError):  # an aborted transaction loses its local settings
+            await _apply_now(session, original)
+        raise
+    session.info[SCOPE_INFO_KEY] = original
+    await _apply_now(session, original)
+
+
+def identity_membership_tenant(
+    session: AsyncSession, tenant_id: UUID
+) -> AbstractAsyncContextManager[None]:
+    """Project a directory mutation into its company's Rooms in the same transaction."""
+    return _projection_tenant(session, tenant_id, from_scope="identity")
+
+
+@asynccontextmanager
+async def room_run_projection_tenant(session: AsyncSession, tenant_id: UUID) -> AsyncIterator[None]:
+    """Narrow maintenance to the registered physical room run's company."""
+    original = session.info.get(SCOPE_INFO_KEY)
+    if original is None:
+        async with _lookup_scope(session, {"app.tenant_id": str(tenant_id)}):
+            yield
+    elif original.get("app.scope") not in (None, "platform"):
+        raise SessionScopeError("room run projection requires a company or maintenance session")
+    else:
+        async with _projection_tenant(session, tenant_id, from_scope="platform"):
+            yield
 
 
 @asynccontextmanager

@@ -19,18 +19,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz import denials
 from app.authz.error_codes import authorization_error
+from app.authz.execution_lock_cursor import ExecutionLockCursor
+from app.authz.grant_validation import ROOM_GRANT_LEVELS
 from app.authz.org_context import OrgContext
+from app.authz.organization_execution_prefix import lock_execution_prefix, mark_org_writer
 from app.authz.principal import Principal
+from app.authz.room_access import (
+    RoomAccess,
+    authorize_room,
+    require_room_sharing,
+    room_permissions,
+    rooms_multiplayer,
+)
 from app.authz.service import AuthzService
 from app.authz.service_types import Verdict
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
 from app.models.credential import Credential
 from app.models.mcp_server import McpServer
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.workflow import Workflow
 
-ShareRow = Agent | Skill | Tool | McpServer | Credential | Workflow
+ShareRow = Agent | Skill | Tool | McpServer | Credential | Workflow | Room
 FULL_LEVELS: Final = ("consumer", "viewer", "editor", "manager")
 
 
@@ -50,6 +61,7 @@ SHARE_TYPES: Final[dict[str, ShareType]] = {
     "tool": ShareType("tool", Tool, "can_use"),
     "mcp_server": ShareType("mcp_server", McpServer, "can_use"),
     "credential": ShareType("credential", Credential, "can_use", ("consumer", "manager")),
+    "room": ShareType("room", Room, "can_view", ROOM_GRANT_LEVELS),
     # Workflows (starts plan S6): run it, or edit and publish it. Runs stay the runner's own.
     "workflow": ShareType(
         "workflow", Workflow, "can_run", ("consumer", "editor"), transferable=False
@@ -87,6 +99,8 @@ async def load_target(
         return None
     if isinstance(row, Credential) and row.scope != "personal":
         return None
+    if isinstance(row, Room) and row.deleted_at is not None:
+        return None
     return row
 
 
@@ -99,8 +113,20 @@ async def authorize_target(
     permission: str,
     *,
     min_visible: str | None = None,
+    for_update: bool = False,
+    access: RoomAccess = "write",
 ) -> ShareRow:
     """8.4 decision for ``permission`` on a shareable target; returns the loaded row."""
+    if kind.name == "room":
+        if for_update:
+            mark_org_writer(db)
+            await lock_execution_prefix(db, ExecutionLockCursor(), ctx)
+        if not rooms_multiplayer(authz):
+            await authorize_room(db, ctx, resource_id, "can_view", authz=authz, access=access)
+            await require_room_sharing(db, ctx, authz)
+        return await authorize_room(
+            db, ctx, resource_id, permission, authz=authz, for_update=for_update, access=access
+        )
     row = await load_target(db, ctx, kind, resource_id)
     return await require_target_permission(
         authz, ctx, kind, resource_id, row, permission, min_visible=min_visible
@@ -146,9 +172,14 @@ async def recheck_owner(
 
 
 async def my_share_permissions(
-    authz: AuthzService, ctx: OrgContext, kind: ShareType, row: ShareRow
+    db: AsyncSession, authz: AuthzService, ctx: OrgContext, kind: ShareType, row: ShareRow
 ) -> list[str]:
     perms = ["can_share", "can_revoke", "can_govern"]
+    if isinstance(row, Room):
+        allowed = await room_permissions(db, ctx, row, authz=authz)
+        if row.archived_at is not None:
+            return [p for p in allowed if p == "can_revoke"]
+        return [p for p in perms if p in allowed]
     legacy = perms if is_owner(row, ctx) else []
     return await authz.my_permissions(
         Principal.for_user(ctx), share_object(kind, row.id), perms, legacy=legacy

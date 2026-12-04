@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from deepagents.middleware.subagents import create_sub_agent
 from langchain.agents.middleware import AgentMiddleware
@@ -41,6 +41,10 @@ from app.conversation_gate.policy import GatePolicy
 from app.guardrails.events import RunScope
 from app.guardrails.rules import RuleSet
 from app.guardrails.tool_risk import ToolRiskPolicy
+
+if TYPE_CHECKING:
+    from app.agent_runtime.room_actor_policy import RoomActorPolicy
+    from app.authz.room_execution_context import RoomExecutionContext
 
 Closer = Callable[[], Awaitable[None]]
 
@@ -146,6 +150,8 @@ class PreparationInputs:
     conversation_gate: GatePolicy | None = field(default=None, kw_only=True)
     private_summary_history: bool = field(default=False, kw_only=True)
     independent_job: bool = field(default=False, kw_only=True)
+    room_context: RoomExecutionContext | None = field(default=None, kw_only=True)
+    room_actor_policies: Mapping[str, RoomActorPolicy] = field(default_factory=dict, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)

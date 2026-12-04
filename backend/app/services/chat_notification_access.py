@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.authz import denials
 from app.authz.artifact_scope import (
@@ -21,15 +22,56 @@ from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.exceptions import AppError
 from app.models.chat_notification_outbox import ChatNotificationOutbox
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.models.conversation_goal import ConversationGoal, GoalTransitionIntent
 from app.models.conversation_run import ConversationRun
+from app.models.independent_chat_job import IndependentChatJob
 from app.models.notification import Notification
 from app.schemas.notification import ChatNotificationDestination
 from app.services.artifacts.errors import ArtifactNotFoundError
 
 WORK_TARGET = "chat_work_transition"
+
+
+def personal_work_notice_scope() -> ColumnElement[bool]:
+    """Count a work receipt only while its origin belongs to the personal bell."""
+    ref = ChatNotificationOutbox
+    parent = aliased(Conversation)
+    job = IndependentChatJob
+    personal_parent = (
+        select(job.id)
+        .join(parent, parent.id == job.parent_conversation_id)
+        .where(
+            job.id == ref.source_id,
+            job.child_conversation_id == ref.conversation_id,
+            same_private_scope(job, ref),
+            same_private_scope(parent, ref),
+            parent.source != ROOM_SOURCE,
+        )
+        .correlate(ref)
+        .exists()
+    )
+    personal_receipt = (
+        select(ref.id)
+        .select_from(ref)
+        .join(Conversation, Conversation.id == ref.conversation_id)
+        .join(ConversationRun, ConversationRun.id == ref.run_id)
+        .where(
+            ref.id == Notification.target_id,
+            ref.notification_id == Notification.id,
+            ref.kind == Notification.kind,
+            same_private_scope(Notification, ref),
+            same_private_scope(Conversation, ref),
+            ConversationRun.conversation_id == ref.conversation_id,
+            same_private_scope(ConversationRun, ref),
+            Conversation.source != ROOM_SOURCE,
+            or_(ref.kind != "chat_task.completed", personal_parent),
+        )
+        .correlate(Notification)
+        .exists()
+    )
+    return or_(Notification.target_type.is_distinct_from(WORK_TARGET), personal_receipt)
 
 
 def _references_checked_version(
@@ -87,6 +129,7 @@ async def _authorized_destinations(
             ref.id.in_(ids),
             private_scope_predicate(ref, ctx),
             same_private_scope(Conversation, ref),
+            Conversation.source != ROOM_SOURCE,
             ConversationRun.conversation_id == ref.conversation_id,
             same_private_scope(ConversationRun, ref),
             or_(
@@ -184,7 +227,9 @@ async def resolve_work_destination(
         conversation = await db.scalar(
             select(Conversation.id)
             .where(
-                Conversation.id == ref.conversation_id, private_scope_predicate(Conversation, ctx)
+                Conversation.id == ref.conversation_id,
+                private_scope_predicate(Conversation, ctx),
+                Conversation.source != ROOM_SOURCE,
             )
             .with_for_update(read=True, nowait=True)
         )

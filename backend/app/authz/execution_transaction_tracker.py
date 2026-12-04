@@ -17,12 +17,17 @@ import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session, SessionTransaction
 from sqlalchemy.sql.elements import TextClause
+
+if TYPE_CHECKING:
+    from app.authz.execution_lock_cursor import ExecutionLockCursor
+    from app.authz.org_context import OrgContext
 
 CLAIM_OPTION = "moldy_execution_lock_claim"
 # Tables in the canonical execution lock order. Locks on other tables (skills,
@@ -34,6 +39,7 @@ CANONICAL_LOCK_TABLES = frozenset(
         "tenant_members",
         "organization_members",
         "users",
+        "rooms",
         "agents",
         "agent_triggers",
         "agent_deployments",
@@ -58,6 +64,8 @@ class TransactionState:
     savepoint_generation: int = 0
     valid: bool = True
     proof: Any = None
+    # A command can insert its assignment before its bound worker scope exists.
+    room_command: tuple[OrgContext, UUID, ExecutionLockCursor] | None = None
     lock_count: int = 0
     untracked_lower_lock: bool = False
     claim_scope_depth: int = 0

@@ -66,7 +66,7 @@ class CapabilityRow:
 
 @dataclass(frozen=True, slots=True)
 class ResourceRow:
-    """agents, skills, tools, mcp_servers; owner is the table's ``user_id``."""
+    """Organization resources. Soft-deleted rows still identify their reconcile partition."""
 
     resource_type: str
     id: UUID
@@ -74,6 +74,7 @@ class ResourceRow:
     owner_id: UUID | None
     is_system: bool = False
     archived_at: datetime | None = None
+    deleted_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

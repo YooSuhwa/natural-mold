@@ -13,6 +13,14 @@ from app.conversation_gate.history_ids import checked_history_input_id
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_text
 from app.conversation_gate.message_usage import checked_usage_fields
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_control_protocol import (
+    RoomControls,
+    check_control_event,
+    check_control_output,
+    check_state_slots,
+    checked_control_call,
+    control_requested,
+)
 from app.conversation_gate.stream_text import checked_prefix
 from app.schemas.conversation_graph_input import STEER_INPUT_MARKER
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
@@ -64,11 +72,20 @@ async def _identifier(policy: GatePolicy, value: object, *, runtime: bool = Fals
     )
 
 
-async def _state_message(raw: object, policy: GatePolicy) -> dict[str, Any]:
+async def _state_message(
+    raw: object, policy: GatePolicy, room_tools: RoomControls
+) -> dict[str, Any]:
     source = _fields(raw)
     role = source.get("type") or source.get("role")
     if not isinstance(role, str) or (kind := _ROLES.get(role.lower())) is None:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+    if policy.surface == "room_text":
+        if kind == "tool":
+            await check_control_output(policy, source, room_tools)
+        if calls := source.get("tool_calls"):
+            if kind != "ai" or not isinstance(calls, list) or len(calls) != 1:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            await checked_control_call(policy, calls[0], room_tools)
     result: dict[str, Any] = {"type": kind}
     if source.get("id") is not None:
         # Tool result messages receive LangGraph runtime identities just like model
@@ -133,13 +150,19 @@ async def _state_message(raw: object, policy: GatePolicy) -> dict[str, Any]:
     return result
 
 
-async def _state(source: Mapping[str, Any], policy: GatePolicy) -> dict[str, Any]:
-    if source.get("__interrupt__") or source.get("interrupts"):
-        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+async def _state(
+    source: Mapping[str, Any], policy: GatePolicy, room_tools: RoomControls
+) -> dict[str, Any]:
+    for field in ("__interrupt__", "interrupts"):
+        if slots := source.get(field):
+            await check_state_slots(policy, slots, room_tools)
+    # Only the subsequent authenticated input.requested frame advances the run into a wait.
+    # Keeping slot IDs in this interim snapshot would suppress that final checkpoint probe.
     result: dict[str, Any] = {}
     if "messages" in source:
         result["messages"] = [
-            await _state_message(message, policy) for message in _items(source["messages"])
+            await _state_message(message, policy, room_tools)
+            for message in _items(source["messages"])
         ]
     # Keep the empty containers used in ordinary checkpoint fingerprints. Files,
     # tasks and other private graph state have no publishable body on this path.
@@ -149,18 +172,20 @@ async def _state(source: Mapping[str, Any], policy: GatePolicy) -> dict[str, Any
     return result
 
 
-async def _updates(data: Mapping[str, Any], policy: GatePolicy) -> dict[str, Any]:
+async def _updates(
+    data: Mapping[str, Any], policy: GatePolicy, room_tools: RoomControls
+) -> dict[str, Any]:
     if "messages" in data or "__interrupt__" in data or "interrupts" in data:
-        return await _state(data, policy)
+        return await _state(data, policy, room_tools)
     if "values" in data:
-        return {"values": await _state(_fields(data["values"]), policy)}
+        return {"values": await _state(_fields(data["values"]), policy, room_tools)}
     # Stream-mode fallback keys updates by dynamic node name. Only its state is
     # public. Preserve the original organization for recovery's recursive proof.
     if len(data) > _MAX_ITEMS:
         raise GateRejected(GateReason.LIMIT_EXCEEDED)
     result: dict[str, Any] = {}
     for index, update in enumerate(data.values()):
-        if isinstance(update, Mapping) and (state := await _state(update, policy)):
+        if isinstance(update, Mapping) and (state := await _state(update, policy, room_tools)):
             result[str(index)] = state
     return result
 
@@ -227,21 +252,28 @@ def _fixed_error(value: object) -> dict[str, str]:
     return {"message": "응답 생성 중 오류가 발생했습니다."}
 
 
-async def _project(event: StoredProtocolEvent, policy: GatePolicy) -> list[StoredProtocolEvent]:
+async def _project(
+    event: StoredProtocolEvent, policy: GatePolicy, room_tools: RoomControls
+) -> list[StoredProtocolEvent]:
     method = event["method"]
     if method in ("metadata", "checkpoints", "tasks"):
         return []
     data = _fields(event["data"])
     result: dict[str, Any]
     if method == "values":
-        result = await _state(data, policy)
+        result = await _state(data, policy, room_tools)
     elif method == "updates":
-        result = await _updates(data, policy)
+        result = await _updates(data, policy, room_tools)
     elif method == "custom" and data.get("name") == "usage":
         result = await _usage(data.get("payload"), policy, event["run_id"])
     elif method == "custom" and data.get("name") in _HELD_ANNOUNCEMENTS:
         return []
+    elif method == "input.requested" and policy.surface == "room_text":
+        result = await control_requested(policy, data, event["namespace"], room_tools)
     elif method == "tools":
+        if policy.surface == "room_text":
+            await check_control_event(policy, data, room_tools)
+            return []
         result = await _tool(data, policy)
     elif method == "error":
         result = _fixed_error(data)
@@ -260,11 +292,11 @@ async def _project(event: StoredProtocolEvent, policy: GatePolicy) -> list[Store
 
 
 async def protect_native_fields(
-    event: StoredProtocolEvent, policy: GatePolicy
+    event: StoredProtocolEvent, policy: GatePolicy, *, room_tools: RoomControls = frozenset()
 ) -> list[StoredProtocolEvent]:
     """Project only reviewed fields. The caller authenticates the run and envelope."""
     try:
         async with asyncio.timeout(INSPECTION_TIMEOUT_SECONDS):
-            return await _project(event, policy)
+            return await _project(event, policy, room_tools)
     except TimeoutError:
         raise GateRejected(GateReason.TIMEOUT) from None

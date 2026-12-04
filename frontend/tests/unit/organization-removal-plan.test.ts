@@ -80,4 +80,24 @@ describe('member removal plan', () => {
     const choices = new Map<string, RowChoice>([['agent:a1', { action: 'delete', newOwner: null }]])
     expect(buildResolutions(plan, choices)).toBeNull()
   })
+
+  it('requires a new owner for archived rooms as well as open rooms', () => {
+    const rooms = [
+      owned({ resource_type: 'room', resource_id: 'open', name: null }),
+      owned({ resource_type: 'room', resource_id: 'archived', name: null, archived: true }),
+    ]
+    const plan = planRemoval(preview(rooms))
+    const choice: RowChoice = { action: 'transfer', newOwner: { id: 'u2', displayName: 'Lee' } }
+    expect(buildResolutions(plan, new Map([['room:open', choice]]))).toBeNull()
+    expect(
+      buildResolutions(plan, new Map(rooms.map((room) => [`room:${room.resource_id}`, choice]))),
+    ).toEqual(
+      rooms.map(({ resource_id }) => ({
+        resource_type: 'room',
+        resource_id,
+        action: 'transfer',
+        new_owner_id: 'u2',
+      })),
+    )
+  })
 })

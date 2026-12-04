@@ -36,10 +36,12 @@ from deepagents.backends.protocol import (
     WriteResult,
 )
 
+from app.agent_runtime.room_result_files import RoomResultFiles
 from app.agent_runtime.runtime_snapshot_catalog import (
     RuntimeSnapshotCatalog,
     normalize_virtual_path,
 )
+from app.authz.room_execution_context import RoomExecutionContext
 
 READ_ONLY_ERROR = "permission_denied: prepared snapshot paths are read-only"
 # Escape refusals (ValueError) and path-resolution failures (OSError, and
@@ -207,6 +209,7 @@ class LeaseSnapshotBackend(CompositeBackend):
         writable_roots: Mapping[str, Path],
         forbidden_root: Path,
         artifacts_root: str | None = None,
+        room_context: RoomExecutionContext | None = None,
     ) -> None:
         routes: dict[str, BackendProtocol] = {}
         physical_roots: set[Path] = set()
@@ -223,7 +226,13 @@ class LeaseSnapshotBackend(CompositeBackend):
             if any(path.startswith(prefix) for path in catalog.entries):
                 raise LeaseSnapshotBackendError("lease_backend_root_overlaps_snapshot", prefix)
             physical_roots.add(resolved)
-            routes[prefix] = RunRootBackend(resolved)
+            if room_context is None:
+                routes[prefix] = RunRootBackend(resolved)
+            else:
+                results = RoomResultFiles(room_context)
+                if prefix != results.prefix:
+                    raise LeaseSnapshotBackendError("room_output_scope_mismatch", prefix)
+                routes[prefix] = results
         for prefix in routes:
             if any(other != prefix and other.startswith(prefix) for other in routes):
                 raise LeaseSnapshotBackendError("lease_backend_root_nested", prefix)

@@ -61,6 +61,7 @@ class ResolvedCredential:
     credential_subject_id: uuid.UUID | None  # the account holder
     allowed_hosts: tuple[str, ...]
     values: SecretValues = field(repr=False)
+    revision: str | None = None
 
 
 async def open_values(credential: Credential, purpose: DecryptPurpose) -> dict[str, Any]:

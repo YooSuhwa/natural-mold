@@ -96,6 +96,9 @@ def test_upgrade_creates_tables_matching_orm_contract(
             for constraint in orm.constraints
             if isinstance(constraint, CheckConstraint)
         }
+        if name == "resource_grants":
+            # i70 adds this check alongside the room resource type and member relation.
+            orm_checks.remove("ck_resource_grants_room_roles")
         assert {check["name"] for check in inspector.get_check_constraints(name)} == orm_checks
         assert {index["name"] for index in inspector.get_indexes(name)} == {
             str(index.name) for index in orm.indexes
@@ -160,6 +163,7 @@ def test_active_grant_uniqueness_and_checks_are_enforced(
         {},
         {"state": "pending"},
         {"resource_type": "folder"},
+        {"resource_type": "room", "relation": "member"},
         {"relation": "owner"},
         {"principal_type": "role"},
         {"grant_kind": "manual"},

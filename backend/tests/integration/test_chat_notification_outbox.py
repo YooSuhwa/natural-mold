@@ -16,7 +16,7 @@ from app.agent_runtime.protocol_events import stored_protocol_event
 from app.approvals import recording, service
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.conversation_scope import lock_private_conversation
-from app.authz.notification_queries import list_notifications
+from app.authz.notification_queries import list_notifications, mark_all_read, unread_count
 from app.authz.notifications import _lock_key
 from app.authz.org_context import OrgContext
 from app.config import settings
@@ -24,7 +24,7 @@ from app.database import SessionTenant, tenant_session
 from app.feature_settings import CHAT_WORK_NOTIFICATIONS
 from app.models.approval_request import ApprovalRequest
 from app.models.chat_notification_outbox import ChatNotificationOutbox
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_goal import ConversationGoal, GoalAttempt
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
@@ -214,6 +214,43 @@ async def test_skipped_locked_delivery_survives_worker_rollback_and_reconnect(
         )
         assert again.id == notice.id and again.read_at == read_at
         assert receipt is not None and receipt.notification_id == notice.id
+
+
+async def test_personal_bell_omits_an_independent_receipt_with_a_hidden_parent_under_rls(
+    sessions: Sessions, completed_job: tuple[OrgContext, UUID, UUID, UUID]
+) -> None:
+    ctx, conversation_id, run_id, job_id = completed_job
+    async with tenant_session(ctx, maker=sessions) as producer:
+        await outbox.enqueue_independent_completion(
+            producer,
+            job_id=job_id,
+            tenant_id=ctx.tenant_id,
+            org_id=ctx.org_id,
+            user_id=ctx.user_id,
+            conversation_id=conversation_id,
+            run_id=run_id,
+        )
+        await producer.commit()
+    async with tenant_session(SessionTenant(ctx.tenant_id), maker=sessions) as worker:
+        assert await outbox.drain_chat_notification_outbox(worker, tenant_id=ctx.tenant_id) == 1
+        await worker.commit()
+    async with tenant_session(ctx, maker=sessions) as reader:
+        count = await unread_count(reader, ctx)
+        assert count.total == 1 and count.by_org == {str(ctx.org_id): 1}
+        job = await reader.get(IndependentChatJob, job_id)
+        assert job is not None
+        parent = await reader.get(Conversation, job.parent_conversation_id)
+        assert parent is not None
+        parent.source = ROOM_SOURCE
+        await reader.commit()
+    async with tenant_session(ctx, maker=sessions) as reader:
+        count = await unread_count(reader, ctx)
+        assert count.total == 0 and count.by_org == {}
+        page = await list_notifications(
+            reader, current_authz(), ctx, cursor=None, limit=1, unread=True
+        )
+        assert page.items == [] and page.next_cursor is None
+        assert await mark_all_read(reader, ctx) == 0
 
 
 async def test_the_installation_stop_queues_nothing_new_and_delivers_what_was_queued(

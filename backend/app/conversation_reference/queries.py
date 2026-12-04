@@ -153,6 +153,10 @@ async def message_target(
             Conversation.id == conversation_id,
             Conversation.id != scope.conversation_id,
             *_ordinary(scope),
+            select(Conversation.id)
+            .where(Conversation.id == scope.conversation_id, *_ordinary(scope))
+            .correlate(None)
+            .exists(),
         )
     )
 

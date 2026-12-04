@@ -16,10 +16,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from langchain.agents.middleware import HumanInTheLoopMiddleware
 
+from app.agent_runtime.runtime.interrupts import _build_interrupt_on_policy
+from app.agent_runtime.runtime_agent_builder import build_agent
 from app.agent_runtime.runtime_config import AgentConfig
+from app.agent_runtime.tools.ask_user import ask_user
+from app.agent_runtime.tools.room_question import room_ask_user
 from app.tools.risk import ToolRiskLevel, default_deepagents_interrupt_policy, risk_metadata_dict
 from tests.authz.unit_scope_fixture import unit_context
 from tests.conftest import TEST_USER_ID
+from tests.test_conversation_gate_model import _RecordingModel
 
 
 def _cfg(**overrides) -> AgentConfig:
@@ -46,6 +51,39 @@ def _expected_policy(*, extra: dict | None = None) -> dict:
         **(extra or {}),
         "ask_user": {"allowed_decisions": ["respond"]},
     }
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        ({}, {"allowed_decisions": ["respond"]}),
+        ({"ask_user": False}, False),
+        (
+            {"builtin:ask_user": {"allowed_decisions": ["approve", "reject"]}},
+            {"allowed_decisions": ["approve", "reject"]},
+        ),
+    ],
+    ids=["default-respond", "explicit-disabled", "explicit-approval"],
+)
+def test_web_ask_user_retains_its_interrupt_policy(saved: dict, expected: object) -> None:
+    configs = [{"type": "human_in_the_loop", "params": {"interrupt_on": saved}}]
+    policy = _build_interrupt_on_policy(
+        configs, [ask_user], include_ask_user=True, is_trigger_mode=False
+    )
+    assert policy is not None and policy["ask_user"] == expected
+    graph = build_agent(_RecordingModel(responses=[]), [ask_user], "Web chat", interrupt_on=policy)
+    assert graph.nodes["tools"].bound.tools_by_name["ask_user"] is ask_user
+
+
+def test_native_room_ask_user_retains_approval_saved_by_builtin_key() -> None:
+    required = {"allowed_decisions": ["approve", "reject"]}
+    saved = [
+        {"type": "human_in_the_loop", "params": {"interrupt_on": {"builtin:ask_user": required}}}
+    ]
+    policy = _build_interrupt_on_policy(
+        saved, [room_ask_user], include_ask_user=True, is_trigger_mode=False
+    )
+    assert policy is not None and policy["ask_user"] == required
 
 
 # ---------------------------------------------------------------------------

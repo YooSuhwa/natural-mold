@@ -448,6 +448,8 @@ def test_inputs_and_instructions_are_written_only_through_the_inbox() -> None:
         # next-run input: both move what the inbox already accepted.
         "services/conversation_run_queue_persistence.py",
         "services/conversation_run_steer_rollover.py",
+        # The room inbox command transfers a sealed decision to its newly admitted run.
+        "services/room_work_resume.py",
     }
 
 

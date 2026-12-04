@@ -29,7 +29,7 @@ from app.conversation_runs.site import CHAT_JOBS, RUN_JOBS, serve_runs, stop_ser
 from app.database import SessionTenant, platform_session, tenant_sessions
 from app.jobs import builtin, registry, service, wake
 from app.jobs.context import JobContext
-from app.jobs.registry import JobCanceled, JobFailed
+from app.jobs.registry import JobCanceled, JobDeferred, JobFailed
 from app.models.job import Job
 
 logger = logging.getLogger(__name__)
@@ -67,6 +67,9 @@ class Worker:
         from app.workflows.runner import register_jobs as register_workflow_jobs
 
         register_workflow_jobs()
+        from app.services.room_generated_result import register_jobs as register_room_files
+
+        register_room_files()
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         # Chat runs have their own workers and concurrency budget, so they never take the
         # slots of workflow and memory jobs: a worker serves them only when asked to.
@@ -258,6 +261,10 @@ class Worker:
         keeper = asyncio.create_task(self._keep_lease(beat, job_type.lease_seconds))
         try:
             result = await job_type.handler(context)
+        except JobDeferred:
+            async with company() as db:
+                await service.defer_start(db, claim.job_id, self.worker_id, attempt=claim.attempt)
+            return
         except JobCanceled:
             async with company() as db:
                 await service.canceled(db, claim.job_id, self.worker_id, attempt=claim.attempt)
@@ -361,11 +368,13 @@ async def serve(worker: Worker) -> None:
     from fastapi import FastAPI
 
     from app.authz.runtime import close_authz_runtime, open_authz_runtime
+    from app.services.room_progress_dispatcher import start_room_progress, stop_room_progress
     from app.services.spend_writer import spend_queue
 
     await open_authz_runtime(FastAPI())
     await spend_queue.start()
     wake.start()
+    start_room_progress()
     runs = any(name in RUN_JOBS for name in worker.types)
     serve_runs(runs)
     stopping = asyncio.create_task(_stop_runs(worker)) if runs else None
@@ -377,6 +386,7 @@ async def serve(worker: Worker) -> None:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await stopping
         serve_runs(False)
+        await stop_room_progress()
         await wake.close()
         await spend_queue.stop()
         await close_authz_runtime()

@@ -11,14 +11,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.middleware_registry import get_middleware_registry, is_offered
-from app.authz.builder_scope import resolve_builder_actor
+from app.authz.builder_scope import private_builder_session, resolve_builder_actor
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
     require_private_actor,
     resolve_private_actor,
 )
-from app.authz.scoping import private_scope_predicate, private_scoped
+from app.authz.scoping import private_scoped
 from app.exceptions import AppError, ConflictError
 from app.models.agent import Agent
 from app.models.builder_session import BuilderSession
@@ -38,6 +38,7 @@ async def create_session(
     user_request: str,
     *,
     client_request_id: uuid.UUID | None = None,
+    room_return_task_id: uuid.UUID | None = None,
 ) -> BuilderSession:
     """빌드 세션을 생성한다."""
     await resolve_private_actor(
@@ -57,6 +58,7 @@ async def create_session(
         org_id=context.org_id,
         tenant_id=context.tenant_id,
         user_request=user_request,
+        room_return_task_id=room_return_task_id,
         status=BuilderStatus.BUILDING,
     )
     if client_request_id is None:
@@ -70,7 +72,10 @@ async def create_session(
             saved = await get_session(db, session_id, context)
             if saved is None:
                 raise
-            if saved.user_request != user_request:
+            if (
+                saved.user_request != user_request
+                or saved.room_return_task_id != room_return_task_id
+            ):
                 raise ConflictError(
                     "BUILDER_REQUEST_CONFLICT", "같은 빌드 요청에 다른 메시지가 전달되었습니다."
                 ) from exc
@@ -85,8 +90,8 @@ async def get_session(
 ) -> BuilderSession | None:
     await require_private_actor(db, context)
     result = await db.execute(
-        private_scoped(
-            select(BuilderSession).where(BuilderSession.id == session_id), BuilderSession, context
+        select(BuilderSession).where(
+            BuilderSession.id == session_id, private_builder_session(context)
         )
     )
     return result.scalar_one_or_none()
@@ -114,7 +119,7 @@ async def claim_for_confirming(
         update(BuilderSession)
         .where(
             BuilderSession.id == session_id,
-            private_scope_predicate(BuilderSession, context),
+            private_builder_session(context),
             BuilderSession.status == BuilderStatus.PREVIEW,
         )
         .values(status=BuilderStatus.CONFIRMING)

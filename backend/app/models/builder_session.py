@@ -38,6 +38,14 @@ class BuilderSession(RequiredOrgScope, Base):
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agents.id", ondelete="SET NULL"), nullable=True
     )
+    room_return_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("room_tasks.id", name="fk_builder_room_return", ondelete="SET NULL")
+    )
+
+    @property
+    def has_room_return(self) -> bool:
+        return self.room_return_task_id is not None
+
     error_message: Mapped[str | None] = mapped_column(Text)
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey(

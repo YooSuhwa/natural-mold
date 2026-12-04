@@ -41,11 +41,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.audit_actions import MEMORY_CONSOLIDATION_RUN
 from app.authz.memory_scope import memory_owned_by, private_memory_record_predicate
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.exceptions import NotFoundError
 from app.jobs import registry
 from app.jobs import service as jobs
 from app.jobs.context import JobContext
 from app.models.agent import Agent
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.memory import (
     MEMORY_ORIGINS,
@@ -237,8 +239,13 @@ async def gather(db: AsyncSession, context: OrgContext, agent_id: uuid.UUID | No
     previews: dict[str, str] = {}
     if run_ids:
         for run_id, preview in await db.execute(
-            select(ConversationRun.id, ConversationRun.input_preview).where(
-                ConversationRun.id.in_(run_ids), memory_owned_by(ConversationRun, context)
+            select(ConversationRun.id, ConversationRun.input_preview)
+            .join(Conversation, Conversation.id == ConversationRun.conversation_id)
+            .where(
+                ConversationRun.id.in_(run_ids),
+                memory_owned_by(ConversationRun, context),
+                private_scope_predicate(Conversation, context),
+                Conversation.source != ROOM_SOURCE,
             )
         ):
             if preview:

@@ -13,6 +13,20 @@ const chatInternals = new Set([
 ])
 const thread = 'src/components/chat/assistant-thread.tsx'
 const runtime = 'src/lib/ag-ui/use-chat-session.ts'
+const roomPreset = 'src/components/chat/presets/room-chat.tsx'
+const roomTimeline = 'src/components/chat/presets/room-timeline.tsx'
+const roomMetadata = 'src/components/chat/presets/room-metadata-command.ts'
+const roomHistory = 'src/components/chat/presets/room-history-access.ts'
+const adapterBindings = new Map([
+  [roomMetadata, new Set(['submitRoomCommand'])],
+  [roomHistory, new Set(['readRoomHistory', 'reportRoomRead'])],
+])
+const roomClient = 'src/lib/ag-ui/room-client.ts'
+const roomStore = 'src/lib/ag-ui/room-store.ts'
+const runtimeHooks = new Map([
+  ['@assistant-ui/react-ag-ui', { name: 'useAgUiRuntime', owner: 'src/components/chat/ag-ui-runtime-section.tsx' }],
+  ['@assistant-ui/react', { name: 'useExternalStoreRuntime', owner: roomTimeline }],
+])
 const standardWire = new Set(['src/lib/ag-ui/moldy-agent.ts', 'src/lib/ag-ui/control-commands.ts'])
 const oldPackages = new Set([
   '@assistant-ui/react-langchain',
@@ -43,6 +57,21 @@ function isString(node) {
   return node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
 }
 
+function isConcatenation(node) {
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken
+}
+
+// Keep path segments on either side of a dynamic ID so template literals and
+// concatenation enforce the same boundary. Only URL-shaped strings are matched.
+function pathPattern(node) {
+  if (isString(node)) return node.text
+  if (ts.isTemplateExpression(node))
+    return node.head.text + node.templateSpans.map((span) => '*' + span.literal.text).join('')
+  if (isConcatenation(node)) return pathPattern(node.left) + pathPattern(node.right)
+  if (ts.isParenthesizedExpression(node)) return pathPattern(node.expression)
+  return '*'
+}
+
 export function scanChatContract(root) {
   const options = {
     baseUrl: root,
@@ -60,6 +89,10 @@ export function scanChatContract(root) {
       true,
     )
     const namespaces = new Set()
+    const sdkNamespaces = new Map()
+    const adapterImports = new Set()
+    const adapterExports = []
+    const hasRoomBase = /\/api\/rooms\/|\broomPath\s*\(/.test(source.text)
     const primitives = new Set()
     const report = (rule, detail, node) => {
       const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
@@ -69,6 +102,9 @@ export function scanChatContract(root) {
     function checkModule(specifier, node, bindings) {
       const name = specifier.text
       const names = bindings?.map((binding) => (binding.propertyName ?? binding.name).text)
+      const hook = runtimeHooks.get(name)
+      if (hook && file !== hook.owner && (!names || names.includes(hook.name)))
+        report('chat-runtime-hook', hook.name, node)
       if (oldPackages.has(name) || name.startsWith('@langchain/langgraph-sdk/')) {
         report('legacy-package', name, node)
       }
@@ -88,8 +124,21 @@ export function scanChatContract(root) {
         !file.startsWith('src/components/chat/presets/')
       ) report('chat-preset-boundary', target, node)
       if (target === thread && file !== shell) report('chat-thread', target, node)
+      if (
+        (target === roomPreset && file !== 'src/components/chat/moldy-chat.tsx') ||
+        (target === roomTimeline && file !== roomPreset)
+      ) report('chat-preset-boundary', target, node)
       if (target === 'src/lib/ag-ui/moldy-agent.ts' && file !== runtime) {
         report('ag-ui-agent', target, node)
+      }
+      if ((target === roomClient || target === roomStore) && file !== roomPreset) {
+        const allowed = adapterBindings.get(file)
+        if (allowed && target === roomClient && ts.isImportDeclaration(node) &&
+          !node.importClause?.name && names?.length && names.every((name) => allowed.has(name))) {
+          for (const binding of bindings) adapterImports.add(binding.name.text)
+        }
+        else if (file !== roomClient || target !== roomStore)
+          report('room-chat-boundary', target, node)
       }
       if (oldTransport.test('/' + target)) report('legacy-transport', target, node)
     }
@@ -99,8 +148,9 @@ export function scanChatContract(root) {
         const specifier = node.moduleSpecifier
         const named = node.importClause?.namedBindings
         if (isString(specifier)) {
-          if (named && ts.isNamespaceImport(named) && specifier.text === '@assistant-ui/react') {
-            namespaces.add(named.name.text)
+          if (named && ts.isNamespaceImport(named) && runtimeHooks.has(specifier.text)) {
+            sdkNamespaces.set(named.name.text, runtimeHooks.get(specifier.text))
+            if (specifier.text === '@assistant-ui/react') namespaces.add(named.name.text)
           } else {
             const members =
               named && ts.isNamedImports(named)
@@ -120,10 +170,14 @@ export function scanChatContract(root) {
       if (ts.isExportDeclaration(node) && !node.isTypeOnly && isString(node.moduleSpecifier)) {
         const names =
           node.exportClause && ts.isNamedExports(node.exportClause)
-            ? node.exportClause.elements
+            ? node.exportClause.elements.filter((item) => !item.isTypeOnly)
             : undefined
-        checkModule(node.moduleSpecifier, node, names)
+        if (!names || names.length) checkModule(node.moduleSpecifier, node, names)
       }
+      if (
+        adapterBindings.has(file) && ts.isExportDeclaration(node) && !node.isTypeOnly &&
+        !node.moduleSpecifier && node.exportClause && ts.isNamedExports(node.exportClause)
+      ) adapterExports.push(node)
       if (
         ts.isCallExpression(node) &&
         node.expression.kind === ts.SyntaxKind.ImportKeyword &&
@@ -154,14 +208,40 @@ export function scanChatContract(root) {
           report('chat-thread-root', 'ThreadPrimitive.Root', node)
         }
       }
+      if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
+        const member = ts.isPropertyAccessExpression(node) ? node.name : node.argumentExpression
+        const hook = sdkNamespaces.get(node.expression.getText(source))
+        if (hook && file !== hook.owner && member.text === hook.name)
+          report('chat-runtime-hook', hook.name, node)
+      }
       if (isString(node) || ts.isTemplateExpression(node)) {
         const value = node.getText(source)
         const legacy = oldUrl.exec(value)
         if (legacy) report('legacy-url', legacy[0], node)
         if (isString(node) && oldRuntimeEnvironment.test(node.text))
           report('legacy-runtime-selection', node.text, node)
-        if (value.includes('/ag-ui/runs') && !standardWire.has(file))
+      }
+      if (
+        (isString(node) || ts.isTemplateExpression(node) || isConcatenation(node)) &&
+        !isConcatenation(node.parent)
+      ) {
+        const path = pathPattern(node)
+        const roomRoute =
+          /(?:\/api|^\*?)\/rooms\/[^/?#]+(?:\/assignments\/[^/?#]+)?\/(ag-ui|snapshot|history|commands|read)(?:[/?#]|$)/.exec(path)
+        // A shared room base may already contain the room ID. Check the
+        // relative suffix too, without granting the room client personal URLs.
+        const suffix =
+          /^\*?\/(?:assignments\/[^/?#]+\/)?(ag-ui|snapshot|history|commands|read)(?:[/?#]|$)/.exec(path)
+        const relativeRoom =
+          suffix && (hasRoomBase || (suffix[1] === 'ag-ui' && !standardWire.has(file)))
+        const roomOperation = roomRoute?.[1] ?? (relativeRoom ? suffix[1] : undefined)
+        if (file === roomClient && path.includes('/api/conversations/')) {
+          report('room-chat-personal-url', '/api/conversations/', node)
+        } else if (roomOperation) {
+          if (file !== roomClient) report('room-chat-url', '/rooms/:id/' + roomOperation, node)
+        } else if (path.includes('/ag-ui/runs') && !standardWire.has(file)) {
           report('ag-ui-url', '/ag-ui/runs', node)
+        }
       }
       if (ts.isCallExpression(node)) {
         const [url, options] = node.arguments
@@ -185,6 +265,11 @@ export function scanChatContract(root) {
       ts.forEachChild(node, visit)
     }
     visit(source)
+    for (const node of adapterExports) {
+      if (node.exportClause.elements.some((item) =>
+        !item.isTypeOnly && adapterImports.has((item.propertyName ?? item.name).text)))
+        report('room-chat-boundary', roomClient, node)
+    }
   }
   return violations
 }

@@ -33,7 +33,20 @@ from app.models.job import TERMINAL_STATES, Job, JobWorker
 RUN_JOB: Final = "conversation.run"
 LEGACY_GATED_RUN_JOB: Final = "conversation.run@v2"
 GATED_RUN_JOB: Final = "conversation.run@v3"
-CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB)
+# Earlier chat workers have no Room assignment checks or runtime isolation.
+ROOM_RUN_JOB: Final = "conversation.room.run@v1"
+LEGACY_GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v2"
+GATED_ROOM_RUN_JOB: Final = "conversation.room.run@v3"
+ROOM_TEXT_RUN_JOB: Final = "conversation.room.run@v4"
+ROOM_TEXT_CONTROL_JOB: Final = "conversation.room.run@v5"
+ROOM_JOBS: Final = (
+    ROOM_RUN_JOB,
+    LEGACY_GATED_ROOM_RUN_JOB,
+    GATED_ROOM_RUN_JOB,
+    ROOM_TEXT_RUN_JOB,
+    ROOM_TEXT_CONTROL_JOB,
+)
+CHAT_JOBS: Final = (RUN_JOB, LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
 TRIGGER_JOB: Final = "trigger.run"
 API_JOB: Final = "agent_api.run"
 # What a run worker serves. Other workers never take these: agent runs have their own
@@ -125,6 +138,28 @@ async def require_gate_capable_workers(platform: Callable[[], Any]) -> None:
         raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
 
 
+async def require_room_text_capable_workers(platform: Callable[[], Any]) -> None:
+    """A Room text command needs workers that can reconstruct its authenticated surface."""
+    await _require_room_workers(platform, ROOM_TEXT_RUN_JOB)
+
+
+async def require_room_control_capable_workers(platform: Callable[[], Any]) -> None:
+    """New product Rooms require workers that understand their durable controls."""
+    await _require_room_workers(platform, ROOM_TEXT_CONTROL_JOB)
+
+
+async def _require_room_workers(platform: Callable[[], Any], required: str) -> None:
+    from app.conversation_gate.decisions import GateReason, GateRejected
+
+    try:
+        async with platform() as db:
+            fleet = await _live_worker_types(db)
+    except SQLAlchemyError:
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE) from None
+    if any(required not in types and not set(CHAT_JOBS).isdisjoint(types) for types in fleet):
+        raise GateRejected(GateReason.WORKER_INCOMPATIBLE)
+
+
 async def run_worker_alive(platform: Callable[[], Any], job_type: str = RUN_JOB) -> bool:
     """Whether a worker for ``job_type`` is alive right now, whatever the setting says
     (cached briefly)."""
@@ -202,7 +237,7 @@ async def runs_held_by_workers(
     for job_type, key, resource, leased in rows:
         run_key = key if job_type in CHAT_JOBS else resource
         if run_key and (
-            job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB)
+            job_type in (LEGACY_GATED_RUN_JOB, GATED_RUN_JOB, *ROOM_JOBS)
             or leased
             or await run_worker_alive(platform, job_type)
         ):

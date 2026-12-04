@@ -1,6 +1,6 @@
 # Moldy Architecture Map
 
-<!-- project-current-source: migration=i69_tenant_role_audit_scope; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-02 -->
+<!-- project-current-source: migration=i95_room_peer_transcript; deepagents=0.7.43; ruff=0.16.5; refreshed=2026-12-04 -->
 
 > Last updated: 2026-09-10
 > Source basis: current tracked repository source, recent runtime commits, and
@@ -20,7 +20,7 @@ schedule productization.
 | Backend | FastAPI app factory in `backend/app/main.py` and async SQLAlchemy services |
 | Frontend | Next.js 16.2.2 + React 19.2.4 App Router, `next-intl`, TanStack Query, Jotai |
 | Runtime | LangChain 1.x + LangGraph 1.2.24 + `deepagents>=0.7.43,<0.8` (lock: 0.7.43) |
-| Database | PostgreSQL 16, Alembic head `i69_tenant_role_audit_scope` |
+| Database | PostgreSQL 16, Alembic head `i95_room_peer_transcript` |
 | Auth | ADR-016 JWT HS256, HttpOnly cookies, CSRF double-submit, refresh rotation, `super_user` |
 | Credentials | Cipher V2 and system/user credential separation |
 | Marketplace | Catalog, install, update, uninstall, publish, ACL, moderation/listing, k-skill importer |
@@ -226,7 +226,7 @@ The current skill runtime is selected-skill based, not a broad `/skills/` mount:
 
 ## Data Model Groups
 
-Alembic head is `i69_tenant_role_audit_scope`. The ORM groups tables as follows:
+Alembic head is `i95_room_peer_transcript`. The ORM groups tables as follows:
 
 | Group | Tables / models |
 |-------|-----------------|
@@ -329,28 +329,37 @@ general StoreBackend-backed memory and async subagent execution remain separate 
 
 ### Where a chat run executes
 
-The API accepts input and delivers results; a run can execute in a separate job worker
-(`backend/app/conversation_runs/`). `CHAT_RUN_EXECUTION=worker` hands accepted work to
-three job types, one job per run or firing: `conversation.run` (chat runs), `trigger.run`
-(scheduled and "run now" trigger firings) and `agent_api.run` (blocking and streaming Agent API calls).
+The API accepts input and delivers results. With `CHAT_RUN_EXECUTION=worker` it can
+hand each run or firing to a separate worker. Ordinary chat uses `conversation.run`,
+protected web turns use `conversation.run@v2` or `conversation.run@v3` according to
+the pinned detector. Room assignments and resumes use `conversation.room.run@v1`
+when their policy is off, `conversation.room.run@v2` for protected turns pinned to
+the legacy detector, and `conversation.room.run@v3` for the current detector.
+Room product text accepted by the previous release keeps its `conversation.room.run@v4` job.
+New physical runs use `conversation.room.run@v5` across all policy modes. The accepting
+process pins this version when it binds the input to the run. Both API and worker execution
+use that pin when deciding whether to accept an answer or a supplemental instruction.
+These job types use the same chat executor. Scheduled firings use `trigger.run` and
+Agent API calls use `agent_api.run`.
+
 Compose starts the `run-worker` service by default. For a native install start it with
-`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,trigger.run,agent_api.run` and has its
-own concurrency (`CHAT_RUN_WORKER_CONCURRENCY`); the default worker takes none of these
-types, so workflow and memory jobs keep their slots. The decision is made per job type:
-work is handed over only while a worker that takes its type is alive, otherwise it
-executes in the accepting process as before. A chat run that has a job stays with the
-workers even if the setting changes, as long as a worker holds the job's lease or a run
-worker is alive to take it: the API's recovery and stale sweeps leave it alone, and a run
-that waits for a worker slot is not treated as lost. When no run worker is left, the
-accepting process starts the run itself. Agent-started background tasks always wait for
-a run worker, including during an outage or API rollback. A run worker opens the same authorization
-service and spend writer as the API. Cancellation is written to the run row and observed
-by whichever process executes it.
+`python -m app.jobs.worker --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run`.
+Its concurrency is set by `CHAT_RUN_WORKER_CONCURRENCY`. Workflow and memory jobs use
+the general worker's slots.
+
+At admission, the API checks for a recent worker heartbeat that advertises the required
+type. If none is available, the accepting process can start the run. Once a Room or
+protected web job has been issued, it waits for a compatible worker even during a
+worker outage. An ordinary chat job can return to the API when its lease expires and
+its last worker is gone. Agent-started background tasks and their resumes always wait
+for a run worker. Run workers use the same authorization service and spend writer as
+the API. The process executing a run observes cancellation on the run row.
 
 | Path | Executes in |
 | --- | --- |
 | Default chat (AG-UI): new and queued messages, goal follow-ups | worker by default |
 | Default chat (AG-UI): approval resume, edit, regenerate | worker by default |
+| Room assignment or resume | Room-capable run worker when available at admission, otherwise the accepting API |
 | Agent Protocol (v3): queued messages and direct messages (`run.start` without a checkpoint) | worker by default |
 | Agent Protocol (v3): edit, regenerate (`run.start` with a checkpoint), interrupt answers (`input.respond`) | worker by default |
 | Approval inbox decisions, expired approvals, a finished workflow that a chat waits for | recorded by the API (a request or the leader's sweep), resumed run executes in a worker by default |

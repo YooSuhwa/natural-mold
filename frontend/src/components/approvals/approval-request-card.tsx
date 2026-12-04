@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { SettingsSectionCard } from '@/components/shared/settings-section-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { AskAnswerForm } from '@/features/workflows/components/ask-answer-form'
 import { ApiError } from '@/lib/api/client'
@@ -27,7 +28,13 @@ function argsText(value: unknown): string {
   }
 }
 
-function conversationHref(request: ApprovalView): string {
+function approvalHref(request: ApprovalView, conversationLink?: string | null): string | null {
+  if (request.source === 'room') {
+    if (!request.room_id || !request.assignment_id || conversationLink === null) return null
+    return `/projects/${encodeURIComponent(request.room_id)}?assignment=${encodeURIComponent(request.assignment_id)}`
+  }
+  if (conversationLink !== undefined) return conversationLink
+  if (!request.conversation_id) return null
   return request.agent_id
     ? `/agents/${request.agent_id}/conversations/${request.conversation_id}`
     : '/'
@@ -44,13 +51,15 @@ export function ApprovalRequestCard({
   request,
   title,
   conversationLink,
+  checkingAccess = false,
   onDecided,
 }: {
   request: ApprovalView
   /** Heading instead of the agent's name. */
   title?: string
-  /** Where "open conversation" leads; `null` hides the link. Default: the request's own. */
+  /** Optional personal conversation link. Pass `null` to hide either kind of link. */
   conversationLink?: string | null
+  checkingAccess?: boolean
   /** Called after the decision was accepted. */
   onDecided?: () => void
 }) {
@@ -59,25 +68,52 @@ export function ApprovalRequestCard({
   const now = useNow({ updateInterval: 60_000 })
   const decide = useDecideApproval()
   const pending = request.status === 'pending'
-  const [choices, setChoices] = useState<ApprovalDecisionType[]>(() =>
-    request.actions.map((action) =>
-      action.allowed_decisions.includes('approve') ? 'approve' : 'reject',
-    ),
-  )
-  const [edits, setEdits] = useState<string[]>(() => request.actions.map((a) => argsText(a.args)))
-  const href =
-    conversationLink === undefined
-      ? request.conversation_id
-        ? conversationHref(request)
+  const room = request.source === 'room'
+  const onlyAction = request.actions.length === 1 ? request.actions[0] : undefined
+  const projectedTool =
+    room &&
+    pending &&
+    request.kind === 'tool' &&
+    request.room_id &&
+    request.assignment_id &&
+    new Date(request.expires_at) > now &&
+    onlyAction &&
+    onlyAction.args === null &&
+    onlyAction.description === null &&
+    onlyAction.allowed_decisions.length === 2 &&
+    onlyAction.allowed_decisions.includes('approve') &&
+    onlyAction.allowed_decisions.includes('reject')
+      ? onlyAction.name
+      : null
+  const toolLabel =
+    projectedTool === 'current_datetime'
+      ? t('roomClockAction')
+      : projectedTool === 'naver_search_news'
+        ? t('roomNewsAction')
         : null
-      : conversationLink
+  const actions: ApprovalAction[] = room
+    ? request.actions.map((action, index) => ({
+        name: toolLabel ?? t('roomAction', { number: index + 1 }),
+        description: null,
+        args: null,
+        allowed_decisions: action.allowed_decisions.filter(
+          (d) => d === 'approve' || d === 'reject',
+        ),
+      }))
+    : request.actions
+  const [choices, setChoices] = useState<ApprovalDecisionType[]>(() =>
+    actions.map((action) => (action.allowed_decisions.includes('approve') ? 'approve' : 'reject')),
+  )
+  const [edits, setEdits] = useState<string[]>(() => actions.map((a) => argsText(a.args)))
+  if (checkingAccess) return <Skeleton className="h-24 w-full" />
+  const href = approvalHref(request, conversationLink)
 
   const submit = (decisions: InboxDecision[]) =>
     decide.mutate(
       { id: request.id, decisions },
       {
         onSuccess: () => {
-          toast.success(t('toast.decided'))
+          toast.success(t(room ? 'toast.roomDecided' : 'toast.decided'))
           onDecided?.()
         },
         onError: (error) => {
@@ -107,7 +143,9 @@ export function ApprovalRequestCard({
   }
 
   return (
-    <SettingsSectionCard title={title ?? (request.agent_name || t('unknownAgent'))}>
+    <SettingsSectionCard
+      title={title ?? (request.agent_name || t(room ? 'roomRequest' : 'unknownAgent'))}
+    >
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Badge variant="outline">{t(`source.${request.source}`)}</Badge>
         <Badge variant={pending ? 'secondary' : 'outline'}>{t(`status.${request.status}`)}</Badge>
@@ -119,13 +157,23 @@ export function ApprovalRequestCard({
           <span>{format.relativeTime(new Date(request.decided_at), now)}</span>
         ) : null}
         {request.attempt > 1 ? <span>{t('attempt', { n: request.attempt })}</span> : null}
-        {request.reason ? <span>{t(`reasons.${request.reason}`)}</span> : null}
+        {request.reason && t.has(`reasons.${request.reason}`) ? (
+          <span>{t(`reasons.${request.reason}`)}</span>
+        ) : null}
       </div>
+      {room ? (
+        <p className="mb-3 text-sm text-muted-foreground">
+          {projectedTool === 'naver_search_news'
+            ? t('roomNewsPrivacy')
+            : t(toolLabel ? 'roomClockPrivacy' : 'roomActionPrivacy')}
+        </p>
+      ) : null}
       <ol className="space-y-3">
-        {request.actions.map((action, index) => (
+        {actions.map((action, index) => (
           <ActionRow
             key={`${request.id}-${index}`}
             action={action}
+            showArguments={!room}
             pending={pending}
             choice={choices[index] ?? 'reject'}
             onChoice={(choice) =>
@@ -138,7 +186,7 @@ export function ApprovalRequestCard({
           />
         ))}
       </ol>
-      {pending && request.actions[0]?.name === 'workflow_ask' ? (
+      {pending && actions[0]?.name === 'workflow_ask' ? (
         <div className="mt-4">
           <AskAnswerForm requestId={request.id} />
         </div>
@@ -147,14 +195,18 @@ export function ApprovalRequestCard({
           <Button
             size="sm"
             variant="outline"
-            disabled={decide.isPending}
-            onClick={() => submit(request.actions.map(() => ({ type: 'reject' })))}
+            disabled={
+              decide.isPending || !actions.every((a) => a.allowed_decisions.includes('reject'))
+            }
+            onClick={() => submit(actions.map(() => ({ type: 'reject' })))}
           >
             {t('rejectAll')}
           </Button>
           <Button
             size="sm"
-            disabled={decide.isPending}
+            disabled={
+              decide.isPending || !actions.every((a, i) => a.allowed_decisions.includes(choices[i]))
+            }
             onClick={() => {
               const decisions = built()
               if (decisions === null) toast.error(t('errors.invalidArgs'))
@@ -168,7 +220,7 @@ export function ApprovalRequestCard({
       {href ? (
         <div className="mt-3 text-xs">
           <Link className="text-muted-foreground underline" href={href}>
-            {t('openConversation')}
+            {t(room ? 'openRoom' : 'openConversation')}
           </Link>
         </div>
       ) : null}
@@ -178,6 +230,7 @@ export function ApprovalRequestCard({
 
 function ActionRow({
   action,
+  showArguments,
   pending,
   choice,
   onChoice,
@@ -185,6 +238,7 @@ function ActionRow({
   onEdit,
 }: {
   action: ApprovalAction
+  showArguments: boolean
   pending: boolean
   choice: ApprovalDecisionType
   onChoice: (choice: ApprovalDecisionType) => void
@@ -230,11 +284,11 @@ function ActionRow({
           onChange={(event) => onEdit(event.target.value)}
           rows={6}
         />
-      ) : (
+      ) : showArguments ? (
         <pre className="mt-2 max-h-48 overflow-auto rounded bg-muted p-2 text-xs">
           {argsText(action.args)}
         </pre>
-      )}
+      ) : null}
     </li>
   )
 }

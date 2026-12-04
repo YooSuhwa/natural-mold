@@ -29,6 +29,11 @@ class MessageEvent(Base):
     """
 
     __tablename__ = "message_events"
+    __table_args__ = (
+        Index(
+            "uq_room_result_trace_scope", "id", "conversation_id", "assistant_msg_id", unique=True
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     conversation_id: Mapped[uuid.UUID] = mapped_column(

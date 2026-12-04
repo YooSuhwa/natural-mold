@@ -317,19 +317,9 @@ async def write_audit_log(
     user_agent: str | None = None,
     error: str | None = None,
     metadata: dict[str, Any] | None = None,
+    execution_conversation_id: str | None = None,
 ) -> CredentialAuditLog:
-    log = CredentialAuditLog(
-        credential_id=credential_id,
-        actor_user_id=actor_user_id,
-        action=action,
-        source=source,
-        ip=ip,
-        user_agent=user_agent,
-        error=error,
-        log_metadata=metadata,
-    )
-    db.add(log)
-    await audit_service.record_event(
+    event = await audit_service.record_event(
         db,
         actor_type="user" if actor_user_id is not None else source,
         actor_user_id=actor_user_id,
@@ -343,7 +333,22 @@ async def write_audit_log(
         ip_address=ip,
         user_agent_value=user_agent,
         metadata={"source": source, **(metadata or {})},
+        execution_conversation_id=execution_conversation_id,
     )
+    # Both ledgers reflect the same physical operation, including after its thread is purged.
+    if event.target_type == audit_service.ROOM_EXECUTION_TARGET:
+        source = audit_service.ROOM_EXECUTION_TARGET
+    log = CredentialAuditLog(
+        credential_id=credential_id,
+        actor_user_id=actor_user_id,
+        action=action,
+        source=source,
+        ip=ip,
+        user_agent=user_agent,
+        error=error,
+        log_metadata=metadata,
+    )
+    db.add(log)
     return log
 
 
@@ -498,7 +503,10 @@ async def list_audit_logs(
     await load_scoped_credential(db, target.credential_id, context)
     result = await db.execute(
         select(CredentialAuditLog)
-        .where(CredentialAuditLog.credential_id == target.credential_id)
+        .where(
+            CredentialAuditLog.credential_id == target.credential_id,
+            CredentialAuditLog.source != audit_service.ROOM_EXECUTION_TARGET,
+        )
         .order_by(CredentialAuditLog.created_at.desc())
         .limit(target.limit)
     )

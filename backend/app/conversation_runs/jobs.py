@@ -19,17 +19,29 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import Row, Select, func, select
+from sqlalchemy import Row, Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_input_scope import input_bound_to_run, owned_input_predicate
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import is_legacy_detector_pin
 from app.conversation_gate.policy import GatePolicy
 from app.conversation_runs import site
-from app.conversation_runs.site import CHAT_JOBS, GATED_RUN_JOB, LEGACY_GATED_RUN_JOB, RUN_JOB
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
+from app.conversation_runs.site import (
+    CHAT_JOBS,
+    GATED_ROOM_RUN_JOB,
+    GATED_RUN_JOB,
+    LEGACY_GATED_ROOM_RUN_JOB,
+    LEGACY_GATED_RUN_JOB,
+    ROOM_RUN_JOB,
+    ROOM_TEXT_CONTROL_JOB,
+    ROOM_TEXT_RUN_JOB,
+    RUN_JOB,
+)
 from app.guardrails.pinning import (
     ADMISSION_METADATA_KEY,
     restore_admission_policy,
@@ -37,9 +49,11 @@ from app.guardrails.pinning import (
 from app.jobs import registry, service
 from app.jobs.context import JobContext
 from app.jobs.registry import JobFailed
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.job import Job
+from app.models.room_work_execution import RoomAssignmentRun
 
 logger = logging.getLogger(__name__)
 _POLL_SECONDS: Final = 1.0
@@ -52,15 +66,23 @@ _TAKEOVER_SECONDS: Final = 15.0
 def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
     run = ConversationRun
     queued = ConversationRunInput
+    assignment_run = RoomAssignmentRun
     return (
         select(
             run.status,
             run.is_active,
             run.source,
+            Conversation.source.label("conversation_source"),
+            assignment_run.assignment_id.label("room_assignment_id"),
+            assignment_run.input_id.label("room_input_id"),
             run.metadata_json["queue_input_id"].as_string().label("queued_ref"),
             run.metadata_json[ADMISSION_METADATA_KEY].label("run_pin"),
             # Both supported databases distinguish an absent key from JSON null with ->.
             run.metadata_json.op("->")(ADMISSION_METADATA_KEY).is_not(None).label("has_run_pin"),
+            run.metadata_json[ROOM_CONTROL_METADATA_KEY].label("control_pin"),
+            run.metadata_json.op("->")(ROOM_CONTROL_METADATA_KEY)
+            .is_not(None)
+            .label("has_control_pin"),
             func.coalesce(run.heartbeat_at, run.started_at, run.created_at).label("beat"),
             queued.id.label("input_id"),
             queued.status.label("input_status"),
@@ -71,6 +93,16 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
             queued.admission_inspection_status,
         )
         .select_from(run)
+        .join(Conversation, Conversation.id == run.conversation_id)
+        .outerjoin(
+            assignment_run,
+            and_(
+                assignment_run.run_id == run.id,
+                assignment_run.conversation_id == run.conversation_id,
+                assignment_run.tenant_id == run.tenant_id,
+                assignment_run.org_id == run.org_id,
+            ),
+        )
         .outerjoin(queued, input_bound_to_run())
         .where(
             run.id == run_id,
@@ -84,6 +116,34 @@ def _run_binding(context: OrgContext, run_id: uuid.UUID) -> Select:
 def protected_job_type(detector_version: str | None) -> str:
     # Keep the immutable mapping for existing jobs and their idempotent re-enqueue.
     return LEGACY_GATED_RUN_JOB if is_legacy_detector_pin(detector_version) else GATED_RUN_JOB
+
+
+def room_job_type(
+    detector_version: str | None, *, room_text: bool = False, control_version: object = None
+) -> str:
+    if control_version is not None:
+        verified_control_version(control_version, present=True, room_text=room_text)
+        return ROOM_TEXT_CONTROL_JOB
+    if room_text:
+        return ROOM_TEXT_RUN_JOB
+    if detector_version is None:
+        return ROOM_RUN_JOB
+    return (
+        LEGACY_GATED_ROOM_RUN_JOB
+        if is_legacy_detector_pin(detector_version)
+        else GATED_ROOM_RUN_JOB
+    )
+
+
+def _job_input_matches_room(row: Row[Any], input_id: uuid.UUID | None) -> bool:
+    if row.conversation_source != ROOM_SOURCE:
+        return row.room_assignment_id is None
+    return (
+        row.room_assignment_id is not None
+        and input_id is not None
+        and row.room_input_id == input_id == row.input_id
+        and bool(row.agent_matches)
+    )
 
 
 def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | None) -> str:
@@ -102,9 +162,21 @@ def _bound_job_type(row: Row[Any], tenant_id: uuid.UUID, input_id: uuid.UUID | N
         detector=row.admission_detector_version,
         snapshot=row.admission_policy_snapshot,
     )
+    run_policy = GatePolicy.from_snapshot(tenant_id, row.run_pin) if row.has_run_pin else None
+    version = verified_control_version(row.control_pin, present=row.has_control_pin)
+    if row.conversation_source == ROOM_SOURCE:
+        # Even an off policy is a saved and checked Room admission receipt.
+        if policy is None or policy != run_policy:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        return room_job_type(
+            row.admission_detector_version,
+            room_text=policy.surface == "room_text",
+            control_version=version,
+        )
+    if version is not None or (policy is not None and policy.surface == "room_text"):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     if policy is not None and policy.mode == "off":
         policy = None
-    run_policy = GatePolicy.from_snapshot(tenant_id, row.run_pin) if row.has_run_pin else None
     if policy != run_policy or (policy is not None and input_id is None):
         raise GateRejected(GateReason.INVALID_ADMISSION)
     return protected_job_type(policy.detector_version) if policy is not None else RUN_JOB
@@ -125,7 +197,24 @@ async def enqueue_run(
     from app.async_tasks import slots
 
     binding = (await db.execute(_run_binding(context, run_id))).one()
+    if not _job_input_matches_room(binding, input_id) or (
+        binding.room_assignment_id
+        != (context.assignment_id if isinstance(context, RoomExecutionContext) else None)
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    if isinstance(context, RoomExecutionContext) and (
+        context.access != "execute"
+        or (context.run_id is not None and context.run_id != run_id)
+        or (context.input_id is not None and context.input_id != input_id)
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     job_type = _bound_job_type(binding, context.tenant_id, input_id)
+    if (
+        isinstance(context, RoomExecutionContext)
+        and context.run_id is not None
+        and context.control_version != binding.control_pin
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
     payload = {"run_id": str(run_id)}
     if input_id is not None:
         payload["input_id"] = str(input_id)
@@ -168,7 +257,7 @@ async def _state(
     context: JobContext,
     run_id: uuid.UUID,
     input_id: uuid.UUID | None,
-) -> tuple[str, bool, datetime, str] | None:
+) -> tuple[str, bool, datetime, str, bool] | None:
     if context.type not in CHAT_JOBS or context.actor_id is None:
         return None
     owner = OrgContext(user_id=context.actor_id, tenant_id=context.tenant_id, org_id=context.org_id)
@@ -177,6 +266,10 @@ async def _state(
         .where(
             Job.id == context.job_id,
             Job.type == context.type,
+            Job.actor_id == context.actor_id,
+            Job.tenant_id == context.tenant_id,
+            Job.org_id == context.org_id,
+            Job.resource_id == str(run_id),
             Job.idempotency_key == str(run_id),
             Job.state == "running",
             Job.attempts == context.attempt,
@@ -185,10 +278,10 @@ async def _state(
     )
     async with context.session() as db:
         row = (await db.execute(query)).one_or_none()
-    if row is None:
+    if row is None or not _job_input_matches_room(row, input_id):
         return None
     try:
-        if row.is_active:
+        if row.is_active or row.conversation_source == ROOM_SOURCE:
             expected_type = _bound_job_type(row, context.tenant_id, input_id)
         elif row.has_run_pin:
             # Queue retention can remove the input after completion. The run keeps its pin.
@@ -200,14 +293,20 @@ async def _state(
         return None
     if expected_type != context.type:
         return None
-    return (row.status, bool(row.is_active), row.beat, row.source)
+    return (
+        row.status,
+        bool(row.is_active),
+        row.beat,
+        row.source,
+        row.conversation_source == ROOM_SOURCE,
+    )
 
 
 async def _start(run_id: uuid.UUID, input_id: uuid.UUID | None) -> None:
     if input_id is not None:
         from app.services.conversation_run_queue_launch import launch_claimed_input_here
 
-        await launch_claimed_input_here(input_id)
+        await launch_claimed_input_here(input_id, expected_run_id=run_id)
     else:
         from app.services.ag_ui_deferred_delivery import dispatch_ag_ui_run_here
 
@@ -257,26 +356,29 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
     raw_input = context.payload.get("input_id")
     input_id = uuid.UUID(str(raw_input)) if raw_input else None
     tasks = get_run_task_registry()
+    clock = asyncio.get_running_loop().time
     starts = 0
     next_takeover = 0.0
     while True:
+        if not context.owns_lease(clock()):
+            context.lease_lost.set()
+            return {"status": "lease_lost"}
         task = tasks.get(run_id)
         if task is not None:
             # The run records its own outcome; its task's exception is not the job's.
             if site.stopping():
                 tasks.request_cancel(run_id, reason="shutdown")
-            if context.lease_lost.is_set():
-                return {"status": "lease_lost"}
             await asyncio.wait({task}, timeout=_POLL_SECONDS)
             continue
-        if context.lease_lost.is_set():
-            return {"status": "lease_lost"}
         state = await _state(context, run_id, input_id)
+        if not context.owns_lease(clock()):
+            context.lease_lost.set()
+            return {"status": "lease_lost"}
         if state is None:
             return {"status": "missing"}
-        status, active, beat, source = state
+        status, active, beat, source, is_room = state
         if not active:
-            if source == "resume" and context.actor_id is not None:
+            if source == "resume" and not is_room and context.actor_id is not None:
                 # The executor died before its finally block. Reconcile from the durable
                 # terminal state before acknowledging the job, including on a retry.
                 from app.approvals.waiters import settle_reclaimed
@@ -289,8 +391,6 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
                     ),
                 )
             return {"status": status}
-        if context.lease_lost.is_set():
-            return {"status": "lease_lost"}
         if site.stopping():
             raise JobFailed("worker_stopping", "the worker is shutting down", retry=True)
         if status == "queued":
@@ -305,9 +405,9 @@ async def _hold_run(context: JobContext, run_id: uuid.UUID) -> dict[str, Any]:
         stale_before = datetime.now(UTC).replace(tzinfo=None) - timedelta(
             seconds=settings.chat_run_job_lease_seconds
         )
-        if beat <= stale_before and asyncio.get_running_loop().time() >= next_takeover:
+        if beat <= stale_before and clock() >= next_takeover:
             await _take_over(run_id)
-            next_takeover = asyncio.get_running_loop().time() + _TAKEOVER_SECONDS
+            next_takeover = clock() + _TAKEOVER_SECONDS
             continue
         await asyncio.sleep(_POLL_SECONDS)
 

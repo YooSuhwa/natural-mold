@@ -194,6 +194,7 @@ class Settings(AuthzSettings):
     # Opt-in transport ceiling during rollout. Count the wire envelope, including SDK extensions.
     conversation_gate_ag_ui_max_bytes: int | None = Field(default=None, ge=1)
     conversation_gate_web_enabled: bool = False
+    conversation_gate_room_text_enabled: bool = False
     # Generic background jobs (app/jobs): the separate worker process's parallel jobs and
     # how often an idle worker looks for due jobs.
     jobs_worker_concurrency: int = 2
@@ -441,6 +442,9 @@ class Settings(AuthzSettings):
     # Emergency stop for instructions sent to a running chat. Who may use them is the
     # ``chat.steer`` feature setting (company, then organization), not this flag.
     chat_steer_enabled: bool = True
+    # Incident stop: retained Room history must also become inaccessible.
+    projects_rooms_enabled: bool = True
+    rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)
     # Agents may put input into a conversation (a subagent's result, a parent's follow-up,
     # another conversation's request). Who may use the features is decided by their own
     # settings. Set it to false while servers of a version that cannot read these rows

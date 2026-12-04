@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 async def grant_received(
     db: AsyncSession, ctx: OrgContext, resource_type: str, row: Any, user_id: UUID, level: str
 ) -> None:
+    # Room notices use the recipient's current membership period and room delivery checks.
+    if resource_type == "room":
+        return
     await notify(
         db,
         kind="grant.received",
@@ -55,6 +58,8 @@ async def ownership_transferred(
     new_owner: UUID,
     previous: UUID | None,
 ) -> None:
+    if resource_type == "room":
+        return
     common: dict[str, Any] = {
         "kind": "ownership.transferred",
         "tenant_id": ctx.tenant_id,

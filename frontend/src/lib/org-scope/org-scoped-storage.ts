@@ -1,3 +1,5 @@
+import { clearRoomLocations } from '@/lib/rooms/room-view-location'
+
 /**
  * Web-storage keys whose values hold org-scoped resource ids or content
  * (plan 13.11). They are cleared on organization switch; pure display
@@ -13,6 +15,7 @@ export const ORG_SCOPED_SESSION_STORAGE_KEYS = ['fix-initial-message'] as const
 
 export function clearOrgScopedStorage(): void {
   if (typeof window === 'undefined') return
+  clearRoomLocations()
   removeKeys(() => window.localStorage, ORG_SCOPED_LOCAL_STORAGE_KEYS)
   removeKeys(() => window.sessionStorage, ORG_SCOPED_SESSION_STORAGE_KEYS, 'moldy.independent-job:')
 }

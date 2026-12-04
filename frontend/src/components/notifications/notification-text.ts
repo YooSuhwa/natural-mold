@@ -12,6 +12,33 @@ export function isWorkNotification(kind: string): kind is keyof typeof WORK_MESS
   return Object.hasOwn(WORK_MESSAGES, kind)
 }
 
+const ROOM_APPROVAL_MESSAGES = {
+  'approval.requested': 'kinds.roomApprovalRequested',
+  'approval.expiring': 'kinds.roomApprovalExpiring',
+  'approval.decided': 'kinds.roomApprovalDecided',
+} as const
+
+export function isRoomApprovalNotification(
+  item: NotificationView,
+): item is NotificationView & { kind: keyof typeof ROOM_APPROVAL_MESSAGES } {
+  return item.payload.source === 'room' && Object.hasOwn(ROOM_APPROVAL_MESSAGES, item.kind)
+}
+
+const ROOM_EVENT_MESSAGES = {
+  'room.mentioned': 'kinds.roomMention',
+  'room.completed': 'kinds.roomCompleted',
+  'room.failed': 'kinds.roomFailed',
+  'room.question': 'kinds.roomQuestion',
+  'room.proposal': 'kinds.roomProposal',
+  'room.connection': 'kinds.roomConnection',
+} as const
+
+export function isRoomEventNotification(
+  item: NotificationView,
+): item is NotificationView & { kind: keyof typeof ROOM_EVENT_MESSAGES } {
+  return item.target?.type === 'room_event' && Object.hasOwn(ROOM_EVENT_MESSAGES, item.kind)
+}
+
 const LEVELS = new Set(['consumer', 'viewer', 'editor', 'manager'])
 const REASONS = new Set([
   'permission_revoked',
@@ -30,6 +57,10 @@ function field(item: NotificationView, key: string): string | null {
 
 /** The S25 line of one notification (14.2 kinds); unknown kinds get a generic line. */
 export function notificationText(item: NotificationView, t: Translate): string {
+  if (isRoomEventNotification(item)) return t(ROOM_EVENT_MESSAGES[item.kind])
+  if (isRoomApprovalNotification(item)) {
+    return t(item.target?.accessible ? ROOM_APPROVAL_MESSAGES[item.kind] : 'workUnavailable')
+  }
   if (isWorkNotification(item.kind)) {
     return t(item.target?.accessible ? WORK_MESSAGES[item.kind] : 'workUnavailable')
   }

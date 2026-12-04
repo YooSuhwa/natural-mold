@@ -32,6 +32,7 @@ from app.agent_runtime.prepared_run_tool_inputs import (
     merged_origins,
     prepared_tool_set,
 )
+from app.agent_runtime.room_credentials import RoomActorPolicy, prepared_actor_policies
 from app.agent_runtime.runtime.goal_run import (
     GOAL_READ_BUILTINS,
     GoalRunMiddleware,
@@ -46,6 +47,7 @@ from app.agent_runtime.runtime.model_refusal import (
     RefusalNoticeMiddleware,
 )
 from app.agent_runtime.runtime.reliability import EmptyContentRetryMiddleware
+from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.agent_runtime.runtime.shared_memo import memo_governed
 from app.agent_runtime.runtime_config import AgentConfig, OrganizationChatConfig
 from app.agent_runtime.runtime_preparation import stored_interrupt_policy
@@ -86,6 +88,7 @@ class PreparedChildSource:
     tool_configs: tuple[Mapping[str, Any], ...] = ()
     middleware_configs: tuple[Mapping[str, Any], ...] = ()
     agent_id: UUID | None = None
+    room_actor_policy: RoomActorPolicy | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +131,9 @@ def _stored(cfg: AgentConfig) -> bool:
 
 
 def _write_allowed(cfg: AgentConfig) -> bool:
-    return not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
+    return not cfg.room_text_only and (
+        not _stored(cfg) or cfg.runtime_policy.effective.filesystem.mode == "artifact_write"
+    )
 
 
 def _prompt(base: str, cfg: AgentConfig, bindings: RuntimePreparationBindings) -> str:
@@ -283,7 +288,18 @@ def build_preparation_inputs(
     prompt = _prompt(cfg.system_prompt, cfg, bindings)
     # Nobody answers in an independent job's hidden conversation: its child asks through
     # approvals shown on the parent conversation, never by waiting for typed input (C1).
-    interactive = not (trigger or cfg.independent_job)
+    from app.agent_runtime.tools.room_question import room_ask_user
+    from app.conversation_gate.room_question_fields import room_question_runtime_enabled
+
+    interactive = not (trigger or cfg.independent_job or cfg.room_text_only)
+    question_tool = bindings.ask_user_tool if interactive else None
+    if (
+        not trigger
+        and not cfg.independent_job
+        and cfg.room_controls_enabled
+        and room_question_runtime_enabled(cfg.conversation_gate)
+    ):
+        question_tool = room_ask_user
     if interactive:
         prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     if skills_prefix is not None:
@@ -304,12 +320,16 @@ def build_preparation_inputs(
             tenant_id=str(cfg.org_context.tenant_id),
         ),
     ]
+    from app.agent_runtime.room_peer_tool import RoomPeerTool
+
+    peer_tool = RoomPeerTool.for_config(cfg) if not trigger and not cfg.independent_job else None
     root_tools = prepared_tool_set(
         readable_goal_tool_configs(configs) if cfg.goal_followup else configs,
         create_tool=bindings.create_tool_for_runtime,
         allow_mcp=True,
         stored_policy=_stored(cfg),
-        ask_user_tool=bindings.ask_user_tool if interactive else None,
+        ask_user_tool=question_tool,
+        peer_tool=peer_tool,
     )
     allow_children = not (cfg.goal_followup or cfg.independent_job)
     children, child_tools, child_sets = (
@@ -335,6 +355,7 @@ def build_preparation_inputs(
     # Same write surface as the stored policy: inspect mode gets no write route.
     writes = _write_allowed(cfg)
     root_middleware = root_input_stack(
+        room_instructions=RoomInstructionMiddleware.for_config(cfg),
         prepared_goal=goal_middleware,
         omitted_media=[OmittedMediaMiddleware()] if cfg.run_path == "chat" else (),
         steer=root_steer_middleware(
@@ -345,9 +366,14 @@ def build_preparation_inputs(
         else (),
     )
     return PreparationInputs(
+        room_actor_policies=prepared_actor_policies(
+            cfg, sources.children if allow_children else ()
+        ),
         conversation_gate=cfg.conversation_gate if cfg.run_path in ("chat", "channel") else None,
-        private_summary_history=isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat",
+        private_summary_history=cfg.room_execution is not None
+        or (isinstance(cfg, OrganizationChatConfig) and cfg.run_path == "chat"),
         independent_job=cfg.independent_job,
+        room_context=cfg.room_execution,
         thread_id=cfg.thread_id,
         system_prompt=prompt,
         messages=tuple(convert_to_langchain_messages(sources.messages_history)),
@@ -358,6 +384,9 @@ def build_preparation_inputs(
         forbidden_root=sources.data_dir,
         artifacts_root=conversation_prefix if writes else None,
         tools=root_tools.tools,
+        preloaded_resources={peer_tool.name: [p[0] for p in cfg.room_peer_targets]}
+        if peer_tool
+        else {},
         tool_origins=merged_origins([root_tools, *child_sets]),
         mcp_configs=root_tools.mcp_configs,
         subagents=tuple(children),

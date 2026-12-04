@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from deepagents.backends import BackendProtocol
 from deepagents.middleware.filesystem import FilesystemPermission
@@ -25,6 +25,9 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.org_context import OrgContext
 from app.database import TenantScoped
 from app.marketplace.skill_runtime import SkillToolContext
+
+if TYPE_CHECKING:
+    from app.agent_runtime.room_auxiliary_models import RoomAuxiliaryModels
 
 
 class BuildSkillBuilderTools(Protocol):
@@ -79,6 +82,17 @@ class ResolveMiddlewareModels(Protocol):
         provider_api_keys: dict[str, str | None],
         *,
         base_urls: dict[str, str | None],
+        room_models: RoomAuxiliaryModels | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+
+class WithModerationClients(Protocol):
+    def __call__(
+        self,
+        configs: list[dict[str, Any]],
+        cfg: AgentConfig,
+        *,
+        room_models: RoomAuxiliaryModels | None = None,
     ) -> list[dict[str, Any]]: ...
 
 
@@ -177,7 +191,7 @@ class RuntimePreparationBindings:
     memory_write_policy_for_run: MemoryWritePolicy
     build_memory_tools: BuildMemoryTools
     resolve_middleware_model_params: ResolveMiddlewareModels
-    with_moderation_clients: Callable[[list[dict[str, Any]], AgentConfig], list[dict[str, Any]]]
+    with_moderation_clients: WithModerationClients
     build_default_reliability_middleware: BuildReliabilityMiddleware
     build_middleware_instances: Callable[[list[dict[str, Any]]], list[AgentMiddleware]]
     get_provider_middleware: Callable[[str], list[AgentMiddleware]]
@@ -235,9 +249,23 @@ def scoped_runtime_backend_impl(
             actor_id = uuid.uuid5(uuid.NAMESPACE_URL, f"moldy-agent:{cfg.agent_id}")
     else:
         actor_id = db_free_actor_id
+    room_fs = None
+    if (room := cfg.room_execution) is not None:
+        if room.run_id is None or run_id != str(room.run_id):
+            raise ValueError("room_run_binding_mismatch")
+        from app.agent_runtime.room_filesystem import RoomFilesystemBackend
+        from app.agent_runtime.runtime.shared_memo import memo_governed
+
+        room_fs = RoomFilesystemBackend(
+            data_dir,
+            room,
+            None if memo_governed() else str(room.agent_id),
+            legacy_reads=cfg.conversation_gate is None,
+        )
     storage = ScopedOffloadStorage(
         data_dir=data_dir,
         archive_owner_id=cfg.archive_owner_user_id,
+        room_filesystem=room_fs,
         identity=OffloadIdentity(
             owner_id=owner_id,
             conversation_id=cfg.thread_id,

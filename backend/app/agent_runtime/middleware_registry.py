@@ -595,9 +595,14 @@ def build_middleware_instances(middleware_configs: list[dict[str, Any]]) -> list
                 classify_refusal,
                 resending_refused_request,
             )
+            from app.agent_runtime.stream_retry_policy import room_dispatch_denied
 
             def _retry_unless_refused(exc: Exception) -> bool:
-                return not resending_refused_request.get() and classify_refusal(exc) is None
+                return not (
+                    room_dispatch_denied(exc)
+                    or resending_refused_request.get()
+                    or classify_refusal(exc) is not None
+                )
 
             def _on_failure_reraise_refusal(exc: Exception) -> str:
                 if resending_refused_request.get() or classify_refusal(exc) is not None:

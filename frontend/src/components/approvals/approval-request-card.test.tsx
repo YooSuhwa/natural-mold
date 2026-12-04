@@ -1,0 +1,88 @@
+import { expect, it, vi } from 'vitest'
+import { render, screen, userEvent } from '../../../tests/test-utils'
+import type { ApprovalView } from '@/lib/types/approval'
+import { ApprovalRequestCard } from './approval-request-card'
+
+const mutate = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/hooks/use-approvals', () => ({
+  useDecideApproval: () => ({ mutate, isPending: false }),
+}))
+
+const projected: ApprovalView = {
+  id: 'approval',
+  status: 'pending',
+  source: 'room',
+  kind: 'tool',
+  agent_id: null,
+  agent_name: '',
+  conversation_id: null,
+  room_id: 'room',
+  assignment_id: 'assignment',
+  workflow_run_id: null,
+  trigger_id: null,
+  actions: [
+    {
+      name: 'current_datetime',
+      args: null,
+      description: null,
+      allowed_decisions: ['approve', 'reject'],
+    },
+  ],
+  attempt: 1,
+  policy_version: 1,
+  channel: null,
+  reason: null,
+  created_at: '2020-01-01T00:00:00Z',
+  expires_at: '2100-01-01T00:00:00Z',
+  decided_at: null,
+}
+
+it('labels the exact pending projected room clock tool without rendering arguments or enabling edit', async () => {
+  render(<ApprovalRequestCard request={projected} />)
+  expect(screen.getByText('현재 시각 확인')).toBeVisible()
+  expect(screen.getByText('실행 인자는 이 화면에서 숨겨요.')).toBeVisible()
+  expect(document.body).not.toHaveTextContent('current_datetime')
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  await userEvent.setup().click(screen.getByRole('button', { name: '결정 보내기' }))
+  expect(mutate).toHaveBeenCalledWith(
+    { id: 'approval', decisions: [{ type: 'approve' }] },
+    expect.anything(),
+  )
+})
+
+it('keeps expired, malformed, multi-action, unknown and historical room tool labels redacted', () => {
+  const view = render(<ApprovalRequestCard request={projected} />)
+  const action = projected.actions[0]
+  for (const overrides of [
+    { status: 'approved' as const },
+    { expires_at: '2000-01-01T00:00:00Z' },
+    { assignment_id: null },
+    { actions: [action, action] },
+    { actions: [{ ...action, name: 'unrelated_tool' }] },
+    { actions: [{ ...action, description: 'hidden detail', args: { opaque: 'restricted' } }] },
+    { actions: [{ ...action, allowed_decisions: ['approve', 'edit', 'reject'] }] },
+  ]) {
+    view.rerender(<ApprovalRequestCard request={{ ...projected, ...overrides }} />)
+    expect(screen.queryByText('현재 시각 확인')).not.toBeInTheDocument()
+    expect(screen.getByText('작업 1')).toBeVisible()
+    for (const source of ['current_datetime', 'unrelated_tool', 'hidden detail', 'restricted']) {
+      expect(document.body).not.toHaveTextContent(source)
+    }
+  }
+})
+
+it('explains the personal news search only for the checked pending action', () => {
+  const news = { ...projected.actions[0], name: 'naver_search_news' }
+  const view = render(<ApprovalRequestCard request={{ ...projected, actions: [news] }} />)
+  expect(screen.getByText('네이버 뉴스 검색 결과 건수 확인')).toBeVisible()
+  expect(screen.getByText(/내 연결을 통해 네이버에 검색어를 보내고/)).toBeVisible()
+  expect(document.body).not.toHaveTextContent(news.name)
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  view.rerender(
+    <ApprovalRequestCard
+      request={{ ...projected, actions: [{ ...news, args: { query: 'private search text' } }] }}
+    />,
+  )
+  expect(screen.queryByText(/네이버/)).not.toBeInTheDocument()
+  expect(document.body).not.toHaveTextContent('private search text')
+})

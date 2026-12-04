@@ -2,7 +2,8 @@
 
 Every execution entry acquires, before any lower row lock:
 ``Tenant -> Organization -> owner TenantMember -> owner OrganizationMember ->
-User KEY SHARE -> sorted Agent lifecycle -> sorted declared Conversation batch``
+User KEY SHARE -> Room (room work only) -> sorted Agent lifecycle ->
+sorted declared Conversation batch``
 and freshly requires an active Tenant, active owner memberships and an active
 user. An archived Organization is admitted only for an exact live prepared
 lease. The result is a transaction-bound :class:`ExecutionTransactionProof`.
@@ -17,7 +18,6 @@ or archived Organization, where they previously only checked ownership.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -30,6 +30,7 @@ from app.agent_runtime.prepared_run_registry import (
 from app.agent_runtime.runtime_config import PreparedRunLease
 from app.authz.execution_lock_cursor import ExecutionLockCursor, ExecutionProofError, LockClass
 from app.authz.execution_transaction_tracker import (
+    TransactionState,
     claimed_locks,
     current_state,
     inserted_in_transaction,
@@ -37,6 +38,7 @@ from app.authz.execution_transaction_tracker import (
 )
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_locks import (  # noqa: E402 - re-exported
+    execution_conversation_predicate,
     extend_proof_conversation,
     held_conversation,
     lock_many,
@@ -51,12 +53,15 @@ from app.authz.organization_execution_proof import (
     PROOF_REQUIRED,
     ExecutionScope,
     ExecutionTransactionProof,
+    execution_scope,
     live_proof,
 )
-from app.authz.scoping import private_scope_predicate
+from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
+from app.error_codes import conversation_not_found
 from app.models.conversation import Conversation
 from app.models.organization import Tenant
+from app.models.room import Room
 from app.security import tenant_keys
 from app.services import agent_lifecycle_locks
 
@@ -69,11 +74,53 @@ __all__ = [
     "lock_many",
     "lock_query",
     "lock_row",
+    "lock_room_command",
+    "room_command_held",
     "require_execution_prefix",
 ]
 
 
 _TREE_ATTEMPTS = 3
+
+
+async def lock_room_agent_trees(
+    db: AsyncSession, actor: OrgContext, room_id: UUID, roots: Sequence[UUID]
+) -> tuple[UUID, ...]:
+    """Hold the selected trees together in global UUID order before any Room execution starts."""
+    state = current_state(db)
+    if state is None or state.room_command is None or live_proof(db) is not None:
+        raise ExecutionProofError(PROOF_REQUIRED)
+    captured, locked_room, cursor = state.room_command
+    if locked_room != room_id or execution_scope(captured) != execution_scope(actor):
+        raise ExecutionProofError("execution_scope_expansion_denied")
+    for _attempt in range(_TREE_ATTEMPTS):
+        before = [await agent_lifecycle_locks.read_agent_tree(db, root) for root in roots]
+        ids = tuple(
+            sorted(
+                {value for tree in before for value in tree.agent_ids},
+                key=lambda value: value.bytes,
+            )
+        )
+        if not set(roots).issubset(ids):
+            raise conversation_not_found()
+        await _lock_agent_ids(db, cursor, ids)
+        after = [await agent_lifecycle_locks.read_agent_tree(db, root) for root in roots]
+        if before == after:
+            return ids
+    raise ExecutionProofError("agent_tree_changed")
+
+
+async def _lock_agent_ids(
+    db: AsyncSession, cursor: ExecutionLockCursor, agent_ids: Sequence[UUID]
+) -> None:
+    missing = [item for item in agent_ids if not cursor.holds(LockClass.AGENT_LIFECYCLE, item)]
+    for agent_id in missing:
+        cursor.admit(LockClass.AGENT_LIFECYCLE, agent_id)
+    if missing:
+        with claimed_locks(db):
+            await agent_lifecycle_locks.acquire_agent_lifecycle_locks(db, missing)
+        for agent_id in missing:
+            cursor.record(LockClass.AGENT_LIFECYCLE, agent_id, agent_id)
 
 
 async def _lock_agent_tree(
@@ -87,14 +134,7 @@ async def _lock_agent_tree(
     for _attempt in range(_TREE_ATTEMPTS):
         before = await agent_lifecycle_locks.read_agent_tree(db, root_agent_id)
         agent_ids = sorted(before.agent_ids or (root_agent_id,), key=lambda value: value.bytes)
-        missing = [item for item in agent_ids if not cursor.holds(LockClass.AGENT_LIFECYCLE, item)]
-        for agent_id in missing:
-            cursor.admit(LockClass.AGENT_LIFECYCLE, agent_id)
-        if missing:
-            with claimed_locks(db):
-                await agent_lifecycle_locks.acquire_agent_lifecycle_locks(db, missing)
-            for agent_id in missing:
-                cursor.record(LockClass.AGENT_LIFECYCLE, agent_id, agent_id)
+        await _lock_agent_ids(db, cursor, agent_ids)
         after = await agent_lifecycle_locks.read_agent_tree(db, root_agent_id)
         if after == before:
             return tuple(agent_ids)
@@ -148,7 +188,7 @@ async def _lock_conversations(
             select(Conversation)
             .where(
                 Conversation.id == conversation_id,
-                private_scope_predicate(Conversation, context),
+                execution_conversation_predicate(context),
             )
             .with_for_update(of=Conversation),
         )
@@ -196,6 +236,11 @@ async def prepare_delivery_key(db: AsyncSession, context: OrgContext) -> None:
     state = current_state(db)
     if state is None or state.lock_count:
         raise ExecutionProofError(PROOF_REQUIRED)
+    if state.room_command is not None:
+        # The command provisioned its key before locking this actor and room.
+        if state.room_command[0].tenant_id != context.tenant_id:
+            raise ExecutionProofError("execution_scope_expansion_denied")
+        return
     # The WHERE clause is rechecked after a concurrent creator commits. A warm
     # company takes no exclusive lock, even if its command runs for a long time.
     keyless = await lock_row(
@@ -216,6 +261,83 @@ async def prepare_delivery_key(db: AsyncSession, context: OrgContext) -> None:
         await tenant_keys.ensure_locked_active_key(db, keyless)
 
 
+async def _lock_active_room(
+    db: AsyncSession, cursor: ExecutionLockCursor, context: OrgContext, room_id: UUID
+) -> Room:
+    room = await lock_row(
+        db,
+        cursor,
+        LockClass.ROOM,
+        room_id,
+        select(Room)
+        .where(
+            Room.id == room_id,
+            Room.tenant_id == context.tenant_id,
+            Room.org_id == context.org_id,
+            Room.archived_at.is_(None),
+            Room.deleted_at.is_(None),
+        )
+        .with_for_update(of=Room),
+    )
+    if room is None:
+        raise conversation_not_found()
+    return room
+
+
+async def lock_room_command(db: AsyncSession, context: OrgContext, room_id: UUID) -> Room:
+    """Serialize one room's commands before request, task, assignment and conversation locks.
+
+    This acquires locks only. The caller checks the action's room/agent permissions.
+    The same transaction may subsequently bind its new assignment to an execution proof.
+    """
+    if isinstance(context, RoomExecutionContext) and context.room_id != room_id:
+        raise conversation_not_found()
+    state = current_state(db)
+    if state is None or state.lock_count:
+        raise ExecutionProofError(PROOF_REQUIRED)
+    proof = live_proof(db)
+    if proof is not None:
+        proof.require_scope(execution_scope(context))
+        row = proof.cursor.held_row(LockClass.ROOM, room_id)
+        if not isinstance(row, Room):
+            raise ExecutionProofError("execution_scope_expansion_denied")
+        return row
+    if state.room_command is not None:
+        captured, previous_room, cursor = state.room_command
+        if (captured.tenant_id, captured.org_id, captured.user_id, previous_room) != (
+            context.tenant_id,
+            context.org_id,
+            context.user_id,
+            room_id,
+        ):
+            raise ExecutionProofError("execution_scope_expansion_denied")
+        return await _lock_active_room(db, cursor, context, room_id)
+    await prepare_delivery_key(db, context)
+    cursor = ExecutionLockCursor()
+    with db.no_autoflush:
+        organization = await lock_execution_prefix(db, cursor, context)
+        if organization.status != "active":
+            raise unavailable()
+        room = await _lock_active_room(db, cursor, context, room_id)
+    state.room_command = (context, room_id, cursor)
+    return room
+
+
+def room_command_held(db: AsyncSession, room_id: UUID, *, tenant_id: UUID, org_id: UUID) -> bool:
+    """Check serialization for budget/bookkeeping rows. This grants no actor rights."""
+    state = current_state(db)
+    if state is None:
+        return False
+    proof = live_proof(db)
+    if proof is not None:
+        row = proof.cursor.held_row(LockClass.ROOM, room_id)
+    elif state.room_command is not None:
+        row = state.room_command[2].held_row(LockClass.ROOM, room_id)
+    else:
+        return False
+    return isinstance(row, Room) and (row.tenant_id, row.org_id) == (tenant_id, org_id)
+
+
 async def acquire_execution_proof(
     db: AsyncSession,
     context: OrgContext,
@@ -226,7 +348,13 @@ async def acquire_execution_proof(
 ) -> ExecutionTransactionProof:
     """Lock and revalidate the canonical prefix, or reuse this transaction's proof."""
 
-    scope = ExecutionScope(context.tenant_id, context.org_id, context.user_id)
+    scope = execution_scope(context)
+    if isinstance(context, RoomExecutionContext) and (
+        context.access != "execute"
+        or (root_agent_id is not None and root_agent_id != context.agent_id)
+        or any(conversation_id != context.conversation_id for conversation_id in conversation_ids)
+    ):
+        raise conversation_not_found()
     existing = live_proof(db)
     if existing is not None:
         existing.require_scope(scope)
@@ -246,7 +374,7 @@ async def acquire_execution_proof(
 
 async def _acquire(
     db: AsyncSession,
-    state: Any,
+    state: TransactionState,
     scope: ExecutionScope,
     context: OrgContext,
     root_agent_id: UUID | None,
@@ -254,18 +382,57 @@ async def _acquire(
     lease: PreparedRunLease | None,
 ) -> ExecutionTransactionProof:
     cursor = ExecutionLockCursor()
+    if state.room_command is not None:
+        captured, room_id, cursor = state.room_command
+        if (
+            not isinstance(context, RoomExecutionContext)
+            or room_id != context.room_id
+            or (captured.user_id, captured.org_id, captured.tenant_id)
+            != (context.user_id, context.org_id, context.tenant_id)
+        ):
+            raise ExecutionProofError("execution_scope_expansion_denied")
+    if isinstance(context, RoomExecutionContext):
+        from app.authz.room_execution_scope import (
+            recheck_room_execution,
+            room_execution_preflight_current,
+        )
+
+        if not room_execution_preflight_current(db, context):
+            if state.room_command is not None:
+                raise conversation_not_found()
+            await recheck_room_execution(db, context)
     organization = await lock_execution_prefix(db, cursor, context)
     archived_bypass = False
     if organization.status != "active":
-        archived_bypass = organization.status == "archived" and _lease_admits_archive(
-            lease, context, root_agent_id, conversation_ids
+        archived_bypass = (
+            not isinstance(context, RoomExecutionContext)
+            and organization.status == "archived"
+            and _lease_admits_archive(lease, context, root_agent_id, conversation_ids)
         )
         if not archived_bypass:
             raise unavailable()
-    agent_ids = (
-        await _lock_agent_tree(db, cursor, root_agent_id) if root_agent_id is not None else ()
-    )
-    conversations = await _lock_conversations(db, cursor, context, conversation_ids)
+    if isinstance(context, RoomExecutionContext):
+        from app.authz.room_execution_scope import recheck_room_execution_locked
+
+        try:
+            await _lock_active_room(db, cursor, context, context.room_id)
+            agent_ids = await _lock_agent_tree(db, cursor, context.agent_id)
+            conversations = await _lock_conversations(
+                db, cursor, context, (context.conversation_id,)
+            )
+            if context.conversation_id not in conversations:
+                raise conversation_not_found()
+            await recheck_room_execution_locked(db, context)
+        except BaseException:
+            # Lower locks persist until the transaction ends. A caught rejection
+            # cannot restart at Tenant with a different room or actor.
+            state.valid = False
+            raise
+    else:
+        agent_ids = (
+            await _lock_agent_tree(db, cursor, root_agent_id) if root_agent_id is not None else ()
+        )
+        conversations = await _lock_conversations(db, cursor, context, conversation_ids)
     proof = ExecutionTransactionProof(
         session=db,
         sync_session_id=id(db.sync_session),
@@ -297,7 +464,16 @@ async def require_execution_prefix(db: AsyncSession, context: OrgContext) -> Non
     state = current_state(db)
     if state is None or state.lock_count:
         raise ExecutionProofError(PROOF_REQUIRED)
+    cursor = ExecutionLockCursor()
+    if state.room_command is not None:
+        captured, room_id, cursor = state.room_command
+        if (captured.tenant_id, captured.org_id, captured.user_id) != (
+            context.tenant_id,
+            context.org_id,
+            context.user_id,
+        ) or (isinstance(context, RoomExecutionContext) and context.room_id != room_id):
+            raise ExecutionProofError("execution_scope_expansion_denied")
     with db.no_autoflush:
-        organization = await lock_execution_prefix(db, ExecutionLockCursor(), context)
+        organization = await lock_execution_prefix(db, cursor, context)
     if organization.status != "active":
         raise unavailable()

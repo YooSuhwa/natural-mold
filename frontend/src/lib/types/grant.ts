@@ -9,8 +9,9 @@ export type ShareResourceType =
   | 'mcp_server'
   | 'credential'
   | 'workflow'
+  | 'room'
 export type GrantPrincipalType = 'user' | 'group' | 'organization'
-export type ShareLevel = 'consumer' | 'viewer' | 'editor' | 'manager'
+export type ShareLevel = 'consumer' | 'viewer' | 'editor' | 'manager' | 'member'
 export type AccessLevel = ShareLevel | 'owner' | 'governor'
 export type AccessSource = 'owner' | 'direct' | 'group' | 'organization' | 'governance'
 export type SharePermission = 'can_share' | 'can_revoke' | 'can_govern'
@@ -28,7 +29,7 @@ export interface PrincipalView extends PrincipalRef {
 export interface GrantCreate {
   principal: PrincipalRef
   level: ShareLevel
-  /** Agents with `consumer` only (10.2). */
+  /** Allowed for Room grants and the agent consumer level. */
   expires_at?: string | null
   /** D17: the caller saw the delegated account resources (`confirm_required`). */
   confirm_delegation?: boolean
@@ -41,6 +42,21 @@ export interface GrantView {
   expires_at: string | null
   granted_by: string | null
   granted_at: string
+}
+
+/** The Room grant is saved before its authorization projection is confirmed. */
+export interface GrantWriteResult extends GrantView {
+  projection_status?: 'pending' | 'confirmed'
+}
+
+export interface RoomGrantProjection {
+  grant_id: string
+  projection_status: 'pending' | 'confirmed' | 'denied'
+}
+
+export interface RoomGrantProjectionWatch {
+  grantId: string
+  grantedAt: string
 }
 
 export interface GrantList {

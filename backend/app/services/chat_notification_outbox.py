@@ -18,7 +18,7 @@ from app.authz.scoping import same_private_scope
 from app.config import settings
 from app.feature_settings import work_notices_permitted
 from app.models.chat_notification_outbox import ChatNotificationOutbox
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 
 logger = logging.getLogger(__name__)
@@ -52,21 +52,21 @@ async def _enqueue(db: AsyncSession, intent: _Transition) -> None:
 
     # Producers run in the transaction that owns the transition. Never persist a
     # recipient/resource pair from another scope, including when RLS is disabled.
-    source = (
-        await db.execute(
-            select(Conversation.source, ConversationRun.status)
-            .select_from(ConversationRun)
-            .join(Conversation, Conversation.id == ConversationRun.conversation_id)
-            .where(
-                Conversation.id == intent.conversation_id,
-                same_private_scope(Conversation, intent),
-                ConversationRun.id == intent.run_id,
-                same_private_scope(ConversationRun, intent),
-            )
+    source = await db.scalar(
+        select(Conversation.source)
+        .select_from(ConversationRun)
+        .join(Conversation, Conversation.id == ConversationRun.conversation_id)
+        .where(
+            Conversation.id == intent.conversation_id,
+            same_private_scope(Conversation, intent),
+            ConversationRun.id == intent.run_id,
+            same_private_scope(ConversationRun, intent),
         )
-    ).one_or_none()
+    )
     if source is None:
         raise ValueError("Work notification source does not match its recipient and conversation")
+    if source == ROOM_SOURCE:
+        return
     if not await work_notices_permitted(db, _recipient(intent), intent.kind):
         return
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert

@@ -145,5 +145,11 @@ async def test_regular_chat_completes_with_only_keyword_memory_after_embedding_o
         f"/api/conversations/{conversation_id}/ag-ui/stream",
         params={"runId": public_run_id},
     )
-    assert replay.status_code == 200 and answer in replay.text
+    assert replay.status_code == 200
+    events = [
+        json.loads(line[6:]) for line in replay.text.splitlines() if line.startswith("data: ")
+    ]
+    content = "".join(event["delta"] for event in events if event["type"] == "TEXT_MESSAGE_CONTENT")
+    assert content == answer
+    assert revoked not in content
     assert revoked not in replay.text

@@ -5,15 +5,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ExitResourceType = Literal["agent", "skill", "tool", "mcp_server", "credential"]
+ExitResourceType = Literal["agent", "skill", "tool", "mcp_server", "credential", "room"]
 ExitAction = Literal["transfer", "delete"]
 
 
 class OwnedResource(BaseModel):
     resource_type: str
     resource_id: UUID
-    name: str
-    archived: bool = False  # agents in the trash stay with their owner (10.7 "보관")
+    name: str | None
+    archived: bool = False
     transferable: bool = True
     blocked_by: dict[str, object] | None = None  # 409 transfer_blocked details, if any
     # The caller may move it now via E-01 transfer (``can_govern``); the removal itself

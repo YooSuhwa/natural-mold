@@ -9,6 +9,8 @@ from functools import partial
 from typing import Any
 
 from app.agent_runtime.langgraph_agent_stream_runner import execute_agent_stream_langgraph
+from app.agent_runtime.room_clock_approval import bind_run_clock, selected_clock_id
+from app.agent_runtime.room_text_surface import configure_room_text
 from app.agent_runtime.runtime.direct_stream_retry import (
     configured_attempts,
     direct_stream_retry_for,
@@ -26,6 +28,7 @@ from app.chat_recovery.identity import (
 )
 from app.config import settings
 from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.room_resume import require_room_resume
 from app.dependencies import CurrentUser
 from app.observability.conversation_privacy import conversation_trace_scope
 from app.schemas.conversation_graph_input import INBOX_INPUT_MARKER
@@ -101,6 +104,14 @@ async def prepare_owned_start(
             raise RunOwnershipLost("Mismatched continuation")
         async with _tenant_session(cfg.org_context) as session:
             run = await lock_run_fence(session, recovery_fence)
+            if cfg.room_controls_enabled and (room := cfg.room_execution) is not None:
+                from app.agent_runtime.room_news_connection import selected_room_news
+                from app.services.room_run_news_selection import bind_configured_room_news
+
+                bind_run_clock(run, selected_clock_id(cfg.tools_config), recovering=True)
+                await bind_configured_room_news(
+                    session, run, room, selected_room_news(cfg.tools_config), recovering=True
+                )
             configure_run_steering(run, cfg)
             if (
                 not run.recovery_runtime_digest
@@ -112,16 +123,22 @@ async def prepare_owned_start(
         return prepared_start.PreparedRunStart(run, True), cfg, input_payload
 
     conversation = WorkerConversationTarget(conversation_id, cfg.org_context)
-    input_payload, attachment_inputs = await worker_attr("_prepare_turn_attachment_inputs")(
-        run_id,
-        conversation,
-        cfg.model_id,
-        attachment_ids,
-        input_payload,
-        tag_input=moldy_source != "resume",
-    )
-    if attachment_inputs is not None:
-        cfg = dataclasses.replace(cfg, attachment_inputs=attachment_inputs)
+    if cfg.room_text_only:
+        if attachment_ids or moldy_source not in {"chat", "start", "resume"}:
+            raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+        if moldy_source == "resume":
+            require_room_resume(cfg, run_id, input_payload)
+    else:
+        input_payload, attachment_inputs = await worker_attr("_prepare_turn_attachment_inputs")(
+            run_id,
+            conversation,
+            cfg.model_id,
+            attachment_ids,
+            input_payload,
+            tag_input=moldy_source != "resume",
+        )
+        if attachment_inputs is not None:
+            cfg = dataclasses.replace(cfg, attachment_inputs=attachment_inputs)
     pinned = await worker_attr("_prepare_turn_guardrails")(
         run_id,
         conversation,
@@ -138,6 +155,16 @@ async def prepare_owned_start(
         tool_risk=pinned.tool_risk,
         conversation_gate=pinned.conversation_gate if cfg.run_path in {"chat", "channel"} else None,
     )
+    configure_room_text(cfg)
+    room_news = None
+    if cfg.room_controls_enabled:
+        from app.agent_runtime.room_news_connection import configure_room_news, selected_room_news
+        from app.agent_runtime.room_peer_tool import configure_room_peers, peer_target_stamp
+
+        async with _tenant_session(cfg.org_context) as session:
+            await configure_room_peers(session, cfg)
+            await configure_room_news(session, cfg)
+        room_news = selected_room_news(cfg.tools_config)
     transition = _transition_to_running
     if isinstance(cfg, AssistantGraphConfig | BuilderGraphConfig | WorkflowEditGraphConfig):
         transition = partial(_transition_to_running, require_owner_fence=True)
@@ -161,6 +188,13 @@ async def prepare_owned_start(
             ),
         )
 
+    if cfg.room_controls_enabled:
+        transition = partial(
+            transition,
+            room_clock_id=selected_clock_id(cfg.tools_config),
+            room_news=room_news,
+            room_peer_stamp=peer_target_stamp(cfg.org_context.tenant_id, cfg.room_peer_targets),
+        )
     with conversation_trace_scope(cfg, source=moldy_source):
         start = await prepared_start.start_owned_run(
             target,

@@ -29,6 +29,11 @@ class _Live:
         agents = [r for r in snapshot.resources if r.resource_type == "agent"]
         self.agents = {(a.org_id, a.id) for a in agents}
         self.archived_agents = {a.id for a in agents if a.archived_at is not None}
+        self.rooms = {
+            (r.org_id, r.id)
+            for r in snapshot.resources
+            if r.resource_type == "room" and r.deleted_at is None
+        }
         self.visible_models = {m.id for m in snapshot.models if m.is_visible}
 
     def principal(self, org: UUID, principal_type: str, principal_id: UUID) -> bool:
@@ -43,6 +48,8 @@ class _Live:
                 return True
 
     def grant(self, row: rows.GrantRow) -> bool:
+        if row.resource_type == "room" and (row.org_id, row.resource_id) not in self.rooms:
+            return False
         archived = (row.resource_type == "agent" and row.resource_id in self.archived_agents) or (
             row.principal_type == "agent" and row.principal_id in self.archived_agents
         )

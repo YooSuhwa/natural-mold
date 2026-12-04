@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.authz.org_context import OrgContext
 from app.config import settings
 from app.models.agent_subagent import AgentSubAgentLink
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_artifact import ConversationArtifact
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
@@ -64,7 +64,7 @@ async def _assert_hidden(client: AsyncClient, artifact_id: str) -> None:
     assert (await client.patch(item, json={"is_favorite": True})).status_code == 404
 
 
-@pytest.mark.parametrize("loss", ["parent_deleted", "delegation_removed"])
+@pytest.mark.parametrize("loss", ["parent_deleted", "parent_is_room", "delegation_removed"])
 async def test_artifact_reads_follow_job_authority_and_run_lineage(
     db: AsyncSession,
     delegation: Delegation,
@@ -142,6 +142,9 @@ async def test_artifact_reads_follow_job_authority_and_run_lineage(
 
     if loss == "parent_deleted":
         await db.execute(delete(Conversation).where(Conversation.id == parent_run.conversation_id))
+    elif loss == "parent_is_room":
+        parent = await db.get_one(Conversation, parent_run.conversation_id)
+        parent.source = ROOM_SOURCE
     else:
         edge = await db.get(AgentSubAgentLink, (job.parent_agent_id, agent_id))
         assert edge is not None

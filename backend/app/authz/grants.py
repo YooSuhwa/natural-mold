@@ -34,7 +34,7 @@ from app.authz.grant_completion import (
     complete_revocations,
     marker_refs,
 )
-from app.authz.grant_projection import change_ops, lock_object, org_scope
+from app.authz.grant_projection import change_ops, lock_object, lock_org_row, org_scope
 from app.authz.grant_validation import (
     GrantRequest,
     GrantTarget,
@@ -42,13 +42,20 @@ from app.authz.grant_validation import (
     check_request,
     check_target,
     desired_row,
+    invalid,
 )
 from app.authz.org_context import OrgContext
 from app.authz.outbox import OutboxRun, Sessions, TupleWriter, apply_now, enqueue
 from app.authz.revocations import finalize_revocations, record_revocation
+from app.authz.room_member_audit import room_member_granted, room_member_revoked
+from app.authz.service_core import AuthzDecisions
 from app.authz.tuple_loaders import grant_row
 from app.authz.tuple_rows import GrantRow
 from app.models.authz import AuthzRevocation, ResourceGrant
+from app.models.organization import Tenant
+from app.models.room import Room
+from app.schemas.room import RoomMemberRole
+from app.services.room_membership import reconcile_room_members
 
 __all__ = ["GrantChange", "GrantRequest", "GrantService", "GrantTarget"]
 
@@ -59,26 +66,65 @@ class GrantChange:
     outbox_ids: tuple[UUID, ...]
 
 
+async def _lock_room(db: AsyncSession, room_id: UUID, org_id: UUID, tenant_id: UUID) -> Room | None:
+    # Workers have no actor execution prefix. Match the tenant -> organization order
+    # of member removal even when all this worker does is expire a grant.
+    await db.execute(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update(read=True))
+    await lock_org_row(db, org_id)
+    return await db.scalar(
+        select(Room)
+        .where(Room.id == room_id, Room.org_id == org_id, Room.tenant_id == tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 class GrantService:
     def __init__(
         self,
         writer: TupleWriter | None = None,
         sessions: Sessions | None = None,
         *,
-        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        clock: Callable[[], datetime] | None = None,
+        authz: AuthzDecisions | None = None,
     ) -> None:
         self._writer = writer
         self._sessions = sessions
         self._clock = clock
+        self._authz = authz
+
+    def _now(self) -> datetime:
+        return self._clock() if self._clock is not None else datetime.now(UTC)
 
     async def grant(
-        self, db: AsyncSession, ctx: OrgContext, target: GrantTarget, request: GrantRequest
+        self,
+        db: AsyncSession,
+        ctx: OrgContext,
+        target: GrantTarget,
+        request: GrantRequest,
+        *,
+        reconcile_members: bool = True,
+        previous_room_role: RoomMemberRole | None = None,
     ) -> GrantChange:
-        """Insert the active grant, or change the active row of the same key in place."""
-        now = self._clock()
+        """Insert the grant or change the active row of the same key in place.
+
+        Compound room operations reconcile and audit the membership once, after all
+        component grants have changed. Each component keeps its generic grant audit.
+        """
         check_request(target, request)
-        await check_target(db, ctx, target)
-        await check_principal(db, ctx, request)
+        room = None
+        if target.resource_type == "room":
+            room = await _lock_room(db, target.resource_id, ctx.org_id, ctx.tenant_id)
+            if room is None or room.deleted_at is not None:
+                raise authorization_error("not_found")
+            if room.archived_at is not None:
+                raise invalid("archived")
+            if request.principal_type == "user" and room.user_id == request.principal_id:
+                raise invalid("owner")
+        else:
+            await check_target(db, ctx, target)
+        now = self._now()
+        await check_principal(db, ctx, request, resource_type=target.resource_type)
         existing = await _active(db, target, request)
         if existing is not None and existing.org_id != ctx.org_id:
             raise authorization_error("conflict")  # another organization's grant: never touched
@@ -109,16 +155,29 @@ class GrantService:
         if marker is not None and not ids:
             await finalize_revocations(db, [marker.id], now=now)
         await audit_grant(db, ctx.user_id, _grant_action(request, before), grant, before)
+        if room is not None and reconcile_members:
+            await reconcile_room_members(db, room, now=now, authz=self._authz)
+            await room_member_granted(
+                db, room, ctx.user_id, grant, before=before, previous_role=previous_room_role
+            )
         return GrantChange(grant, tuple(ids))
 
     async def revoke(
-        self, db: AsyncSession, ctx: OrgContext, grant_id: UUID, *, audit: AuditExtra = None
+        self,
+        db: AsyncSession,
+        ctx: OrgContext,
+        grant_id: UUID,
+        *,
+        audit: AuditExtra = None,
+        reconcile_members: bool = True,
     ) -> GrantChange:
         """8.6 steps 1-2 in the caller's transaction; step 3 runs when the deletes land."""
         found = await db.get(ResourceGrant, grant_id, populate_existing=True)
         if found is None or found.org_id != ctx.org_id or found.state != "active":
             raise authorization_error("not_found")
-        change = await self._close(db, found, ctx.user_id, audit)
+        change = await self._close(
+            db, found, ctx.user_id, audit, reconcile_members=reconcile_members
+        )
         if change is None:
             raise authorization_error("conflict")
         return change
@@ -140,7 +199,7 @@ class GrantService:
         longer expired) returns ``None`` and the caller rolls back.
         """
         found = await db.get(ResourceGrant, grant_id, populate_existing=True)
-        if found is None or not _expired(found, self._clock()):
+        if found is None or not _expired(found, self._now()):
             return None
         return await self._close(db, found, None)
 
@@ -152,9 +211,22 @@ class GrantService:
         extra: AuditExtra = None,
         *,
         system: bool = False,
+        reconcile_members: bool = True,
     ) -> GrantChange | None:
         """Marker, ``revoking`` and per-key deletes; ``None`` = closed meanwhile (roll back)."""
-        now = self._clock()
+        room = None
+        if found.resource_type == "room":
+            room = await _lock_room(db, found.resource_id, found.org_id, found.tenant_id)
+        now = self._now()
+        if found.resource_type == "room":
+            # A renewal or revoke may have committed while this caller waited for the room.
+            # A superseded expiry must leave neither a marker nor a closed period.
+            current = await db.get(ResourceGrant, found.id, populate_existing=True)
+            if current is None or current.state != "active":
+                return None
+            if actor is None and not system and not _expired(current, now):
+                return None
+            found = current
         await _record(db, found)
         scope = org_scope(found.resource_type, found.grant_kind, found.principal_type, found.org_id)
         await lock_object(db, found.resource_type, found.resource_id, org_id=scope)
@@ -177,6 +249,11 @@ class GrantService:
         action = audit_actions.DELEGATION_REVOKE if delegation else audit_actions.GRANT_REVOKE
         action = audit_actions.GRANT_EXPIRE if actor is None and not system else action
         await audit_grant(db, actor, action, grant, extra=extra)
+        if room is not None and reconcile_members:
+            await reconcile_room_members(db, room, now=now, authz=self._authz)
+            await room_member_revoked(
+                db, room, actor, grant, expired=action == audit_actions.GRANT_EXPIRE, extra=extra
+            )
         return GrantChange(grant, tuple(ids))
 
     async def list_grants(
@@ -199,7 +276,13 @@ class GrantService:
         """Call after commit (8.6 item 2); never raises, failures stay for the worker."""
         if self._writer is None or self._sessions is None:
             return OutboxRun()
-        return await apply_now(self._sessions, self._writer, change.outbox_ids, now=self._clock())
+        return await apply_now(
+            self._sessions,
+            self._writer,
+            change.outbox_ids,
+            now=self._clock() if self._clock is not None else None,
+            authz=self._authz,
+        )
 
 
 async def _active(

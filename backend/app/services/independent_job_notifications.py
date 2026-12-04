@@ -13,7 +13,7 @@ from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate, same_private_scope
 from app.database import platform_session, tenant_session
 from app.exceptions import AppError
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.independent_chat_job import IndependentChatJob
 from app.services.independent_job_runs import current_job_run
@@ -56,6 +56,7 @@ async def job_can_receive(db: AsyncSession, job: IndependentChatJob, context: Or
     parent = await db.scalar(
         select(Conversation.id).where(
             Conversation.id == job.parent_conversation_id,
+            Conversation.source != ROOM_SOURCE,
             private_scope_predicate(Conversation, context),
         )
     )

@@ -68,11 +68,13 @@ async def test_every_d07_route_declares_a_non_legacy_policy():
         for module in routers
         for route in module.router.routes
     }
-    assert len(kinds) == 22
+    assert len(kinds) == 24
+    assert kinds["GET /api/builder/{session_id}/room-return"] == "PRIVATE"
     assert {k: kind for k, kind in kinds.items() if kind in (None, "LEGACY")} == {}
     assert kinds["POST /api/builder"] == "CAP"
     assert kinds["PUT /api/builder/{session_id}/conversation"] == "PRIVATE"
     assert kinds["GET /api/agents/{agent_id}/usage"] == "RES"
+    assert kinds["GET /api/rooms/{room_id}/usage"] == "RES"
     assert {kinds[f"POST /api/auth/{p}"] for p in ("login", "register", "refresh")} == {"PUBLIC"}
 
 

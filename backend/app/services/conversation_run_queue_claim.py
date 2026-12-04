@@ -13,6 +13,7 @@ from app.authz.conversation_run_scope import owned_run_predicate
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_query
+from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
 from app.conversation_gate.decisions import GateRejected
 from app.conversation_runs import automatic as inbox_runs
@@ -38,6 +39,7 @@ from app.services.conversation_run_queue_mutations import (
     require_queue_executable,
 )
 from app.services.conversation_run_steer_branch import pin_steer_continuation
+from app.services.room_queue_binding import bind_room_queue_run, room_conversation_busy
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,11 +60,15 @@ async def claim_next_input(
     try:
         agent_id = await require_queue_executable(db, conversation_id, context)
     except (HTTPException, AppError) as exc:
+        if isinstance(context, RoomExecutionContext):
+            raise
         if await stop_reservations_on_denial(db, conversation_id, context, exc):
             await db.commit()
         raise
     denial = await queue_dispatch_denial(context, agent_id)
     if denial is not None:  # the input stays pending; a definite denial pauses (F-08)
+        if isinstance(context, RoomExecutionContext):
+            raise denial
         stopped = await stop_reservations_on_denial(db, conversation_id, context, denial)
         paused = await pause_blocked_queue(db, conversation_id, agent_id, context, denial)
         if stopped or paused:
@@ -74,6 +80,8 @@ async def claim_next_input(
         context=context,
     )
     if conversation.queue_paused:
+        return None
+    if isinstance(context, RoomExecutionContext) and await room_conversation_busy(db, context):
         return None
     active = await conversation_run_service.get_active_run(
         db,
@@ -115,6 +123,7 @@ async def claim_next_input(
     # the parent's runs are counted where they start.
     capped = (
         settings.inbox_agent_sources_enabled
+        and not isinstance(context, RoomExecutionContext)
         and conversation.source != INDEPENDENT_JOB_SOURCE
         and await inbox_runs.limit_reached(db, conversation_id, context)
     )
@@ -126,6 +135,11 @@ async def claim_next_input(
             ConversationRunInput.conversation_id == conversation_id,
             owned_input_predicate(context),
             ConversationRunInput.status == "pending",
+            *(
+                (ConversationRunInput.id == context.input_id,)
+                if isinstance(context, RoomExecutionContext)
+                else ()
+            ),
             *((~inbox_runs.automatic_input(),) if capped else ()),
         )
         .order_by(
@@ -146,6 +160,8 @@ async def claim_next_input(
             db, queued, context, conversation_source=conversation.source
         )
     except GateRejected:
+        if isinstance(context, RoomExecutionContext):
+            raise
         # Keep an unchecked legacy row out of execution after protection is activated.
         conversation.queue_paused = True
         conversation.queue_paused_at = utc_now_naive()
@@ -210,7 +226,12 @@ async def claim_next_input(
         },
     )
     try:
-        accepted = await admit_chat_execution(db, request)
+        if isinstance(context, RoomExecutionContext):
+            from app.services.agent_execution_acceptance import admit_room_input_execution
+
+            accepted = await admit_room_input_execution(db, context)
+        else:
+            accepted = await admit_chat_execution(db, request)
     except AppError as exc:
         if not automatic or exc.status != 429:
             raise
@@ -241,4 +262,6 @@ async def claim_next_input(
     queued.claimed_at = utc_now_naive()
     queued.revision += 1
     await db.flush()
+    if isinstance(context, RoomExecutionContext):
+        await bind_room_queue_run(db, context, run, input_id=queued.id)
     return ClaimedConversationInput(input=queued, run=run)

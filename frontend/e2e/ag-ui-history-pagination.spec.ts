@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { ONBOARDING_DISMISSED_FLAG, SUPER_USER_WELCOMED_FLAG } from '../src/lib/auth/session-flags'
 import { API_BASE, apiDeleteOk, apiGetJson, apiPostJson, expect, loginApi, test } from './fixtures'
-import { SCRIPTED_MODEL, SCRIPTED_PROVIDER } from './langgraph-v3-helpers'
+import { SCRIPTED_MODEL, SCRIPTED_PROVIDER, sendMessageForRun, waitForRunStatus } from './langgraph-v3-helpers'
 
 test.skip(process.env.PW_SKIP_BACKEND === '1', 'Requires the FastAPI backend')
 
@@ -148,6 +148,16 @@ test('opens short and long histories and restores every message across history p
         await expect(users.first()).toContainText(prompt(1))
         await expect(users).toHaveCount(100)
         await expect(page.getByRole('search').getByText(/^1\/[1-9]\d*$/)).toBeVisible()
+        await search.press('Escape')
+        await expect(search).toBeHidden()
+        const assistants = page.locator('[data-moldy-message-role="assistant"]')
+        await assistants.last().scrollIntoViewIfNeeded()
+        const next = 'Continue after reading the history'
+        const run = await sendMessageForRun(page, conversation.id, next)
+        await waitForRunStatus(request, conversation.id, run, 'completed')
+        await expect(users.last()).toContainText(next)
+        await expect(assistants).toHaveCount(101)
+        await expect(assistants.last()).toBeInViewport()
       } finally {
         await page.close()
       }

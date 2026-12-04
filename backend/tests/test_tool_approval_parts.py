@@ -491,6 +491,38 @@ def test_delegation_gets_an_entry_only_when_a_child_asks() -> None:
     assert _apply(asks, children=children).auto_parts == {}
 
 
+def test_conditional_delegation_uses_both_rules_for_the_actual_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company_rule = {
+        "all": [{"source": "args", "path": "/description", "op": "eq", "value": "publish"}]
+    }
+    plan = ToolApprovalPlan(
+        "chat",
+        settings=_settings(**{CHILD.key: {"mode": "when", "rule": RULE}}),
+        company=_company(
+            tools={
+                CHILD.key: _policy(
+                    allowed_modes=["when", "always"], default_mode="when", rule=company_rule
+                )
+            }
+        ),
+    )
+    decision = plan.decide_child(CHILD)
+    assert decision.kind == "when"
+    assert decision.for_arguments({"to": "team@corp.com"}) == "ask"
+    assert decision.for_arguments({"description": "publish"}) == "ask"
+    assert decision.for_arguments({"description": "research"}) == "auto"
+
+    def unreadable(*_args: Any) -> bool:
+        raise ValueError("unreadable rule")
+
+    monkeypatch.setattr(tool_modes, "holds", unreadable)
+    assert decision.for_arguments({"description": "research"}) == "ask"
+    disabled = ToolApprovalPlan("chat", company=_company(tools={CHILD.key: _policy(enabled=False)}))
+    assert disabled.decide_child(CHILD).for_arguments({}) == "hidden"
+
+
 def test_a_guardrail_rule_still_asks_for_a_skill_that_runs_without_asking() -> None:
     rules = RuleSet(
         "company:approval",

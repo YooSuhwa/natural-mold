@@ -30,6 +30,7 @@ async def lock_maintenance_conversation(
                 Conversation.user_id,
                 Conversation.org_id,
                 Conversation.tenant_id,
+                Conversation.source,
                 raiseload=True,
             )
         )

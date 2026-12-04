@@ -7,13 +7,16 @@ reverse import from the implementation boundary.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from sqlalchemy import select
 
 from app.agent_runtime.memory_paths import memory_access
+from app.agent_runtime.room_call_guard import RoomCallGuard, room_candidate
 from app.agent_runtime.runtime import memory_context
 from app.agent_runtime.runtime.connection_guard import with_connection_guard
 from app.agent_runtime.runtime.direct_stream_retry import (
@@ -27,7 +30,8 @@ from app.agent_runtime.runtime.model_refusal import (
     ProviderRefusalMiddleware,
     RefusalAwareFallbackMiddleware,
     RefusalNoticeMiddleware,
-    load_refusal_retry,
+    RefusalRetry,
+    retry_from_settings,
 )
 from app.agent_runtime.runtime.shared_memo import memo_governed, memo_proposals_enabled
 from app.agent_runtime.runtime.usage_guard import with_usage_guard
@@ -37,12 +41,15 @@ from app.agent_runtime.runtime_policy_capabilities import STORED_RESERVED_TOOL_N
 from app.agent_runtime.runtime_preparation_support import RuntimePreparationBindings
 from app.agent_runtime.tools.memory import build_memory_search_tool
 from app.approvals.tool_modes import legacy_always_from
+from app.config import settings
 from app.guardrails.legacy import covered_by_guardrails
 from app.guardrails.refusal_audit import record_refusal_resend
 from app.guardrails.run import effective_rules
 from app.guardrails.tool_risk import skills_on
 from app.tools.keys import builtin_key
 from app.tools.risk import unattended_interrupt_policy
+
+logger = logging.getLogger(__name__)
 
 _SHARED_MEMO_READ_ONLY = (
     "## 공유 메모\n"
@@ -56,6 +63,22 @@ _SHARED_MEMO_PROPOSE = (
 _STORED_FILESYSTEM_INTERRUPT_NAMES = frozenset(
     {"delete", "execute", "execute_in_skill", "shell", "write_file", "edit_file"}
 )
+
+
+async def load_refusal_retry(cfg: AgentConfig) -> RefusalRetry:
+    """The run's company policy; ``off`` when it cannot be read."""
+    try:
+        from app.agent_runtime.runtime.shared_memo import memory_session
+        from app.models.organization import Tenant
+
+        async with memory_session(None, cfg) as session:
+            stored_settings = await session.scalar(
+                select(Tenant.settings).where(Tenant.id == cfg.org_context.tenant_id)
+            )
+        return retry_from_settings(stored_settings)
+    except Exception:  # noqa: BLE001 — without the answer a refusal is simply not resent
+        logger.warning("model refusal retry policy load failed", exc_info=True)
+        return RefusalRetry()
 
 
 def stored_interrupt_policy(
@@ -107,11 +130,19 @@ async def prepare_runtime_components_impl(
     system_prompt = bindings.system_prompt_with_temporal_context(cfg.system_prompt)
     stored_policy = cfg.runtime_policy.source == "stored"
     filesystem_mode = cfg.runtime_policy.effective.filesystem.mode
-    if not stored_policy or filesystem_mode == "artifact_write":
+    if not cfg.room_text_only and (not stored_policy or filesystem_mode == "artifact_write"):
         system_prompt += "\n\n" + bindings.artifact_file_instruction_prompt(cfg.thread_id)
-    if include_ask_user and not is_trigger_mode:
+    if include_ask_user and not is_trigger_mode and not cfg.room_text_only:
         system_prompt += "\n\n" + bindings.interactive_tool_instruction_prompt()
     model_candidates = bindings.build_model_candidates(cfg)
+    room_guard = RoomCallGuard.for_config(cfg)
+    if room_guard:
+        model_candidates = [
+            room_candidate(
+                room_guard, cfg, candidate, index=getattr(candidate, "_moldy_candidate_index", i)
+            )
+            for i, candidate in enumerate(model_candidates)
+        ]
     model = model_candidates[0]
     mark_timing("model_ms")
 
@@ -218,14 +249,22 @@ async def prepare_runtime_components_impl(
         # The old PII middleware steps aside where the guardrail checks the same value.
         and not covered_by_guardrails(config, rules)
     ]
+    if room_guard is not None:
+        from app.agent_runtime.room_auxiliary_models import room_auxiliary_models
+
+        room_models = await room_auxiliary_models(filtered_middleware, cfg, room_guard)
+    else:
+        room_models = None
     resolved_middleware = bindings.with_moderation_clients(
         bindings.resolve_middleware_model_params(
             filtered_middleware,
             cfg.provider_api_keys or {},
             # The run carries only this agent's key; it belongs to this model route.
             base_urls={cfg.provider: cfg.base_url},
+            **({"room_models": room_models} if room_models is not None else {}),
         ),
         cfg,
+        **({"room_models": room_models} if room_models is not None else {}),
     )
     middleware = (
         []
@@ -281,6 +320,9 @@ async def prepare_runtime_components_impl(
 
     skills_sources: list[str] | None = None
     if cfg.agent_skills:
+        execute_skills = not stored_policy and (
+            cfg.room_execution is None or settings.skill_sandbox_enabled
+        )
         skill_ctx = bindings.build_skill_runtime_context(
             cfg,
             data_dir=bindings.data_dir,
@@ -288,12 +330,13 @@ async def prepare_runtime_components_impl(
         )
         if (
             not stored_policy
+            and cfg.room_execution is None
             and not is_trigger_mode
             and cfg.run_path == "chat"
             and cfg.usage_root_agent_id is None
         ):
             skill_ctx.goal_sandbox_run_id = run_id
-        if cfg.user_id and not stored_policy:
+        if cfg.user_id and execute_skills:
             async with bindings.runtime_db_session_factory(cfg.org_context) as runtime_db:
                 await bindings.resolve_runtime_credentials(skill_ctx, db=runtime_db, cfg=cfg)
             bindings.add_skill_secrets_to_run(skill_ctx, cfg)
@@ -303,7 +346,7 @@ async def prepare_runtime_components_impl(
             else f"/runtime/{cfg.thread_id}/skills/"
         )
         skills_sources = [skills_virtual_prefix]
-        if stored_policy:
+        if not execute_skills:
             system_prompt += (
                 "\n\n## 스킬 사용 규칙\n"
                 "스킬을 사용할 때는 반드시 read_file 도구로 SKILL.md를 먼저 읽고 "
@@ -414,7 +457,17 @@ async def prepare_runtime_components_impl(
         )
 
     if include_ask_user and not is_trigger_mode:
-        langchain_tools.append(bindings.ask_user_tool)
+        from app.agent_runtime.tools.room_question import room_ask_user
+        from app.conversation_gate.room_question_fields import room_question_runtime_enabled
+
+        if not cfg.room_text_only:
+            langchain_tools.append(bindings.ask_user_tool)
+        elif cfg.room_controls_enabled and room_question_runtime_enabled(cfg.conversation_gate):
+            langchain_tools.append(room_ask_user)
+            from app.agent_runtime.room_peer_tool import RoomPeerTool
+
+            if peer := RoomPeerTool.for_config(cfg):
+                langchain_tools.append(peer)
 
     interrupt_on = bindings.build_interrupt_on_policy(
         cfg.middleware_configs,
@@ -436,6 +489,12 @@ async def prepare_runtime_components_impl(
     )
     middleware = with_connection_guard(middleware, cfg, langchain_tools, mode=mode)
     middleware = await with_usage_guard(middleware, cfg)
+    if room_guard:
+        from app.agent_runtime.room_credentials import room_actor_policy
+
+        # Skills resolve their concrete credential bindings after model construction.
+        room_guard.policy = room_actor_policy(cfg)
+        middleware.append(room_guard)
     if include_agent_memory_file and (cfg.goal_context or cfg.goal_followup):
         middleware.append(
             GoalRunMiddleware(

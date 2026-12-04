@@ -1,7 +1,7 @@
 """Monotonic lock cursor for the canonical execution lock order (parent Task 10).
 
 ``Tenant -> sorted Organization -> owner TenantMember -> owner OrganizationMember
--> User KEY SHARE -> sorted Agent lifecycle -> Trigger -> Deployment ->
+-> User KEY SHARE -> Room (room work only) -> sorted Agent lifecycle -> Trigger -> Deployment ->
 Conversation -> Run -> Input -> envelope -> queue``. A class may be skipped but
 never revisited; within a repeatable class resources are acquired in ascending
 UUID-byte order. Run/Input/envelope/queue rows are only ever locked under the
@@ -28,17 +28,18 @@ class LockClass(IntEnum):
     TENANT_MEMBER = 2
     ORGANIZATION_MEMBER = 3
     USER = 4
-    AGENT_LIFECYCLE = 5
-    TRIGGER = 6
-    DEPLOYMENT = 7
-    CONVERSATION = 8
-    RUN = 9
-    INPUT = 10
-    ENVELOPE = 11
-    QUEUE = 12
-    RUN_CAPACITY = 13
+    ROOM = 5
+    AGENT_LIFECYCLE = 6
+    TRIGGER = 7
+    DEPLOYMENT = 8
+    CONVERSATION = 9
+    RUN = 10
+    INPUT = 11
+    ENVELOPE = 12
+    QUEUE = 13
+    RUN_CAPACITY = 14
     # Instructions for a run. Like every class from RUN on, it may follow any of them.
-    STEER = 14
+    STEER = 15
 
 
 class ExecutionProofError(PermissionError):

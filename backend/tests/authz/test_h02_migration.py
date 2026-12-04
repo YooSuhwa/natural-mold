@@ -77,7 +77,12 @@ def test_revision_chain_and_kinds_match_the_model() -> None:
     assert (*i24._KINDS_BEFORE, *i24._NEW_KINDS) == i33._KINDS_BEFORE
     assert (*i33._KINDS_BEFORE, *i33._NEW_KINDS) == i47._KINDS_BEFORE
     assert i47._NEW_KINDS == ("chat_goal.completed", "chat_goal.blocked", "chat_task.completed")
-    assert (*i47._KINDS_BEFORE, *i47._NEW_KINDS) == NOTIFICATION_KINDS
+    room_kinds = (*i47._KINDS_BEFORE, *i47._NEW_KINDS)
+    for revision in ("i85_room_notifications", "i86_room_work_notices", "i87_room_proposal_notice"):
+        addition = _later(revision)
+        assert room_kinds == addition._BEFORE
+        room_kinds = (*room_kinds, *addition._ROOM)
+    assert room_kinds == NOTIFICATION_KINDS
 
 
 def _later(name: str) -> Any:

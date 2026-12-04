@@ -145,6 +145,20 @@ tuples:
   - { user: user:dave, relation: consumer, object: workflow:intake }
   - { user: user:carol, relation: editor, object: workflow:intake }
   - { user: user:eve, relation: consumer, object: workflow:intake }
+  - { user: organization:acme, relation: org, object: room:design }
+  - { user: user:bob, relation: owner, object: room:design }
+  - { user: user:manager, relation: member, object: organization:acme }
+  - { user: user:manager, relation: manager, object: room:design }
+  - { user: user:carol, relation: editor, object: room:design }
+  - { user: group:hr#member, relation: member, object: room:design }
+  # 다른 조직·회사의 잔존 튜플은 룸에 접근할 수 없어야 한다.
+  - { user: user:sam, relation: manager, object: room:design }
+  - { user: user:eve, relation: member, object: room:design }
+  - { user: organization:acme, relation: org, object: room:budget }
+  - { user: user:bob, relation: owner, object: room:budget }
+  - { user: user:alice, relation: member, object: room:budget }
+  - { user: organization:acme, relation: org, object: agent:room-reviewer }
+  - { user: user:bob, relation: owner, object: agent:room-reviewer }
 
 tests:
   - name: 조직 역할과 기능 권한
@@ -198,6 +212,111 @@ tests:
       - user: user:eve
         object: workflow:intake
         assertions: { can_run: false }
+  - name: 룸의 생성·참여·관리 권한
+    check:
+      - user: user:carol
+        object: organization:acme
+        assertions: { can_create_room: true }
+      - user: user:dave
+        object: organization:acme
+        assertions: { can_create_room: true }
+      - user: user:bob
+        object: room:design
+        assertions: { can_view: true, can_manage_members: true, can_govern: true }
+      - user: user:manager
+        object: room:design
+        assertions: { can_view: true, can_post: true, can_request: true, can_edit_room: true, can_share: true, can_revoke: true, can_manage_members: true, can_manage_agents: true, can_manage_work: true, can_moderate: true, can_delete: true, can_archive: true, can_govern: false }
+      - user: user:carol
+        object: room:design
+        assertions: { can_view: true, can_post: true, can_request: true, can_edit_room: true, can_share: false, can_revoke: false, can_manage_members: false, can_manage_agents: false, can_manage_work: false, can_moderate: false, can_delete: false, can_archive: false, can_govern: false }
+      - user: user:dave
+        object: room:design
+        assertions: { can_view: true, can_post: true, can_request: true, can_edit_room: false, can_share: false, can_manage_members: false }
+      - user: user:dave
+        object: agent:room-reviewer
+        assertions: { can_run: false }
+      - user: user:sam
+        object: room:design
+        assertions: { can_view: false, can_post: false, can_manage_agents: false, can_archive: false, can_delete: false, can_govern: false }
+      - user: user:eve
+        object: room:design
+        assertions: { can_view: false, can_post: false, can_request: false }
+      - user: user:eve
+        object: organization:acme
+        assertions: { can_create_room: false }
+    list_objects:
+      - user: user:dave
+        type: room
+        assertions: { can_view: [room:design], can_manage_work: [] }
+  - name: 조직·회사 관리와 별도로 부여한 룸 참여 권한
+    check:
+      - user: user:tara
+        object: organization:acme
+        assertions: { can_create_room: false }
+      - user: user:tara
+        object: room:design
+        assertions: { can_govern: true, can_delete: true, can_archive: true, can_revoke: true, can_view: false, can_request: false, can_post: false, can_manage_work: false }
+      - user: user:alice
+        object: room:design
+        assertions: { can_govern: true, can_archive: true, can_revoke: true, can_view: false, can_share: false, can_moderate: false }
+      - user: user:alice
+        object: room:budget
+        assertions: { can_govern: true, can_view: true, can_post: true, can_manage_agents: false, can_moderate: false }
+    list_objects:
+      - user: user:alice
+        type: room
+        assertions: { can_view: [room:budget], can_govern: [room:design, room:budget] }
+  - name: 룸 권한 만료와 유지되는 그룹 멤버십
+    tuples:
+      - { user: organization:acme, relation: org, object: room:temporary }
+      - user: user:dave
+        relation: editor
+        object: room:design
+        condition:
+          name: non_expired_grant
+          context: { grant_time: "2026-12-03T00:00:00Z", grant_duration: 24h }
+      - user: group:hr#member
+        relation: manager
+        object: room:temporary
+        condition:
+          name: non_expired_grant
+          context: { grant_time: "2026-12-03T00:00:00.123456Z", grant_duration: 24h }
+      - user: user:carol
+        relation: member
+        object: room:temporary
+        condition:
+          name: non_expired_grant
+          context: { grant_time: "2026-12-03T00:00:00Z", grant_duration: 24h }
+    check:
+      - user: user:dave
+        object: room:design
+        context: { current_time: "2026-12-03T23:59:59Z" }
+        assertions: { can_view: true, can_edit_room: true }
+      - user: user:dave
+        object: room:design
+        context: { current_time: "2026-12-04T00:00:00Z" }
+        assertions: { can_view: true, can_edit_room: false }
+      - user: user:dave
+        object: room:temporary
+        context: { current_time: "2026-12-04T00:00:00.123455Z" }
+        assertions: { can_post: true, can_manage_members: true }
+      - user: user:dave
+        object: room:temporary
+        context: { current_time: "2026-12-04T00:00:00.123456Z" }
+        assertions: { can_view: false, can_post: false, can_manage_members: false }
+      - user: user:carol
+        object: room:temporary
+        context: { current_time: "2026-12-03T23:59:59Z" }
+        assertions: { can_view: true }
+      - user: user:carol
+        object: room:temporary
+        context: { current_time: "2026-12-04T00:00:00Z" }
+        assertions: { can_view: false }
+    list_objects:
+      - user: user:dave
+        type: room
+        context: { current_time: "2026-12-04T00:00:00.123456Z" }
+        assertions: { can_view: [room:design] }
   - name: 기간 한정 실행 권한
     check:
       - user: user:carol

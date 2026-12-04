@@ -32,11 +32,28 @@ class BuilderStatus(enum.StrEnum):
 # ---------------------------------------------------------------------------
 
 
+class BuilderRoomOrigin(BaseModel):
+    room_id: uuid.UUID
+    task_id: uuid.UUID
+
+
+class BuilderRoomReturn(BuilderRoomOrigin):
+    request_id: uuid.UUID
+    agent_id: uuid.UUID | None
+    open: bool
+    own_request: bool
+    message_id: uuid.UUID
+    message: str | None
+    confirmation_key: uuid.UUID | None = None
+    new_work_key: uuid.UUID | None = None
+
+
 class BuilderStartRequest(BaseModel):
     """POST /api/builder — 빌드 세션 시작 요청."""
 
     user_request: str = Field(..., min_length=1, max_length=2000)
     client_request_id: uuid.UUID | None = None
+    room_origin: BuilderRoomOrigin | None = None
 
 
 class _BuilderSessionDetails(BaseModel):
@@ -44,6 +61,7 @@ class _BuilderSessionDetails(BaseModel):
 
     id: uuid.UUID
     status: BuilderStatus
+    has_room_return: bool = False
     current_phase: int = 0
     user_request: str
     intent: AgentCreationIntent | None = None

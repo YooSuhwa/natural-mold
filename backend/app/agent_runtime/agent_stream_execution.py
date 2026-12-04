@@ -27,6 +27,7 @@ from app.agent_runtime.run_start_events import excluded_capabilities_of
 from app.agent_runtime.runtime_config import AgentConfig
 from app.agent_runtime.stream_dispatch_guard import guard_stream_config
 from app.agent_runtime.streaming import StreamErrorRecord
+from app.conversation_gate.decisions import GateReason, GateRejected
 from app.guardrails.checkpoint_input import protect_checkpoint_input
 from app.observability.langfuse import LangfuseTraceRecord
 
@@ -122,6 +123,10 @@ async def _stream_with_secrets(
     langfuse try/finally inside an extra indentation level.
     """
 
+    # Product Room text is checked and projected only by the native protocol stream.
+    if cfg.room_text_only:
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+
     # stream_input이 ``_USE_PREPPED_LC_MESSAGES`` sentinel이면 변환된 lc_messages를
     # 그대로 입력으로 사용 (execute path). 빈 리스트는 None으로 폴백 — LangGraph
     # time-travel resume 모드.
@@ -158,12 +163,13 @@ async def _stream_with_secrets(
     )
     try:
         with activation:
+            input_rate, output_rate = cfg.stream_token_rates
             async for chunk in stream_attr("stream_agent_response")(
                 agent,
                 actual_input,
                 config,
-                cost_per_input_token=cfg.cost_per_input_token,
-                cost_per_output_token=cfg.cost_per_output_token,
+                cost_per_input_token=input_rate,
+                cost_per_output_token=output_rate,
                 usage_sink=usage_sink,
                 trace_sink=trace_sink,
                 msg_id_sink=msg_id_sink,

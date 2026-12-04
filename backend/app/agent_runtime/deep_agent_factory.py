@@ -486,6 +486,21 @@ def build_agent_impl(
                 middleware=list(compatible_middleware),
                 subagents=compatible_subagents,
             )
+    from app.agent_runtime.room_clock_approval import settle_room_clock
+    from app.agent_runtime.tools.room_question import is_room_question_tool
+    from app.conversation_gate.room_news_approval import settle_room_news
+
+    # Preserve a configured approval requirement. Such a tool cannot produce the
+    # protected Room question that its requester is authorized to answer.
+    if interrupt_on is True or isinstance(interrupt_on, dict) and interrupt_on.get("ask_user"):
+        tools = [tool for tool in tools if not is_room_question_tool(tool)]
+    tools, interrupt_on, room_clock_approved = settle_room_clock(
+        conversation_gate, tools, interrupt_on
+    )
+    tools, interrupt_on, room_news_approved = settle_room_news(
+        conversation_gate, tools, interrupt_on
+    )
+    if prepared_task_middleware is None or room_news_approved:
         # The guarded approval step asks what the steps above settled, not the first draft.
         compatible_middleware = settle_connection_guard_approval(
             compatible_middleware, interrupt_on=interrupt_on, permissions=permissions
@@ -493,19 +508,17 @@ def build_agent_impl(
     # A prepared task interceptor may execute a child without calling the next wrapper.
     # Put the goal restriction ahead of it and of application tool emulators in both graphs.
     compatible_middleware = place_goal_restrictions(middleware or (), compatible_middleware)
-    # Recovery-aware graphs are built inside the worker's fenced scope. Keeping this
-    # last puts tool receipts inside the existing guardrail and connection checks.
+    # Ordinary graphs are built inside the worker's fence. Prepared Room graphs are
+    # compiled before the claim and journal at their admitted leaf and child dispatch.
     if prepared_task_middleware is None:
         from app.agent_runtime.recovery_tool_middleware import with_recovery_fence
+        from app.agent_runtime.room_call_guard import guard_room_children
 
         compatible_middleware, compatible_subagents = with_recovery_fence(
             compatible_middleware, compatible_subagents
         )
-    if conversation_gate is not None and (
-        conversation_gate.mode == "enforce"
-        or conversation_gate.mode == "observe"
-        and conversation_gate.minimums
-    ):
+        compatible_subagents = guard_room_children(compatible_middleware, compatible_subagents)
+    if conversation_gate is not None and conversation_gate.text_only_model:
         compatible_middleware = text_model_stack(compatible_middleware, conversation_gate, guard)
         if memory is not None and not any(
             item.name == "MemoryMiddleware" for item in compatible_middleware
@@ -527,7 +540,7 @@ def build_agent_impl(
     # Structured output (workflow W0) is passed only when asked for, so factories and
     # test doubles that predate it keep their signature.
     extra: dict[str, Any] = {} if response_format is None else {"response_format": response_format}
-    return bindings.create_deep_agent(
+    graph = bindings.create_deep_agent(
         **extra,
         model=model,
         tools=tools,
@@ -543,3 +556,8 @@ def build_agent_impl(
         name=name,
         subagents=cast(Sequence[_DeepAgentSubagent], compatible_subagents),
     )
+    if room_clock_approved:
+        graph._moldy_room_datetime_approval = True  # noqa: SLF001 - consumed by the bound saver
+    if room_news_approved:
+        graph._moldy_room_news_approval = True  # noqa: SLF001 - checked on the compiled graph
+    return graph

@@ -6,6 +6,15 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 
+class RoomUsageResponse(BaseModel):
+    """The viewer's own bills in one room, including costs awaiting reconciliation."""
+
+    priced_usd: Decimal
+    unpriced_count: int
+    pending_count: int
+    total_tokens: int
+
+
 class TokenUsageResponse(BaseModel):
     agent_id: uuid.UUID
     period: str

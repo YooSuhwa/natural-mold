@@ -10,42 +10,21 @@ still reads what the person typed.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from collections.abc import Sequence
 
-from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain_core.messages import AnyMessage, HumanMessage
+from langchain_core.messages import AnyMessage
+
+from app.agent_runtime.runtime.root_context import RootContextMiddleware, with_context
 
 RECALL_MESSAGE_NAME = "moldy_recalled_memories"
 
 
 def with_recall(messages: Sequence[AnyMessage], block: str) -> list[AnyMessage]:
-    out = list(messages)
-    note = HumanMessage(content=block, name=RECALL_MESSAGE_NAME)
-    for index in range(len(out) - 1, -1, -1):
-        if isinstance(out[index], HumanMessage):
-            out.insert(index, note)
-            return out
-    out.append(note)
-    return out
+    return with_context(messages, block, RECALL_MESSAGE_NAME)
 
 
-class MemoryRecallMiddleware(AgentMiddleware):
-    def __init__(self, block: str) -> None:
-        super().__init__()
-        self.block = block
-
-    @property
-    def name(self) -> str:
-        return "MemoryRecallMiddleware"
-
-    def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], Any]) -> Any:
-        return handler(request.override(messages=with_recall(request.messages, self.block)))
-
-    async def awrap_model_call(
-        self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[Any]]
-    ) -> Any:
-        return await handler(request.override(messages=with_recall(request.messages, self.block)))
+class MemoryRecallMiddleware(RootContextMiddleware):
+    message_name = RECALL_MESSAGE_NAME
 
 
 __all__ = ["RECALL_MESSAGE_NAME", "MemoryRecallMiddleware", "with_recall"]

@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.runtime_config import AgentConfig, runtime_data_dir
+from app.agent_runtime.runtime_filesystem_secure_backend import SecureRuntimeFilesystemBackend
 from app.authz.run_agent_loader import shared_runs_enforced
 from app.models.memory import AgentMemorySettings
 from app.models.organization import Tenant
@@ -65,10 +66,13 @@ async def load_shared_memo(cfg: AgentConfig, db: AsyncSession | None) -> SharedM
                     AgentMemorySettings.agent_id == agent_id
                 )
             )
-        path = runtime_data_dir() / "agents" / str(agent_id) / "AGENTS.md"
-        if not enabled or not path.is_file():
-            return SharedMemo(enabled=bool(enabled))
-        return SharedMemo(True, path.read_text(encoding="utf-8")[:MEMO_PROMPT_MAX_CHARS])
+        if not enabled:
+            return SharedMemo()
+        # Prompt injection of the memo must respect the same file boundary as a mounted memo.
+        backend = SecureRuntimeFilesystemBackend(root_dir=runtime_data_dir(), virtual_mode=True)
+        (file,) = backend.download_files([f"/agents/{agent_id}/AGENTS.md"])
+        content = (file.content or b"").decode("utf-8")[:MEMO_PROMPT_MAX_CHARS]
+        return SharedMemo(True, content)
     except Exception:  # noqa: BLE001 — the memo is helpful context, never a hard dependency
         logger.warning("shared memo load failed", exc_info=True)
         return SharedMemo()
@@ -76,7 +80,7 @@ async def load_shared_memo(cfg: AgentConfig, db: AsyncSession | None) -> SharedM
 
 async def memo_proposals_enabled(cfg: AgentConfig, db: AsyncSession | None) -> bool:
     """The agent's memo is switched on and the company lets runs propose changes to it."""
-    if not cfg.agent_id:
+    if cfg.room_execution is not None or not cfg.agent_id:
         return False
     try:
         async with memory_session(db, cfg) as session:

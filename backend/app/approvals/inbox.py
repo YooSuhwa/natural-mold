@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 from fastapi import Request
@@ -44,7 +45,7 @@ logger = logging.getLogger(__name__)
 EXPIRED_MESSAGE: Final = "승인 요청이 만료되어 실행하지 않았습니다."
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class InboxError(Exception):
     code: str
     message: str
@@ -83,6 +84,12 @@ async def close(db: AsyncSession, row: ApprovalRequest, reason: str) -> None:
     if closed is None:
         return
     await review_held_steers(db, row.run_id, row.interrupt_id)
+    if row.room_assignment_id is not None and row.run_id is not None:
+        from app.services.room_followup_review import mark_followup_review
+
+        await mark_followup_review(
+            db, assignment_id=row.room_assignment_id, source_run_id=row.run_id, placement="held"
+        )
     await db.commit()
     # Nothing resumes: the schedule or API run waiting on it ends instead of waiting forever.
     await abandon_best_effort(SessionTenant(row.tenant_id), [row.id])
@@ -158,6 +165,18 @@ async def decide(
     if service.aware(row.expires_at) <= service.now():
         raise InboxError("approval_expired", "the approval request has expired")
     _check_decisions(row, decisions)
+    if row.source == "room":
+        from app.approvals.room_waits import decide_room_approval
+
+        try:
+            await decide_room_approval(db, row, decisions=decisions, actor=context)
+        except AppError as exc:
+            if exc.status in (403, 404):
+                raise InboxError("approval_not_found", "approval request not found", 404) from exc
+            raise
+        await db.commit()
+        await db.refresh(row)
+        return row
     if row.kind == "registration":
         return await _decide_registration(db, row, decisions, user=user)
     if row.kind == "business":
@@ -266,12 +285,15 @@ class _Due:
     org_id: uuid.UUID | None
     subject_user_id: uuid.UUID
     conversation_id: uuid.UUID | None
+    expires_at: datetime
 
 
-async def _due(kind: str) -> list[_Due]:
+async def _due(kind: str, *, after: tuple[datetime, uuid.UUID] | None = None) -> list[_Due]:
     async with platform_session("scheduler.approval_expiry", maker=async_session) as db:
         rows = await (
-            service.due_for_expiry(db) if kind == "expiry" else service.due_for_notice(db)
+            service.due_for_expiry(db)
+            if kind == "expiry"
+            else service.due_for_notice(db, after=after)
         )
         found = await db.execute(
             select(Conversation.id, Conversation.org_id).where(
@@ -286,6 +308,7 @@ async def _due(kind: str) -> list[_Due]:
                 (orgs.get(r.conversation_id) if r.conversation_id else None) or r.org_id,
                 r.subject_user_id,
                 r.conversation_id,
+                r.expires_at,
             )
             for r in rows
         ]
@@ -298,6 +321,38 @@ async def _subject(db: AsyncSession, user_id: uuid.UUID) -> CurrentUser | None:
     return CurrentUser(id=user.id, email=user.email, name=user.name)
 
 
+async def _expire_room(db: AsyncSession, row: ApprovalRequest, context: OrgContext) -> None:
+    from app.approvals.room_waits import decide_room_approval, retire_unresumable
+
+    approval_id = row.id
+    rejections = [{"type": "reject"} for _ in row.actions]
+    try:
+        await decide_room_approval(db, row, decisions=rejections, actor=context, expiry=True)
+    except (InboxError, AppError) as exc:
+        if exc.status >= 500:
+            raise  # An unavailable permission or checkpoint service can retry this expiry.
+        revoked = exc.status in (403, 404)
+        await db.rollback()
+        refreshed = await db.get(ApprovalRequest, approval_id)
+        if refreshed is None:
+            return
+        row = refreshed
+        if not await retire_unresumable(db, row, revoked=revoked):
+            return
+    if row.status == "expired":
+        await notify(
+            db,
+            kind="approval.decided",
+            recipients=[row.decider_user_id],
+            tenant_id=row.tenant_id,
+            org_id=row.org_id,
+            target=Target("approval_request", row.id, row.agent_name),
+            payload={"status": "expired", "source": row.source},
+            link=INBOX_LINK,
+        )
+    await db.commit()
+
+
 async def _expire_one(due: _Due) -> None:
     if due.org_id is None:
         return
@@ -305,6 +360,9 @@ async def _expire_one(due: _Due) -> None:
     async with tenant_session(context, maker=async_session) as db:
         row = await db.get(ApprovalRequest, due.id)
         if row is None or row.status != "pending":
+            return
+        if row.source == "room":
+            await _expire_room(db, row, context)
             return
         if not await independent_job_approval_is_current(db, row, context):
             await close(db, row, "independent_job_unavailable")
@@ -388,9 +446,18 @@ async def expire_due() -> int:
     return handled
 
 
+async def _expiring_requests() -> AsyncIterator[_Due]:
+    # Skipped recipients and transient authorization failures must not hide later requests.
+    after = None
+    while batch := await _due("notice", after=after):
+        for due in batch:
+            yield due
+        after = (batch[-1].expires_at, batch[-1].id)
+
+
 async def notify_expiring() -> int:
     sent = 0
-    for due in await _due("notice"):
+    async for due in _expiring_requests():
         async with tenant_session(
             SessionTenant(due.tenant_id, due.subject_user_id), maker=async_session
         ) as db:
@@ -411,9 +478,26 @@ async def notify_expiring() -> int:
                     )
                     continue
                 if not current:
+                    if row.source == "room":
+                        # Only the expiry/assignment observer may settle this room wait.
+                        continue
                     await close(db, row, "independent_job_unavailable")
                     continue
-            row.expiring_notified_at = service.now()
+            stamp = service.now()
+            claimed = await db.scalar(
+                update(ApprovalRequest)
+                .where(
+                    ApprovalRequest.id == row.id,
+                    ApprovalRequest.status == "pending",
+                    ApprovalRequest.expires_at > stamp,
+                    ApprovalRequest.expiring_notified_at.is_(None),
+                )
+                .values(expiring_notified_at=stamp)
+                .returning(ApprovalRequest.id)
+                .execution_options(synchronize_session=False)
+            )
+            if claimed is None:
+                continue
             await notify(
                 db,
                 kind="approval.expiring",
@@ -435,7 +519,13 @@ async def notify_expiring() -> int:
 
 async def sweep() -> dict[str, int]:
     """The leader's minute job: notices first, then expiries."""
-    return {"notified": await notify_expiring(), "expired": await expire_due()}
+    from app.approvals.room_questions import expire_due_questions
+
+    return {
+        "notified": await notify_expiring(),
+        "expired": await expire_due(),
+        "questions_expired": await expire_due_questions(),
+    }
 
 
 __all__ = [

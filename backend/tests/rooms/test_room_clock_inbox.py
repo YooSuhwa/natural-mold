@@ -1,0 +1,181 @@
+"""A pending requester's inbox can identify a checked clock without exposing its run."""
+
+from datetime import timedelta
+
+import pytest
+from httpx import AsyncClient
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.agent_runtime.room_clock_approval import bind_run_clock
+from app.approvals import service
+from app.config import settings
+from app.conversation_gate.room_text import read_room_text_policy
+from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
+from app.guardrails.pinning import ADMISSION_METADATA_KEY
+from app.models.organization import Tenant
+from app.models.room_journal import RoomEvent
+from app.models.tool import AgentToolLink, Tool
+from app.schemas.conversation_gate import SETTINGS_KEY, WEB_PUBLISHED_KEY, ConversationGateConfig
+from app.services.room_assignment_status_journal import project_room_statuses
+from app.services.room_timeline_assignments import project_current_wait, project_item
+from app.services.room_timeline_projection import project_room_event
+from app.services.room_timeline_scope import timeline_scope
+from app.services.tenants.versioning import bump_timestamp
+from tests.authz.d04_support import OTHER_USER_ID
+from tests.authz.unit_scope_fixture import unit_context
+from tests.rooms.direct_work_fixture import direct_work_authz
+from tests.rooms.room_execution_fixture import seed_unit_room_execution
+from tests.rooms.test_room_clock_checkpoint import _graph  # noqa: PLC2701
+from tests.rooms.test_room_work_audience import add_reader
+from tests.rooms.timeline_work_fixture import admit_room_execution_text
+
+
+async def test_requester_clock_label_tracks_the_actual_pending_approval(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "conversation_gate_room_text_enabled", True)
+    rows = await seed_unit_room_execution(db, waiting_approval=True)
+    await admit_room_execution_text(db, rows)
+    policy = await read_room_text_policy(db, rows.actor.tenant_id)
+    store = InMemorySaver()
+    monkeypatch.setattr("app.agent_runtime.checkpointer.get_checkpointer", lambda: store)
+    thread = str(rows.conversation.id)
+    graph = _graph(
+        store,
+        policy,
+        thread,
+        AIMessage("", tool_calls=[{"name": "current_datetime", "args": {}, "id": "clock_call"}]),
+        run_id=str(rows.run.id),
+    )
+    output = await graph.ainvoke(
+        {"messages": [HumanMessage("What time is it?")]}, {"configurable": {"thread_id": thread}}
+    )
+    [slot] = output["__interrupt__"]
+    approval = rows.approval
+    assert approval is not None
+    approval.interrupt_id = rows.run.interrupt_id = slot.id
+    approval.args_digest = service.args_digest(slot.value)
+    approval.actions = service.room_action_display(slot.value)
+    rows.input.admission_policy_snapshot = policy.to_snapshot()
+    rows.input.admission_policy_version = policy.version
+    rows.input.admission_inspection_status = "not_required"
+    rows.run.metadata_json = {
+        ADMISSION_METADATA_KEY: policy.to_snapshot(),
+        ROOM_CONTROL_METADATA_KEY: ROOM_CONTROL_VERSION,
+        "room_interrupts": {slot.id: True},
+    }
+    clock = Tool(
+        name="Private registration label", is_system=True, definition_key="builtin:current_datetime"
+    )
+    db.add(clock)
+    await db.flush()
+    bind_run_clock(rows.run, clock.id)
+    link = AgentToolLink(agent_id=rows.agent.id, tool_id=clock.id, delegated_by=rows.agent.user_id)
+    db.add(link)
+    rows.agent.middleware_configs = [
+        {"type": "human_in_the_loop", "params": {"interrupt_on": {"current_datetime": True}}}
+    ]
+    await db.commit()
+
+    async def expect(label: str, *, status: str = "pending") -> None:
+        response = await client.get("/api/approvals", params={"status": status})
+        assert response.status_code == 200, response.text
+        [item] = response.json()["items"]
+        assert item["actions"] == [
+            {
+                "name": label,
+                "args": None,
+                "description": None,
+                "allowed_decisions": ["approve", "reject"],
+            }
+        ]
+        assert item["conversation_id"] is None
+        for private in (thread, str(rows.run.id), str(clock.id), clock.name, slot.id):
+            assert private not in response.text
+
+    await expect("current_datetime")
+    peer = unit_context(OTHER_USER_ID)
+    await add_reader(db, rows, peer)
+    authz = direct_work_authz(
+        rows.room,
+        [rows.agent],
+        extra=[(f"user:{peer.user_id}", "can_view", f"room:{rows.room.id}")],
+    )
+    await project_room_statuses(db, rows.actor, rows.room.id)
+    await db.commit()
+    event = (
+        await db.scalars(
+            select(RoomEvent).where(
+                RoomEvent.kind == "approval.status",
+                RoomEvent.status == "pending",
+                RoomEvent.origin_id == approval.id,
+            )
+        )
+    ).one()
+    summary = await timeline_scope(db, rows.actor, room_id=rows.room.id, authz=authz)
+    detail = await timeline_scope(
+        db, rows.actor, room_id=rows.room.id, assignment_id=rows.assignment.id, authz=authz
+    )
+    peer_summary = await timeline_scope(db, peer, room_id=rows.room.id, authz=authz)
+    coarse = await project_item(db, rows.actor, summary, event)
+    assert coarse and coarse.can_decide and coarse.answer is None and coarse.approval is None
+    assert await project_room_event(db, peer, peer_summary, event) == []
+    assert await project_current_wait(db, rows.actor, summary, through=event.seq) is None
+    assert await project_current_wait(db, rows.actor, detail, through=event.seq - 1) is None
+    actionable = await project_current_wait(db, rows.actor, detail, through=event.seq)
+    assert actionable and actionable.approval and actionable.can_decide
+    assert actionable.approval.model_dump(mode="json", by_alias=True) == {
+        "approvalId": str(approval.id),
+        "tool": "current_datetime",
+        "decisions": ["approve", "reject"],
+    }
+    for private in (thread, str(rows.run.id), str(clock.id), clock.name, slot.id):
+        assert (
+            private not in coarse.model_dump_json() and private not in actionable.model_dump_json()
+        )
+    with monkeypatch.context() as paused:
+        paused.setattr(settings, "conversation_gate_room_text_enabled", False)
+        await expect("<redacted>")
+    with monkeypatch.context() as unavailable:
+
+        def offline() -> InMemorySaver:
+            raise OSError("checkpoint unavailable")
+
+        unavailable.setattr("app.agent_runtime.checkpointer.get_checkpointer", offline)
+        await expect("<redacted>")
+        hidden = await project_item(db, rows.actor, summary, event)
+        assert hidden and hidden.can_decide is None and hidden.approval is None
+        assert await project_current_wait(db, rows.actor, detail, through=event.seq) is None
+    tenant = await db.get_one(Tenant, rows.actor.tenant_id)
+    prior = dict(tenant.settings or {})
+    tenant.settings = {
+        **prior,
+        WEB_PUBLISHED_KEY: True,
+        SETTINGS_KEY: ConversationGateConfig(web_mode="enforce", prohibit_original=True).model_dump(
+            mode="json"
+        ),
+    }
+    tenant.updated_at = bump_timestamp(tenant.updated_at)
+    await db.commit()
+    await expect("<redacted>")
+    tenant.settings = prior
+    tenant.updated_at = bump_timestamp(tenant.updated_at)
+    await db.commit()
+    await expect("current_datetime")
+    link.link_status = "broken"
+    await db.commit()
+    await expect("<redacted>")
+    link.link_status = "active"
+    rows.assignment.wait_reason, rows.assignment.hold_reason = "held", "approval"
+    await db.commit()
+    await expect("<redacted>")
+    rows.assignment.wait_reason, rows.assignment.hold_reason = "approval", None
+    approval.expires_at = service.now() - timedelta(seconds=1)
+    await db.commit()
+    await expect("<redacted>")
+    approval.status = "expired"
+    await db.commit()
+    await expect("<redacted>", status="done")

@@ -12,11 +12,12 @@ from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_run_scope import private_run_predicate
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
+from app.authz.room_execution_scope import room_context_for_run
 from app.authz.run_agent_loader import run_agent_scope_predicate
 from app.authz.scoping import private_parent_scoped
 from app.dependencies import CurrentUser
 from app.models.agent import Agent
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun, run_attribution_attrs
 from app.models.conversation_run_input import ConversationRunInput
 from app.models.user import User
@@ -82,6 +83,7 @@ class QueueInputIdentity:
     user_id: UUID
     run_id: UUID | None
     status: str
+    conversation_source: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +118,9 @@ async def load_queue_input_identity(db: AsyncSession, input_id: UUID) -> QueueIn
                 ConversationRunInput.user_id,
                 ConversationRunInput.run_id,
                 ConversationRunInput.status,
+                Conversation.source,
             )
+            .join(Conversation, Conversation.id == ConversationRunInput.conversation_id)
             .where(ConversationRunInput.id == input_id)
             .execution_options(autoflush=False)
         )
@@ -127,8 +131,24 @@ async def load_queue_input_identity(db: AsyncSession, input_id: UUID) -> QueueIn
 async def authorize_queue_target(
     db: AsyncSession, identity: QueueInputIdentity, run: ConversationRun
 ) -> AuthorizedQueueTarget:
-    if identity.agent_id is None or run.agent_id is None:
+    if (
+        identity.status != "claimed"
+        or identity.run_id != run.id
+        or identity.agent_id is None
+        or run.agent_id is None
+    ):
         raise QueueBindingInvalidError
+    if identity.conversation_source == ROOM_SOURCE:
+        context = await room_context_for_run(
+            db, run.id, input_id=identity.id, conversation_id=identity.conversation_id
+        )
+        if (
+            context.user_id != identity.user_id
+            or context.agent_id != identity.agent_id
+            or run.agent_id != context.agent_id
+        ):
+            raise QueueBindingInvalidError
+        return AuthorizedQueueTarget(run, context)
     parent = (
         await db.execute(
             select(Conversation.user_id, Conversation.org_id, Conversation.tenant_id)

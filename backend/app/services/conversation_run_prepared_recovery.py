@@ -3,10 +3,11 @@
 A run carrying the durable materialization pair (``runtime_materialized_at`` +
 digest) was committed ``running`` by a process that held its lease. The lease
 is process-local and never reconstructible, so once no owner can still hold it
-the run terminalizes without reading any Agent/User/config or rebuilding:
-``running`` fails with ``prepared_run_lease_missing`` (linked claimed inputs
-fail too); ``canceling`` becomes ``canceled`` with the dead owner's
-cancellation acknowledged (so the queue is not left paused).
+the run terminalizes without rebuilding its configuration. A running orphan
+fails with ``prepared_run_lease_missing``, as do its claimed inputs.
+A Room assignment with a pending stop records the same lost lease so the
+requester can confirm its outcome. Other canceling orphans retain their
+existing cancellation acknowledgment.
 
 Candidates are paired, active runs not owned by a live local task (that task
 terminalizes its own run). For a row owned by *this* worker instance the
@@ -40,9 +41,11 @@ from app.authz.conversation_run_scope import (
     lock_executable_run,
 )
 from app.authz.conversation_scope import resolve_conversation_actor
+from app.authz.org_context import OrgContext
 from app.config import settings
+from app.database import tenant_sessions
 from app.exceptions import AppError
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.services.conversation_run_prepared_denied_recovery import (
     locked_orphan_lease_missing,
@@ -66,28 +69,35 @@ async def _candidates(
     reference_time = func.coalesce(
         ConversationRun.heartbeat_at, ConversationRun.started_at, ConversationRun.created_at
     )
-    query = select(
-        ConversationRun.id,
-        ConversationRun.conversation_id,
-        ConversationRun.agent_id,
-        ConversationRun.user_id,
-        ConversationRun.worker_instance_id,
-    ).where(
-        ConversationRun.runtime_materialized_at.is_not(None),
-        ConversationRun.runtime_materialization_sha256.is_not(None),
-        ConversationRun.is_active.is_(True),
-        ConversationRun.status.in_(("running", "canceling")),
-        or_(
-            ConversationRun.worker_instance_id == worker_instance_id,
-            reference_time <= stale_before,
-        ),
+    query = (
+        select(
+            ConversationRun.id,
+            ConversationRun.conversation_id,
+            ConversationRun.agent_id,
+            ConversationRun.user_id,
+            ConversationRun.worker_instance_id,
+            Conversation.source.label("conversation_source"),
+            Conversation.org_id,
+            Conversation.tenant_id,
+        )
+        .join(Conversation, Conversation.id == ConversationRun.conversation_id)
+        .where(
+            ConversationRun.runtime_materialized_at.is_not(None),
+            ConversationRun.runtime_materialization_sha256.is_not(None),
+            ConversationRun.is_active.is_(True),
+            ConversationRun.status.in_(("running", "canceling")),
+            or_(
+                ConversationRun.worker_instance_id == worker_instance_id,
+                reference_time <= stale_before,
+            ),
+        )
     )
     if run_id is not None:
         query = query.where(ConversationRun.id == run_id)
     elif not settings.prepared_run_lease_enabled:
-        query = query.join(Conversation, Conversation.id == ConversationRun.conversation_id).where(
-            Conversation.source == INDEPENDENT_JOB_SOURCE
-        )
+        # A rollback of new materializations does not erase a Room's previously
+        # committed lease. A lost one still has to release its assignment slot.
+        query = query.where(Conversation.source.in_((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)))
     result = await db.execute(query)
     return list(result.all())
 
@@ -95,9 +105,20 @@ async def _candidates(
 async def _terminalize(
     session_factory: SessionFactory, row: Any, *, worker_instance_id: str, stale_before: datetime
 ) -> bool:
-    async with session_factory() as db:
+    sessions = session_factory
+    if row.conversation_source == ROOM_SOURCE:
+        owner = OrgContext(user_id=row.user_id, org_id=row.org_id, tenant_id=row.tenant_id)
+        sessions = tenant_sessions(owner, maker=session_factory)
+    async with sessions() as db:
         try:
-            context = await resolve_conversation_actor(db, row.conversation_id, row.user_id)
+            if row.conversation_source == ROOM_SOURCE:
+                from app.authz.room_execution_scope import room_context_for_run
+
+                context = await room_context_for_run(
+                    db, row.id, conversation_id=row.conversation_id
+                )
+            else:
+                context = await resolve_conversation_actor(db, row.conversation_id, row.user_id)
         except AppError:
             context = None
         run = None
@@ -110,7 +131,7 @@ async def _terminalize(
             # Gateway denied (archived org, suspended tenant, revoked membership):
             # worker loss must still terminalize, via the narrow terminal-only path.
             await db.rollback()
-            async with session_factory() as denied:
+            async with sessions() as denied:
                 return await terminalize_denied_orphan(
                     denied, row, worker_instance_id=worker_instance_id, stale_before=stale_before
                 )
@@ -122,7 +143,7 @@ async def _terminalize(
         ):
             await db.rollback()
             return False
-        if run.status == "canceling":
+        if run.status == "canceling" and row.conversation_source != ROOM_SOURCE:
             await transition_run(
                 db, run, "canceled", cancellation_ack_worker_id=run.worker_instance_id
             )

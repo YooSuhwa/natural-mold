@@ -7,11 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.conversation_input_scope import lineage_input_predicate, owned_input_predicate
+from app.authz.conversation_scope import lock_private_conversation
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.org_context import OrgContext
-from app.authz.organization_execution_gateway import held_conversation, lock_many, lock_query
-from app.authz.private_actor import require_private_actor
-from app.authz.scoping import private_scope_predicate
+from app.authz.organization_execution_gateway import lock_many, lock_query
+from app.authz.room_execution_context import RoomExecutionContext
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_runs.commands import COMMAND_SOURCES
 from app.conversation_runs.sources import AGENT_SOURCES
@@ -55,7 +55,7 @@ async def require_queue_executable(
     try:
         return await require_executable_conversation(db, conversation_id, context)
     except AppError as exc:
-        if exc.code == "AGENT_ARCHIVED":
+        if isinstance(context, RoomExecutionContext) or exc.code == "AGENT_ARCHIVED":
             raise
         raise queue_input_not_found() from exc
 
@@ -66,23 +66,12 @@ async def lock_owned_conversation(
     conversation_id: uuid.UUID,
     context: OrgContext,
 ) -> Conversation:
-    held = held_conversation(db, conversation_id)
-    if held is not None:
-        return held
     try:
-        await require_private_actor(db, context)
+        return await lock_private_conversation(db, conversation_id, context)
     except AppError as exc:
+        if exc.status != 404:
+            raise
         raise queue_input_not_found() from exc
-    result = await db.execute(
-        select(Conversation)
-        .where(Conversation.id == conversation_id, private_scope_predicate(Conversation, context))
-        .with_for_update(of=Conversation)
-        .execution_options(populate_existing=True, autoflush=False)
-    )
-    conversation = result.scalar_one_or_none()
-    if conversation is None:
-        raise queue_input_not_found()
-    return conversation
 
 
 async def list_inputs(

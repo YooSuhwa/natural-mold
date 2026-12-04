@@ -12,7 +12,7 @@ from app.agent_runtime.runtime_config import BuilderGraphConfig
 from app.agent_runtime.runtime_policy import ResolvedRuntimePolicy
 from app.authz import registration
 from app.authz.agent_delegations import commit_and_apply
-from app.authz.builder_scope import lock_builder_transport
+from app.authz.builder_scope import lock_builder_transport, private_builder_session
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
@@ -64,7 +64,7 @@ async def bind_builder_conversation(
         select(BuilderSession)
         .where(
             BuilderSession.id == session_id,
-            private_scope_predicate(BuilderSession, context),
+            private_builder_session(context),
         )
         .with_for_update()
         .execution_options(populate_existing=True)

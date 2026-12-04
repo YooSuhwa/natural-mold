@@ -36,9 +36,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, defer
 
 from app.authz.org_context import OrgContext
+from app.authz.scoping import private_scope_predicate
 from app.database import is_postgres
 from app.exceptions import NotFoundError
 from app.jobs import registry, wake
+from app.models.conversation import ROOM_SOURCE, Conversation
+from app.models.conversation_run import ConversationRun
 from app.models.job import TERMINAL_STATES, Job, JobWorker
 
 # Retry delays grow with each attempt and stop growing at the last one.
@@ -55,16 +58,44 @@ def is_finished(state: str) -> bool:
 
 async def owned_job(db: AsyncSession, job_id: uuid.UUID, context: OrgContext) -> Job:
     """The requester's own job in their organization; anything else is the same 404."""
-    job = await db.scalar(
-        select(Job).where(
-            Job.id == job_id,
-            Job.tenant_id == context.tenant_id,
-            Job.org_id == context.org_id,
-            Job.actor_id == context.user_id,
-        )
+    from app.conversation_runs.site import CHAT_JOBS, ROOM_JOBS
+
+    owned = select(Job).where(
+        Job.id == job_id,
+        Job.tenant_id == context.tenant_id,
+        Job.org_id == context.org_id,
+        Job.actor_id == context.user_id,
+        Job.type.not_in(ROOM_JOBS),
     )
+    ref = (await db.execute(owned.with_only_columns(Job.type, Job.resource_id))).one_or_none()
+    missing = NotFoundError("JOB_NOT_FOUND", "작업을 찾을 수 없습니다")
+    if ref is None:
+        raise missing
+    owned = owned.where(Job.type == ref.type)
+    if ref.type in CHAT_JOBS:
+        # A legacy or incorrectly typed job can still reference a Room run.
+        # Check its parent before reading progress and result fields.
+        try:
+            run_id = uuid.UUID(ref.resource_id or "")
+        except ValueError:
+            raise missing from None
+        personal_run = (
+            select(ConversationRun.id)
+            .join(Conversation, Conversation.id == ConversationRun.conversation_id)
+            .where(
+                ConversationRun.id == run_id,
+                private_scope_predicate(ConversationRun, context),
+                private_scope_predicate(Conversation, context),
+                Conversation.source != ROOM_SOURCE,
+            )
+            .exists()
+        )
+        owned = owned.where(
+            Job.resource_id == str(run_id), Job.idempotency_key == str(run_id), personal_run
+        )
+    job = await db.scalar(owned)
     if job is None:
-        raise NotFoundError("JOB_NOT_FOUND", "작업을 찾을 수 없습니다")
+        raise missing
     return job
 
 
@@ -332,6 +363,24 @@ async def succeed(
     await wake.announce(db, wake.job_key(job.id))
     await db.commit()
     return True
+
+
+async def defer_start(db: AsyncSession, job_id: uuid.UUID, worker_id: str, *, attempt: int) -> None:
+    """Release a claim that could not start work. A paused job keeps its failure budget."""
+    held = await _held(db, job_id, worker_id, attempt)
+    if held is not None:
+        job, moment = held
+        if job.cancel_requested:
+            _finish(job, "canceled", at=moment)
+            await wake.announce(db, wake.job_key(job.id))
+        else:
+            job.state = "queued"
+            job.locked_by = None
+            job.lease_until = None
+            job.run_after = moment + timedelta(seconds=15)
+            # Attempts fence late completions even when the same worker claims again.
+            job.max_attempts += 1
+    await db.commit()
 
 
 async def fail(

@@ -27,6 +27,7 @@ from langchain_core.messages import AIMessage
 from langgraph.runtime import Runtime
 
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.database import SessionTenant, async_session, tenant_session
 from app.tenancy.limits import Subject, UsageLimits
 
@@ -43,9 +44,10 @@ def _session(subject: Subject) -> Any:
 
 
 class UsageLimitGuardMiddleware(AgentMiddleware):
-    def __init__(self, subject: Subject) -> None:
+    def __init__(self, subject: Subject, *, room: RoomExecutionContext | None = None) -> None:
         super().__init__()
         self.subject = subject
+        self.room = room
 
     @property
     def name(self) -> str:
@@ -66,6 +68,12 @@ class UsageLimitGuardMiddleware(AgentMiddleware):
         scope = await self._blocking_scope()
         if scope is None:
             return None
+        if self.room is not None:
+            from app.agent_runtime.runtime.room_quota_stop import record_room_quota_stop
+
+            async with _session(self.subject) as db:
+                await record_room_quota_stop(db, self.room)
+                await db.commit()
         stop = AIMessage(
             content=STOP_MESSAGE,
             additional_kwargs={"moldy_stop": {"code": "quota_exceeded", "scope": scope}},
@@ -100,7 +108,14 @@ async def with_usage_guard(middleware: list[Any], cfg: Any) -> list[Any]:
     except Exception:  # noqa: BLE001 - preparation never fails on the limit lookup
         logger.warning("usage limit lookup failed tenant=%s", subject.tenant_id, exc_info=True)
         return middleware
-    return [*middleware, UsageLimitGuardMiddleware(subject)] if limited else middleware
+    if not limited:
+        return middleware
+    # A child's stop ends its subgraph. The root guard records the assignment's
+    # outcome only when it ends the physical run itself.
+    context = cfg.org_context
+    is_root = getattr(cfg, "usage_root_agent_id", None) is None
+    room = context if isinstance(context, RoomExecutionContext) and is_root else None
+    return [*middleware, UsageLimitGuardMiddleware(subject, room=room)]
 
 
 __all__ = [

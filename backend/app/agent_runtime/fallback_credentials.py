@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -34,6 +33,8 @@ async def bind_fallback_credentials(
     chain: list[dict[str, Any]] | None,
     agent: Agent,
     access: AgentCredentialAccess,
+    *,
+    record_credential_ids: bool = False,
 ) -> list[dict[str, Any]] | None:
     if not chain:
         return None
@@ -46,7 +47,7 @@ async def bind_fallback_credentials(
             )
         )
     }
-    subject = replace(access.context, user_id=access.identity.credential_subject_user_id)
+    subject = access.subject_context
     bound = []
     for entry in chain:
         target = models.get(str(entry.get("model_id")))
@@ -66,6 +67,7 @@ async def bind_fallback_credentials(
         cred = (
             await db.get(Credential, target.default_credential_id)
             if target.default_credential_id
+            and access.permits_connection(target.default_credential_id)
             else None
         )
         if (
@@ -82,5 +84,9 @@ async def bind_fallback_credentials(
             )
         ):
             key = await _decrypt_api_key(cred)
-        bound.append({**entry, "api_key": key})
+        bound_entry = {**entry, "api_key": key}
+        if record_credential_ids and key is not None and cred is not None:
+            bound_entry["resolved_credential_id"] = str(cred.id)
+            bound_entry["resolved_credential_version"] = cred.updated_at.isoformat()
+        bound.append(bound_entry)
     return bound

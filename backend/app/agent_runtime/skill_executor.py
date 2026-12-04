@@ -83,6 +83,7 @@ async def _run_sandboxed(
     args: list[str],
     *,
     skill_dir: Path,
+    output_dir: Path | None,
     env: dict[str, str],
     timeout_seconds: float,
 ) -> SkillRunResult:
@@ -105,7 +106,12 @@ async def _run_sandboxed(
         try:
             run = None
             goal_runner = goal_sandbox_runner_for(ctx.goal_sandbox_run_id)
-            if settings.goal_sandbox_enabled and goal_runner is not None and not domains:
+            if (
+                output_dir is not None
+                and settings.goal_sandbox_enabled
+                and goal_runner is not None
+                and not domains
+            ):
                 run = await goal_runner(
                     ctx,
                     descriptor,
@@ -118,7 +124,7 @@ async def _run_sandboxed(
                 run = await skill_sandbox.run_in_sandbox(
                     args,
                     skill_dir=skill_dir,
-                    output_dir=ctx.output_dir,
+                    output_dir=output_dir,
                     env=env,
                     timeout_seconds=timeout_seconds,
                     domains=domains,
@@ -163,8 +169,14 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
     body — see Bezos OI-3.
     """
 
-    output_dir = ctx.output_dir
-    api_file_prefix = f"/api/conversations/{ctx.thread_id}/files/" if ctx.thread_id else ""
+    # Only personal conversation files can be exchanged with a skill sandbox.
+    # Room result versions are admitted by their own checked file tool.
+    output_dir = None if ctx.requires_sandbox else ctx.output_dir
+    api_file_prefix = (
+        f"/api/conversations/{ctx.thread_id}/files/"
+        if ctx.thread_id and output_dir is not None
+        else ""
+    )
     _path_re = re.compile(re.escape(str(output_dir)) + r"/([^\s\n]+)") if api_file_prefix else None
 
     async def dispatch(ctx: SkillToolContext, skill_directory: str, command: str) -> str:
@@ -196,6 +208,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         # A sandboxed command sees its own copies at fixed paths and the image's PATH.
         sandboxed = settings.skill_sandbox_enabled
+        if ctx.requires_sandbox and not sandboxed:
+            return "Error: a room skill requires an isolated skill sandbox."
         if sandboxed and descriptor.slug in skill_sandbox.HOST_WORKSPACE_SKILLS:
             await record_sandbox_denial(
                 ctx, descriptor, reason_code="sandbox_unsupported", executable="unknown"
@@ -279,7 +293,8 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
             timeout_seconds=timeout_seconds,
         )
 
-        await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
+        if output_dir is not None:
+            await asyncio.to_thread(output_dir.mkdir, parents=True, exist_ok=True)
         if sandboxed:
             try:
                 run = await _run_sandboxed(
@@ -287,6 +302,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
                     descriptor,
                     args,
                     skill_dir=resolved,
+                    output_dir=output_dir,
                     env=env,
                     timeout_seconds=timeout_seconds,
                 )
@@ -300,7 +316,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         result = run.stdout
         if run.returncode != 0:
             result += f"\nSTDERR: {run.stderr}"
-        if sandboxed:
+        if sandboxed and output_dir is not None:
             # Copied-back outputs live in output_dir; the rewrite below expects that path.
             result = result.replace(f"{skill_sandbox.OUTPUT_DIR}/", f"{output_dir}/")
 
@@ -330,7 +346,7 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
 
         # 출력 파일 수집
         def _collect_outputs() -> list[str]:
-            if output_dir.exists():
+            if output_dir is not None and output_dir.exists():
                 return [f.name for f in output_dir.iterdir() if f.is_file()]
             return []
 
@@ -360,7 +376,11 @@ def _create_skill_execute_tool(ctx: SkillToolContext) -> BaseTool:
         description=(
             "Execute an allowed Python or Node script inside a skill directory. "
             "Use this when SKILL.md instructs you to run a script. "
-            "Output files (images etc.) will be in OUTPUT_FILES."
+            + (
+                "Use write_file for room result files."
+                if output_dir is None
+                else "Output files (images etc.) will be in OUTPUT_FILES."
+            )
         ),
     )
     if isinstance(tool, RootGoalSkillTool):

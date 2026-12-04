@@ -19,30 +19,39 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent_runtime.runtime_policy import RuntimePolicySnapshotError
 from app.approvals.emergency import refuse_run
 from app.authz.conversation_run_scope import private_run_predicate
-from app.authz.execution_lock_cursor import ExecutionProofError, LockClass
+from app.authz.execution_lock_cursor import ExecutionProofError
 from app.authz.execution_transaction_tracker import inserted_in_transaction
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import (
     acquire_execution_proof,
     extend_proof_conversation,
+    held_conversation,
 )
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.organization_execution_proof import (
     ExecutionTransactionProof,
     execution_scope,
     live_proof,
 )
-from app.authz.scoping import private_scope_predicate
+from app.authz.room_access import room_not_found
+from app.authz.room_execution_context import RoomExecutionContext
 from app.conversation_runs.automatic import INBOX_SOURCE_KEY
 from app.conversation_runs.sources import PARENT_INSTRUCTION
 from app.exceptions import AppError, ConflictError
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
-from app.models.conversation_run import FEATURE_SNAPSHOT, ConversationRun
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
+from app.models.conversation_run import (
+    FEATURE_SNAPSHOT,
+    RUN_OPERATIONS,
+    ConversationRun,
+    RunOperation,
+)
 from app.schemas.conversation_scope import ConversationPolicyTarget
 from app.services.conversation_runtime_policy import (
     copy_snapshot_to_run,
     ensure_conversation_runtime_policy_from_locked_proof,
     require_parent_snapshot_match,
 )
+from app.services.room_run_admission import RoomRunAdmission, require_room_run_admission
 from app.services.run_feature_settings import capture_run_features
 from app.tenancy.attribution import RunAttribution
 from app.tenancy.limits import admit_run
@@ -56,7 +65,7 @@ def run_service_attr(name: str) -> Any:
     return getattr(conversation_run_service, name)
 
 
-RunSource = Literal["chat", "start", "edit", "regenerate", "resume"]
+RunSource = RunOperation
 RunStatus = Literal[
     "queued",
     "running",
@@ -115,6 +124,8 @@ async def create_run(
     Agent before any Run access; later calls in the transaction reuse exactly
     those resources. A conversation outside the batch is denied, never added.
     """
+    if isinstance(context, RoomExecutionContext):
+        raise room_not_found()
     proof = live_proof(db)
     if proof is not None and not proof.covers_conversation(conversation_id):
         # create_run_from_locked_proof maps a missing row to 404, else denies.
@@ -125,7 +136,7 @@ async def create_run(
             await db.scalars(
                 select(Conversation.id).where(
                     Conversation.agent_id == agent_id,
-                    private_scope_predicate(Conversation, context),
+                    execution_conversation_predicate(context),
                 )
             )
         )
@@ -180,6 +191,7 @@ async def create_run_from_locked_proof(
     metadata: dict[str, Any] | None = None,
     allow_legacy_resume: bool = False,
     attribution: RunAttribution | None = None,
+    room_admission: RoomRunAdmission | None = None,
 ) -> ConversationRun:
     proof.require_live(db)
     proof.require_scope(execution_scope(context))
@@ -189,16 +201,35 @@ async def create_run_from_locked_proof(
             .where(
                 Conversation.id == conversation_id,
                 Conversation.agent_id == agent_id,
-                private_scope_predicate(Conversation, context),
+                execution_conversation_predicate(context),
             )
             .execution_options(autoflush=False)
         )
         if visible is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
         raise ExecutionProofError("execution_scope_expansion_denied")
-    conversation = proof.cursor.held_row(LockClass.CONVERSATION, conversation_id)
-    if not isinstance(conversation, Conversation) or conversation.agent_id != agent_id:
+    conversation = held_conversation(db, conversation_id, context=context)
+    if conversation is None or conversation.agent_id != agent_id:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    if conversation.source == ROOM_SOURCE:
+        require_room_run_admission(
+            room_admission,
+            proof,
+            context,
+            conversation_id=conversation.id,
+            agent_id=agent_id,
+            source=source,
+            input_preview=input_preview,
+            parent_run_id=parent_run_id,
+            interrupt_id=interrupt_id,
+            metadata=metadata,
+            allow_legacy_resume=allow_legacy_resume,
+            attribution=attribution,
+        )
+    elif isinstance(context, RoomExecutionContext) or room_admission is not None:
+        raise room_not_found()
+    if source not in RUN_OPERATIONS:
+        raise ConflictError("UNSUPPORTED_RUN_SOURCE", "Unrecognized conversation run operation.")
     if conversation.source == INDEPENDENT_JOB_SOURCE:
         new_child = source in {"chat", "start"} and inserted_in_transaction(
             db, Conversation.__tablename__, conversation.id
@@ -260,7 +291,12 @@ async def create_run_from_locked_proof(
             )
             if latest is None or latest.id != parent_run_id:
                 raise _conflict("Resume run must target the latest interrupted run")
-            if latest.interrupt_id and latest.interrupt_id != interrupt_id:
+            # A Room decision may target a sibling in the parent's recorded interrupt group.
+            if (
+                room_admission is None
+                and latest.interrupt_id
+                and latest.interrupt_id != interrupt_id
+            ):
                 raise _conflict("Resume interrupt id does not match the interrupted run")
             interrupted_parent = latest
             try:
@@ -299,6 +335,8 @@ async def create_run_from_locked_proof(
             await db.rollback()
             raise _conflict("Conversation already has an active run") from exc
         raise
+    if room_admission is not None:
+        return run
     from app.services.conversation_goal_worker import capture_new_run
 
     await capture_new_run(

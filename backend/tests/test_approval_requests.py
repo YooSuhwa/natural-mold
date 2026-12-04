@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.approvals import recording, service
 from app.authz.org_context import OrgContext
 from app.dependencies import CurrentUser
+from app.exceptions import ConflictError
 from app.models.approval_request import ApprovalRequest
 from app.models.conversation import Conversation
 from app.models.conversation_run import ConversationRun
@@ -68,6 +69,65 @@ async def _record(
     )
     await db.commit()
     return rows
+
+
+@pytest.mark.parametrize("source", ["CHAT", "API", "TRIGGER", "SUBAGENT", "WORKFLOW"])
+async def test_approval_inherits_each_registered_execution_source(
+    db: AsyncSession, source: str
+) -> None:
+    run = await _interrupted_run(db, await seed_conversation(db))
+    run.run_source = source
+    [row] = await _record(db, run, service.PendingInterrupt("intr-1", _payload()))
+    assert row.source == source.lower()
+
+
+@pytest.mark.parametrize("conversation_source", ["room", "future"])
+async def test_chat_cannot_issue_a_personal_approval_for_an_unbound_conversation(
+    db: AsyncSession, conversation_source: str
+) -> None:
+    conversation = await seed_conversation(db)
+    run = await _interrupted_run(db, conversation)
+    run.run_source = "CHAT"
+    conversation.source = conversation_source
+    await db.flush()
+    with pytest.raises(ConflictError, match="execution source"):
+        await _record(db, run, service.PendingInterrupt("intr-1", _payload()))
+    assert await db.scalar(select(ApprovalRequest.id)) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "explicit"),
+    [
+        ("FUTURE", None),
+        ("FUTURE", "chat"),
+        ("", None),
+        ("CHANNEL", None),
+        ("CHAT", ""),
+        ("CHAT", "registration"),
+        *[
+            (stored, claimed)
+            for stored in ("CHAT", "TRIGGER", "API", "SUBAGENT", "WORKFLOW")
+            for claimed in ("chat", "trigger", "api", "subagent", "workflow")
+            if stored.lower() != claimed
+        ],
+    ],
+)
+async def test_unrecognized_or_mismatched_approval_source_creates_no_request(
+    db: AsyncSession, source: str, explicit: str | None
+) -> None:
+    run = await _interrupted_run(db, await seed_conversation(db))
+    run.run_source = source
+    await db.flush()
+    with pytest.raises(ConflictError, match="execution source"):
+        await service.record_pending(
+            db,
+            run,
+            [service.PendingInterrupt("intr-1", _payload())],
+            origin=service.RunOrigin(source=explicit),
+        )
+    assert (
+        await db.scalar(select(ApprovalRequest.id).where(ApprovalRequest.run_id == run.id)) is None
+    )
 
 
 @pytest.mark.asyncio

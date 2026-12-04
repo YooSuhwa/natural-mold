@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { roomBuilderActions } from '@/lib/hooks/use-room-builder-return'
 import { MoldyChat } from '@/components/chat/moldy-chat'
 import type { BuilderChatOptions } from '@/components/chat/moldy-chat-options'
 import { BuilderPageShell } from './builder-page-shell'
@@ -27,7 +28,34 @@ export function AgUiBuilderPage({ params }: { readonly params: BuilderPageParams
     updateBuilderUrl('sessionId', id)
   }, [])
   const onRequest = useCallback((id: string) => updateBuilderUrl('requestId', id), [])
-  const onCompleted = useCallback((id: string) => router.replace(`/agents/${id}`), [router])
+  const sessionId = params.sessionId ?? createdId
+  const onCompleted = useCallback(
+    async (agentId: string, roomSessionId?: string) => {
+      if (!roomSessionId) {
+        router.replace(`/agents/${agentId}`)
+        return
+      }
+      const atBuilder = () => {
+        const url = new URL(window.location.href)
+        return (
+          sessionId === roomSessionId &&
+          url.pathname === '/agents/new/conversational' &&
+          url.searchParams.get('sessionId') === roomSessionId
+        )
+      }
+      if (!atBuilder()) return
+      let destination = `/agents/${agentId}`
+      try {
+        const target = await roomBuilderActions.roomReturn(roomSessionId)
+        if (target.agent_id === agentId)
+          destination = `/projects/${target.room_id}?panel=work&builderSession=${roomSessionId}`
+      } catch {
+        // A former Room member can still open the agent they just created.
+      }
+      if (atBuilder()) router.replace(destination)
+    },
+    [router, sessionId],
+  )
   return (
     <BuilderPageShell sessionId={params.sessionId ?? createdId}>
       <MoldyChat

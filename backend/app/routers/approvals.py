@@ -20,9 +20,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.approvals import inbox, run_status, service
+from app.approvals.room_visibility import approval_views
 from app.authz.org_context import OrgContext
 from app.authz.policies import SELF, authz_policy
 from app.dependencies import CurrentUser, get_current_user, get_db, get_org_context, verify_csrf
+from app.exceptions import NotFoundError
 from app.schemas.approval import (
     ApprovalPage,
     ApprovalView,
@@ -51,7 +53,7 @@ async def list_approvals(
         limit=limit,
         parent_conversation_id=parent_conversation_id,
     )
-    return ApprovalPage(items=[ApprovalView.model_validate(row) for row in rows])
+    return ApprovalPage(items=await approval_views(db, rows, viewer=context))
 
 
 @router.get("/pending-count", response_model=PendingCount)
@@ -85,7 +87,10 @@ async def decide_approval(
         )
     except inbox.InboxError as exc:
         raise exc.as_app_error() from exc
-    return ApprovalView.model_validate(row)
+    views = await approval_views(db, [row], viewer=context)
+    if not views:
+        raise NotFoundError("approval_not_found", "approval request not found")
+    return views[0]
 
 
 @router.get("/runs", response_model=RunStatusPage)

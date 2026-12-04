@@ -235,9 +235,20 @@ async def resolve_tool_risk(
     if runtime_profile != "standard":
         return None
     tenant = await db.get(Tenant, tenant_id)
-    saved = policy_from_settings(tenant.settings if tenant else None)
-    tools = await tool_policies(db, tenant_id)
-    for key in catalog_off(tenant.settings if tenant else None):
+    return await tool_risk_from_settings(db, tenant_id, tenant.settings if tenant else None)
+
+
+async def tool_risk_from_settings(
+    db: AsyncSession,
+    tenant_id: uuid.UUID,
+    tenant_settings: dict[str, Any] | None,
+    *,
+    resource_key: str | tuple[str, ...] | None = None,
+) -> ToolRiskPolicy | None:
+    """Resolve the company's current tool policies from its settings projection."""
+    saved = policy_from_settings(tenant_settings)
+    tools = await tool_policies(db, tenant_id, resource_key=resource_key)
+    for key in catalog_off(tenant_settings):
         tools[key] = replace(tools.get(key, ToolPolicy()), enabled=False)
     if saved is None:
         return policy_from_actions(None, tools=tools)
@@ -255,18 +266,26 @@ def row_policy(row: ResourcePolicy) -> ToolPolicy:
     )
 
 
-async def tool_policies(db: AsyncSession, tenant_id: uuid.UUID) -> dict[str, ToolPolicy]:
+async def tool_policies(
+    db: AsyncSession, tenant_id: uuid.UUID, *, resource_key: str | tuple[str, ...] | None = None
+) -> dict[str, ToolPolicy]:
     """The company-wide policy of each tool or MCP server, by resource key.
 
     A row that cannot be read switches the tool off rather than dropping the policy: what the
     company restricted must not open up because its row went bad.
     """
-    rows = await db.scalars(
+    statement = (
         select(ResourcePolicy)
         .where(ResourcePolicy.tenant_id == tenant_id, ResourcePolicy.org_id.is_(None))
         .order_by(ResourcePolicy.resource_key)
         .limit(MAX_TOOL_POLICIES)
     )
+    if resource_key is not None:
+        keys = (resource_key,) if isinstance(resource_key, str) else resource_key
+        statement = statement.where(ResourcePolicy.resource_key.in_(keys)).execution_options(
+            populate_existing=True
+        )
+    rows = await db.scalars(statement)
     found: dict[str, ToolPolicy] = {}
     for row in rows:
         try:

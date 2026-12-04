@@ -244,3 +244,37 @@ async def test_failed_count_read_is_not_cached():
     with pytest.raises(RuntimeError):
         await hint.any_pending(broken)
     assert await hint.any_pending(_zero) is False
+
+
+async def test_recipient_batch_vetoes_actor_and_acting_user_with_one_query_per_org(
+    db: AsyncSession,
+) -> None:
+    from collections.abc import AsyncIterator
+
+    from tests.conftest import TestSession
+
+    tenant = await seed_org(db, ORG)
+    await seed_org(db, OTHER_ORG)
+    await revoke(db, ORG, tenant, "grant", AGENT)
+    affected = user()
+    delegated = Principal(kind="agent", id=uuid4(), org_id=ORG, acting_user_id=affected.id)
+    members = [Principal(kind="user", id=uuid4(), org_id=ORG) for _ in range(25)]
+    foreign = user(OTHER_ORG)
+    audience = [affected, delegated, *members, foreign]
+    calls = 0
+
+    @asynccontextmanager
+    async def sessions() -> AsyncIterator[AsyncSession]:
+        nonlocal calls
+        calls += 1
+        async with TestSession() as session:
+            yield session
+
+    overlay = DbRevocationOverlay(sessions, hint=PendingMarkers())
+    client = RecordingClient(frozenset((p.fga(), "can_view", AGENT) for p in audience))
+    service = AuthzService(client, mode="enforce", overlay=overlay)
+    actual = await service.permitted_principals(
+        audience, "can_view", AGENT, consistency="HIGHER_CONSISTENCY"
+    )
+    assert actual == {*members, foreign}
+    assert calls == 3  # One pending-count probe plus one marker query per organization.

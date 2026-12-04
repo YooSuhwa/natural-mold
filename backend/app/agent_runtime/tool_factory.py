@@ -234,13 +234,21 @@ def _build_web_scraper_tool() -> BaseTool:
     )
 
 
-def _build_current_datetime_tool() -> BaseTool:
+def _build_current_datetime_tool(
+    tool_type: type[RecoverySafeReadTool] = RecoverySafeReadTool,
+) -> BaseTool:
     async def get_current_datetime() -> str:
         """현재 날짜와 시간, 이번 주말 등 기준 날짜 컨텍스트를 반환합니다."""
 
-        return json.dumps(build_temporal_context(), ensure_ascii=False)
+        result = json.dumps(build_temporal_context(), ensure_ascii=False)
+        if tool_type is not RecoverySafeReadTool:
+            from app.conversation_gate.room_approval_checkpoint import canonical_room_clock_result
 
-    return RecoverySafeReadTool.from_function(
+            # The recovery receipt callback runs in the tool before any graph middleware.
+            return canonical_room_clock_result(result)
+        return result
+
+    return tool_type.from_function(
         coroutine=get_current_datetime,
         name="current_datetime",
         description=(
@@ -639,6 +647,20 @@ def create_tool_for_runtime(tool_config: dict[str, Any]) -> BaseTool | None:
 
     definition_key = tool_config.get("definition_key", "")
 
+    if definition_key == "naver_search_news":
+        from app.agent_runtime.room_news_connection import build_room_news_tool, is_room_news_config
+
+        if is_room_news_config(tool_config):
+            return build_room_news_tool(tool_config)
+
+    if definition_key == "builtin:current_datetime":
+        from app.agent_runtime.room_clock_approval import RoomClockTool, is_room_clock_config
+
+        if is_room_clock_config(tool_config):
+            tool = attach_tool_risk(
+                _build_current_datetime_tool(RoomClockTool), builtin_tool_risk(definition_key)
+            )
+            return attach_tool_ref(tool, ToolRef(builtin_key(tool.name), tool.name))
     builtin = create_builtin_tool(definition_key)
     if builtin is not None:
         return builtin

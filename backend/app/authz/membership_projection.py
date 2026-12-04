@@ -10,7 +10,7 @@
   and every tuple whose subject is ``group:G#member`` (roles, capabilities, grants).
 * ``OrgSubject``: ``tenant:T tenant organization:O`` and ``organization:O#member`` caps.
 
-Agent and model rows are loaded only for grant admission, never projected themselves.
+Agent, room and model rows are loaded only for grant admission, never projected themselves.
 """
 
 from collections.abc import Callable, Iterable
@@ -39,6 +39,7 @@ from app.models.organization import (
     TenantRoleGrant,
 )
 from app.models.organization_group import Group, GroupMember, OrgCapabilityGrant
+from app.models.room import Room
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +98,7 @@ async def _grants(db: AsyncSession, kind: str, pid: UUID, *where: Any) -> list[r
 async def _admission_rows(
     db: AsyncSession, grants: list[rows.GrantRow]
 ) -> tuple[tuple[rows.ResourceRow, ...], tuple[rows.ModelRow, ...]]:
-    """Agents (residency, archive) and models (visibility) the grants' admission reads."""
+    """Load the resources that determine grant admission."""
     agents = {g.resource_id for g in grants if g.resource_type == "agent"}
     agents |= {g.principal_id for g in grants if g.principal_type == "agent"}
     models = {g.resource_id for g in grants if g.resource_type == "llm_model"}
@@ -110,8 +111,18 @@ async def _admission_rows(
     found_models = await _all(
         db, select(Model.id, Model.is_visible).where(Model.id.in_(sorted(models)))
     )
+    rooms = {g.resource_id for g in grants if g.resource_type == "room"}
+    resources = [rows.ResourceRow("agent", i, o, u, archived_at=a) for i, o, u, a in found_agents]
+    if rooms:
+        found_rooms = await _all(
+            db,
+            select(Room.id, Room.org_id, Room.user_id).where(
+                Room.id.in_(rooms), Room.deleted_at.is_(None)
+            ),
+        )
+        resources.extend(rows.ResourceRow("room", i, o, u) for i, o, u in found_rooms)
     return (
-        tuple(rows.ResourceRow("agent", i, o, u, archived_at=a) for i, o, u, a in found_agents),
+        tuple(resources),
         tuple(rows.ModelRow(i, bool(v)) for i, v in found_models),
     )
 

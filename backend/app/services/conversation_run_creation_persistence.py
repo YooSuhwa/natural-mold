@@ -20,7 +20,7 @@ from app.authz.conversation_input_scope import input_bound_to_run
 from app.authz.org_context import OrgContext
 from app.authz.scoping import same_private_scope
 from app.config import settings
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_run import (
     RUN_ACTIVE_STATUSES,
     ConversationRun,
@@ -73,7 +73,7 @@ async def finalize_run_outputs_for_status(
         conversation_id=run.conversation_id,
     )
     conversation = await db.get(Conversation, run.conversation_id)
-    if conversation is None:
+    if conversation is None or conversation.source == ROOM_SOURCE:
         return
     await finalize_artifacts_for_run(
         db,
@@ -192,6 +192,35 @@ def accepted_worker_delivery() -> ColumnElement[bool]:
     )
 
 
+def _unstarted_room_handoff() -> ColumnElement[bool]:
+    """Queue recovery can launch this exact claimed Room input after an API restart."""
+    from app.models.room_work_execution import RoomAssignmentRun
+
+    run, item, attempt = ConversationRun, ConversationRunInput, RoomAssignmentRun
+    accepted = (
+        select(attempt.id)
+        .join(item, item.id == attempt.input_id)
+        .where(
+            attempt.run_id == run.id,
+            attempt.conversation_id == run.conversation_id,
+            input_bound_to_run(),
+            item.agent_id == run.agent_id,
+            item.status == "claimed",
+        )
+        .correlate(run)
+        .exists()
+    )
+    return and_(
+        run.status == "queued",
+        run.worker_instance_id.is_(None),
+        run.started_at.is_(None),
+        run.heartbeat_at.is_(None),
+        run.runtime_materialized_at.is_(None),
+        run.cancel_requested_at.is_(None),
+        accepted,
+    )
+
+
 async def mark_stale_active_runs(
     db: AsyncSession,
     *,
@@ -213,6 +242,7 @@ async def mark_stale_active_runs(
         ConversationRun.status.in_(RUN_ACTIVE_STATUSES),
         reference_time <= stale_before,
         _unstarted_independent_handoff().is_not(True),
+        ~_unstarted_room_handoff(),
     ]
     if worker_run_id is None:
         # An expired worker cannot acknowledge a cancellation. Once no live worker

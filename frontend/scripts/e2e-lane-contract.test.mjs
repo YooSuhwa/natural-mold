@@ -283,7 +283,7 @@ describe('E2E lane contract', () => {
       'E2E_SCRIPTED_MODEL_ENABLED=true "${MOLDY_GATE_PYTHON:-./.venv/bin/python}" -m app.jobs.worker',
     )
     expect(buildJobWorkerCommand('scripted', true)).toBe(
-      scripted + ' --types conversation.run,conversation.run@v2,conversation.run@v3,trigger.run,agent_api.run',
+      scripted + ' --types conversation.run,conversation.run@v2,conversation.run@v3,conversation.room.run@v1,conversation.room.run@v2,conversation.room.run@v3,conversation.room.run@v4,conversation.room.run@v5,trigger.run,agent_api.run',
     )
     expect(buildJobWorkerCommand('live')).toContain('E2E_SCRIPTED_MODEL_ENABLED=false ')
     expect(() => buildJobWorkerCommand('other')).toThrow()

@@ -21,10 +21,11 @@ export const approvalsApi = {
       }`,
     ),
   pendingCount: () => apiFetch<{ count: number }>('/api/approvals/pending-count'),
-  decide: (id: string, decisions: InboxDecision[]) =>
+  decide: (id: string, decisions: InboxDecision[], signal?: AbortSignal) =>
     apiFetch<ApprovalView>(`/api/approvals/${encodeURIComponent(id)}/decision`, {
       method: 'POST',
       body: JSON.stringify({ decisions }),
+      signal,
     }),
   runs: (state: RunState) =>
     apiFetch<{ items: RunStatusView[] }>(`/api/approvals/runs?state=${state}`),

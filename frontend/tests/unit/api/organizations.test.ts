@@ -145,5 +145,9 @@ describe('orgAdminApi', () => {
   it('searches principals with a type filter', async () => {
     await orgAdminApi.searchPrincipals('org-1', 'kim', ['user', 'group'])
     expect(apiFetch).toHaveBeenLastCalledWith('/api/orgs/org-1/principals?q=kim&types=user%2Cgroup')
+    await orgAdminApi.searchPrincipals('org-1', 'kim', ['user'], 'no-store')
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/orgs/org-1/principals?q=kim&types=user', {
+      cache: 'no-store',
+    })
   })
 })

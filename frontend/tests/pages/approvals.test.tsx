@@ -1,6 +1,9 @@
+import { focusManager, onlineManager } from '@tanstack/react-query'
+import { act } from '@testing-library/react'
 import { toast } from 'sonner'
 
 import { ApprovalsPageClient } from '@/app/approvals/_components/approvals-page-client'
+import { ApprovalRequestCard } from '@/components/approvals/approval-request-card'
 import { ApiError } from '@/lib/api/client'
 import type { ApprovalView, EmergencyStopView } from '@/lib/types/approval'
 import { render, screen, userEvent, waitFor, within } from '../test-utils'
@@ -23,7 +26,9 @@ function request(overrides: Partial<ApprovalView> = {}): ApprovalView {
     source: 'trigger',
     agent_id: 'agent-1',
     agent_name: '메일 비서',
+    kind: 'tool',
     conversation_id: 'conv-1',
+    workflow_run_id: null,
     trigger_id: 'trig-1',
     actions: [
       {
@@ -90,6 +95,10 @@ describe('ApprovalsPageClient', () => {
 
     expect(await screen.findByText('메일 비서')).toBeInTheDocument()
     expect(screen.getByText('예약')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '대화 열기' })).toHaveAttribute(
+      'href',
+      '/agents/agent-1/conversations/conv-1',
+    )
     const mail = screen.getByRole('group', { name: 'send_email 결정' })
     await userEvent.click(within(mail).getByRole('button', { name: '수정' }))
     const editor = screen.getByLabelText('send_email에 보낼 인자(JSON)')
@@ -120,6 +129,126 @@ describe('ApprovalsPageClient', () => {
 
     expect(toast.error).toHaveBeenCalledWith('수정한 인자가 올바른 JSON 객체가 아니에요')
     expect(approvals.decide).not.toHaveBeenCalled()
+  })
+
+  it('shows the room assignment alongside its masked action and decides by approval ID', async () => {
+    const room = request({
+      source: 'room',
+      room_id: 'room-1',
+      assignment_id: 'assignment-1',
+      conversation_id: null,
+      agent_name: '',
+      actions: [
+        {
+          name: '<redacted>',
+          args: null,
+          description: null,
+          allowed_decisions: ['approve', 'reject'],
+        },
+      ],
+    })
+    approvals.list.mockResolvedValue({ items: [room] })
+    approvals.decide.mockResolvedValue({ ...room, status: 'approved' })
+    render(<ApprovalsPageClient />)
+
+    expect(await screen.findByRole('link', { name: '룸에서 보기' })).toHaveAttribute(
+      'href',
+      '/projects/room-1?assignment=assignment-1',
+    )
+    expect(screen.getByText('룸 작업 승인')).toBeVisible()
+    expect(screen.getByText('룸')).toBeVisible()
+    expect(screen.getByRole('group', { name: '작업 1 결정' })).toBeVisible()
+    expect(screen.queryByText('<redacted>')).toBeNull()
+    expect(screen.queryByText('{}')).toBeNull()
+    expect(screen.queryByRole('button', { name: '수정' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '대화 열기' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
+    await waitFor(() =>
+      expect(approvals.decide).toHaveBeenCalledWith('apr-1', [{ type: 'approve' }]),
+    )
+    expect(toast.success).toHaveBeenCalledWith('룸 작업에 대한 결정을 보냈어요')
+  })
+
+  it('never opens a personal conversation for an incomplete room destination', async () => {
+    approvals.list.mockResolvedValue({
+      items: [request({ source: 'room', room_id: 'room-1', assignment_id: null })],
+    })
+    render(<ApprovalsPageClient />)
+    expect(await screen.findByText('룸')).toBeVisible()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('keeps a mixed decision when the same room approval is reauthorized on focus', async () => {
+    const room = request({ source: 'room', room_id: 'room-1', assignment_id: 'assignment-1' })
+    const refreshed = Promise.withResolvers<{ items: ApprovalView[] }>()
+    approvals.list.mockResolvedValueOnce({ items: [room] }).mockReturnValueOnce(refreshed.promise)
+    approvals.decide.mockResolvedValue({ ...room, status: 'rejected' })
+    render(<ApprovalsPageClient />)
+    const group = await screen.findByRole('group', { name: '작업 2 결정' })
+    await userEvent.click(within(group).getByRole('button', { name: '거절' }))
+    try {
+      await act(async () => {
+        onlineManager.setOnline(false)
+        focusManager.setFocused(false)
+        focusManager.setFocused(true)
+      })
+      await waitFor(() => expect(screen.queryByText('작업 2')).toBeNull())
+      expect(screen.queryByRole('button', { name: '결정 보내기' })).toBeNull()
+      expect(approvals.list).toHaveBeenCalledTimes(1)
+      await act(async () => onlineManager.setOnline(true))
+      await waitFor(() => expect(approvals.list).toHaveBeenCalledTimes(2))
+      expect(screen.queryByRole('button', { name: '결정 보내기' })).toBeNull()
+      await act(async () => refreshed.resolve({ items: [room] }))
+      const confirmed = await screen.findByRole('group', { name: '작업 2 결정' })
+      expect(within(confirmed).getByRole('button', { name: '거절' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      await userEvent.click(screen.getByRole('button', { name: '결정 보내기' }))
+      await waitFor(() =>
+        expect(approvals.decide).toHaveBeenCalledWith('apr-1', [
+          { type: 'approve' },
+          { type: 'reject' },
+        ]),
+      )
+    } finally {
+      onlineManager.setOnline(true)
+      focusManager.setFocused(undefined)
+    }
+  })
+
+  it('ignores a personal link override for a room assignment', () => {
+    render(
+      <ApprovalRequestCard
+        request={request({ source: 'room', room_id: 'room-1', assignment_id: 'assignment-1' })}
+        conversationLink="/agents/agent-1/conversations/private"
+      />,
+    )
+    expect(screen.getByRole('link', { name: '룸에서 보기' })).toHaveAttribute(
+      'href',
+      '/projects/room-1?assignment=assignment-1',
+    )
+    expect(screen.queryByText('send_email')).toBeNull()
+    expect(screen.queryByText(/a@example.com/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '수정' })).toBeNull()
+  })
+
+  it('hides cached room previews while reopening the inbox and after access is denied', async () => {
+    approvals.list.mockResolvedValueOnce({
+      items: [request({ source: 'room', room_id: 'room-1', assignment_id: 'assignment-1' })],
+    })
+    const deny = Promise.withResolvers<never>()
+    approvals.list.mockResolvedValueOnce({ items: [] }).mockReturnValueOnce(deny.promise)
+    render(<ApprovalsPageClient />)
+    expect(await screen.findByText('작업 1')).toBeVisible()
+    await userEvent.click(screen.getByRole('tab', { name: '처리됨' }))
+    expect(await screen.findByText('처리한 승인 요청이 없어요')).toBeVisible()
+    await userEvent.click(screen.getByRole('tab', { name: '승인 대기' }))
+    await waitFor(() => expect(approvals.list).toHaveBeenCalledTimes(3))
+    expect(screen.queryByText('작업 1')).toBeNull()
+    deny.reject(new ApiError(403, 'permission_required', 'denied'))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByText('작업 1')).toBeNull()
   })
 
   it('tells that someone else decided first', async () => {

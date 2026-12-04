@@ -12,6 +12,7 @@ from app.agent_runtime.credential_access import AgentCredentialAccess
 from app.agent_runtime.credential_resolution import (
     resolved_llm_credential_id,
     resolved_llm_credential_scope,
+    resolved_llm_credential_version,
 )
 from app.agent_runtime.fallback_credentials import bind_fallback_credentials
 from app.agent_runtime.identity import (
@@ -36,7 +37,11 @@ from app.async_tasks.targets import prepared_target_ids
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.independent_job_authority import supports_independent_chat_memory
 from app.authz.org_context import OrgContext
+from app.authz.room_execution_context import RoomExecutionContext
 from app.config import settings
+from app.conversation_gate.decisions import GateReason, GateRejected
+from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_instructions import read_run_instructions
 from app.dependencies import CurrentUser
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ConflictError
@@ -51,6 +56,7 @@ from app.models.agent import (
     AGENT_RUNTIME_PROFILE_ASSISTANT_EDIT,
     AGENT_RUNTIME_PROFILE_BUILDER,
     AGENT_RUNTIME_PROFILE_SKILL_BUILDER,
+    AGENT_RUNTIME_PROFILE_STANDARD,
     AGENT_RUNTIME_PROFILE_WORKFLOW_EDIT,
 )
 from app.models.conversation import (
@@ -71,17 +77,10 @@ from app.services.conversation_stream_protocol import stream_attr
 from app.services.runtime_links import runnable_agent
 
 
-async def resolve_agent_context(
-    db: AsyncSession,
-    conversation_id: uuid.UUID,
-    user: CurrentUser,
-    *,
-    context: OrgContext,
-    checkpoint_id: str | None = None,
-    include_subagents: bool = True,
-) -> AgentConfig:
-    """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children."""
-
+async def load_execution_conversation(
+    db: AsyncSession, conversation_id: uuid.UUID, context: OrgContext
+) -> Conversation:
+    """Load the runtime tree only after authorizing this conversation's own entry point."""
     await require_private_conversation(db, conversation_id, context)
     conv = await chat_service.get_owned_conversation_with_agent(db, conversation_id, context)
     if not conv or (conv.user_id, conv.org_id, conv.tenant_id) != (
@@ -90,9 +89,34 @@ async def resolve_agent_context(
         context.tenant_id,
     ):
         raise conversation_not_found()
+    return conv
+
+
+async def resolve_agent_context(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    user: CurrentUser,
+    *,
+    context: OrgContext,
+    checkpoint_id: str | None = None,
+    include_subagents: bool = True,
+    room_text_policy: GatePolicy | None = None,
+) -> AgentConfig:
+    """conversation + agent -> AgentConfig; ``include_subagents=False`` skips legacy children."""
+
+    room = isinstance(context, RoomExecutionContext)
+    if room_text_policy is not None and (
+        not room
+        or room_text_policy.surface != "room_text"
+        or room_text_policy.tenant_id != context.tenant_id
+    ):
+        raise GateRejected(GateReason.INVALID_ADMISSION)
+    if room and user.id != context.user_id:
+        raise conversation_not_found()
+    conv = await load_execution_conversation(db, conversation_id, context)
 
     agent = conv.agent
-    if agent is None:
+    if agent is None or (room and agent.runtime_profile != AGENT_RUNTIME_PROFILE_STANDARD):
         raise agent_not_found()
 
     agent = await runnable_agent(db, agent, context)  # F-03: no broken links (10.6)
@@ -173,8 +197,12 @@ async def resolve_agent_context(
         agent_owner_user_id=agent.user_id,
         runtime_name=agent.runtime_name or make_agent_runtime_name(agent.id),
         identity_mode=agent.identity_mode,
-        source=AgentRunSource.CHAT,
-        caller_user_id=user.id,
+        source=context.root_source
+        if isinstance(context, RoomExecutionContext)
+        else AgentRunSource.CHAT,
+        caller_user_id=context.human_caller
+        if isinstance(context, RoomExecutionContext)
+        else user.id,
     )
 
     api_key = await stream_attr("resolve_llm_api_key_for_agent")(
@@ -182,6 +210,7 @@ async def resolve_agent_context(
     )
     llm_credential_scope = resolved_llm_credential_scope()
     used_credential_id = resolved_llm_credential_id()
+    used_credential_version = resolved_llm_credential_version() if room else None
     base_url = agent.model.base_url
 
     runtime = await prepare_authorized_runtime(
@@ -191,44 +220,55 @@ async def resolve_agent_context(
         db=db,
         identity=identity,
         conversation_id=str(conversation_id),
+        model_only=room_text_policy is not None,
     )
 
     fallback_chain = await stream_attr("resolve_fallback_chain")(db, agent.model_fallback_list)
     fallback_chain = await bind_fallback_credentials(
-        db, fallback_chain, agent, AgentCredentialAccess(context, identity)
+        db,
+        fallback_chain,
+        agent,
+        AgentCredentialAccess(context, identity),
+        record_credential_ids=room,
     )
     provider_api_keys: dict[str, str | None] | None = (
         {agent.model.provider: api_key} if api_key else None
     )
 
-    effective_prompt = stream_attr("with_user_display_name_context")(
-        chat_service.build_effective_prompt(agent),
-        user,
-    )
+    effective_prompt = chat_service.build_effective_prompt(agent)
+    if not room:
+        effective_prompt = stream_attr("with_user_display_name_context")(effective_prompt, user)
 
     # Decided once per run: a run keeps the graph it was built with (``app.feature_settings``).
-    steerable = settings.inbox_agent_sources_enabled or (
-        conv.source != INDEPENDENT_JOB_SOURCE
-        and (await effective_setting(db, CHAT_STEER, context)).value is True
-    )
-    archive_days = org_retention(
-        await db.scalar(
-            select(Organization.settings).where(
-                Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
-            )
+    steerable = not room and (
+        settings.inbox_agent_sources_enabled
+        or (
+            conv.source != INDEPENDENT_JOB_SOURCE
+            and (await effective_setting(db, CHAT_STEER, context)).value is True
         )
-    ).archive_days
+    )
+    archive_days = 0
+    if not room:
+        archive_days = org_retention(
+            await db.scalar(
+                select(Organization.settings).where(
+                    Organization.id == context.org_id, Organization.tenant_id == context.tenant_id
+                )
+            )
+        ).archive_days
     cfg = OrganizationChatConfig(
         archive_days=archive_days,
         org_context=context,
         provider=agent.model.provider,
         independent_job=conv.source == INDEPENDENT_JOB_SOURCE,
-        memory_writes_allowed=conv.source not in PRIVATE_CHAT_SOURCES,
+        memory_writes_allowed=not room and conv.source not in PRIVATE_CHAT_SOURCES,
         model_name=agent.model.model_name,
         api_key=api_key,
         base_url=base_url,
         system_prompt=effective_prompt,
+        room_instructions=await read_run_instructions(db, context) if room else None,
         tools_config=runtime.tools_config,
+        conversation_gate=room_text_policy,
         access_plan=runtime.plan,
         thread_id=str(conversation_id),
         runtime_policy=runtime_policy,
@@ -252,10 +292,16 @@ async def resolve_agent_context(
         ),
         llm_credential_scope=llm_credential_scope,
         resolved_model_credential_id=used_credential_id,
+        resolved_model_credential_version=used_credential_version,
+        model_default_credential_id=(
+            str(agent.model.default_credential_id)
+            if room and agent.model.default_credential_id
+            else None
+        ),
         model_fallback_chain=fallback_chain,
         checkpoint_id=checkpoint_id,
         agent_owner_user_id=str(agent.user_id),
-        caller_user_id=str(user.id),
+        caller_user_id=str(identity.caller_user_id) if identity.caller_user_id else None,
         archive_owner_user_id=str(conv.user_id),
         steer_store=CONVERSATION_STEERS if steerable else None,
         credential_subject_user_id=str(identity.credential_subject_user_id),
@@ -264,7 +310,8 @@ async def resolve_agent_context(
     )
     from app.workflows.chat_tool import specs_for_agent
 
-    cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
+    if not room:
+        cfg.workflow_tools = await specs_for_agent(db, context, agent.id)
     # Ordinary conversations only: a side chat or the hidden room of independent work
     # neither searches nor is found.
     cfg.past_conversations = (
@@ -281,8 +328,9 @@ async def resolve_agent_context(
     )
     from app.approvals.tool_grants import live as live_tool_grants
 
-    cfg.tool_grants = await live_tool_grants(db, conversation_id)
-    if include_subagents and not cfg.independent_job:
+    if not room:
+        cfg.tool_grants = await live_tool_grants(db, conversation_id)
+    if include_subagents and not cfg.independent_job and not cfg.room_text_only:
         cfg.subagents_config, cfg.subagent_display_names = await build_subagents_config(
             agent,
             db=db,

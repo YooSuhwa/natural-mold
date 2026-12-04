@@ -11,6 +11,7 @@ from typing import Any, Required, TypedDict, TypeGuard
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agent_runtime.offload_protocol_projection import project_offload_egress_data
+from app.agent_runtime.protocol_usage_normalization import estimated_usage_cost
 from app.schemas.conversation import MessageResponse, TokenUsageBreakdown
 from app.schemas.conversation_graph_input import agent_inbox_metadata, public_steer_metadata
 from app.schemas.conversation_refs import JsonValue
@@ -222,17 +223,18 @@ def extract_usage_breakdown(
     if prompt == 0 and completion == 0 and cache_creation == 0 and cache_read == 0:
         return None
 
-    estimated_cost: float | None = None
-    if cost_per_input_token is not None or cost_per_output_token is not None:
-        cost = (prompt * (cost_per_input_token or 0)) + (completion * (cost_per_output_token or 0))
-        estimated_cost = round(cost, 8) if cost > 0 else 0.0
-
     return TokenUsageBreakdown(
         prompt_tokens=prompt,
         completion_tokens=completion,
         cache_creation_tokens=cache_creation,
         cache_read_tokens=cache_read,
-        estimated_cost=estimated_cost,
+        estimated_cost=estimated_usage_cost(
+            meta,
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            cost_per_input_token=cost_per_input_token,
+            cost_per_output_token=cost_per_output_token,
+        ),
     )
 
 

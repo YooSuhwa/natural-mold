@@ -34,6 +34,7 @@ from app.authz.assistant_scope import keep_linkable
 from app.authz.company_catalog import model_scope
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
+from app.authz.trigger_scope import personal_trigger_predicate
 from app.database import async_session as async_session_factory
 from app.database import tenant_session
 from app.models.agent import AGENT_RUNTIME_PROFILE_STANDARD, Agent
@@ -376,7 +377,7 @@ def build_read_tools(
             result = await session.execute(
                 select(AgentTrigger).where(
                     AgentTrigger.agent_id == agent_id,
-                    private_scope_predicate(AgentTrigger, context),
+                    personal_trigger_predicate(context),
                 )
             )
             triggers = result.scalars().all()
@@ -402,7 +403,7 @@ def build_read_tools(
                 select(AgentTrigger).where(
                     AgentTrigger.id == sid,
                     AgentTrigger.agent_id == agent_id,
-                    private_scope_predicate(AgentTrigger, context),
+                    personal_trigger_predicate(context),
                 )
             )
             t = result.scalar_one_or_none()

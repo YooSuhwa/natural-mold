@@ -24,10 +24,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     PrimaryKeyConstraint,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -36,7 +38,7 @@ from app.database import Base
 from app.models.organization_base import Identity, Timestamps
 
 APPROVAL_STATUSES: Final = ("pending", "approved", "edited", "rejected", "expired", "canceled")
-APPROVAL_SOURCES: Final = ("chat", "trigger", "api", "subagent", "workflow", "registration")
+APPROVAL_SOURCES: Final = ("chat", "trigger", "api", "subagent", "workflow", "registration", "room")
 # ``tool``: a run paused before a tool call. ``business``: a workflow approval node (순번 23,
 # workflow-plan 3.4), which has no conversation run: it points at the waiting step instead.
 # ``registration``: a tool or MCP server waiting for an administrator (tool-governance-plan
@@ -66,6 +68,42 @@ class ApprovalRequest(Identity, Timestamps, Base):
     __table_args__ = (
         PrimaryKeyConstraint(name="pk_approval_requests"),
         UniqueConstraint("run_id", "interrupt_id", name="uq_approval_requests_run_interrupt"),
+        CheckConstraint(
+            "(room_assignment_id IS NULL AND source != 'room' AND room_resume_encrypted IS NULL)"
+            " OR (room_assignment_id IS NOT NULL AND kind = 'tool' AND source = 'room'"
+            " AND org_id IS NOT NULL AND trigger_id IS NULL AND trigger_run_id IS NULL"
+            " AND api_run_id IS NULL AND workflow_run_id IS NULL AND workflow_step_run_id IS NULL"
+            " AND resource_type IS NULL AND resource_id IS NULL)",
+            name="ck_approval_request_room_shape",
+        ),
+        ForeignKeyConstraint(
+            ["room_assignment_id", "run_id", "conversation_id"],
+            [
+                "room_assignment_runs.assignment_id",
+                "room_assignment_runs.run_id",
+                "room_assignment_runs.conversation_id",
+            ],
+            name="fk_approval_room_assignment_run",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["room_assignment_id", "org_id", "tenant_id"],
+            ["room_assignments.id", "room_assignments.org_id", "room_assignments.tenant_id"],
+            name="fk_approval_room_scope",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["room_assignment_id", "resumed_run_id", "conversation_id"],
+            [
+                "room_assignment_runs.assignment_id",
+                "room_assignment_runs.run_id",
+                "room_assignment_runs.conversation_id",
+            ],
+            name="fk_approval_room_resumed_run",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_approval_room_assignment", "room_assignment_id"),
         CheckConstraint(STATUS_CHECK, name="ck_approval_requests_status"),
         CheckConstraint(SOURCE_CHECK, name="ck_approval_requests_source"),
         CheckConstraint(CHANNEL_CHECK, name="ck_approval_requests_channel"),
@@ -94,6 +132,8 @@ class ApprovalRequest(Identity, Timestamps, Base):
             name="fk_approval_requests_run_id_conversation_runs",
         )
     )
+    room_assignment_id: Mapped[UUID | None] = mapped_column()
+    room_resume_encrypted: Mapped[str | None] = mapped_column(Text)
     interrupt_id: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(20), default="tool", server_default="tool")
     workflow_run_id: Mapped[UUID | None] = mapped_column(

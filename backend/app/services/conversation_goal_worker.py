@@ -122,6 +122,10 @@ async def _supersede_older_queue_items(
 
 
 async def configure_goal_runtime(db: AsyncSession, run: ConversationRun, cfg: AgentConfig) -> None:
+    if cfg.room_execution is not None:
+        cfg.goal_followup = False
+        cfg.goal_context = None
+        return
     metadata = run.metadata_json or {}
     # On an approval resume the secured tool policy persists even if the goal was disabled.
     cfg.goal_followup = bool(metadata.get(INPUT_KEY))

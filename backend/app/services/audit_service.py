@@ -29,11 +29,12 @@ from app.services.audit_listing import (
     page_of,
     tenant_scope_conditions,
 )
-from app.services.audit_org_scope import event_org_scope
+from app.services.audit_org_scope import event_org_scope, references_room_execution
 
 logger = logging.getLogger(__name__)
 
 AuditOutcome = Literal["success", "failure", "denied", "skipped"]
+ROOM_EXECUTION_TARGET = "room_execution"
 ADMISSION_ACTIONS = frozenset({"conversation.message_send", "conversation.run_steer_request"})
 
 
@@ -127,6 +128,7 @@ async def record_event(
     request_id_override: str | None = None,
     trace_id: str | None = None,
     run_id: str | uuid.UUID | None = None,
+    execution_conversation_id: str | uuid.UUID | None = None,
     ip_address: str | None = None,
     user_agent_value: str | None = None,
     metadata: dict[str, Any] | None = None,
@@ -146,6 +148,13 @@ async def record_event(
             target_id=target_id,
             metadata=metadata,
         )
+    stored_metadata = sanitize_metadata(metadata, action=action)
+    # Keep physical IDs for internal recovery and operations. The classification survives
+    # retirement of the run or its conversation and is applied before activity pagination.
+    conversation = target_id if target_type == "conversation" else execution_conversation_id
+    if await references_room_execution(db, conversation, run_id):
+        stored_metadata = {**(stored_metadata or {}), "resource_type": target_type}
+        target_type = ROOM_EXECUTION_TARGET
     row = AuditEvent(
         tenant_id=tenant_id,
         org_id=org_id,
@@ -169,7 +178,7 @@ async def record_event(
         run_id=_truncate(str(run_id), 128) if run_id is not None else None,
         ip_address=ip_address or client_ip(request),
         user_agent=user_agent_value or user_agent(request),
-        event_metadata=sanitize_metadata(metadata, action=action),
+        event_metadata=stored_metadata,
     )
     db.add(row)
     return row
@@ -300,8 +309,7 @@ async def list_events(
     if (after := cursor_condition(cursor)) is not None:
         conditions.append(after)
 
-    if conditions:
-        stmt = stmt.where(*conditions)
+    stmt = stmt.where(AuditEvent.target_type != ROOM_EXECUTION_TARGET, *conditions)
 
     safe_limit = min(max(limit, 1), 100)
     result = await db.execute(

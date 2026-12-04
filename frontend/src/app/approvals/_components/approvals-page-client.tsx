@@ -47,8 +47,10 @@ export function ApprovalsPageClient({ initialTab = 'pending' }: { initialTab?: A
 function RequestList({ status }: { status: 'pending' | 'done' }) {
   const t = useTranslations('approvals')
   const page = useApprovals(status)
+  const checkingAccess = !page.isFetchedAfterMount || page.fetchStatus !== 'idle'
   if (page.isLoading) return <Skeleton className="h-24 w-full" />
-  if (!page.data) return <ApiErrorState error={page.error} onRetry={() => void page.refetch()} />
+  if (page.isError || !page.data)
+    return <ApiErrorState error={page.error} onRetry={() => void page.refetch()} />
   if (page.data.items.length === 0)
     return <p className="text-sm text-muted-foreground">{t(`empty.${status}`)}</p>
   return (
@@ -58,7 +60,10 @@ function RequestList({ status }: { status: 'pending' | 'done' }) {
           {request.kind === 'registration' ? (
             <RegistrationRequestCard request={request} />
           ) : (
-            <ApprovalRequestCard request={request} />
+            <ApprovalRequestCard
+              request={request}
+              checkingAccess={request.source === 'room' && checkingAccess}
+            />
           )}
         </li>
       ))}

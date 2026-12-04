@@ -11,7 +11,10 @@ from app.authz.audit_actions import CONVERSATION_GATE_POLICY_UPDATE
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.korean_detector import required_detector_ready
 from app.conversation_gate.policy import GatePolicy, product_path_integrated, read_admission_policy
-from app.conversation_runs.site import require_gate_capable_workers
+from app.conversation_runs.site import (
+    require_gate_capable_workers,
+    require_room_control_capable_workers,
+)
 from app.schemas.conversation_gate import (
     SETTINGS_KEY,
     WEB_PUBLISHED_KEY,
@@ -53,6 +56,13 @@ async def _view(policy: GatePolicy) -> ConversationGateSettingsOut:
             if exc.reason != GateReason.WORKER_INCOMPATIBLE:
                 raise
             effective["web_ingress"] = "paused"
+    if effective["room_ingress"] in ("observe", "enforce"):
+        try:
+            await require_room_control_capable_workers(queue_sessions())
+        except GateRejected as exc:
+            if exc.reason != GateReason.WORKER_INCOMPATIBLE:
+                raise
+            effective["room_ingress"] = effective["room_output"] = "paused"
     return ConversationGateSettingsOut(
         configured=policy.config,
         effective=effective,
@@ -80,6 +90,8 @@ async def update(
     publish = changes.web_mode != "off" and product_path_integrated("web_ingress")
     if publish:
         await require_gate_capable_workers(queue_sessions())
+        if product_path_integrated("room_ingress"):
+            await require_room_control_capable_workers(queue_sessions())
     elif changes.web_mode != "off" and tenant.settings.get(WEB_PUBLISHED_KEY):
         raise GateRejected(GateReason.ROLLOUT_PAUSED)
     tenant.settings = {

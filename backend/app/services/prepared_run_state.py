@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.execution_lock_cursor import LockClass
 from app.authz.organization_execution_gateway import lock_many
+from app.chat_recovery.fence import claim_run_owner
 from app.models.conversation_run import ConversationRun
 from app.models.conversation_run_input import ConversationRunInput
 from app.services.conversation_run_state import transition_run
@@ -26,10 +27,12 @@ _MESSAGE = "Prepared run could not be started"
 
 
 def mark_prepared_running(
-    worker_instance_id: str,
+    worker_instance_id: str, *, room_work: bool = False
 ) -> Callable[[AsyncSession, ConversationRun], Awaitable[None]]:
     async def mark(db: AsyncSession, run: ConversationRun) -> None:
         await transition_run(db, run, "running", worker_instance_id=worker_instance_id)
+        if room_work:
+            claim_run_owner(run, worker_instance_id)
 
     return mark
 

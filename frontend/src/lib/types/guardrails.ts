@@ -17,6 +17,8 @@ export interface ConversationGatePreferences {
 export type ConversationGateSurface =
   | 'web_ingress'
   | 'web_output'
+  | 'room_ingress'
+  | 'room_output'
   | 'other_web'
   | 'slack_dm'
   | 'slack_channel'

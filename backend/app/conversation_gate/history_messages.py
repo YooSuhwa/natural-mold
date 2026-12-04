@@ -42,6 +42,10 @@ async def _identity(policy: GatePolicy, value: object, direction: Direction) -> 
 async def safe_history_message(
     policy: GatePolicy, message: BaseMessage, *, direction: Direction
 ) -> AnyMessage:
+    if policy.surface == "room_text" and (
+        isinstance(message, ToolMessage) or isinstance(message, AIMessage) and message.tool_calls
+    ):
+        return await safe_message(policy, message, direction=direction)
     if type(message) is ToolMessage:
         ident = await _identity(policy, message.id, direction) if message.id is not None else None
         name = (

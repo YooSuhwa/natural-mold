@@ -89,3 +89,147 @@ test('screens cannot bypass the preset by importing a runtime or restoring their
   files[page] = modules.map((module) => `import('@/${module.replace(/\.tsx?$/, '')}')`).join('\n')
   assert.deepEqual(scan(files), modules.map((module) => `chat-preset-boundary:${page}:src/${module}`).sort())
 })
+
+test('keeps room observation and command transport separate from conversation execution', () => {
+  const client = 'src/lib/ag-ui/room-client.ts'
+  const preset = 'src/components/chat/presets/room-chat.tsx'
+  const timeline = 'src/components/chat/presets/room-timeline.tsx'
+  const runtime = 'src/components/chat/ag-ui-runtime-section.tsx'
+  const page = 'src/app/projects/page.tsx'
+  const store = 'src/lib/ag-ui/room-store.ts'
+  const code = {
+    [client]: [
+      "export const submit = (id) => '/api/rooms/' + id + '/commands'",
+      'export const submitByBase = (id) => `${roomPath(id)}/commands`',
+      'export const observe = (room, id) => `/api/rooms/${room}/assignments/${id}/ag-ui`',
+      "export const snapshot = (id) => '/api/rooms/' + id + '/snapshot'",
+      'export const history = (id, cursor) => `${roomPath(id)}/history?cursor=${cursor}`',
+      'export const detail = (base, id) => `${base}/assignments/${id}/ag-ui`',
+    ].join('\n'),
+    [store]: 'export class RoomTimelineStore {}',
+    [preset]: [
+      "import { observe, submit } from '@/lib/ag-ui/room-client'",
+      "import { RoomTimelineStore } from '@/lib/ag-ui/room-store'",
+      "import { RoomTimeline } from './room-timeline'",
+    ].join('\n'),
+    [timeline]: "import { useExternalStoreRuntime } from '@assistant-ui/react'",
+    'src/components/chat/moldy-chat.tsx': "import { RoomChat } from './presets/room-chat'",
+    [runtime]: "import { useAgUiRuntime } from '@assistant-ui/react-ag-ui'",
+    [page]: "import { MoldyChat } from '@/components/chat/moldy-chat'",
+  }
+  assert.deepEqual(scan(code), [])
+  assert.deepEqual(
+    scan({
+      ...code,
+      [page]: [
+        code[client],
+        code[timeline],
+        "import { observe } from '@/lib/ag-ui/room-client'",
+        "import { RoomTimelineStore } from '@/lib/ag-ui/room-store'",
+        "import { RoomTimeline } from '@/components/chat/presets/room-timeline'",
+        "import { RoomChat } from '@/components/chat/presets/room-chat'",
+      ].join('\n'),
+      [preset]: code[preset] + '\n' + code[timeline],
+      [timeline]: code[timeline] + "\nimport { observe } from '@/lib/ag-ui/room-client'",
+      [client]: [
+        "const path = '/api/conversations/id/ag-ui/runs'",
+        'const personal = (id) => `/api/conversations/${id}`',
+      ].join('\n'),
+    }),
+    [
+      `chat-preset-boundary:${page}:${preset}`,
+      `chat-preset-boundary:${page}:${timeline}`,
+      `chat-runtime-hook:${page}:useExternalStoreRuntime`,
+      `chat-runtime-hook:${preset}:useExternalStoreRuntime`,
+      `room-chat-boundary:${page}:${client}`,
+      `room-chat-boundary:${page}:${store}`,
+      `room-chat-boundary:${timeline}:${client}`,
+      ...Array(2).fill(`room-chat-personal-url:${client}:/api/conversations/`),
+      ...Array(2).fill(`room-chat-url:${page}:/rooms/:id/ag-ui`),
+      ...Array(2).fill(`room-chat-url:${page}:/rooms/:id/commands`),
+      `room-chat-url:${page}:/rooms/:id/history`,
+      `room-chat-url:${page}:/rooms/:id/snapshot`,
+    ].sort(),
+  )
+})
+
+test('allows the room text settings adapter to submit protected commands', () => {
+  const client = 'src/lib/ag-ui/room-client.ts'
+  const settings = 'src/components/chat/presets/room-metadata-command.ts'
+  const raw = '@/lib/ag-ui/room-client'
+  assert.deepEqual(scan({
+    [client]: 'export function submitRoomCommand() {}',
+    [settings]: `import { submitRoomCommand as send } from '${raw}'`,
+    'src/app/projects/page.tsx':
+      "import { submitRoomMetadata } from '@/components/chat/presets/room-metadata-command'",
+  }), [])
+  assert.deepEqual(scan({
+    [client]: 'export function submitRoomCommand() {}',
+    [settings]: `
+      export { send as generic }
+      import { submitRoomCommand as send } from '${raw}'
+      import * as wire from '${raw}'
+      import { observeRoom } from '${raw}'
+      export { submitRoomCommand as submit } from '${raw}'
+    `,
+  }), Array(4).fill(`room-chat-boundary:${settings}:${client}`))
+})
+
+test('allows the observation decoder to type its store dependency while rejecting runtime access', () => {
+  const decoder = 'src/lib/ag-ui/room-observation.ts'
+  const store = 'src/lib/ag-ui/room-store.ts'
+  const modules = {
+    [store]: 'export class RoomTimelineStore {}',
+    [decoder]: [
+      "import type { RoomTimelineStore } from './room-store'",
+      "import { type RoomReadScope } from './room-store'",
+      "export type { RoomChange } from './room-store'",
+    ].join('\n'),
+  }
+  assert.deepEqual(scan(modules), [])
+  assert.deepEqual(scan({
+    ...modules,
+    [decoder]: [
+      "import { RoomTimelineStore, type RoomReadScope } from './room-store'",
+      "export { RoomTimelineStore as Store } from './room-store'",
+    ].join('\n'),
+  }), Array(2).fill(`room-chat-boundary:${decoder}:${store}`))
+})
+
+test('detects runtime hook aliases, namespace access, re-exports and dynamic imports', () => {
+  const page = 'src/app/projects/page.tsx'
+  assert.deepEqual(
+    scan({
+      [page]: `
+        import { useAgUiRuntime as attach } from '@assistant-ui/react-ag-ui'
+        import * as runtime from '@assistant-ui/react-ag-ui'
+        import * as ui from '@assistant-ui/react'
+        export { useExternalStoreRuntime as connect } from '@assistant-ui/react'
+        runtime.useAgUiRuntime()
+        ui['useExternalStoreRuntime']()
+        await import('@assistant-ui/react-ag-ui')
+      `,
+    }),
+    [
+      ...Array(3).fill(`chat-runtime-hook:${page}:useAgUiRuntime`),
+      ...Array(2).fill(`chat-runtime-hook:${page}:useExternalStoreRuntime`),
+    ],
+  )
+})
+
+test('restricts the room read adapter to history windows and read receipts', () => {
+  const client = 'src/lib/ag-ui/room-client.ts'
+  const adapter = 'src/components/chat/presets/room-history-access.ts'
+  const imports = "import { readRoomHistory as history, reportRoomRead } from '@/lib/ag-ui/room-client'"
+  const code = { [client]: 'export const readRoomHistory = () => {}', [adapter]: imports }
+  assert.deepEqual(scan(code), [])
+  assert.deepEqual(scan({
+    ...code,
+    [adapter]: [
+      imports,
+      'export { history }',
+      "import { observeRoom } from '@/lib/ag-ui/room-client'",
+      "export { reportRoomRead } from '@/lib/ag-ui/room-client'",
+    ].join('\n'),
+  }), Array(3).fill(`room-chat-boundary:${adapter}:${client}`))
+})

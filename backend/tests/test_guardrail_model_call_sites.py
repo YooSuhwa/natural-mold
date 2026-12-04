@@ -23,6 +23,8 @@ MODEL_ENTRY_POINTS = frozenset(
 )
 
 REVIEWED: dict[str, str] = {
+    "services/room_request_routing.py": "guarded: recipient scope and Room text gate",
+    "services/room_routing_model.py": "guarded: checked input and a validated routing decision",
     "agent_runtime/runtime/models.py": "agent runs: GuardrailMiddleware + guarded summarizer",
     "services/followup_service.py": "guarded: _guarded_transcript applies the agent's rules",
     "agent_runtime/assistant/assistant_agent.py": "left out: assistant panel, not an agent run",

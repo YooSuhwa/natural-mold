@@ -118,6 +118,7 @@ async def _write_sandbox_run(
             outcome=outcome,
             reason_code=reason_code,
             run_id=ctx.run_id,
+            execution_conversation_id=ctx.thread_id,
             metadata=metadata,
         )
         await db.commit()
@@ -160,6 +161,7 @@ async def _write_credential_audits(
                 action="invoke",
                 source="runtime",
                 metadata=metadata,
+                execution_conversation_id=ctx.thread_id,
             )
         await db.commit()
 
@@ -193,6 +195,7 @@ async def _write_sandbox_denial(
             outcome="denied",
             reason_code=reason_code,
             run_id=ctx.run_id,
+            execution_conversation_id=ctx.thread_id,
             metadata=metadata,
         )
         await db.commit()

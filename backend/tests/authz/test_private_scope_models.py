@@ -22,7 +22,7 @@ _MEMORY_SHAPE = {
     "valid_until": True,
 }
 _B08_ADDED_COLUMN_NULLABILITY = {
-    "builder_sessions": {"conversation_id": True},
+    "builder_sessions": {"conversation_id": True, "room_return_task_id": True},
     "conversations": {
         "agent_archived_at_snapshot": True,
         "agent_lifecycle_state": False,
@@ -88,7 +88,10 @@ _B08_REMOVED_FOREIGN_KEYS = {
     "conversation_artifacts": {(("agent_id",), ("agents.id",), "CASCADE")},
 }
 _B08_ADDED_FOREIGN_KEYS = {
-    "builder_sessions": {(("conversation_id",), ("conversations.id",), "SET NULL")},
+    "builder_sessions": {
+        (("conversation_id",), ("conversations.id",), "SET NULL"),
+        (("room_return_task_id",), ("room_tasks.id",), "SET NULL"),
+    },
     "conversations": {
         (("assistant_target_id",), ("agents.id",), "SET NULL"),
         (("workflow_edit_target_id",), ("workflows.id",), "SET NULL"),

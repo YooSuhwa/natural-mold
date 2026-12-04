@@ -98,6 +98,34 @@ from app.models.refresh_token import RefreshToken
 from app.models.research_search_usage import ResearchSearchUsage
 from app.models.resource_credential_binding import ResourceCredentialBinding
 from app.models.resource_policy import ResourcePolicy
+from app.models.room import (
+    Room,
+    RoomAgent,
+    RoomFileVersion,
+    RoomInstructionVersion,
+    RoomMemberPeriod,
+)
+from app.models.room_assignment_status import RoomAssignmentStatusOutbox
+from app.models.room_automation import RoomAutomation, RoomAutomationEvent
+from app.models.room_file import (
+    RoomFileCandidate,
+    RoomFileObject,
+    RoomFilePublication,
+    RoomMessageFile,
+    RoomMessageFileOutput,
+)
+from app.models.room_instruction_file import RoomInstructionFile
+from app.models.room_journal import RoomCommandReceipt, RoomEvent, RoomMessageVersion
+from app.models.room_peer_delegation import RoomPeerDelegation
+from app.models.room_progress import RoomProgressSource
+from app.models.room_read import RoomReadPosition
+from app.models.room_result import RoomAssignmentResult
+from app.models.room_router_call import RoomRouterCall
+from app.models.room_supplement import RoomSupplement
+from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
+from app.models.room_work_command import RoomWorkCommand
+from app.models.room_work_execution import RoomAssignmentRun, RoomDelivery, RoomExecutionBinding
+from app.models.room_work_wait import RoomQuestionWait
 from app.models.share_link import ShareLink
 from app.models.skill import AgentSkillLink, Skill
 from app.models.skill_builder_session import SkillBuilderSession
@@ -224,6 +252,38 @@ __all__ = [
     "ResourceGrant",
     "ResearchSearchUsage",
     "ResourcePolicy",
+    "Room",
+    "RoomAgent",
+    "RoomFileVersion",
+    "RoomFileCandidate",
+    "RoomFileObject",
+    "RoomFilePublication",
+    "RoomMessageFile",
+    "RoomMessageFileOutput",
+    "RoomInstructionVersion",
+    "RoomInstructionFile",
+    "RoomMemberPeriod",
+    "RoomAssignment",
+    "RoomAssignmentRun",
+    "RoomAssignmentStatusOutbox",
+    "RoomAssignmentResult",
+    "RoomProgressSource",
+    "RoomReadPosition",
+    "RoomDelivery",
+    "RoomExecutionBinding",
+    "RoomMessage",
+    "RoomQuestionWait",
+    "RoomRequest",
+    "RoomCommandReceipt",
+    "RoomEvent",
+    "RoomMessageVersion",
+    "RoomAutomation",
+    "RoomAutomationEvent",
+    "RoomPeerDelegation",
+    "RoomRouterCall",
+    "RoomSupplement",
+    "RoomTask",
+    "RoomWorkCommand",
     "ShareLink",
     "Skill",
     "SkillBuilderSession",

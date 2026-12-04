@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.agent_runtime.memory_paths import origin_run
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.scoping import private_scope_predicate
 from app.config import settings
 from app.conversation_reference import queries
@@ -148,6 +151,8 @@ async def send(
     # All destinations have the same agent as the caller. Its canonical lifecycle lock
     # serializes parallel sends before they count receipts, without locking the sender's
     # conversation. post_to_inbox extends the same proof to the chosen target.
+    if isinstance(scope.context, RoomExecutionContext):
+        raise SendRefused("This conversation cannot send requests now.")
     try:
         await acquire_execution_proof(db, scope.context, root_agent_id=scope.agent_id)
     except AppError as refused:
@@ -164,10 +169,18 @@ async def send(
     message = message.strip()
     if not message:
         raise SendRefused("The message is empty.")
+    title = await queries.message_target(
+        db, ReferenceScope(scope.context, scope.agent_id, scope.conversation_id), target_id
+    )
+    if title is None:
+        raise SendRefused(
+            "No such conversation. Use search_conversations to find the conversation's id."
+        )
     calling = await db.scalar(
         select(ConversationRun).where(
             ConversationRun.id == scope.run_id,
             ConversationRun.conversation_id == scope.conversation_id,
+            ConversationRun.agent_id == scope.agent_id,
             private_scope_predicate(ConversationRun, scope.context),
         )
     )
@@ -179,13 +192,6 @@ async def send(
         raise SendRefused(
             "This run was started by a message from another conversation or a background "
             "result, so it cannot send requests. Tell the user what you would have sent."
-        )
-    title = await queries.message_target(
-        db, ReferenceScope(scope.context, scope.agent_id, scope.conversation_id), target_id
-    )
-    if title is None:
-        raise SendRefused(
-            "No such conversation. Use search_conversations to find the conversation's id."
         )
     delivery_key = f"{scope.run_id}:{tool_call_id}"
     await _check_send_limit(db, scope, target_id, delivery_key)
@@ -264,26 +270,28 @@ async def _resume_chain(db: AsyncSession, run: ConversationRun) -> list[uuid.UUI
 
 async def _owed(
     db: AsyncSession, conversation_id: uuid.UUID, run_ids: list[uuid.UUID]
-) -> list[ConversationRunInput | ConversationRunSteer]:
-    """The requests these runs handled whose reply has not been sent.
+) -> Sequence[tuple[type[ConversationRunInput | ConversationRunSteer], uuid.UUID]]:
+    """The IDs of requests these runs handled whose reply has not been sent.
 
     Read without row locks: the inbox takes one reply per request (its delivery key), so
     two senders racing here still leave one reply.
     """
     started = await db.scalars(
-        select(ConversationRunInput).where(
+        select(ConversationRunInput.id).where(
+            ConversationRunInput.source == CONVERSATION_MESSAGE,
             ConversationRunInput.conversation_id == conversation_id,
             ConversationRunInput.reply_state == "expected",
             ConversationRunInput.run_id.in_(run_ids),
         )
     )
     given = await db.scalars(
-        select(ConversationRunSteer)
+        select(ConversationRunSteer.id)
         .outerjoin(
             ConversationRunInput, ConversationRunInput.id == ConversationRunSteer.queued_input_id
         )
         .where(
             ConversationRunSteer.conversation_id == conversation_id,
+            ConversationRunSteer.source == CONVERSATION_MESSAGE,
             ConversationRunSteer.reply_state == "expected",
             # Taken by the run at a model call, or rolled over into the input it started with.
             ((ConversationRunSteer.status == "applied") & ConversationRunSteer.run_id.in_(run_ids))
@@ -292,7 +300,9 @@ async def _owed(
             ),
         )
     )
-    return [*started, *given]
+    return [(ConversationRunInput, item_id) for item_id in started] + [
+        (ConversationRunSteer, steer_id) for steer_id in given
+    ]
 
 
 async def _answer(
@@ -314,39 +324,26 @@ async def send_reply(
     run: ConversationRun,
     answer: tuple[str, str],
     context: OrgContext,
+    *,
+    sender_id: uuid.UUID,
+    title: str,
 ) -> InboxReceipt | None:
-    """Send the answer to one request back to its sender. The caller commits.
-
-    One request per transaction: each sender is another conversation to lock.
-    """
-    target = (
-        await db.execute(
-            select(
-                Conversation.id,
-                Conversation.agent_id,
-                queries.visible_title(context).label("title"),
-            ).where(Conversation.id == run.conversation_id)
-        )
-    ).one_or_none()
-    if target is None or row.sender_conversation_id is None:
-        row.reply_state = "sent"
-        await db.flush()
-        return None
+    """Send to the request's verified origin. The inbox rechecks both ends on write."""
     text, status = answer
     try:
         receipt = await admit_inbox_post(
             db,
             AgentInput(
-                conversation_id=row.sender_conversation_id,
+                conversation_id=sender_id,
                 context=context,
                 source="conversation_reply",
                 text=text,
                 # One reply per request, whatever the run that ends up answering it.
                 delivery_key=str(row.id),
-                sender=InputSender(target.id, run.id),
+                sender=InputSender(run.conversation_id, run.id),
                 details={
-                    "from-conversation": str(target.id),
-                    "from-title": target.title or "",
+                    "from-conversation": str(run.conversation_id),
+                    "from-title": title,
                     "status": status,
                 },
             ),
@@ -366,10 +363,10 @@ async def send_reply(
             db,
             context,
             action=REPLY_ACTION,
-            conversation_id=target.id,
-            agent_id=target.agent_id,
+            conversation_id=run.conversation_id,
+            agent_id=run.agent_id,
             metadata={
-                "sender_conversation_id": str(row.sender_conversation_id),
+                "sender_conversation_id": str(sender_id),
                 "request_id": str(row.id),
                 "status": status,
                 "placement": receipt.placement,
@@ -379,36 +376,104 @@ async def send_reply(
     return receipt if receipt.created else None
 
 
+async def _reply_title(db: AsyncSession, scope: ReferenceScope, sender_id: uuid.UUID) -> str | None:
+    """Reauthorize both ordinary endpoints before opening the responding run's checkpoint."""
+    from app.services.conversation_run_steers import lock_steer_conversation
+
+    title = await queries.message_target(
+        db, ReferenceScope(scope.context, scope.agent_id, sender_id), scope.conversation_id
+    )
+    if title is None:
+        return None
+    # This is the same recipient lock and current run permission as the subsequent inbox
+    # post. Acquire it before reading the answering agent's secrets or output.
+    try:
+        authorized_agent = await lock_steer_conversation(db, sender_id, scope.context)
+    except (AppError, HTTPException) as refused:
+        code = refused.status if isinstance(refused, AppError) else refused.status_code
+        if code not in (403, 404):
+            raise
+        return None
+    return title if authorized_agent == scope.agent_id else None
+
+
 async def reply_for_run(run_id: uuid.UUID, context: OrgContext) -> None:
     """Send the replies a run owes, each in its own transaction, then start what they became."""
-    async with tenant_session(context, maker=async_session) as db:
-        run = await db.scalar(
-            select(ConversationRun).where(
-                ConversationRun.id == run_id, private_scope_predicate(ConversationRun, context)
+    if isinstance(context, RoomExecutionContext):
+        return
+    # Read only routing columns until both ordinary conversations have been verified.
+    finished = (
+        select(ConversationRun)
+        .join(Conversation, Conversation.id == ConversationRun.conversation_id)
+        .where(
+            ConversationRun.id == run_id,
+            ConversationRun.is_active.is_(False),
+            ConversationRun.status.in_(_ENDED),
+            ConversationRun.agent_id == Conversation.agent_id,
+            Conversation.source == "ui",
+            Conversation.agent_lifecycle_state == "active",
+            private_scope_predicate(Conversation, context),
+            private_scope_predicate(ConversationRun, context),
+        )
+        .options(
+            load_only(
+                ConversationRun.id,
+                ConversationRun.conversation_id,
+                ConversationRun.agent_id,
+                ConversationRun.source,
+                ConversationRun.parent_run_id,
+                ConversationRun.status,
+                ConversationRun.error_code,
             )
         )
-        if run is None or run.is_active or run.status not in _ENDED:
+    )
+    async with tenant_session(context, maker=async_session) as db:
+        run = await db.scalar(finished)
+        if run is None:
             return
-        owed = [
-            (type(row), row.id)
-            for row in await _owed(db, run.conversation_id, await _resume_chain(db, run))
-        ]
-        if not owed:
-            return
-        target = await db.get(Conversation, run.conversation_id)
-        answer = await _answer(db, run, target, context) if target else None
-    if answer is None:
-        return
+        owed = await _owed(db, run.conversation_id, await _resume_chain(db, run))
+    answer = None
     for model, row_id in owed:
         async with tenant_session(context, maker=async_session) as db:
-            row = await db.get(model, row_id)
-            run = await db.get(ConversationRun, run_id)
-            if row is None or run is None or row.reply_state != "expected":
+            run = await db.scalar(finished)
+            if run is None or run.agent_id is None:
+                return
+            row = await db.scalar(
+                select(model)
+                .options(load_only(model.id, model.sender_conversation_id))
+                .where(
+                    model.id == row_id,
+                    model.conversation_id == run.conversation_id,
+                    model.source == CONVERSATION_MESSAGE,
+                    model.reply_state == "expected",
+                )
+            )
+            if row is None:
                 continue
-            receipt = await send_reply(db, row, run, answer, context)
             sender_id = row.sender_conversation_id
+            title = (
+                await _reply_title(
+                    db, ReferenceScope(context, run.agent_id, run.conversation_id), sender_id
+                )
+                if sender_id is not None
+                else None
+            )
+            if sender_id is None or title is None:
+                # The original sender can no longer receive this reply. Retire its receipt
+                # without opening the answering conversation's data or checkpoint.
+                row.reply_state = "sent"
+                await db.commit()
+                continue
+            if answer is None:
+                target = await db.get(Conversation, run.conversation_id)
+                if target is None:
+                    continue
+                answer = await _answer(db, run, target, context)
+            receipt = await send_reply(
+                db, row, run, answer, context, sender_id=sender_id, title=title
+            )
             await db.commit()
-        if receipt is not None and sender_id is not None:
+        if receipt is not None:
             await after_send(sender_id, receipt)
 
 
@@ -465,7 +530,7 @@ async def recover_replies() -> None:
     ready = (
         select(runs.c.id, Conversation.user_id, Conversation.org_id, Conversation.tenant_id)
         .join(Conversation, Conversation.id == runs.c.conversation_id)
-        .where(runs.c.status.in_(_ENDED))
+        .where(runs.c.status.in_(_ENDED), Conversation.source == "ui")
         .order_by(runs.c.id)
         .limit(_RECOVERY_BATCH)
     )

@@ -139,6 +139,7 @@ class SkillToolContext:
     run_id: str | None = None
     audit_kind: SkillExecutionAuditKind = "execute_in_skill"
     goal_sandbox_run_id: str | None = field(default=None, kw_only=True)
+    requires_sandbox: bool = field(default=False, kw_only=True)
     tenant_id: uuid.UUID = field(kw_only=True)  # derived audit/usage writes open this company
 
 
@@ -312,6 +313,7 @@ def build_skill_runtime_context(
         user_id=_uuid_or_none(cfg.credential_subject_user_id or cfg.user_id),
         agent_id=_uuid_or_none(cfg.agent_id),
         tenant_id=cfg.org_context.tenant_id,
+        requires_sandbox=cfg.room_execution is not None,
     )
 
 
@@ -330,24 +332,37 @@ async def resolve_runtime_credentials(
     is empty (DB-free unit tests, trigger mode).
     """
 
-    if not cfg.agent_skills or not (cfg.credential_subject_user_id or cfg.user_id):
-        return
+    from dataclasses import replace
 
-    # Lazy imports — keep ``skill_runtime`` cheap on cold start.
-    from app.error_codes import marketplace_credential_required
-    from app.marketplace.credential_requirements import (
-        resolve_credential_bindings,
+    from app.agent_runtime.room_skill_connections import (
+        RoomSkillConnection,
+        resolve_room_skill_credentials,
     )
+    from app.error_codes import marketplace_credential_required, skill_not_found
+    from app.marketplace.credential_requirements import resolve_credential_bindings
     from app.models.skill import Skill as _Skill
 
+    room = cfg.room_execution is not None
+    if room:
+        cfg.room_skill_connections = ()
+    if not cfg.agent_skills or not (cfg.credential_subject_user_id or cfg.user_id):
+        return
     try:
         user_uuid = uuid.UUID(str(cfg.credential_subject_user_id or cfg.user_id))
     except (TypeError, ValueError):
+        if room:
+            raise skill_not_found() from None
         return
 
-    from dataclasses import replace
-
-    organization = replace(cfg.org_context, user_id=user_uuid)
+    plan = cfg.access_plan
+    if room and (
+        plan is None
+        or plan.subject.context != cfg.org_context
+        or plan.subject.account_user_id != user_uuid
+        or str(plan.agent.id) != cfg.agent_id
+    ):
+        raise skill_not_found()
+    pins: list[RoomSkillConnection] = []
     # Build a slug → raw-config map so we can pair descriptors with
     # their ``agent_skills.config`` overrides (Spec §3.8).
     raw_by_slug: dict[str, dict[str, Any]] = {
@@ -362,18 +377,25 @@ async def resolve_runtime_credentials(
         except AttributeError:
             continue
 
-        skill = await db.get(_Skill, skill_uuid)
-        if skill is None:
-            continue
-
-        agent_config_override = raw.get("config") if isinstance(raw.get("config"), dict) else None
-
-        resolved, missing = await resolve_credential_bindings(
-            db,
-            skill=skill,
-            context=organization,
-            agent_skill_config=agent_config_override,
-        )
+        if room and plan is not None:
+            resolved, missing = await resolve_room_skill_credentials(db, plan, skill_uuid)
+            pins.extend(
+                RoomSkillConnection(skill_uuid, key, entry.credential_id, entry.revision)
+                for key, entry in resolved.items()
+            )
+        else:
+            skill = await db.get(_Skill, skill_uuid)
+            if skill is None:
+                continue
+            agent_config_override = (
+                raw.get("config") if isinstance(raw.get("config"), dict) else None
+            )
+            resolved, missing = await resolve_credential_bindings(
+                db,
+                skill=skill,
+                context=replace(cfg.org_context, user_id=user_uuid),
+                agent_skill_config=agent_config_override,
+            )
         if missing:
             aggregated_missing.extend(f"{slug}/{k}" for k in missing)
             continue
@@ -392,6 +414,9 @@ async def resolve_runtime_credentials(
         raise marketplace_credential_required(
             "missing required credential bindings: " + ", ".join(aggregated_missing)
         )
+
+    if room:
+        cfg.room_skill_connections = tuple(pins)
 
 
 # ---------------------------------------------------------------------------

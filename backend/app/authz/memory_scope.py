@@ -15,7 +15,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.authz.org_context import OrgContext
 from app.authz.scoping import private_scope_predicate
 from app.models.agent import Agent
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.memory import MEMORY_APPROVAL_CHANNELS, MemoryProposal, MemoryRecord
 
 
@@ -39,6 +39,7 @@ def private_memory_source_conversation_predicate(
 ) -> ColumnElement[bool]:
     return and_(
         private_scope_predicate(Conversation, context),
+        Conversation.source != ROOM_SOURCE,
         _agent_parent(Conversation.agent_id, Conversation, context, shared),
     )
 

@@ -47,6 +47,7 @@ from app.agent_runtime.prepared_run_registry import get_prepared_run_registry
 from app.agent_runtime.prepared_run_support import OnceCloser, bounded_cleanup
 from app.agent_runtime.runtime_config import PreparedRunBinding, PreparedRunLease
 from app.authz.conversation_run_scope import RunExecutionTarget, lock_executable_run
+from app.authz.room_execution_context import RoomExecutionContext
 from app.models.conversation_run import ConversationRun
 
 RUN_NOT_MATERIALIZABLE = "prepared_run_not_materializable"
@@ -74,6 +75,18 @@ def _noop(_event: str) -> None:
 def _binding(target: RunExecutionTarget, inputs: PreparationInputs) -> PreparedRunBinding:
     conversation = target.conversation
     context = conversation.context
+    room = inputs.room_context
+    if room != (context if isinstance(context, RoomExecutionContext) else None):
+        raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
+    if room is not None and (
+        (room.tenant_id, room.org_id, room.user_id)
+        != (context.tenant_id, context.org_id, context.user_id)
+        or room.agent_id != conversation.agent_id
+        or room.conversation_id != conversation.conversation_id
+        or room.run_id != target.run_id
+        or inputs.thread_id != str(room.conversation_id)
+    ):
+        raise PreparedRunTransactionError(RUN_NOT_MATERIALIZABLE)
     return PreparedRunBinding(
         tenant_id=context.tenant_id,
         org_id=context.org_id,
@@ -83,6 +96,7 @@ def _binding(target: RunExecutionTarget, inputs: PreparationInputs) -> PreparedR
         run_id=target.run_id,
         thread_id=inputs.thread_id,
         independent_job=inputs.independent_job,
+        room_context=room,
     )
 
 

@@ -21,7 +21,7 @@ from app.models.model import Model
 from app.models.token_usage import TokenUsage
 from app.services.spend_flush import write_daily_spend
 from app.services.spend_writer import SpendEntry
-from app.tenancy.attribution import usage_columns
+from app.tenancy.attribution import run_usage_columns
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +112,7 @@ async def settle_image_description_usage(
             completion_tokens=output_tokens,
             total_tokens=input_tokens + output_tokens,
             estimated_cost=cost,
-            **usage_columns(run),
+            **await run_usage_columns(db, run),
         )
     )
     # A catalog model can be retired while the authorized call is in flight.

@@ -17,16 +17,18 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.authz.delegation_sweep import revalidate_grant, revalidate_object
+from app.authz.delegation_sweep import revalidate_object
 from app.authz.org_context import OrgContext
 from app.authz.policies import RES, authz_policy
-from app.authz.resource_lifecycle import apply_lifecycle
+from app.authz.resource_lifecycle import apply_lifecycle, projection_sessions
+from app.authz.room_share_confirmation import confirm_room_share, room_share_projection_status
 from app.authz.runtime import get_authz
 from app.authz.service import AuthzService
 from app.authz.share_access import access_list
-from app.authz.share_targets import SHARE_TYPES, ShareType
+from app.authz.share_targets import SHARE_TYPES, ShareType, authorize_target
 from app.authz.share_transfer import transfer
 from app.authz.sharing import grant_view, list_shares, revoke_share, share
 from app.dependencies import get_db, get_org_context, verify_csrf
@@ -37,6 +39,8 @@ from app.schemas.grant import (
     GrantView,
     OwnershipTransfer,
     OwnershipTransferResult,
+    RoomGrantProjection,
+    RoomGrantResult,
 )
 
 router = APIRouter(tags=["sharing"])
@@ -78,6 +82,24 @@ def _register(kind: ShareType) -> None:
         result = await share(db, authz, context, kind, resource_id, body)
         view = grant_view(result.grant)
         await db.commit()
+        response.status_code = 201 if result.created else 200
+        if kind.name == "room":
+            sessions = projection_sessions()
+            await apply_lifecycle(result.change, authz, sessions=sessions)
+            confirmed = await confirm_room_share(
+                sessions,
+                authz,
+                tenant_id=context.tenant_id,
+                org_id=context.org_id,
+                room_id=resource_id,
+                grant_id=view.grant_id,
+                granted_at=view.granted_at,
+            )
+            if not confirmed:
+                response.status_code = 202
+            return RoomGrantResult(
+                **view.model_dump(), projection_status="confirmed" if confirmed else "pending"
+            )
         await apply_lifecycle(result.change, authz)
         await revalidate_object(  # a stage change may narrow access (10.2, 10.6)
             authz,
@@ -86,7 +108,6 @@ def _register(kind: ShareType) -> None:
             (kind.name, resource_id),
             trigger="grant_update",
         )
-        response.status_code = 201 if result.created else 200
         return view
 
     @policy("can_revoke")
@@ -121,23 +142,66 @@ def _register(kind: ShareType) -> None:
 
     routes: list[tuple[str, str, Endpoint, type, int]] = [
         ("GET", "/grants", list_grants, GrantList, 200),
-        ("POST", "/grants", create_grant, GrantView, 201),
+        (
+            "POST",
+            "/grants",
+            create_grant,
+            RoomGrantResult if kind.name == "room" else GrantView,
+            201,
+        ),
         ("GET", "/access", get_access, AccessList, 200),
     ]
     if kind.transferable:
         routes.append(("POST", "/transfer", transfer_ownership, OwnershipTransferResult, 200))
     for method, suffix, endpoint, model, status in routes:
+        responses: dict[int | str, dict[str, Any]] | None = None
+        if model is RoomGrantResult:
+            responses = {
+                200: {"model": RoomGrantResult, "description": "Existing grant confirmed"},
+                202: {"model": RoomGrantResult, "description": "Grant saved, confirmation pending"},
+                409: {"description": "Grant projection denied"},
+            }
         router.add_api_route(
             base + suffix,
             _named(endpoint, f"{endpoint.__name__}_{kind.name}"),
             methods=[method],
             response_model=model,
             status_code=status,
+            responses=responses,
         )
 
 
 for _kind in SHARE_TYPES.values():
     _register(_kind)
+
+
+@router.get("/api/resources/room/{resource_id}/grants/{grant_id}/projection")
+@authz_policy(RES("room", "can_revoke", param="resource_id", min_visible="can_view"))
+async def get_room_grant_projection(
+    resource_id: UUID,
+    grant_id: UUID,
+    granted_at: AwareDatetime,
+    db: AsyncSession = Depends(get_db),
+    context: OrgContext = Depends(get_org_context),
+    authz: AuthzService = Depends(get_authz),
+) -> RoomGrantProjection:
+    """Read the confirmation of the same grant version the share request saved."""
+    await authorize_target(
+        db, authz, context, SHARE_TYPES["room"], resource_id, "can_revoke", access="read"
+    )
+    # Pollers release their tenant read connections before opening the outbox status session.
+    await db.rollback()
+    sessions = projection_sessions()
+    async with sessions() as projection_db:
+        status = await room_share_projection_status(
+            projection_db,
+            tenant_id=context.tenant_id,
+            org_id=context.org_id,
+            room_id=resource_id,
+            grant_id=grant_id,
+            granted_at=granted_at,
+        )
+    return RoomGrantProjection(grant_id=grant_id, projection_status=status)
 
 
 @router.delete("/api/grants/{grant_id}", status_code=204)
@@ -149,8 +213,8 @@ async def delete_grant(
     context: OrgContext = Depends(get_org_context),
     authz: AuthzService = Depends(get_authz),
 ) -> Response:
-    change = await revoke_share(db, authz, context, grant_id)
+    change, obj = await revoke_share(db, authz, context, grant_id)
     await db.commit()
     await apply_lifecycle(change, authz)
-    await revalidate_grant(authz, context.org_id, context.tenant_id, grant_id)  # 10.2 → 10.6
+    await revalidate_object(authz, context.org_id, context.tenant_id, obj, trigger="grant_revoke")
     return Response(status_code=204)

@@ -29,6 +29,7 @@ type organization
     define auditor: [user, group#member]
     define resident_agent: [agent]
     define boundary: member or resident_agent
+    define can_create_room: member
     define cap_create_agent: [user, group#member, organization#member] or builder
     define cap_create_skill: [user, group#member, organization#member] or builder
     define cap_create_tool: [user, group#member, organization#member] or builder
@@ -210,6 +211,28 @@ type workflow
     define can_share: manager and in_boundary
     define can_revoke: can_share or governor from org
     define can_delete: (manager and in_boundary) or governor from org
+
+type room
+  relations
+    define org: [organization]
+    define in_boundary: member from org
+    define owner: [user]
+    define manager: [user, group#member, user with non_expired_grant, group#member with non_expired_grant] or owner
+    define editor: [user, group#member, user with non_expired_grant, group#member with non_expired_grant] or manager
+    define member: [user, group#member, user with non_expired_grant, group#member with non_expired_grant] or editor
+    define can_view: member and in_boundary
+    define can_post: can_view
+    define can_request: can_view
+    define can_edit_room: editor and in_boundary
+    define can_manage_members: manager and in_boundary
+    define can_share: can_manage_members
+    define can_manage_agents: can_manage_members
+    define can_manage_work: can_manage_members
+    define can_moderate: can_manage_members
+    define can_revoke: can_manage_members or governor from org
+    define can_archive: can_manage_members or governor from org
+    define can_delete: can_archive
+    define can_govern: (owner and in_boundary) or governor from org
 
 condition non_expired_grant(current_time: timestamp, grant_time: timestamp, grant_duration: duration) {
   current_time < grant_time + grant_duration

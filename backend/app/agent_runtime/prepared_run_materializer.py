@@ -117,6 +117,7 @@ async def materialize_prepared_lease(
             writable_roots=inputs.writable_roots,
             forbidden_root=inputs.forbidden_root,
             artifacts_root=inputs.artifacts_root,
+            room_context=binding.room_context,
         )
         trace("snapshot_seed")
         mcp = await prepare_mcp_tools(
@@ -166,6 +167,7 @@ async def materialize_prepared_lease(
             "catalog": catalog,
             "memory": inputs.memory,
             "conversation_gate": inputs.conversation_gate,
+            "room": binding.room_context,
         }
         child_common = {**common, "parent_middleware": inputs.custom_middleware}
         # Tool risk shapes the tool surface, so the probe applies it too; the guardrail
@@ -220,6 +222,7 @@ async def materialize_prepared_lease(
             unbound_lease(run_binding),
             token=token,
             digest=digest,
+            room_actor_policies=MappingProxyType(dict(inputs.room_actor_policies)),
             tool_access=MappingProxyType(tool_access),
             descriptor_ids=descriptor_ids,
         )

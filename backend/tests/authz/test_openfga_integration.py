@@ -1,6 +1,7 @@
 """Real PostgreSQL source rows and the canonical model produce permission decisions."""
 
 import os
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from openfga_sdk.client import OpenFgaClient
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.authz.client import CheckQuery, open_client, sdk_configuration
 from app.authz.config import AuthzSettings
 from app.authz.model_document import sdk_model
+from app.authz.tuple_types import RelationTuple
 from tests.authz.openfga_fixture import openfga_url as openfga_url
 
 pytestmark = pytest.mark.integration
@@ -82,3 +84,45 @@ async def test_postgres_relationships_allow_only_members_when_projected_to_fga(o
                     await admin.delete_store()
     finally:
         await engine.dispose()
+
+
+async def test_room_model_aliases_share_a_live_decision_and_observe_revocation(
+    openfga_url: str,
+) -> None:
+    settings = AuthzSettings(
+        openfga_api_url=openfga_url,
+        openfga_api_token=SecretStr("p0-sdk-local-dummy"),
+        openfga_timeout_ms=5000,
+    )
+    async with OpenFgaClient(sdk_configuration(settings)) as admin:
+        store = await admin.create_store(CreateStoreRequest(name="room-live-permissions"))
+        admin.set_store_id(store.id)
+        try:
+            model = await admin.write_authorization_model(sdk_model())
+            settings.openfga_store_id = store.id
+            settings.openfga_model_id = model.authorization_model_id
+            async with open_client(settings) as fga:
+                membership = RelationTuple("user:viewer", "member", "room:r")
+                await fga.write(
+                    [
+                        membership,
+                        RelationTuple("user:viewer", "member", "organization:o"),
+                        RelationTuple("organization:o", "org", "room:r"),
+                    ]
+                )
+                await fga.prepare_room_batch()
+                queries = [
+                    CheckQuery(user=user, object="room:r", relation=permission)
+                    for user in ("user:viewer", "user:outsider")
+                    for permission in ("can_view", "can_post", "can_request")
+                ]
+                send = AsyncMock(wraps=fga.sdk.batch_check)
+                with patch.object(fga.sdk, "batch_check", send):
+                    before = await fga.batch_check(queries, consistency="HIGHER_CONSISTENCY")
+                    await fga.delete([membership])
+                    after = await fga.batch_check(queries, consistency="HIGHER_CONSISTENCY")
+                assert before == (True, True, True, False, False, False)
+                assert after == (False,) * len(queries)
+                assert [len(call.args[0].checks) for call in send.await_args_list] == [2, 2]
+        finally:
+            await admin.delete_store()

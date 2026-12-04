@@ -124,7 +124,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSandbox:
 
 
 def _tool(
-    tmp_path: Path, profile: dict[str, Any] | None = None, slug: str = "demo"
+    tmp_path: Path, profile: dict[str, Any] | None = None, slug: str = "demo", *, room: bool = False
 ) -> tuple[Any, Path]:
     skill_dir = tmp_path / "runtime" / slug
     (skill_dir / "scripts").mkdir(parents=True)
@@ -157,6 +157,7 @@ def _tool(
         runtime_root=tmp_path / "runtime",
         descriptors={slug: descriptor},
         run_id="run-1",
+        requires_sandbox=room,
     )
     return _create_skill_execute_tool(ctx), output_dir
 
@@ -198,6 +199,28 @@ async def test_command_runs_in_the_sandbox_and_its_outputs_come_back(
     assert event.event_metadata["exit_code"] == 0
     assert event.event_metadata["network_domains"] == []
     assert SECRET not in str(event.event_metadata)
+
+
+async def test_room_skill_returns_text_without_exchanging_conversation_files(
+    fake: FakeSandbox, tmp_path: Path
+) -> None:
+    tool, output_dir = _tool(tmp_path, room=True)
+    fake.run_stdout = "room text: /workspace/outputs/unchecked.bin"
+    fake.outputs = {"unchecked.bin": b"unchecked output"}
+    result = await _invoke(tool)
+
+    assert result.strip() == fake.run_stdout
+    assert "/api/conversations/" not in result
+    assert "OUTPUT_FILES:" not in result
+    assert "write_file" in tool.description
+    assert "/workspace/outputs/earlier.txt" not in fake.written
+    assert set(fake.written) == {"/workspace/skill/scripts/run.py", "/workspace/skill/SKILL.md"}
+    assert not (output_dir / "unchecked.bin").exists()
+    assert not any(cmd.startswith("find") for cmd, _ in fake.commands_seen)
+    setup = fake.commands_seen[0][0]
+    assert "chmod 0555 /workspace/outputs" in setup
+    assert "chown -R 1000:1000 /workspace/skill" in setup
+    assert fake.killed and fake.closed
 
 
 async def _run_event() -> AuditEvent:

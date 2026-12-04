@@ -64,7 +64,7 @@ async def list_run_message_links(
         )
         .where(
             MessageEvent.conversation_id == query.conversation_id,
-            ConversationRun.conversation_id == query.conversation_id,
+            ConversationRun.conversation_id == MessageEvent.conversation_id,
             private_run_predicate(query.context),
             linked_values.c.value.in_(canonical_ids),
         )

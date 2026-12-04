@@ -17,6 +17,7 @@ class _InputSlots(TypedDict):
     configured: NotRequired[Sequence[Middleware]]
     omitted_media: NotRequired[Sequence[Middleware]]
     prepared_goal: NotRequired[Sequence[Middleware]]
+    room_instructions: NotRequired[Sequence[Middleware]]
     steer: NotRequired[Sequence[Middleware]]
     attachments: NotRequired[Sequence[Middleware]]
     memory_recall: NotRequired[Sequence[Middleware]]
@@ -33,6 +34,7 @@ def root_input_stack(**slots: Unpack[_InputSlots]) -> list[Middleware]:
         *slots.get("configured", ()),
         *slots.get("omitted_media", ()),
         *slots.get("prepared_goal", ()),
+        *slots.get("room_instructions", ()),
         *slots.get("steer", ()),
         *slots.get("attachments", ()),
         *slots.get("memory_recall", ()),

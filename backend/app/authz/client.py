@@ -28,8 +28,10 @@ from openfga_sdk.client.models.list_objects_request import ClientListObjectsRequ
 from openfga_sdk.configuration import RetryParams
 from openfga_sdk.credentials import CredentialConfiguration, Credentials
 from openfga_sdk.exceptions import ApiException, FgaValidationException
+from openfga_sdk.models.object_relation import ObjectRelation
 from openfga_sdk.models.read_request_tuple_key import ReadRequestTupleKey
 from openfga_sdk.models.relationship_condition import RelationshipCondition
+from openfga_sdk.models.userset import Userset
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -45,6 +47,7 @@ from app.authz.tuple_types import RelationTuple
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
+_ALLOWED = TypeAdapter(StrictBool)
 Consistency = Literal["MINIMIZE_LATENCY", "HIGHER_CONSISTENCY"]
 
 
@@ -109,6 +112,34 @@ class FgaClient:
         self.sdk = sdk
         self.timeout_seconds = timeout_ms / 1000
         self.metrics = ClientMetrics()
+        self._room_batch_pin: tuple[str, str] | None = None
+        self._room_view_relations: frozenset[str] = frozenset()
+
+    async def prepare_room_batch(self) -> None:
+        """Read relation definitions once from the immutable model used by this replica."""
+        self._room_batch_pin = None
+        store, pin = self.sdk.get_store_id(), self.sdk.get_authorization_model_id()
+        if not store or not pin:
+            return
+        try:
+            reply = await self._run(
+                "read_room_model",
+                self.sdk.read_authorization_model({"authorization_model_id": pin}),
+            )
+        except (AuthzUnavailable, TypeError, ValueError):
+            # Metadata is optional. The ordinary individual relation checks still run.
+            return
+        model = getattr(reply, "authorization_model", None)
+        if model is None or model.id != pin or model.schema_version != "1.1":
+            return
+        rooms = [entry for entry in model.type_definitions or () if entry.type == "room"]
+        if len(rooms) != 1 or not rooms[0].relations:
+            return
+        view = Userset(computed_userset=ObjectRelation(object="", relation="can_view"))
+        aliases = {r for r in ("can_post", "can_request") if rooms[0].relations.get(r) == view}
+        if aliases:
+            self._room_view_relations = frozenset({"can_view", *aliases})
+            self._room_batch_pin = store, pin
 
     async def _run(self, operation: str, call: Awaitable[T]) -> T:
         started = monotonic()
@@ -149,7 +180,7 @@ class FgaClient:
             ),
             {"consistency": consistency},
         )
-        return TypeAdapter(StrictBool).validate_python(response.allowed)
+        return _ALLOWED.validate_python(response.allowed)
 
     async def batch_check(
         self, queries: Sequence[CheckQuery], *, consistency: Consistency = "MINIMIZE_LATENCY"
@@ -161,6 +192,21 @@ class FgaClient:
     async def _batch_check(
         self, queries: Sequence[CheckQuery], consistency: Consistency
     ) -> tuple[bool, ...]:
+        checks = queries
+        positions: list[int] | None = None
+        options: dict[str, Any] = {
+            "consistency": consistency,
+            "max_batch_size": 50,
+            "max_parallel_requests": 4,
+        }
+        if self._room_batch_pin is not None and self._room_batch_pin == (
+            self.sdk.get_store_id(),
+            self.sdk.get_authorization_model_id(),
+        ):
+            # A direct alias asks the identical live question. Only equal input contexts
+            # in this one batch share an answer; every subsequent send checks again.
+            options["authorization_model_id"] = self._room_batch_pin[1]
+            checks, positions = self._distinct_room_checks(queries)
         response = await self.sdk.batch_check(
             ClientBatchCheckRequest(
                 checks=[
@@ -171,20 +217,40 @@ class FgaClient:
                         context=query.context,
                         correlation_id=str(index),
                     )
-                    for index, query in enumerate(queries)
+                    for index, query in enumerate(checks)
                 ]
             ),
-            {"consistency": consistency, "max_batch_size": 50, "max_parallel_requests": 4},
+            options,
         )
         answers: dict[str, bool] = {}
         for item in response.result:
             if item.error is not None or item.correlation_id in answers:
                 raise AuthzUnavailable("batch_check")
-            answers[item.correlation_id] = TypeAdapter(StrictBool).validate_python(item.allowed)
-        expected = {str(index) for index in range(len(queries))}
+            answers[item.correlation_id] = _ALLOWED.validate_python(item.allowed)
+        expected = {str(index) for index in range(len(checks))}
         if answers.keys() != expected:
             raise AuthzUnavailable("batch_check")
-        return tuple(answers[str(index)] for index in range(len(queries)))
+        return tuple(
+            answers[str(i)] for i in (positions if positions is not None else range(len(checks)))
+        )
+
+    def _distinct_room_checks(
+        self, queries: Sequence[CheckQuery]
+    ) -> tuple[list[CheckQuery], list[int]]:
+        checks: list[CheckQuery] = []
+        positions: list[int] = []
+        visited: dict[tuple[str, str, tuple[tuple[str, int | str], ...]], int] = {}
+        for query in queries:
+            index = len(checks)
+            if query.object.startswith("room:") and query.relation in self._room_view_relations:
+                key = query.user, query.object, tuple(sorted(query.context.items()))
+                index = visited.setdefault(key, index)
+            if index == len(checks):
+                checks.append(query)
+            elif query.relation == "can_view":
+                checks[index] = query
+            positions.append(index)
+        return checks, positions
 
     async def list_objects(self, query: ListQuery) -> tuple[str, ...]:
         return await self._run("list_objects", self._list_objects(query))

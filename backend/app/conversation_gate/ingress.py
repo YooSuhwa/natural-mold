@@ -26,7 +26,7 @@ from app.guardrails.actions import apply
 from app.guardrails.detectors import Finding, detect
 from app.guardrails.rules import Rule, RuleSet, matches_pack
 from app.models.conversation_run_input import JsonValue
-from app.schemas.conversation_gate import MAX_OBSERVED_COUNT, PII_ENTITIES
+from app.schemas.conversation_gate import MAX_OBSERVED_COUNT, PII_ENTITIES, ROOM_GATE_PATHS
 from app.services.ag_ui_request_digest import ag_ui_request_digest
 from app.services.ag_ui_start_input import retry_request_id, start_message_id, web_request_id
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
@@ -109,7 +109,7 @@ def _proof(
 
 
 def _compatibility_available(scope: GateScope) -> bool:
-    return not policies.product_path_integrated(scope.path)
+    return scope.path not in ROOM_GATE_PATHS and not policies.product_path_integrated(scope.path)
 
 
 def admit_unenforced(scope: GateScope, value: object) -> Admitted:
@@ -388,6 +388,9 @@ async def admit(
     """Inspect one complete ordinary text post, before any execution lock is acquired."""
     if scope.tenant_id != policy.tenant_id:
         raise GateRejected(GateReason.STALE_POLICY)
+    if scope.path in ROOM_GATE_PATHS:
+        # A personal web decision cannot attest a room command or its audience.
+        raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if policy.mode == "off":
         return value, _proof(scope, value, policy.version, "allowed", "not_required", None, policy)
     if scope.purpose != "inbox" or scope.source != "chat" or scope.path != "web_ingress":

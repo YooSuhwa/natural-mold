@@ -8,15 +8,19 @@ the attribution, and the run's usage row copies it.
 from __future__ import annotations
 
 import uuid
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent_runtime.memory_paths import origin_run_path
+from app.approvals import service as approvals
 from app.authz import runtime
 from app.authz.fake import FakeAuthz
 from app.authz.service import AuthzService
 from app.dependencies import CurrentUser
+from app.exceptions import ConflictError
 from app.models.agent import Agent
 from app.models.agent_api import AgentApiRun
 from app.models.agent_lifecycle import ConversationRunAgent
@@ -27,6 +31,7 @@ from app.models.token_usage import TokenUsage
 from app.services import agent_execution_owner
 from app.services.agent_execution_owner import ExecutionEnvelopeRef, OwnedExecutionRequest
 from app.services.conversation_run_metrics_service import persist_run_metrics_and_usage
+from tests.authz.g03_support import approval_payload
 from tests.authz.unit_scope_fixture import (
     TEST_ORG_ID,
     TEST_TENANT_ID,
@@ -115,6 +120,88 @@ def _identity(row: object) -> tuple[object, ...]:
             "credential_subject_user_id",
         )
     )
+
+
+@pytest.mark.parametrize("operation", ["", "future"])
+async def test_an_unsupported_operation_is_rejected_before_creating_a_chat_run(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    await _skip_sqlite_advisory_locks(monkeypatch)
+    root, _, conversation = await _seed_execution_tree(db)
+    with pytest.raises(ConflictError, match="conversation run operation"):
+        await agent_execution_owner.admit_chat_execution(
+            db,
+            OwnedExecutionRequest(
+                conversation_id=conversation.id,
+                root_agent_id=root.id,
+                context=unit_context(root.user_id),
+                source="chat",
+                input_preview=None,
+                run_source=cast(Any, operation),
+            ),
+        )
+    assert (
+        await db.scalar(
+            select(ConversationRun.id).where(ConversationRun.conversation_id == conversation.id)
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("source", ["api", "trigger"])
+async def test_a_pre_attribution_run_recovers_the_external_envelope_in_a_web_conversation(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    await _skip_sqlite_advisory_locks(monkeypatch)
+    root, _, conversation = await _seed_execution_tree(db)
+    run, _ = await _accept(db, source, conversation, root.user_id)
+    run.run_source, run.invoker_type = None, None
+    run.status, run.is_active = "interrupted", False
+    await db.flush()
+    assert conversation.source == "ui"
+    assert await origin_run_path(db, run) == source
+    first, other = await approvals.record_pending(
+        db,
+        run,
+        [
+            approvals.PendingInterrupt("first", approval_payload()),
+            approvals.PendingInterrupt("also-first", approval_payload()),
+        ],
+        origin=approvals.RunOrigin(source=source),
+    )
+    resumed = ConversationRun(
+        conversation_id=conversation.id,
+        agent_id=root.id,
+        user_id=run.user_id,
+        tenant_id=run.tenant_id,
+        org_id=run.org_id,
+        status="interrupted",
+        source="resume",
+        run_source="CHAT",
+        parent_run_id=run.id,
+    )
+    db.add(resumed)
+    await db.flush()
+    first.resumed_run_id = other.resumed_run_id = resumed.id
+    await db.flush()
+    [later] = await approvals.record_pending(
+        db,
+        resumed,
+        [
+            approvals.PendingInterrupt("next", approval_payload()),
+        ],
+        origin=approvals.RunOrigin(),
+    )
+    assert first.source == other.source == later.source == source
+    other.source = "workflow"
+    await db.flush()
+    with pytest.raises(ConflictError, match="execution source"):
+        await approvals.record_pending(
+            db,
+            resumed,
+            [approvals.PendingInterrupt("invalid", approval_payload())],
+            origin=approvals.RunOrigin(source=source),
+        )
 
 
 @pytest.mark.parametrize(

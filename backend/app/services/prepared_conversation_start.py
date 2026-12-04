@@ -22,7 +22,9 @@ reservation) deterministically falls back to the legacy path, logged and
 counted in :data:`FALLBACKS`: OpenAI moderation, fallback chains, configured
 middleware, memory tools and legacy-compat policies are not leasable yet.
 ``RUN_NOT_MATERIALIZABLE`` (not queued / authority gone) is classified by the
-legacy transition without starting. Every other failure is raised as
+legacy transition without starting. Before lease reservation the worker can
+defer a Room run on temporary authority loss or settle its permission or budget
+denial. Other preparation failures are raised as
 :class:`PreparedStartError` so the worker durably fails the still-queued row
 (the I15 caller contract). The regenerate entry's ``config_transform`` is
 reapplied to the locked re-resolution.
@@ -81,6 +83,7 @@ from app.services.prepared_run_adapter import (
     chat_config_resolver,
 )
 from app.services.prepared_run_decisions import predecided_run
+from app.services.room_work_budget import RoomBudgetExceeded
 
 logger = logging.getLogger("app.services.conversation_run_worker")
 
@@ -196,6 +199,12 @@ async def start_owned_run(
             start = await _start_prepared(
                 target, inputs, runner, worker_instance_id, started_at, transition
             )
+        except (AppError, RoomBudgetExceeded) as error:
+            if inputs.cfg.room_execution is not None:
+                raise
+            raise PreparedStartError from error
+        except PreparedStartError:
+            raise
         except Exception as error:
             raise PreparedStartError from error
         if start is not None:
@@ -259,11 +268,17 @@ async def _start_prepared(
     context = conversation.context
     try:
         # F-06: decide the run before the materialization locks (sealed memo under them).
+        from app.authz.room_execution_context import RoomExecutionContext
+
         async with predecided_run(
             context,
             conversation.agent_id,
-            source=AgentRunSource.CHAT,
-            caller_user_id=context.user_id,
+            source=context.root_source
+            if isinstance(context, RoomExecutionContext)
+            else AgentRunSource.CHAT,
+            caller_user_id=context.human_caller
+            if isinstance(context, RoomExecutionContext)
+            else context.user_id,
         ):
             await materialize_prepared_execution(
                 request,
@@ -271,6 +286,12 @@ async def _start_prepared(
                 schedule=schedule,
                 seams=prepared_run_inputs.materializer_seams(),
             )
+    except (AppError, RoomBudgetExceeded) as error:
+        if locked:
+            # Once the resolver returned, lease reservation may already have retired
+            # this physical run. The caller must durably fail it before any retry.
+            raise PreparedStartError from error
+        raise
     except PreparedRunUnsupportedError as error:
         if inputs.cfg.independent_job:
             logger.info(

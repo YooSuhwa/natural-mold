@@ -167,6 +167,24 @@ describe('MemberRemovalWizard', () => {
     ).toBeVisible()
   })
 
+  it('identifies an archived room by ID and requires a successor', async () => {
+    memberExitApi.preview.mockResolvedValue(
+      preview({
+        owned: [
+          owned({ resource_type: 'room', resource_id: 'room-123', name: null, archived: true }),
+        ],
+      }),
+    )
+    renderWizard()
+
+    const dialog = await screen.findByRole('dialog', { name: 'Choi 님을 HR에서 제거' })
+    expect(await within(dialog).findByText('룸 room-123')).toBeVisible()
+    const next = within(dialog).getByRole('button', { name: '다음' })
+    expect(next).toBeDisabled()
+    await pickOwner('룸 room-123의 새 소유자')
+    expect(next).toBeEnabled()
+  })
+
   it('lists blockers and keeps the removal closed while anything cannot be settled', async () => {
     memberExitApi.preview.mockResolvedValue(
       preview({

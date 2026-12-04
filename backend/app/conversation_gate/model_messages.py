@@ -6,11 +6,19 @@ import re
 from typing import Any, cast
 from uuid import UUID
 
-from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.messages.ai import UsageMetadata
 
 from app.agent_runtime.attachment_inputs import ATTACHMENT_REFS_KEY
 from app.agent_runtime.runtime.memory_recall_middleware import RECALL_MESSAGE_NAME
+from app.agent_runtime.runtime.root_context import RoomInstructionMiddleware
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_ids import checked_history_input_id
 from app.conversation_gate.ingress import inspect_text, is_private_egress_identifier
@@ -136,6 +144,18 @@ async def _refusal_metadata(
 async def safe_message(
     policy: GatePolicy, message: BaseMessage, *, direction: Direction, server_metadata: bool = True
 ) -> AnyMessage:
+    if policy.surface == "room_text":
+        from app.conversation_gate.room_model_tools import (
+            checked_room_ai_message,
+            checked_room_tool_message,
+        )
+
+        if type(message) is ToolMessage:
+            return await checked_room_tool_message(policy, message, direction=direction)
+        if type(message) is AIMessage and message.tool_calls:
+            return await checked_room_ai_message(
+                policy, message, direction=direction, server_metadata=server_metadata
+            )
     if type(message) not in (AIMessage, HumanMessage, SystemMessage):
         raise GateRejected(GateReason.UNSUPPORTED_FIELD)
     if (
@@ -189,4 +209,6 @@ async def safe_message(
     if isinstance(message, SystemMessage):
         return SystemMessage(id=ident, content=text, response_metadata=metadata)
     name = message.name if message.name in (INBOX_AUTHOR, RECALL_MESSAGE_NAME) else None
+    if policy.surface == "room_text" and message.name == RoomInstructionMiddleware.message_name:
+        name = message.name
     return HumanMessage(id=ident, content=text, name=name, response_metadata=metadata)

@@ -69,9 +69,9 @@ async def test_mixed_company_batch_flushes_one_company_per_session(
     assert all(tenants == {scope} for scope, tenants in user_axis)
     async with TestSession() as db:
         rows = (await db.scalars(select(DailySpendUser).where(DailySpendUser.date == DAY))).all()
-    by_user = {row.user_id: row.tenant_id for row in rows}
-    assert {by_user[entry.user_id] for entry in entries} == {TENANT_A, TENANT_B}
-    assert all(by_user[entry.user_id] == entry.tenant_id for entry in entries)
+    assert {(row.user_id, row.tenant_id) for row in rows} == {
+        (entry.user_id, entry.tenant_id) for entry in entries
+    }
 
 
 async def test_flush_sessions_are_tenant_bound_never_platform(

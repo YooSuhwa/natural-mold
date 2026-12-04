@@ -1,6 +1,8 @@
-import { fireEvent } from '@testing-library/react'
-import { render, screen, userEvent, waitFor } from '../../test-utils'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent } from '@testing-library/react'
+import { createTestQueryClient, render, screen, userEvent, waitFor } from '../../test-utils'
 import { PrincipalPicker } from '@/components/sharing/principal-picker'
+import { organizationQueryKeys } from '@/lib/query-keys/organizations'
 import { makeOrganization } from '../../unit/hooks/organization-fixtures'
 import { orgApiMock } from '../organizations/org-admin-mocks'
 import { trapConsole } from './sharing-mocks'
@@ -87,6 +89,26 @@ describe('PrincipalPicker', () => {
     expect(options[0]).toHaveTextContent('Kimchi team')
     await userEvent.click(screen.getByRole('option', { name: /Kimchi team/ }))
     expect(onPick).toHaveBeenCalledWith({ type: 'group', id: 'g1', displayName: 'Kimchi team' })
+  })
+
+  it('checks room recipients again instead of showing a cached organization search', async () => {
+    const client = createTestQueryClient()
+    client.setQueryData(organizationQueryKeys.principals('org-1', 'Kim', 'user'), [RESULTS[0]])
+    const denied = Promise.withResolvers<never>()
+    orgAdminApi.searchPrincipals.mockReturnValueOnce(denied.promise)
+    render(
+      <QueryClientProvider client={client}>
+        <PrincipalPicker types={['user']} label="대상" onPick={vi.fn()} freshSearch />
+      </QueryClientProvider>,
+    )
+    const input = screen.getByRole('combobox')
+    await waitFor(() => expect(input).toBeEnabled())
+    await userEvent.type(input, 'Kim')
+    await waitFor(() => expect(orgAdminApi.searchPrincipals).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText('Kim')).not.toBeInTheDocument()
+    await act(async () => denied.reject(new Error('denied')))
+    expect(await screen.findByText('검색하지 못했어요. 잠시 후 다시 시도하세요.')).toBeVisible()
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
   })
 
   it('closes the list on Escape without letting the key reach a parent dialog', async () => {

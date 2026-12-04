@@ -9,6 +9,7 @@ from app.exceptions import ValidationError
 from app.feature_settings import (
     CHAT_RUNNING_ENTER,
     CHAT_STEER,
+    PROJECTS_ROOMS,
     Setting,
     Stored,
     check_storable,
@@ -17,6 +18,16 @@ from app.feature_settings import (
 )
 
 PERSONAL = {"kind": "personal"}
+
+
+def test_rooms_respect_the_company_ceiling_and_personal_default() -> None:
+    assert decide(PROJECTS_ROOMS, stored_values(PERSONAL)).value is True
+    assert decide(PROJECTS_ROOMS, stored_values({})).value is False
+    enabled = {"features": {PROJECTS_ROOMS: True}}
+    disabled = {"features": {PROJECTS_ROOMS: False}}
+    assert decide(PROJECTS_ROOMS, stored_values(enabled)).value is True
+    assert decide(PROJECTS_ROOMS, stored_values(enabled, disabled)).value is False
+    assert decide(PROJECTS_ROOMS, stored_values(disabled, enabled)).value is False
 
 
 def _on(value: bool) -> dict[str, object]:

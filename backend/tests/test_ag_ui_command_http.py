@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -87,6 +89,40 @@ async def test_chat_start_rejects_incompatible_middleware_before_accepting_work(
     assert response.json()["error"]["code"] == code
     for model in (ConversationRun, ConversationRunInput, AgUiCommandReceipt):
         assert await db.scalar(select(func.count()).select_from(model)) == 0
+
+
+async def test_chat_priority_reaches_the_stream_body_and_releases_on_close(
+    client: AsyncClient, test_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conversation_id = await seed_conversation_with_agent()
+    observed: list[str] = []
+
+    @contextmanager
+    def starting() -> Iterator[None]:
+        observed.append("entered")
+        try:
+            yield
+        finally:
+            observed.append("released")
+
+    async def stream() -> AsyncIterator[bytes]:
+        observed.append("streamed")
+        yield b": ready\n\n"
+
+    response = StreamingResponse(stream(), media_type="text/event-stream")
+    monkeypatch.setattr(
+        test_app.state,
+        "room_timeline",
+        SimpleNamespace(hub=SimpleNamespace(capacity=SimpleNamespace(private_submission=starting))),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "app.routers.conversation_ag_ui_commands.submit_control_command",
+        AsyncMock(return_value=response),
+    )
+    reply = await client.post(_endpoint(conversation_id), json=_body(conversation_id))
+    assert reply.status_code == 200
+    assert observed == ["entered", "streamed", "released"]
 
 
 @pytest.fixture

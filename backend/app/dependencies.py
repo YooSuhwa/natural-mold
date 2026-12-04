@@ -13,6 +13,7 @@ import logging
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -20,7 +21,7 @@ from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACTIVE_ORG_COOKIE
-from app.auth.jwt import InvalidTokenError, decode_token
+from app.auth.jwt import InvalidTokenError, access_expiry_for_subject, decode_token
 from app.authz.org_context import OrgContext, resolve_org_context
 from app.config import settings
 from app.database import (
@@ -151,6 +152,17 @@ async def get_current_user(
     return user
 
 
+def access_expires_at(request: Request, user_id: uuid.UUID) -> int:
+    """Bind a long-lived read to the expiration of its original authenticated credential."""
+    token = _extract_access_token(request)
+    if token:
+        try:
+            return access_expiry_for_subject(token, user_id)
+        except InvalidTokenError:
+            pass
+    raise AppError(code="not_authenticated", message="인증이 필요합니다", status=401)
+
+
 async def get_current_user_optional(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -270,6 +282,20 @@ async def owned_conversation(
 
 
 OwnedConversation = Annotated[Conversation, Depends(owned_conversation)]
+
+
+async def _chat_submission_conversation(
+    request: Request, conversation: OwnedConversation
+) -> AsyncGenerator[Conversation, None]:
+    """Keep the bounded scheduling priority through the private HTTP stream."""
+    transport = getattr(request.app.state, "room_timeline", None)
+    with nullcontext() if transport is None else transport.hub.capacity.private_submission():
+        yield conversation
+
+
+ChatSubmissionConversation = Annotated[
+    Conversation, Depends(_chat_submission_conversation, scope="request")
+]
 
 
 # ---------------------------------------------------------------------------

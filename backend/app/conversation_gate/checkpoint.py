@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, cast
 from uuid import UUID
 
+from langchain.agents.middleware.todo import TodoListMiddleware
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage, convert_to_messages
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
@@ -22,13 +23,35 @@ from langgraph.checkpoint.base import (
     DeltaChannelHistory,
     PendingWrite,
 )
-from langgraph.checkpoint.serde.types import ERROR, TASKS, _DeltaSnapshot
+from langgraph.checkpoint.serde.types import ERROR, INTERRUPT, RESUME, TASKS, _DeltaSnapshot
 
 from app.conversation_gate.decisions import GateReason, GateRejected
 from app.conversation_gate.history_messages import safe_history_message
 from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS
 from app.conversation_gate.model_messages import safe_message
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_approval_checkpoint import (
+    checked_clock_channel,
+    clock_channel_kind,
+    clock_checkpoint_enabled,
+)
+from app.conversation_gate.room_connection_checkpoint import (
+    NEWS_APPROVAL_PATH,
+    RoomNewsBinding,
+    check_news_result_source,
+    checked_news_channel,
+    news_channel_kind,
+    room_news_bound,
+)
+from app.conversation_gate.room_news_fields import ROOM_NEWS_TOOL
+from app.conversation_gate.room_peer_checkpoint import checked_peer_channel, peer_channel
+from app.conversation_gate.room_peer_fields import ROOM_PEER_TOOL
+from app.conversation_gate.room_question_checkpoint import (
+    QUESTION_TASK_PATH,
+    checked_question_channel,
+    room_question_bound,
+)
+from app.conversation_gate.room_question_fields import room_question_runtime_enabled
 from app.conversation_gate.stream_text import checked_message_text
 
 _MAX_ITEMS = 512
@@ -36,6 +59,7 @@ _MAX_ITEMS = 512
 # these structured working channels and must not inherit their original-bearing blobs.
 _TOOL_WORKING_STATE = {"files", "todos", "_blob_payloads"}
 _MEMORY_NODE = "MemoryMiddleware.before_agent"
+_TODO_NODE = "TodoListMiddleware.after_model"
 
 
 def _require(condition: bool) -> None:
@@ -55,6 +79,24 @@ def _uuid(value: Any) -> str:
     except ValueError:
         raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
     return value
+
+
+def _approval_dispatch_paths(graph: Any, approval_nodes: set[str]) -> frozenset[str]:
+    if not approval_nodes:
+        return frozenset()
+    edges = {(edge.source, edge.target) for edge in graph.get_graph().edges}
+    senders = {node for node in approval_nodes if (node, "tools") in edges}
+    # Deep Agents emits Send from the final Todo hook after HITL has approved the call.
+    if (_TODO_NODE, "tools") in edges and any(
+        (node, _TODO_NODE) in edges for node in approval_nodes
+    ):
+        bound = graph.nodes[_TODO_NODE].bound
+        if (
+            getattr(bound.func, "__func__", None) is TodoListMiddleware.after_model
+            and getattr(bound.afunc, "__func__", None) is TodoListMiddleware.aafter_model
+        ):
+            senders.add(_TODO_NODE)
+    return frozenset(f"~__pregel_pull, {node}" for node in senders)
 
 
 def _previous_run_state(
@@ -111,6 +153,12 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         self._memory_sources: frozenset[str] = frozenset()
         self._nodes: set[str] = {"__input__"}
         self._channels: set[str] = {ERROR, "__no_writes__"}
+        self._room_peer = False
+        self._room_question = False
+        self._clock_paths: frozenset[str] = frozenset()
+        self._clock_dispatch_paths: frozenset[str] = frozenset()
+        self._room_news: RoomNewsBinding | None = None
+        self._news_dispatch_paths: frozenset[str] = frozenset()
         self._pending: dict[str, asyncio.Event] = {}
         self._committed: set[str] = set()
 
@@ -119,6 +167,45 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         # Bind to server-compiled names, including the middleware actually installed on this agent.
         self._nodes.update(graph.nodes)
         self._channels.update(graph.channels)
+        self._room_question = room_question_runtime_enabled(self.policy) and room_question_bound(
+            graph
+        )
+        from app.agent_runtime.room_peer_tool import graph_peer_tool
+
+        self._room_peer = (
+            room_question_runtime_enabled(self.policy)
+            and graph_peer_tool(graph, self.policy, self.thread_id, self.run_id) is not None
+        )
+        news = (
+            room_news_bound(graph, self.policy, thread_id=self.thread_id, run_id=self.run_id)
+            if room_question_runtime_enabled(self.policy)
+            else None
+        )
+        self._room_news = None
+        self._news_dispatch_paths = frozenset()
+        if news is not None and news.tenant_id == str(self.policy.tenant_id):
+            from app.conversation_gate.room_news_approval import news_approval_checkpoint_enabled
+
+            if news_approval_checkpoint_enabled(graph, self.policy):
+                self._room_news = news
+                self._news_dispatch_paths = _approval_dispatch_paths(
+                    graph, {"GuardedApprovalMiddleware.after_model"}
+                )
+        approval_nodes = (
+            {
+                "GuardedApprovalMiddleware.after_model",
+                "HumanInTheLoopMiddleware.after_model",
+            }.intersection(graph.nodes)
+            if clock_checkpoint_enabled(graph, self.policy)
+            else set()
+        )
+        self._clock_paths = frozenset(f"~__pregel_pull, {node}" for node in approval_nodes)
+        self._clock_dispatch_paths = _approval_dispatch_paths(graph, approval_nodes)
+        if self._room_question or self._room_peer or self._clock_paths or self._room_news:
+            # LangGraph keeps interrupt/resume as task writes, outside graph.channels.
+            self._channels.update({INTERRUPT, RESUME})
+            # On resume the graph remembers which channel versions its interrupt observed.
+            self._nodes.add(INTERRUPT)
 
     def with_allowlist(
         self, extra_allowlist: Collection[tuple[str, ...]]
@@ -191,12 +278,28 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 except (ValueError, TypeError, KeyError):
                     raise GateRejected(GateReason.UNSUPPORTED_FIELD) from None
             _require(isinstance(item, BaseMessage))
+            if self.policy.surface == "room_text":
+                if isinstance(item, AIMessage):
+                    names = [call.get("name") for call in item.tool_calls]
+                elif isinstance(item, ToolMessage):
+                    names = [item.name]
+                else:
+                    names = []
+                for name in names:
+                    _require(
+                        (name == "ask_user" and self._room_question)
+                        or (name == "current_datetime" and bool(self._clock_paths))
+                        or (name == ROOM_PEER_TOOL and self._room_peer)
+                        or (name == ROOM_NEWS_TOOL and self._room_news is not None)
+                    )
             direction = "egress" if isinstance(item, (AIMessage, ToolMessage)) else "ingress"
             project = safe_history_message if history else safe_message
             messages.append(await project(self.policy, item, direction=direction))
         return messages
 
-    async def _value(self, key: str, value: Any, *, history: bool = False) -> Any:
+    async def _value(
+        self, key: str, value: Any, *, history: bool = False, task_id: str | None = None
+    ) -> Any:
         _require(key in self._channels)
         snapshot = isinstance(value, _DeltaSnapshot)
         if snapshot:
@@ -213,6 +316,24 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
                 _require(isinstance(content, str))
                 _require(await checked_message_text(self.policy, path, direction="ingress") == path)
                 safe[path] = await checked_message_text(self.policy, content, direction="ingress")
+        elif self.policy.surface == "room_text" and peer_channel(key, value):
+            _require(self._room_peer)
+            safe = await checked_peer_channel(self.policy, key, value, task_id)
+        elif self.policy.surface == "room_text" and news_channel_kind(key, value):
+            if self._room_news is None:
+                raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+            safe = await checked_news_channel(
+                self.policy, key, value, self._room_news, task_id=task_id
+            )
+        elif self.policy.surface == "room_text" and clock_channel_kind(key, value):
+            _require(
+                bool(self._clock_paths)
+                or (self._room_news is not None and key in (RESUME, "hitl_edited_tool_calls"))
+            )
+            safe = await checked_clock_channel(self.policy, key, value)
+        elif key in (INTERRUPT, RESUME) or (key == TASKS and value is not None and value != []):
+            _require(self._room_question)
+            safe = await checked_question_channel(self.policy, key, value)
         elif key == ERROR:
             safe = "conversation_gate_run_interrupted"
         elif (
@@ -267,7 +388,7 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
     async def _writes(self, writes: Sequence[PendingWrite]) -> list[PendingWrite]:
         _bounded(writes)
         return [
-            (_uuid(task), key, await self._value(key, value, history=True))
+            (_uuid(task), key, await self._value(key, value, history=True, task_id=task))
             for task, key, value in writes
         ]
 
@@ -360,14 +481,45 @@ class ProtectedCheckpointSaver(BaseCheckpointSaver[Any]):
         _uuid(task_id)
         _require(
             not task_path
+            or (task_path == QUESTION_TASK_PATH and INTERRUPT in self._channels)
             or (
                 task_path.startswith("~__pregel_pull, ")
                 and task_path.removeprefix("~__pregel_pull, ") in self._nodes
             )
         )
         _bounded(writes)
+        for key, value in writes:
+            if key == "messages" and self._room_news is not None:
+                check_news_result_source(value, task_path, self._room_news)
+            kind = news_channel_kind(key, value) if self.policy.surface == "room_text" else None
+            if kind is not None:
+                if self._room_news is None:
+                    raise GateRejected(GateReason.UNSUPPORTED_FIELD)
+                if kind == "connection":
+                    _require(task_path == self._room_news.guard_path)
+                elif kind == "approval":
+                    _require(task_path == NEWS_APPROVAL_PATH)
+                else:
+                    _require(task_path in self._news_dispatch_paths)
+            elif self.policy.surface == "room_text" and clock_channel_kind(key, value):
+                paths = self._clock_dispatch_paths if key == TASKS else self._clock_paths
+                _require(
+                    (
+                        task_path in paths
+                        and (self._room_news is None or task_path != self._room_news.guard_path)
+                    )
+                    or (
+                        self._room_news is not None
+                        and key in (RESUME, "hitl_edited_tool_calls")
+                        and task_path == NEWS_APPROVAL_PATH
+                    )
+                )
+            elif self.policy.surface == "room_text" and peer_channel(key, value):
+                _require(self._room_peer and (key == TASKS or task_path == QUESTION_TASK_PATH))
+            elif key in (INTERRUPT, RESUME):
+                _require(self._room_question and task_path == QUESTION_TASK_PATH)
         async with _inspection():
-            safe = [(key, await self._value(key, value)) for key, value in writes]
+            safe = [(key, await self._value(key, value, task_id=task_id)) for key, value in writes]
         checkpoint_id = checked.get("configurable", {}).get("checkpoint_id", "")
         if pending := self._pending.get(checkpoint_id):
             await pending.wait()
@@ -384,6 +536,9 @@ def protect_checkpointer(
     thread_id: str,
     run_id: str | None,
 ) -> BaseCheckpointSaver[Any]:
-    if policy is None or policy.mode != "enforce" or not policy.prohibit_original:
+    if policy is None or (
+        policy.surface != "room_text"
+        and not (policy.mode == "enforce" and policy.prohibit_original)
+    ):
         return saver
     return ProtectedCheckpointSaver(saver, policy, thread_id=thread_id, run_id=run_id)

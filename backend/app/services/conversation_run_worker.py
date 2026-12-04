@@ -202,13 +202,15 @@ async def start_conversation_run(
                 ),
             )
         except AppError as error:
-            if error.code == "AGENT_ARCHIVED":
+            if cfg.room_execution is not None or error.code == "AGENT_ARCHIVED":
                 raise
             raise conversation_not_found() from error
         run = await lock_executable_run(session, target)
         if run is None:
             raise conversation_not_found()
-        conversation = held_conversation(session, conversation_id)
+        conversation = held_conversation(
+            session, conversation_id, context=target.conversation.context
+        )
         if conversation is None or cfg.independent_job != (
             conversation.source == INDEPENDENT_JOB_SOURCE
         ):

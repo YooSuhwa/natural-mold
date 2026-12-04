@@ -54,6 +54,7 @@ from app.agent_runtime.offload_storage_types import (
     parse_actor,
     token,
 )
+from app.agent_runtime.room_filesystem import RoomFilesystemBackend
 
 
 class ScopedOffloadBackend(CompositeBackend):
@@ -66,6 +67,7 @@ class ScopedOffloadBackend(CompositeBackend):
         actor_id: UUID | str,
         *,
         archive_owner_id: str | None = None,
+        room_filesystem: RoomFilesystemBackend | None = None,
     ) -> None:
         actor = parse_actor(actor_id)
         self._data_dir = data_dir.resolve()
@@ -98,19 +100,13 @@ class ScopedOffloadBackend(CompositeBackend):
         artifacts_root = f"{VIRTUAL_ROOT}/{self._owner}/{self._conversation}/{self._actor}"
         self.archive_days: int | None = None
         self._archive_owner_id = archive_owner_id
+        self._room_filesystem = room_filesystem
         archive_scope = OffloadMutationScope(
             internal, token("owner", archive_owner_id or identity.owner_id), self._conversation
         )
         self._archive = HistoryArchive(archive_scope, self._actor)
         self._rollback_history = RollbackHistoryBackend(archive_scope, self._actor, self._owner)
-        routes = {
-            f"{artifacts_root}/conversation_history/": HistoryBackend(
-                history_root,
-                archive=self._archive,
-                history_prefix=f"{artifacts_root}/conversation_history",
-                mutation_scope=self._mutation_scope,
-                virtual_mode=True,
-            ),
+        routes: dict[str, BackendProtocol] = {
             f"{artifacts_root}/large_tool_results/": SpillBackend(
                 self._current_spill_root,
                 self._spill_conversation_root,
@@ -118,8 +114,18 @@ class ScopedOffloadBackend(CompositeBackend):
                 self._mutation_scope,
             ),
         }
+        if room_filesystem is None:
+            routes[f"{artifacts_root}/conversation_history/"] = HistoryBackend(
+                history_root,
+                archive=self._archive,
+                history_prefix=f"{artifacts_root}/conversation_history",
+                mutation_scope=self._mutation_scope,
+                virtual_mode=True,
+            )
+        else:
+            routes[room_filesystem.results.prefix] = room_filesystem.results
         super().__init__(
-            default=HiddenFilesystemBackend(self._data_dir, virtual_mode=True),
+            default=room_filesystem or HiddenFilesystemBackend(self._data_dir, virtual_mode=True),
             routes=routes,
             artifacts_root=artifacts_root,
         )
@@ -127,12 +133,18 @@ class ScopedOffloadBackend(CompositeBackend):
     def for_actor(self, actor_id: UUID | str) -> ScopedOffloadBackend:
         """Build an actor sibling while retaining the trusted request scope."""
         sibling = ScopedOffloadBackend(
-            self._data_dir, self._identity, actor_id, archive_owner_id=self._archive_owner_id
+            self._data_dir,
+            self._identity,
+            actor_id,
+            archive_owner_id=self._archive_owner_id,
+            room_filesystem=self._room_filesystem,
         )
         sibling.archive_days = self.archive_days
         return sibling
 
     def _history_leaf(self, path: str) -> str:
+        if self._room_filesystem is not None:
+            raise OffloadSecurityError(reason="room history is not archived")
         prefix = f"{self.artifacts_root}/conversation_history/"
         leaf = path.removeprefix(prefix)
         if path == leaf or not (ARCHIVE_FILE.fullmatch(leaf) or SESSION_FILE.fullmatch(leaf)):
@@ -179,7 +191,7 @@ class ScopedOffloadBackend(CompositeBackend):
         previous_file_path: str | None = None,
     ) -> str:
         """Archive the trusted evicted batch before publishing its summary."""
-        history = self.routes[f"{self.artifacts_root}/conversation_history/"]
+        history = self.routes.get(f"{self.artifacts_root}/conversation_history/")
         if not isinstance(history, HistoryBackend):
             raise OffloadSecurityError(reason="durable history route is unavailable")
 
@@ -249,6 +261,8 @@ class ScopedOffloadBackend(CompositeBackend):
         scoped = path.removeprefix(self.artifacts_root)
         candidate = scoped if scoped != path else path
         if candidate.startswith("/conversation_history/"):
+            if self._room_filesystem is not None:
+                return None
             leaf = candidate.removeprefix("/conversation_history/")
             if not (SESSION_FILE.fullmatch(leaf) or ARCHIVE_FILE.fullmatch(leaf)):
                 return None
@@ -279,6 +293,8 @@ class ScopedOffloadBackend(CompositeBackend):
         source_filename: str,
     ) -> MigrationReceipt:
         """Copy one explicitly owned legacy source and retain the original."""
+        if self._room_filesystem is not None:
+            raise OffloadSecurityError(reason="room history cannot be imported")
         legacy_root = self._data_dir / "conversation_history"
         if legacy_root.is_symlink():
             raise OffloadSecurityError(reason="legacy history root cannot be a symlink")
@@ -357,7 +373,9 @@ class ScopedOffloadBackend(CompositeBackend):
         return gc_spill_conversation(self._gc_scope, protected_run_ids)
 
     def gc_history_conversation(self) -> OffloadGcReceipt:
-        route = self.routes[f"{self.artifacts_root}/conversation_history/"]
+        if self._room_filesystem is not None:
+            return OffloadGcReceipt()
+        route = self.routes.get(f"{self.artifacts_root}/conversation_history/")
         if not isinstance(route, HistoryBackend):
             raise OffloadSecurityError(reason="durable history route is unavailable")
         return gc_history_conversation(self._gc_scope)
@@ -370,8 +388,13 @@ class ScopedOffloadStorage:
     data_dir: Path
     identity: OffloadIdentity
     archive_owner_id: str | None = None
+    room_filesystem: RoomFilesystemBackend | None = None
 
     def for_actor(self, actor_id: UUID | str) -> ScopedOffloadBackend:
         return ScopedOffloadBackend(
-            self.data_dir, self.identity, actor_id, archive_owner_id=self.archive_owner_id
+            self.data_dir,
+            self.identity,
+            actor_id,
+            archive_owner_id=self.archive_owner_id,
+            room_filesystem=self.room_filesystem,
         )

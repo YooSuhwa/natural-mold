@@ -32,7 +32,7 @@ class CredentialAuditLog(Base):
     """One of: read | create | update | delete | test | decrypt | refresh | rotate."""
 
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="api")
-    """One of: api | seed | runtime | cron."""
+    """Includes api, seed, runtime, cron, and private room_execution receipts."""
 
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)

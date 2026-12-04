@@ -419,6 +419,10 @@ documents:
     lifecycle: active-plan
     status: active
     index: active-plan
+  - path: docs/exec-plans/active/projects-rooms.md
+    lifecycle: active-plan
+    status: active
+    index: active-plan
   - path: docs/exec-plans/active/tool-governance-plan.md
     lifecycle: active-plan
     status: active
@@ -613,6 +617,12 @@ documents:
     lifecycle: canonical-current
     status: current
   - path: scripts/conversation_gate_verify/README.md
+    lifecycle: canonical-current
+    status: current
+  - path: scripts/rooms_contract/entry_http.md
+    lifecycle: reference/spec
+    status: reference
+  - path: scripts/rooms_verify/README.md
     lifecycle: canonical-current
     status: current
   - path: tasks/archive-multiuser-auth-2026-05/CHECKPOINT.md

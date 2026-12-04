@@ -37,8 +37,22 @@ PLATFORM = frozenset({"platform_session", "platform_sessions"}) | SESSION_BINDER
 PLATFORM_REASONS: dict[str, str] = {
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
+    "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",
+    "rooms.due_schedules": "Scan due trigger IDs and bind each occurrence to its original owner.",
+    "rooms.webhook_lookup": "Authenticate a Room hook token before entering its tenant scope.",
+    "rooms.plan_recovery": "Scan due Room plan routing IDs and bind each write to its requester.",
+    "rooms.command_recovery": "Rooms 3-2: scan due command routing IDs across companies, "
+    "then advance each command in its actor's tenant session",
+    "rooms.peer_recovery": "List receipt and actor IDs for parked parents; "
+    "admit each child in its requester tenant.",
+    "rooms.assignment_recovery": "Rooms 3-2: scan assignment routing ids across tenants; "
+    "dispatch in each requester's tenant session",
     "scheduler.trigger_dispatch": "8.9 scheduler: resolve the trigger row's company",
     "scheduler.retention_gc": "8.9 scheduler: retention cleanup is platform",
+    "rooms.status_projection": "Rooms 3-3: discover routing IDs for scoped status publication",
+    "rooms.result_recovery": "Rooms 3-3: discover run IDs, read answers only in the tenant",
+    "rooms.progress_projection": "Rooms 3-3: discover committed positions of active Room owners",
+    "rooms.assignment_lifecycle": "Rooms 3-2: list work routing ids, settle within original tenant",
     "scheduler.run_sweep": "8.9 scheduler: stale-run sweep is platform",
     "scheduler.credential_rotation": "8.9 encryption keys: instance key rotation",
     "scheduler.health_check": "8.9 health checks: health_check_history is platform-write (I-06)",

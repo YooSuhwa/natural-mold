@@ -275,6 +275,26 @@
     },
     {
       "rule": "runtime_to_services",
+      "importer": "app.agent_runtime.room_peer_tool",
+      "imported": "app.services.room_authors"
+    },
+    {
+      "rule": "runtime_to_services",
+      "importer": "app.agent_runtime.room_peer_tool",
+      "imported": "app.services.room_collaboration"
+    },
+    {
+      "rule": "runtime_to_services",
+      "importer": "app.agent_runtime.room_peer_tool",
+      "imported": "app.services.room_peer_delegations"
+    },
+    {
+      "rule": "runtime_to_services",
+      "importer": "app.agent_runtime.room_peer_tool",
+      "imported": "app.services.room_peer_reply"
+    },
+    {
+      "rule": "runtime_to_services",
       "importer": "app.agent_runtime.runtime.memory_context",
       "imported": "app.services.memory_service"
     },

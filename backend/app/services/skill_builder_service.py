@@ -23,7 +23,7 @@ from app.authz.skill_builder_scope import (
 from app.error_codes import session_not_found
 from app.exceptions import AppError
 from app.models.agent import Agent
-from app.models.conversation import Conversation
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.skill import Skill
 from app.models.skill_builder_session import SkillBuilderSession
 from app.schemas.skill_builder import SkillBuilderMode, SkillBuilderStatus
@@ -101,6 +101,7 @@ async def attach_chat_runtime(
         .join(Agent, Agent.id == Conversation.agent_id)
         .where(
             Conversation.id == attachment.conversation_id,
+            Conversation.source != ROOM_SOURCE,
             private_scope_predicate(Conversation, context),
             private_scope_predicate(Agent, context),
         )

@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import settings
+from app.models.agent import Agent
 from app.models.audit_event import AuditEvent
 from app.models.authz import AuthzOutbox
 from app.models.organization import Tenant
@@ -29,6 +30,7 @@ from app.services.platform.tenant_data_scope import company_tables, metadata
 from app.services.platform.tenant_purge_job import run_tenant_purge_job
 from tests.authz.i07_company_seed import SeededCompany, seed_company, share_member
 from tests.conftest import TestSession
+from tests.integration.room_work_graph import insert_work_graph
 
 NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
 GROWS = {"audit_events", "authz_outbox", "tenant_purges"}  # tenant.deleted, tuples, receipt
@@ -71,6 +73,26 @@ async def test_purge_deletes_every_company_row_and_leaves_the_other_company(
 ) -> None:
     doomed, other = companies
     monkeypatch.setattr(settings, "authz_mode", "shadow")
+    # Each binding has source "room". Only its complete compound key points at a
+    # conversation in that company; a matching source is not an outside reference.
+    async with TestSession() as db:
+        connection = await db.connection()
+        for company in (doomed, other):
+            owner = company.owner_ids[0]
+            agent = (
+                await db.scalars(select(Agent.id).where(Agent.user_id == owner).limit(1))
+            ).one()
+            await connection.run_sync(
+                insert_work_graph,
+                company.tenant_id,
+                same_actor={
+                    "tenants": company.tenant_id,
+                    "organizations": company.org_id,
+                    "users": owner,
+                    "agents": agent,
+                },
+            )
+        await db.commit()
     await _schedule(doomed, NOW - timedelta(minutes=1))
     doomed_rows, other_rows, totals = (
         await _counts(doomed.tenant_id),

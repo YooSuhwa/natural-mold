@@ -10,12 +10,30 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, or_
+from sqlalchemy import ColumnElement, SQLColumnExpression, and_, or_, select
 
 from app.authz.org_context import OrgContext
 from app.models.agent import Agent
 from app.models.agent_trigger import AgentTrigger
+from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
+from app.models.emergency_stop import EmergencyStop
+
+
+def active_agent_stop(
+    tenant_id: UUID,
+    agent_id: UUID | SQLColumnExpression[UUID],
+    owner_id: UUID | SQLColumnExpression[UUID] | None,
+) -> ColumnElement[bool]:
+    """Both an agent stop and its owner's stop withdraw the physical run audience."""
+    return and_(
+        EmergencyStop.tenant_id == tenant_id,
+        EmergencyStop.status == "active",
+        or_(
+            and_(EmergencyStop.scope_type == "agent", EmergencyStop.scope_id == agent_id),
+            and_(EmergencyStop.scope_type == "user", EmergencyStop.scope_id == owner_id),
+        ),
+    )
 
 
 def schedules_of_person(context: OrgContext) -> ColumnElement[bool]:
@@ -37,6 +55,11 @@ def runs_started_or_owned(context: OrgContext) -> ColumnElement[bool]:
     """
     return and_(
         ConversationRun.tenant_id == context.tenant_id,
+        ~select(Conversation.id)
+        .where(
+            Conversation.id == ConversationRun.conversation_id, Conversation.source == ROOM_SOURCE
+        )
+        .exists(),
         or_(ConversationRun.user_id == context.user_id, Agent.user_id == context.user_id),
     )
 

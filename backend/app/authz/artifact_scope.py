@@ -13,7 +13,7 @@ from app.authz.org_context import OrgContext
 from app.authz.published_conversation import PublishedConversationContext
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
-from app.models.conversation import INDEPENDENT_JOB_SOURCE, Conversation
+from app.models.conversation import INDEPENDENT_JOB_SOURCE, ROOM_SOURCE, Conversation
 from app.models.conversation_artifact import ArtifactVersion, ConversationArtifact
 from app.services.independent_job_runs import job_run_lineage
 
@@ -28,13 +28,13 @@ def artifact_authored_by_run(run_id: SQLColumnExpression[UUID]) -> ColumnElement
 
 
 def private_artifact_predicate(context: OrgContext) -> ColumnElement[bool]:
-    """Private scope for callers that do not authorize independent job results."""
+    """Personal files exclude room conversations and separately authorized job results."""
     ordinary = (
         select(Conversation.id)
         .where(
             Conversation.id == ConversationArtifact.conversation_id,
             private_scope_predicate(Conversation, context),
-            Conversation.source != INDEPENDENT_JOB_SOURCE,
+            Conversation.source.not_in((INDEPENDENT_JOB_SOURCE, ROOM_SOURCE)),
         )
         .correlate(ConversationArtifact)
         .exists()
@@ -43,7 +43,10 @@ def private_artifact_predicate(context: OrgContext) -> ColumnElement[bool]:
 
 
 async def readable_artifact_predicate(
-    db: AsyncSession, context: OrgContext, *filters: ColumnElement[bool]
+    db: AsyncSession,
+    context: OrgContext,
+    *filters: ColumnElement[bool],
+    conversation: Conversation | None = None,
 ) -> ColumnElement[bool]:
     """Authorize private files before hydration, pagination or aggregation.
 
@@ -68,12 +71,20 @@ async def readable_artifact_predicate(
         return and_(
             root_scope,
             select(Conversation.id)
-            .where(Conversation.id == context.published_conversation_id, conversation_scope)
+            .where(
+                Conversation.id == context.published_conversation_id,
+                conversation_scope,
+                Conversation.source != ROOM_SOURCE,
+            )
             .exists(),
             ConversationArtifact.conversation_id == context.published_conversation_id,
             valid_version,
         )
     ordinary = private_artifact_predicate(context)
+    # A filtered personal library has already authorized this conversation.
+    # The SQL predicate still checks its current source when selecting files.
+    if conversation is not None and conversation.source != INDEPENDENT_JOB_SOURCE:
+        return and_(ordinary, ConversationArtifact.conversation_id == conversation.id)
     child_ids = await db.scalars(
         select(Conversation.id)
         .join(ConversationArtifact, ConversationArtifact.conversation_id == Conversation.id)

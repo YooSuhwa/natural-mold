@@ -4,15 +4,30 @@ from collections.abc import Callable
 from hashlib import blake2b
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
+from app.authz.scoping import private_scope_predicate
 from app.database import is_postgres, session_tenant
 from app.error_codes import session_not_found
 from app.exceptions import ConflictError
 from app.models.builder_session import BuilderSession
+from app.models.conversation import AGENT_BUILDER_SOURCE, Conversation
+
+
+def private_builder_session(context: OrgContext) -> ColumnElement[bool]:
+    bound_chat = select(Conversation.id).where(
+        Conversation.id == BuilderSession.conversation_id,
+        Conversation.id == BuilderSession.id,
+        Conversation.source == AGENT_BUILDER_SOURCE,
+        private_scope_predicate(Conversation, context),
+    )
+    return and_(
+        private_scope_predicate(BuilderSession, context),
+        or_(BuilderSession.conversation_id.is_(None), bound_chat.exists()),
+    )
 
 
 async def lock_builder_transport(db: AsyncSession, session_id: UUID) -> None:

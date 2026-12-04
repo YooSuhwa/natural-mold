@@ -67,6 +67,7 @@ class ResolvedSystemModel:
     model_name: str
     api_key: str | None
     base_url: str | None
+    tenant_credential: bool = False
 
 
 async def resolve_system_api_key(db: AsyncSession, provider: str) -> str | None:
@@ -160,6 +161,7 @@ async def resolve_system_model(
         model_name=setting.model_name,
         api_key=str(api_key) if api_key else None,
         base_url=str(base_url) if base_url else None,
+        tenant_credential=cred.scope == "tenant",
     )
 
 

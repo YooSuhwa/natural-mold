@@ -73,6 +73,16 @@ describe('notificationText mcp_tool.review_needed', () => {
 
 describe('notificationText approval inbox and emergency stop', () => {
   it.each([
+    ['approval.requested', '승인이 필요한 룸 작업이 있어요'],
+    ['approval.expiring', '룸 작업의 승인 기한이 곧 끝나요'],
+    ['approval.decided', '룸 작업의 승인 요청이 처리됐어요'],
+  ])('uses generic room copy for %s without exposing the actor or target', (kind, expected) => {
+    const note = grant({ kind, payload: { source: 'room' } })
+    expect(notificationText(note, t)).toBe(expected)
+    expect(notificationText({ ...note, target: null }, t)).toBe('이 알림의 대상을 열 수 없어요')
+  })
+
+  it.each([
     ['approval.requested', '메일 비서이(가) 승인을 기다려요'],
     ['approval.expiring', '메일 비서의 승인 요청이 곧 만료돼요'],
     ['approval.decided', '메일 비서의 승인 요청이 만료되어 거절됐어요'],

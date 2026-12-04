@@ -39,23 +39,25 @@ def merge_usage_candidate(
     """Merge cumulative provider snapshots without double-counting replayed values."""
     if prior is None:
         return current
-    prior_cost = prior["estimated_cost"]
-    current_cost = current["estimated_cost"]
-    if prior_cost is None:
-        estimated_cost = current_cost
-    elif current_cost is None:
-        estimated_cost = prior_cost
-    else:
-        estimated_cost = max(prior_cost, current_cost)
+    prompt = max(prior["prompt_tokens"], current["prompt_tokens"])
+    completion = max(prior["completion_tokens"], current["completion_tokens"])
+    # A price from an earlier prefix cannot price new, unmetered tokens.
+    complete_costs = (
+        sample["estimated_cost"]
+        for sample in (prior, current)
+        if sample["prompt_tokens"] == prompt
+        and sample["completion_tokens"] == completion
+        and sample["estimated_cost"] is not None
+    )
     return {
         "assistant_msg_id": current["assistant_msg_id"],
-        "prompt_tokens": max(prior["prompt_tokens"], current["prompt_tokens"]),
-        "completion_tokens": max(prior["completion_tokens"], current["completion_tokens"]),
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
         "cache_creation_tokens": max(
             prior["cache_creation_tokens"], current["cache_creation_tokens"]
         ),
         "cache_read_tokens": max(prior["cache_read_tokens"], current["cache_read_tokens"]),
-        "estimated_cost": estimated_cost,
+        "estimated_cost": max(complete_costs, default=None),
     }
 
 
@@ -150,7 +152,7 @@ def usage_candidate_from_mapping(
         > MAX_STORED_TOKENS
     ):
         return None
-    cost = _estimated_cost(
+    cost = estimated_usage_cost(
         usage,
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
@@ -260,16 +262,21 @@ def _nonnegative_int_from_mappings(
     return 0
 
 
-def _estimated_cost(
+def estimated_usage_cost(
     usage: Mapping[str, Any],
     *,
     prompt_tokens: int,
     completion_tokens: int,
     cost_per_input_token: float | None,
     cost_per_output_token: float | None,
-    bounded_usage: bool,
+    bounded_usage: bool = False,
 ) -> float | None:
-    if cost_per_input_token is not None or cost_per_output_token is not None:
+    """Use catalog rates only when they cover all tokens, or use a reported total."""
+    if (
+        (cost_per_input_token is not None or cost_per_output_token is not None)
+        and (not prompt_tokens or cost_per_input_token is not None)
+        and (not completion_tokens or cost_per_output_token is not None)
+    ):
         cost = (prompt_tokens * (cost_per_input_token or 0)) + (
             completion_tokens * (cost_per_output_token or 0)
         )

@@ -1,4 +1,132 @@
 {
+  "roomsList": {
+    "personalActivity": "나를 향한 새 알림 {count}건",
+    "decisionsCount": "내 응답 대기 {count}건",
+    "needsResponse": "응답 필요",
+    "myRunning": "내 작업 중",
+    "actions": "{name} 메뉴",
+    "markRead": "읽음으로 표시",
+    "markedRead": "읽음으로 표시했습니다.",
+    "markReadFailed": "읽음 상태를 갱신할 수 없습니다.",
+    "projects": "Projects",
+    "room": "룸",
+    "untitled": "새 룸",
+    "search": "룸 검색",
+    "create": "룸 만들기",
+    "creating": "룸을 준비하는 중입니다.",
+    "createPending": "룸을 만들었습니다. 접근 권한이 반영되기를 기다리고 있습니다.",
+    "retryCreate": "룸 접근 다시 확인",
+    "active": "진행 중",
+    "archived": "보관됨",
+    "disabled": "현재 조직에서는 Projects를 사용할 수 없습니다.",
+    "empty": "진행 중인 룸이 없습니다.",
+    "emptyArchived": "보관된 룸이 없습니다.",
+    "emptySearch": "검색 결과가 없습니다.",
+    "previous": "이전 페이지",
+    "next": "다음 페이지",
+    "lastActivity": "최근 활동 {date}",
+    "allRooms": "모든 룸 보기",
+    "recentRooms": "최근 룸",
+    "filterGroup": "룸 상태",
+    "loading": "룸 목록을 불러오는 중입니다."
+  },
+  "roomAutomation": {
+    "title": "예약과 웹훅",
+    "back": "룸으로 돌아가기",
+    "loading": "불러오는 중…",
+    "unavailable": "이 룸의 예약과 웹훅을 관리할 권한이 없습니다.",
+    "agent": "고정 담당 에이전트",
+    "choose": "담당자 선택",
+    "name": "이름",
+    "instruction": "담당자에게 보낼 요청",
+    "budget": "실행 한 건의 비용 한도(USD)",
+    "connections": "이 작업에 허용할 연결",
+    "connectionId": "연결 {id}",
+    "noConnections": "이 작업에는 연결이 필요하지 않습니다.",
+    "required": " (필수)",
+    "kind": "시작 방식",
+    "schedule": "예약",
+    "webhook": "웹훅",
+    "repeat": "예약 방식",
+    "once": "한 번",
+    "interval": "일정 간격",
+    "cron": "크론",
+    "at": "실행 시각(현지 시간)",
+    "minutes": "반복 간격(분)",
+    "expression": "크론 표현식",
+    "create": "등록",
+    "createFailed": "등록하지 못했습니다. 담당자와 연결, 비용 한도, 실행 시각을 확인해 주세요.",
+    "noAgents": "내가 소유한 고정 담당 에이전트를 룸에 초대하면 등록할 수 있습니다.",
+    "hookSetup": "웹훅 연결 정보",
+    "hookHelp": "토큰은 이 화면에서 한 번만 표시합니다. POST 요청의 Authorization 헤더에 Bearer 토큰을 넣고 JSON 본문의 event_id에 발신 측 이벤트 식별자를 넣으세요.",
+    "dismiss": "토큰 닫기",
+    "registered": "등록한 예약과 웹훅",
+    "empty": "아직 등록한 항목이 없습니다.",
+    "active": "사용 중",
+    "paused": "중지됨",
+    "finished": "종료됨",
+    "revoked": "철회됨",
+    "pause": "예약 중지",
+    "revoke": "키 철회",
+    "stopFailed": "중지하지 못했습니다. 다시 시도해 주세요.",
+    "history": "최근 접수 이력",
+    "noRuns": "아직 접수된 요청이 없습니다.",
+    "open": "룸에서 요청 열기"
+  },
+  "roomDetail": {
+    "back": "룸 목록으로",
+    "unavailable": "룸을 열 수 없습니다",
+    "governance": "룸 관리",
+    "governanceDescription": "이 룸의 소유권과 보관 상태를 관리할 수 있습니다.",
+    "loading": "룸을 불러오는 중…",
+    "archive": "룸 보관",
+    "restore": "룸 복원",
+    "delete": "룸 삭제",
+    "archiveTitle": "룸을 보관할까요?",
+    "archiveDescription": "보관한 룸은 읽기 전용으로 바뀝니다. 다시 사용하려면 복원하세요.",
+    "deleteTitle": "룸을 삭제할까요?",
+    "deleteDescription": "참여자가 룸과 공유 자료에 접근할 수 없게 됩니다.",
+    "confirmArchive": "보관",
+    "restored": "룸을 복원했습니다.",
+    "archived": "룸을 보관했습니다.",
+    "deleted": "룸을 삭제했습니다.",
+    "archivedNotice": "보관한 룸입니다. 복원하면 다시 수정할 수 있습니다.",
+    "actionFailed": "변경 사항을 저장하지 못했습니다.",
+    "sections": "룸 화면",
+    "overview": "개요",
+    "participants": "참여자",
+    "files": "파일",
+    "purpose": "룸 목적",
+    "emptyPurpose": "등록된 목적이 없습니다.",
+    "instructions": "공통 지침",
+    "emptyInstructions": "공통 지침 기능을 준비하고 있습니다.",
+    "responseMode": "에이전트 응답 방식",
+    "modeDescription": "에이전트가 룸의 요청에 응답하는 방식을 정합니다.",
+    "modes": {
+      "mention_only": "멘션할 때만",
+      "suggest": "담당 에이전트 추천",
+      "automatic": "1인 룸에서 자동 배정"
+    },
+    "modeUpdated": "응답 방식을 변경했습니다.",
+    "people": "사람 {count}명",
+    "manageMembers": "사람 초대 및 권한 관리",
+    "revokeAccess": "공유 권한 회수",
+    "retainedNotice": "룸 기능이 꺼져 있습니다. 기존 룸은 읽기 전용으로 열립니다.",
+    "archivedLabel": "보관한 룸입니다.",
+    "unknownMember": "이름 없는 참여자",
+    "roles": {
+      "owner": "소유자",
+      "manager": "관리자",
+      "editor": "편집자",
+      "member": "멤버"
+    },
+    "sources": {
+      "direct": "직접 초대",
+      "group": "그룹으로 참여"
+    },
+    "emptyFiles": "공용 파일함을 준비하고 있습니다.",
+    "chat": "대화"
+  },
   "metadata": {
     "title": "Moldy - AI Agent Builder",
     "description": "대화로 만드는 AI 에이전트 빌더"
@@ -643,6 +771,7 @@
       "resources": {
         "empty": "이 구성원이 소유한 자원이 없어요.",
         "applyAll": "모든 이전 항목의 새 소유자",
+        "roomReference": "룸 {id}",
         "resource": "자원",
         "handling": "처리",
         "type": {
@@ -651,6 +780,7 @@
           "tool": "도구",
           "mcp_server": "MCP 서버",
           "credential": "자격 증명",
+          "room": "룸",
           "marketplace_item": "마켓플레이스 항목",
           "other": "기타"
         },
@@ -1333,6 +1463,7 @@
       "discardDraftsConfirm": "저장하지 않은 변경사항이 있습니다. 조직을 전환하면 변경사항이 사라집니다. 전환할까요?"
     },
     "nav": {
+      "projects": "Projects",
       "home": "홈",
       "connectors": "커넥터",
       "tools": "도구",
@@ -2509,6 +2640,7 @@
     },
     "title": "{name} 공유",
     "description": "같은 조직의 사용자, 그룹, 조직 전체에 권한 단계를 골라 공유해요.",
+    "roomDescription": "같은 조직의 사용자나 그룹을 초대하고 룸 역할을 정해요.",
     "loading": "접근 목록을 불러오는 중",
     "retry": "다시 시도",
     "readOnly": "공유 권한이 없어 접근 목록만 볼 수 있어요.",
@@ -2537,7 +2669,7 @@
       "level": "권한 단계",
       "levelHint": "같은 대상의 단계를 바꾸면 기존 공유를 대체해요.",
       "expiry": "만료일 (선택)",
-      "expiryHint": "실행 공유만 기간을 정할 수 있어요. 비워 두면 기한이 없어요.",
+      "expiryHint": "기한 없이 공유하려면 비워 두세요.",
       "submit": "공유",
       "sharing": "공유 중…"
     },
@@ -2549,6 +2681,7 @@
     "level": {
       "consumer": "사용",
       "consumerAgent": "실행",
+      "member": "멤버",
       "viewer": "보기",
       "editor": "편집",
       "manager": "관리",
@@ -2558,6 +2691,7 @@
     },
     "levelHelp": {
       "consumer": "실행하거나 사용할 수만 있어요.",
+      "member": "룸에 참여해 글을 쓰고 작업을 요청할 수 있어요.",
       "viewer": "설정을 볼 수 있어요.",
       "editor": "설정을 바꿀 수 있어요.",
       "manager": "편집하고 다른 사람에게 공유할 수 있어요.",
@@ -2596,12 +2730,14 @@
     },
     "access": {
       "title": "접근 권한이 있는 대상",
+      "roomTitle": "등록된 룸 권한",
       "empty": "아직 공유한 대상이 없어요.",
       "you": "(나)",
       "groupMembers": "그룹 · {count}명",
       "expires": "{date}까지",
       "revoke": "회수",
-      "revokeLabel": "{name} 공유 회수"
+      "revokeLabel": "{name} 공유 회수",
+      "changeRole": "{name} 역할 변경"
     },
     "source": {
       "governance": "조직·회사 관리자"
@@ -2613,7 +2749,16 @@
     },
     "toast": {
       "shared": "{name}에게 공유했어요.",
-      "revoked": "{name}의 공유를 회수했어요."
+      "revoked": "{name}의 공유를 회수했어요.",
+      "roleChanged": "{name}의 룸 역할을 바꿨어요."
+    },
+    "projection": {
+      "pending": "권한 변경을 저장했어요. 룸 접근 권한에 반영됐는지 확인하고 있어요.",
+      "confirmed": "룸 접근 권한에 반영됐어요.",
+      "stopped": "아직 반영 여부를 확인하지 못했어요. 나중에 공유 설정을 다시 열면 확인할 수 있어요.",
+      "obsolete": "공유 상태가 달라졌어요. 현재 접근 목록을 다시 확인하고 있어요.",
+      "denied": "요청한 룸 접근 권한을 확인할 수 없어요. 현재 공유 목록을 확인하세요.",
+      "unknown": "룸 접근 권한의 반영 상태를 확인하지 못했어요."
     },
     "transfer": {
       "toggle": "소유권 이전",
@@ -2633,6 +2778,7 @@
       },
       "submit": "소유권 이전",
       "confirmTitle": "{resource}의 소유권을 {name}님에게 넘길까요?",
+      "confirmRoomTitle": "이 룸의 소유권을 {name}님에게 넘길까요?",
       "confirmDescription": "되돌리려면 새 소유자가 다시 이전해야 해요.",
       "done": "{name}님에게 소유권을 넘겼어요."
     },
@@ -2648,6 +2794,9 @@
       "permission_required": "권한이 없어요.",
       "capability_required": "조직 전체에 공유할 권한이 없어요.",
       "transfer_name_conflict": "새 소유자에게 같은 이름의 자원이 이미 있어요.",
+      "ROOM_SHARING_UNAVAILABLE": "현재 조직 설정에서는 룸 공유를 사용할 수 없어요.",
+      "ROOM_READ_ONLY": "현재 이 룸에서는 기존 공유 권한만 회수할 수 있어요.",
+      "ROOM_GRANT_PROJECTION_DENIED": "요청한 룸 접근 권한이 적용되지 않았어요. 현재 공유 목록을 확인하세요.",
       "stale_version": "다른 사람이 먼저 변경했어요. 다시 시도하세요.",
       "conflict": "다른 사람이 먼저 변경했어요. 다시 시도하세요.",
       "authz_unavailable": "잠시 후 다시 시도하세요.",
@@ -2656,9 +2805,9 @@
       "personal_account_shared": "개인 계정 자격 증명이 연결된 자원은 공유할 수 없어요. 도구·MCP 서버는 연결 방식을 사용자별 연결로 바꾸면 공유할 수 있어요.",
       "grantInvalid": {
         "default": "이 대상에게 이 권한을 줄 수 없어요.",
-        "archived": "보관된 에이전트는 공유하거나 이전할 수 없어요.",
+        "archived": "보관된 자원은 공유하거나 이전할 수 없어요.",
         "expired": "만료일은 오늘 이후여야 해요.",
-        "expires_at": "실행 공유에만 만료일을 정할 수 있어요.",
+        "expires_at": "이 권한에는 만료일을 정할 수 없어요.",
         "level": "이 자원에는 이 권한 단계를 줄 수 없어요.",
         "owner": "소유자는 이미 모든 권한을 가지고 있어요.",
         "principal": "같은 조직의 활성 구성원이나 그룹만 선택할 수 있어요.",
@@ -4357,6 +4506,36 @@
       "saveFailed": "저장 실패"
     }
   },
+  "roomAgents": {
+    "openHistory": "{name}의 작업 이력 열기",
+    "history": "작업 이력",
+    "title": "에이전트",
+    "unavailable": "사용 불가",
+    "empty": "참여 중인 에이전트가 없습니다.",
+    "inviteTitle": "에이전트 초대",
+    "invite": "초대",
+    "search": "초대할 에이전트 검색",
+    "candidates": "초대할 수 있는 에이전트",
+    "loading": "에이전트를 찾고 있습니다.",
+    "noCandidates": "초대할 수 있는 에이전트가 없습니다.",
+    "role": "룸 역할",
+    "teamLead": "팀장",
+    "teamLeadAgent": "{name} 팀장 지정",
+    "agentRole": "{name}의 룸 역할",
+    "roles": {
+      "member": "멤버",
+      "researcher": "조사",
+      "writer": "작성",
+      "reviewer": "검토"
+    },
+    "removeAgent": "{name} 룸에서 제거",
+    "removeTitle": "에이전트를 룸에서 제거할까요?",
+    "removeDescription": "{name}의 이 룸 참여가 종료됩니다.",
+    "remove": "제거",
+    "inviteFailed": "에이전트를 초대하지 못했습니다. 다시 시도해 주세요.",
+    "updateFailed": "역할을 변경하지 못했습니다. 다시 시도해 주세요.",
+    "removeFailed": "에이전트를 제거하지 못했습니다. 다시 시도해 주세요."
+  },
   "guardrails": {
     "conversationGate": {
       "title": "채팅 입력·출력 보호",
@@ -4458,6 +4637,8 @@
         "web_ingress": "일반 웹 채팅 텍스트 입력 저장",
         "web_output": "일반 웹 채팅 텍스트 답변·재생",
         "other_web": "그 밖의 웹 경로",
+        "room_ingress": "룸 입력 저장",
+        "room_output": "룸 멤버별 출력·재생",
         "slack_dm": "Slack 개인 메시지",
         "slack_channel": "Slack 공유 채널",
         "agent_api": "외부 Agent API"
@@ -7827,6 +8008,12 @@
       "other": "사유 확인 필요"
     },
     "kinds": {
+      "roomCompleted": "룸에서 요청한 작업이 완료됐어요.",
+      "roomFailed": "룸에서 요청한 작업이 실패했어요.",
+      "roomQuestion": "룸에서 요청한 작업에 답변이 필요해요.",
+      "roomProposal": "룸 작업의 담당 변경·재시도 제안이 도착했어요.",
+      "roomConnection": "룸에서 요청한 작업의 연결을 확인해 주세요.",
+      "roomMention": "룸 메시지에서 나를 멘션했어요.",
       "accessRequestCreated": "{actor} 님이 {target} {level} 권한을 요청했어요",
       "accessRequestCreatedNoActor": "{target} {level} 권한 요청이 들어왔어요",
       "accessRequestApproved": "{target} {level} 권한 요청이 승인됐어요",
@@ -7843,6 +8030,9 @@
       "approvalRequested": "{target}이(가) 승인을 기다려요",
       "approvalExpiring": "{target}의 승인 요청이 곧 만료돼요",
       "approvalDecided": "{target}의 승인 요청이 만료되어 거절됐어요",
+      "roomApprovalRequested": "승인이 필요한 룸 작업이 있어요",
+      "roomApprovalExpiring": "룸 작업의 승인 기한이 곧 끝나요",
+      "roomApprovalDecided": "룸 작업의 승인 요청이 처리됐어요",
       "emergencyStopApplied": "{target}이(가) 긴급 중지됐어요",
       "emergencyStopReleased": "{target}의 긴급 중지가 해제됐어요",
       "goalCompleted": "목표를 완료했어요",
@@ -8056,6 +8246,7 @@
     "unknownAgent": "알 수 없는 에이전트",
     "source": {
       "chat": "대화",
+      "room": "룸",
       "trigger": "예약",
       "api": "API",
       "subagent": "하위 에이전트",
@@ -8109,6 +8300,9 @@
     },
     "reasons": {
       "approval_expired": "기한이 지나 거절로 끝났어요",
+      "room_authority_lost": "룸 작업을 진행할 권한이 바뀌어 취소됐어요",
+      "room_wait_ended": "룸 작업의 승인 대기가 끝났어요",
+      "room_stop": "룸 작업이 중지되어 취소됐어요",
       "emergency_stop": "긴급 중지로 취소됐어요",
       "arguments_changed": "도구 인자가 바뀌어 취소됐어요",
       "no_longer_pending": "실행이 더 이상 기다리지 않아요"
@@ -8125,8 +8319,17 @@
     "rejectAll": "모두 거절",
     "submit": "결정 보내기",
     "openConversation": "대화 열기",
+    "roomRequest": "룸 작업 승인",
+    "roomAction": "작업 {number}",
+    "roomClockAction": "현재 시각 확인",
+    "roomClockPrivacy": "실행 인자는 이 화면에서 숨겨요.",
+    "roomNewsAction": "네이버 뉴스 검색 결과 건수 확인",
+    "roomNewsPrivacy": "승인하면 내 연결을 통해 네이버에 검색어를 보내고, 일치하는 기사 건수만 가져와요.",
+    "roomActionPrivacy": "도구 이름과 실행 인자는 이 화면에서 숨겨요.",
+    "openRoom": "룸에서 보기",
     "toast": {
-      "decided": "결정을 보냈어요. 실행이 이어서 진행돼요"
+      "decided": "결정을 보냈어요. 실행이 이어서 진행돼요",
+      "roomDecided": "룸 작업에 대한 결정을 보냈어요"
     },
     "errors": {
       "approval_stale": "이미 처리됐거나 더 이상 기다리지 않는 요청이에요",
@@ -8812,6 +9015,48 @@
       "not_better": "측정 결과 재사용이 시간과 비용에서 더 낫지 않아 모든 스킬이 호출마다 새 작업환경에서 실행돼요."
     },
     "features": {
+      "projects": {
+        "rooms": {
+          "label": "프로젝트 룸",
+          "description": "Projects에서 업무별 룸을 만들고 참여자와 에이전트를 관리합니다.",
+          "profile_photos": {
+            "label": "룸 참여자 프로필 사진",
+            "description": "같은 룸의 참여자에게 프로필 사진을 보여줍니다. 끄면 사진 대신 이니셜과 색상을 표시합니다."
+          },
+          "max_assignments": {
+            "label": "요청당 최대 배정 횟수",
+            "description": "한 요청에서 여러 에이전트에게 맡긴 회차와 다시 배정한 회차를 모두 셉니다."
+          },
+          "max_concurrent_runs": {
+            "label": "요청당 동시 실행 수",
+            "description": "한 요청에서 에이전트가 동시에 실행할 수 있는 작업 수입니다. 승인이나 답변을 기다리는 동안에는 실행 차례를 다른 작업에 넘깁니다."
+          },
+          "max_runs": {
+            "label": "요청당 총 실행 횟수",
+            "description": "요청을 처음 실행한 때부터 다시 시도하거나 승인 후 재개한 실행까지 모두 셉니다."
+          },
+          "max_auto_runs": {
+            "label": "요청당 연속 자동 실행 수",
+            "description": "요청자의 새 입력으로 실행이 시작되면 다시 셉니다. 진행 중인 작업에 지시만 추가하면 기존 횟수를 유지합니다."
+          },
+          "max_elapsed_seconds": {
+            "label": "요청 처리 시간 한도(초)",
+            "description": "대기 시간을 포함해 요청 접수 후 이 시간이 지나면 다음 실행과 모델 호출을 보류합니다. 룸 기능을 끈 뒤에도 진행 중인 작업에는 한도가 적용됩니다."
+          },
+          "max_request_cost_usd": {
+            "label": "요청당 지출 한도(USD)",
+            "description": "한 요청에 속한 모든 담당자의 측정된 비용을 합산합니다. 룸 기능을 끈 뒤에도 합계가 한도에 이르면 진행 중인 작업의 다음 호출을 보류합니다."
+          },
+          "max_spend_usd": {
+            "label": "룸 누적 지출 한도(USD)",
+            "description": "룸을 만든 뒤 모든 요청에서 측정된 비용을 합산합니다. 룸 기능을 끈 뒤에도 합계가 한도에 이르면 진행 중인 작업의 다음 호출을 보류합니다."
+          },
+          "allow_unmeasured_cost": {
+            "label": "룸에서 미산정 비용 허용",
+            "description": "이 설정을 끄면 사용량이나 비용을 미리 확인할 수 없는 호출을 보류합니다. 룸 기능을 끈 뒤에도 진행 중인 작업에는 현재 비용 설정을 적용합니다."
+          }
+        }
+      },
       "chat": {
         "steer": {
           "label": "진행 중인 작업에 지시 추가",
@@ -8930,5 +9175,451 @@
       "inherit": "기본값",
       "unknownActor": "알 수 없음"
     }
+  },
+  "roomComposer": {
+    "replyConflict": "이 작업을 이어가려면 선택한 수신자와 파일을 해제하세요. 새 작업으로 보내려면 답글 대상을 해제하세요.",
+    "replyAmbiguous": "이어갈 작업이 여러 개예요. 해당 결과에서 답글을 다시 열거나 사람에게만 보내세요.",
+    "replyRevision": "원 작업의 {attempt}회차 결과를 바탕으로 새 회차를 요청합니다.",
+    "replySupplement": "원 작업의 {attempt}회차에 보충 지시를 보냅니다.",
+    "replyNewWork": "내 이름으로 선택한 에이전트에게 새 작업을 요청합니다.",
+    "replyRecord": "룸에 답글로 기록합니다. 에이전트를 실행하지 않습니다.",
+    "combinedFileLimit": "지침과 메시지에서 선택한 파일은 서로 다른 버전 16개까지 사용할 수 있어요.",
+    "combinedFiles": "배정에 포함할 파일 {count, number}/{limit, number}개",
+    "form": "룸 메시지 작성",
+    "input": "룸에 보낼 메시지",
+    "placeholder": "룸에 메시지를 쓰세요. @로 참여자를 선택할 수 있어요.",
+    "picker": "참여자 멘션",
+    "options": "룸 참여자와 파일",
+    "people": "참여자",
+    "files": "룸 파일",
+    "agent": "에이전트",
+    "user": "사람",
+    "file": "파일",
+    "empty": "선택할 참여자나 파일이 없어요.",
+    "forbidden": "이 에이전트에게 작업을 요청할 권한이 없어요.",
+    "humansReason": "사람에게만 보내기를 끄면 선택할 수 있어요.",
+    "outputOwner": "최종본 담당",
+    "separateOutputs": "각자 답변",
+    "requestAgent": "에이전트에게 요청",
+    "humansOnly": "사람에게만",
+    "remove": "{name} 선택 해제",
+    "stale": "선택할 수 없는 항목",
+    "staleHint": "참여자나 파일에 대한 접근 권한이 바뀌었어요. 표시된 항목을 선택 해제하고 다시 보내세요.",
+    "reply": "{name}에게 답글",
+    "removeReply": "답글 대상 해제",
+    "send": "보내기",
+    "sending": "보내는 중",
+    "error": "전송을 확인하지 못했어요. 같은 메시지를 다시 보내세요.",
+    "blocked": "이 메시지를 게시할 수 없어요. 내용을 확인하고 다시 보내세요.",
+    "unavailable": "지금은 메시지를 검사할 수 없어요. 잠시 후 다시 보내세요.",
+    "changed": "참여자나 대상의 상태가 바뀌었어요. 받는 사람과 답글 대상을 확인하세요.",
+    "resultFormat": "결과 파일 형식",
+    "noResultFile": "파일 없이",
+    "textFile": "텍스트 (.txt)",
+    "markdownFile": "마크다운 (.md)",
+    "resultUnavailable": "결과 파일을 요청할 수 없어 파일 형식을 해제했어요. 다시 보내기 전에 받는 사람과 형식을 확인하세요.",
+    "textLimit": "메시지는 8,000자까지 보낼 수 있어요.",
+    "recipientLimit": "한 메시지에서 참여자는 32명까지 선택할 수 있어요.",
+    "fileLimit": "한 메시지에서 파일은 10개까지 선택할 수 있어요."
+  },
+  "roomFiles": {
+    "rename": {
+      "title": "이름 변경",
+      "label": "새 파일 이름",
+      "version": "버전 {version}의 내용을 새 이름으로 보관합니다.",
+      "save": "저장",
+      "cancel": "취소",
+      "invalid": "기존 확장자 {extension}을 유지하고 올바른 이름을 입력해 주세요.",
+      "failed": "변경 결과를 확인할 수 없습니다. 같은 이름으로 다시 시도해 주세요.",
+      "conflict": "파일 버전이 바뀌었습니다. 목록에서 최신 버전을 확인해 주세요.",
+      "blocked": "이 이름을 사용할 수 없습니다. 다른 이름을 입력해 주세요.",
+      "unavailable": "이 버전의 이름을 변경할 수 없습니다."
+    },
+    "details": {
+      "reference": "참고 파일",
+      "shared_result": "공유 결과",
+      "by": "작성자 {name}",
+      "assignment": "관련 작업"
+    },
+    "preview": "미리보기",
+    "publish": "이 버전 공개",
+    "publishFailed": "파일을 공개하지 못했습니다. 같은 버전으로 다시 시도할 수 있습니다.",
+    "previewFailed": "이 버전을 미리 볼 수 없습니다.",
+    "nameVersion": "{name} · 버전 {version}",
+    "metadata": "버전 {version} · {size}",
+    "loading": "파일을 확인하는 중…",
+    "retry": "다시 시도",
+    "shared": "공용 파일",
+    "candidates": "검토할 파일",
+    "unavailable": "파일을 열 수 없습니다.",
+    "noCandidates": "공개를 검토할 파일이 없습니다.",
+    "empty": "아직 공개된 파일이 없습니다.",
+    "download": "다운로드",
+    "withdraw": "공개 철회",
+    "withdrawTitle": "이 버전의 공개를 철회할까요?",
+    "withdrawFailed": "공개를 철회하지 못했습니다. 다시 시도해 주세요.",
+    "downloadFailed": "이 버전을 다운로드할 수 없습니다.",
+    "upload": {
+      "title": "파일 등록",
+      "target": "등록 대상",
+      "newFile": "새 파일",
+      "targetVersion": "{name} · 버전 {version}",
+      "file": "올릴 파일",
+      "formats": "UTF-8 텍스트(.txt)와 마크다운(.md) 파일을 올릴 수 있습니다.",
+      "submit": "등록",
+      "addVersion": "새 버전 등록",
+      "busy": "등록 중…",
+      "retry": "등록 다시 시도",
+      "registered": "파일을 등록했습니다.",
+      "unsupported": "텍스트(.txt) 또는 마크다운(.md) 파일을 선택해 주세요.",
+      "tooLarge": "파일 크기가 등록 한도를 넘었습니다.",
+      "blocked": "공개 정책에 따라 파일을 등록할 수 없습니다.",
+      "failed": "등록을 확인할 수 없습니다. 같은 파일로 다시 시도해 주세요.",
+      "unavailable": "이 파일을 등록할 권한을 확인할 수 없습니다.",
+      "conflict": "파일 버전이 변경되었습니다. 등록 대상을 다시 선택해 주세요.",
+      "useLatest": "최신 버전 선택"
+    }
+  },
+  "roomTimeline": {
+    "deleteWork": {
+      "title": "연결된 작업도 중지할까요?",
+      "description": "글을 삭제했습니다. 중지할 작업을 선택하세요. 나머지 작업은 계속 진행됩니다.",
+      "attempt": "{name} · {number, number}회차",
+      "stopLabel": "{name}의 {number, number}회차 중지",
+      "stop": "이 작업 중지",
+      "keep": "작업 계속",
+      "dismiss": "닫기",
+      "verify": "글 삭제 결과 확인",
+      "verifyError": "삭제 결과를 확인하지 못했습니다. 다시 확인해 주세요.",
+      "stopError": "중지 요청 결과를 확인하지 못했습니다. 다시 시도해 주세요."
+    },
+    "inlineDecision": {
+      "reviewTool": "도구 승인 검토",
+      "answer": "여기서 답하기",
+      "close": "접기",
+      "approve": "실행 승인",
+      "reject": "실행 거절",
+      "loading": "현재 요청을 확인하고 있습니다.",
+      "accepted": "결정을 보냈습니다.",
+      "unavailable": "현재 처리할 수 있는 요청이 없습니다.",
+      "failed": "처리 여부를 확인할 수 없습니다. 현재 요청을 다시 확인하세요.",
+      "peerRecipient": "받는 에이전트 · {name}",
+      "tools": {
+        "current_datetime": "현재 시각 확인",
+        "ask_room_agent": "동료에게 질문 보내기",
+        "naver_search_news": "네이버 뉴스 검색 결과 건수 확인"
+      }
+    },
+    "answer": {
+      "response": "답변",
+      "submit": "응답 보내기",
+      "connection": "연결 확인 · {attempt}차",
+      "actions": {
+        "retry": "다시 시도",
+        "skip": "건너뛰기",
+        "cancel": "취소"
+      },
+      "accepted": "응답을 접수했습니다.",
+      "stale": "대기 상태가 바뀌어 다시 확인하고 있습니다.",
+      "blocked": "공개 정책에 따라 응답을 보낼 수 없습니다. 내용을 수정하세요.",
+      "error": "응답을 보내지 못했습니다. 다시 시도하세요.",
+      "openApprovals": "승인함에서 확인",
+      "supplementNeedsReview": "전달되지 않은 보충 지시가 있습니다."
+    },
+    "assignments": {
+      "peerAsked": "질문 · {sender} → {recipient}",
+      "peerLateReply": "늦은 회신 · {recipient} → {sender}",
+      "peerReplied": "회신 · {recipient} → {sender}",
+      "peerPending": "회신 대기",
+      "peerDone": "회신 완료",
+      "peerLate": "늦은 회신",
+      "handoff": {
+        "source": "{purpose}에 사용한 선행 결과",
+        "resultNumber": "결과 {number}",
+        "materials": "함께 전달할 공개 결과",
+        "action": "결과 인계",
+        "recipient": "다음 담당자",
+        "choose": "담당자 선택",
+        "purpose": "맡길 작업",
+        "investigate": "근거 조사",
+        "draft": "초안 작성",
+        "review": "검토",
+        "aggregate": "결과 취합",
+        "confirm": "이 결과로 인계",
+        "error": "인계하지 못했습니다. 작업 상태와 권한을 확인해 주세요.",
+        "sent": "다음 담당자에게 인계했습니다."
+      },
+      "peerHistory": "동료 협업 내역",
+      "peerDetail": "동료 작업 보기",
+      "followup": {
+        "open": "보충 지시",
+        "openLabel": "{name}의 {number}회차에 보충 지시",
+        "newAttempt": "수정 요청",
+        "newAttemptLabel": "{name}의 {number}회차 결과에 수정 요청",
+        "newAttemptHint": "수정 요청을 보내면 같은 작업에 새 회차가 생겨요.",
+        "input": "지시 내용",
+        "send": "지시 보내기",
+        "cancel": "취소",
+        "tooLong": "지시는 {limit, number}자까지 보낼 수 있어요.",
+        "applied": "수정 요청을 새 회차로 접수했어요.",
+        "waiting": "다음 모델 호출에 전달할 보충 지시를 접수했어요.",
+        "held": "작업을 재개할 때 전달할 보충 지시를 접수했어요.",
+        "blocked": "보호 정책에 따라 지시를 접수할 수 없어요. 내용을 수정해 주세요.",
+        "unavailable": "지금은 내용을 검사할 수 없어요. 잠시 후 다시 보내 주세요.",
+        "changed": "이 회차가 지시를 받을 수 있는지 다시 확인해 주세요.",
+        "error": "접수 결과를 확인하지 못했어요. 같은 지시로 다시 시도할 수 있어요."
+      },
+      "label": "이 요청의 배정",
+      "attempt": "{number}회차",
+      "details": "{name}의 {number}회차 작업 내역 열기",
+      "restricted": "이 작업의 상세 내역은 볼 수 없어요.",
+      "status": {
+        "queued": "배정됨",
+        "running": "작업 중",
+        "waiting": "대기 중",
+        "completed": "완료",
+        "failed": "실패",
+        "canceled": "취소됨",
+        "rejected": "거절됨"
+      },
+      "wait": {
+        "turn": "실행 차례 대기",
+        "approval": "승인 대기",
+        "question": "질문에 대한 답변 대기",
+        "connection": "계정 연결 대기",
+        "budget": "실행 한도 도달",
+        "stop": "중지 처리 중",
+        "held": "실행 보류",
+        "result_unknown": "실행 결과 확인 필요",
+        "peer_reply": "동료의 회신을 기다리고 있어요.",
+        "peer_approval": "동료에게 질문을 보내려면 승인이 필요해요.",
+        "observe_interrupt": "대기 상태 확인 중"
+      },
+      "file": "결과 파일",
+      "openFile": "{name} 열기",
+      "result": "작업 결과",
+      "stop": "작업 중지",
+      "stopLabel": "{name}의 {number}회차 중지",
+      "open": "작업 내역",
+      "requestAgain": "새 회차로 다시 요청",
+      "requestAgainLabel": "{name}에게 수정된 글로 새 회차 요청",
+      "actionError": "접수 결과를 확인하지 못했어요. 다시 시도해 주세요.",
+      "openResult": "결과 메시지로 이동"
+    },
+    "profile": {
+      "human": "사람",
+      "agent": "에이전트",
+      "self": "나",
+      "system": "시스템",
+      "anonymous": "익명",
+      "unverified": "작성자 미확인",
+      "open": "{name} 참여자 정보 열기",
+      "close": "닫기",
+      "owner": "소유자 {name}",
+      "former": "게시 당시 이름 · {name}",
+      "qualified": "{name} · {qualifier}",
+      "suffix": "{name} · #{suffix}",
+      "selectAgent": "담당자로 선택",
+      "mention": "멘션하기",
+      "cannotRequest": "이 에이전트를 실행할 권한이 없습니다.",
+      "roles": {
+        "owner": "룸 소유자",
+        "manager": "관리자",
+        "editor": "편집자",
+        "member": "멤버",
+        "researcher": "조사",
+        "writer": "작성",
+        "reviewer": "검토"
+      }
+    },
+    "message": {
+      "schedule": "예약으로 시작",
+      "webhook": "웹훅으로 시작",
+      "openThread": "스레드 열기",
+      "reply": "답글",
+      "edit": "수정",
+      "delete": "삭제",
+      "hide": "숨기기",
+      "save": "저장",
+      "cancel": "취소",
+      "reason": "숨기는 이유",
+      "selectReason": "이유 선택",
+      "reasons": {
+        "personal_data": "개인정보 포함",
+        "inappropriate": "부적절한 내용",
+        "other": "기타"
+      },
+      "deletePrompt": "이 글을 삭제할까요? 연결된 작업은 계속 진행됩니다.",
+      "failed": "변경을 확인하지 못했습니다. 다시 시도해 주세요.",
+      "deleted": "삭제된 글입니다.",
+      "hidden": "관리자가 숨긴 글입니다.",
+      "edited": "수정됨",
+      "refreshing": "변경한 글을 불러오는 중…",
+      "replyTo": "{name}에게 답글",
+      "unavailableReply": "원문을 볼 수 없습니다.",
+      "recipients": "멘션한 참여자",
+      "mention": "@{name}"
+    },
+    "detail": {
+      "inProgress": "작성 중인 응답",
+      "title": "배정 상세",
+      "summary": "{name} · {attempt}차 배정 · {status}",
+      "loading": "배정 상세를 불러오는 중…",
+      "denied": "이 배정의 상세를 볼 수 없습니다.",
+      "empty": "표시할 작업 내역이 없습니다.",
+      "preview": "결과 미리보기",
+      "published": "공개된 결과",
+      "publish": "룸에 결과 공개",
+      "confirm": "공개하기",
+      "confirmPrompt": "이 버전의 결과를 룸 참여자에게 공개할까요?",
+      "back": "돌아가기",
+      "accepted": "공개 요청을 접수했습니다.",
+      "error": "결과를 공개하지 못했습니다. 다시 시도하세요.",
+      "waitPending": "응답을 기다리고 있습니다.",
+      "waitClosed": "응답 대기가 끝났습니다.",
+      "message": "작업 내역",
+      "openFile": "파일 열기 · {name}"
+    }
+  },
+  "roomMetadata": {
+    "pins": {
+      "title": "지침에 고정할 파일 버전",
+      "clear": "파일 고정 모두 해제",
+      "changed": "고정할 파일을 다시 확인해 주세요. 현재 공개된 버전을 고르거나 고정을 모두 해제할 수 있습니다.",
+      "limit": "지침에는 파일 버전을 최대 {count}개까지 고정할 수 있습니다."
+    },
+    "fields": {
+      "name": "룸 이름",
+      "purpose": "룸 목적",
+      "instructions": "룸 지침"
+    },
+    "empty": {
+      "name": "표시할 이름이 없습니다.",
+      "purpose": "표시할 목적이 없습니다.",
+      "instructions": "표시할 지침이 없습니다."
+    },
+    "edit": "{field} 수정",
+    "editAction": "수정",
+    "save": "저장",
+    "cancel": "취소",
+    "reload": "최신 내용으로 다시 편집",
+    "notice": {
+      "saved": "저장했습니다.",
+      "conflict": "이 내용을 다른 사람이 변경했습니다. 최신 내용을 확인해 주세요.",
+      "denied": "수정 권한을 확인해 주세요.",
+      "blocked": "룸의 공개 정책에 맞게 내용을 수정해 주세요.",
+      "retry": "저장을 확인하지 못했습니다. 다시 저장해 주세요."
+    }
+  },
+  "roomWork": {
+    "builder": {
+      "start": "새 에이전트 만들기",
+      "initial": "룸에서 이 요청을 맡을 에이전트를 만들고 싶어요.",
+      "created": "룸으로 가져올 에이전트를 만들었습니다.",
+      "invite": "이 룸에 초대",
+      "assign": "원래 요청에 배정",
+      "propose": "원래 요청자에게 배정 제안",
+      "share": "요청자에게 에이전트 공유",
+      "own": "내 이름으로 새 작업",
+      "failed": "현재 룸이나 요청의 권한을 확인해 주세요."
+    },
+    "routing": {
+      "output": { "opinion": "개별 답변", "contribution": "중간 결과", "final": "최종 결과" },
+      "awaitingPublication": "공개하면 다음 담당자가 작업을 시작합니다.",
+      "planStopped": "이 계획의 후속 배정이 중단됐습니다.",
+      "opinions": "개별 의견",
+      "synthesis": "최종 결과 한 건",
+      "startPlan": "이 계획으로 요청",
+      "step": {
+        "opinion": "개별 의견",
+        "investigate": "근거 조사",
+        "draft": "초안 작성",
+        "review": "검토",
+        "aggregate": "취합"
+      },
+      "noAction": "이 글에는 에이전트 작업이 필요 없어 보입니다. 원하면 직접 담당자를 선택하세요.",
+      "openExisting": "관련 작업 스레드 열기",
+      "recommend": "{name}에게 이 요청을 맡길까요?",
+      "dismiss": "제안 닫기",
+      "cancel": "요청 취소",
+      "choose": "이 요청을 누구에게 맡길까요?",
+      "empty": "현재 이 요청을 맡길 수 있는 에이전트가 없습니다.",
+      "assign": "{name}에게 맡기기",
+      "invite": "에이전트 초대",
+      "failed": "배정하지 못했습니다. 현재 가능한 담당자를 확인해 주세요."
+    },
+    "history": "작업 이력",
+    "agentHistory": "{name}의 작업 이력",
+    "current": "현재 배정",
+    "previousAttempts": "이전 배정",
+    "attemptStatus": "{attempt}회차 · {status} · {time}",
+    "result": "공개 결과 {number}",
+    "fileVersion": "{name} · 버전 {version}",
+    "title": "업무 현황",
+    "group": {
+      "unassigned": "미배정 요청",
+      "waiting": "배정 후 대기",
+      "decisions": "내 응답 대기"
+    },
+    "kind": {
+      "unassigned": "담당자 미정",
+      "queued": "실행 순서 대기",
+      "waiting": "실행 대기",
+      "question": "질문에 답변",
+      "approval": "도구 실행 승인",
+      "connection": "연결 확인",
+      "result_unknown": "실행 결과 확인 필요",
+      "result_review": "결과 공개 승인",
+      "file_review": "파일 공개 승인",
+      "proposal": "담당 변경 제안"
+    },
+    "assignee": "{name} · {attempt}회차",
+    "target": "제안받은 담당자 · {name}",
+    "execution": "{mode} · 모델 {models}개, 도구 {tools}개, MCP 서버 {servers}개, 스킬 {skills}개",
+    "fixed": "담당자 소유자의 연결 사용",
+    "per_user": "내 연결 사용",
+    "zeroCost": "예상 비용 0달러",
+    "unknownCost": "예상 비용 미정",
+    "budget": "요청 예산 상한 {limit}달러",
+    "thread": "요청 스레드 열기",
+    "detail": "작업 내역 열기",
+    "accept": "담당 변경 수락",
+    "reject": "제안 거절",
+    "failure": "실패로 확정",
+    "retry": "재실행 요청",
+    "decisionFailed": "처리 상태를 확인할 수 없습니다. 새로 표시된 목록을 확인해 주세요.",
+    "count": "{name} {count}건",
+    "loading": "업무를 불러오는 중…",
+    "empty": "해당하는 업무가 없습니다.",
+    "previous": "이전 목록",
+    "next": "다음 목록"
+  },
+  "roomThread": {
+    "missingMessage": "이 글을 열 수 없어 다른 읽기 위치로 이동했습니다.",
+    "firstUnread": "여기부터 안 읽은 글",
+    "title": "스레드",
+    "close": "룸 대화로 돌아가기",
+    "replies": "스레드 답글",
+    "unavailable": "이 스레드를 열 수 없습니다.",
+    "older": "이전 글",
+    "newer": "다음 글",
+    "latest": "최근 답글로 이동",
+    "work": "작업 내역"
+  },
+  "roomChat": {
+    "replyUnavailable": "답글을 보내려던 글을 더 이상 볼 수 없습니다.",
+    "removeReply": "답글 대상 해제",
+    "timeline": "룸 대화",
+    "roster": "참여자",
+    "people": "사람 {count}명",
+    "agents": "에이전트 {count}명",
+    "empty": "아직 이 룸에 게시된 글이 없습니다.",
+    "readOnly": "이 룸의 대화를 읽을 수 있습니다.",
+    "connecting": "룸 대화를 불러오는 중…",
+    "retrying": "룸에 다시 연결하는 중…",
+    "denied": "이 룸의 대화를 볼 수 없습니다.",
+    "error": "룸 대화를 불러오지 못했습니다.",
+    "retry": "다시 시도",
+    "fileVersion": "{name} · 버전 {version}"
   }
 }

@@ -125,6 +125,18 @@ async def queue_admission_policy(
     db: AsyncSession, row: ConversationRunInput, context: OrgContext, *, conversation_source: str
 ) -> GatePolicy | None:
     """Restore the checked turn or hold an unchecked one accepted before publication."""
+    from app.authz.room_execution_context import RoomExecutionContext
+
+    if conversation_source == "room" or isinstance(context, RoomExecutionContext):
+        if conversation_source != "room" or not isinstance(context, RoomExecutionContext):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        if row.source == "resume" and row.status == "claimed":
+            from app.services.room_work_resume import verify_room_resume_input
+
+            return await verify_room_resume_input(db, context, row)
+        from app.conversation_gate.room_delivery import verify_room_input
+
+        return await verify_room_input(db, context, row)
     admitted = admission_policy_for_input(row, context)
     if admitted is not None and admitted.mode != "off":
         return admitted
@@ -212,6 +224,41 @@ async def _latest_pinned(
     context: OrgContext,
     parent_run_id: uuid.UUID | None,
 ) -> dict[str, Any] | None:
+    from app.authz.room_execution_context import RoomExecutionContext
+
+    if isinstance(context, RoomExecutionContext):
+        from app.authz.room_execution_scope import recheck_room_execution
+        from app.models.room_work_execution import RoomAssignmentRun
+
+        if (
+            parent_run_id is None
+            or context.run_id != run_id
+            or context.conversation_id != conversation_id
+        ):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        # Rebuild the child's authority in this worker session. Its recorded answer and
+        # predecessor must belong to the same assignment, including after a handoff.
+        await recheck_room_execution(db, context)
+        parent_metadata = await db.scalar(
+            select(ConversationRun.metadata_json)
+            .join(RoomAssignmentRun, RoomAssignmentRun.parent_run_id == ConversationRun.id)
+            .where(
+                ConversationRun.id == parent_run_id,
+                ConversationRun.conversation_id == conversation_id,
+                ConversationRun.status == "interrupted",
+                RoomAssignmentRun.run_id == run_id,
+                RoomAssignmentRun.assignment_id == context.assignment_id,
+                RoomAssignmentRun.binding_id == context.binding_id,
+            )
+        )
+        record = (parent_metadata or {}).get(RUN_METADATA_KEY)
+        if not isinstance(record, dict):
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        pinned = _from_snapshot(record, context.tenant_id)
+        admitted = admission_policy_for_run(parent_metadata, context.tenant_id)
+        if admitted is None or admitted != pinned.conversation_gate:
+            raise GateRejected(GateReason.INVALID_ADMISSION)
+        return record
     parent_gate = None
     parent_record = None
     if parent_run_id is not None:

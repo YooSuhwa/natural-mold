@@ -84,6 +84,10 @@ def tenant_relative(tenant_id: UUID | None, relative: str) -> str:
     return ensure_relative(f"{TENANTS_DIR}/{tenant_id}/{relative}")
 
 
+def room_file_object_key(tenant_id: UUID, room_id: UUID, object_id: UUID) -> str:
+    return tenant_relative(tenant_id, f"rooms/{room_id}/file-objects/{object_id}")
+
+
 def skill_storage_dir(skill_id: UUID, tenant_id: UUID | None) -> str:
     """Directory of a new skill (package root, or the folder holding a text SKILL.md)."""
 

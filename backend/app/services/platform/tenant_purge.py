@@ -73,7 +73,7 @@ async def finish_cleanup(sessions: Sessions, tenant_id: UUID) -> int | None:
         cleanup = dict(receipt.cleanup or {})
         revoked = await _revoke(db, [UUID(raw) for raw in cleanup.get("members", [])])
         await db.commit()
-    await remove_company_files(files_from_json(cleanup.get("files", {})))
+    await remove_company_files(files_from_json(cleanup.get("files", {})), tenant_id=tenant_id)
     if (root := export_root(tenant_id)) is not None:
         await run_sync(_remove_tree, str(root))
     clear_unwrap_cache(tenant_id)

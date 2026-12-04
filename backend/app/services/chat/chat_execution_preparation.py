@@ -26,6 +26,7 @@ from app.authz.conversation_scope import lock_private_conversation
 from app.authz.error_codes import agent_archived
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
+from app.authz.organization_execution_locks import execution_conversation_predicate
 from app.authz.private_actor import require_private_actor
 from app.authz.scoping import private_scope_predicate
 from app.error_codes import conversation_not_found
@@ -105,7 +106,7 @@ async def require_executable_conversation(
             select(Conversation.agent_id, Conversation.agent_lifecycle_state, Conversation.source)
             .where(
                 Conversation.id == conversation_id,
-                private_scope_predicate(Conversation, context),
+                execution_conversation_predicate(context),
             )
             .execution_options(populate_existing=True, autoflush=False)
         )

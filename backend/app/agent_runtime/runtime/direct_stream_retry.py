@@ -32,6 +32,7 @@ from app.agent_runtime.stream_retry_policy import (
     PartialModelStreamError,
     gateway_stream_status,
     record_stream_attempt,
+    room_dispatch_denied,
     stop_delegation_retry,
     stream_error_retryable,
     stream_retry_enabled,
@@ -215,6 +216,8 @@ class DirectStreamRetryMiddleware(AgentMiddleware):
             except (StreamAttemptDenied, PartialModelStreamError):
                 raise
             except Exception as exc:
+                if room_dispatch_denied(exc):
+                    raise
                 outcome: AttemptOutcome
                 if boundary.started:
                     outcome = "partial"

@@ -41,6 +41,7 @@ from app.agent_runtime.prepared_subagent_catalog import (
     PreparedChildPolicy,
     model_identity,
 )
+from app.agent_runtime.room_credentials import room_actor_digests
 from app.agent_runtime.runtime.interrupts import under_run_names
 from app.agent_runtime.runtime_config import PreparedRunBinding
 from app.agent_runtime.runtime_effective_capabilities import (
@@ -209,6 +210,7 @@ def lease_digest(
         versions=inputs.versions,
         snapshot_digests={
             **inputs.snapshot_catalog.digests(),
+            **room_actor_digests(inputs.room_actor_policies),
             "child_catalog": catalog.digest,
             "mcp": mcp.digest,
             "interrupt_on": _policy_digest(mcp_interrupt_on(inputs, mcp)),

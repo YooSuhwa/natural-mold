@@ -19,7 +19,7 @@ Modes (``ConnectionGuardPolicy.mode``): ``interrupt`` (user-facing root run), ``
 ``refuse`` (subagent graphs: pre-call problems are ``auth_required`` refusals, post-call
 auth errors stay error ToolMessages; never an interrupt or a raise — the subagent runs
 inside the parent's ToolNode). ``fixable_by=owner`` problems never interrupt the runner:
-the owner is notified once per (run, credential). Every interrupt carries ``attempt``
+personal runs notify the owner once per (run, credential). Every interrupt carries ``attempt``
 (1, 2, ... within one node execution) because LangGraph derives the interrupt id from the
 task namespace, so a still-broken ``retry`` re-asks under the same id. Resume (11.5):
 ``retry`` re-reads (pre-call) or lets the model call again on the re-resolved run
@@ -117,7 +117,8 @@ class ConnectionGuardMiddleware(AgentMiddleware):
             done |= {message.tool_call_id for message in messages}
             owner = [p for p in problems if p[2]["fixable_by"] == "owner"]
             owner = [p for p in owner if p[0]["id"] not in done]
-            await notify_owner([i for _, _, i in owner], run=_run_key(), tenants=self._tenants)
+            if self.policy.notify_connection_owners:
+                await notify_owner([i for _, _, i in owner], run=_run_key(), tenants=self._tenants)
             messages += [refusal(call, "owner_reconnect_required") for call, _, _ in owner]
             mine = [p for p in problems if p[2]["fixable_by"] != "owner"]
             payload = bundle((reason, item) for _, reason, item in mine)
@@ -200,7 +201,8 @@ class ConnectionGuardMiddleware(AgentMiddleware):
         mine = [(m, p) for m, p in asked if any(i["fixable_by"] != "owner" for i in p["items"])]
         mine_ids = {id(m) for m, _ in mine}
         owner = [i for _, p in asked for i in p["items"] if i["fixable_by"] == "owner"]
-        await notify_owner(owner, run=_run_key(), tenants=self._tenants)
+        if self.policy.notify_connection_owners:
+            await notify_owner(owner, run=_run_key(), tenants=self._tenants)
         owner_only = [m for m, _ in asked if id(m) not in mine_ids]
         replaced = [resolved(m, "owner_reconnect_required") for m in owner_only]
         payload = bundle(
@@ -262,8 +264,15 @@ def with_connection_guard(
 ) -> list[Any]:
     """``middleware`` plus the run's guard while run types are enforced (else unchanged)."""
 
-    if cfg.access_plan is None or not runtime_access_enforced():
+    if cfg.access_plan is None:
         return middleware
+    if not runtime_access_enforced():
+        from app.agent_runtime.room_news_connection import is_room_news_tool
+
+        # This one Room tool explicitly requires the ordinary personal connection guard,
+        # including when the organization still authorizes runtime links in legacy mode.
+        if mode != "interrupt" or not any(is_room_news_tool(tool) for tool in tools):
+            return middleware
     policy = build_connection_guard_policy(cfg, tools, mode=mode)
     return [*middleware, ConnectionGuardMiddleware(policy)]
 

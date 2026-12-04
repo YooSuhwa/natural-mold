@@ -19,7 +19,7 @@ import type {
 } from '@/lib/types/grant'
 import type { PrincipalSearchType } from '@/lib/types/organization'
 
-/** Every surface the dialog serves: the five E-01 types plus marketplace items (I-04 adapter). */
+/** Marketplace items use a separate ACL adapter. */
 export type ShareSurface = ShareResourceType | 'marketplace_item'
 
 /** A recipient picked in the dialog. */
@@ -76,9 +76,8 @@ export interface ShareBackend {
   allowsAdd: boolean
   levels: readonly string[]
   principalTypes: readonly PrincipalSearchType[]
-  /** Only agent run (`consumer`) shares may expire (10.2). */
   allowsExpiry: (level: string) => boolean
-  share: (request: ShareRequest) => Promise<void>
+  share: (request: ShareRequest) => Promise<'confirmed' | 'pending' | 'unverified'>
   revoke: (entry: ShareEntry) => Promise<void>
   /** `null` when the surface has no ownership transfer. */
   transfer: ((body: OwnershipTransfer) => Promise<void>) | null
@@ -89,16 +88,14 @@ const FULL_LEVELS: readonly ShareLevel[] = ['consumer', 'viewer', 'editor', 'man
 const CREDENTIAL_LEVELS: readonly ShareLevel[] = ['consumer', 'manager']
 // Workflows: run it, or edit and publish it (workflow-starts-sharing-plan S6).
 const WORKFLOW_LEVELS: readonly ShareLevel[] = ['consumer', 'editor']
+const ROOM_LEVELS: readonly ShareLevel[] = ['member', 'editor', 'manager']
 
 /** 10.1 levels per resource type (backend `share_targets.SHARE_TYPES`). */
 export function shareLevelsFor(type: ShareResourceType): readonly ShareLevel[] {
   if (type === 'credential') return CREDENTIAL_LEVELS
   if (type === 'workflow') return WORKFLOW_LEVELS
+  if (type === 'room') return ROOM_LEVELS
   return FULL_LEVELS
-}
-
-function isShareLevel(value: string): value is ShareLevel {
-  return (FULL_LEVELS as readonly string[]).includes(value)
 }
 
 function toEntry(entry: AccessEntry): ShareEntry {
@@ -129,35 +126,45 @@ export function useResourceShareBackend(
   const revoke = useRevokeGrant(type, resourceId)
   const transfer = useTransferOwnership(type, resourceId)
   const { activeOrganization } = useActiveOrganization()
-  const orgWide = activeOrganization?.capabilities.includes('cap_share_org_wide') ?? false
+  const orgWide = type !== 'room' && activeOrganization?.capabilities.includes('cap_share_org_wide')
+  const levels = shareLevelsFor(type)
   const permissions = access.data?.my_permissions ?? []
 
   return {
     surface: type,
-    snapshot: access.data
-      ? {
-          entries: access.data.items.map(toEntry),
-          canShare: permissions.includes('can_share'),
-          canRevoke: permissions.includes('can_revoke'),
-          canGovern: permissions.includes('can_govern'),
-          delegations: access.data.delegations ?? [],
-        }
-      : undefined,
+    snapshot:
+      access.data && !access.isError
+        ? {
+            entries: access.data.items.map(toEntry),
+            canShare: permissions.includes('can_share'),
+            canRevoke: permissions.includes('can_revoke'),
+            canGovern: permissions.includes('can_govern'),
+            delegations: access.data.delegations ?? [],
+          }
+        : undefined,
     isLoading: access.isLoading,
     error: access.error,
     refetch: () => void access.refetch(),
     allowsAdd: true,
-    levels: shareLevelsFor(type),
+    levels,
     principalTypes: orgWide ? ['user', 'group', 'org'] : ['user', 'group'],
-    allowsExpiry: (level) => type === 'agent' && level === 'consumer',
+    allowsExpiry: (level) => type === 'room' || (type === 'agent' && level === 'consumer'),
     share: async ({ principal, level, expiresAt, confirmDelegation }) => {
-      if (!isShareLevel(level)) throw new Error(`unsupported share level: ${level}`)
-      await create.mutateAsync({
+      const selected = levels.find((option) => option === level)
+      if (!selected) throw new Error(`unsupported share level: ${level}`)
+      if (principal.type === 'organization' && !orgWide) {
+        throw new Error('Organization-wide sharing is unavailable')
+      }
+      const grant = await create.mutateAsync({
         principal: { type: principal.type, id: principal.id },
-        level,
+        level: selected,
         expires_at: expiresAt,
         confirm_delegation: confirmDelegation,
       })
+      if (type !== 'room' || grant.projection_status === 'confirmed') return 'confirmed'
+      return grant.projection_status === 'pending' && grant.grant_id && grant.granted_at
+        ? 'pending'
+        : 'unverified'
     },
     revoke: async (entry) => {
       if (entry.revokeId) await revoke.mutateAsync(entry.revokeId)

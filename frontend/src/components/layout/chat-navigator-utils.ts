@@ -1,3 +1,4 @@
+import { canonicalRoomId } from '@/features/rooms/room-id'
 import type { AgentSort, AgentSummary } from '@/lib/types'
 
 export const RECENT_AGENT_CAP = 8
@@ -6,13 +7,16 @@ export const RECENT_SESSION_CAP = 10
 export interface ChatRouteContext {
   agentId: string | null
   conversationId: string | null
+  roomId: string | null
 }
 
 export function parseChatRoute(pathname: string): ChatRouteContext {
   const match = /^\/agents\/([^/]+)(?:\/conversations\/([^/]+))?/.exec(pathname)
+  const room = /^\/projects\/([^/]+)\/?$/.exec(pathname)
   return {
     agentId: match?.[1] ?? null,
     conversationId: match?.[2] ?? null,
+    roomId: room ? canonicalRoomId(room[1]) : null,
   }
 }
 

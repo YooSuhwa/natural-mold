@@ -31,6 +31,7 @@ from app.authz.memory_scope import (
 )
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
+from app.authz.room_execution_context import RoomExecutionContext
 from app.error_codes import agent_not_found, conversation_not_found
 from app.exceptions import ValidationError
 from app.models.agent import Agent
@@ -323,6 +324,8 @@ async def _validate_source_conversation(
     context: OrgContext,
     shared: frozenset = frozenset(),
 ) -> None:
+    if isinstance(context, RoomExecutionContext):
+        raise conversation_not_found()
     if conversation_id is None:
         return
     if not await _is_owned_conversation(db, conversation_id, context, shared):
@@ -1107,6 +1110,8 @@ async def search_memories(
     """``memory_recall.search`` (``search_memory``)."""
     from app.services import memory_recall
 
+    if isinstance(context, RoomExecutionContext):
+        return []
     return await memory_recall.search(
         db,
         context,

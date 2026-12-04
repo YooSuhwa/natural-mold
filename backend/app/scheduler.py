@@ -690,24 +690,33 @@ ORPHAN_ATTACHMENT_GC_JOB_ID = "orphan_attachment_gc"
 
 
 async def orphan_attachment_gc_run() -> int:
-    """Delete never-sent uploads (orphan ``message_attachments``) + their blobs.
+    """Reclaim abandoned chat uploads and expired, unreferenced Room file objects."""
 
-    A ``POST /api/uploads`` row stays ``message_id IS NULL`` until turn finalize
-    stamps it (M1). One still NULL past
-    ``settings.orphan_attachment_gc_retention_hours`` was staged but never sent.
-    Wrapped so a transient failure doesn't disable the cron.
-    """
-
+    from app.database import SessionTenant, tenant_session
     from app.services import chat_service
+    from app.services.room_file_objects import pending_object_tenants, sweep_unlinked_files
 
+    removed = 0
     async with platform_session("scheduler.retention_gc", maker=async_session) as db:
         try:
-            return await chat_service.gc_orphan_attachments(
+            removed = await chat_service.gc_orphan_attachments(
                 db, retention_hours=settings.orphan_attachment_gc_retention_hours
             )
         except Exception:  # noqa: BLE001 — keep cron alive
+            await db.rollback()
             logger.exception("orphan attachment GC failed; will retry next run")
-            return 0
+        try:
+            tenants = await pending_object_tenants(db)
+        except Exception:  # noqa: BLE001 — preserve progress on chat uploads
+            logger.exception("Room file GC discovery failed; will retry next run")
+            return removed
+    for tenant_id in tenants:
+        try:
+            async with tenant_session(SessionTenant(tenant_id), maker=async_session) as db:
+                removed += await sweep_unlinked_files(db, tenant_id=tenant_id)
+        except Exception:  # noqa: BLE001 — other companies can still reclaim their objects
+            logger.exception("Room file GC failed for company %s; will retry next run", tenant_id)
+    return removed
 
 
 def register_orphan_attachment_gc_job() -> None:
@@ -867,6 +876,66 @@ async def recover_conversation_queue() -> None:
     from app.services.conversation_run_queue_worker import recover_conversation_queue as recover
 
     await recover()
+
+
+async def recover_room_work() -> None:
+    from app.services.room_automation_scheduler import recover_room_schedules
+    from app.services.room_collaboration_recovery import recover_collaboration_plans
+    from app.services.room_peer_recovery import recover_parked_peer_children
+    from app.services.room_work_command_recovery import recover_room_commands
+    from app.services.room_work_lifecycle import recover_room_assignment_lifecycle
+    from app.services.room_work_recovery import recover_waiting_room_assignments
+
+    # Settle finished turns before admitting the next input. Each pass can
+    # still progress when another pass fails.
+    for name, sweep in (
+        ("assignment lifecycle", recover_room_assignment_lifecycle),
+        ("commands", recover_room_commands),
+        ("peer children", recover_parked_peer_children),
+        ("collaboration plans", recover_collaboration_plans),
+        ("room schedules", recover_room_schedules),
+        ("waiting assignments", recover_waiting_room_assignments),
+    ):
+        try:
+            await sweep()
+        except Exception as error:  # noqa: BLE001 - all durable passes retry on the next tick
+            logger.error("Room %s sweep failed: %s", name, type(error).__name__)
+
+
+def register_room_publication_jobs() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    for job_id in (
+        LeaderSchedulerJobId.ROOM_STATUS_PROJECTION,
+        LeaderSchedulerJobId.ROOM_RESULT_PROJECTION,
+        LeaderSchedulerJobId.ROOM_PROGRESS_PROJECTION,
+    ):
+        scheduler.add_job(
+            _leader_job_runner(),
+            IntervalTrigger(seconds=1),
+            id=job_id,
+            args=[job_id],
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+
+
+def register_room_work_recovery_job() -> None:
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    job_id = LeaderSchedulerJobId.ROOM_WORK_RECOVERY
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=job_id,
+        args=[job_id],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
 
 
 def register_conversation_queue_recovery_job() -> None:
@@ -1094,6 +1163,40 @@ def register_authz_jobs() -> None:
             max_instances=1,
         )
     logger.info("Scheduled authz jobs: %s", ", ".join(job_id for job_id, _ in planned) or "none")
+
+
+async def recover_owner_room_memberships() -> None:
+    from app.authz.room_access import rooms_multiplayer
+    from app.authz.room_membership_drain import drain_room_memberships
+    from app.authz.runtime import runtime_authz
+
+    authz = runtime_authz()
+    if not rooms_multiplayer(authz):
+        await drain_room_memberships(platform_sessions("rooms.membership_recovery"), authz)
+
+
+def register_room_membership_recovery_job() -> None:
+    """Recover pending local owner periods while shared room authorization is disabled."""
+    from app.authz.room_access import rooms_multiplayer
+    from app.authz.runtime import runtime_authz
+
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        return
+    job_id = LeaderSchedulerJobId.ROOM_MEMBERSHIP_RECOVERY
+    if rooms_multiplayer(runtime_authz()):
+        if scheduler.get_job(job_id) is not None:
+            scheduler.remove_job(job_id)
+        return
+    scheduler.add_job(
+        _leader_job_runner(),
+        IntervalTrigger(seconds=5),
+        id=job_id,
+        args=[job_id],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
 
 
 # ---------------------------------------------------------------------------

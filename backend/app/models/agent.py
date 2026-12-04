@@ -5,7 +5,17 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Numeric, String, Text, event
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.agent_runtime.identity import AGENT_IDENTITY_FIXED, make_agent_runtime_name
@@ -41,6 +51,7 @@ class Agent(RequiredOrgScope, Base):
     __tablename__ = "agents"
     __table_args__ = (
         *resource_scope_constraints("agents", system=False),
+        UniqueConstraint("id", "org_id", "tenant_id", name="uq_agents_room_scope"),
         CheckConstraint(
             "monthly_spend_limit IS NULL OR monthly_spend_limit >= 0",
             name="ck_agents_monthly_spend_limit",

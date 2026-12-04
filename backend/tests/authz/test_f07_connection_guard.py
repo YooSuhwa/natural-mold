@@ -151,6 +151,25 @@ async def test_owner_fixable_problems_notify_the_owner_instead_of_interrupting(c
     assert "owner_notification" in caplog.text
 
 
+async def test_room_blocks_owner_reconnects_without_personal_notifications(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.agent_runtime.runtime import connection_guard_items as items
+
+    sent = AsyncMock()
+    monkeypatch.setattr(items, "owner_needed", sent)
+    ledger = Ledger()
+    _broken(ledger, "c1", owner=OTHER)
+    middleware = [guard(ledger, guarded={"a": guarded("a", "c1")}, notify_connection_owners=False)]
+    tools = [plain_tool(ledger, "a"), auth_failing_tool(ledger, "b", "c2", owner="owner")]
+    result = await run_graph([calls("a", "b"), DONE], tools, middleware).start()
+
+    assert ledger.ran == ["b"] and not interrupts(result)
+    for message in tool_messages(result).values():
+        assert message.artifact["connection_guard"]["code"] == "owner_reconnect_required"
+    sent.assert_not_awaited()
+
+
 async def test_runs_without_a_user_end_blocked_with_a_recorded_reason() -> None:
     ledger = Ledger()
     _broken(ledger, "c1")

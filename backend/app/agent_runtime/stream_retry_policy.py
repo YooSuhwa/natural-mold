@@ -107,6 +107,16 @@ def stop_delegation_retry(error: BaseException) -> None:
     error.__dict__["_moldy_stream_attempt_terminal"] = True
 
 
+def stop_room_dispatch_retry(error: Exception) -> None:
+    """A denied actor or budget may not start a different provider or repeat a tool."""
+    stop_delegation_retry(error)
+    error.__dict__["_moldy_room_dispatch_denied"] = True
+
+
+def room_dispatch_denied(error: Exception) -> bool:
+    return error.__dict__.get("_moldy_room_dispatch_denied") is True
+
+
 def delegation_retry_stopped(error: Exception) -> bool:
     # LangGraph translates cancellation raised inside a model node and chains
     # the original CancelledError. Its parent task must still propagate the stop.

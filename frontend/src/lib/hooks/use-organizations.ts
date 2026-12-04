@@ -279,15 +279,21 @@ export function usePrincipalSearch(
   orgId: string | null | undefined,
   q: string,
   types: readonly PrincipalSearchType[],
+  viewId?: string,
 ) {
   const trimmed = q.trim()
+  const key = organizationQueryKeys.principals(orgId, trimmed, types.join(','))
   return useQuery({
-    queryKey: organizationQueryKeys.principals(orgId, trimmed, types.join(',')),
-    queryFn: () =>
-      orgAdminApi.searchPrincipals(requiredQueryValue(orgId, 'org id'), trimmed, types),
+    queryKey: viewId ? [...key, viewId] : key,
+    queryFn: () => {
+      const id = requiredQueryValue(orgId, 'org id')
+      return viewId
+        ? orgAdminApi.searchPrincipals(id, trimmed, types, 'no-store')
+        : orgAdminApi.searchPrincipals(id, trimmed, types)
+    },
     enabled: !!orgId && trimmed.length >= 2,
     retry: false,
-    staleTime: 30_000,
+    ...(viewId ? { gcTime: 0, staleTime: 0 } : { staleTime: 30_000 }),
   })
 }
 

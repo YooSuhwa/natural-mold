@@ -6,8 +6,8 @@ Callers hook the ORM row in their own transaction and apply after commit::
     await db.commit()
     await apply_lifecycle(change, authz)  # 8.6 item 2: before responding (read-your-writes)
 
-* ``legacy``: every hook returns an empty change without touching the session, so the
-  request's queries stay byte-identical.
+* ``legacy``: hooks do not enqueue tuples. Deletion still retires room shares and
+  clears per-user connections for tools, servers and credentials.
 * ``shadow``/``enforce``: the row's 7.2 tuples (``tuples_for``) are queued in
   ``authz_outbox`` (C-04 ``enqueue``) in the caller's transaction; ``apply_lifecycle``
   writes them at once (2 s budget, best effort) and the C-05 drain retries the rest.
@@ -48,11 +48,14 @@ from app.models.credential import Credential
 from app.models.marketplace import MarketplaceItem
 from app.models.mcp_server import McpServer
 from app.models.mcp_tool import McpTool
+from app.models.room import Room
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.workflow import Workflow
 
-LifecycleRow = Agent | Skill | Tool | McpServer | Credential | MarketplaceItem | McpTool | Workflow
+LifecycleRow = (
+    Agent | Skill | Tool | McpServer | Credential | MarketplaceItem | McpTool | Workflow | Room
+)
 _RESOURCE_TYPES: dict[type, str] = {
     Agent: "agent",
     Skill: "skill",
@@ -62,6 +65,7 @@ _RESOURCE_TYPES: dict[type, str] = {
     MarketplaceItem: "marketplace_item",
     McpTool: "mcp_tool",
     Workflow: "workflow",
+    Room: "room",
 }
 
 
@@ -103,6 +107,15 @@ def source_row(row: LifecycleRow) -> rows.Row:
             return rows.McpToolRow(row.id, row.server_id)
         case Workflow():
             return rows.ResourceRow("workflow", row.id, row.org_id, row.user_id)
+        case Room():
+            return rows.ResourceRow(
+                "room",
+                row.id,
+                row.org_id,
+                row.user_id,
+                archived_at=row.archived_at,
+                deleted_at=row.deleted_at,
+            )
 
 
 def _active(mode: AuthzMode | None) -> bool:
@@ -166,23 +179,32 @@ async def on_resource_deleted(
     mode: AuthzMode | None = None,
     now: datetime | None = None,
 ) -> LifecycleChange:
-    """Call before (or right after) ``db.delete(row)``, in the same transaction."""
+    """Call in the transaction that deletes the resource, including a room soft delete."""
     await drop_bindings_for(db, row)  # every mode: per-user connections die with it (F-04)
-    if not _active(mode):
+    project = _active(mode)
+    if not project and not isinstance(row, Room):
         return LifecycleChange()
     stamp = _now(now)
-    found = list(tuples_for(source_row(row), now=stamp))
+    found: list[RelationTuple] = []
+    for grant in await _grants_of(db, row):
+        if project:
+            found.extend(written_tuples(grant_row(grant)))
+        grant.state, grant.revoked_at = "revoked", stamp
+    if not project:
+        return LifecycleChange()
+    source = source_row(row)
+    if isinstance(source, rows.ResourceRow) and source.deleted_at is not None:
+        source = replace(source, deleted_at=None)
+    found.extend(tuples_for(source, now=stamp))
     if isinstance(row, McpServer):
         tools = await db.scalars(select(McpTool).where(McpTool.server_id == row.id))
         found += [t for tool in tools for t in tuples_for(source_row(tool), now=stamp)]
-    for grant in await _grants_of(db, resource_type_of(row), row.id):
-        found += written_tuples(grant_row(grant))
-        grant.state, grant.revoked_at = "revoked", stamp
     ops = [TupleOp("delete", t) for t in _sorted(set(found))]
     return await _queue(db, row, ops, scope="resource", subject=ANY_SUBJECT, now=stamp)
 
 
-async def _grants_of(db: AsyncSession, kind: str, rid: UUID) -> list[ResourceGrant]:
+async def _grants_of(db: AsyncSession, row: LifecycleRow) -> list[ResourceGrant]:
+    kind, rid = resource_type_of(row), row.id
     on_object = (ResourceGrant.resource_type == kind) & (ResourceGrant.resource_id == rid)
     clauses: list[Any] = [on_object]
     if kind == "agent":  # delegations by the agent (7.2.1: "그 에이전트가 주체인 튜플")
@@ -190,6 +212,10 @@ async def _grants_of(db: AsyncSession, kind: str, rid: UUID) -> list[ResourceGra
             (ResourceGrant.principal_type == "agent") & (ResourceGrant.principal_id == rid)
         )
     query = select(ResourceGrant).where(ResourceGrant.state == "active", or_(*clauses))
+    if isinstance(row, Room):
+        query = query.where(
+            ResourceGrant.tenant_id == row.tenant_id, ResourceGrant.org_id == row.org_id
+        )
     return list(await db.scalars(query.order_by(ResourceGrant.id)))
 
 
@@ -220,6 +246,11 @@ def _sorted(items: Iterable[RelationTuple]) -> list[RelationTuple]:
     return sorted(items, key=lambda t: t.sort_key)
 
 
+def projection_sessions() -> Sessions:
+    """Post-commit outbox work uses a short-lived platform session on each attempt."""
+    return platform_sessions("authz.outbox_apply")
+
+
 async def apply_lifecycle(
     change: LifecycleChange,
     authz: AuthzDecisions,
@@ -231,5 +262,5 @@ async def apply_lifecycle(
     writer = writer or authz.tuple_writer
     if not change.outbox_ids or writer is None:
         return OutboxRun()
-    sessions = sessions or platform_sessions("authz.outbox_apply")
-    return await apply_now(sessions, writer, change.outbox_ids)
+    sessions = sessions or projection_sessions()
+    return await apply_now(sessions, writer, change.outbox_ids, authz=authz)

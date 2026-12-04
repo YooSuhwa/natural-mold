@@ -61,12 +61,17 @@ async def prepare_authorized_runtime(
     conversation_id: str | None = None,
     authz: AuthzService | None = None,
     root: bool = True,
+    model_only: bool = False,
 ) -> AuthorizedRuntime:
     """``identity`` ``None``: a fixed run as the agent owner (triggers). ``root=False``:
     a child whose link its parent's plan already decided."""
     plan = await plan_authorized_runtime(
         agent, context=context, identity=identity, authz=authz, root=root
     )
+    if model_only:
+        # Protected Room preparation selects each supported control from the authorized
+        # plan. General tool and skill credential binding would open unused resources.
+        return AuthorizedRuntime(path, plan, [], [])
     return await bind_authorized_runtime(
         plan, path=path, db=db, identity=identity, conversation_id=conversation_id, authz=authz
     )

@@ -8,7 +8,6 @@ if os.environ.get("MOLDY_DISABLE_ENV_FILE") != "true":
     load_dotenv()  # .env → OS 환경 변수 (LangSmith 등 외부 SDK용)
 
 import ssl
-import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -51,7 +50,7 @@ if not logging.getLogger().handlers:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,7 +77,10 @@ from app.rate_limit import limiter
 from app.runtime_lifecycle import lifespan_cleanup_boundary, shutdown_runtime_resources
 from app.scheduler import sweep_stale_conversation_runs
 from app.scheduler_runtime import scheduler_leadership_runtime
-from app.security.conversation_access_log import conversation_access_filter
+from app.security.conversation_access_log import (
+    conversation_access_filter,
+    room_rate_limit_filter,
+)
 from app.security.production_check import enforce_production_safety
 from app.security.rls_role_check import enforce_rls_role_safety
 from app.seed.bootstrap_from_env import bootstrap_system_credentials
@@ -101,7 +103,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # owners (checkpointer, workers, scheduler) may be acquired before a later
     # startup step raises.
     async with lifespan_cleanup_boundary(shutdown_runtime_resources), _lifespan_started(app):
-        yield
+        try:
+            yield
+        finally:
+            await app.state.room_timeline_hub.close()
 
 
 async def _lock_seed_catalog(db: AsyncSession) -> None:
@@ -233,6 +238,9 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
     await spend_queue.start()
     # Readers of runs that execute in another process wake on its commits.
     wake.start()
+    from app.services.room_progress_dispatcher import start_room_progress
+
+    start_room_progress()
 
     # One backend owns shared jobs at a time. Every process keeps checking the
     # PostgreSQL advisory lock so leadership fails over and DB-authored trigger
@@ -244,6 +252,7 @@ async def _lifespan_started(app: FastAPI) -> AsyncGenerator[None, None]:
 
 def create_app() -> FastAPI:
     logging.getLogger("uvicorn.access").addFilter(conversation_access_filter)
+    logging.getLogger("slowapi").addFilter(room_rate_limit_filter)
     app = FastAPI(
         title="Moldy",
         description="AI Agent Builder API",
@@ -254,6 +263,9 @@ def create_app() -> FastAPI:
     # slowapi attaches per-request state via app.state.limiter. The handler
     # converts ``RateLimitExceeded`` into a 429 JSONResponse with a
     # ``Retry-After`` header.
+    from app.services.room_timeline_transport import install_room_timeline
+
+    install_room_timeline(app)
     app.state.limiter = limiter
     # slowapi's handler signature is narrower than FastAPI's ExceptionHandler
     # protocol (RateLimitExceeded vs Exception). Cast satisfies pyright.
@@ -273,6 +285,10 @@ def create_app() -> FastAPI:
             # Company and organization writes send their version (``If-Match``); without it
             # the browser's preflight fails every such write from another origin.
             "If-Match",
+            "X-Client-Request-Id",
+            "X-Room-Filename",
+            "X-Room-File-Id",
+            "X-Expected-Version",
         ],
         # W3-out — cross-origin (3000 → 8001) 에서 frontend 가 SSE stream 의
         # ``X-Run-Id`` (resume 식별자) / ``X-Resume-Mode`` (관찰성) 를 읽으려면
@@ -294,13 +310,9 @@ def create_app() -> FastAPI:
         ],
     )
 
-    @app.middleware("http")
-    async def request_context_middleware(request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
-        request.state.request_id = request_id
-        response = await call_next(request)
-        response.headers["X-Request-Id"] = request_id
-        return response
+    from app.observability.request_context import RequestContextMiddleware
+
+    app.add_middleware(RequestContextMiddleware)
 
     from app.router_registry import include_app_routers
 

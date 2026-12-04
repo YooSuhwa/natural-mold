@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.authz import audit_actions
 from app.authz.error_codes import authorization_error
 from app.authz.execution_lock_cursor import ExecutionProofError
+from app.authz.room_membership_sync import sync_room_boundaries
 from app.authz.tenant_org_write_locks import lock_tenant_org_write
 from app.exceptions import AppError
 from app.models.organization import Organization
@@ -126,6 +127,7 @@ async def archive_organization(
         organization.status = "archived"
         organization.archived_at = archived_at
         bump_version(organization)
+        await sync_room_boundaries(db, organization.tenant_id, org_id=organization.id)
         await _record(mutation, context, organization, audit_actions.ORG_ARCHIVE)
         await db.commit()
     except (AppError, SQLAlchemyError, ExecutionProofError):
@@ -177,6 +179,7 @@ async def restore_organization(
         require_current_version(organization, mutation.expected_version)
         restore_archive_metadata(organization)
         bump_version(organization)
+        await sync_room_boundaries(db, organization.tenant_id, org_id=organization.id)
         await _record(mutation, context, organization, audit_actions.ORG_RESTORE)
         await db.commit()
     except (AppError, SQLAlchemyError):

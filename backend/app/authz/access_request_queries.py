@@ -89,8 +89,8 @@ async def _owned(db: AsyncSession, rows: Sequence[AccessRequest], ctx: OrgContex
     return found
 
 
-async def _names(db: AsyncSession, rows: Sequence[AccessRequest]) -> dict[UUID, str]:
-    names: dict[UUID, str] = {}
+async def _names(db: AsyncSession, rows: Sequence[AccessRequest]) -> dict[UUID, str | None]:
+    names: dict[UUID, str | None] = {}
     for name, kind in SHARE_TYPES.items():
         ids = {row.resource_id for row in rows if row.resource_type == name}
         if ids:

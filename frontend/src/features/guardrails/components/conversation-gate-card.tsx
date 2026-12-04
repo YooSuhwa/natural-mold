@@ -55,6 +55,8 @@ export function ConversationGateCard({
 const SURFACES: ConversationGateSurface[] = [
   'web_ingress',
   'web_output',
+  'room_ingress',
+  'room_output',
   'other_web',
   'slack_dm',
   'slack_channel',
@@ -251,7 +253,7 @@ function ConversationGateForm({
       <div className="space-y-2">
         <h3 className="text-sm font-semibold">{t('effective')}</h3>
         <dl className="divide-y divide-border">
-          {SURFACES.map((surface) => (
+          {SURFACES.filter((surface) => surface in settings.effective).map((surface) => (
             <div
               key={surface}
               className="flex flex-wrap items-baseline justify-between gap-2 py-1.5 text-sm"

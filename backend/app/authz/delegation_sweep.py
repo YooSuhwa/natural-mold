@@ -3,7 +3,7 @@
 Every run uses its own company session (8.8), commits, then applies its tuples; the
 caller's request session is never touched (no rollback/expiry of the caller's objects).
 
-* ``revalidate_after`` / ``revalidate_object`` / ``revalidate_grant`` /
+* ``revalidate_after`` / ``revalidate_object`` /
   ``revalidate_outbox``: right after a revocation path committed and applied (share
   revoke / stage change, ownership transfer, member exit, catalog policy). Best effort:
   never raises — the response already succeeded; a failure (``AuthzUnavailable``
@@ -29,7 +29,7 @@ from app.authz.delegation_validator import DelegationReport, validate_delegation
 from app.authz.resource_lifecycle import apply_lifecycle
 from app.authz.service_core import AuthzDecisions
 from app.database import SessionTenant, platform_session, tenant_session
-from app.models.authz import AuthzOutbox, ResourceGrant
+from app.models.authz import AuthzOutbox
 from app.models.organization import Organization
 
 logger = logging.getLogger(__name__)
@@ -79,29 +79,10 @@ async def revalidate_object(
     authz: AuthzDecisions, org_id: UUID, tenant_id: UUID, obj: Key, *, trigger: str
 ) -> DelegationReport:
     """The delegations of one object (share stage change, ownership transfer)."""
+    if obj[0] not in LINK_SOURCES:
+        return DelegationReport()
     scope = DelegationScope(org_id, objects=frozenset({obj}))
     return await revalidate_after(authz, scope, tenant_id, trigger=trigger)
-
-
-async def revalidate_grant(
-    authz: AuthzDecisions, org_id: UUID, tenant_id: UUID, grant_id: UUID
-) -> DelegationReport:
-    """After ``DELETE /api/grants/{id}``: the delegations of the revoked grant's object."""
-    if authz.mode == "legacy":
-        return DelegationReport()
-    query = select(ResourceGrant.resource_type, ResourceGrant.resource_id).where(
-        ResourceGrant.id == grant_id
-    )
-    try:
-        async with _session(tenant_id, None) as db:
-            found = (await db.execute(query)).first()
-    except Exception:  # noqa: BLE001 - best effort, as revalidate_after
-        logger.exception("delegation validation failed", extra={"trigger": "grant_revoke"})
-        return DelegationReport()
-    if found is None:
-        return DelegationReport()
-    obj = (found[0], found[1])
-    return await revalidate_object(authz, org_id, tenant_id, obj, trigger="grant_revoke")
 
 
 async def revalidate_outbox(

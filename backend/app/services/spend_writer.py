@@ -58,13 +58,12 @@ logger = logging.getLogger(__name__)
 class SpendEntry:
     """Single accounting event produced by :class:`SpendHook`.
 
-    ``user_id`` is required (every aggregate row has one). ``agent_id`` and
-    ``model_id`` are optional because some surfaces (model preview test) have
-    no agent context. Missing target ids simply skip that axis at flush time.
+    Missing target IDs skip that axis at flush time. A model charge may settle
+    after account erasure, and a model preview may have no agent.
     """
 
     date: date_type
-    user_id: uuid.UUID
+    user_id: uuid.UUID | None
     tokens_in: int
     tokens_out: int
     cost_usd: Decimal

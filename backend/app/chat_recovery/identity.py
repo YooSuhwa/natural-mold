@@ -93,6 +93,11 @@ _SEPARATE_FIELDS = frozenset(
     {
         "org_context",
         "runtime_policy",
+        "resolved_model_credential_version",
+        "model_default_credential_id",
+        "room_skill_connections",
+        "room_instructions",
+        "room_resume_signature",
         "access_plan",
         "tool_grants",
         "secret_values",
@@ -118,6 +123,7 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
     if (
         cfg.runtime_profile != "standard"
         or cfg.run_path != "chat"
+        or cfg.room_resume_signature is not None
         or not cfg.guardrail_resolved
         or not cfg.agent_id
         or cfg.user_id != str(cfg.org_context.user_id)
@@ -149,6 +155,9 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         for field in fields(cfg)
         if field.name not in _SEPARATE_FIELDS
     }
+    if cfg.room_instructions is not None:
+        # Older turns did not include an instruction field in their recoverable configuration.
+        values["room_instructions"] = cfg.room_instructions
     if attachments is not None:
         # Only the application's scoped, lazy upload reader can be reconstructed.
         # Keep legacy digests (where attachment_inputs is None) byte for byte.
@@ -171,6 +180,14 @@ def recovery_runtime_digest(cfg: AgentConfig) -> str | None:
         "redaction_values": sorted(cfg.secret_values),
         "guardrails": _snapshot(cfg.guardrail_rules, cfg.tool_risk, cfg.conversation_gate),
     }
+    if room := cfg.room_execution:
+        from app.agent_runtime.room_runtime_identity import room_execution_identity
+
+        material["room_execution"] = room_execution_identity(room)
+        material["room_model_connection"] = {
+            "model_default_credential_id": cfg.model_default_credential_id,
+            "credential_version": cfg.resolved_model_credential_version,
+        }
     # Eligibility above excludes fallback chains and custom middleware. Pin
     # whether this root provider requires a durable send budget. A policy
     # change or a pre-reservation worker must not resume an uncounted call.
@@ -214,6 +231,7 @@ async def verify_prepared_recovery_inputs(
         or cfg.org_context.tenant_id != fence.tenant.tenant_id
         or cfg.org_context.org_id != fence.tenant.org_id
         or cfg.org_context.user_id != fence.tenant.user_id
+        or (cfg.room_execution is not None and cfg.room_execution.run_id != fence.run_id)
     ):
         raise RecoveryPolicyChanged
     try:

@@ -23,7 +23,7 @@ def protect_chat_observability(cfg: AgentConfig, *, source: str) -> bool:
     policy = cfg.conversation_gate
     return (
         policy is not None
-        and policy.mode != "off"
+        and policy.project_output
         and cfg.run_path in {"chat", "channel"}
         and source != "api"
     )

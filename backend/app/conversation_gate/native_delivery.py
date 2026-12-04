@@ -14,6 +14,7 @@ from app.conversation_gate.ingress import INSPECTION_TIMEOUT_SECONDS, inspect_te
 from app.conversation_gate.native_fields import protect_native_fields
 from app.conversation_gate.native_stream import NativeMessageGate
 from app.conversation_gate.policy import GatePolicy
+from app.conversation_gate.room_control_protocol import RoomControls
 from app.services.conversation_run_queue_payload import MAX_QUEUE_INPUT_BYTES
 
 _MODEL_NODE = re.compile(r"model:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -41,8 +42,16 @@ async def _checked_identifier(policy: GatePolicy, value: str, run_id: str) -> No
 
 
 class NativeOutputGate:
-    def __init__(self, policy: GatePolicy, *, run_id: str, thread_id: str) -> None:
+    def __init__(
+        self,
+        policy: GatePolicy,
+        *,
+        run_id: str,
+        thread_id: str,
+        room_tools: RoomControls = frozenset(),
+    ) -> None:
         self.policy = policy
+        self._room_tools = room_tools
         self.run_id = run_id
         self.thread_id = thread_id
         self._messages: dict[tuple[str, ...], NativeMessageGate] = {}
@@ -154,7 +163,9 @@ class NativeOutputGate:
                 if len(self._messages) >= 32:
                     raise GateRejected(GateReason.LIMIT_EXCEEDED)
                 self._messages[scope] = messages = NativeMessageGate(
-                    self.policy, on_timeout=self._expire
+                    self.policy,
+                    on_timeout=self._expire,
+                    room_tools=self._room_tools if not scope else frozenset(),
                 )
             projected = await messages.project(event)
             if (
@@ -178,4 +189,9 @@ class NativeOutputGate:
                             messages.finish()
                         else:
                             messages.discard()
-        return [*flushed, *await protect_native_fields(event, self.policy)]
+        return [
+            *flushed,
+            *await protect_native_fields(
+                event, self.policy, room_tools=self._room_tools if not scope else frozenset()
+            ),
+        ]

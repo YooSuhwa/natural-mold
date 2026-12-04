@@ -23,7 +23,12 @@ import {
 } from '@/lib/hooks/use-notifications'
 import type { NotificationView } from '@/lib/types/notification'
 import { cn } from '@/lib/utils'
-import { isWorkNotification, notificationText } from './notification-text'
+import {
+  isRoomApprovalNotification,
+  isRoomEventNotification,
+  isWorkNotification,
+  notificationText,
+} from './notification-text'
 
 function badgeLabel(count: number): string {
   return count > 99 ? '99+' : String(count)
@@ -47,9 +52,36 @@ export function NotificationsBell() {
   const markAll = useMarkAllNotificationsRead(orgId)
   const label = unread > 0 ? t('bellUnread', { count: unread }) : t('bell')
   const items = list.data?.items ?? []
+  const checkingRoomAccess =
+    list.isFetching &&
+    items.some((item) => isRoomApprovalNotification(item) || isRoomEventNotification(item))
 
   function select(item: NotificationView) {
     setOpen(false)
+    if (isRoomEventNotification(item)) {
+      if (item.target?.accessible && item.link) {
+        const url = new URL(item.link, window.location.origin)
+        if (
+          url.origin === window.location.origin &&
+          /^\/projects\/[0-9a-f-]{36}$/.test(url.pathname) &&
+          url.searchParams.get('notice') === item.id
+        ) {
+          router.push(url.pathname + url.search)
+        }
+      }
+      return
+    }
+    if (isRoomApprovalNotification(item)) {
+      // Receipt of a room notice belongs to the displayed assignment, not the menu click.
+      if (
+        item.target?.accessible &&
+        item.link &&
+        /^\/projects\/[\w-]+\?assignment=[\w-]+$/.test(item.link)
+      ) {
+        router.push(item.link)
+      }
+      return
+    }
     if (!item.read_at) markRead.mutate(item.id)
     if (!isWorkNotification(item.kind)) {
       if (item.link) router.push(item.link)
@@ -101,7 +133,7 @@ export function NotificationsBell() {
           <p role="alert" className="px-2 py-3 text-sm text-muted-foreground">
             {t('loadFailed')}
           </p>
-        ) : list.isPending ? (
+        ) : list.isPending || checkingRoomAccess ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">{t('loading')}</p>
         ) : items.length === 0 ? (
           <p className="px-2 py-3 text-sm text-muted-foreground">{t('empty')}</p>

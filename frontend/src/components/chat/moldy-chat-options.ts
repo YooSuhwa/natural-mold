@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Agent, MessagesEnvelope } from '@/lib/types'
+import type { RoomDetail } from '@/lib/types/room'
 import type { User } from '@/lib/types/user'
 import type { ConversationRuntimeStatus } from '@/lib/stores/chat-navigator-store'
 import type { ChatCommandActions } from '@/lib/chat/commands/chat-command-types'
@@ -50,7 +51,7 @@ export interface BuilderChatOptions {
   sessionId?: string
   initialMessage?: string
   requestId?: string
-  onCompleted?: (agentId: string) => void
+  onCompleted?: (agentId: string, roomSessionId?: string) => void
   onRequest?: (requestId: string) => void
   onSessionCreated?: (sessionId: string) => void
 }
@@ -66,6 +67,7 @@ export interface WorkflowChatOptions {
 }
 
 export type MoldyChatProps =
+  | { preset: 'room'; room: RoomDetail; surface?: 'chat' | 'files' }
   | ({ preset: 'conversation'; draft?: boolean } & ConversationOptions &
       ({ conversationId: string } | { agentId: string; conversationId?: undefined }))
   | ({

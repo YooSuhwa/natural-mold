@@ -14,6 +14,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.artifact_scope import readable_artifact_predicate
+from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import (
     PrivateResourceActor,
@@ -167,7 +168,11 @@ async def list_library_artifacts(
     limit: int,
     cursor: str | None,
 ) -> ArtifactLibraryPage:
-    await require_private_actor(db, context)
+    conversation = None
+    if conversation_id is None:
+        await require_private_actor(db, context)
+    else:
+        conversation = await require_private_conversation(db, conversation_id, context)
     limit = max(1, min(limit, 100))
     filters = [ConversationArtifact.status != "deleted"]
     if q:
@@ -205,7 +210,9 @@ async def list_library_artifacts(
                 # the id tiebreaker was added.
                 filters.append(ConversationArtifact.created_at < cursor_dt)
 
-    filters.append(await readable_artifact_predicate(db, context, *filters))
+    filters.append(
+        await readable_artifact_predicate(db, context, *filters, conversation=conversation)
+    )
     rows = (
         (
             await db.execute(
