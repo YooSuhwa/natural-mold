@@ -174,6 +174,7 @@ async def check_triggers(fx: WorkFixture, stack: TimelineStack) -> dict:
         assert {h["automation_id"] for h in history} == {trigger, scheduled}
         async with fx.db("manager") as db:
             original = await db.get_one(RoomAutomation, UUID(scheduled))
+            assert original.schedule is not None
             due = datetime.fromisoformat(original.schedule["config"]["at"]).astimezone(
                 UTC
             )

@@ -697,6 +697,12 @@
           "name": "conversation_gate"
         },
         {
+          "annotation": "tuple[tuple[str, str], ...]",
+          "default": "value:tuple",
+          "kind": "keyword_only",
+          "name": "room_peer_targets"
+        },
+        {
           "annotation": "str | None",
           "default": "none",
           "kind": "keyword_only",

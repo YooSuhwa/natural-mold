@@ -56,7 +56,7 @@ async def verify(fx: WorkFixture, _stack: TimelineStack, _folder: Path) -> dict:
                                     RoomAssignmentResult.body,
                                 ).where(RoomAssignmentResult.request_id == request)
                             )
-                        ).all()
+                        ).tuples().all()
                     )
                     leaf = "Further peer tool absent."
                     assert outputs == {

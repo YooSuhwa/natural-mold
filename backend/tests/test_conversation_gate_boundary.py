@@ -39,6 +39,8 @@ CALLERS = {
     },
     "seal_delivery": {"security/ag_ui_delivery_envelope:admit_private_delivery"},
     "open_delivery": {
+        "services/room_automations:fire",
+        "services/room_peer_child:current_peer_question",
         "approvals/room_questions:read_sealed_room_answer",
         "approvals/room_waits:load_room_resume",
         "conversation_runs/commands:load_command",
@@ -55,6 +57,9 @@ CALLERS = {
         "services/room_metadata:prepare_room_metadata",
     },
     "admit_private_delivery": {
+        "services/room_automations:create",
+        "services/room_peer_delegations:admit_peer_question",
+        "services/room_peer_reply:record_child_reply",
         "approvals/room_waits:decide_room_approval",
         "approvals/room_questions:_answer",
         "conversation_runs/commands:store_command",
@@ -128,6 +133,7 @@ FIRST_WRITERS = {
     },
     "delivery_encrypted=": {"services/ag_ui_delivery_scope:clear_private_delivery"},
     "answer_encrypted=": {
+        "services/room_peer_reply:record_child_reply",
         "approvals/room_questions:_answer",
         "approvals/room_questions:link_room_answer",
         "approvals/room_questions:retire_question_slots",

@@ -22,6 +22,7 @@ from app.agent_runtime.runtime_config import AgentConfig
 from app.authz.company_catalog import CREDENTIAL_ORGS_KEY, with_designation
 from app.exceptions import AppError
 from app.models.agent import Agent
+from app.models.credential import Credential
 from app.models.model import Model
 from app.models.organization import Tenant
 from app.services.agent_invocation_service import resolve_fallback_chain
@@ -213,3 +214,34 @@ async def test_keyless_model_follows_the_scripted_development_flag(
     monkeypatch.setattr(settings, "e2e_scripted_model_enabled", False)
     with pytest.raises(AppError):
         await recheck_model_connections(db, agent, access, pins)
+
+
+async def test_unattended_allowlist_filters_every_primary_candidate_before_decryption(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.agent_runtime import credential_resolution as resolver
+
+    await seed(db)
+    agent = await shared_agent(db, mode="fixed")
+    approved = await secret(db, OWNER, "synthetic-approved", "openai")
+    unapproved = await secret(db, OWNER, "synthetic-newer", "openai")
+    agent.llm_credential_id = unapproved.id
+    await db.commit()
+    agent = await loaded(db, agent)
+    allowed = {approved.id}
+    monkeypatch.setattr(AgentCredentialAccess, "allowed_connections", property(lambda _: allowed))
+    access = AgentCredentialAccess(unit_context(OWNER), identity(agent))
+    opened: list[UUID] = []
+    original = resolver._decrypt_api_key
+
+    async def observed(credential: Credential) -> str | None:
+        opened.append(credential.id)
+        return await original(credential)
+
+    monkeypatch.setattr(resolver, "_decrypt_api_key", observed)
+    assert await resolve_llm_api_key_for_agent(db, agent, access) == "synthetic-approved"
+    assert opened == [approved.id]
+    allowed.clear()
+    with pytest.raises(resolver.LLMCredentialRequiredError):
+        await resolve_llm_api_key_for_agent(db, agent, access)
+    assert opened == [approved.id]

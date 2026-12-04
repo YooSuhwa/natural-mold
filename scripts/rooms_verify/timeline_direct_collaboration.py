@@ -121,7 +121,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                         .where(RoomAssignmentRun.request_id.in_(roots))
                         .group_by(RoomAssignmentRun.request_id)
                     )
-                ).all()
+                ).tuples().all()
             )
             assert calls == 0 and [counts[root] for root in roots] == [2, 3, 2]
     return {
