@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.models.approval_request import ApprovalRequest
 from app.models.resource_policy import ResourcePolicy
+from app.models.room_work import RoomAssignment
 from timeline_peer_approval import decide
 from timeline_peer_delegation import verify_turn
 from timeline_stack import TimelineStack
@@ -29,8 +30,13 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
             while True:
                 async with fx.db() as db:
                     parent = await db.scalar(
-                        select(ApprovalRequest.room_assignment_id).where(
-                            ApprovalRequest.room_id == fx.room_id,
+                        select(ApprovalRequest.room_assignment_id)
+                        .join(
+                            RoomAssignment,
+                            RoomAssignment.id == ApprovalRequest.room_assignment_id,
+                        )
+                        .where(
+                            RoomAssignment.room_id == fx.room_id,
                             ApprovalRequest.status == "pending",
                         )
                     )
