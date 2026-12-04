@@ -7914,6 +7914,47 @@
     }
   },
   "usage": {
+    "memberBudget": {
+      "lessThanCent": "$0.01 미만",
+      "panelTitle": "컨텍스트와 사용 한도",
+      "open": "컨텍스트와 사용 한도 열기 · {context}",
+      "unknownContext": "컨텍스트 크기 미설정",
+      "unknownShort": "미설정",
+      "beforeFirst": "첫 응답 전",
+      "contextUsed": "{used} / {limit} 토큰 · {percent}%",
+      "available": "이 조직에서 남은 내 예산",
+      "unset": "설정된 한도 없음",
+      "binding": "{reason} 기준",
+      "remaining": "{amount} 남음",
+      "usedOf": "{used} 사용 / 한도 {limit}",
+      "resets": "{when} 갱신",
+      "exhausted": "{reasons} 소진",
+      "separator": " · ",
+      "retryAt": "{when} 재사용 예상",
+      "policyChange": "관리자가 한도를 변경하면 사용할 수 있어요",
+      "resize": "사용량 시트 크기 조절",
+      "settings": "설정에서 사용량 보기",
+      "overview": "내 사용 한도",
+      "billingMonth": "청구 월 · {start} – {end}",
+      "history": "현재 조직의 내 사용 이력",
+      "error": "사용량을 불러오지 못했어요.",
+      "retry": "다시 조회",
+      "loading": "사용량 조회 중",
+      "period": {
+        "week": "이번 주",
+        "month": "이번 달"
+      },
+      "source": {
+        "member": "개인 한도",
+        "org_default": "조직 기본값"
+      },
+      "reason": {
+        "week": "주간 한도",
+        "month": "월간 한도",
+        "shared": "조직 예산",
+        "agent": "이 에이전트의 월 예산"
+      }
+    },
     "pageTitle": "사용량",
     "subtitle": "기간별 토큰 사용량과 비용을 한눈에 확인하세요.",
     "totalTokens": "총 토큰",

@@ -34457,6 +34457,16 @@
           ],
           "title": "Physicalrunid"
         },
+        "quotaStop": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SnapshotQuotaStop"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "runId": {
           "anyOf": [
             {
@@ -65592,6 +65602,52 @@
         "daily"
       ],
       "title": "SkillUsageSummaryResponse",
+      "type": "object"
+    },
+    "SnapshotQuotaStop": {
+      "description": "Only public recovery information from the committed usage guard message.",
+      "properties": {
+        "blocking_reasons": {
+          "items": {
+            "enum": [
+              "shared",
+              "week",
+              "month",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Blocking Reasons",
+          "type": "array"
+        },
+        "recovery": {
+          "enum": [
+            "reset",
+            "policy_change"
+          ],
+          "title": "Recovery",
+          "type": "string"
+        },
+        "retry_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retry At"
+        }
+      },
+      "required": [
+        "blocking_reasons",
+        "recovery",
+        "retry_at"
+      ],
+      "title": "SnapshotQuotaStop",
       "type": "object"
     },
     "SnapshotSubagent": {

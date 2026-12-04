@@ -25,7 +25,12 @@ from app.conversation_gate.snapshot import protect_snapshot
 from app.error_codes import resume_not_found
 from app.models.conversation import Conversation
 from app.models.conversation_run import RUN_ACTIVE_STATUSES, ConversationRun
-from app.schemas.ag_ui_snapshot import AgUiSnapshot, AgUiSnapshotMessageLink, SnapshotTodo
+from app.schemas.ag_ui_snapshot import (
+    AgUiSnapshot,
+    AgUiSnapshotMessageLink,
+    SnapshotQuotaStop,
+    SnapshotTodo,
+)
 from app.services.ag_ui_journal import read_completed_journal_pages
 from app.services.ag_ui_prepared_display import load_prepared_run_displays
 from app.services.ag_ui_read_cursor import CursorScope
@@ -111,7 +116,18 @@ def _message_link(
     if isinstance(timestamp, str):
         with suppress(ValueError):
             created = datetime.fromisoformat(timestamp)
+    stop = None
+    if message["role"] == "assistant":
+        kwargs = (
+            saved.get("additional_kwargs") if isinstance(saved, dict) else saved.additional_kwargs
+        )
+        marker = kwargs.get("moldy_stop") if isinstance(kwargs, dict) else None
+        if isinstance(marker, dict) and marker.get("code") == "quota_exceeded":
+            # Older checkpoints only contain code and scope.
+            with suppress(ValueError):
+                stop = SnapshotQuotaStop.model_validate(marker)
     return AgUiSnapshotMessageLink(
+        quota_stop=stop,
         message_id=message["id"],
         ui_message_id=ui_id,
         parent_message_id=parent,

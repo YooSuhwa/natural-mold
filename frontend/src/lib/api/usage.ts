@@ -1,3 +1,4 @@
+import type { MyUsageBudget } from '@/lib/types/usage'
 import { apiFetch } from './client'
 import type { UsageDailyEntry, UsageDailyParams, UsageSummary } from '@/lib/types'
 
@@ -12,6 +13,9 @@ function buildDailyQuery(params: UsageDailyParams): string {
 }
 
 export const usageApi = {
+  myLimits: (signal?: AbortSignal) => apiFetch<MyUsageBudget>('/api/me/usage-limits', { signal }),
+  myDaily: (params: UsageDailyParams, signal?: AbortSignal) =>
+    apiFetch<UsageDailyEntry[]>(`/api/me/usage/daily?${buildDailyQuery(params)}`, { signal }),
   agentUsage: (agentId: string, period?: string) =>
     apiFetch<Record<string, unknown>>(
       `/api/agents/${agentId}/usage${period ? `?period=${period}` : ''}`,

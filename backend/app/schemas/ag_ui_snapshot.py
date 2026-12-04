@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from app.schemas.conversation import MessagesEnvelope
+from app.schemas.usage_limits import LimitReason
 from app.services.partial_model_output import PartialOutput
 
 
@@ -17,8 +18,17 @@ class _SnapshotModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
 
+class SnapshotQuotaStop(BaseModel):
+    """Only public recovery information from the committed usage guard message."""
+
+    blocking_reasons: list[LimitReason] = Field(min_length=1)
+    recovery: Literal["reset", "policy_change"]
+    retry_at: datetime | None
+
+
 class AgUiSnapshotMessageLink(_SnapshotModel):
     message_id: str
+    quota_stop: SnapshotQuotaStop | None = Field(default=None, exclude_if=lambda v: v is None)
     ui_message_id: str | None = None
     run_id: str | None = None
     physical_run_id: str | None = None

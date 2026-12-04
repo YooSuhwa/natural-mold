@@ -3,9 +3,10 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { BarChart3Icon, DownloadIcon } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 
-import { useDailyAggregate, useUsageSummary } from '@/lib/hooks/use-usage'
+import { useMyDailyUsage, useMyUsageBudget } from '@/lib/hooks/use-my-usage'
+import { budgetAmount, budgetDate, MemberBudget } from '@/components/usage/member-budget'
 import type { UsageDailyEntry, UsageGroupBy, UsageMetric, UsageTargetKind } from '@/lib/types'
 import {
   Select,
@@ -113,10 +114,10 @@ export default function UsagePage() {
     }
   }, [preset, customFrom, customTo])
 
-  // Summary card uses the existing /api/usage/summary endpoint which already
-  // returns "this month" totals server-side. Daily aggregate drives the chart
-  // and table independently so the card numbers stay stable when filters move.
-  const { data: summary } = useUsageSummary('30d')
+  const budget = useMyUsageBudget()
+  const labels = useTranslations('usage.memberBudget')
+  const locale = useLocale()
+  const totals = budget.data?.month_totals
 
   const dailyParams = useMemo(
     () => ({
@@ -128,19 +129,11 @@ export default function UsagePage() {
     [targetKind, groupBy, range.from, range.to],
   )
 
-  const { data: daily, isLoading: dailyLoading } = useDailyAggregate(dailyParams)
-
-  // Stabilise the entries reference so dependent useMemos don't re-fire when
-  // TanStack Query returns the same array object.
-  const entries = useMemo(() => daily ?? [], [daily])
-
-  const monthCost = summary?.estimated_cost_usd ?? 0
-  const monthTokens = summary?.total_tokens ?? 0
-  const monthRequests = useMemo(
-    () => entries.reduce((sum, e) => sum + e.request_count, 0),
-    [entries],
-  )
-  const avgCostPerRequest = monthRequests > 0 ? monthCost / monthRequests : 0
+  const history = useMyDailyUsage(dailyParams)
+  const dailyLoading = history.isPending && !history.isError
+  const entries = useMemo(() => history.data ?? [], [history.data])
+  const avgCost =
+    totals && totals.request_count > 0 ? Number(totals.cost_usd) / totals.request_count : null
 
   const handleCsv = () => {
     if (entries.length === 0) return
@@ -170,17 +163,48 @@ export default function UsagePage() {
         variant="embedded"
         contentClassName="gap-6 pb-20"
       >
+        <SettingsSectionCard title={labels('overview')}>
+          <MemberBudget query={budget} />
+        </SettingsSectionCard>
         {/* Summary cards — current month rollup, independent of filters. */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <SummaryCard label={t('summary.monthCost')} value={formatCostUsd(monthCost)} />
-          <SummaryCard label={t('summary.monthTokens')} value={formatTokens(monthTokens)} />
-          <SummaryCard label={t('summary.monthRequests')} value={formatRequests(monthRequests)} />
+          <SummaryCard
+            label={t('summary.monthCost')}
+            value={totals ? budgetAmount(totals.cost_usd, locale, labels('lessThanCent')) : '—'}
+          />
+          <SummaryCard
+            label={t('summary.monthTokens')}
+            value={totals ? totals.total_tokens.toLocaleString(locale) : '—'}
+          />
+          <SummaryCard
+            label={t('summary.monthRequests')}
+            value={totals ? formatRequests(totals.request_count) : '—'}
+          />
           <SummaryCard
             label={t('summary.avgCostPerRequest')}
-            value={formatCostUsd(avgCostPerRequest)}
+            value={
+              avgCost === null ? '—' : budgetAmount(String(avgCost), locale, labels('lessThanCent'))
+            }
           />
         </div>
 
+        {totals && (
+          <p className="text-sm text-muted-foreground">
+            {labels('billingMonth', {
+              start: budgetDate(totals.starts_at, locale),
+              end: budgetDate(totals.resets_at, locale),
+            })}
+          </p>
+        )}
+        <h2 className="font-heading text-lg font-semibold">{labels('history')}</h2>
+        {history.isError && (
+          <div role="alert">
+            <p>{labels('error')}</p>
+            <Button variant="outline" onClick={() => void history.retry()}>
+              {labels('retry')}
+            </Button>
+          </div>
+        )}
         {/* Filter bar */}
         <ResourcePanel className="flex-none overflow-visible">
           <ResourcePanel.Toolbar className="border-b-0">
@@ -276,7 +300,7 @@ export default function UsagePage() {
         {/* Chart area */}
         <ResourcePanel className="flex-none">
           <ResourcePanel.Body className="space-y-3 bg-background/25">
-            {dailyLoading ? (
+            {history.isError ? null : dailyLoading ? (
               <Skeleton className="moldy-skeleton-card h-64 w-full" />
             ) : entries.length === 0 ? (
               <EmptyState
@@ -308,7 +332,9 @@ export default function UsagePage() {
             </Button>
           }
         >
-          {entries.length === 0 ? (
+          {history.isError ? null : dailyLoading ? (
+            <Skeleton className="h-16 w-full" />
+          ) : entries.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">{t('empty.title')}</p>
           ) : (
             <div className="max-h-[420px] overflow-auto">

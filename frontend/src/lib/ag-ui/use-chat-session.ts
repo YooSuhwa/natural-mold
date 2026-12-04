@@ -6,7 +6,10 @@ import type { Message, MessagesEnvelope } from '@/lib/types'
 import { createAgUiChatSession } from './chat-history'
 import { MoldyAgUiAgent } from './moldy-agent'
 
+import type { BudgetRecovery } from '@/lib/types/usage'
+
 interface ChatSessionOptions {
+  readonly onQuotaDenied?: (stop: BudgetRecovery) => void
   readonly gateNotice?: (notice: ConversationGateNotice) => string
   readonly workflowDraftRevision?: number
   readonly conversationId: string
@@ -26,6 +29,7 @@ function createChatConnection(initial: ChatSessionOptions) {
     conversationId,
     gateNotice: (notice) => current.gateNotice?.(notice) ?? notice,
     workflowDraftRevision: () => current.workflowDraftRevision,
+    onQuotaDenied: (stop) => current.onQuotaDenied?.(stop),
     onBeforeSubmit: () => {
       session.invalidateHistoryRead()
       current.onBeforeNewMessage?.()

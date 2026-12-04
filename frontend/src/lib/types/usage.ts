@@ -32,3 +32,33 @@ export interface UsageDailyParams {
 }
 
 export type UsageMetric = 'cost' | 'tokens' | 'requests'
+
+export type BudgetReason = 'week' | 'month' | 'shared' | 'agent'
+export interface BudgetRecovery {
+  blocking_reasons: BudgetReason[]
+  recovery: 'none' | 'reset' | 'policy_change'
+  retry_at: string | null
+}
+export interface MemberBudgetPeriod {
+  period: 'week' | 'month'
+  source: 'member' | 'org_default'
+  limit: string
+  used: string
+  remaining: string
+  starts_at: string
+  resets_at: string
+}
+export interface MyUsageBudget extends BudgetRecovery {
+  org_id: string
+  available_amount: string | null
+  available_reason: BudgetReason | null
+  is_blocked: boolean
+  periods: MemberBudgetPeriod[]
+  month_totals: {
+    starts_at: string
+    resets_at: string
+    cost_usd: string
+    total_tokens: number
+    request_count: number
+  }
+}

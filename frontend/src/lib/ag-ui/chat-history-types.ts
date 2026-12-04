@@ -17,8 +17,17 @@ const optionalId = id
   .optional()
 const object = z.record(z.string(), z.unknown())
 
+export const quotaStop = z
+  .object({
+    blocking_reasons: z.array(z.enum(['week', 'month', 'shared', 'agent'])).nonempty(),
+    recovery: z.enum(['reset', 'policy_change']),
+    retry_at: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .refine((stop) => (stop.recovery === 'reset') === (stop.retry_at !== null))
+
 const messageLink = z.object({
   messageId: id,
+  quotaStop: quotaStop.nullish().catch(undefined),
   uiMessageId: nullableId,
   runId: nullableId,
   physicalRunId: nullableId,

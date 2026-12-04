@@ -7914,6 +7914,47 @@
     }
   },
   "usage": {
+    "memberBudget": {
+      "lessThanCent": "Less than $0.01",
+      "panelTitle": "Context and usage limits",
+      "open": "Open context and usage limits · {context}",
+      "unknownContext": "Context window not configured",
+      "unknownShort": "Unknown",
+      "beforeFirst": "Before first response",
+      "contextUsed": "{used} / {limit} tokens · {percent}%",
+      "available": "My remaining budget in this organization",
+      "unset": "No limit configured",
+      "binding": "Limited by {reason}",
+      "remaining": "{amount} remaining",
+      "usedOf": "{used} used / {limit} limit",
+      "resets": "Resets {when}",
+      "exhausted": "Exhausted: {reasons}",
+      "separator": ", ",
+      "retryAt": "Expected availability: {when}",
+      "policyChange": "An administrator must change the policy to restore access",
+      "resize": "Resize usage sheet",
+      "settings": "View usage in settings",
+      "overview": "My usage limits",
+      "billingMonth": "Billing month · {start} – {end}",
+      "history": "My usage history in this organization",
+      "error": "Could not load usage.",
+      "retry": "Retry",
+      "loading": "Loading usage",
+      "period": {
+        "week": "This week",
+        "month": "This month"
+      },
+      "source": {
+        "member": "Personal limit",
+        "org_default": "Organization default"
+      },
+      "reason": {
+        "week": "weekly limit",
+        "month": "monthly limit",
+        "shared": "organization budget",
+        "agent": "this agent’s monthly budget"
+      }
+    },
     "pageTitle": "Usage",
     "subtitle": "Review token usage and costs by period.",
     "totalTokens": "Total tokens",

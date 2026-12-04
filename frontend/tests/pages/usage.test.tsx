@@ -1,6 +1,6 @@
-import { render, screen } from '../test-utils'
+import { render, screen, userEvent } from '../test-utils'
 import UsagePage from '@/app/settings/usage/page'
-import { mockUsageSummary } from '../mocks/fixtures'
+import budget from '../fixtures/member-usage-limits.json'
 
 vi.mock('next/link', () => ({
   default: ({
@@ -18,12 +18,12 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-const mockUseUsageSummary = vi.fn()
-const mockUseDailyAggregate = vi.fn()
+const mockLimits = vi.fn()
+const mockHistory = vi.fn()
 
-vi.mock('@/lib/hooks/use-usage', () => ({
-  useUsageSummary: () => mockUseUsageSummary(),
-  useDailyAggregate: () => mockUseDailyAggregate(),
+vi.mock('@/lib/hooks/use-my-usage', () => ({
+  useMyUsageBudget: () => mockLimits(),
+  useMyDailyUsage: (params: unknown) => mockHistory(params),
 }))
 
 // SpendLineChart/SpendBarChart는 recharts 의존성으로 jsdom에서 렌더 비용 큼.
@@ -37,8 +37,8 @@ vi.mock('@/components/usage/spend-bar-chart', () => ({
 
 describe('UsagePage', () => {
   beforeEach(() => {
-    mockUseUsageSummary.mockReturnValue({ data: undefined, isLoading: false })
-    mockUseDailyAggregate.mockReturnValue({ data: undefined, isLoading: false })
+    mockLimits.mockReturnValue({ data: undefined, isPending: false })
+    mockHistory.mockReturnValue({ data: undefined, isPending: false })
   })
 
   it('renders page header', () => {
@@ -47,12 +47,60 @@ describe('UsagePage', () => {
   })
 
   it('renders 4 summary cards (cost / tokens / requests / avg)', () => {
-    mockUseUsageSummary.mockReturnValue({ data: mockUsageSummary, isLoading: false })
+    mockLimits.mockReturnValue({ data: budget, isPending: false })
     render(<UsagePage />)
+    for (const text of ['$7.50', '$7.50 남음', '$37.50 남음', '$12.50', '625,000', '25', '$0.50'])
+      expect(screen.getByText(text)).toBeVisible()
+    expect(screen.getByText(/^청구 월/)).toBeVisible()
     expect(screen.getByText('이번 달 비용')).toBeInTheDocument()
     expect(screen.getByText('이번 달 토큰')).toBeInTheDocument()
     expect(screen.getByText('이번 달 요청')).toBeInTheDocument()
     expect(screen.getByText('평균 비용/요청')).toBeInTheDocument()
+  })
+
+  it.each([
+    { label: '설정된 한도 없음', amount: null, reason: null },
+    { label: '$0.01 미만', amount: '0.00000001', reason: 'shared' },
+  ])('shows $label while preserving the zero-usage billing period', ({ label, amount, reason }) => {
+    mockLimits.mockReturnValue({
+      data: {
+        ...budget,
+        periods: [],
+        available_amount: amount,
+        available_reason: reason,
+        month_totals: { ...budget.month_totals, cost_usd: '0', total_tokens: 0, request_count: 0 },
+      },
+    })
+    render(<UsagePage />)
+    expect(screen.getByText(label)).toBeVisible()
+    expect(screen.getByText('$0.00')).toBeVisible()
+    expect(screen.getAllByText('0')).toHaveLength(2)
+    expect(screen.getByText('—')).toBeVisible()
+    expect(screen.getByText(/^청구 월/)).toBeVisible()
+  })
+
+  it('keeps recovery distinct from a zero balance when lookup fails', async () => {
+    const retry = vi.fn()
+    mockLimits.mockReturnValue({ isError: true, retry })
+    render(<UsagePage />)
+    expect(screen.queryByText('$0.00')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '다시 조회' }))
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it('shows all reasons and the latest recovery date from the server', () => {
+    mockLimits.mockReturnValue({
+      data: {
+        ...budget,
+        is_blocked: true,
+        available_amount: '0',
+        blocking_reasons: ['week', 'month'],
+        recovery: 'reset',
+        retry_at: '2027-01-01T00:00:00Z',
+      },
+    })
+    render(<UsagePage />)
+    expect(screen.getByRole('status')).toHaveTextContent(/주간 한도.*월간 한도.*2027.*재사용 예상/)
   })
 
   it('renders filter bar with target-kind / group-by / metric tabs', () => {
@@ -64,35 +112,35 @@ describe('UsagePage', () => {
   })
 
   it('renders chart skeleton while daily aggregate is loading', () => {
-    mockUseDailyAggregate.mockReturnValue({ data: undefined, isLoading: true })
+    mockHistory.mockReturnValue({ data: undefined, isPending: true })
     const { container } = render(<UsagePage />)
     const skeletons = container.querySelectorAll("[data-slot='skeleton']")
     expect(skeletons.length).toBeGreaterThan(0)
   })
 
   it('shows empty state when daily entries are empty', () => {
-    mockUseDailyAggregate.mockReturnValue({ data: [], isLoading: false })
+    mockHistory.mockReturnValue({ data: [], isPending: false })
     render(<UsagePage />)
     // Chart + Table 두 군데에 동일 EmptyState가 노출됨 — 둘 다 존재하면 OK.
     expect(screen.getAllByText('아직 사용 내역이 없습니다.').length).toBeGreaterThanOrEqual(1)
   })
 
   it('renders chart when daily entries are present', () => {
-    mockUseDailyAggregate.mockReturnValue({
+    mockHistory.mockReturnValue({
       data: [
         {
-          bucket: '2026-04-30',
+          date: '2026-04-30',
           target_kind: 'user',
           target_id: 'u-1',
           target_label: 'me',
-          input_tokens: 100,
-          output_tokens: 50,
+          total_tokens_in: 100,
+          total_tokens_out: 50,
           total_tokens: 150,
           request_count: 1,
-          estimated_cost_usd: 0.001,
+          total_cost_usd: 0.001,
         },
       ],
-      isLoading: false,
+      isPending: false,
     })
     render(<UsagePage />)
     // 차트 컴포넌트 stub이 렌더되는지 확인 — 빈 상태 EmptyState가 노출되지 않음.

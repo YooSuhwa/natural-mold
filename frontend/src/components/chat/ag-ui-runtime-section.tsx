@@ -46,6 +46,9 @@ import { supportsConversationCommands } from './chat-presets'
 import { RuntimeFrame, type ThreadRenderProps } from './chat-runtime-frame'
 import { CanceledRunSummaryContext } from './run-summary'
 
+import { BudgetNotice } from '@/components/usage/member-budget'
+import type { BudgetRecovery } from '@/lib/types/usage'
+
 const DATA_UI = [...ALL_DATA_UI, ...MOLDY_AG_UI_DATA_UI] as const
 
 interface AgUiRuntimeSectionProps {
@@ -79,10 +82,13 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
   const tReconnect = useTranslations('chat.reconnect')
   const gateNotice = useTranslations('chat.page.recovery')
   const [submissionNotice, setSubmissionNotice] = useState<ConversationGateNotice>()
+  const [denial, setDenial] = useState<BudgetRecovery>()
   const { agent, session } = useChatSession({
     ...props,
     gateNotice,
+    onQuotaDenied: setDenial,
     onNewMessageAccepted: () => {
+      setDenial(undefined)
       setSubmissionNotice(undefined)
       props.onNewMessageAccepted?.()
     },
@@ -143,7 +149,10 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
 
   const [claimedRunId, setClaimedRunId] = useState<string | null>(null)
   const { onStreamEnd, onRuntimeStatusChange } = props
-  const onSettled = useCallback(() => onStreamEnd(false), [onStreamEnd])
+  const onSettled = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['usage', 'me'] })
+    onStreamEnd(false)
+  }, [queryClient, onStreamEnd])
   const isRunning = useDurableAgUiHistory({
     runtime,
     session,
@@ -257,6 +266,10 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
     (failureReason === 'model_refused' || failureReason?.startsWith('gate_'))
       ? failureReason
       : undefined
+  const tip = state.snapshot?.activeTipMessageId
+  const stopped =
+    !isRunning && state.snapshot?.messageLinks.find((link) => link.messageId === tip)?.quotaStop
+  const quota = denial ?? stopped
   const visibleFailureNotice = submissionNotice ?? selectedFailureNotice
   const isStale =
     !!currentFailure &&
@@ -270,6 +283,14 @@ export function AgUiRuntimeSection(props: AgUiRuntimeSectionProps) {
       runtime={runtime}
       threadProps={{
         ...threadProps,
+        composerHint: quota ? (
+          <>
+            <BudgetNotice budget={quota} />
+            {threadProps.composerHint}
+          </>
+        ) : (
+          threadProps.composerHint
+        ),
         enableAttachments: Boolean(adapters.attachments),
         loadOlderHistory: state.olderCursor ? loadOlderHistory : undefined,
         olderHistoryDisabled: isRunning,
