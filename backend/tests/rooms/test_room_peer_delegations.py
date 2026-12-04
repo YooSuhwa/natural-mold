@@ -99,6 +99,37 @@ async def test_duplicate_calls_reuse_the_sealed_receipt_and_require_the_current_
                     question=question,
                     authz=scene.authz,
                 )
+    from app.chat_recovery.fence import claim_run_owner
+    from app.models.conversation_run import ConversationRun
+
+    async with TestSession() as db:
+        run = await db.get_one(ConversationRun, fence.run_id, with_for_update=True)
+        replacement = claim_run_owner(run, "replacement-worker")
+        await db.commit()
+    for owner in (fence, replacement):
+        with run_fence_scope(owner):
+            async with TestSession() as db:
+
+                async def replay() -> RoomPeerDelegation:
+                    return await admit_peer_question(
+                        db,
+                        room,
+                        policy,
+                        plan,
+                        target_id=target,
+                        call_id="call_17",
+                        question=question,
+                        authz=scene.authz,
+                    )
+
+                if owner == fence:
+                    with pytest.raises(RunOwnershipLost):
+                        await replay()
+                else:
+                    receipt = await replay()
+                    assert receipt.id == receipt_id
+                    assert receipt.owner_generation == replacement.generation
+                    await db.commit()
     async with TestSession() as db:
         assert await db.scalar(select(func.count()).select_from(RoomPeerDelegation)) == 1
         assert await db.scalar(select(func.count()).select_from(RoomAssignment)) == 1

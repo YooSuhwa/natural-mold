@@ -64,12 +64,11 @@ def peer_decision(
     )
 
 
-async def _child_depth(db: AsyncSession, room: RoomExecutionContext, target_id: UUID) -> int:
+async def peer_ancestry(db: AsyncSession, room: RoomExecutionContext) -> tuple[UUID, ...]:
+    """Return the sender followed by its ancestors, stopping at the delegation limit."""
     task_id = room.task_id
-    agents = {room.agent_id}
-    for depth in range(1, _MAX_DEPTH + 1):
-        if target_id in agents:
-            raise GateRejected(GateReason.POLICY_BLOCKED)
+    agents = [room.agent_id]
+    for _ in range(_MAX_DEPTH):
         parent = (
             await db.execute(
                 select(RoomAssignment.task_id, RoomAssignment.agent_id)
@@ -84,10 +83,14 @@ async def _child_depth(db: AsyncSession, room: RoomExecutionContext, target_id: 
             )
         ).one_or_none()
         if parent is None:
-            return depth
+            break
         task_id = parent.task_id
-        agents.add(parent.agent_id)
-    raise GateRejected(GateReason.POLICY_BLOCKED)
+        agents.append(parent.agent_id)
+    return tuple(agents)
+
+
+def allowed_peer_target(ancestry: tuple[UUID, ...], target_id: UUID) -> bool:
+    return len(ancestry) <= _MAX_DEPTH and target_id not in ancestry
 
 
 async def admit_peer_question(
@@ -172,10 +175,23 @@ async def admit_peer_question(
     )
     if "hidden" in decisions:
         raise GateRejected(GateReason.POLICY_BLOCKED)
-    depth = await _child_depth(db, room, target_id)
+    ancestry = await peer_ancestry(db, room)
+    if not allowed_peer_target(ancestry, target_id):
+        raise GateRejected(GateReason.POLICY_BLOCKED)
     call_digest = hashlib.sha256(call_id.encode("ascii")).hexdigest()
     receipt_id = uuid5(room.assignment_id, f"peer-question:{call_digest}")
     digest = recovery_digest(room.tenant_id, "room-peer-question", [str(target_id), checked])
+    from app.services.room_peer_summary import public_peer_origin
+
+    automatic = all(
+        layer.decide_child(agent_ref(target_id, fresh.agent.name)).kind == "auto"
+        for layer in (plan, live)
+    )
+    public_summary = (
+        automatic
+        and fresh.agent.identity_mode == "fixed"
+        and await public_peer_origin(db, assignment, run.id)
+    )
     existing = await db.get(RoomPeerDelegation, receipt_id)
     if existing is not None:
         if (
@@ -190,9 +206,9 @@ async def admit_peer_question(
         # The original call can be replayed by a new owner before the interrupt is durable.
         # Ownership of this same run was already checked while holding its current fence.
         existing.owner_generation = run.owner_generation
+        existing.public_summary = existing.public_summary and public_summary
         if "ask" in decisions and existing.status == "accepted":
             existing.status = "approval"
-            existing.public_summary = False
         return existing
     request = await db.get_one(RoomRequest, room.request_id)
     await check_assignment_budget(db, request)
@@ -208,12 +224,6 @@ async def admit_peer_question(
         str(target_id),
         "room_peer_delegations.question.v1",
     )
-    from app.services.room_peer_summary import public_peer_origin
-
-    automatic = all(
-        layer.decide_child(agent_ref(target_id, fresh.agent.name)).kind == "auto"
-        for layer in (plan, live)
-    )
     row = RoomPeerDelegation(
         id=receipt_id,
         tenant_id=room.tenant_id,
@@ -226,10 +236,8 @@ async def admit_peer_question(
         owner_generation=run.owner_generation,
         target_roster_id=fresh.roster.id,
         target_agent_id=target_id,
-        depth=depth,
-        public_summary=automatic
-        and fresh.agent.identity_mode == "fixed"
-        and await public_peer_origin(db, assignment, run.id),
+        depth=len(ancestry),
+        public_summary=public_summary,
         call_digest=call_digest,
         argument_digest=digest,
         policy_digest=room_policy_semantic_digest(policy),

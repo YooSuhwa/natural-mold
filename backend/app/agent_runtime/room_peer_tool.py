@@ -33,7 +33,11 @@ from app.models.conversation_run import ConversationRun
 from app.models.organization import Tenant
 from app.models.room import Room
 from app.services.room_authors import load_room_authors
-from app.services.room_peer_delegations import admit_peer_question
+from app.services.room_peer_delegations import (
+    admit_peer_question,
+    allowed_peer_target,
+    peer_ancestry,
+)
 from app.services.room_peer_reply import read_worker_peer_reply, replaying_peer_wait
 from app.tools.keys import agent_ref
 
@@ -52,10 +56,11 @@ async def peer_targets(
     if room_policy_semantic_digest(policy) != room_policy_semantic_digest(current_policy):
         raise GateRejected(GateReason.STALE_POLICY)
     directory = await load_room_authors(db, context, room, authz, policy=current_policy)
+    ancestry = await peer_ancestry(db, context)
     candidates = [
         entry
         for entry in directory.roster
-        if entry.kind == "agent" and entry.can_request and entry.id != context.agent_id
+        if entry.kind == "agent" and entry.can_request and allowed_peer_target(ancestry, entry.id)
     ]
     if not candidates:
         return ()
