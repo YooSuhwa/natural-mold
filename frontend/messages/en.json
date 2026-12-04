@@ -9323,6 +9323,8 @@
         "stop": "Stopping",
         "held": "On hold",
         "result_unknown": "Outcome needs confirmation",
+        "peer_reply": "Waiting for a teammate’s reply.",
+        "peer_approval": "Approval is required to send the question.",
         "observe_interrupt": "Checking wait status"
       },
       "file": "Result file",

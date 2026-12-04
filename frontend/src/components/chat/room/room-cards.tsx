@@ -119,6 +119,8 @@ const localizedReasons = new Set([
   'held',
   'result_unknown',
   'observe_interrupt',
+  'peer_reply',
+  'peer_approval',
 ])
 
 function PublishedItem({

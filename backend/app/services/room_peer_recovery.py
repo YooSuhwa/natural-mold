@@ -4,6 +4,7 @@ import logging
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import aliased
 
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_context import OrgContext
@@ -13,6 +14,7 @@ from app.models.room_result import RoomAssignmentResult
 from app.models.room_work import RoomAssignment, RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun
 from app.services.room_peer_child import start_parked_peer_child
+from app.services.room_peer_failure import TERMINAL_PEER_FAILURES, retire_failed_peer
 from app.services.room_peer_reply import record_child_reply
 
 logger = logging.getLogger(__name__)
@@ -31,21 +33,30 @@ async def recover_parked_peer_children() -> None:
         .correlate(peer)
         .scalar_subquery()
     )
+    child = aliased(RoomAssignment)
+    failed = or_(
+        child.status.in_(TERMINAL_PEER_FAILURES),
+        child.is_current.is_(False),
+        child.wait_reason == "result_unknown",
+    )
     query = (
         select(
             peer.id,
+            peer.room_id,
             peer.tenant_id,
             peer.org_id,
             RoomRequest.requester_user_id,
             RoomAssignmentResult.id,
+            failed.label("child_failed"),
         )
         .join(RoomRequest, RoomRequest.id == peer.request_id)
         .join(RoomAssignment, RoomAssignment.id == peer.parent_assignment_id)
+        .outerjoin(child, child.id == peer.child_assignment_id)
         .outerjoin(RoomAssignmentResult, RoomAssignmentResult.run_id == latest_child_run)
         .where(
             or_(
                 and_(peer.status == "accepted", peer.child_task_id.is_(None)),
-                and_(peer.status == "waiting", RoomAssignmentResult.id.is_not(None)),
+                and_(peer.status == "waiting", or_(RoomAssignmentResult.id.is_not(None), failed)),
             ),
             RoomAssignment.is_current,
             RoomAssignment.status == "waiting",
@@ -60,11 +71,13 @@ async def recover_parked_peer_children() -> None:
     async with platform_session("rooms.peer_recovery") as platform:
         rows = (await platform.execute(query)).all()
     _scan_after = rows[-1][0] if len(rows) == _BATCH_SIZE else None
-    for receipt_id, tenant_id, org_id, requester_id, result_id in rows:
+    for receipt_id, room_id, tenant_id, org_id, requester_id, result_id, child_failed in rows:
         actor = OrgContext(tenant_id=tenant_id, org_id=org_id, user_id=requester_id)
         try:
             async with tenant_session(actor) as db:
-                if result_id is None:
+                if child_failed:
+                    await retire_failed_peer(db, actor, room_id, receipt_id)
+                elif result_id is None:
                     await start_parked_peer_child(db, actor, receipt_id, authz=current_authz())
                 else:
                     await record_child_reply(

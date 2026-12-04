@@ -1042,7 +1042,9 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
-        peer = re.search(r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})(?: (ALPHA|BETA))?", human_text)
+        peer = re.search(
+            r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})(?: (ALPHA|BETA|UNAVAILABLE))?", human_text
+        )
         if peer:
             question = "E2E_ROOM_PEER_COUNT" + (f" {peer.group(2)}" if peer.group(2) else "")
             if isinstance(messages[-1], ToolMessage) and messages[-1].name == "ask_room_agent":
@@ -1059,6 +1061,8 @@ class E2EScriptedChatModel(BaseChatModel):
                     ],
                 )
             return ChatResult(generations=[ChatGeneration(message=reply)])
+        if "E2E_ROOM_PEER_COUNT UNAVAILABLE" in human_text:
+            raise RuntimeError("Scripted peer unavailable")
         if "E2E_ROOM_PEER_COUNT" in human_text:
             marker = re.search(r"E2E_ROOM_PEER_COUNT (ALPHA|BETA)", human_text)
             answer = f"Reviewed {marker.group(1)}." if marker else "Seven reviewed records."
