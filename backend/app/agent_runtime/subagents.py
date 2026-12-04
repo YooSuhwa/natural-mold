@@ -66,6 +66,8 @@ def _parent_identity_from_config(
 
 def _child_source(cfg: AgentConfig, *, is_trigger_mode: bool) -> AgentRunSource:
     """A child keeps its root's source; a workflow step's children stay ``workflow``."""
+    if cfg.room_execution is not None:
+        return cfg.room_execution.root_source
     if cfg.run_path == "api":
         return AgentRunSource.CHANNEL
     if cfg.run_path == "chat" and is_trigger_mode:

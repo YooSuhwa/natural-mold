@@ -301,7 +301,7 @@ async def resolve_agent_context(
         model_fallback_chain=fallback_chain,
         checkpoint_id=checkpoint_id,
         agent_owner_user_id=str(agent.user_id),
-        caller_user_id=str(user.id),
+        caller_user_id=str(identity.caller_user_id) if identity.caller_user_id else None,
         archive_owner_user_id=str(conv.user_id),
         steer_store=CONVERSATION_STEERS if steerable else None,
         credential_subject_user_id=str(identity.credential_subject_user_id),

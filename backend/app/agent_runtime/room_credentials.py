@@ -46,17 +46,17 @@ def room_actor_policy(cfg: AgentConfig) -> RoomActorPolicy:
         cfg.agent_id
         and cfg.agent_owner_user_id
         and cfg.credential_subject_user_id
-        and cfg.caller_user_id == str(ctx.user_id)
+        and cfg.caller_user_id == (str(ctx.human_caller) if ctx.human_caller else None)
         and cfg.identity_mode
         and cfg.agent_runtime_name
     ):
         raise agent_not_found()
     agent_id = UUID(cfg.agent_id)
-    source = AgentRunSource.CHAT if agent_id == ctx.agent_id else AgentRunSource.SUBAGENT
+    source = ctx.root_source if agent_id == ctx.agent_id else AgentRunSource.SUBAGENT
     identity = AgentRunIdentity(
         agent_id=agent_id,
         agent_owner_user_id=UUID(cfg.agent_owner_user_id),
-        caller_user_id=ctx.user_id,
+        caller_user_id=ctx.human_caller,
         credential_subject_user_id=UUID(cfg.credential_subject_user_id),
         identity_mode=cfg.identity_mode,
         runtime_name=cfg.agent_runtime_name,
