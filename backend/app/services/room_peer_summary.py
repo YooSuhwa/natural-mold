@@ -147,9 +147,12 @@ async def peer_exchanges(
                 except AppError as error:
                     if error.status not in (403, 404):
                         raise
-        question, reply = await peer_transcript(
-            db, actor, owner, scope, parent, request, ident, requester=requester
-        )
+        question = reply = None
+        detail_surface = scope.thread_id is not None or scope.assignment_id == parent.id
+        if detail_surface or status == "closed":
+            question, reply = await peer_transcript(
+                db, actor, owner, scope, parent, request, ident, requester=requester
+            )
         if status == "closed" and reply is None:
             continue
         result.append(
@@ -159,8 +162,8 @@ async def peer_exchanges(
                 detail_assignment_id=detail_id,
                 replied=status == "delivered",
                 late=status == "closed",
-                question=question,
-                reply=reply,
+                question=question if detail_surface else None,
+                reply=reply if detail_surface else None,
             )
         )
     return result

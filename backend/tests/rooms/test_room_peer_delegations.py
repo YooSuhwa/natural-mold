@@ -440,7 +440,11 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
                 )
                 request = await db.get_one(RoomRequest, room.request_id)
                 scope = await timeline_scope(
-                    db, scene.actor, room_id=room.room_id, authz=scene.authz
+                    db,
+                    scene.actor,
+                    room_id=room.room_id,
+                    thread_id=request.message_id,
+                    authz=scene.authz,
                 )
                 (late,) = await peer_exchanges(db, scene.actor, scope, parent, request)
                 assert late.late and not late.replied and late.reply == "Checked answer 1."

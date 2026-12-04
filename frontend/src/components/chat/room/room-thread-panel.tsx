@@ -49,6 +49,7 @@ export function RoomThreadPanel({
 }: Props) {
   const t = useTranslations('roomThread')
   const [page, setPage] = useState<RoomPage | null>(null)
+  const [pageGeneration, setPageGeneration] = useState<number | null>(null)
   const [origin, setOrigin] = useState<RoomTimelineMessage | undefined>()
   const [failure, setFailure] = useState(false)
   const [missing, setMissing] = useState(false)
@@ -56,6 +57,15 @@ export function RoomThreadPanel({
   const [entry, setEntry] = useState<RoomAnchor>()
   const [targetId, setTargetId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const threadMessages = new Set(
+    live.messages.filter((m) => m.threadId === threadId).map((m) => m.id),
+  )
+  threadMessages.add(threadId)
+  const peerActivity = JSON.stringify(
+    live.assignments
+      .filter((a) => threadMessages.has(a.messageId) && a.peerExchanges?.length)
+      .map((a) => [a.id, a.version, a.peerExchanges]),
+  )
   const root = useRef<HTMLElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useRoomViewRestore(root, locationScope, entry, threadId)
@@ -118,6 +128,7 @@ export function RoomThreadPanel({
         if (controller.signal.aborted) return
         setEntry(restore)
         setOrigin(root)
+        setPageGeneration(live.resetGeneration)
         setPage(result)
         setMissing('missing' in resolved && resolved.missing === true)
         setFailure(false)
@@ -132,9 +143,13 @@ export function RoomThreadPanel({
         }
       })
     return () => controller.abort()
-  }, [roomId, threadId, request, locationScope, anchor])
+  }, [roomId, threadId, request, locationScope, anchor, peerActivity, live.resetGeneration])
+  const positionedPage = useRef<string | null>(null)
   useLayoutEffect(() => {
     if (!page || !scroller.current || entry) return
+    const positionKey = JSON.stringify([roomId, threadId, request])
+    if (positionedPage.current === positionKey) return
+    positionedPage.current = positionKey
     const region = scroller.current
     if (request?.direction === 'around') {
       const row = region.querySelector<HTMLElement>(
@@ -143,7 +158,7 @@ export function RoomThreadPanel({
       if (row)
         region.scrollTop += row.getBoundingClientRect().top - region.getBoundingClientRect().top
     } else region.scrollTop = request?.direction === 'after' ? 0 : region.scrollHeight
-  }, [page, request, entry])
+  }, [page, request, entry, roomId, threadId])
   function go(direction: Direction, value: string | null | undefined) {
     if (!value) return
     setLoading(true)
@@ -173,10 +188,28 @@ export function RoomThreadPanel({
     latest.createdAt >= olderTail.createdAt
   const targets = new Map(rows.map((m) => [m.id, m]))
   const reply = targetId ? targets.get(targetId) : (activeMessages.get(threadId) ?? origin)
-  const assignments = new Map((page?.assignments ?? []).map((a) => [a.id, a]))
+  const scopedAssignments = pageGeneration === live.resetGeneration ? page?.assignments : undefined
+  const assignments = new Map((scopedAssignments ?? []).map((a) => [a.id, a]))
   for (const a of live.assignments)
-    if (targets.has(a.messageId) && a.version >= (assignments.get(a.id)?.version ?? 0))
-      assignments.set(a.id, a)
+    if (targets.has(a.messageId) && a.version >= (assignments.get(a.id)?.version ?? 0)) {
+      const historical = assignments.get(a.id)
+      const details =
+        historical?.version === a.version
+          ? new Map(historical.peerExchanges?.map((exchange) => [exchange.id, exchange]))
+          : undefined
+      assignments.set(a.id, {
+        ...a,
+        peerExchanges: a.peerExchanges?.map((exchange) => {
+          const saved = details?.get(exchange.id)
+          return saved &&
+            saved.replied === exchange.replied &&
+            saved.late === exchange.late &&
+            saved.detailAssignmentId === exchange.detailAssignmentId
+            ? { ...exchange, question: saved.question, reply: saved.reply }
+            : exchange
+        }),
+      })
+    }
   const work = [...assignments.values()]
   const items = new Map((page?.items ?? []).map((item) => [item.id, item]))
   for (const item of live.items)

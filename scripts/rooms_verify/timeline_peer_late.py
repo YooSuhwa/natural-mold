@@ -107,7 +107,14 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                 async with other.client(viewer) as client:
                     snapshot = (
                         await checked(
-                            client, "GET", f"/api/rooms/{fx.room_id}/snapshot", 200
+                            client,
+                            "GET",
+                            f"/api/rooms/{fx.room_id}/history",
+                            200,
+                            params={
+                                "thread": receipt["messageId"],
+                                "around": receipt["messageId"],
+                            },
                         )
                     ).json()
                     (card,) = [

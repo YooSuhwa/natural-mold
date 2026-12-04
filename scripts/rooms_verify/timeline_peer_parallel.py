@@ -48,8 +48,29 @@ async def verify(fx: WorkFixture, stack: TimelineStack, _folder: Path) -> dict:
                     assert len(exchanges) == 1 and exchanges[0]["replied"]
                     assert exchanges[0]["recipient"]["id"] == str(fx.agent_c)
                     marker = "ALPHA" if evidence is public else "BETA"
-                    assert exchanges[0]["question"] == f"E2E_ROOM_PEER_COUNT {marker}"
-                    assert exchanges[0].get("reply") == (
+                    assert (
+                        "question" not in exchanges[0] and "reply" not in exchanges[0]
+                    )
+                    scoped = (
+                        await checked(
+                            client,
+                            "GET",
+                            f"/api/rooms/{fx.room_id}/history",
+                            200,
+                            params={
+                                "thread": evidence["message"],
+                                "around": evidence["message"],
+                            },
+                        )
+                    ).json()
+                    (thread_card,) = [
+                        a
+                        for a in scoped["assignments"]
+                        if a["id"] == evidence["parent"]
+                    ]
+                    (transcript,) = thread_card["peerExchanges"]
+                    assert transcript["question"] == f"E2E_ROOM_PEER_COUNT {marker}"
+                    assert transcript.get("reply") == (
                         f"Reviewed {marker}." if owner == viewer else None
                     )
                     assert exchanges[0].get("detailAssignmentId") == (
