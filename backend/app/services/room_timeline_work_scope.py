@@ -114,8 +114,8 @@ async def assignment_detail_authority(
         agent_owner_user_id=state.agent.user_id,
         runtime_name=state.agent.runtime_name,
         identity_mode=state.agent.identity_mode,
-        caller_user_id=actor.user_id,
-        source=AgentRunSource.CHAT,
+        caller_user_id=None if request.automation_event_id else actor.user_id,
+        source=AgentRunSource.TRIGGER if request.automation_event_id else AgentRunSource.CHAT,
     )
     if (
         period_id,

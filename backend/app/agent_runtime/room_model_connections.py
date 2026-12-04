@@ -25,6 +25,7 @@ from app.authz.company_catalog import company_tier, model_scope, stored_policy
 from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_catalog_queries import CatalogEntry
 from app.authz.principal import Principal
+from app.authz.room_execution_context import RoomExecutionContext
 from app.authz.run_decisions import require_decided
 from app.authz.service import Verdict
 from app.chat_recovery.identity import recovery_digest
@@ -146,8 +147,9 @@ async def require_room_model_catalog(
         for m in models.values()
     ]
     admitted = enabled_entries(rows, company_tier(tenant), stored_policy(org.settings), org.id)
+    allowed_root = ctx.root_source if isinstance(ctx, RoomExecutionContext) else AgentRunSource.CHAT
     if len(admitted) != len(ids) or access.identity.source not in {
-        AgentRunSource.CHAT,
+        allowed_root,
         AgentRunSource.SUBAGENT,
     }:
         raise agent_not_found()
@@ -155,7 +157,11 @@ async def require_room_model_catalog(
         "user",
         access.identity.credential_subject_user_id,
         org.id,
-        run_source="SUBAGENT" if access.identity.source == AgentRunSource.SUBAGENT else "CHAT",
+        run_source="SUBAGENT"
+        if access.identity.source == AgentRunSource.SUBAGENT
+        else "TRIGGER"
+        if allowed_root == AgentRunSource.TRIGGER
+        else "CHAT",
     )
     for model_id in ids:
         await require_decided(
@@ -220,6 +226,7 @@ async def recheck_model_connections(
         cred = credentials.get(pin.credential_id) if pin.credential_id else None
         if (
             cred is None
+            or not access.permits_connection(cred.id)
             or cred.status != "active"
             or cred.updated_at.isoformat() != pin.credential_version
             or cred.definition_key != PROVIDER_TO_DEFINITION_KEY.get(pin.provider)

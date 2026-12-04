@@ -27,6 +27,7 @@ from app.models.agent import Agent
 from app.models.conversation import Conversation
 from app.models.organization import Tenant
 from app.models.room import Room, RoomAgent
+from app.models.room_automation import RoomAutomation, RoomAutomationEvent
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.room_work_execution import RoomDelivery
 from app.services.company_execution_settings import (
@@ -204,7 +205,12 @@ async def _new_attempt(
 
 
 async def create_room_request(
-    db: AsyncSession, actor: OrgContext, message: RoomMessage, period_id: UUID
+    db: AsyncSession,
+    actor: OrgContext,
+    message: RoomMessage,
+    period_id: UUID,
+    *,
+    automation: tuple[RoomAutomationEvent, RoomAutomation] | None = None,
 ) -> RoomRequest:
     """Freeze the budget of a newly admitted post inside its command transaction."""
     request = RoomRequest(
@@ -217,6 +223,19 @@ async def create_room_request(
         requester_user_id=actor.user_id,
         member_period_id=period_id,
     )
+    if automation is not None:
+        event, grant = automation
+        if (
+            event.automation_id != grant.id
+            or grant.status != "active"
+            or (grant.room_id, grant.tenant_id, grant.org_id, grant.user_id, grant.member_period_id)
+            != (message.room_id, actor.tenant_id, actor.org_id, actor.user_id, period_id)
+            or message.client_request_id != str(event.id)
+            or message.target_agent_ids != [str(grant.agent_id)]
+        ):
+            raise room_not_found()
+        request.automation_event_id, request.max_cost_usd = event.id, grant.max_cost_usd
+        request.max_assignments = 1
     db.add(request)
     await db.flush()
     await freeze_request_budget(db, request)
@@ -230,6 +249,7 @@ async def admit_room_request(
     message_id: UUID,
     agent_ids: Sequence[UUID],
     authz: AuthzService | None = None,
+    automation: tuple[RoomAutomationEvent, RoomAutomation] | None = None,
 ) -> RoomRequest:
     """Materialize exactly the target set of the author's admitted, stored command."""
     targets = sorted(set(agent_ids))
@@ -260,7 +280,9 @@ async def admit_room_request(
     if message.current_version not in {None, 1}:
         raise _changed()
 
-    request = await create_room_request(db, actor, message, message.member_period_id)
+    request = await create_room_request(
+        db, actor, message, message.member_period_id, automation=automation
+    )
     await check_assignment_budget(db, request, additional=len(targets))
     for invitation, agent in vetted:
         task = RoomTask(

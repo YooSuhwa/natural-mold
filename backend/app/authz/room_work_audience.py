@@ -14,6 +14,7 @@ from app.authz.org_context import OrgContext
 from app.authz.room_access import authorize_room, room_not_found, rooms_multiplayer
 from app.authz.room_execution_actor import load_room_work_actor, require_room_revocations_clear
 from app.authz.room_execution_scope import room_context_for_approval, room_context_for_question
+from app.authz.room_physical_source import matches_room_source
 from app.authz.room_work_provenance_scope import room_execution_period
 from app.authz.service import AuthzService
 from app.exceptions import AppError
@@ -204,8 +205,7 @@ async def _require_run_detail(
             run.parent_run_id.is_not_distinct_from(link.parent_run_id),
             run.agent_id == a.agent_id,
             run.user_id == actor.user_id,
-            run.run_source == "CHAT",
-            run.invoker_type == "user",
+            matches_room_source(),
             ((run.source == "chat") & run.parent_run_id.is_(None))
             | ((run.source == "resume") & run.parent_run_id.is_not(None)),
             run.credential_subject_user_id == a.credential_subject_user_id,

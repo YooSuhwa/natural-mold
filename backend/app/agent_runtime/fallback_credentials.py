@@ -67,6 +67,7 @@ async def bind_fallback_credentials(
         cred = (
             await db.get(Credential, target.default_credential_id)
             if target.default_credential_id
+            and access.permits_connection(target.default_credential_id)
             else None
         )
         if (

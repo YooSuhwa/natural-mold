@@ -38,6 +38,8 @@ PLATFORM_REASONS: dict[str, str] = {
     "seed.startup": "8.9 start-up data: platform data only at boot",
     "scheduler.trigger_reconcile": "8.9 scheduler: leader reads job definitions",
     "rooms.membership_recovery": "R23: leader confirms due local owner membership across tenants",
+    "rooms.due_schedules": "Scan due trigger IDs and bind each occurrence to its original owner.",
+    "rooms.webhook_lookup": "Authenticate a Room hook token before entering its tenant scope.",
     "rooms.plan_recovery": "Scan due Room plan routing IDs and bind each write to its requester.",
     "rooms.command_recovery": "Rooms 3-2: scan due command routing IDs across companies, "
     "then advance each command in its actor's tenant session",

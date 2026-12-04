@@ -12,12 +12,14 @@ from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import acquire_execution_proof
 from app.authz.organization_execution_locks import lock_query
 from app.authz.room_execution_scope import room_context_for_run
+from app.authz.room_physical_source import matches_room_source
 from app.conversation_gate.room_delivery import room_policy_semantic_digest
 from app.conversation_gate.room_text import read_room_text_policy, recheck_room_policy
 from app.database import tenant_session
 from app.exceptions import AppError
 from app.models.conversation_run import ConversationRun
 from app.models.room_progress import RoomProgressSource
+from app.models.room_work import RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun
 from app.services.room_journal import append_event
 from app.services.room_progress_projection import checked_room_progress_text, progress_source_digest
@@ -38,7 +40,6 @@ async def _owner_is_running(
         run.tenant_id == actor.tenant_id,
         run.org_id == actor.org_id,
         owned_run_predicate(actor),
-        run.run_source == "CHAT",
         run.status == "running",
         run.is_active,
         run.cancel_requested_at.is_(None),
@@ -46,7 +47,10 @@ async def _owner_is_running(
         run.owner_token.is_not(None),
         run.worker_instance_id.is_not(None),
         select(RoomAssignmentRun.id)
+        .join(RoomRequest, RoomRequest.id == RoomAssignmentRun.request_id)
         .where(
+            matches_room_source(),
+            RoomRequest.room_id == RoomAssignmentRun.room_id,
             RoomAssignmentRun.run_id == run.id,
             RoomAssignmentRun.conversation_id == run.conversation_id,
             RoomAssignmentRun.observed_status.is_(None),

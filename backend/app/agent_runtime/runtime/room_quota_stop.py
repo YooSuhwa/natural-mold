@@ -34,7 +34,7 @@ async def record_room_quota_stop(db: AsyncSession, room: RoomExecutionContext) -
             run.tenant_id == room.tenant_id,
             run.user_id == room.user_id,
             run.agent_id == room.agent_id,
-            run.run_source == "CHAT",
+            run.run_source == room.attribution_source,
             run.is_active.is_(True),
             run.status == "running",
             link.assignment_id == room.assignment_id,

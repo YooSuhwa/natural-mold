@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.identity import (
     AgentRunIdentity,
-    AgentRunSource,
     derive_child_agent_run_identity,
     resolve_agent_run_identity,
 )
@@ -61,8 +60,8 @@ async def _root_identity(db: AsyncSession, ctx: RoomExecutionContext) -> AgentRu
         agent_owner_user_id=ctx.agent_owner_user_id,
         runtime_name=runtime_name,
         identity_mode=ctx.identity_mode,
-        source=AgentRunSource.CHAT,
-        caller_user_id=ctx.user_id,
+        source=ctx.root_source,
+        caller_user_id=ctx.human_caller,
     )
     if identity.credential_subject_user_id != ctx.credential_subject_user_id:
         raise room_not_found()
@@ -95,8 +94,8 @@ async def _require_pins(
             ConversationRun.conversation_id == ctx.conversation_id,
             ConversationRun.agent_id == root.agent_id,
             private_scope_predicate(ConversationRun, ctx),
-            ConversationRun.run_source == "CHAT",
-            ConversationRun.invoker_type == "user",
+            ConversationRun.run_source == ctx.attribution_source,
+            ConversationRun.invoker_type == ctx.invoker,
             ConversationRun.resource_owner_user_id == root.agent_owner_user_id,
             ConversationRun.credential_subject_user_id == root.credential_subject_user_id,
             ConversationRun.on_behalf_of_user_id == root.credential_subject_user_id,
@@ -114,7 +113,7 @@ async def _require_pins(
             identity.agent_owner_user_id,
             identity.credential_subject_user_id,
             identity.credential_subject_user_id,
-            "user" if is_root else "subagent",
+            ctx.invoker if is_root else "subagent",
         ):
             raise room_not_found()
 
@@ -144,7 +143,13 @@ async def _require_child(
     principal = (
         Principal.for_user(ctx)
         if root.identity_mode == "per_user"
-        else Principal("agent", root.agent_id, ctx.org_id, "CHAT", acting_user_id=ctx.user_id)
+        else Principal(
+            "agent",
+            root.agent_id,
+            ctx.org_id,
+            ctx.attribution_source,
+            acting_user_id=ctx.human_caller,
+        )
     )
     obj = f"agent:{child.agent_id}"
     markers = await db.execute(
@@ -186,7 +191,7 @@ async def room_actor_access(
     if (
         not isinstance(context, RoomExecutionContext)
         or context.access != "execute"
-        or identity.caller_user_id != context.user_id
+        or identity.caller_user_id != context.human_caller
     ):
         raise room_not_found()
     root = await _root_identity(db, context)

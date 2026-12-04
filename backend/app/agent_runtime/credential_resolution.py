@@ -140,7 +140,7 @@ async def resolve_llm_api_key_for_agent(
         return None
 
     cred = getattr(agent, "llm_credential", None)
-    if cred is not None:
+    if cred is not None and access.permits_connection(cred.id):
         if _credential_owned_by_subject(cred, subject) or await llm_credential_delegated(
             cred, agent, access
         ):
@@ -167,7 +167,11 @@ async def resolve_llm_api_key_for_agent(
             agent.id,
         )
 
-    if model is not None and model.default_credential_id is not None:
+    if (
+        model is not None
+        and model.default_credential_id is not None
+        and access.permits_connection(model.default_credential_id)
+    ):
         fallback_cred = await credential_service.get_for_user(
             db, model.default_credential_id, subject
         )
@@ -209,6 +213,7 @@ async def resolve_llm_api_key_for_agent(
     # post-rotation flows pick up the new key automatically.
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
+        allowed = access.allowed_connections
         matches = (
             await db.execute(
                 private_scoped(select(Credential), Credential, subject)
@@ -216,6 +221,7 @@ async def resolve_llm_api_key_for_agent(
                     Credential.is_system.is_(False),
                     Credential.definition_key == definition_key,
                     Credential.status == "active",
+                    *((Credential.id.in_(allowed),) if allowed is not None else ()),
                 )
                 .order_by(Credential.created_at.desc())
                 .limit(1)
@@ -238,7 +244,9 @@ async def resolve_llm_api_key_for_agent(
     if model is not None and model.provider in PROVIDER_TO_DEFINITION_KEY:
         definition_key = PROVIDER_TO_DEFINITION_KEY[model.provider]
         for company_cred in await company_credentials_for(db, subject.tenant_id, definition_key):
-            if not await _company_usable(db, company_cred, agent, access):
+            if not access.permits_connection(company_cred.id) or not await _company_usable(
+                db, company_cred, agent, access
+            ):
                 continue
             key = await _decrypt_api_key(company_cred)
             if key is not None:

@@ -268,11 +268,17 @@ async def _start_prepared(
     context = conversation.context
     try:
         # F-06: decide the run before the materialization locks (sealed memo under them).
+        from app.authz.room_execution_context import RoomExecutionContext
+
         async with predecided_run(
             context,
             conversation.agent_id,
-            source=AgentRunSource.CHAT,
-            caller_user_id=context.user_id,
+            source=context.root_source
+            if isinstance(context, RoomExecutionContext)
+            else AgentRunSource.CHAT,
+            caller_user_id=context.human_caller
+            if isinstance(context, RoomExecutionContext)
+            else context.user_id,
         ):
             await materialize_prepared_execution(
                 request,

@@ -359,7 +359,12 @@ async def _accept_execution(
     )
     envelope = await _validated_envelope(db, request, proof)
     agents = {agent.id: agent for agent in executable.agents}
-    attribution = attribute_run(request.source, request.context, agents[request.root_agent_id])
+    source = (
+        "trigger"
+        if room_admission and room_admission.context.automation_event_id
+        else request.source
+    )
+    attribution = attribute_run(source, request.context, agents[request.root_agent_id])
     operation = request.run_source
     if operation is None:
         operation = "chat" if request.source == "chat" else "start"

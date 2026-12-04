@@ -1,6 +1,7 @@
 """Freeze the possible accounts and provider routes for one requester confirmation."""
 
 from collections.abc import Sequence
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -14,7 +15,12 @@ from app.agent_runtime.credential_resolution import (
     _credential_owned_by_subject,
     llm_credential_delegated,
 )
-from app.agent_runtime.identity import AgentRunIdentity, derive_child_agent_run_identity
+from app.agent_runtime.identity import (
+    AgentRunIdentity,
+    AgentRunSource,
+    derive_child_agent_run_identity,
+    resolve_agent_run_identity,
+)
 from app.authz.company_catalog import model_scope
 from app.authz.org_context import OrgContext
 from app.authz.room_access import room_not_found
@@ -330,11 +336,31 @@ async def consent_terms(
         request.tenant_id,
     ):
         raise room_not_found()
+    return await room_connection_terms(
+        db,
+        requester,
+        request.room_id,
+        agent,
+        request.max_cost_usd,
+        authz=authz,
+    )
+
+
+async def room_connection_terms(
+    db: AsyncSession,
+    requester: OrgContext,
+    room_id: UUID,
+    agent: Agent,
+    max_cost_usd: Decimal | None,
+    *,
+    authz: AuthzService | None,
+    unattended: bool = False,
+) -> dict[str, object]:
     membership = await db.execute(
         select(RoomAgent.id, Room.work_generation)
         .join(Room, Room.id == RoomAgent.room_id)
         .where(
-            RoomAgent.room_id == request.room_id,
+            RoomAgent.room_id == room_id,
             RoomAgent.agent_id == agent.id,
             RoomAgent.org_id == requester.org_id,
             RoomAgent.tenant_id == requester.tenant_id,
@@ -348,7 +374,17 @@ async def consent_terms(
     root = await db.scalar(query.where(Agent.id == agent.id))
     if root is None:
         raise room_not_found()
-    identity = chat_identity(root, requester)
+    if unattended:
+        identity = resolve_agent_run_identity(
+            agent_id=root.id,
+            agent_owner_user_id=root.user_id,
+            runtime_name=root.runtime_name,
+            identity_mode=root.identity_mode,
+            source=AgentRunSource.TRIGGER,
+            caller_user_id=None,
+        )
+    else:
+        identity = chat_identity(root, requester)
     actors = [await _actor_terms(db, requester, root, identity, authz)]
     # Custom subagents are built one hop deep; per-user children keep the original caller.
     children = await db.scalars(
@@ -360,6 +396,8 @@ async def consent_terms(
         .order_by(Agent.id)
     )
     for child in children:
+        if unattended and (child.identity_mode != "fixed" or child.user_id != requester.user_id):
+            raise room_not_found()
         actors.append(
             await _actor_terms(
                 db, requester, child, derive_child_agent_run_identity(identity, child), authz
@@ -374,8 +412,8 @@ async def consent_terms(
         "billed_user_id": str(requester.user_id),
         "estimated_cost_usd": 0 if zero_quote else None,
         "cost_estimate_basis": "zero_catalog_rates" if zero_quote else "unquoted",
-        "request_max_cost_usd": format(request.max_cost_usd.normalize(), "f")
-        if request.max_cost_usd is not None
+        "request_max_cost_usd": format(max_cost_usd.normalize(), "f")
+        if max_cost_usd is not None
         else None,
     }
 

@@ -11,7 +11,16 @@ def room_execution_identity(context: RoomExecutionContext) -> dict[str, str | in
     result: dict[str, str | int | bool | None] = {}
     for field in fields(context):
         value = getattr(context, field.name)
-        if field.name in {"instruction_version_id", "control_version"} and value is None:
+        if (
+            field.name
+            in {
+                "instruction_version_id",
+                "control_version",
+                "automation_event_id",
+                "allowed_connection_ids",
+            }
+            and value is None
+        ):
             # Retain the exact identity of attempts bound before these Room contracts existed.
             continue
         if isinstance(value, UUID):

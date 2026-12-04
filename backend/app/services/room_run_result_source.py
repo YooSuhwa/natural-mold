@@ -9,11 +9,13 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent_runtime.protocol_egress import project_and_redact_protocol_data
+from app.authz.room_physical_source import matches_room_source
 from app.conversation_gate.decisions import GateRejected
 from app.guardrails.pinning import admission_policy_for_run
 from app.models.conversation import ROOM_SOURCE, Conversation
 from app.models.conversation_run import ConversationRun
 from app.models.room_supplement import RoomSupplement
+from app.models.room_work import RoomRequest
 from app.models.room_work_execution import RoomAssignmentRun, RoomExecutionBinding
 from app.services.ag_ui_journal import JournalEntry, read_journal_page
 from app.services.conversation_history_secrets import collect_strict_history_secrets
@@ -165,6 +167,7 @@ def room_run_source_query(
     return (
         select(chat, run.metadata_json)
         .select_from(link)
+        .join(RoomRequest, RoomRequest.id == link.request_id)
         .join(bound, bound.id == link.binding_id)
         .join(run, run.id == link.run_id)
         .join(chat, chat.id == run.conversation_id)
@@ -174,6 +177,7 @@ def room_run_source_query(
             link.conversation_id == chat.id,
             bound.conversation_id == chat.id,
             bound.room_id == link.room_id,
+            RoomRequest.room_id == link.room_id,
             bound.task_id == link.task_id,
             bound.request_id == link.request_id,
             bound.requester_user_id == chat.user_id,
@@ -184,7 +188,7 @@ def room_run_source_query(
             *(row.tenant_id == chat.tenant_id for row in (link, bound, run)),
             chat.source == ROOM_SOURCE,
             chat.agent_lifecycle_state == "active",
-            run.run_source == "CHAT",
+            matches_room_source(),
         )
     )
 

@@ -197,8 +197,12 @@ async def resolve_agent_context(
         agent_owner_user_id=agent.user_id,
         runtime_name=agent.runtime_name or make_agent_runtime_name(agent.id),
         identity_mode=agent.identity_mode,
-        source=AgentRunSource.CHAT,
-        caller_user_id=user.id,
+        source=context.root_source
+        if isinstance(context, RoomExecutionContext)
+        else AgentRunSource.CHAT,
+        caller_user_id=context.human_caller
+        if isinstance(context, RoomExecutionContext)
+        else user.id,
     )
 
     api_key = await stream_attr("resolve_llm_api_key_for_agent")(

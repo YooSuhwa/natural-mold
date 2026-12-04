@@ -16,6 +16,7 @@ from app.authz.room_execution_wait import (
     require_room_answer_receipt,
 )
 from app.authz.room_peer_sender import ROOM_HANDOFF, ROOM_PEER_QUESTION, handoff_sender, peer_sender
+from app.authz.room_physical_source import matches_room_source
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.approval_request import ApprovalRequest
@@ -195,13 +196,16 @@ async def _delivery(db: AsyncSession, queued: ConversationRunInput) -> RoomDeliv
 async def _physical(db: AsyncSession, run_id: UUID) -> tuple[RoomAssignmentRun, ConversationRun]:
     result = await db.execute(
         select(RoomAssignmentRun, ConversationRun)
+        .select_from(RoomAssignmentRun)
+        .join(RoomRequest, RoomRequest.id == RoomAssignmentRun.request_id)
         .join(ConversationRun, ConversationRun.id == RoomAssignmentRun.run_id)
         .where(
             RoomAssignmentRun.run_id == run_id,
+            RoomRequest.room_id == RoomAssignmentRun.room_id,
             ConversationRun.conversation_id == RoomAssignmentRun.conversation_id,
             ConversationRun.tenant_id == RoomAssignmentRun.tenant_id,
             ConversationRun.org_id == RoomAssignmentRun.org_id,
-            ConversationRun.run_source == "CHAT",
+            matches_room_source(),
         )
         .options(
             lazyload("*"),

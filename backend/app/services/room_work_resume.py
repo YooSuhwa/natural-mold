@@ -327,11 +327,11 @@ async def _resume_pair(
         .where(
             ConversationRun.id == context.run_id,
             ConversationRun.source == "resume",
-            ConversationRun.run_source == "CHAT",
+            ConversationRun.run_source == context.attribution_source,
             ConversationRun.conversation_id == context.conversation_id,
             ConversationRun.agent_id == context.agent_id,
             private_scope_predicate(ConversationRun, context),
-            parent.run_source == "CHAT",
+            parent.run_source == context.attribution_source,
             parent.conversation_id == context.conversation_id,
             parent.agent_id == context.agent_id,
             private_scope_predicate(parent, context),

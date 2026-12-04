@@ -107,7 +107,8 @@ async def admit_peer_question(
     """Caller commits the sealed receipt; dispatch can only consume an accepted receipt."""
     audit = plan.audit
     if (
-        room.access != "execute"
+        room.automation_event_id is not None
+        or room.access != "execute"
         or room.run_id is None
         or room.control_version != ROOM_CONTROL_VERSION
         or plan.path != "chat"

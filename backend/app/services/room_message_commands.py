@@ -22,6 +22,7 @@ from app.conversation_gate.room_text import (
     read_room_text_policy,
 )
 from app.models.agent import Agent
+from app.models.room_automation import RoomAutomation, RoomAutomationEvent
 from app.models.room_journal import RoomCommandReceipt
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.user import User
@@ -204,6 +205,8 @@ async def apply_message(
     access: MessageAccess,
     prepared: PreparedMessage | None,
     receipt: RoomCommandReceipt,
+    *,
+    automation: tuple[RoomAutomationEvent, RoomAutomation] | None = None,
 ) -> dict[str, object]:
     require_message_writable(access, command)
     proof = prepared.proof if prepared else None
@@ -337,7 +340,7 @@ async def apply_message(
         result.update(requestId=str(request.id), taskId=str(task.id))
     if isinstance(command, RoomPost) and agents and command.aggregate_agent_id is None:
         request = await admit_room_request(
-            db, actor, message_id=message.id, agent_ids=agents, authz=authz
+            db, actor, message_id=message.id, agent_ids=agents, authz=authz, automation=automation
         )
         attempts = (
             await db.scalars(

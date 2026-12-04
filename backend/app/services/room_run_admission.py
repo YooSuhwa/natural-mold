@@ -156,8 +156,8 @@ def require_room_run_admission(
         != RunAttribution(
             org_id=context.org_id,
             tenant_id=context.tenant_id,
-            run_source="CHAT",
-            invoker_type="user",
+            run_source=context.attribution_source,
+            invoker_type=context.invoker,
             caller_user_id=context.user_id,
             actor_agent_id=context.agent_id,
             resource_owner_user_id=context.agent_owner_user_id,

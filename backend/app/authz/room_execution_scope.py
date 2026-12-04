@@ -139,13 +139,36 @@ async def _resolve(
         )
     ):
         raise room_not_found()
+    automation = None
+    if request.automation_event_id is not None:
+        from app.services.room_automation_grants import execution_grant, grant_terms
+
+        automation = await execution_grant(
+            db, request, assignment, executing=entry.stage != "history"
+        )
+        if before_model or before_tool:
+            observed = await grant_terms(
+                db,
+                requester,
+                request.room_id,
+                assignment.agent_id,
+                {UUID(key) for key in automation.allowed_credential_ids},
+                automation.max_cost_usd,
+                service,
+            )
+            if observed != (
+                automation.member_period_id,
+                automation.room_agent_id,
+                automation.consent_digest,
+            ):
+                raise room_not_found()
     identity = resolve_agent_run_identity(
         agent_id=state.agent.id,
         agent_owner_user_id=state.agent.user_id,
         runtime_name=state.agent.runtime_name,
         identity_mode=state.agent.identity_mode,
-        source=AgentRunSource.CHAT,
-        caller_user_id=requester.user_id,
+        source=AgentRunSource.TRIGGER if automation else AgentRunSource.CHAT,
+        caller_user_id=None if automation else requester.user_id,
     )
     if (
         assignment.identity_mode != identity.identity_mode
@@ -154,8 +177,8 @@ async def _resolve(
         raise room_not_found()
     run = rows.run
     if run is not None and (
-        run.run_source != "CHAT"
-        or run.invoker_type != "user"
+        run.run_source != identity.source.value.upper()
+        or run.invoker_type != ("schedule" if automation else "user")
         or run.on_behalf_of_user_id != identity.credential_subject_user_id
         or run.resource_owner_user_id != identity.agent_owner_user_id
         or run.credential_subject_user_id != identity.credential_subject_user_id
@@ -200,6 +223,8 @@ async def _resolve(
             await check_instruction_pin(db, assignment, lock_policy=local_only)
     context = RoomExecutionContext(
         issuer=_ISSUER,
+        automation_event_id=request.automation_event_id,
+        allowed_connection_ids=",".join(automation.allowed_credential_ids) if automation else None,
         org_id=state.actor.org_id,
         tenant_id=state.actor.tenant_id,
         user_id=state.actor.user_id,

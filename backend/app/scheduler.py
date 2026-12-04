@@ -879,6 +879,7 @@ async def recover_conversation_queue() -> None:
 
 
 async def recover_room_work() -> None:
+    from app.services.room_automation_scheduler import recover_room_schedules
     from app.services.room_collaboration_recovery import recover_collaboration_plans
     from app.services.room_peer_recovery import recover_parked_peer_children
     from app.services.room_work_command_recovery import recover_room_commands
@@ -892,6 +893,7 @@ async def recover_room_work() -> None:
         ("commands", recover_room_commands),
         ("peer children", recover_parked_peer_children),
         ("collaboration plans", recover_collaboration_plans),
+        ("room schedules", recover_room_schedules),
         ("waiting assignments", recover_waiting_room_assignments),
     ):
         try:

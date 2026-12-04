@@ -64,6 +64,7 @@ def include_app_routers(app: FastAPI) -> None:
         platform_tenant_usage,
         resource_permissions,
         resource_shares,
+        room_automations,
         room_commands,
         room_files,
         room_timeline,
@@ -177,6 +178,7 @@ def include_app_routers(app: FastAPI) -> None:
     app.include_router(rooms.router)
     app.include_router(room_timeline.router)
     app.include_router(room_files.router)
+    app.include_router(room_automations.router)
     app.include_router(room_commands.router)
     app.include_router(access_requests.router)
     app.include_router(notifications.router)

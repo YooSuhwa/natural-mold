@@ -424,7 +424,7 @@ async def reserve_room_run_budget(
         source is None
         or run.user_id != request.requester_user_id
         or run.agent_id != assignment.agent_id
-        or run.run_source != "CHAT"
+        or run.run_source != ("TRIGGER" if request.automation_event_id else "CHAT")
         or run.source != ("chat" if source in (ROOM_HANDOFF, ROOM_PEER_QUESTION) else source)
     ):
         raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})

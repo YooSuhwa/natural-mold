@@ -10,6 +10,7 @@ from sqlalchemy import JSON, String, and_, case, cast, column, func, literal, se
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.org_context import OrgContext
+from app.authz.room_physical_source import matches_room_source
 from app.authz.scoping import same_private_scope
 from app.conversation_gate import ROOM_OWNER_GENERATION
 from app.conversation_gate.room_text import room_text_commands_available
@@ -218,7 +219,7 @@ async def _candidates(
             run.owner_generation > 0,
             run.owner_token.is_not(None),
             run.cancel_requested_at.is_(None),
-            run.run_source == "CHAT",
+            matches_room_source(),
             run.metadata_json[ADMISSION_METADATA_KEY]["surface"].as_string() == "room_text",
             run.conversation_id == physical.conversation_id,
             run.user_id == request.requester_user_id,
