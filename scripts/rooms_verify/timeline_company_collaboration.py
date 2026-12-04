@@ -66,16 +66,24 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                 json={"agent_id": str(agent), "role": role},
             )
         runs = {}
-        for product, text, agents in [
+        for case, product, text, agents in [
             (
+                "opinions",
                 "opinions",
                 "조사 담당자와 검토 담당자에게 각자 의견을 하나씩 받아 줘.",
                 [fx.agent_a, fx.agent_b],
             ),
             (
                 "synthesis",
+                "synthesis",
                 "조사 담당자가 근거를 조사하고 작성 담당자가 그 공개 결과를 취합해 최종본 하나를 작성해 줘.",
                 [fx.agent_a, fx.agent_c],
+            ),
+            (
+                "sequential_review",
+                "synthesis",
+                "조사 담당자가 근거를 조사하고 작성 담당자가 그 결과로 초안을 쓴 뒤 검토 담당자가 검토한 최종본 하나만 줘.",
+                [fx.agent_a, fx.agent_c, fx.agent_b],
             ),
         ]:
             body = command_input(
@@ -113,19 +121,26 @@ async def verify(fx: WorkFixture, stack: TimelineStack, folder: Path) -> dict:
                         )
                         if root.plan_state == "completed":
                             assert (
-                                len(attempts) == 2
+                                len(attempts) == len(agents)
                                 and {a.agent_id for a in attempts} == set(agents)
                                 and all(a.status == "completed" for a in attempts)
                             )
                             assert sum(a.is_current for a in attempts) == (
                                 2 if product == "opinions" else 1
                             )
-                            runs[product] = await db.scalar(
+                            runs[case] = await db.scalar(
                                 select(func.count())
                                 .select_from(RoomAssignmentRun)
                                 .where(RoomAssignmentRun.request_id == root_id)
                             )
-                            assert runs[product] == 2
+                            assert runs[case] == len(agents)
+                            if product == "synthesis":
+                                assert [
+                                    row.agent_id
+                                    for row in sorted(
+                                        attempts, key=lambda a: a.attempt_no
+                                    )
+                                ] == agents
                             calls = (
                                 await db.scalars(
                                     select(RoomRouterCall).where(
