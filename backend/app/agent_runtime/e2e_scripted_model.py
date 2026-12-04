@@ -1042,6 +1042,16 @@ class E2EScriptedChatModel(BaseChatModel):
         if skill_eval_response is not None:
             return ChatResult(generations=[ChatGeneration(message=skill_eval_response)])
         human_text = self._latest_human_text(messages)
+        sample = re.search(r"E2E_ROOM_HANDOFF_SAMPLE ([1-9])", human_text)
+        if sample:
+            answer = f"Evidence item {sample.group(1)}."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
+        if "Evidence item " in human_text:
+            numbers = sorted(set(re.findall(r"Evidence item ([1-9])\.", human_text)))
+            step = re.search(r"Review pass (\d+)", human_text)
+            stage = int(step.group(1)) + 1 if step else 1
+            answer = " ".join(f"Evidence item {n}." for n in numbers) + f" Review pass {stage}."
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content=answer))])
         peer = re.search(
             r"E2E_ROOM_PEER_DELEGATE ([0-9a-f-]{36})(?: (ALPHA|BETA|UNAVAILABLE|LIMIT))?"
             r"(?: VIA ([0-9a-f-]{36}))?",

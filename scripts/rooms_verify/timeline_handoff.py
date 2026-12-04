@@ -39,6 +39,24 @@ async def completed(fx: WorkFixture, assignment_id: UUID) -> RoomAssignmentResul
             await asyncio.sleep(0.4)
 
 
+async def successor_for(fx: WorkFixture, start: dict) -> UUID:
+    async with asyncio.timeout(100):
+        while True:
+            async with fx.db() as db:
+                control = (
+                    await db.scalars(
+                        select(RoomWorkCommand).where(
+                            RoomWorkCommand.client_request_id
+                            == UUID(start["forwardedProps"]["moldy"]["clientRequestId"])
+                        )
+                    )
+                ).one()
+                if control.status == "applied" and control.result_assignment_id:
+                    return control.result_assignment_id
+                assert control.status in {"ready", "stopping"}, control.status
+            await asyncio.sleep(0.4)
+
+
 async def verify(
     fx: WorkFixture, stack: TimelineStack, folder: Path, *, browser: bool = False
 ) -> dict:
@@ -93,24 +111,7 @@ async def verify(
         repeated, _ = await command(replay, fx.room_id, start)
         assert admitted == repeated
         assert admitted["workStatus"] in {"applied", "stopping"}
-        async with asyncio.timeout(100):
-            while True:
-                async with fx.db() as db:
-                    control = (
-                        await db.scalars(
-                            select(RoomWorkCommand).where(
-                                RoomWorkCommand.client_request_id
-                                == UUID(
-                                    start["forwardedProps"]["moldy"]["clientRequestId"]
-                                )
-                            )
-                        )
-                    ).one()
-                    if control.status == "applied" and control.result_assignment_id:
-                        successor = control.result_assignment_id
-                        break
-                    assert control.status in {"ready", "stopping"}, control.status
-                await asyncio.sleep(0.4)
+        successor = await successor_for(fx, start)
         assert successor != parent
         final = await completed(fx, successor)
         async with fx.db() as db:
