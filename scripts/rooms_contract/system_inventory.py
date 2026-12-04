@@ -349,6 +349,11 @@ ENTRIES = {
         "approval", "room_context_for_approval room_checkpoint_interrupts peer_wait_reason "
         "current_peer_question checked_message_text", "Only the requester can inspect the pending peer call.",
     ),
+    "services.room_peer_transcript.peer_transcript": (
+        "approval", "room_policy_semantic_digest checked_peer_source authorize_result_preview "
+        "resolve_public_result_reply checked_message_text",
+        "Recheck the original question and only expose a reply in its authorized result scope.",
+    ),
     "services.room_peer_summary.peer_exchanges": (
         "approval", "load_room_work_actor assignment_detail_authority assignment_policy_current "
         "public_peer_origin", "Expose exchange metadata only within its admitted and current audience.",

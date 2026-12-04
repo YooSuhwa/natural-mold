@@ -268,13 +268,21 @@ function RoomTaskCards({
               data-room-peer-exchange={exchange.id}
               className="grid gap-1 text-sm"
             >
-              <p>{t('peerAsked', { sender: name, recipient })}</p>
-              {exchange.question && (
-                <p className="whitespace-pre-wrap wrap-anywhere">{exchange.question}</p>
-              )}
-              {exchange.replied && <p>{t('peerReplied', { sender: name, recipient })}</p>}
-              {exchange.reply && (
-                <p className="whitespace-pre-wrap wrap-anywhere">{exchange.reply}</p>
+              <p
+                className={foldPeerExchanges ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-1'}
+              >
+                {t('peerAsked', { sender: name, recipient })}
+                {exchange.question && <> · {exchange.question}</>}
+              </p>
+              {exchange.replied && (
+                <p
+                  className={
+                    foldPeerExchanges ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-1'
+                  }
+                >
+                  {t('peerReplied', { sender: name, recipient })}
+                  {exchange.reply && <> · {exchange.reply}</>}
+                </p>
               )}
               {detailId && onOpenAssignment && (
                 <Button
