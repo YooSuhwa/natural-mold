@@ -46,7 +46,8 @@ async def advance_plan(
     run = verdict["plan_run"]
     scope = await timeline_scope(db, actor, room_id=room_id, authz=authz)
     if (
-        room.work_generation != run["generation"]
+        request.routing_disposition != "open"
+        or room.work_generation != run["generation"]
         or not scope.writable
         or scope.period_id != request.member_period_id
         or "can_request" not in scope.permissions
@@ -90,6 +91,32 @@ async def advance_plan(
                 },
             }
             return
+    if index < len(plan.parallel):
+        step = steps[index]
+        if await participant_pin(db, actor, request, step.agent_id, authz) != run["pins"].get(
+            str(step.agent_id)
+        ):
+            raise stale()
+        task_id = uuid5(request.id, "unassigned" if index == 0 else f"plan-task:{index}")
+        command = RoomAssign.model_validate(
+            {
+                "operation": "room_assign",
+                "taskId": task_id,
+                "expectedAssignmentId": None,
+                "agentId": step.agent_id,
+                "clientRequestId": uuid5(request.id, f"plan-step:{index}"),
+            }
+        )
+        receipt = await execute_task_control(
+            db, actor, room_id, command, authz=authz, plan_step=index
+        )
+        if receipt.get("workStatus") != "applied" or not receipt.get("assignmentId"):
+            raise stale()
+        request.routing_verdict = {
+            **(request.routing_verdict or verdict),
+            "plan_run": {**run, "attempts": [*run["attempts"], str(receipt["assignmentId"])]},
+        }
+        return
     active = attempts if len(attempts) == len(plan.parallel) else attempts[-1:]
     parents = list(
         (

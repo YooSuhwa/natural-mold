@@ -195,6 +195,20 @@ async def route_request(
     if catalog is None:
         await db.commit()
         return
+    collaboration = settings.rooms_evaluated_routing_profiles.get(
+        actor.tenant_id
+    ) == routing_profile(system, collaboration=True)
+    if collaboration:
+        from app.services.room_collaboration import company_candidates
+
+        candidates = await company_candidates(db, actor, candidates)
+        if len(candidates) < 2:
+            request.routing_verdict = _verdict(
+                ModelResult("clarify", "ambiguous" if candidates else "no_candidate"), scope
+            )
+            await db.commit()
+            return
+        tasks = {t: value for t, value in tasks.items() if value[0] in {p.id for p in candidates}}
     request_id = request.id
     call_id = uuid5(request_id, "routing")
     try:
@@ -215,12 +229,8 @@ async def route_request(
     await db.commit()
     if not reserved:
         return
-    collaboration = False
     start = time.monotonic()
     try:
-        collaboration = settings.rooms_evaluated_routing_profiles.get(
-            actor.tenant_id
-        ) == routing_profile(system, collaboration=True)
         if collaboration:
             result = await ask_router(system, text, candidates, tasks, collaboration=True)
         else:

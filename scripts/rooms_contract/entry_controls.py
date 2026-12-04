@@ -85,6 +85,7 @@ COMMAND_FIELDS = {
         "fileVersionIds",
         "resultFileFormat",
         "requestAgent",
+        "aggregateAgentId",
         "builderReturnSessionId",
     },
     "room_close_request": _COMMON | {"taskId", "decision"},

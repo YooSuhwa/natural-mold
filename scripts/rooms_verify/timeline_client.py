@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -24,7 +25,9 @@ def command_input(
         "state": {},
         "tools": [],
         "context": [],
-        "forwardedProps": {"moldy": {"operation": operation, "clientRequestId": key, **fields}},
+        "forwardedProps": {
+            "moldy": {"operation": operation, "clientRequestId": key, **fields}
+        },
     }
 
 
@@ -48,18 +51,40 @@ async def command(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     path = f"/api/rooms/{room_id}/commands"
     async with client.stream("POST", path, json=payload) as response:
-        if response.status_code != 200 or "text/event-stream" not in response.headers.get(
-            "content-type", ""
+        if (
+            response.status_code != 200
+            or "text/event-stream" not in response.headers.get("content-type", "")
         ):
+            await response.aread()
+            try:
+                body = response.json()
+            except ValueError:
+                body = {}
+            issue = (
+                body.get("error") or body.get("detail")
+                if isinstance(body, dict)
+                else None
+            )
+            code = issue.get("code") if isinstance(issue, dict) else None
+            safe_code = (
+                code
+                if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", code)
+                else "unknown"
+            )
             raise AssertionError(
-                f"Room command returned HTTP {response.status_code} without its event stream"
+                f"Room command returned HTTP {response.status_code} ({safe_code}) without its event stream"
             )
         events = [frame async for frame in frames(response)]
     if [e["type"] for e in events] != ["RUN_STARTED", "CUSTOM", "RUN_FINISHED"]:
-        raise AssertionError("Room command did not return the expected three-frame receipt")
+        raise AssertionError(
+            "Room command did not return the expected three-frame receipt"
+        )
     first, event, last = events
     for boundary in (first, last):
-        if (boundary["runId"], boundary["threadId"]) != (payload["runId"], payload["threadId"]):
+        if (boundary["runId"], boundary["threadId"]) != (
+            payload["runId"],
+            payload["threadId"],
+        ):
             raise AssertionError("Command receipt changed control run or room")
     value = event["value"]
     args = payload["forwardedProps"]["moldy"]
@@ -100,13 +125,20 @@ class Observation:
         self.received: list[dict] = []
         self.cursor: str | None = None
 
-    async def read_until(self, predicate: Callable[[dict], bool], seconds: float = 15.0) -> dict:
+    async def read_until(
+        self, predicate: Callable[[dict], bool], seconds: float = 15.0
+    ) -> dict:
         async with asyncio.timeout(seconds):
             async for frame in self.frames:
                 self.received.append(frame)
-                if frame["type"] == "CUSTOM" and frame.get("name") == "moldy.room.cursor":
+                if (
+                    frame["type"] == "CUSTOM"
+                    and frame.get("name") == "moldy.room.cursor"
+                ):
                     value = frame["value"]
-                    if value.get("roomId") != str(self.room_id) or not value.get("cursor"):
+                    if value.get("roomId") != str(self.room_id) or not value.get(
+                        "cursor"
+                    ):
                         raise AssertionError("Unexpected Room cursor scope")
                     self.cursor = value["cursor"]
                 if predicate(frame):
@@ -116,7 +148,11 @@ class Observation:
 
 @asynccontextmanager
 async def observe(
-    client: httpx.AsyncClient, room_id: UUID, *, after: str | None = None, tag: str | None = None
+    client: httpx.AsyncClient,
+    room_id: UUID,
+    *,
+    after: str | None = None,
+    tag: str | None = None,
 ) -> AsyncIterator[Observation]:
     headers = {"x-rooms-probe-reader": tag} if tag else {}
     async with client.stream(
@@ -127,9 +163,13 @@ async def observe(
         timeout=httpx.Timeout(15, read=None),
     ) as response:
         if response.status_code != 200:
-            raise AssertionError(f"Room observation returned HTTP {response.status_code}")
+            raise AssertionError(
+                f"Room observation returned HTTP {response.status_code}"
+            )
         if "no-store" not in response.headers.get("cache-control", ""):
-            raise AssertionError("Room observation may not be retained by shared caches")
+            raise AssertionError(
+                "Room observation may not be retained by shared caches"
+            )
         stream = Observation(response, room_id)
         first = await stream.read_until(lambda _: True)
         if (first["type"], first.get("threadId")) != ("RUN_STARTED", str(room_id)):

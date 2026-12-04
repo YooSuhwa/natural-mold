@@ -316,7 +316,7 @@ async def apply_message(
         "messageVersion": revision.version,
         "threadId": str(message.thread_id),
     }
-    if isinstance(command, RoomPost) and command.request_agent:
+    if isinstance(command, RoomPost) and (command.request_agent or command.aggregate_agent_id):
         request = await create_room_request(db, actor, message, access.period_id)
         request.routing_disposition = "open"
         task = RoomTask(
@@ -328,8 +328,14 @@ async def apply_message(
         )
         db.add(task)
         await db.flush()
+        if command.aggregate_agent_id:
+            from app.services.room_collaboration import start_direct_synthesis
+
+            await start_direct_synthesis(
+                db, actor, authz, access.room, request, task.id, agents, command.aggregate_agent_id
+            )
         result.update(requestId=str(request.id), taskId=str(task.id))
-    if isinstance(command, RoomPost) and agents:
+    if isinstance(command, RoomPost) and agents and command.aggregate_agent_id is None:
         request = await admit_room_request(
             db, actor, message_id=message.id, agent_ids=agents, authz=authz
         )

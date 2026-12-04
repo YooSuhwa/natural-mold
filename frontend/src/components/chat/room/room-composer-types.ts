@@ -21,6 +21,7 @@ export interface RoomPostDraft {
   clientRequestId: string
   text: string
   requestAgent?: true
+  aggregateAgentId?: string
   audience: 'room' | 'humans'
   recipientIds: { kind: 'user' | 'agent'; id: string }[]
   fileVersionIds: string[]

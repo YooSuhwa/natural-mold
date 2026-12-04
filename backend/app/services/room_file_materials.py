@@ -14,7 +14,7 @@ from app.authz.room_execution_scope import recheck_room_execution
 from app.authz.service import AuthzService
 from app.exceptions import AppError
 from app.models.room_file import RoomMessageFile, RoomMessageFileOutput
-from app.models.room_work import RoomAssignment
+from app.models.room_work import RoomAssignment, RoomRequest
 from app.services.room_file_publications import file_content, visible_file_ids
 
 FileFormat = Literal["text", "markdown"]
@@ -290,15 +290,27 @@ async def message_file_output_format(
 async def result_file_format_for_row(
     db: AsyncSession, *, assignment: RoomAssignment
 ) -> FileFormat | None:
-    if assignment.input_message_id is None or assignment.input_version is None:
+    message_id, version = assignment.input_message_id, assignment.input_version
+    request = await db.get(RoomRequest, assignment.request_id)
+    if request and request.plan_state is not None:
+        from app.schemas.room_collaboration import RoomCollaborationPlan
+        from app.services.room_collaboration import planned_step
+
+        step = await planned_step(db, request.id, assignment.id)
+        if step:
+            plan = RoomCollaborationPlan.model_validate((request.routing_verdict or {}).get("plan"))
+            if plan.following and step != plan.following[-1]:
+                return None
+            message_id, version = request.message_id, request.input_version
+    if message_id is None or version is None:
         return None
     row = await db.scalar(
         select(RoomMessageFileOutput.result_file_format).where(
             RoomMessageFileOutput.room_id == assignment.room_id,
             RoomMessageFileOutput.tenant_id == assignment.tenant_id,
             RoomMessageFileOutput.org_id == assignment.org_id,
-            RoomMessageFileOutput.message_id == assignment.input_message_id,
-            RoomMessageFileOutput.message_version == assignment.input_version,
+            RoomMessageFileOutput.message_id == message_id,
+            RoomMessageFileOutput.message_version == version,
         )
     )
     return cast("FileFormat | None", row)

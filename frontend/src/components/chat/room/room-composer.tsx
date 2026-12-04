@@ -102,6 +102,7 @@ export function RoomComposer({
   const [error, setError] = useState<ReturnType<typeof postError> | 'resultUnavailable' | null>(
     null,
   )
+  const [aggregateAgent, setAggregateAgent] = useState('')
   const [format, setFormat] = useState<RoomOutputFormat>('none')
   const input = useRef<HTMLTextAreaElement>(null)
   const mounted = useRef(true)
@@ -148,6 +149,11 @@ export function RoomComposer({
     (entry) => !byId.has(selectionKey(entry)) || byId.get(selectionKey(entry))?.disabled,
   )
 
+  const directAgents = selected.filter((entry) => entry.kind === 'agent')
+  const canAggregate = !humansOnly && directAgents.length >= 2 && directAgents.length <= 8
+  const aggregate =
+    canAggregate && directAgents.some((p) => p.id === aggregateAgent) ? aggregateAgent : ''
+  if (connected && aggregateAgent && !aggregate) setAggregateAgent('')
   const canSelectFormat =
     files !== undefined &&
     !humansOnly &&
@@ -163,6 +169,7 @@ export function RoomComposer({
     text,
     ...(mayRequest && destination === 'request' && { requestAgent: true as const }),
     recipientIds,
+    ...(aggregate ? { aggregateAgentId: aggregate } : {}),
     fileVersionIds,
     audience: humansOnly ? 'humans' : 'room',
     replyToMessageId: replyTo?.id ?? null,
@@ -463,6 +470,24 @@ export function RoomComposer({
           >
             {t('requestAgent')}
           </Button>
+        )}
+        {canAggregate && (
+          <label className="flex items-center gap-2 text-sm">
+            {t('outputOwner')}
+            <select
+              value={aggregate}
+              disabled={sending}
+              onChange={(e) => setAggregateAgent(e.target.value)}
+              className="rounded-md border bg-background px-2 py-1"
+            >
+              <option value="">{t('separateOutputs')}</option>
+              {directAgents.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {byId.get(selectionKey(agent))?.label}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         {canSelectFormat && (
           <RoomOutputFormatPicker

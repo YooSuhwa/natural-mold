@@ -314,7 +314,7 @@ async def execute_task_control(
         ).get("candidate") != str(command.agent_id):
             raise stale()
         scope = await timeline_scope(db, actor, room_id=room_id, authz=authz or current_authz())
-        started = await start_plan(
+        await start_plan(
             db,
             actor,
             authz or current_authz(),
@@ -326,8 +326,7 @@ async def execute_task_control(
         )
         return {
             "taskId": str(target.task_id),
-            "workStatus": "applied",
-            "assignmentId": started["assignmentId"],
+            "workStatus": "waiting",
         }
     if task_control_starts_work(command) and not isinstance(command, RoomRetry):
         await _check_control_source(db, actor, target, command, authz)

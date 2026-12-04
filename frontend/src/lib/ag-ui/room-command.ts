@@ -33,6 +33,7 @@ const commandSchema = z.discriminatedUnion('operation', [
     .strictObject({
       operation: z.literal('room_post'),
       requestAgent: z.boolean().optional(),
+      aggregateAgentId: id.optional(),
       builderReturnSessionId: id.optional(),
       text: body,
       recipientIds: z.array(recipient).max(ROOM_POST_LIMITS.recipients).optional(),
@@ -40,6 +41,16 @@ const commandSchema = z.discriminatedUnion('operation', [
       audience: z.enum(['room', 'humans']).optional(),
       fileVersionIds: fileVersionIds(ROOM_POST_LIMITS.files),
       resultFileFormat: z.enum(['text', 'markdown']).nullable().optional(),
+    })
+    .refine(({ aggregateAgentId, recipientIds = [], audience }) => {
+      if (!aggregateAgentId) return true
+      const agents = recipientIds.filter((entry) => entry.kind === 'agent')
+      return (
+        audience !== 'humans' &&
+        agents.length >= 2 &&
+        agents.length <= 8 &&
+        agents.some((entry) => entry.id === aggregateAgentId)
+      )
     })
     .refine(
       (post) =>
@@ -254,17 +265,25 @@ function matchesTarget(command: RoomCommand, receipt: RoomCommandReceipt): boole
       const agents =
         command.recipientIds?.filter((recipient) => recipient.kind === 'agent').length ?? 0
       const assignments = receipt.assignmentIds
-      const correctTargets = command.requestAgent
-        ? receipt.requestId !== undefined &&
+      const correctTargets = command.aggregateAgentId
+        ? agents >= 2 &&
+          command.recipientIds?.some(
+            (p) => p.kind === 'agent' && p.id === command.aggregateAgentId,
+          ) &&
+          receipt.requestId !== undefined &&
           receipt.taskId !== undefined &&
           assignments === undefined
-        : agents === 0
-          ? receipt.requestId === undefined &&
-            receipt.taskId === undefined &&
+        : command.requestAgent
+          ? receipt.requestId !== undefined &&
+            receipt.taskId !== undefined &&
             assignments === undefined
-          : receipt.requestId !== undefined &&
-            assignments?.length === agents &&
-            new Set(assignments).size === agents
+          : agents === 0
+            ? receipt.requestId === undefined &&
+              receipt.taskId === undefined &&
+              assignments === undefined
+            : receipt.requestId !== undefined &&
+              assignments?.length === agents &&
+              new Set(assignments).size === agents
       return (
         correctTargets &&
         receipt.messageVersion === 1 &&

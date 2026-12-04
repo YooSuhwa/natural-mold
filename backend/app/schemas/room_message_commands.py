@@ -20,6 +20,9 @@ class RoomRecipient(BaseModel):
 class RoomPost(RoomCommandBase):
     operation: Literal["room_post"]
     text: RoomBody
+    aggregate_agent_id: UUID | None = Field(
+        default=None, alias="aggregateAgentId", exclude_if=lambda value: value is None
+    )
     builder_return_session_id: UUID | None = Field(default=None, alias="builderReturnSessionId")
     request_agent: bool = Field(default=False, strict=True, alias="requestAgent")
     audience: Literal["room", "humans"] = "room"
@@ -37,6 +40,14 @@ class RoomPost(RoomCommandBase):
 
     @model_validator(mode="after")
     def check_recipients(self) -> Self:
+        if self.aggregate_agent_id is not None:
+            agents = {recipient.id for recipient in self.recipient_ids if recipient.kind == "agent"}
+            if (
+                not 2 <= len(agents) <= 8
+                or self.aggregate_agent_id not in agents
+                or self.audience != "room"
+            ):
+                raise ValueError("Synthesis requires a final agent among the selected agents")
         if self.builder_return_session_id and (
             self.audience != "room"
             or self.request_agent

@@ -18,8 +18,8 @@ from app.models.organization import Tenant
 from app.models.room import Room
 from app.models.room_work import RoomAssignment, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
+from app.schemas.room_authors import RoomRosterEntry
 from app.schemas.room_collaboration import RoomCollaborationPlan, RoomPlanStep
-from app.services.room_task_controls import RoomAssign, execute_task_control
 from app.services.room_timeline_scope import RoomTimelineScope
 from app.services.room_work_budget import check_assignment_budget
 from app.services.room_work_command_scope import stale
@@ -80,6 +80,21 @@ async def planned_step(
     return checked_step(request, receipt)
 
 
+async def company_candidates(
+    db: AsyncSession, actor: OrgContext, candidates: list[RoomRosterEntry]
+) -> list[RoomRosterEntry]:
+    settings = await db.scalar(select(Tenant.settings).where(Tenant.id == actor.tenant_id))
+    refs = [(entry, agent_ref(entry.id, entry.display_name)) for entry in candidates]
+    policy = await tool_risk_from_settings(
+        db, actor.tenant_id, settings, resource_key=(DELEGATION.key, *(ref.key for _, ref in refs))
+    )
+    if policy is None:
+        return candidates
+    if policy.switched_off(DELEGATION):
+        return []
+    return [entry for entry, ref in refs if not policy.switched_off(ref)]
+
+
 async def participant_pin(
     db: AsyncSession, actor: OrgContext, request: RoomRequest, agent_id: UUID, authz: AuthzService
 ) -> str:
@@ -108,7 +123,7 @@ async def start_plan(
     scope: RoomTimelineScope,
     *,
     automatic: bool,
-) -> dict[str, object]:
+) -> None:
     from app.services.room_routing_choices import pending_request
     from app.services.room_timeline_messages import routing_request_text
 
@@ -124,7 +139,8 @@ async def start_plan(
         or verdict.get("visibility") != scope.visibility_digest
         or not verdict.get("plan")
         or task_id != uuid5(request.id, "unassigned")
-        or not await routing_request_text(db, scope, request.message_id, request.input_version)
+        or not verdict.get("direct")
+        and not await routing_request_text(db, scope, request.message_id, request.input_version)
     ):
         raise stale()
     plan = RoomCollaborationPlan.model_validate(verdict["plan"])
@@ -155,47 +171,60 @@ async def start_plan(
             "automatic": automatic,
         },
     }
-    work = []
-    for index, step in enumerate(plan.parallel):
-        task = task_id if index == 0 else uuid5(request.id, f"plan-task:{index}")
-        if index:
-            db.add(
-                RoomTask(
-                    id=task,
-                    room_id=room.id,
-                    tenant_id=actor.tenant_id,
-                    org_id=actor.org_id,
-                    request_id=request.id,
-                )
+    # Each physical admission takes its own transaction-scoped execution proof.
+    # Persist all independent task identities before a worker can start any of them.
+    for index in range(1, len(plan.parallel)):
+        db.add(
+            RoomTask(
+                id=uuid5(request.id, f"plan-task:{index}"),
+                room_id=room.id,
+                tenant_id=actor.tenant_id,
+                org_id=actor.org_id,
+                request_id=request.id,
             )
-        await db.flush()
-        command = RoomAssign.model_validate(
-            {
-                "operation": "room_assign",
-                "taskId": task,
-                "agentId": step.agent_id,
-                "expectedAssignmentId": None,
-                "clientRequestId": uuid5(request.id, f"plan-step:{index}"),
-            }
         )
-        receipt = await execute_task_control(
-            db, actor, room.id, command, authz=authz, plan_step=index
-        )
-        if receipt.get("workStatus") != "applied" or not receipt.get("assignmentId"):
-            raise stale()
-        work.append(str(receipt["assignmentId"]))
+    await db.flush()
+
+
+async def start_direct_synthesis(
+    db: AsyncSession,
+    actor: OrgContext,
+    authz: AuthzService,
+    room: Room,
+    request: RoomRequest,
+    task_id: UUID,
+    selected: list[UUID],
+    final_agent: UUID,
+) -> None:
+    from app.models.room_work import RoomMessage
+    from app.services.room_timeline_scope import timeline_scope
+
+    message = await db.get_one(RoomMessage, request.message_id)
+    declared = {UUID(value) for value in message.target_agent_ids}
+    if (
+        final_agent not in declared
+        or len(declared) < 2
+        or declared != set(selected)
+        or request.room_id != message.room_id
+        or request.requester_user_id != actor.user_id
+    ):
+        raise room_not_found()
+    scope = await timeline_scope(db, actor, room_id=room.id, authz=authz)
+    plan = RoomCollaborationPlan(
+        product="synthesis",
+        parallel=tuple(
+            RoomPlanStep(agent_id=agent_id, purpose="investigate")
+            for agent_id in sorted(declared - {final_agent})
+        ),
+        following=(RoomPlanStep(agent_id=final_agent, purpose="aggregate"),),
+    )
     request.routing_verdict = {
-        **verdict,
-        "plan_run": {
-            "pins": pins,
-            "attempts": work,
-            "generation": room.work_generation,
-            "automatic": automatic,
-        },
+        "kind": "assign",
+        "reason": "mention",
+        "candidate": str(final_agent),
+        "direct": True,
+        "plan": plan.model_dump(mode="json"),
+        "visibility": scope.visibility_digest,
     }
-    return {
-        "requestId": str(request.id),
-        "taskId": str(task_id),
-        "assignmentId": work[0],
-        "assignmentIds": work,
-    }
+    await db.flush()
+    await start_plan(db, actor, authz, room, request, task_id, scope, automatic=False)
