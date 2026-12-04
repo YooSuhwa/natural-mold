@@ -114,6 +114,7 @@ class _AgentSource:
     owner_id: UUID
     name: str
     role: str
+    is_team_lead: bool
     available: bool
 
 
@@ -141,6 +142,7 @@ async def _roster(
             member.agent_owner_id_snapshot,
             member.agent_name_snapshot,
             member.role,
+            member.is_team_lead,
             available,
         )
         for member, available in members
@@ -185,6 +187,7 @@ async def participants(
                     "agent_id": agent.agent_id,
                     "display_name": name,
                     "role": agent.role,
+                    "is_team_lead": agent.available and agent.is_team_lead,
                     "availability": "available" if agent.available else "unavailable",
                 }
             )

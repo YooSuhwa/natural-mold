@@ -147,9 +147,10 @@ async def test_two_rooms_can_assign_distinct_roles_without_granting_agent_access
     assert {person.user_id for person in roster.humans} == {manager.user_id, viewer.user_id}
     assert all("email" not in person.model_dump() for person in roster.humans)
     reviewed, changed = await update_agent_role(
-        db, manager, room, runnable(), agent_id=agent.id, role="reviewer"
+        db, manager, room, runnable(), agent_id=agent.id, role="reviewer", is_team_lead=True
     )
-    assert changed and reviewed.role == "reviewer"
+    assert changed and reviewed.role == "reviewer" and reviewed.is_team_lead
+    assert not second_out.is_team_lead
     _, changed = await update_agent_role(
         db, manager, room, runnable(), agent_id=agent.id, role="reviewer"
     )
