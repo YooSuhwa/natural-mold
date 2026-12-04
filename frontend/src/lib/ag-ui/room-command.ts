@@ -98,6 +98,13 @@ const commandSchema = z.discriminatedUnion('operation', [
   }),
   z.strictObject({
     operation: z.literal('room_assign'),
+    handoff: z
+      .strictObject({
+        resultId: id,
+        version: z.number().int().positive(),
+        purpose: z.enum(['investigate', 'draft', 'review', 'aggregate']),
+      })
+      .optional(),
     taskId: id,
     expectedAssignmentId: id.nullable(),
     agentId: id,

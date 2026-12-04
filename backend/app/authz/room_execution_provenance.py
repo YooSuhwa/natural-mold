@@ -15,7 +15,7 @@ from app.authz.room_execution_wait import (
     load_room_question_wait,
     require_room_answer_receipt,
 )
-from app.authz.room_peer_sender import ROOM_PEER_QUESTION, peer_sender
+from app.authz.room_peer_sender import ROOM_HANDOFF, ROOM_PEER_QUESTION, handoff_sender, peer_sender
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, verified_control_version
 from app.guardrails.pinning import ADMISSION_METADATA_KEY
 from app.models.approval_request import ApprovalRequest
@@ -146,7 +146,7 @@ async def _input(db: AsyncSession, input_id: UUID) -> ConversationRunInput:
 async def _delivery(db: AsyncSession, queued: ConversationRunInput) -> RoomDelivery:
     d = RoomDelivery
     if (
-        queued.source not in ("chat", ROOM_PEER_QUESTION)
+        queued.source not in ("chat", ROOM_PEER_QUESTION, ROOM_HANDOFF)
         or queued.client_request_id != f"room:{queued.id}"
     ):
         raise room_not_found()
@@ -174,8 +174,9 @@ async def _delivery(db: AsyncSession, queued: ConversationRunInput) -> RoomDeliv
     row = await db.scalar(query)
     if row is None:
         raise room_not_found()
-    if queued.source == ROOM_PEER_QUESTION:
-        sender = await peer_sender(db, row.assignment_id, row.room_id)
+    if queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF):
+        resolve_sender = handoff_sender if queued.source == ROOM_HANDOFF else peer_sender
+        sender = await resolve_sender(db, row.assignment_id, row.room_id)
         if sender is None or (
             queued.sender_task_id,
             queued.sender_run_id,

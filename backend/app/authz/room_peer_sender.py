@@ -7,9 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.room_peer_delegation import RoomPeerDelegation
+from app.models.room_result import RoomAssignmentResult
+from app.models.room_work import RoomAssignment
 from app.models.room_work_execution import RoomAssignmentRun
 
 ROOM_PEER_QUESTION = "room_peer_question"
+ROOM_HANDOFF = "room_handoff"
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +20,7 @@ class RoomPeerSender:
     task_id: UUID
     run_id: UUID
     conversation_id: UUID
+    source: str = ROOM_PEER_QUESTION
 
 
 async def peer_sender(db: AsyncSession, child_id: UUID, room_id: UUID) -> RoomPeerSender | None:
@@ -38,3 +42,34 @@ async def peer_sender(db: AsyncSession, child_id: UUID, room_id: UUID) -> RoomPe
         )
     ).one_or_none()
     return RoomPeerSender(*row) if row is not None else None
+
+
+async def handoff_sender(
+    db: AsyncSession, assignment_id: UUID, room_id: UUID
+) -> RoomPeerSender | None:
+    from app.schemas.room_handoff import RoomHandoff
+    from app.services.room_handoffs import handoff_command
+
+    assignment = await db.get(RoomAssignment, assignment_id)
+    if assignment is None or assignment.room_id != room_id:
+        return None
+    command = await handoff_command(db, assignment)
+    if command is None:
+        return None
+    ref = RoomHandoff.model_validate(command.snapshot["handoff"])
+    result = await db.scalar(
+        select(RoomAssignmentResult).where(
+            RoomAssignmentResult.id == ref.result_id,
+            RoomAssignmentResult.version == ref.version,
+            RoomAssignmentResult.assignment_id == command.expected_assignment_id,
+            RoomAssignmentResult.room_id == room_id,
+            RoomAssignmentResult.request_id == assignment.request_id,
+            RoomAssignmentResult.tenant_id == assignment.tenant_id,
+            RoomAssignmentResult.org_id == assignment.org_id,
+        )
+    )
+    return (
+        RoomPeerSender(assignment.task_id, result.run_id, result.conversation_id, ROOM_HANDOFF)
+        if result
+        else None
+    )

@@ -180,6 +180,11 @@ async def _resolve(
         if (before_model or before_tool) and assignment.input_version is None:
             from app.services.room_peer_child import recheck_peer_child
 
+            if assignment.attempt_no > 1:
+                from app.services.room_handoffs import handoff_command, handoff_input
+
+                if (command := await handoff_command(db, assignment)) is not None:
+                    await handoff_input(db, requester, assignment, command, service)
             await recheck_peer_child(db, requester, assignment, service)
         await check_room_call_budget(
             db,

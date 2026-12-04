@@ -15,7 +15,7 @@ from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_context import OrgContext
 from app.authz.room_access import rooms_multiplayer
 from app.authz.room_execution_context import RoomExecutionContext
-from app.authz.room_peer_sender import ROOM_PEER_QUESTION, RoomPeerSender
+from app.authz.room_peer_sender import RoomPeerSender
 from app.authz.room_work_provenance_scope import room_execution_period
 from app.authz.service import AuthzService
 from app.conversation_gate.admission_versions import recheck_policy_dependencies
@@ -370,6 +370,12 @@ async def assignment_message_policy(
     """Recheck the frozen input and consent for this target under the room lock."""
     if assignment.input_message_id is not None and assignment.input_message_id != message.id:
         raise GateRejected(GateReason.INVALID_ADMISSION)
+    if assignment.attempt_no > 1 and assignment.input_version is None:
+        from app.services.room_handoffs import handoff_command, handoff_input
+
+        if (command := await handoff_command(db, assignment)) is not None:
+            checked = await handoff_input(db, actor, assignment, command, authz)
+            return checked.policy, command.id, checked.source
     if task.initial_room_agent_id is None and assignment.input_version is None:
         from app.services.room_peer_child import peer_execution_text
 
@@ -575,7 +581,7 @@ def _check_stored_input(
         or row.user_id != context.user_id
         or row.agent_id != context.agent_id
         or row.client_request_id != f"room:{row.id}"
-        or row.source != (ROOM_PEER_QUESTION if value.sender else "chat")
+        or row.source != (value.sender.source if value.sender else "chat")
         or row.delivery_key != value.delivery.delivery_key
         or row.sender_task_id != (value.sender.task_id if value.sender else context.task_id)
         or row.input_payload != value.payload
@@ -645,7 +651,7 @@ async def record_room_input(
         user_id=context.user_id,
         agent_id=context.agent_id,
         client_request_id=f"room:{delivery_id}",
-        source=ROOM_PEER_QUESTION if value.sender else "chat",
+        source=value.sender.source if value.sender else "chat",
         status="pending",
         priority=0,
         position=(last or 0) + 1,

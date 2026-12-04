@@ -21,6 +21,7 @@ from app.models.room_journal import RoomMessageVersion
 from app.models.room_work import RoomAssignment, RoomMessage, RoomRequest, RoomTask
 from app.models.room_work_command import RoomWorkCommand
 from app.schemas.room_command_base import RoomCommandBase
+from app.schemas.room_handoff import RoomHandoff
 from app.services.room_work_command_scope import stale
 from app.services.room_work_commands import Operation, apply_room_work_command
 
@@ -45,6 +46,7 @@ class _TaskTarget(RoomCommandBase):
 class RoomAssign(_TaskTarget):
     operation: Literal["room_assign"]
     agent_id: UUID = Field(alias="agentId")
+    handoff: RoomHandoff | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RoomConfirm(_TaskTarget):
@@ -146,6 +148,12 @@ async def authorize_task_control(
     post = await require_room_work_audience(
         db, actor, room_id, RoomPostAudience(request.message_id), authz=authz
     )
+    if (
+        isinstance(command, RoomAssign)
+        and command.handoff is not None
+        and (attempt_id is None or actor.user_id != request.requester_user_id)
+    ):
+        raise room_not_found()
     requester = actor
     if request.requester_user_id == actor.user_id:
         if post.member_period_id != request.member_period_id:
@@ -215,6 +223,22 @@ async def _check_control_source(
     request = target.request
     if target.agent_id is None:
         raise room_not_found()
+    if isinstance(command, RoomAssign) and command.handoff is not None:
+        from app.services.room_handoffs import checked_handoff
+
+        if target.attempt_id is None:
+            raise room_not_found()
+        previous = await db.get_one(RoomAssignment, target.attempt_id)
+        await checked_handoff(
+            db,
+            target.requester,
+            request,
+            previous,
+            command.agent_id,
+            command.handoff,
+            authz or current_authz(),
+        )
+        return
     source = await db.scalar(
         select(RoomMessage)
         .join(
@@ -275,6 +299,7 @@ async def execute_task_control(
         operation=_operation(command),
         client_request_id=command.client_request_id,
         target_agent_id=command.agent_id if isinstance(command, RoomAssign) else None,
+        handoff=command.handoff if isinstance(command, RoomAssign) else None,
         proposal_id=command.proposal_id if isinstance(command, RoomDecideAssignment) else None,
         input_message_id=command.message_id if isinstance(command, RoomRetry) else None,
         input_version=command.expected_version if isinstance(command, RoomRetry) else None,

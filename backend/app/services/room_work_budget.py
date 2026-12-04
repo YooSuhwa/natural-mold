@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import feature_settings as features
 from app.authz.org_context import OrgContext
 from app.authz.organization_execution_gateway import lock_room_command, room_command_held
-from app.authz.room_peer_sender import ROOM_PEER_QUESTION
+from app.authz.room_peer_sender import ROOM_HANDOFF, ROOM_PEER_QUESTION
 from app.authz.room_work_provenance_scope import claimed_room_input_source
 from app.config import settings
 from app.conversation_runs.room_controls import ROOM_CONTROL_METADATA_KEY, ROOM_CONTROL_VERSION
@@ -287,6 +287,11 @@ async def _dispatch_budget(
 
             if await peer_sender(db, assignment.id, assignment.room_id) is not None:
                 source = ROOM_PEER_QUESTION
+        if input_source is None and assignment.input_version is None and assignment.attempt_no > 1:
+            from app.services.room_handoffs import handoff_command
+
+            if await handoff_command(db, assignment) is not None:
+                source = ROOM_HANDOFF
         if await _turn_kind(db, request, assignment, source, consume=False) == "automatic":
             await _check_automatic_turn(db, request, stored)
 
@@ -303,6 +308,17 @@ async def _turn_kind(
     # an attempt reuses the admitted message, so it cannot reset the root a second time.
     if source == "resume":
         return "resume"
+    if source == ROOM_HANDOFF:
+        from app.services.room_handoffs import handoff_command
+
+        command = await handoff_command(db, assignment)
+        if command is None or command.actor_user_id != request.requester_user_id:
+            raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})
+        if assignment.requester_supplement_consumed:
+            return "automatic"
+        if consume:
+            assignment.requester_supplement_consumed = True
+        return "requester"
     if source == ROOM_PEER_QUESTION:
         return "automatic"
     if source != "chat":
@@ -406,7 +422,7 @@ async def reserve_room_run_budget(
         or run.user_id != request.requester_user_id
         or run.agent_id != assignment.agent_id
         or run.run_source != "CHAT"
-        or run.source != ("chat" if source == ROOM_PEER_QUESTION else source)
+        or run.source != ("chat" if source in (ROOM_HANDOFF, ROOM_PEER_QUESTION) else source)
     ):
         raise HTTPException(status_code=409, detail={"code": "ROOM_RUN_INPUT_MISMATCH"})
 

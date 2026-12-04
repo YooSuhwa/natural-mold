@@ -19,7 +19,7 @@ async def rotation_supplement(
     previous: RoomAssignment | None,
 ) -> UUID | None:
     """Recheck the signed supplement, including the receipt that introduced a new one."""
-    source_id = previous.supplement_id if previous else None
+    source_id = previous.supplement_id if previous and "handoff" not in command.snapshot else None
     if command.snapshot.get("input_version") is not None:
         # The requester explicitly selected the root message revision for this retry.
         source_id = None

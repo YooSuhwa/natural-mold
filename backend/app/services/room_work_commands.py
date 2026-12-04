@@ -8,6 +8,7 @@ from uuid import UUID, uuid4, uuid5
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.conversation_agent_checks import current_authz
 from app.authz.org_context import OrgContext
 from app.authz.private_actor import PrivateResourceActor, resolve_private_actor
 from app.authz.room_access import authorize_room, room_not_found
@@ -22,6 +23,7 @@ from app.feature_settings import PROJECTS_ROOMS, effective_setting
 from app.models.room_journal import RoomMessageVersion
 from app.models.room_work import RoomAssignment, RoomMessage
 from app.models.room_work_command import RoomWorkCommand
+from app.schemas.room_handoff import RoomHandoff
 from app.services.room_work import rotate_attempt
 from app.services.room_work_budget import (
     DISPATCH_WAIT_BUDGET_REASONS,
@@ -135,7 +137,8 @@ async def _rotate(
         previous=old,
         agent_id=command.target_agent_id,
         force_new_conversation=bool(
-            old and old.outcome in {"stopped_interrupted", "confirmed_retry"}
+            "handoff" in command.snapshot
+            or (old and old.outcome in {"stopped_interrupted", "confirmed_retry"})
         ),
         authz=authz,
     )
@@ -420,6 +423,7 @@ async def apply_room_work_command(
     input_message_id: UUID | None = None,
     input_version: int | None = None,
     supplement_id: UUID | None = None,
+    handoff: RoomHandoff | None = None,
     authz: AuthzService | None = None,
 ) -> RoomCommandReceipt:
     _validate(operation, target_agent_id, proposal_id)
@@ -440,6 +444,11 @@ async def apply_room_work_command(
         "input_version": input_version,
         "supplement_id": str(supplement_id) if supplement_id else None,
     }
+    if handoff is not None:
+        if operation != "reassign" or context.user_id != scope.request.requester_user_id:
+            raise room_not_found()
+        args["handoff"] = handoff.model_dump(mode="json", by_alias=True)
+
     prior = await db.scalar(
         select(RoomWorkCommand).where(
             RoomWorkCommand.room_id == room_id,
@@ -473,6 +482,38 @@ async def apply_room_work_command(
     effective_supplement = supplement_id
     if effective_supplement is None and input_version is None and scope.current is not None:
         effective_supplement = scope.current.supplement_id
+    handoff_digest = None
+    if handoff:
+        from app.services.room_handoffs import checked_handoff
+
+        if scope.current is None or target_agent_id is None:
+            raise room_not_found()
+        checked = await checked_handoff(
+            db,
+            context,
+            scope.request,
+            scope.current,
+            target_agent_id,
+            handoff,
+            authz or current_authz(),
+        )
+        handoff_digest = checked.progress_digest
+        repeated = await db.scalar(
+            select(RoomWorkCommand.id)
+            .where(
+                RoomWorkCommand.task_id == task_id,
+                RoomWorkCommand.room_id == room_id,
+                RoomWorkCommand.target_agent_id == target_agent_id,
+                RoomWorkCommand.status == "applied",
+                RoomWorkCommand.snapshot["handoff_digest"].as_string() == handoff_digest,
+            )
+            .limit(1)
+        )
+        if repeated:
+            raise ConflictError(
+                "ROOM_HANDOFF_NO_PROGRESS", "같은 담당자가 같은 자료로 처리한 인계입니다."
+            )
+        effective_version = effective_supplement = None
     command = RoomWorkCommand(
         id=uuid4(),
         room_id=room_id,
@@ -488,6 +529,7 @@ async def apply_room_work_command(
         status="applied",
         snapshot={
             **args,
+            **({"handoff_digest": handoff_digest} if handoff else {}),
             "effective_supplement_id": str(effective_supplement) if effective_supplement else None,
             "effective_input_version": effective_version,
             "effective_input_message_id": str(scope.request.message_id)

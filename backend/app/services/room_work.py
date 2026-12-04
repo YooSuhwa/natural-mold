@@ -407,7 +407,7 @@ async def rotate_attempt(
     # already accepted commands inherit the previous attempt's input.
     inherited_version = latest.input_version if latest is not None else request.input_version
     proposed_version = authorized.snapshot.get("input_version")
-    input_version = inherited_version
+    input_version = None if "handoff" in authorized.snapshot else inherited_version
     if proposed_version is not None:
         if (
             type(proposed_version) is not int

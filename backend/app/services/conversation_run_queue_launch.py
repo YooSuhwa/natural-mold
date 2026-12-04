@@ -15,7 +15,7 @@ from app.authz.conversation_input_scope import conversation_input_parent
 from app.authz.conversation_scope import require_private_conversation
 from app.authz.org_context import OrgContext
 from app.authz.room_execution_context import RoomExecutionContext
-from app.authz.room_peer_sender import ROOM_PEER_QUESTION
+from app.authz.room_peer_sender import ROOM_HANDOFF, ROOM_PEER_QUESTION
 from app.authz.run_decisions import fresh_run_decision_scope
 from app.authz.scoping import private_parent_scoped
 from app.conversation_gate.decisions import GateReason, GateRejected
@@ -299,7 +299,7 @@ async def _launch_claimed_input(
         peer_turn = (
             isinstance(context, RoomExecutionContext)
             and source == ROOM_SOURCE
-            and queued.source == ROOM_PEER_QUESTION
+            and queued.source in (ROOM_PEER_QUESTION, ROOM_HANDOFF)
         )
         source = (
             "chat"
