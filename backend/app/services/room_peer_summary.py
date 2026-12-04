@@ -66,7 +66,9 @@ async def peer_exchanges(
             RoomPeerDelegation.room_id == scope.room_id,
             RoomPeerDelegation.tenant_id == actor.tenant_id,
             RoomPeerDelegation.org_id == actor.org_id,
-            RoomPeerDelegation.status.in_(("accepted", "waiting", "replied", "delivered")),
+            RoomPeerDelegation.status.in_(
+                ("accepted", "waiting", "replied", "delivered", "closed")
+            ),
         )
         .order_by(RoomPeerDelegation.created_at, RoomPeerDelegation.id)
     )
@@ -148,12 +150,15 @@ async def peer_exchanges(
         question, reply = await peer_transcript(
             db, actor, owner, scope, parent, request, ident, requester=requester
         )
+        if status == "closed" and reply is None:
+            continue
         result.append(
             RoomPeerExchange(
                 id=uuid5(NAMESPACE_URL, f"moldy-room-peer-summary:{ident}"),
                 recipient=scope.directory.author("agent", target_id),
                 detail_assignment_id=detail_id,
                 replied=status == "delivered",
+                late=status == "closed",
                 question=question,
                 reply=reply,
             )

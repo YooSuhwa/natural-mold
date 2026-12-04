@@ -9281,6 +9281,7 @@
     },
     "assignments": {
       "peerAsked": "Question · {sender} → {recipient}",
+      "peerLateReply": "Late reply · {recipient} → {sender}",
       "peerReplied": "Reply · {recipient} → {sender}",
       "peerHistory": "Teammate activity",
       "peerDetail": "View teammate task",

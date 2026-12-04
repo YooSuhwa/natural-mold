@@ -9281,6 +9281,7 @@
     },
     "assignments": {
       "peerAsked": "질문 · {sender} → {recipient}",
+      "peerLateReply": "늦은 회신 · {recipient} → {sender}",
       "peerReplied": "회신 · {recipient} → {sender}",
       "peerHistory": "동료 협업 내역",
       "peerDetail": "동료 작업 보기",

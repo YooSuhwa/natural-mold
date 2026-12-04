@@ -59161,6 +59161,11 @@
           "title": "Id",
           "type": "string"
         },
+        "late": {
+          "default": false,
+          "title": "Late",
+          "type": "boolean"
+        },
         "question": {
           "anyOf": [
             {

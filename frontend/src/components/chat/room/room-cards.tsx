@@ -274,13 +274,13 @@ function RoomTaskCards({
                 {t('peerAsked', { sender: name, recipient })}
                 {exchange.question && <> · {exchange.question}</>}
               </p>
-              {exchange.replied && (
+              {(exchange.replied || exchange.late) && (
                 <p
                   className={
                     foldPeerExchanges ? 'whitespace-pre-wrap wrap-anywhere' : 'line-clamp-1'
                   }
                 >
-                  {t('peerReplied', { sender: name, recipient })}
+                  {t(exchange.late ? 'peerLateReply' : 'peerReplied', { sender: name, recipient })}
                   {exchange.reply && <> · {exchange.reply}</>}
                 </p>
               )}

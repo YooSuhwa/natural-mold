@@ -218,9 +218,9 @@ def test_named_legacy_company_ask_matches_the_agent_label_not_only_its_runtime_n
     assert peer_decision(plan, agent, "check the source") == "ask"
 
 
-@pytest.mark.parametrize("cancel_parent", [False, True])
+@pytest.mark.parametrize("outcome", ["replied", "cancel_during_child", "cancel_after_result"])
 async def test_child_receives_only_its_authenticated_question_in_a_new_automatic_turn(
-    cancel_parent: bool,
+    outcome: str,
     room_share_sessions: None,
     scene: DirectWork,
     client: AsyncClient,
@@ -408,7 +408,7 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
                     authz=scene.authz,
                 )
             assert await db.scalar(select(func.count()).select_from(RoomPeerDelegation)) == 1
-    if not cancel_parent:
+    if outcome != "cancel_during_child":
         from app.models.room_work_wait import RoomQuestionWait
         from app.services.room_result_recovery import recover_room_result
         from tests.rooms.test_room_supplement_result_source import _finish, _Physical
@@ -418,6 +418,41 @@ async def test_child_receives_only_its_authenticated_question_in_a_new_automatic
         assert result is not None
         result_id = await recover_room_result(scene.actor, claim.run.id)
         assert result_id
+        if outcome == "cancel_after_result":
+            from app.models.room_work import RoomRequest
+            from app.services.room_peer_summary import peer_exchanges
+            from app.services.room_timeline_scope import timeline_scope
+            from tests.rooms.test_room_message_commands import send
+
+            response = await send(
+                client, str(room.room_id), "room_cancel", assignmentId=str(room.assignment_id)
+            )
+            response.raise_for_status()
+            await room_peer_recovery.recover_parked_peer_children()
+            await room_peer_recovery.recover_parked_peer_children()
+            async with TestSession() as db:
+                parent = await db.get_one(RoomAssignment, room.assignment_id)
+                wait = await db.get_one(RoomQuestionWait, receipt.id)
+                assert (
+                    parent.status == "canceled"
+                    and not wait.resumed_run_id
+                    and not wait.answer_encrypted
+                )
+                request = await db.get_one(RoomRequest, room.request_id)
+                scope = await timeline_scope(
+                    db, scene.actor, room_id=room.room_id, authz=scene.authz
+                )
+                (late,) = await peer_exchanges(db, scene.actor, scope, parent, request)
+                assert late.late and not late.replied and late.reply == "Checked answer 1."
+                assert (
+                    await db.scalar(
+                        select(func.count())
+                        .select_from(RoomAssignmentRun)
+                        .where(RoomAssignmentRun.assignment_id == parent.id)
+                    )
+                    == 1
+                )
+            return
         await room_peer_recovery.recover_parked_peer_children()
         await room_peer_recovery.recover_parked_peer_children()
         async with TestSession() as db:
