@@ -2,7 +2,7 @@ import { runHttpRequest, transformHttpEventStream, verifyEvents } from '@ag-ui/c
 import { defer, fromEvent, lastValueFrom, takeUntil, tap } from 'rxjs'
 import { ZodError } from 'zod'
 import { apiFetchResponse, ApiError } from './api-client'
-import { throwApiError } from './api-errors'
+import { parseApiErrorBody, throwApiError } from './api-errors'
 import { anySignal, currentOrgScope, signalForOrgScope } from './org-scope-signal'
 import { readRoomReceipt, roomCommandInput, type RoomCommand } from './room-command'
 import {
@@ -13,7 +13,7 @@ import {
   type RoomLiveObservation,
 } from './room-observation'
 import type { RoomReadScope, RoomTimelineStore } from './room-store'
-import type { RoomPage, RoomTimelineItem } from './room-types'
+import { RoomServerSnapshotRequired, type RoomPage, type RoomTimelineItem } from './room-types'
 
 function roomPath(roomId: string): string {
   return `/api/rooms/${encodeURIComponent(roomId)}`
@@ -45,7 +45,9 @@ async function checkedGet(path: string, signal: AbortSignal, accept: string) {
     throw new RoomReadDenied()
   }
   if (response.status === 409) {
-    void response.body?.cancel().catch(() => {})
+    const { code } = await parseApiErrorBody(response).catch(() => ({ code: null }))
+    signal.throwIfAborted()
+    if (code === 'AG_UI_SNAPSHOT_REQUIRED') throw new RoomServerSnapshotRequired()
     throw new RoomSnapshotRequired()
   }
   if (response.status === 429 || response.status === 503) {
@@ -124,6 +126,7 @@ async function observeOnce(
     signal.throwIfAborted()
     if (
       error instanceof RoomReadDenied ||
+      error instanceof RoomSnapshotRequired ||
       error instanceof TypeError ||
       (error instanceof DOMException && error.name === 'AbortError')
     )
@@ -172,6 +175,7 @@ export async function observeRoom(
       store.clear(local.signal.reason instanceof RoomReadDenied ? 'denied' : 'connecting')
   }
   signal.addEventListener('abort', clear, { once: true })
+  if (signal.aborted) clear()
   let attempts = 0
   try {
     while (!signal.aborted) {
@@ -189,7 +193,10 @@ export async function observeRoom(
         }
         if (error instanceof AdmissionRetry) {
           retryAfter = error.delayMs
-          if (!error.canRetain && store.getSnapshot().cursor) store.clear('retrying')
+          const state = store.getSnapshot()
+          if (state.resetReason || (!error.canRetain && state.cursor)) store.clear('retrying')
+        } else if (error instanceof RoomServerSnapshotRequired) {
+          store.clear('retrying', 'snapshot-required')
         } else if (
           error instanceof ZodError ||
           error instanceof RoomSnapshotRequired ||
@@ -199,6 +206,8 @@ export async function observeRoom(
         } else if (error instanceof ApiError && error.status < 500) {
           store.clear('error')
           return
+        } else if (!connection.signal.aborted && store.getSnapshot().resetReason) {
+          store.clear('retrying')
         }
       } finally {
         connection.abort()
@@ -298,7 +307,10 @@ export async function loadOlderRoomMessages(
       if (active) active.lifetime.abort(error)
       else store.clear('denied')
     } else if (error instanceof RoomSnapshotRequired || error instanceof ZodError) {
-      store.clear('retrying')
+      store.clear(
+        'retrying',
+        error instanceof RoomServerSnapshotRequired ? 'snapshot-required' : undefined,
+      )
       active?.connection?.abort()
     } else {
       throw error

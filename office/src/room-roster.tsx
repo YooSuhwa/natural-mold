@@ -172,8 +172,14 @@ function RoomOffice({
     if (staff) setOpened(true);
     if (departed && !resuming.current) return;
     if (editing && (!edited || readOnly)) edit(null);
+    if (!current) opener.current = null;
     if (returning.current && !staff && status === "loading") return;
     returning.current = false;
+    if (state.replacingRoster && !staff) {
+      // Keep only the selection ID in this scoped component. All displayed
+      // data, the editor and the detached opener belong to the old projection.
+      return;
+    }
     if (selected && !current && (opened || staff || denied)) select(null);
   }, [
     staff,
@@ -186,6 +192,7 @@ function RoomOffice({
     denied,
     departed,
     status,
+    state.replacingRoster,
   ]);
   useLayoutEffect(() => {
     if (returning.current && !staff && status === "loading") return;

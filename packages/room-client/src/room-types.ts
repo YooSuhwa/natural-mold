@@ -4,6 +4,8 @@ import { z } from 'zod'
 export type { RoomCommand, RoomCommandReceipt } from './room-command'
 
 export class RoomSnapshotRequired extends Error {}
+/** Explicit authority response, distinct from a locally rejected frame or page. */
+export class RoomServerSnapshotRequired extends RoomSnapshotRequired {}
 
 const id = z.guid()
 const version = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)

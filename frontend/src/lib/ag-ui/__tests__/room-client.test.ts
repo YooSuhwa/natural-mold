@@ -318,6 +318,128 @@ describe('room observation HTTP client', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  it.each(['sse', 'http'])(
+    'records an explicit %s reset only until the next snapshot',
+    async (sourceKind) => {
+      const stream = source()
+      const final = source()
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ ...snapshot, messages: [message] }))
+        .mockResolvedValueOnce(
+          sourceKind === 'sse'
+            ? stream.response
+            : Response.json(
+                {
+                  error: { code: 'AG_UI_SNAPSHOT_REQUIRED' },
+                },
+                { status: 409 },
+              ),
+        )
+        .mockResolvedValueOnce(Response.json({ ...snapshot, cursor: 'fresh' }))
+        .mockResolvedValueOnce(final.response)
+      vi.stubGlobal('fetch', fetch)
+      const store = new RoomTimelineStore(roomId)
+      const close = new AbortController()
+      const done = observeRoom(store, close.signal)
+      try {
+        if (sourceKind === 'sse') {
+          stream.send(open(), {
+            type: 'RUN_ERROR',
+            code: 'AG_UI_SNAPSHOT_REQUIRED',
+            message: 'Reload',
+          })
+          stream.end()
+        }
+        await vi.waitFor(() =>
+          expect(store.getSnapshot()).toMatchObject({
+            resetReason: 'snapshot-required',
+            cursor: null,
+            messages: [],
+            status: 'retrying',
+          }),
+        )
+        await vi.waitFor(() => expect(store.getSnapshot().cursor).toBe('fresh'))
+        expect(store.getSnapshot()).not.toHaveProperty('resetReason')
+      } finally {
+        close.abort()
+        await done
+      }
+    },
+  )
+
+  it.each(['503', 'transport', 'malformed snapshot', 'unsupported content', 'denied'])(
+    'removes the explicit reset marker when recovery encounters %s without a cursor',
+    async (failure) => {
+      const store = new RoomTimelineStore(roomId)
+      store.clear('retrying', 'snapshot-required')
+      const fetch = vi.fn()
+      if (failure === 'transport') fetch.mockRejectedValue(new TypeError('Disconnected'))
+      else if (failure === 'malformed snapshot') fetch.mockResolvedValue(Response.json({}))
+      else if (failure === 'unsupported content')
+        fetch.mockResolvedValue(new Response('Unsupported'))
+      else fetch.mockResolvedValue(new Response(null, { status: failure === '503' ? 503 : 403 }))
+      vi.stubGlobal('fetch', fetch)
+      const close = new AbortController()
+      const done = observeRoom(store, close.signal)
+      try {
+        await vi.waitFor(() => expect(store.getSnapshot()).not.toHaveProperty('resetReason'))
+        expect(store.getSnapshot().cursor).toBeNull()
+        expect(store.getSnapshot().status).toBe(failure === 'denied' ? 'denied' : 'retrying')
+      } finally {
+        close.abort()
+        await done
+      }
+    },
+  )
+
+  it('clears a pending reset when a closed lifetime is observed', async () => {
+    const store = new RoomTimelineStore(roomId)
+    store.clear('retrying', 'snapshot-required')
+    await observeRoom(store, AbortSignal.abort())
+    expect(store.getSnapshot()).not.toHaveProperty('resetReason')
+    expect(store.getSnapshot().status).toBe('connecting')
+  })
+
+  it.each(['unrelated conflict', 'malformed stream', 'unknown stream error'])(
+    'does not report a server-requested reset for %s',
+    async (failure) => {
+      const stream = source()
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(snapshot))
+        .mockResolvedValueOnce(
+          failure === 'unrelated conflict'
+            ? Response.json({ error: { code: 'ROOM_PAGE_CONFLICT' } }, { status: 409 })
+            : stream.response,
+        )
+      vi.stubGlobal('fetch', fetch)
+      const store = new RoomTimelineStore(roomId)
+      const close = new AbortController()
+      const done = observeRoom(store, close.signal)
+      try {
+        if (failure !== 'unrelated conflict') {
+          stream.send(
+            open(),
+            failure === 'malformed stream'
+              ? custom('moldy.room.cursor', {})
+              : {
+                  type: 'RUN_ERROR',
+                  code: 'OTHER',
+                  message: 'Invalid',
+                },
+          )
+          stream.end()
+        }
+        await vi.waitFor(() => expect(store.getSnapshot().resetGeneration).toBeGreaterThan(0))
+        expect(store.getSnapshot()).not.toHaveProperty('resetReason')
+      } finally {
+        close.abort()
+        await done
+      }
+    },
+  )
+
   it('uses the applied cursor after a normal observation close with no explicit outcome', async () => {
     const stream = source()
     const fetch = vi

@@ -39,6 +39,7 @@ export interface RoomTimelineState {
   readonly nextCursor: string | null
   readonly status: RoomReadStatus
   readonly resetGeneration: number
+  readonly resetReason?: 'snapshot-required'
 }
 
 export type RoomChange =
@@ -103,10 +104,11 @@ export class RoomTimelineStore {
     if (this.state.status !== status) this.publish({ ...this.state, status })
   }
 
-  clear(status: RoomReadStatus): void {
+  clear(status: RoomReadStatus, reason?: RoomTimelineState['resetReason']): void {
     this.liveTail.clear()
     this.retiredProgressIds.clear()
-    this.publish(empty(this.state.resetGeneration + 1, status))
+    const next = empty(this.state.resetGeneration + 1, status)
+    this.publish(reason ? { ...next, resetReason: reason } : next)
   }
 
   replace(

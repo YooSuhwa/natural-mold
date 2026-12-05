@@ -23,6 +23,8 @@ type Ending = Delivery & {
 export interface OfficeRoomState {
   status: ReadStatus;
   staff?: Staff;
+  /** The live server requested a replacement snapshot in this observer's scope. */
+  replacingRoster?: boolean;
   workKnown: boolean;
   deliveries: readonly Delivery[];
   endings: readonly Ending[];
@@ -315,9 +317,10 @@ export class OfficeRoomReader {
         cancelRead();
         liveReady = false;
         tracker.reset();
-        this.publish(
-          empty(next.status === "connecting" ? "loading" : next.status),
-        );
+        this.publish({
+          ...empty(next.status === "connecting" ? "loading" : next.status),
+          replacingRoster: next.resetReason === "snapshot-required",
+        });
       } else if (next.status === "retrying") {
         cancelRead();
         liveReady = false;

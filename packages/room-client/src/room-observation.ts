@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { isRoomAuthorAvatarRef } from './room-avatar-ref'
 import type { RoomChange, RoomReadScope, RoomTimelineState, RoomTimelineStore } from './room-store'
 import {
+  RoomServerSnapshotRequired,
   RoomSnapshotRequired,
   roomAssignment,
   roomCursor,
@@ -131,6 +132,7 @@ export class RoomObservation {
     requireMatch(!this.ended && !event.subagentRunId)
     if (event.type === 'RUN_ERROR') {
       if (event.code === 'AG_UI_READ_DENIED') throw new RoomReadDenied()
+      if (event.code === 'AG_UI_SNAPSHOT_REQUIRED') throw new RoomServerSnapshotRequired()
       // The AG-UI SSE decoder emits a local RUN_ERROR for a browser-aborted response body.
       if (
         event.code === 'abort' &&

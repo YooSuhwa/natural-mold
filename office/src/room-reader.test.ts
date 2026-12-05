@@ -292,6 +292,28 @@ describe("real-room office reader", () => {
     ).toBeUndefined();
   });
 
+  it("distinguishes a server-requested roster refresh from an outage without retaining any employee or work data", async () => {
+    await enter();
+    timeline.clear("retrying", "snapshot-required");
+    expect(reader.getSnapshot()).toEqual({
+      status: "retrying",
+      workKnown: false,
+      deliveries: [],
+      endings: [],
+      replacingRoster: true,
+    });
+    timeline.clear("retrying"); // A subsequent 503 also cancels the pending selection.
+    expect(reader.getSnapshot().replacingRoster).toBe(false);
+    expect(reader.getSnapshot().staff).toBeUndefined();
+    vi.mocked(readOfficeRoster).mockResolvedValueOnce(roster(false));
+    timeline.replace(snapshot("new-membership"));
+    markLive();
+    await vi.waitFor(() =>
+      expect(reader.getSnapshot().staff?.employees).toEqual([]),
+    );
+    expect(reader.getSnapshot().replacingRoster).toBeUndefined();
+  });
+
   it("retains the last snapshot on stream admission 429 and purges it on 503, then rechecks current membership", async () => {
     await enter();
     timeline.setStatus("retrying"); // The room client retains its cursor on 429.
