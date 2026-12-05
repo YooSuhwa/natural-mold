@@ -377,8 +377,7 @@ const races = [
 ] as const;
 
 describe.each(races)("ordered GET and journal for $kind", (scenario) => {
-  function start() {
-    const tracker = new OfficeCollaborationTracker();
+  function start(tracker = new OfficeCollaborationTracker()) {
     if (scenario.kind === "handoff") {
       // The room opened this receiver's new attempt live before the private handoff was confirmed.
       commit(tracker, [source], newReceiver);
@@ -432,6 +431,57 @@ describe.each(races)("ordered GET and journal for $kind", (scenario) => {
     expect(tracker.take(scenario.newView, [activeRow(scenario.after)])).toEqual(
       [],
     );
+  });
+
+  it("keeps a live cue when a read started earlier returns an empty projection", () => {
+    const tracker = start();
+    const earlier = tracker.readStart();
+    commit(tracker, [scenario.before], scenario.after);
+    expect(tracker.take(view(), [], earlier)).toEqual([]);
+    const current = [activeRow(scenario.after)];
+    expect(
+      tracker.take(scenario.newView, current, tracker.readStart()),
+    ).toMatchObject([{ kind: scenario.kind, id: scenario.id }]);
+    expect(
+      tracker.take(scenario.newView, current, tracker.readStart()),
+    ).toEqual([]);
+  });
+
+  it.each(["current", "unmarked"])(
+    "retires the cue when a %s authoritative read confirms absence",
+    (read) => {
+      const tracker = start();
+      commit(tracker, [scenario.before], scenario.after);
+      const token = read === "current" ? tracker.readStart() : undefined;
+      expect(tracker.take(view(), [], token)).toEqual([]);
+      expect(
+        tracker.take(
+          scenario.newView,
+          [activeRow(scenario.after)],
+          tracker.readStart(),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("excludes a read from the previous room or organization even when its IDs still match", () => {
+    const tracker = start();
+    const previousRoom = tracker.readStart();
+    commit(tracker, [scenario.before], scenario.after);
+    tracker.reset();
+    const current = [activeRow(scenario.after)];
+    expect(tracker.take(scenario.newView, current, previousRoom)).toEqual([]);
+    expect(
+      tracker.take(scenario.newView, current, tracker.readStart()),
+    ).toEqual([]);
+
+    tracker.reset();
+    start(tracker);
+    commit(tracker, [scenario.before], scenario.after);
+    expect(tracker.take(scenario.newView, current, previousRoom)).toEqual([]);
+    expect(
+      tracker.take(scenario.newView, current, tracker.readStart()),
+    ).toMatchObject([{ kind: scenario.kind, id: scenario.id }]);
   });
 });
 

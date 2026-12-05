@@ -26,6 +26,7 @@ type Source = Pick<
   "taskId" | "messageId" | "attemptNo" | "version"
 > & {
   assignmentId: string;
+  committedAt: number;
 };
 type Pending = Source &
   (
@@ -102,6 +103,12 @@ export class OfficeCollaborationTracker {
   private readonly pending = new Map<string, Pending>();
   private readonly posts = new Set<string>();
   private readonly newAttempts = new Set<string>();
+  private revision = 0;
+  private scopeStart = 0;
+
+  readStart(): number {
+    return this.revision;
+  }
 
   private discard(key: string) {
     this.pending.delete(key);
@@ -112,6 +119,7 @@ export class OfficeCollaborationTracker {
     previous: RoomTimelineState,
     changes: readonly RoomChange[],
   ): void => {
+    const committedAt = ++this.revision;
     const assignments = new Map<string, Assignment>();
     for (const change of changes) {
       if (change.kind === "message") {
@@ -167,6 +175,7 @@ export class OfficeCollaborationTracker {
 
       const source = {
         assignmentId: row.id,
+        committedAt,
         messageId: row.messageId,
         taskId: row.taskId,
         attemptNo: row.attemptNo,
@@ -240,8 +249,10 @@ export class OfficeCollaborationTracker {
   take(
     current: OfficeRoomCollaboration,
     activeRows: readonly ActiveAssignment[] = [],
+    readStart = this.revision,
   ): OfficeCollaborationCue[] {
     const cues: OfficeCollaborationCue[] = [];
+    if (readStart < this.scopeStart) return cues;
     const versions = new Map(
       activeRows.map((row) => [row.assignment_id, row.version]),
     );
@@ -262,7 +273,7 @@ export class OfficeCollaborationTracker {
       const version = versions.get(cue.assignmentId);
       // A GET started before the live event may still corroborate an older board.
       if (version !== undefined && version < cue.version) continue;
-      this.discard(key);
+      const confirmed = cues.length;
       if (cue.kind === "handoff") {
         const row = current.handoffs.find(
           (item) =>
@@ -308,6 +319,10 @@ export class OfficeCollaborationTracker {
             recipientId: cue.recipientId,
           });
       }
+      // A read begun before this journal commit may return no assignment at all.
+      // Only a positive match or a subsequent authorized read settles that cue.
+      if (cues.length > confirmed || readStart >= cue.committedAt)
+        this.discard(key);
     }
     const baseline = new Map<string, Baseline>();
     for (const row of activeRows) {
@@ -351,6 +366,7 @@ export class OfficeCollaborationTracker {
   }
 
   reset(): void {
+    this.scopeStart = ++this.revision;
     this.committed.clear();
     this.firstRead.clear();
     this.pending.clear();
