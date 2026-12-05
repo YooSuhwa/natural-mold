@@ -36,14 +36,14 @@ export function receptionDesk(
     k.box(g, "#ad7041", 0.026, 0.72, 0.025, x, 0.61, 0.741, 0.009);
   }
   const perch = k.group(g, 0.11, 1.28, -0.07);
-  perch.rotation.y = 1.68;
+  perch.rotation.y = 0.87;
   k.box(perch, walnut, 0.59, 0.077, 0.37, 0, 0.042, 0, 0.034);
   for (const x of [-0.21, 0.21])
     k.oval(perch, brass, 0.022, 0.009, 0.022, x, 0.082, 0.107);
   k.box(perch, oak, 0.13, 0.27, 0.14, 0, 0.196, 0);
   k.cylinder(perch, oak, 0.078, 0.078, 0.84, 0, 0.345, 0).rotation.z =
     Math.PI / 2;
-  pigeon(k, k.group(perch, 0, 0.348, 0));
+  const tick = pigeon(k, k.group(perch, 0, 0.348, 0));
 
   const bell = k.group(g, -0.81, 1.279, 0.405);
   k.cylinder(bell, "#5e4639", 0.213, 0.25, 0.062, 0, 0.031, 0);
@@ -69,9 +69,10 @@ export function receptionDesk(
   const mail = k.group(g, 0.93, 1.301, 0.52);
   mail.rotation.set(-Math.PI / 2, 0, -0.09);
   sealedEnvelope(k, mail);
-  return fixture(g, [[0, 0, 3.7, 1.67]], {
+  const counter = fixture(g, [[0, 0, 3.7, 1.67]], {
     closeup: [0.79, 1.52, 0.18],
     visitor: [2.75, 0.02, 0.33],
     envelope: [0.93, 1.33, 0.52],
   });
+  return { ...counter, tick };
 }

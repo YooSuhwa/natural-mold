@@ -330,6 +330,7 @@ export function mountOffice(
     last = ms;
     elapsed += dt;
     room.tickClock(ms);
+    room.reception.tick(reduced.matches ? 0.5 : elapsed);
     if (moving && traffic) {
       traffic.tick(dt);
       water?.tick(dt);
