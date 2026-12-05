@@ -33,6 +33,7 @@
   },
   "handoff": "인계 서류함",
   "published": "공개 결과·파일",
+  "publishedAt": "{date} 공개",
   "result": "공개 결과",
   "bytes": "{bytes, number}바이트",
   "fileId": "파일 버전 ID {id}",

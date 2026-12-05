@@ -113,7 +113,7 @@ export default function RealRoomCollaboration({
       openLabel: t("openHandoff"),
     }),
   );
-  const fileDate = useMemo(
+  const publicationDate = useMemo(
     () =>
       new Intl.DateTimeFormat(locale, {
         dateStyle: "medium",
@@ -124,12 +124,23 @@ export default function RealRoomCollaboration({
   const duplicateFiles = new Map<string, number>();
   const publications = collaboration.publications.map((row): DisplayRow => {
     const parts: string[] = [];
+    if (row.kind === "result" && row.canOpen) {
+      if (row.resultAuthorName) parts.push(row.resultAuthorName);
+      if (row.resultOutput) parts.push(t("outputs." + row.resultOutput));
+    }
     const version = row.kind === "file" ? row.version : row.resultVersion;
     if (version !== undefined) parts.push(t("version", { version }));
     if (row.kind === "file") {
       if (row.byteSize !== undefined)
         parts.push(t("bytes", { bytes: row.byteSize }));
-      if (row.createdAt) parts.push(fileDate.format(new Date(row.createdAt)));
+      if (row.createdAt)
+        parts.push(publicationDate.format(new Date(row.createdAt)));
+    } else if (row.canOpen && row.createdAt) {
+      parts.push(
+        t("publishedAt", {
+          date: publicationDate.format(new Date(row.createdAt)),
+        }),
+      );
     }
     const item: DisplayRow = {
       item: { kind: "published", id: row.id },
@@ -240,6 +251,7 @@ export default function RealRoomCollaboration({
         <section
           id={panelId}
           aria-labelledby={panelId + "-heading"}
+          aria-describedby={current.note ? panelId + "-note" : undefined}
           className="office-collaboration-panel"
           onKeyDown={(event) => {
             if (
@@ -255,6 +267,7 @@ export default function RealRoomCollaboration({
           <div className="office-collaboration-heading">
             <h2
               id={panelId + "-heading"}
+              aria-describedby={current.note ? panelId + "-note" : undefined}
               data-office-collaboration-heading
               tabIndex={-1}
             >
@@ -264,7 +277,7 @@ export default function RealRoomCollaboration({
               {t("close")}
             </button>
           </div>
-          {current.note && <div>{current.note}</div>}
+          {current.note && <div id={panelId + "-note"}>{current.note}</div>}
           {current.canOpen && (
             <div className="office-collaboration-actions">
               <button

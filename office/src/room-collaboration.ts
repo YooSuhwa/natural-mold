@@ -54,6 +54,8 @@ export interface OfficePublication {
   kind: "result" | "file";
   version: number;
   resultVersion?: number;
+  resultAuthorName?: string;
+  resultOutput?: OfficePlanStep["output"];
   fileVersionId?: string;
   name?: string;
   byteSize?: number;
@@ -273,18 +275,30 @@ export function projectRoomCollaboration(
       const source = item.assignmentId
         ? rows.get(item.assignmentId)
         : undefined;
-      const final =
-        source?.planStep?.output === "final" ||
-        source?.planStep?.purpose === "aggregate";
+      const step =
+        source?.detailAllowed && readable(source.messageId)
+          ? source.planStep
+          : undefined;
+      const message = messages.get(item.id);
+      const publicMessage =
+        message &&
+        message.version === item.resultVersion &&
+        message.assignmentId === item.assignmentId &&
+        message.body === item.body
+          ? message
+          : undefined;
       pins.set(id, {
         id,
         itemId: item.id,
         requestId:
-          final && source && source.detailAllowed && readable(source.messageId)
-            ? source.origin.requestId
+          step?.output === "final" || step?.purpose === "aggregate"
+            ? source?.origin.requestId
             : undefined,
         kind: "result",
         resultVersion: item.resultVersion,
+        resultAuthorName: publicMessage?.author.displayName,
+        createdAt: publicMessage?.createdAt,
+        resultOutput: step?.output,
         version: item.version,
         canOpen: true,
       });

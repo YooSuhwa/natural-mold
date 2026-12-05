@@ -33,6 +33,7 @@
   },
   "handoff": "Handoff tray",
   "published": "Published results and files",
+  "publishedAt": "Published {date}",
   "result": "Published result",
   "bytes": "{bytes, plural, one {# byte} other {# bytes}}",
   "fileId": "File version ID {id}",

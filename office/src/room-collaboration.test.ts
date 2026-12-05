@@ -373,6 +373,86 @@ describe("room collaboration current projection", () => {
       findRoomObject(value, { kind: "board", id: "result:" + resultId + ":5" }),
     ).toBeUndefined();
   });
+  it("attributes each pinned public result to its own visible message and shares only permitted output roles", () => {
+    const first = { ...item, id: id(), resultVersion: 1 };
+    first.messageId = first.id;
+    const second = { ...first, id: id() };
+    second.messageId = second.id;
+    const step = {
+      purpose: "aggregate",
+      output: "final",
+      state: "completed",
+    } as const;
+    const source = {
+      ...assignment,
+      status: "completed",
+      planStep: step,
+    } as const;
+    const one: RoomTimelineState["messages"][number] = {
+      id: first.id,
+      threadId: root,
+      assignmentId: assignment.id,
+      replyToId: null,
+      version: 1,
+      state: "posted",
+      createdAt: "2026-12-05T03:00:00Z",
+      body: "result text",
+      author: sender,
+      mentions: [],
+      canEdit: false,
+      canDelete: false,
+      canHide: false,
+    };
+    const two = {
+      ...one,
+      id: second.id,
+      author: recipient,
+      createdAt: "2026-12-05T03:05:00Z",
+    };
+    const state: RoomTimelineState = {
+      ...timeline,
+      items: [first, second],
+      assignments: [source],
+      messages: [two, one],
+    };
+    const get = (value: RoomTimelineState) =>
+      projectRoomCollaboration(value, [], members, approvals).publications;
+    expect(get(state)).toMatchObject([
+      {
+        resultAuthorName: sender.displayName,
+        createdAt: one.createdAt,
+        resultOutput: "final",
+        resultVersion: 1,
+      },
+      {
+        resultAuthorName: recipient.displayName,
+        createdAt: two.createdAt,
+        resultOutput: "final",
+        resultVersion: 1,
+      },
+    ]);
+    const ordinary = get({
+      ...state,
+      assignments: [{ ...source, detailAllowed: false }],
+    });
+    expect(ordinary[0]).toMatchObject({
+      resultAuthorName: sender.displayName,
+      resultOutput: undefined,
+    });
+    expect(JSON.stringify(ordinary)).not.toContain(one.body);
+    const olderMessage = get({
+      ...state,
+      messages: [{ ...one, version: 2 }, two],
+    })[0];
+    expect(olderMessage.resultAuthorName).toBeUndefined();
+    expect(olderMessage.createdAt).toBeUndefined();
+    const revoked = get({
+      ...state,
+      messages: [{ ...one, version: 2, state: "hidden", body: null }, two],
+    });
+    expect(revoked.map((row) => row.itemId)).toEqual([second.id]);
+    expect(revoked[0].resultAuthorName).toBe(recipient.displayName);
+  });
   it("preserves size and publication time for each exact public file with the same name and version", () => {
     const first: RoomTimelineItem = {
       id: fileId,
