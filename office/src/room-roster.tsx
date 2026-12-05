@@ -59,7 +59,7 @@ export default function RoomRoster({ roomId }: { roomId: string }) {
             <section key={agent.id} aria-label={agent.displayName}>
               <h3>{agent.displayName}</h3>
               <small>
-                {agent.roleLabel || t(member.role)} · {t(member.availability)}
+                {t(member.role)} · {t(member.availability)}
               </small>
               {tasks.length ? (
                 <ul>

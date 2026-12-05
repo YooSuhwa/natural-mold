@@ -9,6 +9,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1'])
 
 function resolveApiBase(configuredBase: string): string {
   if (typeof window === 'undefined') return configuredBase
+  if (configuredBase === '/') return window.location.origin
   try {
     const url = new URL(configuredBase)
     const appHost = window.location.hostname
