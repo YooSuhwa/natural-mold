@@ -96,6 +96,59 @@ it("cancels both partners and releases both seats when the invited actor takes w
   expect(director.request("sofaChat", 3, 2)).toBe(true);
 });
 
+it("vacates a desk without leaving a collision body, a leisure partner or a stale work status", () => {
+  const { director, traffic, breaks } = actorsAtDesks();
+  expect(director.request("sofaChat", 0, 1)).toBe(true);
+  director.setEditing(0, true);
+  traffic.tick(0.2);
+  director.retire(0);
+  traffic.setOccupant(0, null);
+  expect(director.views()).toEqual([]);
+  expect(director.snapshot().claims).toEqual([]);
+  expect(traffic.members[1].target).toBe(traffic.floor.desks[1]);
+  expect(traffic.members[0]).toMatchObject({
+    id: "",
+    active: false,
+    occupied: null,
+    journey: null,
+    path: [],
+  });
+  director.updateWork(0, "idle");
+  expect(breaks.work[0]).toBe("unknown");
+  expect(director.request("stretch", 0)).toBe(false);
+  expect(breaks.request(0)).toBe(false);
+
+  traffic.send(2, traffic.floor.desks[0]);
+  for (let i = 0; i < 100; i++) traffic.tick(0.2);
+  expect(traffic.members[2].occupied).toBe(traffic.floor.desks[0]);
+  traffic.send(2, traffic.floor.desks[2]);
+  for (let i = 0; i < 100; i++) traffic.tick(0.2);
+
+  traffic.setOccupant(0, { id: "incoming-employee", radius: 0.51 });
+  expect(traffic.members[0]).toMatchObject({
+    id: "incoming-employee",
+    active: true,
+    radius: 0.51,
+    occupied: traffic.floor.desks[0],
+    phase: "using",
+  });
+  expect(traffic.members[0].position).toEqual(traffic.floor.desks[0].use);
+  expect(director.request("nap", 0)).toBe(false);
+  director.updateWork(0, "idle");
+  expect(director.request("nap", 0)).toBe(true);
+});
+
+it("hands the water outlet to its waiting employee when the current owner leaves the room", () => {
+  const { director, traffic, breaks } = actorsAtDesks();
+  expect(director.requestWaterBreak(0)).toBe(true);
+  expect(director.requestWaterBreak(3)).toBe(true);
+  director.retire(0);
+  traffic.setOccupant(0, null);
+  expect(breaks.owner).toBe(3);
+  expect(breaks.waiting).toEqual([]);
+  expect(director.views().map((r) => r.actors)).toEqual([[3]]);
+});
+
 it("selects another automatic break immediately when the preferred water outlet is occupied", () => {
   // After the scheduler delay and employee offset, the water candidate draws
   // the shortest weighted delay, then stretch. Other candidates draw longer delays.

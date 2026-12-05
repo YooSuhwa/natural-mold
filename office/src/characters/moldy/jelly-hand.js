@@ -82,11 +82,13 @@ export function createJellyHand(material, side, character) {
   const u = new THREE.Vector3(), v = new THREE.Vector3();
   const oldTip = new THREE.Vector3(Infinity, 0, 0);
   let oldSqueeze = -1;
-  function update(tip, squeeze = 0) {
+  let oldRaisedWrist = false;
+  function update(tip, squeeze = 0, raisedWrist = false) {
     squeeze = THREE.MathUtils.clamp(squeeze, 0, 1);
-    if (oldTip.distanceToSquared(tip) < 1e-12 && Math.abs(squeeze - oldSqueeze) < .0001) return;
+    if (oldRaisedWrist === raisedWrist && oldTip.distanceToSquared(tip) < 1e-12 && Math.abs(squeeze - oldSqueeze) < .0001) return;
     oldTip.copy(tip);
     oldSqueeze = squeeze;
+    oldRaisedWrist = raisedWrist;
     // The shoulder slides a little forward beneath the skin when reaching
     // across the belly. This keeps the exposed arm short and the bend low.
     const around = THREE.MathUtils.smoothstep(tip.z, .12, .59);
@@ -97,7 +99,8 @@ export function createJellyHand(material, side, character) {
     if (!mesh.visible) return;
     const reach = THREE.MathUtils.smoothstep(length, .25, .58);
     axis.subVectors(tip, root).normalize();
-    bow.set(side * .13, -.055 - around * .027, .036);
+    // Typing clears the near desk edge before the soft palm dips to a key.
+    bow.set(side * .13, raisedWrist ? .24 : -.055 - around * .027, .036);
     // Bend across the chord only. A wrist folded close to the body must not
     // double back on its own cap and make a dimple in the outside silhouette.
     bow.addScaledVector(axis, -bow.dot(axis));

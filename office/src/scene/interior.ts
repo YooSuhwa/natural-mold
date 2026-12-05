@@ -302,9 +302,12 @@ export function wallClock(kit: ModelKit, wall: T.Group) {
     minute.rotation.z = (-(seconds % 3600) * Math.PI) / 1800;
     hour.rotation.z = (-(seconds % 43200) * Math.PI) / 21600;
   }
-  function setDaypart(period: Daypart) {
+  function setDaypart(period: Daypart, localTime = false) {
     startTime = performance.now();
-    startMinute = previewMinutes[period];
+    const now = new Date();
+    startMinute = localTime
+      ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60
+      : previewMinutes[period];
     lastSecond = -1;
     tick(startTime);
   }

@@ -94,13 +94,17 @@ export function createEmployee(
     mouthPoint(out: T.Vector3) {
       return body.localToWorld(out.set(0, mouthHeight, radiusAt(mouthHeight)));
     },
-    reach(button: T.Vector3 | null, cup: T.Vector3 | null) {
+    reach(
+      button: T.Vector3 | null,
+      cup: T.Vector3 | null,
+      support?: "keyboard",
+    ) {
       for (const [i, target] of [button, cup].entries()) {
         const tip = target
           ? body.worldToLocal(target.clone())
           : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
         if (i === 1) wardrobe.moveHand(tip);
-        hands[i].update(tip, target ? 0.55 : 0);
+        hands[i].update(tip, target ? 0.55 : 0, support === "keyboard");
       }
     },
     update(elapsed: number) {

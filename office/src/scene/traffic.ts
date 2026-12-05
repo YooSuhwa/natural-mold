@@ -12,6 +12,7 @@ import type { officeFloor, Place } from "./office-floor";
 type Floor = ReturnType<typeof officeFloor>;
 type Phase = "using" | "leaving" | "walking" | "entering";
 type Member = {
+  active: boolean;
   id: string;
   radius: number;
   position: Vector3;
@@ -43,6 +44,7 @@ export class OfficeTraffic {
     this.members = cast.map(({ id, radius }, i) => {
       const desk = floor.desks[i];
       return {
+        active: true,
         id,
         radius,
         position: desk.use.clone(),
@@ -58,6 +60,25 @@ export class OfficeTraffic {
     });
   }
 
+  /** Reuse a fixed desk index without inheriting its previous employee's trip. */
+  setOccupant(index: number, occupant: { id: string; radius: number } | null) {
+    const member = this.members[index];
+    const desk = this.floor.desks[index];
+    this.queue = this.queue.filter((waiting) => waiting !== member);
+    member.active = occupant !== null;
+    member.id = occupant?.id ?? "";
+    member.radius = occupant?.radius ?? 0;
+    member.position.copy(desk.use);
+    member.heading = 0;
+    member.occupied = occupant ? desk : null;
+    member.target = desk;
+    member.journey = null;
+    member.phase = "using";
+    member.path = [];
+    member.retry = 0;
+    member.yielding = false;
+  }
+
   private request(m: Member, place: Place) {
     if (m.target.id === place.id) return;
     m.target = place;
@@ -66,6 +87,7 @@ export class OfficeTraffic {
 
   send(index: number, place: Place) {
     const m = this.members[index];
+    if (!m.active) return;
     this.request(m, place);
     if (m.phase === "walking" && m.journey !== place) {
       m.journey = null;
@@ -75,15 +97,19 @@ export class OfficeTraffic {
   }
 
   gather(at: "meeting" | "approval" | "desks") {
-    this.queue = at === "desks" ? [] : [...this.members];
+    this.queue = at === "desks" ? [] : this.members.filter((m) => m.active);
     this.line = at;
     const seats =
       at === "meeting"
         ? [...this.floor.meeting, ...this.floor.meetingWait]
         : this.floor.approval;
-    this.members.forEach((m, i) =>
-      this.request(m, at === "desks" ? this.floor.desks[i] : seats[i]),
-    );
+    this.members.forEach((m, i) => {
+      if (m.active)
+        this.request(
+          m,
+          at === "desks" ? this.floor.desks[i] : seats[this.queue.indexOf(m)],
+        );
+    });
   }
 
   /** Release a specific meeting seat; standing colleagues keep their original FIFO order. */
@@ -113,17 +139,15 @@ export class OfficeTraffic {
 
   /** Advance with bounded substeps, including after the tab was backgrounded. */
   tick(seconds: number) {
+    const active = this.members.filter((member) => member.active);
     let remaining = Math.min(seconds, 0.2);
     while (remaining > 1e-8) {
       const dt = Math.min(remaining, 0.04);
-      this.doors.entrance.advance(dt, this.members);
-      this.doors.greenhouse.advance(dt, this.members);
-      for (let i = 0; i < this.members.length; i++)
-        this.advance(
-          this.members[(i + this.rotation) % this.members.length],
-          dt,
-        );
-      this.rotation = (this.rotation + 1) % this.members.length;
+      this.doors.entrance.advance(dt, active);
+      this.doors.greenhouse.advance(dt, active);
+      for (let i = 0; i < active.length; i++)
+        this.advance(active[(i + this.rotation) % active.length], dt);
+      this.rotation = (this.rotation + 1) % Math.max(active.length, 1);
       remaining -= dt;
     }
   }
@@ -142,7 +166,7 @@ export class OfficeTraffic {
     radius: number,
   ) {
     for (const other of this.members) {
-      if (other === member) continue;
+      if (other === member || !other.active) continue;
       const reserved = this.remaining(other);
       for (let i = 1; i < route.length; i++)
         for (let j = 1; j < reserved.length; j++)
@@ -163,7 +187,7 @@ export class OfficeTraffic {
   /** Commit a new radius only when the existing position and reservations fit it. */
   tryResize(index: number, radius: number): boolean {
     const m = this.members[index];
-    if (!m || !Number.isFinite(radius) || radius <= 0) return false;
+    if (!m?.active || !Number.isFinite(radius) || radius <= 0) return false;
     if (radius > m.radius) {
       const route = this.remaining(m);
       const { left, right, back, front } = this.floor.limits;
@@ -203,7 +227,7 @@ export class OfficeTraffic {
   }
 
   private depart(m: Member) {
-    const others = this.members.filter((p) => p !== m);
+    const others = this.members.filter((p) => p.active && p !== m);
     const people = others.map((p) => ({
       x: p.position.x,
       z: p.position.z,

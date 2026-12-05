@@ -339,9 +339,9 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
       finishes.setSky(period, weather);
       surfaces.setDaylight(period, weather === "rain");
     },
-    setDaypart(period: Daypart) {
+    setDaypart(period: Daypart, localTime = false) {
       for (const frame of windows) frame.setDaypart(period);
-      clock.setDaypart(period);
+      clock.setDaypart(period, localTime);
     },
     obstacles,
     workstations,

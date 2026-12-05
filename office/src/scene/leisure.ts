@@ -76,7 +76,12 @@ export class LeisureDirector {
   private atHome(i: number) {
     const m = this.traffic.members[i],
       desk = this.traffic.floor.desks[i];
-    return m && m.target === desk && m.occupied === desk && m.phase === "using";
+    return (
+      m?.active &&
+      m.target === desk &&
+      m.occupied === desk &&
+      m.phase === "using"
+    );
   }
 
   private ready(i: number) {
@@ -259,9 +264,17 @@ export class LeisureDirector {
   }
 
   updateWork(index: number, state: WorkState) {
-    if (!this.traffic.members[index]) return;
+    if (!this.traffic.members[index]?.active) return;
     this.water.updateWork(index, state);
     if (state !== "idle") this.cancel(index);
+  }
+
+  /** Release the old employee and any partner before another occupant takes this desk. */
+  retire(index: number) {
+    this.updateWork(index, "unknown");
+    this.editing.delete(index);
+    this.last.delete(index);
+    this.cooldown.delete(index);
   }
 
   setEditing(index: number, editing: boolean) {

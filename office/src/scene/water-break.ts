@@ -14,12 +14,14 @@ export class WaterBreak {
   }
 
   updateWork(index: number, state: WorkState) {
+    if (!this.traffic.members[index]?.active) return;
     this.work[index] = state;
     if (state !== "idle") this.cancel(index);
   }
 
   request(index: number) {
     if (
+      !this.traffic.members[index]?.active ||
       this.work[index] !== "idle" ||
       this.owner === index ||
       this.waiting.includes(index)

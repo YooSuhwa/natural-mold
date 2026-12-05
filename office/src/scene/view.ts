@@ -24,6 +24,60 @@ import { officeFloor } from "./office-floor";
 import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
 
+import { RoomSeats } from "./room-seats";
+import { createRoomLabels } from "./room-labels";
+import { applyRoomWorkPose, clearRoomWorkPose } from "./room-work-pose";
+
+export interface RoomSceneEmployee {
+  id: string;
+  name: string;
+  appearance: Appearance;
+  work: "unknown" | "idle" | "queued" | "running" | "waiting";
+}
+export interface RoomSceneState {
+  employees: readonly RoomSceneEmployee[];
+  synchronized: boolean;
+  activeAssignmentIds: readonly string[];
+}
+export interface RoomCameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+function sceneWork(status: RoomSceneEmployee["work"]): WorkState {
+  return status === "unknown" || status === "idle" ? status : "busy";
+}
+function equalLook(a: Appearance, b: Appearance) {
+  return (
+    a.tint === b.tint &&
+    a.shape === b.shape &&
+    a.head === b.head &&
+    a.face === b.face &&
+    a.neck === b.neck &&
+    a.hand === b.hand &&
+    a.top === b.top
+  );
+}
+function emptyDesk() {
+  return { root: new T.Group(), update() {}, dispose() {} };
+}
+
+export function mountRealRoomScene(
+  canvas: HTMLCanvasElement,
+  initial: RoomSceneState,
+  onSelect: (id: string) => void,
+  dispatcherLabel: string,
+) {
+  return mountOffice(
+    canvas,
+    onSelect,
+    undefined,
+    false,
+    dispatcherLabel,
+    null,
+    initial,
+  );
+}
+
 export const staff = desks.map((_, index) =>
   index === 0 ? "studio-guide" : "studio-" + (index + 1),
 );
@@ -46,6 +100,7 @@ export function mountOffice(
   compare: boolean,
   dispatcherLabel: string,
   pose?: string | null,
+  initialRoom?: RoomSceneState,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -65,7 +120,15 @@ export function mountOffice(
   const kit = new ModelKit();
   const room = createRoom(kit, dispatcherLabel);
   scene.add(room.root);
-  const samples = staff.map((id, index) => ({
+  const seats = initialRoom ? new RoomSeats(desks.length) : undefined;
+  const seatIds = initialRoom ? desks.map(() => "") : [...staff];
+  let publishedSeats: readonly (string | null)[] = seats
+    ? [...seats.slots]
+    : seatIds;
+  const seatListeners = new Set<() => void>();
+  let roomState: RoomSceneState | undefined;
+  let employees = new Map<string, RoomSceneEmployee>();
+  const samples = seatIds.map((id, index) => ({
     ...defaultAppearance(id),
     shape: studioShapes[index],
   }));
@@ -73,12 +136,15 @@ export function mountOffice(
   const fittedAppearances = samples.map((appearance) => ({ ...appearance }));
   const pendingFits = new Map<number, Appearance>();
   const cast: Array<
-    ReturnType<typeof createEmployee> | ReturnType<NonNullable<typeof portrait>>
+    | ReturnType<typeof createEmployee>
+    | ReturnType<NonNullable<typeof portrait>>
+    | ReturnType<typeof emptyDesk>
   > = [];
   try {
-    for (const [i, id] of staff.entries()) {
-      const member =
-        portrait && (!compare || i % 2 === 1)
+    for (const [i, id] of seatIds.entries()) {
+      const member = initialRoom
+        ? emptyDesk()
+        : portrait && (!compare || i % 2 === 1)
           ? portrait(room.root, id)
           : createEmployee(kit, room.root, id, samples[i]);
       member.root.position.copy(room.workstations[i].point("seat"));
@@ -154,7 +220,7 @@ export function mountOffice(
     const snapshot = director?.snapshot();
     return {
       ...snapshot,
-      work: snapshot?.work ?? staff.map(() => "unknown" as WorkState),
+      work: snapshot?.work ?? seatIds.map(() => "unknown" as WorkState),
       runs: snapshot?.runs ?? [],
       claims: snapshot?.claims ?? [],
       automatic: snapshot?.automatic ?? false,
@@ -162,7 +228,7 @@ export function mountOffice(
         const trafficMember = traffic?.members[i];
         const hand = member.root.getObjectByName("wardrobe-hand");
         return {
-          id: staff[i],
+          id: seatIds[i],
           occupied: trafficMember
             ? (trafficMember.occupied?.id ?? null)
             : "desk-" + i,
@@ -183,9 +249,9 @@ export function mountOffice(
   }
 
   function requestLeisure(id: string, key: LeisureKey, partnerId?: string) {
-    const i = staff.indexOf(id);
+    const i = seatIds.indexOf(id);
     const partner =
-      partnerId === undefined ? undefined : staff.indexOf(partnerId);
+      partnerId === undefined ? undefined : seatIds.indexOf(partnerId);
     if (i < 0 || partner === -1) return false;
     const accepted = leisureDirector().request(key, i, partner);
     if (accepted) {
@@ -201,13 +267,19 @@ export function mountOffice(
       if (pose === "reception" && "reach" in cast[0]) cast[0].reach(null, null);
       traffic = new OfficeTraffic(
         officeFloor(room),
-        staff.map((id, i) => ({
+        seatIds.map((id, i) => ({
           id,
           radius: bodyDimensions(fittedShapes[i]).radius,
         })),
       );
-      overlay = trafficOverlay(traffic);
-      scene.add(overlay.mesh);
+      if (initialRoom) {
+        seatIds.forEach((id, index) => {
+          if (!id) traffic!.setOccupant(index, null);
+        });
+      } else {
+        overlay = trafficOverlay(traffic);
+        scene.add(overlay.mesh);
+      }
     }
     return traffic;
   }
@@ -240,10 +312,12 @@ export function mountOffice(
       pendingFits.delete(index);
       member.setAppearance(appearance);
       fittedAppearances[index] = { ...appearance };
+      member.root.userData.officeAppearance = fittedAppearances[index];
     } else {
       // Color and accessories can change now. Only the unsafe silhouette waits.
       pendingFits.set(index, appearance);
       fittedAppearances[index] = { ...appearance, shape: fittedShapes[index] };
+      member.root.userData.officeAppearance = fittedAppearances[index];
       member.setAppearance(fittedAppearances[index]);
     }
   }
@@ -324,16 +398,28 @@ export function mountOffice(
       ? backgroundWash.set(light.background)
       : backdrop;
   }
-  function setDaypart(period: Daypart) {
-    daypart = period;
-    room.setDaypart(period);
-    illuminate(period);
+  let automaticTime = false;
+  function setDaypart(period: Daypart | null) {
+    automaticTime = period === null;
+    daypart = period ?? localDaypart();
+    room.setDaypart(daypart, automaticTime);
+    illuminate(daypart);
   }
   function setWeather(next: Weather) {
     weather = next;
     illuminate(daypart);
   }
-  setDaypart("noon");
+  function localDaypart(): Daypart {
+    const h = new Date().getHours();
+    return h < 6 || h >= 20
+      ? "night"
+      : h < 11
+        ? "morning"
+        : h < 17
+          ? "noon"
+          : "evening";
+  }
+  setDaypart(initialRoom ? null : "noon");
   sun.castShadow = true;
   sun.shadow.camera.left = -23;
   sun.shadow.camera.right = 23;
@@ -468,18 +554,205 @@ export function mountOffice(
   let elapsed = 0,
     last = 0;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const labels =
+    initialRoom && canvas.parentElement
+      ? createRoomLabels(canvas.parentElement, onSelect)
+      : null;
+  let departure: RoomSeats["departure"] = null;
+  const workingPose = new Set<number>();
+  let autoEnabled = false;
+  const endings = new Map<
+    string,
+    {
+      key: string;
+      status: "completed" | "failed" | "canceled" | "rejected";
+      until: number;
+    }
+  >();
+  function stopEnding(id: string) {
+    const i = seatIds.indexOf(id);
+    const actor = cast[i];
+    if (actor && "setAppearance" in actor) {
+      actor.setExpression("neutral");
+      actor.setLeisurePose(0, 0, 0, 0);
+    }
+    endings.delete(id);
+  }
+  let nextDaypartCheck = 60;
+  const delivered = new Set<string>();
+  function syncSeats() {
+    if (!seats || !roomState) return;
+    const sim = simulation(),
+      manager = leisureDirector();
+    const desired = seats.slots;
+    let changed = false;
+    for (let i = 0; i < desired.length; i++) {
+      const id = desired[i] ?? "";
+      if (id === seatIds[i]) continue;
+      changed = true;
+      stopEnding(seatIds[i]);
+      manager.retire(i);
+      drawLeisure();
+      workingPose.delete(i);
+      pendingFits.delete(i);
+      cast[i].dispose();
+      seatIds[i] = id;
+      const person = employees.get(id);
+      if (!person) {
+        sim.setOccupant(i, null);
+        cast[i] = emptyDesk();
+        fittedAppearances[i] = defaultAppearance("");
+        fittedShapes[i] = "normal";
+        continue;
+      }
+      const look = person.appearance;
+      const dimensions = bodyDimensions(look.shape);
+      sim.setOccupant(i, { id, radius: dimensions.radius });
+      const actor = createEmployee(kit, room.root, id, look);
+      actor.root.position.copy(sim.members[i].position);
+      actor.root.scale.set(
+        dimensions.widthScale,
+        dimensions.heightScale,
+        dimensions.widthScale,
+      );
+      actor.root.rotation.y = sim.members[i].heading;
+      cast[i] = actor;
+      fittedShapes[i] = look.shape;
+      fittedAppearances[i] = { ...look };
+      actor.root.userData.officeWorkPose = "neutral";
+    }
+    if (
+      departure &&
+      departure !== seats.departure &&
+      seatIds[departure.slot] === departure.outgoingId
+    ) {
+      sim.send(departure.slot, sim.floor.desks[departure.slot]);
+    }
+    departure = seats.departure;
+    for (let i = 0; i < desired.length; i++) {
+      const person = employees.get(seatIds[i]);
+      if (!person) continue;
+      if (
+        !equalLook(
+          pendingFits.get(i) ?? fittedAppearances[i],
+          person.appearance,
+        )
+      ) {
+        changeAppearance(i, person.appearance);
+      }
+      cast[i].root.userData.officeAppearance = fittedAppearances[i];
+      cast[i].root.userData.officeSeat = i;
+      if (
+        endings.has(person.id) &&
+        (!roomState.synchronized ||
+          person.work !== "idle" ||
+          i === departure?.slot)
+      )
+        stopEnding(person.id);
+      const state =
+        roomState.synchronized &&
+        departure?.slot !== i &&
+        !endings.has(person.id)
+          ? sceneWork(person.work)
+          : "unknown";
+      if (water!.work[i] !== state) manager.updateWork(i, state);
+    }
+    if (departure) sim.send(departure.slot, sim.floor.visits.greenhouse);
+    const allowLeisure =
+      roomState.synchronized && !reduced.matches && employees.size > 0;
+    if (allowLeisure !== autoEnabled) {
+      autoEnabled = allowLeisure;
+      manager.setAutomatic(allowLeisure);
+    }
+    drawLeisure();
+    labels?.updateEmployees(
+      desired.flatMap((id, i) =>
+        id ? [{ id, name: employees.get(id)!.name, root: cast[i].root }] : [],
+      ),
+    );
+    if (changed) {
+      publishedSeats = [...desired];
+      for (const listener of seatListeners) listener();
+    }
+    moving = true;
+  }
+  function publishCourier() {
+    if (!initialRoom) return;
+    const delivery = room.reception.courierState();
+    if (canvas.dataset.officeCourierDeliveries !== String(delivery.started))
+      canvas.dataset.officeCourierDeliveries = String(delivery.started);
+    if (canvas.dataset.officeCourierAssignment !== (delivery.active ?? ""))
+      canvas.dataset.officeCourierAssignment = delivery.active ?? "";
+    if (canvas.dataset.officeCourierPhase !== delivery.phase)
+      canvas.dataset.officeCourierPhase = delivery.phase;
+  }
+  function motionChanged() {
+    if (!roomState) return;
+    if (reduced.matches) {
+      room.reception.retainDeliveries(new Set());
+      for (const id of endings.keys()) stopEnding(id);
+    }
+    syncSeats();
+    publishCourier();
+  }
+  if (initialRoom) reduced.addEventListener("change", motionChanged);
+  function setRoomState(next: RoomSceneState) {
+    if (!seats) return;
+    roomState = next;
+    employees = new Map(next.employees.map((row) => [row.id, row]));
+    const visibleKeys = new Set(
+      next.synchronized ? next.activeAssignmentIds : [],
+    );
+    for (const key of delivered)
+      if (!visibleKeys.has(key)) delivered.delete(key);
+    room.reception.retainDeliveries(visibleKeys);
+    publishCourier();
+    if (!next.employees.length) {
+      delivered.clear();
+      seats.clear();
+    } else {
+      seats.reconcile(
+        [...employees.keys()],
+        next.synchronized
+          ? new Set(
+              next.employees
+                .filter((row) => sceneWork(row.work) === "busy")
+                .map((row) => row.id),
+            )
+          : null,
+      );
+    }
+    syncSeats();
+  }
   let nextFitCheck = 0;
   const tick = (ms: number) => {
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
     elapsed += dt;
     room.tickClock(ms);
-    room.reception.tick(reduced.matches ? 0.5 : elapsed);
+    room.reception.tick(
+      reduced.matches ? 0.5 : elapsed,
+      reduced.matches ? 0 : dt,
+    );
+    publishCourier();
+    if (automaticTime && elapsed >= nextDaypartCheck) {
+      nextDaypartCheck = elapsed + 60;
+      setDaypart(null);
+    }
     if (!reduced.matches) room.tickRain(dt);
     if (moving && traffic) {
       traffic.tick(dt);
       room.doors.entrance.setOpen(traffic.doors.entrance.openness);
       room.doors.greenhouse.setOpen(traffic.doors.greenhouse.openness);
+      if (departure && seats) {
+        const current = traffic.members[departure.slot];
+        if (
+          current.phase === "using" &&
+          current.occupied === traffic.floor.visits.greenhouse &&
+          seats.finishDeparture(departure)
+        )
+          syncSeats();
+      }
       director?.tick(dt, daypart);
       traffic.members.forEach((m, i) => {
         cast[i].root.position.copy(m.position);
@@ -494,6 +767,7 @@ export function mountOffice(
           if ("setAppearance" in member) {
             member.setAppearance(appearance);
             fittedAppearances[index] = { ...appearance };
+            member.root.userData.officeAppearance = fittedAppearances[index];
           }
           pendingFits.delete(index);
         }
@@ -503,6 +777,50 @@ export function mountOffice(
     cast.forEach((c, i) =>
       c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
     );
+    if (roomState && traffic) {
+      for (const [i, actor] of cast.entries()) {
+        if (!("setAppearance" in actor)) continue;
+        const work = employees.get(seatIds[i])?.work ?? "unknown";
+        const m = traffic.members[i];
+        if (
+          sceneWork(work) === "busy" &&
+          m.phase === "using" &&
+          m.occupied === traffic.floor.desks[i]
+        ) {
+          applyRoomWorkPose(
+            actor,
+            work,
+            reduced.matches || !roomState.synchronized ? 0.5 : elapsed,
+            room.workstations[i],
+          );
+          actor.root.userData.officeWorkPose = work;
+          workingPose.add(i);
+        } else if (workingPose.delete(i)) {
+          actor.root.userData.officeWorkPose = "neutral";
+          clearRoomWorkPose(actor);
+        }
+      }
+      for (const [id, ending] of endings) {
+        if (elapsed >= ending.until) {
+          stopEnding(id);
+          syncSeats();
+          continue;
+        }
+        const actor = cast[seatIds.indexOf(id)];
+        if (!actor || !("setAppearance" in actor)) continue;
+        const phase = 1 - (ending.until - elapsed) / 0.85;
+        actor.setExpression(
+          ending.status === "completed"
+            ? "happy"
+            : ending.status === "failed"
+              ? "error"
+              : ending.status === "rejected"
+                ? "sad"
+                : "neutral",
+        );
+        actor.setLeisurePose(0.09 * Math.sin(Math.PI * phase), 0, 0, 0);
+      }
+    }
     drawLeisure();
     controls.update();
     room.walls.forEach((wall, index) => {
@@ -510,9 +828,11 @@ export function mountOffice(
       wall.visible = normal.dot(camera.position) >= normal.dot(wall.position);
     });
     renderer.render(scene, camera);
+    labels?.draw(camera);
   };
   function visibility() {
     last = 0;
+    if (automaticTime && !document.hidden) setDaypart(null);
     renderer.setAnimationLoop(document.hidden ? null : tick);
   }
   visibility();
@@ -593,7 +913,7 @@ export function mountOffice(
   }
 
   function doorState(id: string) {
-    const i = staff.indexOf(id);
+    const i = seatIds.indexOf(id);
     if (i < 0) return null;
     const member = traffic?.members[i];
     const desk = "desk-" + i;
@@ -630,12 +950,68 @@ export function mountOffice(
     };
   }
 
+  if (initialRoom) setRoomState(initialRoom);
   return {
+    setRoomState,
+    getSeats: () => publishedSeats,
+    subscribeSeats(listener: () => void) {
+      seatListeners.add(listener);
+      return () => {
+        seatListeners.delete(listener);
+      };
+    },
+    deliver(assignmentId: string, agentId: string) {
+      if (
+        !roomState?.synchronized ||
+        !roomState.activeAssignmentIds.includes(assignmentId) ||
+        reduced.matches ||
+        delivered.has(assignmentId)
+      )
+        return;
+      const slot = seatIds.indexOf(agentId);
+      if (slot < 0) return;
+      delivered.add(assignmentId);
+      room.reception.dispatch(
+        assignmentId,
+        room.workstations[slot].point("inbox"),
+      );
+    },
+    finish(
+      assignmentId: string,
+      id: string,
+      status: "completed" | "failed" | "canceled" | "rejected",
+    ) {
+      const i = seatIds.indexOf(id);
+      if (
+        i < 0 ||
+        !roomState?.synchronized ||
+        reduced.matches ||
+        employees.get(id)?.work !== "idle" ||
+        endings.get(id)?.key === assignmentId
+      )
+        return;
+      leisureDirector().updateWork(i, "unknown");
+      drawLeisure();
+      endings.set(id, { key: assignmentId, status, until: elapsed + 0.85 });
+    },
+    getCameraPose(): RoomCameraPose {
+      return {
+        position: camera.position.toArray(),
+        target: controls.target.toArray(),
+      };
+    },
+    setCameraPose(pose: RoomCameraPose) {
+      if (![...pose.position, ...pose.target].every(Number.isFinite)) return;
+      overview = false;
+      camera.position.fromArray(pose.position);
+      controls.target.fromArray(pose.target);
+      controls.update();
+    },
     setEmployeeAppearance(slotId: string, appearance: Appearance) {
-      changeAppearance(staff.indexOf(slotId), appearance);
+      changeAppearance(seatIds.indexOf(slotId), appearance);
     },
     resetEmployeeAppearance(slotId: string) {
-      const index = staff.indexOf(slotId);
+      const index = seatIds.indexOf(slotId);
       if (index >= 0) changeAppearance(index, samples[index]);
     },
     doorState,
@@ -651,7 +1027,7 @@ export function mountOffice(
       )
         return;
       const sim = simulation();
-      const i = staff.indexOf(id);
+      const i = seatIds.indexOf(id);
       const door = destination === "desk" ? state.target : destination;
       sim.send(
         i,
@@ -666,7 +1042,7 @@ export function mountOffice(
       }
     },
     updateWork(id: string, state: WorkState) {
-      const i = staff.indexOf(id);
+      const i = seatIds.indexOf(id);
       if (i < 0) return;
       leisureDirector().updateWork(i, state);
       moving = true;
@@ -680,7 +1056,7 @@ export function mountOffice(
       drawLeisure();
     },
     waterBreak(id: string) {
-      const index = staff.indexOf(id);
+      const index = seatIds.indexOf(id);
       if (index < 0 || !leisureDirector().requestWaterBreak(index))
         return false;
       moving = true;
@@ -694,7 +1070,7 @@ export function mountOffice(
       moving = true;
     },
     setEmployeeEditing(id: string, editing: boolean) {
-      const index = staff.indexOf(id);
+      const index = seatIds.indexOf(id);
       if (index < 0) return;
       leisureDirector().setEditing(index, editing);
       drawLeisure();
@@ -708,7 +1084,7 @@ export function mountOffice(
         phase: water?.owner == null ? "off" : water.phase,
         owner: water?.owner ?? null,
         waiting: water?.waiting.slice() ?? [],
-        work: water?.work.slice() ?? staff.map(() => "unknown"),
+        work: water?.work.slice() ?? seatIds.map(() => "unknown"),
         props: props?.status(),
       };
     },
@@ -752,7 +1128,8 @@ export function mountOffice(
         frames: renderer.info.render.frame,
         camera: camera.position.toArray(),
         target: controls.target.toArray(),
-        staffCount: cast.length,
+        staffCount: seatIds.filter(Boolean).length,
+        courier: room.reception.courierState(),
         leisure: leisureState(),
         zoom: controls.getDistance(),
         limits: [controls.minDistance, controls.maxDistance],
@@ -771,7 +1148,7 @@ export function mountOffice(
       home();
     },
     focus(id: string) {
-      const i = staff.indexOf(id);
+      const i = seatIds.indexOf(id);
       if (water?.owner === i && water.phase !== "approaching") {
         focusDispenser(false);
         return;
@@ -825,6 +1202,16 @@ export function mountOffice(
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", cancel);
       resize.disconnect();
+      if (initialRoom) {
+        reduced.removeEventListener("change", motionChanged);
+        delete canvas.dataset.officeCourierDeliveries;
+        delete canvas.dataset.officeCourierAssignment;
+        delete canvas.dataset.officeCourierPhase;
+      }
+      labels?.dispose();
+      seatListeners.clear();
+      delivered.clear();
+      endings.clear();
       controls.dispose();
       director?.reset();
       drawLeisure();

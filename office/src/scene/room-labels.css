@@ -1,0 +1,30 @@
+.office-room-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.office-room-labels > .office-room-label {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  max-width: clamp(5.5rem, 17vw, 9rem);
+  min-height: 1.5rem;
+  padding: 0.125rem 0.45rem;
+  overflow: hidden;
+  color: var(--popover-foreground, #243e37);
+  background: var(--popover, #fffdf4);
+  border: 1px solid var(--border, #d6d4c7);
+  border-radius: var(--radius, 0.5rem);
+  font:
+    600 0.75rem / 1.25 system-ui,
+    sans-serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.office-room-labels > .office-room-label:focus-visible {
+  outline: 2px solid var(--ring, #206b55);
+  outline-offset: 1px;
+}
