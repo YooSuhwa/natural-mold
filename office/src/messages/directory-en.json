@@ -1,0 +1,21 @@
+{
+  "home": "Moldy Office",
+  "list": "Rooms",
+  "empty": "No rooms to enter",
+  "invite": "Rooms appear here when you are invited to one in your current organization.",
+  "create": "Create a room",
+  "search": "Search by room name",
+  "submit": "Search",
+  "clear": "Clear search",
+  "noResults": "No rooms match your search.",
+  "unnamed": "Unnamed room",
+  "previous": "Previous",
+  "next": "Next",
+  "page": "Page {page}",
+  "loading": "Opening the office.",
+  "unavailable": "Office access is unavailable.",
+  "roomUnavailable": "This room is unavailable.",
+  "retry": "Try again",
+  "error": "The office could not be loaded.",
+  "projects": "Open existing Rooms"
+}
