@@ -373,6 +373,65 @@ describe("room collaboration current projection", () => {
       findRoomObject(value, { kind: "board", id: "result:" + resultId + ":5" }),
     ).toBeUndefined();
   });
+  it("preserves size and publication time for each exact public file with the same name and version", () => {
+    const first: RoomTimelineItem = {
+      id: fileId,
+      kind: "file",
+      fileVersionId: fileId,
+      version: 1,
+      name: "minutes.pdf",
+      status: "published",
+      body: null,
+      assignmentId: null,
+      byteSize: 0,
+      createdAt: "2026-12-05T11:22:33Z",
+    };
+    const secondId = id();
+    const second = {
+      ...first,
+      id: secondId,
+      fileVersionId: secondId,
+      byteSize: 4216,
+      createdAt: "2026-12-05T11:22:34Z",
+    };
+    const files = projectRoomCollaboration(
+      {
+        ...timeline,
+        items: [
+          first,
+          second,
+          {
+            ...first,
+            id: id(),
+            fileVersionId: id(),
+            status: "preview",
+            name: "private.pdf",
+            byteSize: 999999,
+          },
+        ],
+      },
+      [],
+      members,
+      approvals,
+    );
+    expect(files.publications).toMatchObject([
+      {
+        id: "file:" + fileId,
+        name: first.name,
+        version: 1,
+        byteSize: 0,
+        createdAt: first.createdAt,
+      },
+      {
+        id: "file:" + secondId,
+        name: second.name,
+        version: 1,
+        byteSize: 4216,
+        createdAt: second.createdAt,
+      },
+    ]);
+    expect(JSON.stringify(files)).not.toMatch(/private.pdf|999999/);
+  });
   it("scrubs a late approval page on source edits, terminal status, revoked access, or assignee redaction", () => {
     const threadId = id(),
       title = "🍊".repeat(160);

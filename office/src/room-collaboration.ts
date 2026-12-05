@@ -56,6 +56,8 @@ export interface OfficePublication {
   resultVersion?: number;
   fileVersionId?: string;
   name?: string;
+  byteSize?: number;
+  createdAt?: string;
   canOpen: boolean;
 }
 export interface OfficeApproval {
@@ -299,6 +301,8 @@ export function projectRoomCollaboration(
         fileVersionId: item.fileVersionId,
         version: item.version,
         name: item.name,
+        byteSize: item.byteSize,
+        createdAt: item.createdAt,
         canOpen: true,
       });
     }
