@@ -241,6 +241,57 @@ describe("real-room office reader", () => {
     expect(reader.getSnapshot().deliveries).toEqual([]);
   });
 
+  it("keeps confirmed work during ordinary chat and immediately strips an edited label before re-reading", async () => {
+    await enter();
+    const chat = roomMessage.parse({
+      id: crypto.randomUUID(),
+      threadId: active.thread_id,
+      version: 1,
+      state: "posted",
+      body: "안녕하세요",
+      author,
+      createdAt: new Date().toISOString(),
+      mentions: [],
+      canEdit: false,
+      canDelete: false,
+      canHide: false,
+    });
+    timeline.apply([{ kind: "message", data: chat }], "chat");
+    expect(reader.getSnapshot()).toMatchObject({
+      status: "ready",
+      workKnown: true,
+      staff: { assignments: [active] },
+    });
+    timeline.apply(
+      [
+        {
+          kind: "message",
+          data: {
+            ...chat,
+            id: active.message_id,
+            version: 2,
+            state: "edited",
+            body: "수정된 제목",
+          },
+        },
+      ],
+      "edit",
+    );
+    expect(reader.getSnapshot().staff?.assignments[0]).toMatchObject({
+      assignment_id: active.assignment_id,
+      status: "running",
+      message_label: undefined,
+      thread_id: undefined,
+    });
+    expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(readOfficeActiveAssignments).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      reader.getSnapshot().staff?.assignments[0]?.message_label,
+    ).toBeUndefined();
+  });
+
   it("retains the last snapshot on stream admission 429 and purges it on 503, then rechecks current membership", async () => {
     await enter();
     timeline.setStatus("retrying"); // The room client retains its cursor on 429.

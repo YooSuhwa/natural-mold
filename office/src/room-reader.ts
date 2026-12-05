@@ -94,6 +94,7 @@ export class OfficeRoomReader {
     let connection: AbortController | undefined;
     let request: AbortController | undefined;
     let batch: ReturnType<typeof setTimeout> | undefined;
+    let pendingChanges = false;
     let closed = false;
     let recovering = false;
     let pageHidden = false;
@@ -104,6 +105,7 @@ export class OfficeRoomReader {
     const cancelRead = () => {
       clearTimeout(batch);
       batch = undefined;
+      pendingChanges = false;
       request?.abort();
       request = undefined;
     };
@@ -260,8 +262,20 @@ export class OfficeRoomReader {
           this.publish(empty("retrying"));
         }
       } finally {
-        if (request === read) request = undefined;
+        if (request === read) {
+          request = undefined;
+          if (pendingChanges) scheduleRefresh();
+        }
       }
+    };
+
+    const scheduleRefresh = () => {
+      pendingChanges = true;
+      if (request || batch) return;
+      batch = setTimeout(() => {
+        batch = undefined;
+        void refresh();
+      }, 40);
     };
 
     const observe = async () => {
@@ -313,20 +327,22 @@ export class OfficeRoomReader {
           next.messages !== last.messages ||
           next.assignments !== last.assignments
         ) {
-          // Discard labels and links before asynchronous re-authorization. Coalesce
-          // notifications committed in the same burst into one room-wide read.
-          request?.abort();
-          if (this.state.staff)
-            this.publish({
-              ...this.state,
-              workKnown: false,
-              staff: { ...this.state.staff, assignments: [] },
-            });
-          if (!batch)
-            batch = setTimeout(() => {
-              batch = undefined;
-              void refresh();
-            }, 40);
+          // Redact edited or withdrawn work before the next read. An unrelated chat
+          // message leaves other employees' confirmed work and leisure uninterrupted.
+          const staff = this.state.staff;
+          if (staff) {
+            const rows = reconcileWork(staff.assignments, next);
+            if (
+              rows.length !== staff.assignments.length ||
+              rows.some((row, index) => row !== staff.assignments[index])
+            ) {
+              this.publish({
+                ...this.state,
+                staff: { ...staff, assignments: rows },
+              });
+            }
+          }
+          scheduleRefresh();
         }
       }
     });
