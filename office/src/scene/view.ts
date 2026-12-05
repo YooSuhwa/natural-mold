@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { DoorKind } from "./automatic-door";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createEmployee } from "../characters/moldy/model";
 import { bodyDimensions, type MoldyShape } from "../characters/moldy/shape";
@@ -346,6 +347,8 @@ export function mountOffice(
     if (!reduced.matches) room.tickRain(dt);
     if (moving && traffic) {
       traffic.tick(dt);
+      room.doors.entrance.setOpen(traffic.doors.entrance.openness);
+      room.doors.greenhouse.setOpen(traffic.doors.greenhouse.openness);
       water?.tick(dt);
       traffic.members.forEach((m, i) => {
         cast[i].root.position.copy(m.position);
@@ -390,12 +393,82 @@ export function mountOffice(
     offset.applyQuaternion(room.water.group.quaternion);
     focus(room.water.group.localToWorld(new T.Vector3(0, 1.15, 0.12)), offset);
   }
+  function doorState(id: string) {
+    const i = staff.indexOf(id);
+    if (i < 0) return null;
+    const member = traffic?.members[i];
+    const desk = "desk-" + i;
+    const target = member?.target.id ?? desk;
+    const onVisit = target === "entrance" || target === "greenhouse";
+    const free =
+      (target === desk || onVisit) &&
+      water?.work[i] !== "busy" &&
+      water?.owner !== i &&
+      !water?.waiting.includes(i);
+    const available = (kind: DoorKind) =>
+      free &&
+      target !== kind &&
+      !traffic?.members.some(
+        (other, index) =>
+          index !== i &&
+          (other.target.id === kind || other.occupied?.id === kind),
+      );
+    return {
+      target,
+      place: member ? member.occupied?.id : desk,
+      moving: member
+        ? member.phase !== "using" || member.target !== member.occupied
+        : false,
+      x: member?.position.x ?? cast[i].root.position.x,
+      z: member?.position.z ?? cast[i].root.position.z,
+      entranceOpen: traffic?.doors.entrance.openness ?? 0,
+      greenhouseOpen: traffic?.doors.greenhouse.openness ?? 0,
+      canExit: available("entrance"),
+      canVisit: available("greenhouse"),
+      canReturn: onVisit,
+    };
+  }
+
   return {
+    doorState,
+    visit(id: string, destination: DoorKind | "desk") {
+      const state = doorState(id);
+      if (
+        !state ||
+        !(destination === "desk"
+          ? state.canReturn
+          : destination === "entrance"
+            ? state.canExit
+            : state.canVisit)
+      )
+        return;
+      const sim = simulation();
+      const i = staff.indexOf(id);
+      const door = destination === "desk" ? state.target : destination;
+      sim.send(
+        i,
+        destination === "desk"
+          ? sim.floor.desks[i]
+          : sim.floor.visits[destination],
+      );
+      moving = true;
+      if (door === "entrance" || door === "greenhouse") {
+        const center = sim.floor.doorways[door].clone().setY(1.02);
+        focus(center, new T.Vector3(8.7, 4.7, 5.2));
+      }
+    },
     updateWork(id: string, state: WorkState) {
       const i = staff.indexOf(id);
       if (i < 0) return;
       const action = waterAction();
       action.updateWork(i, state);
+      const sim = action.traffic;
+      const trip = sim.members[i].target;
+      if (
+        state === "busy" &&
+        (trip.id === "entrance" || trip.id === "greenhouse")
+      )
+        sim.send(i, sim.floor.desks[i]);
       props?.draw(action);
     },
     waterBreak(id: string) {

@@ -1,3 +1,4 @@
+import { AutomaticDoor, type DoorKind } from "./automatic-door";
 import { Vector3 } from "three";
 import {
   clearPath,
@@ -26,6 +27,7 @@ type Member = {
 
 export class OfficeTraffic {
   readonly members: Member[];
+  readonly doors: Record<DoorKind, AutomaticDoor>;
   private queue: Member[] = [];
   private line: "meeting" | "approval" | "desks" = "desks";
   private rotation = 0;
@@ -34,6 +36,10 @@ export class OfficeTraffic {
     readonly floor: Floor,
     cast: readonly { id: string; radius: number }[],
   ) {
+    this.doors = {
+      entrance: new AutomaticDoor(floor.doorways.entrance),
+      greenhouse: new AutomaticDoor(floor.doorways.greenhouse),
+    };
     this.members = cast.map(({ id, radius }, i) => {
       const desk = floor.desks[i];
       return {
@@ -110,6 +116,8 @@ export class OfficeTraffic {
     let remaining = Math.min(seconds, 0.2);
     while (remaining > 1e-8) {
       const dt = Math.min(remaining, 0.04);
+      this.doors.entrance.advance(dt, this.members);
+      this.doors.greenhouse.advance(dt, this.members);
       for (let i = 0; i < this.members.length; i++)
         this.advance(
           this.members[(i + this.rotation) % this.members.length],
@@ -211,6 +219,13 @@ export class OfficeTraffic {
     m.yielding = false;
     if (delta > 1e-5)
       m.heading = Math.atan2(next.x - m.position.x, next.z - m.position.z);
+    if (
+      !this.doors.entrance.allowsStep(m.position, next, m.radius) ||
+      !this.doors.greenhouse.allowsStep(m.position, next, m.radius)
+    ) {
+      m.yielding = true;
+      return;
+    }
     m.position.x = next.x;
     m.position.z = next.z;
     if (dock && (m.phase === "leaving" || m.phase === "entering")) {

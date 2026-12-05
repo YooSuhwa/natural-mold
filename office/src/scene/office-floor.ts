@@ -65,8 +65,36 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
     p.x -= 1.7 * i;
     return standing("approval-" + i, p);
   });
+  // The route planner can reserve a passage through either automatic door.
+  // Each simulated step is then stopped at the closed leaves by OfficeTraffic.
+  const doorways = {
+    entrance: room.doors.entrance.group.localToWorld(new Vector3(0, 0, 0.25)),
+    greenhouse: room.doors.greenhouse.group.localToWorld(
+      new Vector3(0, 0, 0.25),
+    ),
+  };
+  const outside = room.doors.entrance.group.localToWorld(
+    new Vector3(0, 0.08, -2.03),
+  );
   return {
     boxes,
+    doorways,
+    visits: {
+      entrance: {
+        id: "entrance",
+        use: outside,
+        approach: room.doors.entrance.group.localToWorld(
+          new Vector3(0, 0, 1.62),
+        ),
+      },
+      greenhouse: {
+        id: "greenhouse",
+        use: room.glasshouse.point("approach"),
+        approach: room.doors.greenhouse.group.localToWorld(
+          new Vector3(0, 0, 1.62),
+        ),
+      },
+    },
     limits,
     desks,
     meeting,

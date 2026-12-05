@@ -68,7 +68,7 @@ try {
     const load = (path) =>
       import(new URL("src/" + path + ".ts", location.href).href);
     const [
-      { Raycaster, Vector3 },
+      { Box3, Raycaster, Vector3 },
       { bodyDimensions },
       { officeFloor },
       { bounds, clearPath, findRoute },
@@ -87,46 +87,61 @@ try {
       if (obj.isMesh) objects.push(obj);
     });
     const ray = new Raycaster();
-    const visibility = [];
-    for (const offset of [-0.45, 0, 0.45]) {
-      for (const height of [0.25, 0.95, 1.65]) {
-        const target = entrance.clone().addScaledVector(sideways, offset);
-        target.y += height;
-        const projected = target.clone().project(camera);
-        const direction = target.clone().sub(camera.position);
-        ray.far = direction.length() - 0.03;
-        ray.set(camera.position, direction.normalize());
-        const hit = ray
-          .intersectObjects(objects, false)
-          .find(({ object, face }) => {
-            const paint = Array.isArray(object.material)
-              ? object.material[face.materialIndex]
-              : object.material;
-            return (
-              paint.visible &&
-              paint.colorWrite &&
-              (!paint.transparent || paint.opacity >= 0.95)
-            );
+    function entranceSightlines() {
+      const samples = [];
+      for (const offset of [-0.45, 0, 0.45]) {
+        for (const height of [0.25, 0.95, 1.65]) {
+          const target = entrance.clone().addScaledVector(sideways, offset);
+          target.y += height;
+          const projected = target.clone().project(camera);
+          const direction = target.clone().sub(camera.position);
+          ray.far = direction.length() - 0.03;
+          ray.set(camera.position, direction.normalize());
+          const hit = ray
+            .intersectObjects(objects, false)
+            .find(({ object, face }) => {
+              const paint = Array.isArray(object.material)
+                ? object.material[face.materialIndex]
+                : object.material;
+              return (
+                paint.visible &&
+                paint.colorWrite &&
+                (!paint.transparent || paint.opacity >= 0.95)
+              );
+            });
+          samples.push({
+            offset,
+            height,
+            inFrame:
+              Math.abs(projected.x) < 1 &&
+              Math.abs(projected.y) < 1 &&
+              Math.abs(projected.z) < 1,
+            blocker: hit
+              ? {
+                  point: hit.point.toArray(),
+                  mesh: hit.object.name || hit.object.geometry.type,
+                  greenhouseDoor:
+                    room.doors.greenhouse.group.getObjectById(hit.object.id) !==
+                    undefined,
+                  reception:
+                    room.reception.group.getObjectById(hit.object.id) !==
+                    undefined,
+                }
+              : null,
           });
-        visibility.push({
-          offset,
-          height,
-          inFrame:
-            Math.abs(projected.x) < 1 &&
-            Math.abs(projected.y) < 1 &&
-            Math.abs(projected.z) < 1,
-          blocker: hit
-            ? {
-                point: hit.point.toArray(),
-                mesh: hit.object.name || hit.object.geometry.type,
-                reception:
-                  room.reception.group.getObjectById(hit.object.id) !==
-                  undefined,
-              }
-            : null,
-        });
+        }
       }
+
+      return samples;
     }
+    // Test the closed entrance as seen on first load, then move its two real
+    // leaves aside to check the aperture. Furniture and foliage remain present.
+    const closedDoor = entranceSightlines();
+    room.doors.greenhouse.setOpen(1);
+    room.root.updateMatrixWorld(true);
+    const visibility = entranceSightlines();
+    room.doors.greenhouse.setOpen(0);
+    room.root.updateMatrixWorld(true);
 
     const floor = officeFloor(room);
     const routes = [];
@@ -160,68 +175,111 @@ try {
         return Math.hypot(dx, dz);
       }),
     );
-    // Local +z is the control panel. The back edge is the pair of local -z corners.
-    const cabinet = room.arcade;
-    const corners = cabinet.footprint().flat();
-    const back = corners
-      .slice()
-      .sort(
-        (a, b) =>
-          cabinet.group.worldToLocal(a.clone()).z -
-          cabinet.group.worldToLocal(b.clone()).z,
-      )
-      .slice(0, 2);
+    const radius = bodyDimensions("chubby").radius;
+    const canReach = (target, bodyRadius = radius) =>
+      !!findRoute(
+        floor.desks[0].approach,
+        target,
+        bodyRadius,
+        floor.boxes,
+        floor.limits,
+      );
+    const modelBounds = (item) => new Box3().setFromObject(item.group, true);
     const eastWall = bounds(
       room.obstacles
         .find((item) => item.group === room.walls[1])
         .footprint()[0],
     ).left;
-    const cabinetGap = eastWall - Math.max(...back.map((p) => p.x));
-    const origin = cabinet.group.getWorldPosition(new Vector3());
-    const facing = cabinet.group
-      .localToWorld(new Vector3(0, 0, 1))
-      .sub(origin)
-      .normalize();
-    const depth = Math.max(
-      ...corners.map((p) => cabinet.group.worldToLocal(p.clone()).z),
-    );
-    const radius = bodyDimensions("chubby").radius;
-    // Navigation uses axis-aligned bounds; find the nearest usable center along the panel normal.
-    // A play spot must still be within one body diameter of the actual panel.
-    let play = null;
-    for (let extra = 0; extra <= radius; extra += 0.05) {
-      const candidate = cabinet.group.localToWorld(
-        new Vector3(0, 0, depth + radius + extra),
+    const aquariumBack = modelBounds(room.aquarium).max.x;
+    // Local +z is the operating face on both devices. Check the rendered back
+    // as well as the fixture's axis: a single close corner is not a flush back.
+    const wallEquipment = [room.arcade, room.water].map((item) => {
+      const forward = item.group
+        .localToWorld(new Vector3(0, 0, 1))
+        .sub(item.group.getWorldPosition(new Vector3()))
+        .normalize();
+      const back = modelBounds(item).max.x;
+      const depth = Math.max(
+        ...item
+          .footprint()
+          .flat()
+          .map((p) => item.group.worldToLocal(p).z),
       );
-      if (clearPath(candidate, candidate, radius, floor.boxes)) {
-        play = candidate;
-        break;
-      }
-    }
-    const playRoute =
-      play &&
-      findRoute(
-        floor.desks[0].approach,
-        play,
-        radius,
-        floor.boxes,
-        floor.limits,
+      const use =
+        item === room.water
+          ? room.water.point("approach")
+          : item.group.localToWorld(new Vector3(0, 0, depth + radius + 0.08));
+      return {
+        name: item === room.water ? "water" : "arcade",
+        backGap: eastWall - back,
+        aquariumOffset: back - aquariumBack,
+        frontNormal: forward.toArray(),
+        usableFrom: use.toArray(),
+        reachable: canReach(use),
+      };
+    });
+
+    const brew = room.coffee.point("approach"),
+      handle = room.coffee.point("handle");
+    const cup = room.coffee.point("cup"),
+      spout = room.coffee.point("spout");
+    const hand = brew.clone().setY(handle.y),
+      reach = handle.clone().sub(hand);
+    ray.far = reach.length() - 0.045;
+    ray.set(hand, reach.clone().normalize());
+    const handBlocker = ray.intersectObjects(objects, false)[0];
+    const [seat, , tableFootprint] = room.lounge.footprint().map(bounds);
+    const midpoint = (box) => (box.left + box.right) / 2;
+    const rack = modelBounds(room.server);
+    const parquet = room.root.getObjectByName("office-parquet");
+    ray.far = 10;
+    ray.set(rack.getCenter(new Vector3()), new Vector3(0, -1, 0));
+    const floorBelowRack = ray.intersectObject(parquet)[0].point.y;
+    const rackFootprint = bounds(room.server.footprint()[0]);
+    const clearOfFurniture = room.obstacles
+      .filter((obstacle) => obstacle !== room.server)
+      .flatMap((item) => item.footprint().map(bounds))
+      .every(
+        (box) =>
+          box.right <= rackFootprint.left ||
+          box.left >= rackFootprint.right ||
+          box.front <= rackFootprint.back ||
+          box.back >= rackFootprint.front,
       );
     return {
       visibility,
+      closedDoor,
       routes,
       separation,
       largestDiameter: radius * 2,
-      arcade: {
-        play: play?.toArray(),
-        backGap: cabinetGap,
-        facesInward: facing.x < 0,
-        reachable: !!playRoute,
+      wallEquipment,
+      coffee: {
+        reachable: canReach(brew),
+        handReach: reach.length(),
+        handAligned: Math.abs(brew.x - handle.x),
+        spoutOffset: Math.hypot(cup.x - spout.x, cup.z - spout.z),
+        blocker: handBlocker ? handBlocker.object.geometry.type : null,
+      },
+      lounge: {
+        centerOffset: midpoint(tableFootprint) - midpoint(seat),
+        gap: tableFootprint.back - seat.front,
+        reachable: canReach(room.lounge.point("sofaApproach")),
+      },
+      server: {
+        floorGap: rack.min.y - floorBelowRack,
+        clearOfFurniture,
+        hasObstacle: room.obstacles.includes(room.server),
       },
     };
   });
   mkdirSync(output, { recursive: true });
   writeFileSync(join(output, "layout.json"), JSON.stringify(results, null, 2));
+  assert.ok(
+    results.closedDoor.every(
+      (v) => v.inFrame && (!v.blocker || v.blocker.greenhouseDoor),
+    ),
+    "Approach to the closed greenhouse door must be visible past furniture and foliage",
+  );
   assert.ok(
     results.visibility.every((v) => v.inFrame && !v.blocker),
     "Default camera must see the greenhouse opening at all nine samples",
@@ -234,17 +292,42 @@ try {
     results.separation >= results.largestDiameter,
     "A large Moldy must fit between the meeting furniture and ping-pong table",
   );
+  for (const device of results.wallEquipment) {
+    assert.ok(
+      device.backGap >= 0 &&
+        device.backGap < 0.12 &&
+        Math.abs(device.aquariumOffset) < 0.035,
+      device.name + " must align with the aquarium against the east wall",
+    );
+    assert.ok(
+      device.frontNormal[0] < -0.9999 && device.reachable,
+      device.name +
+        " needs a parallel back and controls accessible from the room",
+    );
+  }
   assert.ok(
-    results.arcade.backGap >= -0.03 &&
-      results.arcade.backGap <= results.largestDiameter / 2,
-    "The rear of the arcade must clear and sit alongside the east wall",
+    results.coffee.reachable &&
+      !results.coffee.blocker &&
+      results.coffee.handAligned < 0.02 &&
+      results.coffee.handReach < 1.25 &&
+      results.coffee.spoutOffset < 0.01,
+    "The barista must reach the cup handle beneath the spout without passing through foliage",
   );
   assert.ok(
-    results.arcade.facesInward && results.arcade.reachable,
-    "The arcade controls must face a reachable play position inside the room",
+    Math.abs(results.lounge.centerOffset) < 0.02 &&
+      results.lounge.gap >= 0.45 &&
+      results.lounge.gap <= 1.0 &&
+      results.lounge.reachable,
+    "The coffee table must be centered and leave sofa access",
+  );
+  assert.ok(
+    Math.abs(results.server.floorGap) < 0.005 &&
+      results.server.clearOfFurniture &&
+      results.server.hasObstacle,
+    "The rack must rest on the finished floor and occupy its own footprint",
   );
   console.log(
-    "Passed greenhouse visibility and access, meeting aisle, and arcade placement",
+    "Passed greenhouse, meeting aisle, wall equipment, coffee, lounge, and server placement",
   );
 } finally {
   await browser.close();

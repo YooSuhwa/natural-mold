@@ -195,3 +195,9 @@ section p {
     margin-inline-start: 0.75rem;
   }
 }
+.passage-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}

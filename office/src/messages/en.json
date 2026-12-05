@@ -50,6 +50,16 @@
   "noWork": "No active work.",
   "unlinkedWork": "Work with no visible assignee",
   "roomMembers": "Room members",
+  "visits": {
+    "label": "Doors",
+    "goOutside": "Go outside",
+    "goGreenhouse": "Visit greenhouse",
+    "return": "Return to desk",
+    "entrance": "Outside the entrance",
+    "greenhouse": "Greenhouse",
+    "desk": "Own desk",
+    "moving": "Walking"
+  },
   "movement": "Movement checks",
   "gather_meeting": "Gather at meeting seats",
   "gather_approval": "Queue for approval",

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { PassageControls } from "./passage-controls";
 import { mountOffice, staff } from "./scene/view";
 import type { Weather } from "./scene/window-rain";
 import { dayparts, type Daypart } from "./scene/daypart";
@@ -38,6 +39,7 @@ export default function Studio() {
   }, [waterOpen]);
   function placeName(id?: string) {
     if (!id) return "—";
+    if (id === "entrance" || id === "greenhouse") return t("visits." + id);
     if (id === "water" || id === "water-wait")
       return t(id === "water" ? "waterStation" : "waterWait");
     const split = id.lastIndexOf("-");
@@ -174,6 +176,13 @@ export default function Studio() {
             {t("person", { n: i + 1 })}
           </button>
         ))}
+        {selected && office.current && (
+          <PassageControls
+            key={selected}
+            employee={selected}
+            office={office.current}
+          />
+        )}
         <details className="traffic-panel">
           <summary>{t("movement")}</summary>
           <fieldset disabled={!ready}>

@@ -11,6 +11,8 @@ import {
 import * as T from "three";
 import { deskFixture, dispenserFixture, fixture } from "./fixtures";
 import type { Weather } from "./window-rain";
+import { officeDoor } from "./door-model";
+import type { DoorKind } from "./automatic-door";
 import type { Daypart } from "./daypart";
 import { roomFinishes } from "./finishes";
 import { interiorSurfaces, wallClock } from "./interior";
@@ -49,6 +51,29 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   k.box(root, honey, 3.65, 0.12, 2.4, -15.8, 0, 0);
   const obstacles: ReturnType<typeof fixture>[] = [];
   const windows: Array<ReturnType<typeof officeWindow>> = [];
+  const makeDoor = (kind: DoorKind, z: number) => {
+    const group = k.group(root, -14, 0, z);
+    group.rotation.y = Math.PI / 2;
+    airlock(k, group);
+    obstacles.push(
+      fixture(
+        group,
+        [
+          [-0.94, 0, 0.12, 0.21],
+          [0.94, 0, 0.12, 0.21],
+          // Reserve the two thin pockets where the leaves slide alongside the wall.
+          [-1.43, 0.25, 0.93, 0.28],
+          [1.43, 0.25, 0.93, 0.28],
+        ],
+        {},
+      ),
+    );
+    return { group, ...officeDoor(k, group, kind) };
+  };
+  const doors = {
+    entrance: makeDoor("entrance", 0),
+    greenhouse: makeDoor("greenhouse", 5.5),
+  };
   const walls = [
     { x: 0, z: -9, yaw: 0, w: 28 },
     { x: 14, z: 0, yaw: -Math.PI / 2, w: 18 },
@@ -90,20 +115,6 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
       segment(2.5, -7.75, 0.85);
       segment(3.5, -2.75);
       segment(8, 5);
-      for (const center of [-5.5, 0]) {
-        const door = k.group(group, center, 0, 0);
-        airlock(k, door);
-        obstacles.push(
-          fixture(
-            door,
-            [
-              [-0.94, 0, 0.12, 0.21],
-              [0.94, 0, 0.12, 0.21],
-            ],
-            {},
-          ),
-        );
-      }
     } else segment(w, 0);
     if (i === 0)
       for (const [section, x] of [-8, 4.2].entries())
@@ -296,6 +307,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   return {
     root,
     walls,
+    doors,
     tickClock: clock.tick,
     tickRain: finishes.tickRain,
     setSky(period: Daypart, weather: Weather) {

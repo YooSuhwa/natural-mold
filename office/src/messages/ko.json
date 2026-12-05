@@ -50,6 +50,16 @@
   "noWork": "진행 중인 업무가 없습니다.",
   "unlinkedWork": "담당자가 표시되지 않는 업무",
   "roomMembers": "룸 참여자",
+  "visits": {
+    "label": "출입",
+    "goOutside": "현관으로 나가기",
+    "goGreenhouse": "온실 들어가기",
+    "return": "책상으로 돌아오기",
+    "entrance": "현관 밖",
+    "greenhouse": "온실",
+    "desk": "자기 책상",
+    "moving": "이동 중"
+  },
   "movement": "이동 검수",
   "gather_meeting": "회의석으로",
   "gather_approval": "결재 줄로",
