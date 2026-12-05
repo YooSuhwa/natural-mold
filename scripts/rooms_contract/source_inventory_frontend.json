@@ -266,8 +266,18 @@
   },
   {
     "file": "packages/room-client/src/room-client.ts",
-    "expression": "if (!error.canRetain && store.getSnapshot().cursor) store.clear('retrying')",
-    "rooms": "Discard stale room data when read authorization or the active scope changes."
+    "expression": "if (state.resetReason || (!error.canRetain && state.cursor)) store.clear('retrying')",
+    "rooms": "Clear a prior reset or a cursor whose scope cannot be retained when read admission must be retried."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear('retrying', 'snapshot-required')",
+    "rooms": "Discard the room view and mark the server's requirement for a fresh snapshot before reconnecting."
+  },
+  {
+    "file": "packages/room-client/src/room-client.ts",
+    "expression": "store.clear(",
+    "rooms": "Clear the history page on a scope or snapshot error and carry the server's reset reason into the next observation."
   },
   {
     "file": "packages/room-client/src/room-client.ts",
