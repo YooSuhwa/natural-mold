@@ -20,7 +20,7 @@ from app.authz.client import open_client
 from app.authz.tuple_snapshot import load_snapshot
 from app.authz.tuples import expected_tuples
 from app.config import settings
-from app.feature_settings import PROJECTS_ROOMS, with_feature
+from app.feature_settings import PROJECTS_ROOMS, ROOM_OFFICE, with_feature
 from app.models.model import Model
 from app.models.organization import (
     Organization,
@@ -66,7 +66,7 @@ def _isolated_admin(api_base: str) -> URL:
     return admin.set(drivername="postgresql+asyncpg")
 
 
-async def _seed_identities(db: AsyncSession) -> FixtureIdentities:
+async def _seed_identities(db: AsyncSession, *, office: bool) -> FixtureIdentities:
     tenant, org, other_org = uuid4(), uuid4(), uuid4()
     features = with_feature({}, PROJECTS_ROOMS, True)
     db.add(
@@ -75,7 +75,7 @@ async def _seed_identities(db: AsyncSession) -> FixtureIdentities:
             name="업무 검수 회사",
             slug=f"rooms-{tenant.hex}",
             secrets_namespace=f"tenants/{tenant}",
-            settings=features,
+            settings=with_feature(features, ROOM_OFFICE, True) if office else features,
         )
     )
     await db.flush()
@@ -157,11 +157,11 @@ async def _seed_identities(db: AsyncSession) -> FixtureIdentities:
     return FixtureIdentities(tenant, org, other_org, model.id, accounts)
 
 
-async def seed_identities(api_base: str) -> FixtureIdentities:
+async def seed_identities(api_base: str, *, office: bool = False) -> FixtureIdentities:
     engine = create_async_engine(_isolated_admin(api_base))
     try:
         async with async_sessionmaker(engine).begin() as db:
-            identities = await _seed_identities(db)
+            identities = await _seed_identities(db, office=office)
             snap = await load_snapshot(db, tenant_id=identities.tenant_id)
             tuples = expected_tuples(snap, now=datetime.now(UTC))
     finally:

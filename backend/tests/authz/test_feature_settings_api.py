@@ -7,12 +7,16 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.office_access import office_writable
+from app.authz.org_context import OrgContext
 from app.config import settings
+from app.exceptions import NotFoundError
 from app.feature_settings import (
     CHAT_RUNNING_ENTER,
     CHAT_STEER,
     CHAT_WORKSPACE,
     PROJECTS_ROOMS,
+    ROOM_OFFICE,
     ROOM_PROFILE_PHOTOS,
     WORKSPACE_IDLE_SECONDS,
 )
@@ -108,6 +112,37 @@ async def test_room_visibility_follows_the_company_setting_in_the_user_session(
     assert await room_enabled() is True
     assert (await _put(client, COMPANY, False, PROJECTS_ROOMS)).status_code == 200
     assert await room_enabled() is False
+
+
+async def test_office_inherits_rollout_and_closes_during_either_operator_stop(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = OrgContext(org_id=TEST_ORG_ID, tenant_id=TEST_TENANT_ID, user_id=TEST_USER_ID)
+    await make_admin(db)
+    with pytest.raises(NotFoundError):
+        await office_writable(db, context)
+    assert (await _put(client, COMPANY, True, ROOM_OFFICE)).status_code == 200
+    current = (await client.get(MINE)).json()["settings"]
+    assert next(item["value"] for item in current if item["key"] == ROOM_OFFICE) is True
+    assert await office_writable(db, context) is False
+    assert (await _put(client, COMPANY, True, PROJECTS_ROOMS)).status_code == 200
+    assert await office_writable(db, context) is True
+    assert (await _put(client, ORG, False, ROOM_OFFICE)).status_code == 200
+    with pytest.raises(NotFoundError):
+        await office_writable(db, context)
+    assert (await _put(client, ORG, None, ROOM_OFFICE)).status_code == 200
+
+    for flag in ("projects_rooms_enabled", "projects_rooms_office_enabled"):
+        with monkeypatch.context() as patch:
+            patch.setattr(settings, flag, False)
+            with pytest.raises(NotFoundError):
+                await office_writable(db, context)
+            current = (await client.get(MINE)).json()["settings"]
+            stopped = {item["key"] for item in current if item["reason"] == "operator_stop"}
+            assert stopped & {PROJECTS_ROOMS, ROOM_OFFICE} == {
+                PROJECTS_ROOMS if flag == "projects_rooms_enabled" else ROOM_OFFICE
+            }
+    assert await office_writable(db, context) is True
 
 
 async def test_room_budget_defaults_apply_to_all_targets_when_rooms_are_enabled(

@@ -445,6 +445,8 @@ class Settings(AuthzSettings):
     chat_steer_enabled: bool = True
     # Incident stop: retained Room history must also become inaccessible.
     projects_rooms_enabled: bool = True
+    # Close the office experience everywhere while keeping the regular Rooms UI available.
+    projects_rooms_office_enabled: bool = True
     rooms_evaluated_routing_profiles: dict[UUID, str] = Field(default_factory=dict)
     # Agents may put input into a conversation (a subagent's result, a parent's follow-up,
     # another conversation's request). Who may use the features is decided by their own

@@ -45,7 +45,7 @@ async def _preflight(stack: TimelineStack, fixture: Any) -> dict:
 
 
 async def run_case(stack: TimelineStack, folder: Path, case: str, policy: str) -> dict:
-    fixture = await build_fixture(stack.api_bases[0], "timeline")
+    fixture = await build_fixture(stack.api_bases[0], "timeline", office=case.startswith("office_"))
     if case == "preflight":
         return await _preflight(stack, fixture)
     if case == "cohort" or case.startswith("performance"):
@@ -111,10 +111,17 @@ async def run(folder: Path, case: str, policy: str) -> None:
         }
         verified = False
         try:
-            async with stack.authority(faultable=case in ("faults", "policy")):
+            async with stack.authority(faultable=case in ("faults", "policy", "office_live")):
                 # Concurrent first-start seeding is outside the observation test.
                 await stack.start_replica(0)
-                await stack.start_replica(1)
+                await stack.start_replica(
+                    1,
+                    environment=(
+                        {"PROJECTS_ROOMS_ENABLED": "false", "ACCESS_TOKEN_EXPIRE_MINUTES": "1"}
+                        if case == "office_live"
+                        else None
+                    ),
+                )
                 async with authz_runtime(FastAPI()):
                     await init_checkpointer(settings.database_url_sync, min_size=1, max_size=2)
                     try:

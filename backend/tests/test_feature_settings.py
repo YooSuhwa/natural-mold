@@ -10,6 +10,8 @@ from app.feature_settings import (
     CHAT_RUNNING_ENTER,
     CHAT_STEER,
     PROJECTS_ROOMS,
+    REGISTRY,
+    ROOM_OFFICE,
     Setting,
     Stored,
     check_storable,
@@ -28,6 +30,20 @@ def test_rooms_respect_the_company_ceiling_and_personal_default() -> None:
     assert decide(PROJECTS_ROOMS, stored_values(enabled)).value is True
     assert decide(PROJECTS_ROOMS, stored_values(enabled, disabled)).value is False
     assert decide(PROJECTS_ROOMS, stored_values(disabled, enabled)).value is False
+
+
+def test_office_rollout_is_independent_from_rooms() -> None:
+    office = REGISTRY[ROOM_OFFICE]
+    assert office.layers == ("company", "organization")
+    assert office.requires == ()
+    assert decide(ROOM_OFFICE, stored_values(PERSONAL)).value is True
+    assert decide(ROOM_OFFICE, stored_values({})).value is False
+    company = {"features": {ROOM_OFFICE: True, PROJECTS_ROOMS: False}}
+    assert decide(ROOM_OFFICE, stored_values(company)).value is True
+    assert (
+        decide(ROOM_OFFICE, stored_values(company, {"features": {ROOM_OFFICE: False}})).value
+        is False
+    )
 
 
 def _on(value: bool) -> dict[str, object]:
