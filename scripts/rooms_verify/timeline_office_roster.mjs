@@ -36,6 +36,11 @@ try {
       const href = new URL(await work.getAttribute('href'), state.app_url)
       assert.equal(href.pathname, '/projects/' + state.room_id)
       assert.equal(href.searchParams.get('panel'), role === 'requester' ? 'assignment:' + state.assignment : null)
+      if (role === 'manager') {
+        const welcome = page.getByRole('dialog', { name: 'Moldy에 오신 것을 환영합니다' })
+        await page.addLocatorHandler(welcome, () =>
+          welcome.getByRole('button', { name: '나중에', exact: true }).click())
+      }
       await work.click()
       if (role === 'requester') {
         const panel = page.getByRole('dialog', { name: '배정 상세', exact: true })
