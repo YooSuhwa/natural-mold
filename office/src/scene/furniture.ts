@@ -176,6 +176,8 @@ export function shelves(k: ModelKit, g: Group) {
     for (let n = 0; n < 14; n++) {
       const h = 0.49 + ((row + n * 3) % 5) * 0.027;
       const book = k.group(g, -1.32 + n * 0.203, y + 0.06, 0.045);
+      // The review station replaces these decorative volumes with published binders or incoming mail.
+      if (row !== 1 || n >= 9) book.name = `bookcase-volume-${row}-${n}`;
       if (row === 1 && (n === 6 || n === 7)) {
         readingVolume(
           k,
