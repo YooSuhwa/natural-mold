@@ -5,6 +5,7 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { apiFetch, ApiError } from "@moldy/room-client/api-client";
 import { useTranslations } from "use-intl";
 import {
+  OfficeAccessCover,
   OfficeNotice,
   officeLogin,
   type ProductScope,
@@ -224,21 +225,25 @@ export function OfficeRoom({
     refetchInterval: 15000,
   });
   if (!valid) return <OfficeNotice message="roomUnavailable" roomList />;
-  if (detail.isError)
-    return (
-      <ReadFailure
-        error={detail.error}
-        retry={() => void detail.refetch()}
-        room
-      />
-    );
+  const failure = detail.isError && (
+    <ReadFailure
+      error={detail.error}
+      retry={() => void detail.refetch()}
+      room
+    />
+  );
+  const status = detail.error instanceof ApiError ? detail.error.status : 0;
+  if (failure && (!detail.data || [401, 403, 404, 410].includes(status)))
+    return failure;
   if (!detail.data) return <OfficeNotice message="loading" />;
   return (
-    <RoomRoster
-      key={scope.user + "/" + scope.org + "/" + roomId}
-      roomId={roomId}
-      identityKey={scope.user + "/" + scope.org}
-      archived={Boolean(detail.data.archived_at)}
-    />
+    <OfficeAccessCover notice={failure}>
+      <RoomRoster
+        key={scope.user + "/" + scope.org + "/" + roomId}
+        roomId={roomId}
+        identityKey={scope.user + "/" + scope.org}
+        archived={Boolean(detail.data.archived_at)}
+      />
+    </OfficeAccessCover>
   );
 }

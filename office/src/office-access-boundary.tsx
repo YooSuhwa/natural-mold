@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@moldy/room-client/api-client";
 import { officeAccess } from "@moldy/room-client/office-access";
@@ -44,6 +50,27 @@ export function OfficeNotice({
   );
 }
 
+export function OfficeAccessCover({
+  notice,
+  children,
+}: {
+  notice?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {notice}
+      <div
+        className="office-scope"
+        hidden={Boolean(notice)}
+        inert={Boolean(notice)}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
 async function readAccess(signal: AbortSignal) {
   const identity = await readOfficeIdentity(signal);
   if (!identity) return null;
@@ -80,61 +107,62 @@ export function OfficeAccessBoundary({
       location.replace("/office/");
     } else if (identity) previous.current = identity;
   }, [switched, identity, client]);
+  const revision = useRef(0);
+  const hide = useCallback(() => {
+    ++revision.current;
+    setCovered(true);
+  }, []);
+  const refetch = access.refetch;
+  const recheck = useCallback(async () => {
+    hide();
+    if (document.hidden) return;
+    const current = revision.current;
+    const checked = await refetch();
+    if (current !== revision.current || document.hidden) return;
+    const scope = checked.data;
+    if (!checked.isError && scope?.canRead) {
+      if (previous.current && previous.current !== scope.user + "/" + scope.org)
+        return;
+      await client.refetchQueries({
+        queryKey: ["office", scope.user, scope.org],
+        type: "active",
+      });
+    }
+    if (current === revision.current && !document.hidden) setCovered(false);
+  }, [client, hide, refetch]);
   useEffect(() => {
-    let active = true;
-    let revision = 0;
-    function hide() {
-      ++revision;
-      setCovered(true);
-    }
-    async function recheck() {
-      hide();
-      if (document.hidden) return;
-      const current = revision;
-      const checked = await access.refetch();
-      if (!active || current !== revision || document.hidden) return;
-      const scope = checked.data;
-      if (!checked.isError && scope?.canRead) {
-        if (
-          previous.current &&
-          previous.current !== scope.user + "/" + scope.org
-        )
-          return;
-        await client.refetchQueries({
-          queryKey: ["office", scope.user, scope.org],
-          type: "active",
-        });
-      }
-      if (active && current === revision && !document.hidden) setCovered(false);
-    }
     document.addEventListener("visibilitychange", recheck);
     window.addEventListener("focus", recheck);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", recheck);
     return () => {
-      active = false;
+      ++revision.current;
       document.removeEventListener("visibilitychange", recheck);
       window.removeEventListener("focus", recheck);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", recheck);
     };
-  }, [access.refetch, client]);
-  const expired =
-    access.error instanceof ApiError && access.error.status === 401;
+  }, [hide, recheck]);
+  const status =
+    access.error instanceof ApiError ? access.error.status : undefined;
+  const expired = status === 401;
   useEffect(() => {
     if (expired) officeLogin();
   }, [expired]);
   if (switched || expired || access.isPending)
     return <OfficeNotice message="loading" />;
-  if (access.isError)
-    return <OfficeNotice message="error" retry={() => void access.refetch()} />;
+  if (status === 403 || status === 404 || status === 410)
+    return <OfficeNotice message="unavailable" />;
+  const failure = access.isError && (
+    <OfficeNotice message="error" retry={recheck} />
+  );
+  if (failure && !access.data?.canRead) return failure;
   if (!access.data?.canRead) return <OfficeNotice message="unavailable" />;
   return (
-    <>
-      {covered && <OfficeNotice message="loading" />}
-      <div className="office-scope" hidden={covered} inert={covered}>
-        {children(access.data)}
-      </div>
-    </>
+    <OfficeAccessCover
+      notice={failure || (covered && <OfficeNotice message="loading" />)}
+    >
+      {children(access.data)}
+    </OfficeAccessCover>
   );
 }

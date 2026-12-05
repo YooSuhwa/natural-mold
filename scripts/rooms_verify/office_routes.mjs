@@ -112,6 +112,8 @@ async function run(name, initial, check) {
       return send([
         { id: state.org, tenant_status: "active", is_active: true },
       ]);
+    if (pathname === "/api/me/settings" && state.scopeUnavailable)
+      return send({}, 503);
     if (pathname === "/api/me/settings")
       return send({
         settings: [
@@ -418,6 +420,26 @@ try {
       await expect(search).toHaveCount(0);
       await setTabHidden(page, false);
       await expect(search).toHaveValue("입력 중");
+    },
+  );
+  await run(
+    "A temporary access-check failure conceals content and keeps the draft for retry",
+    { rooms: [active] },
+    async ({ page, state }) => {
+      await page.goto(directory);
+      const input = page.getByRole("searchbox");
+      await expect(roomLink(page, active)).toBeVisible();
+      await input.fill("미완성 검색");
+      state.scopeUnavailable = true;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const retry = page.getByRole("button", { name: "다시 시도" });
+      await expect(retry).toBeVisible();
+      await expect(input).toHaveCount(0);
+      await expect(roomLink(page, active)).toHaveCount(0);
+      state.scopeUnavailable = false;
+      await retry.click();
+      await expect(input).toHaveValue("미완성 검색");
+      await expect(roomLink(page, active)).toBeVisible();
     },
   );
   await run(
