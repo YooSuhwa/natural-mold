@@ -18,7 +18,8 @@ import { woodFloor } from "./floor";
 import {
   pingPong,
   arcade,
-  equipmentWall,
+  printerBench,
+  serverRack,
   airlock,
   officeWindow,
 } from "./equipment";
@@ -72,7 +73,16 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
           0.157,
         );
       k.box(group, honey, width, 0.15, 0.28, center, height + 0.01, 0);
-      k.box(group, oak, width, 0.23, 0.27, center, 0.15, 0.02);
+      if (i === 1) {
+        // Leave a low sill when the east wall cuts away so the backs of the
+        // appliances still read as a continuous wall installation from above.
+        const sill = k.group(root, x, 0, z);
+        sill.rotation.y = yaw;
+        k.box(sill, oak, width, 0.36, 0.37, center, 0.18, 0);
+        k.box(sill, honey, width, 0.055, 0.4, center, 0.387, 0);
+      } else {
+        k.box(group, oak, width, 0.23, 0.27, center, 0.15, 0.02);
+      }
     };
     if (i === 3) {
       // Street and greenhouse entrances interrupt the west wall at their thresholds.
@@ -213,8 +223,8 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   for (const [x, z, scale] of [
     [-12.1, -6.75, 1.48],
     [-8.03, -8.12, 1.38],
-    [10.39, -6.85, 1.33],
-    [3.87, 6.98, 1.62],
+    [13.28, -8.09, 1.04],
+    [1.95, 6.98, 1.62],
     [12.28, 7.34, 1.52],
   ]) {
     const planter = k.group(root, x, 0, z);
@@ -225,9 +235,14 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
   }
   const meeting = meetingTable(k, k.group(root, 6.3, 0, -4));
   const board = whiteboard(k, k.group(root, 6.7, 0, -7));
-  const equipmentWallGroup = k.group(root, -11.1, 0, -8.15);
-  equipmentWall(k, equipmentWallGroup);
-  obstacles.push(fixture(equipmentWallGroup, [[0, 0, 4.1, 1.12]], {}));
+  const printer = k.group(root, -11.8, 0, -8.15);
+  printerBench(k, printer);
+  obstacles.push(fixture(printer, [[0, 0, 2.7, 1.12]], {}));
+  const rack = k.group(root, -9.66, floor.mesh.position.y, -8.15);
+  serverRack(k, rack);
+  const server = fixture(rack, [[0, 0.015, 1.16, 0.99]], {});
+  obstacles.push(server);
+  surfaces.contact(root, rack.position.x, rack.position.z, 1.85, 1.42);
   const pingPongGroup = k.group(root, 7.75, 0, 1.62);
   pingPong(k, pingPongGroup);
   const sportsTable = fixture(pingPongGroup, [[0, 0, 3.34, 1.85]], {});
@@ -239,10 +254,12 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     4.2,
     2.6,
   );
-  const arcadeGroup = k.group(root, 13.0, 0, 2.1);
-  arcadeGroup.rotation.y = -0.73;
+  // All three east-wall appliances share the rail behind the aquarium.
+  const equipmentBack = 13.78;
+  const arcadeGroup = k.group(root, equipmentBack - 0.46, 0, 2.1);
+  arcadeGroup.rotation.y = -Math.PI / 2;
   arcade(k, arcadeGroup);
-  const arcadeCabinet = fixture(arcadeGroup, [[0, 0, 1.08, 1.13]], {});
+  const arcadeCabinet = fixture(arcadeGroup, [[0, 0.04, 1.02, 1.004]], {});
   obstacles.push(arcadeCabinet);
   surfaces.contact(
     root,
@@ -251,11 +268,15 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     1.8,
     1.8,
   );
-  const water = k.group(root, 12.78, 0, -4.85);
-  water.rotation.y = -0.48;
+  const water = k.group(root, equipmentBack - 0.435, 0, -4.85);
+  water.rotation.y = -Math.PI / 2;
   const pressWater = dispenser(k, water, finishes.glass);
   const cabinet = coffeeBar(k, k.group(root, 11, 0, -8));
-  const aquarium = fishTank(k, k.group(root, 13.16, 0, -0.1), finishes);
+  const aquarium = fishTank(
+    k,
+    k.group(root, equipmentBack - 0.62, 0, -0.1),
+    finishes,
+  );
   const lounge = breakRoom(k, k.group(root, 7, 0, 5));
   const plantGroup = k.group(root, -13.2, 0, 3.8);
   plantGroup.scale.setScalar(1.58);
@@ -283,6 +304,7 @@ export function createRoom(k: ModelKit, dispatcherLabel: string) {
     },
     obstacles,
     workstations,
+    server,
     pingPong: sportsTable,
     arcade: arcadeCabinet,
     reception,

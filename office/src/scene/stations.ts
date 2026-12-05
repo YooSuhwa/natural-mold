@@ -145,7 +145,17 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
       0.401,
     );
   k.cylinder(brewer, steel, 0.15, 0.125, 0.11, 0, 0.676, 0.235);
-  k.cylinder(brewer, brass, 0.067, 0.045, 0.11, 0, 0.573, 0.235);
+  const spoutHeight = 0.11;
+  const spout = k.cylinder(
+    brewer,
+    brass,
+    0.067,
+    0.045,
+    spoutHeight,
+    0,
+    0.573,
+    0.235,
+  );
   k.box(
     brewer,
     "#59443b",
@@ -162,12 +172,18 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   for (let i = 0; i < 5; i++)
     k.box(brewer, "#55615b", 0.86, 0.009, 0.017, 0, 0.09, 0.12 + i * 0.066, 0);
 
-  // A pale rim and a C-shaped handle keep the cup distinct from the drip tray.
-  k.cylinder(cabinet, porcelain, 0.145, 0.095, 0.205, 0.56, 1.335, 0.15);
-  k.cylinder(cabinet, "#774a33", 0.121, 0.121, 0.009, 0.56, 1.438, 0.15);
-  for (const y of [1.29, 1.375])
-    k.box(cabinet, porcelain, 0.103, 0.032, 0.035, 0.702, y, 0.15, 0.014);
-  k.box(cabinet, porcelain, 0.035, 0.106, 0.035, 0.748, 1.332, 0.15, 0.016);
+  const cup = k.group(
+    cabinet,
+    brewer.position.x,
+    1.335,
+    brewer.position.z + spout.position.z,
+  );
+  k.cylinder(cup, porcelain, 0.145, 0.095, 0.205, 0, 0, 0);
+  k.cylinder(cup, "#774a33", 0.121, 0.121, 0.009, 0, 0.103, 0);
+  // Present the handle to the operator standing in front of the brew group.
+  for (const y of [-0.044, 0.044])
+    k.box(cup, porcelain, 0.035, 0.032, 0.103, 0, y, 0.142, 0.014);
+  const handle = k.box(cup, porcelain, 0.035, 0.106, 0.035, 0, 0, 0.188, 0.016);
 
   const grinder = k.group(cabinet, -0.52, 1.14, -0.12);
   k.box(grinder, enamel, 0.47, 0.54, 0.47, 0, 0.27, 0, 0.07);
@@ -178,8 +194,18 @@ export function coffeeBar(k: ModelKit, cabinet: Group) {
   herb.scale.setScalar(0.71);
   plant(k, herb, true);
   return fixture(cabinet, [[0, 0, 3.5, 1]], {
-    approach: [0.56, 0, 1.42],
-    cup: [0.56, 1.28, 0.15],
+    approach: [cup.position.x, 0, 1.38],
+    cup: [cup.position.x, cup.position.y, cup.position.z],
+    handle: [
+      cup.position.x,
+      cup.position.y,
+      cup.position.z + handle.position.z,
+    ],
+    spout: [
+      cup.position.x,
+      brewer.position.y + spout.position.y - spoutHeight / 2,
+      cup.position.z,
+    ],
   });
 }
 
@@ -370,20 +396,21 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
 }
 
 export function breakRoom(k: ModelKit, lounge: Group) {
-  loungeSeating(k, lounge);
-  loungeTable(k, lounge);
+  const sofa = loungeSeating(k, lounge);
+  const table = loungeTable(k, lounge, sofa.position.x);
   return fixture(
     lounge,
     [
-      [-0.8, 0, 3.48, 1.18],
+      [sofa.position.x, sofa.position.z, 3.48, 1.18],
       [2.35, 0.51, 1.02, 1.8],
-      [-0.22, 1.75, 1.68, 0.85],
+      [table.position.x, table.position.z, 1.68, 0.85],
     ],
     {
-      sofa: [-0.8, 0.68, 0],
-      sofaApproach: [-2.21, 0, 1.53],
+      sofa: [sofa.position.x, 0.68, sofa.position.z],
+      table: [table.position.x, 0.675, table.position.z],
+      sofaApproach: [0.96, 0, 1.59],
       massage: [2.35, 0.68, 0.15],
-      massageApproach: [1.15, 0, 1.27],
+      massageApproach: [2.35, 0, 2.36],
     },
   );
 }

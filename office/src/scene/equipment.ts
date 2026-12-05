@@ -12,22 +12,31 @@ import { honey, oak } from "./furniture";
 
 export { arcade, pingPong } from "./games";
 
-export function equipmentWall(k: ModelKit, g: Group) {
+export function printerBench(k: ModelKit, g: Group) {
   // Printed sheets, a desktop printer and drawers share the back-wall bench.
-  k.box(g, honey, 4.1, 1.08, 0.91, 0, 0.54, 0);
-  for (const x of [-1.3, 0, 1.3])
+  k.box(g, honey, 2.7, 1.08, 0.91, 0, 0.54, 0);
+  for (const x of [-0.66, 0.66])
     for (const y of [0.28, 0.76]) {
       k.box(g, oak, 1.15, 0.39, 0.08, x, y, 0.46);
       k.box(g, "#ba945b", 0.22, 0.044, 0.055, x, y, 0.52);
     }
-  k.box(g, "#7a8382", 0.86, 0.31, 0.57, -0.84, 1.24, 0);
-  k.box(g, "#dedbc7", 0.74, 0.14, 0.52, -0.84, 1.47, -0.02);
-  k.box(g, "#f6ebcd", 0.57, 0.03, 0.23, -0.84, 1.26, 0.36);
-  k.box(g, "#364047", 1.12, 1.92, 0.8, 1.2, 2.05, 0, 0.065);
-  k.box(g, "#273439", 0.96, 1.71, 0.04, 1.2, 2.05, 0.42);
+  k.box(g, "#7a8382", 0.86, 0.31, 0.57, -0.17, 1.24, 0);
+  k.box(g, "#dedbc7", 0.74, 0.14, 0.52, -0.17, 1.47, -0.02);
+  k.box(g, "#f6ebcd", 0.57, 0.03, 0.23, -0.17, 1.26, 0.36);
+  const feed = k.group(g, -0.18, 1.53, -0.18);
+  feed.rotation.x = -0.4;
+  k.box(feed, "#dedac3", 0.68, 0.38, 0.045, 0, 0.15, 0);
+  k.box(feed, "#f3e7cc", 0.51, 0.4, 0.016, 0, 0.25, 0.03);
+}
+
+export function serverRack(k: ModelKit, g: Group) {
+  // The steel plinth bears the case directly on the finished floor.
+  k.box(g, "#263037", 1.16, 0.12, 0.96, 0, 0.06, 0, 0.025);
+  k.box(g, "#364047", 1.12, 1.92, 0.87, 0, 1.08, 0, 0.065);
+  k.box(g, "#273439", 0.96, 1.71, 0.04, 0, 1.08, 0.44);
   for (let i = 0; i < 6; i++) {
-    const y = 1.36 + i * 0.265;
-    k.box(g, "#536064", 0.87, 0.18, 0.048, 1.2, y, 0.46);
+    const y = 0.39 + i * 0.265;
+    k.box(g, "#536064", 0.87, 0.18, 0.048, 0, y, 0.46);
     for (let n = 0; n < 4; n++)
       k.box(
         g,
@@ -35,7 +44,7 @@ export function equipmentWall(k: ModelKit, g: Group) {
         0.34,
         0.017,
         0.02,
-        1.1,
+        -0.1,
         y - 0.045 + n * 0.03,
         0.488,
         0,
@@ -46,15 +55,11 @@ export function equipmentWall(k: ModelKit, g: Group) {
       0.028,
       0.028,
       0.014,
-      1.5,
+      0.3,
       y,
       0.496,
     );
   }
-  const feed = k.group(g, -0.85, 1.53, -0.18);
-  feed.rotation.x = -0.4;
-  k.box(feed, "#dedac3", 0.68, 0.38, 0.045, 0, 0.15, 0);
-  k.box(feed, "#f3e7cc", 0.51, 0.4, 0.016, 0, 0.25, 0.03);
 }
 
 export function boardNotes(k: ModelKit, g: Group) {

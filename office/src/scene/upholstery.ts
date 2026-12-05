@@ -304,10 +304,11 @@ export function loungeSeating(k: ModelKit, lounge: T.Group) {
     0.014,
   );
   k.box(remote, "#729390", 0.085, 0.012, 0.07, 0, 0.023, -0.052, 0);
+  return sofa;
 }
 
-export function loungeTable(k: ModelKit, lounge: T.Group) {
-  const g = k.group(lounge, -0.22, 0, 1.75);
+export function loungeTable(k: ModelKit, lounge: T.Group, sofaCenterX: number) {
+  const g = k.group(lounge, sofaCenterX, 0, 1.55);
   k.box(g, honey, 1.68, 0.17, 0.85, 0, 0.59, 0, 0.084);
   for (const x of [-0.65, 0.65])
     for (const z of [-0.26, 0.26]) {
@@ -330,4 +331,5 @@ export function loungeTable(k: ModelKit, lounge: T.Group) {
     0.79,
     0.02,
   );
+  return g;
 }

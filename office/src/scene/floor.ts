@@ -82,6 +82,7 @@ export function woodFloor() {
   const mesh = new T.Mesh(geometry, material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.015;
+  mesh.name = "office-parquet";
   mesh.receiveShadow = true;
   return {
     mesh,
