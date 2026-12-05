@@ -1,4 +1,13 @@
 import * as T from "three";
+import { roomFinishes } from "./finishes";
+import { woodFloor } from "./floor";
+import {
+  pingPong,
+  arcade,
+  equipmentWall,
+  boardNotes,
+  airlock,
+} from "./equipment";
 import { ModelKit } from "./model";
 import {
   workstation,
@@ -16,28 +25,12 @@ export const desks = [-2.7, 1.2].flatMap((z) =>
   [-7.5, -3.7, 0.1].map((x) => ({ x, z })),
 );
 
-export function createRoom(k: ModelKit) {
+export function createRoom(k: ModelKit, dispatcherLabel: string) {
   const root = new T.Group();
-  const wood = ["#d09a67", "#d7a171", "#daa976", "#ce9664", "#d9a373"];
-  k.box(root, oak, 28, 0.4, 18, 0, -0.23, 0);
-  for (let row = 0; row < 28; row++) {
-    let left = -14;
-    for (let i = 0; left < 14; i++) {
-      const w = Math.min(14 - left, i === 0 ? 2 + (row % 4) : 5.6);
-      k.box(
-        root,
-        wood[(i * 2 + row) % 5],
-        w - 0.018,
-        0.055,
-        18 / 28 - 0.018,
-        left + w / 2,
-        -0.01,
-        -9 + ((row + 0.5) * 18) / 28,
-        0,
-      );
-      left += w;
-    }
-  }
+  k.box(root, oak, 28, 0.4, 18, 0, -0.2, 0);
+  const finishes = roomFinishes(dispatcherLabel);
+  const floor = woodFloor();
+  root.add(floor.mesh);
   const walls = [
     { x: 0, z: -9, yaw: 0, w: 28 },
     { x: 14, z: 0, yaw: -Math.PI / 2, w: 18 },
@@ -56,6 +49,8 @@ export function createRoom(k: ModelKit) {
       segment(6, -6);
       segment(3, 0.5);
       segment(5, 6.5);
+      airlock(k, k.group(group, -2, 0, 0));
+      airlock(k, k.group(group, 3, 0, 0));
     } else segment(w, 0);
     if (i === 0)
       for (const offset of [-8, 4]) {
@@ -71,6 +66,10 @@ export function createRoom(k: ModelKit) {
   const reception = k.group(root, -10.5, 0, 6.5);
   k.box(reception, oak, 3.5, 1.1, 1.5, 0, 0.55, 0);
   k.box(reception, honey, 3.7, 0.19, 1.67, 0, 1.18, 0);
+  finishes.placard.position.set(0, 0.71, 0.757);
+  reception.add(finishes.placard);
+  // A letter at the edge of the counter is visible from the handover position.
+  k.box(reception, "#f7e9c9", 0.52, 0.035, 0.33, 0.93, 1.3, 0.52);
   pigeon(k, k.group(reception, 0, 1.28, 0));
   plant(k, k.group(reception, -1.27, 1.28, 0));
   const approvals = k.group(root, -2.7, 0, 6.5);
@@ -93,6 +92,10 @@ export function createRoom(k: ModelKit) {
   for (const x of [-1.45, 1.45]) k.box(board, oak, 0.13, 2.3, 0.17, x, 1.15, 0);
   k.box(board, oak, 3.6, 1.6, 0.18, 0, 2.15, 0);
   k.box(board, "#e6eee1", 3.45, 1.45, 0.1, 0, 2.15, 0.12);
+  boardNotes(k, board);
+  equipmentWall(k, k.group(root, -11.1, 0, -8.15));
+  pingPong(k, k.group(root, 6, 0, 0.35));
+  arcade(k, k.group(root, 11.4, 0, 0.8));
   const water = k.group(root, 13.28, 0, -4.4);
   water.rotation.y = -Math.PI / 2;
   dispenser(k, water);
@@ -102,7 +105,15 @@ export function createRoom(k: ModelKit) {
   k.cylinder(cabinet, "#eee4cb", 0.15, 0.14, 0.25, 0.56, 1.28, 0.15);
   const aquarium = k.group(root, 13.13, 0, -1.65);
   k.box(aquarium, oak, 1.24, 1, 2.2, 0, 0.5, 0);
-  k.box(aquarium, "#8dc7c7", 1.2, 1, 2.14, 0, 1.51, 0);
+  const tank = k.box(aquarium, "#8dc7c7", 1.2, 1, 2.14, 0, 1.51, 0);
+  tank.material = finishes.glass;
+  tank.castShadow = false;
+  k.box(aquarium, "#cbac77", 1.15, 0.08, 2.07, 0, 1.09, 0);
+  for (const z of [-0.45, 0.3]) {
+    k.oval(aquarium, "#df8a50", 0.1, 0.12, 0.2, 0, 1.52 + z * 0.2, z);
+    k.oval(aquarium, "#cb754b", 0.045, 0.12, 0.09, 0, 1.52 + z * 0.2, z - 0.19);
+  }
+  for (const z of [-1, 1]) k.box(aquarium, oak, 1.23, 0.08, 0.1, 0, 2.03, z);
   const lounge = k.group(root, 7, 0, 5);
   k.box(lounge, "#abab6a", 7, 0.055, 4, 0, 0.05, 0);
   k.box(lounge, "#c28755", 3.3, 0.45, 1.18, -0.8, 0.45, 0);
@@ -120,7 +131,29 @@ export function createRoom(k: ModelKit) {
   for (const x of [-1, 1]) {
     const roof = k.box(glasshouse, "#bad8c8", 2, 0.09, 4.4, x * 0.83, 2.91, 0);
     roof.rotation.z = -x * 0.45;
+    roof.material = finishes.glass;
+    roof.castShadow = false;
+    for (const z of [-2, 0, 2]) {
+      const beam = k.box(
+        glasshouse,
+        "#789789",
+        2,
+        0.09,
+        0.08,
+        x * 0.83,
+        2.92,
+        z,
+      );
+      beam.rotation.z = roof.rotation.z;
+    }
   }
   for (const z of [-1, 1]) plant(k, k.group(glasshouse, 0, 0.17, z));
-  return { root, walls };
+  return {
+    root,
+    walls,
+    dispose() {
+      floor.dispose();
+      finishes.dispose();
+    },
+  };
 }

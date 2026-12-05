@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { IntlProvider, useTranslations } from "use-intl";
+import { useTranslations } from "use-intl";
 import { mountOffice, staff } from "./scene/view";
-import ko from "./messages/ko.json";
-import en from "./messages/en.json";
-import "./style.css";
 
-function Studio() {
+export default function Studio() {
   const t = useTranslations();
   const canvas = useRef<HTMLCanvasElement>(null);
   const office = useRef<ReturnType<typeof mountOffice> | null>(null);
+  const [ready, setReady] = useState(false);
   const [night, setNight] = useState(false);
   const [selected, select] = useState("");
   const [failed, setFailed] = useState(false);
@@ -19,13 +16,30 @@ function Studio() {
   }
   useEffect(() => {
     if (!canvas.current) return;
-    try {
-      office.current = mountOffice(canvas.current, focus);
-    } catch (e) {
-      console.error(e);
-      setFailed(true);
+    let active = true;
+    const mode = new URLSearchParams(window.location.search).get("render");
+    async function start() {
+      const portrait =
+        mode === "portrait" || mode === "compare"
+          ? (await import("./characters/portrait/actor")).createPortrait
+          : undefined;
+      if (active && canvas.current) {
+        office.current = mountOffice(
+          canvas.current,
+          focus,
+          portrait,
+          mode === "compare",
+          t("dispatcher"),
+        );
+        setReady(true);
+      }
     }
+    void start().catch((e) => {
+      console.error(e);
+      if (active) setFailed(true);
+    });
     return () => {
+      active = false;
       office.current?.dispose();
       office.current = null;
     };
@@ -36,10 +50,10 @@ function Studio() {
         <h1>{t("title")}</h1>
         <span>{t("studio")}</span>
       </header>
-      <section aria-label={t("scene")}>
+      <section aria-label={t("scene")} aria-busy={!ready && !failed}>
         <canvas ref={canvas} aria-label={t("scene")} />
         {failed && <p role="status">{t("failed")}</p>}
-        <nav aria-label={t("scene")}>
+        <nav aria-label={t("scene")} inert={!ready}>
           <button
             onClick={() => {
               office.current?.home();
@@ -86,6 +100,7 @@ function Studio() {
           <button
             key={id}
             onClick={() => focus(id)}
+            disabled={!ready && !failed}
             aria-pressed={selected === id}
           >
             {t("person", { n: i + 1 })}
@@ -95,10 +110,3 @@ function Studio() {
     </main>
   );
 }
-const locale = navigator.language.startsWith("en") ? "en" : "ko";
-document.documentElement.lang = locale;
-createRoot(document.getElementById("root")!).render(
-  <IntlProvider locale={locale} messages={locale === "ko" ? ko : en}>
-    <Studio />
-  </IntlProvider>,
-);

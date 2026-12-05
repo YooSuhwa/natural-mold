@@ -13,5 +13,10 @@
   "right": "Rotate right",
   "in": "Zoom in",
   "out": "Zoom out",
-  "failed": "The 3D scene could not open on this device. Use the staff directory."
+  "failed": "The 3D scene could not open on this device. Use the staff directory.",
+  "measureTitle": "Office rendering measurements",
+  "measureRunning": "Keep this page open while both scenes are measured.",
+  "measureDone": "Measurements complete.",
+  "measureFailed": "Measurement interrupted. Keep the screen orientation fixed and reload this page.",
+  "dispatcher": "Dispatcher"
 }

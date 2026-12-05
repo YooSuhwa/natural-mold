@@ -9,6 +9,11 @@ export const staff = desks.map((_, index) => "studio-" + (index + 1));
 export function mountOffice(
   canvas: HTMLCanvasElement,
   onSelect: (id: string) => void,
+  portrait:
+    | typeof import("../characters/portrait/actor").createPortrait
+    | undefined,
+  compare: boolean,
+  dispatcherLabel: string,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -19,18 +24,33 @@ export function mountOffice(
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.16;
+  renderer.toneMappingExposure = 1.03;
   const scene = new T.Scene();
   scene.background = new T.Color("#e6ddc9");
   const kit = new ModelKit();
-  const room = createRoom(kit);
+  const room = createRoom(kit, dispatcherLabel);
   scene.add(room.root);
-  const cast = staff.map((id, i) => {
-    const member = createEmployee(kit, room.root, id);
-    member.root.position.set(desks[i].x, 0.76, desks[i].z - 1.04);
-    member.root.scale.setScalar(i === 1 ? 1.04 : i === 3 ? 1.56 : 1.32);
-    return member;
-  });
+  const cast: Array<
+    ReturnType<typeof createEmployee> | ReturnType<NonNullable<typeof portrait>>
+  > = [];
+  try {
+    for (const [i, id] of staff.entries()) {
+      const member =
+        portrait && (!compare || i % 2 === 1)
+          ? portrait(room.root, id)
+          : createEmployee(kit, room.root, id);
+      member.root.position.set(desks[i].x, 0.76, desks[i].z - 1.04);
+      member.root.scale.setScalar(i === 1 ? 1.04 : i === 3 ? 1.56 : 1.32);
+      cast.push(member);
+    }
+  } catch (error) {
+    for (const member of cast) member.dispose();
+    room.dispose();
+    kit.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    throw error;
+  }
   const sky = new T.HemisphereLight(0xfff3d7, 0xb3a088, 2);
   const sun = new T.DirectionalLight(0xffe2ae, 3.2);
   sun.position.set(-12, 23, -8);
@@ -51,17 +71,21 @@ export function mountOffice(
   controls.maxDistance = 72;
   controls.minPolarAngle = 0.16;
   controls.maxPolarAngle = Math.PI * 0.474;
+  const wallNormals = room.walls.map((w) =>
+    new T.Vector3(0, 0, 1).applyQuaternion(w.quaternion),
+  );
   let overview = true;
   function home() {
     overview = true;
-    const distance = Math.max(28, 26 / camera.aspect);
+    const distance = Math.max(28, 36 / camera.aspect);
+    controls.maxDistance = Math.max(72, distance * 1.6);
+    camera.far = Math.max(130, controls.maxDistance + 40);
+    camera.updateProjectionMatrix();
     controls.target.set(-1, 0, 0);
     camera.position
       .copy(controls.target)
       .add(
-        new T.Vector3(0.15, 0.79, 1)
-          .normalize()
-          .multiplyScalar(Math.min(72, distance * 1.4)),
+        new T.Vector3(0.15, 0.79, 1).normalize().multiplyScalar(distance * 1.4),
       );
     controls.update();
   }
@@ -135,13 +159,14 @@ export function mountOffice(
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
     elapsed += dt;
-    if (!reduced.matches) cast.forEach((c, i) => c.update(elapsed + i * 0.71));
+    cast.forEach((c, i) =>
+      c.update(reduced.matches ? 0.5 : elapsed + i * 0.71, camera),
+    );
     controls.update();
-    for (const wall of room.walls) {
-      const normal = new T.Vector3(0, 0, 1).applyQuaternion(wall.quaternion);
-      wall.visible =
-        normal.dot(camera.position.clone().sub(wall.position)) >= 0;
-    }
+    room.walls.forEach((wall, index) => {
+      const normal = wallNormals[index];
+      wall.visible = normal.dot(camera.position) >= normal.dot(wall.position);
+    });
     renderer.render(scene, camera);
   };
   function visibility() {
@@ -162,6 +187,25 @@ export function mountOffice(
     controls.update();
   }
   return {
+    diagnostics() {
+      return {
+        memory: { ...renderer.info.memory },
+        frames: renderer.info.render.frame,
+        camera: camera.position.toArray(),
+        target: controls.target.toArray(),
+        staffCount: cast.length,
+        zoom: controls.getDistance(),
+        limits: [controls.minDistance, controls.maxDistance],
+        draws: renderer.info.render.calls,
+        staffScreen: cast.map(({ root }) =>
+          root.position
+            .clone()
+            .add(new T.Vector3(0, root.scale.y * 0.69, 0))
+            .project(camera)
+            .toArray(),
+        ),
+      };
+    },
     home() {
       saved = null;
       home();
@@ -219,6 +263,7 @@ export function mountOffice(
       resize.disconnect();
       controls.dispose();
       cast.forEach((c) => c.dispose());
+      room.dispose();
       kit.dispose();
       sun.shadow.dispose();
       scene.clear();
