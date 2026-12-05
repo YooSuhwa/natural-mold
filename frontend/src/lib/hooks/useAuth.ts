@@ -7,13 +7,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { authApi, type LoginPayload, type RegisterPayload } from '@/lib/api/auth'
 import { resetRefreshBackoff, resetSessionExpiredFlag } from '@/lib/api/client'
 import { csrfStore } from '@/lib/auth/csrf'
+import { finishOfficeLogin, officeReturnPath, rememberOfficeReturn } from '@/lib/auth/office-return'
 import { SESSION_QUERY_KEY } from '@/lib/auth/session'
 import { resetAuthOneShotFlags } from '@/lib/auth/session-flags'
 import type { AuthResponse } from '@/lib/types/user'
 
 export function isSafeCallback(url: string | null | undefined): url is string {
-  if (!url) return false
-  return url.startsWith('/') && !url.startsWith('//')
+  if (
+    !url ||
+    !url.startsWith('/') ||
+    url.startsWith('//') ||
+    url.includes('\\') ||
+    /[\r\n\t]/.test(url)
+  )
+    return false
+  if (url.startsWith('/office/')) return officeReturnPath(url) !== null
+  return true
 }
 
 export function persistAuth(res: AuthResponse, queryClient: ReturnType<typeof useQueryClient>) {
@@ -35,6 +44,7 @@ export function useLogin() {
     mutationFn: (payload: LoginPayload) => authApi.login(payload),
     onSuccess: (res) => {
       persistAuth(res, queryClient)
+      if (finishOfficeLogin()) return
       const params =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
       const callback = params?.get('callbackUrl')
@@ -53,7 +63,7 @@ export function useRegister() {
     onSuccess: (res) => {
       persistAuth(res, queryClient)
       resetAuthOneShotFlags()
-      router.push('/')
+      if (!finishOfficeLogin()) router.push('/')
     },
   })
 }
@@ -75,6 +85,7 @@ export function useLogout() {
     // Always clear local state, even if the network call fails — server will
     // GC the orphaned refresh row eventually, and the user expects to be out.
     onSettled: () => {
+      rememberOfficeReturn(null)
       clearRoomLocations()
       csrfStore.clear()
       resetRefreshBackoff()

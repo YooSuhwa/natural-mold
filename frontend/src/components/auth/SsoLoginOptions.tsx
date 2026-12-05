@@ -1,5 +1,6 @@
 'use client'
 
+import { rememberOfficeReturn } from '@/lib/auth/office-return'
 import { useTranslations } from 'next-intl'
 import { useState, type FormEvent } from 'react'
 
@@ -30,7 +31,10 @@ export function SsoLoginOptions({ discovery, onLdapLogin, ldapPending, ldapError
             type="button"
             variant="outline"
             className="w-full"
-            onClick={() => window.location.assign(option.start_url ?? '/')}
+            onClick={() => {
+              rememberOfficeReturn(new URLSearchParams(window.location.search).get('callbackUrl'))
+              window.location.assign(option.start_url ?? '/')
+            }}
           >
             {t('continueWith', { name: option.name })}
           </Button>
