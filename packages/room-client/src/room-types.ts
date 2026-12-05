@@ -95,6 +95,18 @@ export const roomMessage = z
       (value.body === null && value.mentions.length === 0),
   )
 
+export const roomPeerExchange = z.strictObject({
+  id,
+  recipient: author,
+  askedAt: optional(z.iso.datetime({ offset: true })),
+  repliedAt: optional(z.iso.datetime({ offset: true })),
+  replied: z.boolean(),
+  late: optional(z.boolean()),
+  question: optional(z.string()),
+  reply: optional(z.string()),
+  detailAssignmentId: optional(id),
+})
+
 export const roomAssignment = z.strictObject({
   id,
   requestId: id,
@@ -108,21 +120,7 @@ export const roomAssignment = z.strictObject({
     .nullish()
     .transform((value) => value ?? null),
   assignee: author,
-  peerExchanges: optional(
-    z.array(
-      z.strictObject({
-        id,
-        recipient: author,
-        askedAt: optional(z.iso.datetime({ offset: true })),
-        repliedAt: optional(z.iso.datetime({ offset: true })),
-        replied: z.boolean(),
-        late: optional(z.boolean()),
-        question: optional(z.string()),
-        reply: optional(z.string()),
-        detailAssignmentId: optional(id),
-      }),
-    ),
-  ),
+  peerExchanges: optional(z.array(roomPeerExchange)),
   detailAllowed: z.boolean(),
   canCancel: z.boolean(),
   canPublish: z.boolean(),

@@ -127,8 +127,23 @@ export async function readOfficeActiveAssignments(
   roomId: string,
   signal: AbortSignal,
 ): Promise<ActiveAssignment[]> {
-  const rows = await readRoomActiveAssignments(roomId, signal, { includeDecisions: true })
+  const rows = await readRoomActiveAssignments(roomId, signal, {
+    includeDecisions: true,
+    includeCollaboration: true,
+  })
   const ids = new Set(rows.map((row) => row.assignment_id))
   if (ids.size !== rows.length) throw new Error('Duplicate active office assignment')
-  return rows.map((row) => ({ ...row, assignee: withRoomAvatar(roomId, row.assignee) }))
+  for (const row of rows) {
+    row.assignee = withRoomAvatar(roomId, row.assignee)
+    const collaboration = row.collaboration
+    if (!collaboration) continue
+    for (const exchange of collaboration.peerExchanges ?? []) {
+      exchange.recipient = withRoomAvatar(roomId, exchange.recipient)
+    }
+    if (!row.detail_allowed) {
+      delete collaboration.planStep
+      delete collaboration.handoff
+    }
+  }
+  return rows
 }

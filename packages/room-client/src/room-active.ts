@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { apiFetch } from './api-client'
-import { roomRosterEntry, roomTimelineAuthor } from './room-types'
+import { roomAssignment, roomPeerExchange, roomRosterEntry, roomTimelineAuthor } from './room-types'
 
 const id = z.guid()
 const activeAssignment = z.strictObject({
@@ -18,6 +18,13 @@ const activeAssignment = z.strictObject({
   message_label: z.string().optional(),
 })
 const activePage = z.object({ items: z.array(activeAssignment) })
+const collaboration = roomAssignment
+  .pick({ requestId: true, planStep: true, handoff: true })
+  .extend({
+    peerExchanges: z.array(roomPeerExchange.omit({ question: true, reply: true })).optional(),
+  })
+const officeActiveAssignment = activeAssignment.extend({ collaboration: collaboration.optional() })
+const officeActivePage = z.object({ items: z.array(officeActiveAssignment) })
 const roster = z.object({ participants: z.array(roomRosterEntry) })
 export const roomAgentMember = z.object({
   agent_id: id,
@@ -25,19 +32,21 @@ export const roomAgentMember = z.object({
   availability: z.enum(['available', 'unavailable']),
 })
 const members = z.object({ agents: z.array(roomAgentMember) })
-export type ActiveAssignment = z.infer<typeof activeAssignment>
+export type ActiveAssignment = z.infer<typeof officeActiveAssignment>
 export type RoomAgentMember = z.infer<typeof roomAgentMember>
 
 export async function readRoomActiveAssignments(
   roomId: string,
   signal: AbortSignal,
-  options: { includeDecisions?: boolean } = {},
+  options: { includeDecisions?: boolean; includeCollaboration?: boolean } = {},
 ): Promise<ActiveAssignment[]> {
-  const path = '/api/rooms/' + id.parse(roomId) + '/assignments?active=true'
-  const url = options.includeDecisions ? path + '&include_decisions=true' : path
-  const value = await apiFetch<unknown>(url, { signal, cache: 'no-store' })
+  const query = new URLSearchParams({ active: 'true' })
+  if (options.includeDecisions) query.set('include_decisions', 'true')
+  if (options.includeCollaboration) query.set('include_collaboration', 'true')
+  const path = '/api/rooms/' + id.parse(roomId) + '/assignments?' + query
+  const value = await apiFetch<unknown>(path, { signal, cache: 'no-store' })
   signal.throwIfAborted()
-  return activePage.parse(value).items
+  return (options.includeCollaboration ? officeActivePage : activePage).parse(value).items
 }
 
 export async function readRoomStaff(roomId: string, signal: AbortSignal) {

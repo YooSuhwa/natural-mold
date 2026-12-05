@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiFetch } from "@moldy/room-client/api-client";
 import { defaultAppearance } from "@moldy/room-client/appearance";
-import { readRoomStaff } from "@moldy/room-client/room-active";
+import {
+  readRoomActiveAssignments,
+  readRoomStaff,
+} from "@moldy/room-client/room-active";
 import {
   parseOfficeRoster,
   readOfficeActiveAssignments,
@@ -174,7 +177,7 @@ describe("independent office reads", () => {
     expect(vi.mocked(apiFetch).mock.calls).toEqual([
       [`${base}/office-roster`, { signal, cache: "no-store" }],
       [
-        `${base}/assignments?active=true&include_decisions=true`,
+        `${base}/assignments?active=true&include_decisions=true&include_collaboration=true`,
         { signal, cache: "no-store" },
       ],
     ]);
@@ -192,6 +195,92 @@ describe("independent office reads", () => {
       `${base}/participants`,
       `${base}/assignments?active=true`,
     ]);
+  });
+
+  const recipient = {
+    v: 1,
+    kind: "agent",
+    id: second,
+    displayName: "준",
+    isSelf: false,
+  };
+  const exchange = {
+    id: crypto.randomUUID(),
+    recipient: { ...recipient, avatarRef: "/different-room/photo" },
+    replied: true,
+    repliedAt: new Date().toISOString(),
+    detailAssignmentId: crypto.randomUUID(),
+  };
+  const handoff = {
+    resultId: crypto.randomUUID(),
+    version: 3,
+    purpose: "review",
+    materials: [{ resultId: crypto.randomUUID(), version: 1 }],
+  };
+  const collaboration = {
+    requestId: crypto.randomUUID(),
+    peerExchanges: [exchange],
+    handoff,
+    planStep: { purpose: "review", output: "contribution", state: "running" },
+  };
+  const collaborating = {
+    assignment_id: crypto.randomUUID(),
+    task_id: crypto.randomUUID(),
+    message_id: crypto.randomUUID(),
+    attempt_no: 2,
+    version: 4,
+    status: "running",
+    assignee: recipient,
+    detail_allowed: true,
+    collaboration,
+  };
+
+  it("retains authorized handoff versions and public exchanges while removing detail-only data from a public row", async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce({
+      items: [
+        collaborating,
+        {
+          ...collaborating,
+          assignment_id: crypto.randomUUID(),
+          detail_allowed: false,
+        },
+      ],
+    });
+    const [detailed, publicRow] = await readOfficeActiveAssignments(
+      room,
+      new AbortController().signal,
+    );
+    expect(detailed.collaboration).toMatchObject({
+      requestId: collaboration.requestId,
+      handoff,
+      planStep: collaboration.planStep,
+    });
+    expect(publicRow.collaboration?.peerExchanges?.[0]).toEqual({
+      ...exchange,
+      recipient,
+    });
+    expect(publicRow.collaboration?.handoff).toBeUndefined();
+    expect(publicRow.collaboration?.planStep).toBeUndefined();
+  });
+
+  it("rejects transcript text in an office summary and collaboration in the default active response", async () => {
+    const signal = new AbortController().signal;
+    for (const key of ["question", "reply"]) {
+      vi.mocked(apiFetch).mockResolvedValueOnce({
+        items: [
+          {
+            ...collaborating,
+            collaboration: {
+              ...collaboration,
+              peerExchanges: [{ ...exchange, [key]: "private" }],
+            },
+          },
+        ],
+      });
+      await expect(readOfficeActiveAssignments(room, signal)).rejects.toThrow();
+    }
+    vi.mocked(apiFetch).mockResolvedValueOnce({ items: [collaborating] });
+    await expect(readRoomActiveAssignments(room, signal)).rejects.toThrow();
   });
 
   it("preserves only room-projected fields and rejects ambiguous or malformed assignment rows", async () => {
