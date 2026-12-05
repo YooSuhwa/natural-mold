@@ -29,9 +29,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, output: Path) -> dict:
         for client, detail in ((owner, True), (manager, False)):
             result = await checked(client, "GET", route, 200)
             (item,) = [
-                item
-                for item in result.json()["items"]
-                if item["assignment_id"] == assignment
+                item for item in result.json()["items"] if item["assignment_id"] == assignment
             ]
             assert item["detail_allowed"] is detail and item["message_label"] == label
     async with fx.client("outsider") as outsider:
@@ -58,9 +56,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, output: Path) -> dict:
         ):
 
             def docker(*args):
-                subprocess.run(
-                    ["docker", *args], cwd=repo, check=True, capture_output=True
-                )
+                subprocess.run(["docker", *args], cwd=repo, check=True, capture_output=True)
 
             await asyncio.to_thread(
                 docker, "build", "-f", "office/gateway/Dockerfile", "-t", name, "."
@@ -90,8 +86,7 @@ async def verify(fx: WorkFixture, stack: TimelineStack, output: Path) -> dict:
                     "label": label,
                     "output": str(output),
                     "accounts": {
-                        role: fx.identities.accounts[role]
-                        for role in ("requester", "manager")
+                        role: fx.identities.accounts[role] for role in ("requester", "manager")
                     },
                 },
                 private,

@@ -114,17 +114,13 @@ def provision(
         pg = stack.enter_context(
             native_postgres(initdb_timeout=180, preload_statement_stats=measure_sql)
         )
-        cleanup.callback(
-            _check_removed, pg.data_dir, receipt, "temporary_cluster_removed"
-        )
+        cleanup.callback(_check_removed, pg.data_dir, receipt, "temporary_cluster_removed")
         if measure_sql:
             with psycopg.connect(pg.admin_database_url) as db:
                 db.execute("CREATE EXTENSION pg_stat_statements")
         fga = stack.enter_context(acceptance_openfga(backend))
         port_a, port_b, web_port = ports(3)
-        url_a, url_b, web = (
-            f"http://127.0.0.1:{port}" for port in (port_a, port_b, web_port)
-        )
+        url_a, url_b, web = (f"http://127.0.0.1:{port}" for port in (port_a, port_b, web_port))
         dsns = E2eDsns(pg.database_url, pg.database_url_sync, pg.database_url)
         env = build_lane_environment("scripted", "scripted-full", dsns, root)
         env.update(
@@ -150,9 +146,7 @@ def provision(
             AGENT_IMAGE_DIR=str(logs / "data/agents"),
             MOLDY_BACKEND_SOURCE_ROOT=str(backend),
             SKILL_NODE_MODULES_DIR=str(backend / "skill-node/node_modules"),
-            PYTHONPATH=os.pathsep.join(
-                [str(probes), str(backend), str(repo / "scripts")]
-            ),
+            PYTHONPATH=os.pathsep.join([str(probes), str(backend), str(repo / "scripts")]),
             PYTHONDONTWRITEBYTECODE="1",
             ROOMS_API_BASE=url_a,
             ROOMS_SECOND_API_BASE=url_b,
@@ -169,9 +163,7 @@ def provision(
             )
         migration = {**env, "MIGRATION_DATABASE_URL": pg.migration_database_url}
         if measure_sql:
-            env["ROOMS_TEST_PG_PID"] = (
-                (pg.data_dir / "postmaster.pid").read_text().splitlines()[0]
-            )
+            env["ROOMS_TEST_PG_PID"] = (pg.data_dir / "postmaster.pid").read_text().splitlines()[0]
         if case in {"performance-hot", "performance-tabs"}:
             env["ROOMS_TEST_CHAT_ADMISSION_TIMINGS"] = "1"
         if case == "faults":
@@ -267,9 +259,7 @@ def run(args: argparse.Namespace) -> None:
     try:
         assert_node22()
         with ExitStack() as cleanup:
-            source = tempfile.TemporaryDirectory(
-                prefix=".moldy-test-run.rooms-timeline-"
-            )
+            source = tempfile.TemporaryDirectory(prefix=".moldy-test-run.rooms-timeline-")
             root = Path(source.name).resolve()
             cleanup.callback(_check_removed, root, receipt, "temporary_tree_removed")
             cleanup.enter_context(source)
@@ -302,16 +292,12 @@ def run(args: argparse.Namespace) -> None:
                     "scripts/ag_ui_acceptance/stack_sources.py",
                 )
             }
-            receipt["dependencies"] = json.loads(
-                (root / "source-dependencies.json").read_bytes()
-            )
+            receipt["dependencies"] = json.loads((root / "source-dependencies.json").read_bytes())
             provision(repo, root, out, args.scenario, args.policy, receipt)
         if receipt.get("selected_fault_checks"):
             receipt["status"] = "selected_fault_checks_passed"
         else:
-            receipt["status"] = (
-                "working_probe_passed" if args.working_probes else "passed"
-            )
+            receipt["status"] = "working_probe_passed" if args.working_probes else "passed"
     finally:
         receipt["finished"] = datetime.now(UTC).isoformat()
         (out / "timeline.json").write_text(json.dumps(receipt, indent=2) + "\n")
