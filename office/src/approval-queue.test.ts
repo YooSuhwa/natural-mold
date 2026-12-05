@@ -200,3 +200,113 @@ it("only associates permitted current agent identities and exposes no transport-
     queue.getSnapshot([{ ...current, attempt_no: 3 }]).items[0],
   ).toMatchObject({ agentId: undefined, canOpen: false });
 });
+
+function barrier() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
+function offsets() {
+  return api.mock.calls.map(([path]) =>
+    Number(new URL(path, "https://moldy.test").searchParams.get("offset")),
+  );
+}
+
+it("shares the pending prefix and tail across repeated load-more calls", async () => {
+  const initial = page(eight.slice(0, 6), 8);
+  api.mockResolvedValueOnce(initial);
+  const queue = new OfficeApprovalQueue(room);
+  await queue.reload(signal());
+  api.mockClear();
+  const prefix = barrier();
+  const tail = barrier();
+  const readingTail = barrier();
+  api.mockImplementation(async (path) => {
+    const url = new URL(path, "https://moldy.test");
+    if (url.searchParams.get("offset") === "0") {
+      await prefix.wait;
+      return initial;
+    }
+    readingTail.release();
+    await tail.wait;
+    return page(eight.slice(6), 8);
+  });
+  const first = queue.loadMore(signal());
+  const second = queue.loadMore(signal());
+  expect(second).toBe(first);
+  expect(offsets()).toEqual([0]);
+  prefix.release();
+  await readingTail.wait;
+  const third = queue.loadMore(signal());
+  expect(third).toBe(first);
+  expect(offsets()).toEqual([0, 6]);
+  expect(queue.getSnapshot().items).toHaveLength(6);
+  tail.release();
+  await Promise.all([first, second, third]);
+  expect(offsets()).toEqual([0, 6]);
+  expect(queue.getSnapshot().items.map((row) => row.id)).toEqual(
+    eight.map((row) => row.target_id),
+  );
+});
+
+it.each(["reset", "reload"] as const)(
+  "discards an in-flight tail superseded by %s",
+  async (operation) => {
+    const queue = new OfficeApprovalQueue(room);
+    const prefix = page(eight.slice(0, 6), 8);
+    const tail = barrier();
+    const readingTail = barrier();
+    const replacement = approval();
+    api
+      .mockResolvedValueOnce(prefix)
+      .mockResolvedValueOnce(prefix)
+      .mockImplementationOnce(async () => {
+        readingTail.release();
+        await tail.wait;
+        return page(eight.slice(6), 8);
+      })
+      .mockResolvedValueOnce(page([replacement]));
+    await queue.reload(signal());
+    const pending = queue.loadMore(signal());
+    await readingTail.wait;
+    const tailSignal = api.mock.calls[2][1]?.signal;
+    if (operation === "reset") queue.reset();
+    else await queue.reload(signal());
+    expect(tailSignal?.aborted).toBe(true);
+    tail.release();
+    await pending;
+    const state = queue.getSnapshot();
+    expect(state.complete).toBe(operation === "reload");
+    expect(state.items.map((row) => row.id)).toEqual(
+      operation === "reset" ? [] : [replacement.target_id],
+    );
+    expect(state.total).toBe(operation === "reset" ? 0 : 1);
+    expect(offsets()).toEqual(operation === "reset" ? [0, 0, 6] : [0, 0, 6, 0]);
+  },
+);
+
+it("issues no load-more requests during a reload or after its access denial", async () => {
+  const queue = new OfficeApprovalQueue(room);
+  const deny = barrier();
+  const revoked = Object.assign(new Error("revoked"), { status: 403 });
+  api.mockResolvedValueOnce(page(eight.slice(0, 6), 8));
+  await queue.reload(signal());
+  api.mockClear();
+  api.mockImplementationOnce(async () => {
+    await deny.wait;
+    throw revoked;
+  });
+  const reloading = queue.reload(signal());
+  const checkingDenial = expect(reloading).rejects.toBe(revoked);
+  const more = queue.loadMore(signal());
+  expect(offsets()).toEqual([0]);
+  deny.release();
+  await checkingDenial;
+  await more;
+  await queue.loadMore(signal());
+  expect(offsets()).toEqual([0]);
+  expect(queue.getSnapshot()).toEqual({ items: [], total: 0, complete: false });
+});

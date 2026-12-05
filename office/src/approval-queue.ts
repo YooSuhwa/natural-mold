@@ -25,6 +25,7 @@ function sameRow(a: Row, b: Row) {
 export class OfficeApprovalQueue {
   private page?: ApprovalPage;
   private request?: AbortController;
+  private append?: Promise<void>;
 
   constructor(private readonly roomId: string) {}
 
@@ -69,6 +70,7 @@ export class OfficeApprovalQueue {
   reset() {
     this.request?.abort();
     this.request = undefined;
+    this.append = undefined;
     this.page = undefined;
   }
 
@@ -77,13 +79,15 @@ export class OfficeApprovalQueue {
     return this.read(signal);
   }
 
-  async loadMore(signal: AbortSignal) {
+  loadMore(signal: AbortSignal): Promise<void> {
     const page = this.page;
-    if (page && page.items.length < page.total) await this.read(signal, page);
+    if (!page || page.items.length >= page.total) return Promise.resolve();
+    if (signal.aborted) return Promise.reject(signal.reason);
+    this.append ??= this.read(signal, page);
+    return this.append;
   }
 
   private async read(signal: AbortSignal, previous?: ApprovalPage) {
-    this.request?.abort();
     const request = new AbortController();
     this.request = request;
     const combined = AbortSignal.any([signal, request.signal]);
@@ -132,7 +136,10 @@ export class OfficeApprovalQueue {
       this.page = undefined;
       throw error;
     } finally {
-      if (this.request === request) this.request = undefined;
+      if (this.request === request) {
+        this.request = undefined;
+        this.append = undefined;
+      }
     }
   }
 }
