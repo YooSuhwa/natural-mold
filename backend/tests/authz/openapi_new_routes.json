@@ -20512,6 +20512,120 @@
         ]
       }
     },
+    "/api/rooms/{room_id}/agents/{agent_id}/appearance": {
+      "get": {
+        "operationId": "read_office_appearance_api_rooms__room_id__agents__agent_id__appearance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOfficeAppearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Office Appearance",
+        "tags": [
+          "rooms"
+        ]
+      },
+      "put": {
+        "operationId": "save_office_appearance_api_rooms__room_id__agents__agent_id__appearance_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "room_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Room Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOfficeAppearance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOfficeAppearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Office Appearance",
+        "tags": [
+          "rooms"
+        ]
+      }
+    },
     "/api/rooms/{room_id}/agents/{agent_id}/assignments": {
       "get": {
         "operationId": "agent_work_history_api_rooms__room_id__agents__agent_id__assignments_get",
@@ -36456,6 +36570,41 @@
         }
       },
       "title": "AgentMemorySettingsUpdate",
+      "type": "object"
+    },
+    "AgentOfficeAppearance": {
+      "properties": {
+        "agent_id": {
+          "format": "uuid",
+          "title": "Agent Id",
+          "type": "string"
+        },
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/SavedOfficeAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "can_edit": {
+          "title": "Can Edit",
+          "type": "boolean"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_id",
+        "version",
+        "appearance",
+        "can_edit"
+      ],
+      "title": "AgentOfficeAppearance",
       "type": "object"
     },
     "AgentPurgeReceiptResponse": {
@@ -55063,6 +55212,101 @@
       "title": "OAuth2AuthStartResponse",
       "type": "object"
     },
+    "OfficeAppearance": {
+      "additionalProperties": false,
+      "properties": {
+        "face": {
+          "enum": [
+            "none",
+            "glasses",
+            "sunglasses",
+            "monocle",
+            "heart"
+          ],
+          "title": "Face",
+          "type": "string"
+        },
+        "hand": {
+          "enum": [
+            "none",
+            "book",
+            "mug",
+            "wrench",
+            "magnifier",
+            "pencil",
+            "pea-pod-cushion",
+            "leaf-coaster"
+          ],
+          "title": "Hand",
+          "type": "string"
+        },
+        "head": {
+          "enum": [
+            "none",
+            "mailcap",
+            "headphones",
+            "hardhat",
+            "beret",
+            "crown",
+            "ribbon",
+            "beanie",
+            "party",
+            "chef"
+          ],
+          "title": "Head",
+          "type": "string"
+        },
+        "neck": {
+          "enum": [
+            "none",
+            "bowtie",
+            "scarf",
+            "tie",
+            "bell"
+          ],
+          "title": "Neck",
+          "type": "string"
+        },
+        "shape": {
+          "enum": [
+            "normal",
+            "tall",
+            "chubby",
+            "mini"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "tint": {
+          "maxLength": 7,
+          "minLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "title": "Tint",
+          "type": "string"
+        },
+        "top": {
+          "enum": [
+            "sprout",
+            "flower",
+            "antenna",
+            "none"
+          ],
+          "title": "Top",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tint",
+        "shape",
+        "top",
+        "head",
+        "face",
+        "neck",
+        "hand"
+      ],
+      "title": "OfficeAppearance",
+      "type": "object"
+    },
     "OidcConnectionCreate": {
       "additionalProperties": false,
       "properties": {
@@ -63084,6 +63328,117 @@
         "version"
       ],
       "title": "RuntimePolicyV1",
+      "type": "object"
+    },
+    "SaveOfficeAppearance": {
+      "additionalProperties": false,
+      "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/OfficeAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_version": {
+          "exclusiveMaximum": 2147483647.0,
+          "minimum": 0.0,
+          "title": "Expected Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_version",
+        "appearance"
+      ],
+      "title": "SaveOfficeAppearance",
+      "type": "object"
+    },
+    "SavedOfficeAppearance": {
+      "description": "The client resolves missing or retired items against its own catalog and ID defaults.",
+      "properties": {
+        "face": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Face"
+        },
+        "hand": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Hand"
+        },
+        "head": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Head"
+        },
+        "neck": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Neck"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Shape"
+        },
+        "tint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tint"
+        },
+        "top": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Top"
+        }
+      },
+      "title": "SavedOfficeAppearance",
       "type": "object"
     },
     "SettingsTestConversationCreate": {

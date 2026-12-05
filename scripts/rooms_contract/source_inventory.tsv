@@ -1734,6 +1734,7 @@ services/memory_writes.py	MemoryWrite	run_path: str = 'chat'	no-personal
 services/memory_writes.py	write_memory	isinstance(context, RoomExecutionContext) or not attached	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
 services/memory_writes.py	write_memory	run_path=write.run_path	no-personal
+services/office_appearance.py	_target	require_room_revocations_clear(db, actor, (f'room:{room_id}', obj))	room-actor
 services/platform/tenant_export_archive.py	_write	Conversation.source == 'room'	privacy
 services/platform/tenant_export_archive.py	_write	sources = safe_sources(sources, rooms, retain_room_records=True)	switch
 services/prepared_conversation_start.py	start_owned_run	inputs.cfg.room_execution is not None	room-proof

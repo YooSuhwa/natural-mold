@@ -54,6 +54,8 @@ ROOM_COMMAND = ("POST", "/api/rooms/{room_id}/commands")
 ROOM_SURFACES = {
     ("GET", "/api/rooms/{room_id}/authors"): "current-room-roster",
     ("GET", "/api/rooms/{room_id}/authors/{kind}/{member_id}/avatar"): "current-room-avatar",
+    ("GET", "/api/rooms/{room_id}/agents/{agent_id}/appearance"): "current-agent-appearance",
+    ("PUT", "/api/rooms/{room_id}/agents/{agent_id}/appearance"): "edit-agent-appearance",
     ("GET", "/api/rooms/{room_id}/snapshot"): "room-timeline",
     ("GET", "/api/rooms/{room_id}/history"): "room-timeline",
     ("GET", "/api/rooms/{room_id}/assignments"): "recipient-active-assignments",

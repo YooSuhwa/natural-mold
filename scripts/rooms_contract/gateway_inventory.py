@@ -378,6 +378,7 @@ EXPECTED: dict[str, set[str]] = {
         "conversation_gate/room_run_files:write_room_run_file",
         "conversation_gate/room_supplements:read_room_supplement",
         "conversation_gate/room_text:read_room_text_policy",
+        "services/office_appearance:_target",
         "services/room_answer_access:authorize_room_answer",
         "services/room_answer_access:prepare_room_answer_access",
         "services/room_answer_proof:verify_room_answer_decision",

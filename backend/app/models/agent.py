@@ -110,6 +110,8 @@ class Agent(RequiredOrgScope, Base):
     # "no fallback" — the runtime then surfaces the original error.
     model_fallback_list: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     image_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    office_appearance: Mapped[dict[str, str] | None] = mapped_column(JSON(none_as_null=True))
+    office_appearance_version: Mapped[int] = mapped_column(default=0, server_default="0")
     template_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("templates.id"))
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC).replace(tzinfo=None),
