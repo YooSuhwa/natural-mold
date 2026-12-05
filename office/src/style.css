@@ -164,3 +164,13 @@ section p {
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: 0.25rem;
 }
+
+@media (min-width: 980px) {
+  .office-studio > aside {
+    padding-block: 0.55rem;
+  }
+  .office-studio .traffic-panel:not([open]) {
+    flex-basis: auto;
+    margin-inline-start: 0.75rem;
+  }
+}

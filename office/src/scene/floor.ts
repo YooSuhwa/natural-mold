@@ -6,13 +6,13 @@ export function woodFloor() {
   canvas.width = 2048;
   canvas.height = 1024;
   const ctx = canvas.getContext("2d")!;
-  const wood = ["#d19963", "#dba36d", "#d09a69", "#deb07a", "#d9a373"];
+  const wood = ["#bf865c", "#ca9162", "#c18b60", "#d29e72", "#c9956d"];
   let seed = 17;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  ctx.fillStyle = "#a87650";
+  ctx.fillStyle = "#966b4c";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (let row = 0; row < 32; row++) {
     let x = -(row % 3) * 119;

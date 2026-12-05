@@ -1,8 +1,10 @@
 import * as T from "three";
+import { timberGrain } from "./interior";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 /** Geometry and paint belong to one mounted room. Dimensions are in world units. */
 export class ModelKit {
+  private grain?: T.CanvasTexture;
   private geometry = new Map<string, T.BufferGeometry>();
   private paint = new Map<string, T.MeshStandardMaterial>();
 
@@ -25,11 +27,24 @@ export class ModelKit {
     let geometry = this.geometry.get(key);
     if (!geometry) this.geometry.set(key, (geometry = create()));
     let paint = this.paint.get(color);
-    if (!paint)
+    if (!paint) {
+      const timber = [
+        "#b97842",
+        "#e2aa6d",
+        "#815631",
+        "#ad845b",
+        "#90613e",
+      ].includes(color);
+      if (timber) this.grain ??= timberGrain();
       this.paint.set(
         color,
-        (paint = new T.MeshStandardMaterial({ color, roughness: 0.75 })),
+        (paint = new T.MeshStandardMaterial({
+          color,
+          roughness: timber ? 0.58 : 0.78,
+          map: timber ? this.grain : null,
+        })),
       );
+    }
     const mesh = new T.Mesh(geometry, paint);
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -110,6 +125,7 @@ export class ModelKit {
     for (const shape of this.geometry.values()) shape.dispose();
     for (const paint of this.paint.values()) paint.dispose();
     this.geometry.clear();
+    this.grain?.dispose();
     this.paint.clear();
   }
 }

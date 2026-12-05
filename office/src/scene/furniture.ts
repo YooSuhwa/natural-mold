@@ -48,6 +48,7 @@ export function plant(k: ModelKit, g: Group) {
       0.58 + i * 0.035,
       Math.cos(a) * 0.15,
     );
+    leaf.rotation.y = a;
     leaf.rotation.z = -0.6 * Math.sin(a);
     leaf.rotation.x = 0.6 * Math.cos(a);
   }

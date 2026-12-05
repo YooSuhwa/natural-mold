@@ -68,6 +68,16 @@ export function meetingTable(k: ModelKit, meeting: Group) {
       seat.rotation.y = z > 0 ? Math.PI : 0;
       chair(k, seat, "#a0a56c");
     }
+  for (const [x, z, angle] of [
+    [-0.64, 0.36, -0.17],
+    [0.93, -0.24, 0.08],
+  ]) {
+    const notebook = k.group(meeting, x, 1.22, z);
+    notebook.rotation.y = angle;
+    k.box(notebook, "#9b7560", 0.65, 0.065, 0.45, 0, 0, 0);
+    k.box(notebook, "#f5e9c9", 0.62, 0.025, 0.42, 0, 0.045, 0);
+    k.box(notebook, "#648b83", 0.41, 0.012, 0.045, 0, 0.061, -0.09);
+  }
   return fixture(meeting, [[0, 0, 4.6, 1.9], ...chairs], {
     questionSeat: [1.25, 0.68, 1.85],
     approach: [2.72, 0, 1.85],
@@ -117,22 +127,45 @@ export function fishTank(k: ModelKit, aquarium: Group, finishes: Finishes) {
 }
 
 export function breakRoom(k: ModelKit, lounge: Group) {
-  k.box(lounge, "#abab6a", 7, 0.055, 4, 0, 0.05, 0);
   k.box(lounge, "#c28755", 3.3, 0.45, 1.18, -0.8, 0.45, 0);
   k.box(lounge, "#d99a61", 3.3, 0.88, 0.32, -0.8, 0.86, -0.48);
   for (const x of [-2.38, 0.78])
     k.box(lounge, "#e2a467", 0.25, 0.57, 1.18, x, 0.68, 0);
+  for (const x of [-1.52, -0.12])
+    k.box(lounge, "#d79054", 1.32, 0.22, 0.94, x, 0.64, 0.1, 0.1);
+  for (const [x, color, angle] of [
+    [-1.98, "#edd5a2", 0.19],
+    [0.28, "#95a579", -0.24],
+  ] as const) {
+    const pillow = k.box(lounge, color, 0.65, 0.5, 0.2, x, 0.94, -0.19, 0.09);
+    pillow.rotation.set(-0.22, 0.1, angle);
+  }
   chair(k, k.group(lounge, 2.35, 0, 0.15), "#806247");
   k.box(lounge, "#806247", 1, 0.4, 0.72, 2.35, 0.28, 1.05);
+  const sideTable = k.group(lounge, -0.22, 0, 1.75);
+  table(k, sideTable, 1.68, 0.85, 0.56);
+  k.box(
+    sideTable,
+    "#628982",
+    0.48,
+    0.075,
+    0.36,
+    -0.35,
+    0.7,
+    0,
+    0.03,
+  ).rotation.y = -0.09;
+  k.cylinder(sideTable, "#f8e1ad", 0.105, 0.09, 0.14, 0.44, 0.73, 0);
   return fixture(
     lounge,
     [
       [-0.8, 0, 3.48, 1.18],
       [2.35, 0.51, 1.02, 1.8],
+      [-0.22, 1.75, 1.68, 0.85],
     ],
     {
       sofa: [-0.8, 0.68, 0],
-      sofaApproach: [-0.8, 0, 1.53],
+      sofaApproach: [-2.21, 0, 1.53],
       massage: [2.35, 0.68, 0.15],
       massageApproach: [1.15, 0, 1.27],
     },
@@ -163,10 +196,37 @@ export function greenhouse(k: ModelKit, glasshouse: Group, finishes: Finishes) {
       beam.rotation.z = roof.rotation.z;
     }
   }
-  for (const z of [-1, 1]) plant(k, k.group(glasshouse, 0, 0.17, z));
+  for (const x of [-1.65, 1.65]) {
+    k.box(glasshouse, "#678778", 0.09, 0.12, 4.12, x, 0.24, 0);
+    k.box(glasshouse, "#678778", 0.08, 0.07, 4.12, x, 1.48, 0);
+    for (const z of [-1, 0, 1])
+      k.box(glasshouse, "#749182", 0.06, 2.48, 0.055, x, 1.33, z);
+    if (x < 0) {
+      const pane = k.box(glasshouse, "#bad8c8", 0.035, 2.34, 3.95, x, 1.37, 0);
+      pane.material = finishes.glass;
+      pane.castShadow = false;
+    }
+  }
+  for (const z of [-2, 2]) {
+    k.box(glasshouse, "#77938a", 3.42, 0.1, 0.1, 0, 2.52, z);
+    k.box(glasshouse, "#77938a", 3.42, 0.1, 0.1, 0, 0.25, z);
+    const pane = k.box(glasshouse, "#bad8c8", 3.25, 2.23, 0.025, 0, 1.38, z);
+    pane.material = finishes.glass;
+    pane.castShadow = false;
+    for (const x of [-0.78, 0.78])
+      k.box(glasshouse, "#78988c", 0.054, 2.25, 0.06, x, 1.38, z);
+  }
+  k.box(glasshouse, "#718e7f", 0.12, 0.12, 4.6, 0, 3.34, 0);
+  for (const z of [-1, 1]) {
+    const pot = k.group(glasshouse, 0, 0.17, z);
+    plant(k, pot);
+  }
   return fixture(
     glasshouse,
     [
+      [0, -2, 3.4, 0.1],
+      [0, 2, 3.4, 0.1],
+      [-1.65, 0, 0.1, 4],
       [-1.65, -2, 0.1, 0.1],
       [1.65, -2, 0.1, 0.1],
       [-1.65, 2, 0.1, 0.1],

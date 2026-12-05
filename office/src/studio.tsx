@@ -78,7 +78,7 @@ export default function Studio() {
     };
   }, []);
   return (
-    <main>
+    <main className="office-studio">
       <header>
         <h1>{t("title")}</h1>
         <span>{t("studio")}</span>

@@ -1,7 +1,10 @@
+import { windowLandscape } from "./interior";
 import * as T from "three";
 
 /** The same glazing on both greenhouse roof panels and in the aquarium. */
 export function roomFinishes(dispatcherLabel: string) {
+  const landscape = windowLandscape();
+  const dayPane = new T.MeshBasicMaterial({ map: landscape });
   const glass = new T.MeshStandardMaterial({
     color: "#acdbcd",
     transparent: true,
@@ -30,9 +33,12 @@ export function roomFinishes(dispatcherLabel: string) {
   const placard = new T.Mesh(geometry, paint);
   return {
     glass,
+    dayPane,
     placard,
     dispose() {
       glass.dispose();
+      landscape.dispose();
+      dayPane.dispose();
       geometry.dispose();
       paint.dispose();
       label.dispose();

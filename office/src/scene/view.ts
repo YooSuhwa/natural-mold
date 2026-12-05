@@ -7,6 +7,7 @@ import { createRoom, desks } from "./room";
 
 import { WaterBreak, type WorkState } from "./water-break";
 import { waterProps } from "./water-props";
+import { studioBackdrop } from "./interior";
 import { officeFloor } from "./office-floor";
 import { OfficeTraffic } from "./traffic";
 import { trafficOverlay } from "./traffic-overlay";
@@ -41,11 +42,12 @@ export function mountOffice(
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.shadowMap.type = T.VSMShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.03;
+  renderer.toneMappingExposure = 1.05;
   const scene = new T.Scene();
-  scene.background = new T.Color("#e6ddc9");
+  const backdrop = studioBackdrop();
+  scene.background = backdrop;
   const kit = new ModelKit();
   const room = createRoom(kit, dispatcherLabel);
   scene.add(room.root);
@@ -79,6 +81,7 @@ export function mountOffice(
     for (const member of cast) member.dispose();
     room.dispose();
     kit.dispose();
+    backdrop.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
     throw error;
@@ -108,9 +111,9 @@ export function mountOffice(
     }
     return traffic;
   }
-  const sky = new T.HemisphereLight(0xfff3d7, 0xb3a088, 2);
-  const sun = new T.DirectionalLight(0xffe2ae, 3.2);
-  sun.position.set(-12, 23, -8);
+  const sky = new T.HemisphereLight(0xfff7e9, 0xbd9780, 1.75);
+  const sun = new T.DirectionalLight(0xffe5c5, 2.48);
+  sun.position.set(-9, 19, 9);
   sun.castShadow = true;
   sun.shadow.camera.left = -23;
   sun.shadow.camera.right = 23;
@@ -118,9 +121,12 @@ export function mountOffice(
   sun.shadow.camera.bottom = -20;
   sun.shadow.camera.far = 65;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.normalBias = 0.035;
+  sun.shadow.normalBias = 0.02;
+  sun.shadow.bias = -0.00018;
+  sun.shadow.radius = 3.6;
+  sun.shadow.blurSamples = 8;
   scene.add(sun, sky);
-  const camera = new T.PerspectiveCamera(39, 1, 0.1, 130);
+  const camera = new T.PerspectiveCamera(31, 1, 0.1, 130);
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
   controls.enableDamping = true;
@@ -134,16 +140,46 @@ export function mountOffice(
   let overview = true;
   function home() {
     overview = true;
-    const distance = Math.max(28, 36 / camera.aspect);
+    const direction = new T.Vector3(0.74, 0.9, 1).normalize();
+    const right = new T.Vector3(direction.z, 0, -direction.x).normalize();
+    const up = direction.clone().cross(right);
+    const corners = [
+      [-14, 0, -9],
+      [14, 0, -9],
+      [-14, 0, 9],
+      [14, 0, 9],
+      [-14, 3.6, -9],
+      [14, 3.6, -9],
+      [-14, 1.1, 9],
+      [-17.63, 3.35, 3.25],
+      [-17.63, 3.35, 7.75],
+      [-17.63, 0, 7.75],
+      [-17.63, 0, -1.2],
+    ].map(([x, y, z]) => new T.Vector3(x, y, z));
+    // Fit the asymmetric floor and the exterior greenhouse without losing the mockup's camera angle.
+    const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+    function extent(axis: T.Vector3, slope: number) {
+      const max = Math.max(
+        ...corners.map((p) => p.dot(axis) + slope * p.dot(direction)),
+      );
+      const min = Math.min(
+        ...corners.map((p) => p.dot(axis) - slope * p.dot(direction)),
+      );
+      return { center: (max + min) / 2, distance: (max - min) / (2 * slope) };
+    }
+    const horizontal = extent(right, tan * camera.aspect * 0.955),
+      vertical = extent(up, tan * (camera.aspect > 1.25 ? 0.975 : 0.94));
+    controls.target
+      .copy(right)
+      .multiplyScalar(horizontal.center)
+      .addScaledVector(up, vertical.center);
+    const lift = (0.5 - controls.target.y) / direction.y;
+    controls.target.addScaledVector(direction, lift);
+    const distance = Math.max(horizontal.distance, vertical.distance) - lift;
     controls.maxDistance = Math.max(72, distance * 1.6);
     camera.far = Math.max(130, controls.maxDistance + 40);
     camera.updateProjectionMatrix();
-    controls.target.set(-1, 0, 0);
-    camera.position
-      .copy(controls.target)
-      .add(
-        new T.Vector3(0.15, 0.79, 1).normalize().multiplyScalar(distance * 1.4),
-      );
+    camera.position.copy(controls.target).addScaledVector(direction, distance);
     controls.update();
   }
   const resize = new ResizeObserver(() => {
@@ -382,11 +418,11 @@ export function mountOffice(
     },
     night(enabled: boolean) {
       room.setNight(enabled);
-      sky.intensity = enabled ? 1.15 : 2;
-      sky.color.set(enabled ? 0xb3c8ec : 0xfff3d7);
-      sun.intensity = enabled ? 1.35 : 3.2;
-      sun.color.set(enabled ? 0xffb16b : 0xffe2ae);
-      scene.background = new T.Color(enabled ? "#384856" : "#e6ddc9");
+      sky.intensity = enabled ? 1.15 : 1.75;
+      sky.color.set(enabled ? 0xb3c8ec : 0xfff7e9);
+      sun.intensity = enabled ? 1.35 : 2.48;
+      sun.color.set(enabled ? 0xffb16b : 0xffe5c5);
+      scene.background = enabled ? new T.Color("#384856") : backdrop;
     },
     dispose() {
       renderer.setAnimationLoop(null);
@@ -400,6 +436,7 @@ export function mountOffice(
       cast.forEach((c) => c.dispose());
       room.dispose();
       kit.dispose();
+      backdrop.dispose();
       props?.dispose();
       overlay?.dispose();
       sun.shadow.dispose();
