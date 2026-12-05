@@ -6,6 +6,7 @@ import { mouthHeight, radiusAt } from "../characters/moldy/surface";
 interface Actor {
   root: T.Group;
   mouthPoint?(out: T.Vector3): T.Vector3;
+  setHandOccupied?(occupied: boolean): void;
   turnForSip?(radians: number | null): void;
   reach?(button: T.Vector3 | null, cup: T.Vector3 | null): void;
 }
@@ -96,17 +97,24 @@ export function waterProps(
   const tiltAxis = new T.Vector3(1, 0, 0);
   const turnAxis = new T.Vector3(0, 1, 0);
   const turnRotation = new T.Quaternion();
-  let last: number | null = null;
+  let cupHolder: number | null = null;
+  function changeHolder(next: number | null) {
+    if (cupHolder === next) return;
+    if (cupHolder !== null) {
+      const employee = cast[cupHolder];
+      employee.turnForSip?.(null);
+      employee.reach?.(null, null);
+      employee.setHandOccupied?.(false);
+    }
+    cupHolder = next;
+    if (next !== null) cast[next].setHandOccupied?.(true);
+  }
   function draw(action: WaterBreak) {
     const index = action.owner;
-    if (last !== null && (last !== index || action.phase === "approaching")) {
-      cast[last].turnForSip?.(null);
-      cast[last].reach?.(null, null);
-    }
     cup.visible = index !== null && action.phase !== "approaching";
     stream.visible = cup.visible && action.phase === "filling";
     room.pressWater(stream.visible);
-    last = cup.visible ? index : null;
+    changeHolder(cup.visible ? index : null);
     if (!cup.visible || index === null) return;
     const actor = cast[index];
     cup.position.copy(atTray);
@@ -148,7 +156,7 @@ export function waterProps(
     draw,
     dispose() {
       room.pressWater(false);
-      if (last !== null) cast[last].turnForSip?.(0);
+      changeHolder(null);
       for (const mesh of [vessel, liquid, stream]) {
         mesh.geometry.dispose();
         mesh.material.dispose();

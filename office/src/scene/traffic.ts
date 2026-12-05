@@ -129,11 +129,77 @@ export class OfficeTraffic {
   }
 
   private remaining(m: Member) {
-    if (!m.journey) return [m.position];
+    if (!m.journey) return [m.position, m.position];
     const points: FloorPoint[] = [m.position];
     if (m.phase === "leaving" && m.occupied) points.push(m.occupied.approach);
     points.push(...m.path, m.journey.use);
     return points;
+  }
+
+  private overlapsReservation(
+    member: Member,
+    route: FloorPoint[],
+    radius: number,
+  ) {
+    for (const other of this.members) {
+      if (other === member) continue;
+      const reserved = this.remaining(other);
+      for (let i = 1; i < route.length; i++)
+        for (let j = 1; j < reserved.length; j++)
+          if (
+            sharePassage(
+              route[i - 1],
+              route[i],
+              reserved[j - 1],
+              reserved[j],
+              radius + other.radius,
+            )
+          )
+            return true;
+    }
+    return false;
+  }
+
+  /** Commit a new radius only when the existing position and reservations fit it. */
+  tryResize(index: number, radius: number): boolean {
+    const m = this.members[index];
+    if (!m || !Number.isFinite(radius) || radius <= 0) return false;
+    if (radius > m.radius) {
+      const route = this.remaining(m);
+      const { left, right, back, front } = this.floor.limits;
+      if (
+        route.some(
+          (p) =>
+            p.x - radius < left ||
+            p.x + radius > right ||
+            p.z - radius < back ||
+            p.z + radius > front,
+        )
+      )
+        return false;
+      for (let i = 1; i < route.length; i++) {
+        // Only the leg between a chair and its approach may overlap that chair.
+        let chair: Place["chair"];
+        if (!m.journey || (i === 1 && m.phase === "leaving")) {
+          chair = m.occupied?.chair;
+        } else if (i === route.length - 1) {
+          chair = m.journey.chair;
+        }
+        const boxes = chair
+          ? this.floor.boxes.filter((box) => box !== chair)
+          : this.floor.boxes;
+        if (!clearPath(route[i - 1], route[i], radius, boxes)) return false;
+      }
+      if (this.overlapsReservation(m, route, radius)) return false;
+      if (
+        !Object.values(this.doors).every((door) =>
+          door.allowsStep(m.position, m.position, radius),
+        )
+      )
+        return false;
+    }
+    m.radius = radius;
+    return true;
   }
 
   private depart(m: Member) {
@@ -168,22 +234,7 @@ export class OfficeTraffic {
     );
     if (!path) return false;
     const planned = [m.position, origin, ...path, m.target.use];
-    for (const other of others) {
-      if (!other.journey) continue;
-      const route = this.remaining(other);
-      for (let i = 1; i < planned.length; i++)
-        for (let j = 1; j < route.length; j++)
-          if (
-            sharePassage(
-              planned[i - 1],
-              planned[i],
-              route[j - 1],
-              route[j],
-              m.radius + other.radius,
-            )
-          )
-            return false;
-    }
+    if (this.overlapsReservation(m, planned, m.radius)) return false;
     m.journey = m.target;
     m.path = path;
     m.phase = dock ? "leaving" : "walking";

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { defaultAppearance, type Appearance } from "@moldy/room-client/appearance";
 import type { DoorKind } from "./automatic-door";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createEmployee } from "../characters/moldy/model";
@@ -57,6 +58,12 @@ export function mountOffice(
   const kit = new ModelKit();
   const room = createRoom(kit, dispatcherLabel);
   scene.add(room.root);
+  const samples = staff.map((id, index) => ({
+    ...defaultAppearance(id),
+    shape: studioShapes[index],
+  }));
+  const fittedShapes = [...studioShapes];
+  const pendingFits = new Map<number, Appearance>();
   const cast: Array<
     ReturnType<typeof createEmployee> | ReturnType<NonNullable<typeof portrait>>
   > = [];
@@ -65,9 +72,9 @@ export function mountOffice(
       const member =
         portrait && (!compare || i % 2 === 1)
           ? portrait(room.root, id)
-          : createEmployee(kit, room.root, id);
+          : createEmployee(kit, room.root, id, samples[i]);
       member.root.position.copy(room.workstations[i].point("seat"));
-      const { widthScale, heightScale } = bodyDimensions(studioShapes[i]);
+      const { widthScale, heightScale } = bodyDimensions(fittedShapes[i]);
       member.root.scale.set(widthScale, heightScale, widthScale);
       if (pose === "reception" && i === 0) {
         member.root.position.copy(room.reception.point("visitor"));
@@ -117,7 +124,7 @@ export function mountOffice(
         officeFloor(room),
         staff.map((id, i) => ({
           id,
-          radius: bodyDimensions(studioShapes[i]).radius,
+          radius: bodyDimensions(fittedShapes[i]).radius,
         })),
       );
       overlay = trafficOverlay(traffic);
@@ -125,6 +132,30 @@ export function mountOffice(
     }
     return traffic;
   }
+  function fitShape(index: number, shape: MoldyShape) {
+    if (shape === fittedShapes[index]) return true;
+    // Keep the same mouth, rim and grip through the end of the active sip.
+    if (water?.owner === index && water.phase !== "approaching") return false;
+    const { radius, widthScale, heightScale } = bodyDimensions(shape);
+    if (traffic && !traffic.tryResize(index, radius)) return false;
+    cast[index].root.scale.set(widthScale, heightScale, widthScale);
+    fittedShapes[index] = shape;
+    return true;
+  }
+
+  function changeAppearance(index: number, appearance: Appearance) {
+    const member = cast[index];
+    if (!member || !("setAppearance" in member)) return;
+    if (fitShape(index, appearance.shape)) {
+      pendingFits.delete(index);
+      member.setAppearance(appearance);
+    } else {
+      // Color and accessories can change now. Only the unsafe silhouette waits.
+      pendingFits.set(index, appearance);
+      member.setAppearance({ ...appearance, shape: fittedShapes[index] });
+    }
+  }
+
   const sky = new T.HemisphereLight();
   const sun = new T.DirectionalLight();
   const bounce = new T.DirectionalLight();
@@ -345,6 +376,7 @@ export function mountOffice(
   let elapsed = 0,
     last = 0;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let nextFitCheck = 0;
   const tick = (ms: number) => {
     const dt = last ? Math.min(0.05, (ms - last) / 1000) : 0;
     last = ms;
@@ -361,6 +393,16 @@ export function mountOffice(
         cast[i].root.position.copy(m.position);
         cast[i].root.rotation.y = m.heading;
       });
+    }
+    if (pendingFits.size && elapsed >= nextFitCheck) {
+      nextFitCheck = elapsed + 0.12;
+      for (const [index, appearance] of pendingFits) {
+        if (fitShape(index, appearance.shape)) {
+          const member = cast[index];
+          if ("setAppearance" in member) member.setAppearance(appearance);
+          pendingFits.delete(index);
+        }
+      }
     }
     overlay?.draw();
     cast.forEach((c, i) =>
@@ -438,6 +480,13 @@ export function mountOffice(
   }
 
   return {
+    setEmployeeAppearance(slotId: string, appearance: Appearance) {
+      changeAppearance(staff.indexOf(slotId), appearance);
+    },
+    resetEmployeeAppearance(slotId: string) {
+      const index = staff.indexOf(slotId);
+      if (index >= 0) changeAppearance(index, samples[index]);
+    },
     doorState,
     visit(id: string, destination: DoorKind | "desk") {
       const state = doorState(id);
@@ -605,12 +654,12 @@ export function mountOffice(
       canvas.removeEventListener("pointercancel", cancel);
       resize.disconnect();
       controls.dispose();
+      props?.dispose();
       cast.forEach((c) => c.dispose());
       room.dispose();
       kit.dispose();
       backdrop.dispose();
       reflection.dispose();
-      props?.dispose();
       overlay?.dispose();
       sun.shadow.dispose();
       readingLight.dispose();

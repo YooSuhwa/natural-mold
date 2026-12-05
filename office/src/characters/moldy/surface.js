@@ -120,8 +120,9 @@ function drawFace(ctx, expr, { blink, t = 0, gazeX = 0, gazeY = 0 }) {
 
 // ── 소품 빌더
 
-export function paintFace(canvas, base, blink = false) {
-  canvas.width = TEX_W; canvas.height = TEX_H;
+export function paintFace(canvas, base, blink = false, expression = 'neutral', elapsed = 0) {
+  if (canvas.width !== TEX_W) canvas.width = TEX_W;
+  if (canvas.height !== TEX_H) canvas.height = TEX_H;
   const ctx = canvas.getContext('2d');
     const g = ctx.createLinearGradient(0, 0, 0, TEX_H);
     g.addColorStop(0,hexMix(base,'#fff6e9',.28));
@@ -135,5 +136,5 @@ export function paintFace(canvas, base, blink = false) {
     for (const [u, v, r] of [[0.15, 0.62, 9], [0.82, 0.55, 12], [0.7, 0.8, 7], [0.3, 0.85, 10], [0.95, 0.7, 6], [0.05, 0.75, 8]]) {
       ctx.beginPath(); ctx.arc(u * TEX_W, v * TEX_H, r, 0, Math.PI * 2); ctx.fill();
     }
-    drawFace(ctx, 'neutral', {blink});
+    drawFace(ctx, expression, {blink, t: elapsed});
 }

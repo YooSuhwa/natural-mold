@@ -84,6 +84,27 @@ try {
           createEmployee(kit, room.root, m.id),
         );
         const bodies = cast.map(bodyMesh);
+        const looks = cast.map((actor, i) => {
+          const look = {
+            tint: i ? "#81b4bf" : "#9cc895",
+            shape,
+            top: "sprout",
+            head: "none",
+            face: "none",
+            neck: "none",
+            hand: i ? "pencil" : "book",
+          };
+          actor.setAppearance(look);
+          return look;
+        });
+        function checkHand(index, occupied) {
+          const slot = cast[index].root.getObjectByName("wardrobe-hand");
+          if (slot?.userData.item !== looks[index].hand || slot.visible === occupied)
+            throw Error("The visible hand decoration does not match the employee's current outfit and cup");
+          let meshes = 0;
+          slot.traverse((part) => { if (part.isMesh) meshes++; });
+          if (!meshes) throw Error("The selected hand decoration has no geometry");
+        }
         const action = new WaterBreak(traffic),
           props = waterProps(room, cast);
         let maxButtonError = 0,
@@ -95,6 +116,7 @@ try {
           interruptedSipTick = null,
           settledAfter = null,
           samples = 0,
+          changedWhileHolding = false,
           secondPoured = false;
         try {
           if (action.request(0))
@@ -162,6 +184,14 @@ try {
               );
               if (action.owner === 1) secondPoured = true;
             }
+            if (!changedWhileHolding && action.owner === 0 && stream.visible) {
+              checkHand(0, true);
+              looks[0] = { ...looks[0], hand: "wrench" };
+              cast[0].setAppearance(looks[0]);
+              changedWhileHolding = true;
+            }
+            for (let i = 0; i < cast.length; i++)
+              checkHand(i, cup.visible && action.owner === i);
             if (action.phase === "drinking" && action.elapsed >= 1) {
               sipSamples++;
               maxMouthGap = Math.max(
@@ -193,6 +223,7 @@ try {
               }
               action.updateWork(0, "busy");
               props.draw(action);
+              checkHand(0, false);
               interrupted = true;
               if (
                 cup.visible ||
@@ -221,6 +252,8 @@ try {
             throw Error("Next employee or desk return failed");
           if (phase === "drinking" && (settledAfter === null || settledAfter > 0.52))
             throw Error("Employee did not finish turning back after interruption");
+          if (changedWhileHolding !== (phase !== "approaching"))
+            throw Error("The outfit-change scenario did not run at the intended phase");
           records.push({
             shape,
             phase,
@@ -231,6 +264,7 @@ try {
             maxMouthGap,
             sipSamples,
             settledAfter,
+            changedWhileHolding,
             secondPoured,
           });
         } finally {

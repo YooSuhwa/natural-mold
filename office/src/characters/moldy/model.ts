@@ -3,33 +3,31 @@ import { ModelKit } from "../../scene/model";
 import { bodyGeometry, mouthHeight, paintFace, radiusAt } from "./surface";
 import { createJellyHand, createJellySkin } from "./jelly-hand";
 
-const palette = [
-  "#68c9a6",
-  "#74b8ca",
-  "#a9bd76",
-  "#dba877",
-  "#b098ce",
-  "#efa8ad",
-];
+import {
+  defaultAppearance,
+  type Appearance,
+  type Expression,
+} from "@moldy/room-client/appearance";
+import { createWardrobe } from "./wardrobe";
 
 export function defaultLook(id: string) {
-  let hash = 2166136261;
-  for (const letter of id)
-    hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619);
-  const index = hash >>> 0;
-  return {
-    tint: palette[index % palette.length],
-    bow: (index >>> 8) % 3 === 0,
-  };
+  const look = defaultAppearance(id);
+  return { tint: look.tint, bow: look.neck === "bowtie" };
 }
 
-export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
-  const look = defaultLook(id);
+export function createEmployee(
+  kit: ModelKit,
+  parent: T.Group,
+  id: string,
+  initial = defaultAppearance(id),
+) {
+  let tint = initial.tint;
+  let expression: Expression = "neutral";
   const root = kit.group(parent);
   root.userData.employeeId = id;
   const body = kit.group(root);
   const canvas = document.createElement("canvas");
-  paintFace(canvas, look.tint);
+  paintFace(canvas, tint);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   const skin = createJellySkin({ map: texture });
@@ -37,42 +35,43 @@ export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
   const mesh = new T.Mesh(geometry, skin);
   mesh.castShadow = mesh.receiveShadow = true;
   body.add(mesh);
-  const palm = createJellySkin({ color: look.tint });
+  const palm = createJellySkin({ color: tint });
   const hands = [-1, 1].map((side) => {
     const hand = createJellyHand(palm, side, id);
     hand.update(new T.Vector3(side * 0.56, 0.24, 0.19));
     body.add(hand.mesh);
     return hand;
   });
-  kit.cylinder(body, "#73943b", 0.024, 0.026, 0.22, 0, 1.07, 0);
-  for (const side of [-1, 1]) {
-    kit.oval(
-      body,
-      side < 0 ? "#6b9c37" : "#92b748",
-      0.15,
-      0.065,
-      0.07,
-      side * 0.11,
-      1.18,
-      0.006,
-    ).rotation.z = side * 0.42;
-    if (look.bow)
-      kit.oval(
-        body,
-        "#936449",
-        0.09,
-        0.055,
-        0.035,
-        side * 0.065,
-        0.29,
-        0.48,
-      ).rotation.z = side * 0.24;
-  }
+  const wardrobe = createWardrobe(kit, body);
+  wardrobe.apply(initial);
   let blink = false;
   let lastUpdate = 0;
   let unwindSip = false;
+  let lastFaceUpdate = 0;
+  function redraw(elapsed: number) {
+    paintFace(canvas, tint, blink, expression, elapsed);
+    texture.needsUpdate = true;
+    lastFaceUpdate = elapsed;
+  }
   return {
     root,
+    setAppearance(appearance: Appearance) {
+      wardrobe.apply(appearance);
+      if (appearance.tint !== tint) {
+        tint = appearance.tint;
+        palm.color.set(tint);
+        redraw(lastUpdate);
+      }
+    },
+    setExpression(next: Expression) {
+      if (next !== expression) {
+        expression = next;
+        redraw(lastUpdate);
+      }
+    },
+    setHandOccupied(occupied: boolean) {
+      wardrobe.setHandOccupied(occupied);
+    },
     turnForSip(radians: number | null) {
       unwindSip = radians === null && body.rotation.y > 0;
       if (radians !== null) body.rotation.y = radians;
@@ -85,6 +84,7 @@ export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
         const tip = target
           ? body.worldToLocal(target.clone())
           : new T.Vector3((i ? 1 : -1) * 0.56, 0.24, 0.19);
+        if (i === 1) wardrobe.moveHand(tip);
         hands[i].update(tip, target ? 0.55 : 0);
       }
     },
@@ -98,13 +98,16 @@ export function createEmployee(kit: ModelKit, parent: T.Group, id: string) {
       lastUpdate = elapsed;
       body.scale.y = 1 + Math.sin(elapsed * 2.1) * 0.014;
       const closed = elapsed % 4.1 < 0.12;
-      if (closed !== blink) {
+      if (
+        closed !== blink ||
+        (expression === "loading" && elapsed - lastFaceUpdate >= 1 / 12)
+      ) {
         blink = closed;
-        paintFace(canvas, look.tint, closed);
-        texture.needsUpdate = true;
+        redraw(elapsed);
       }
     },
     dispose() {
+      wardrobe.dispose();
       for (const hand of hands) hand.mesh.geometry.dispose();
       skin.dispose();
       palm.dispose();
