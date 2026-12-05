@@ -203,8 +203,12 @@ async def report_room_read(
 
 @router.get("/ag-ui", response_class=StreamingResponse, responses=_SSE_RESPONSE)
 @authz_policy(_READ)
-async def room_observation(room_id: UUID, opened: Read, after: Cursor = None) -> StreamingResponse:
-    return await opened.reader.observe(opened.actor, opened.expires, room_id, None, after=after)
+async def room_observation(
+    room_id: UUID, opened: Read, after: Cursor = None, live_provenance: bool = False
+) -> StreamingResponse:
+    return await opened.reader.observe(
+        opened.actor, opened.expires, room_id, None, after=after, live_provenance=live_provenance
+    )
 
 
 @router.get(

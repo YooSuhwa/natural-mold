@@ -252,6 +252,7 @@ class RoomTimelineTransport:
         assignment_id: UUID | None,
         *,
         after: str | None,
+        live_provenance: bool = False,
     ) -> StreamingResponse:
         _live_session(expires)
         key = RoomStreamKey(actor.tenant_id, actor.org_id, room_id)
@@ -289,7 +290,15 @@ class RoomTimelineTransport:
                 )
             )
             sub.start_after(start.position)
-            body = self._stream(key, scope, actor, sub, expires, opened_through=opened_through)
+            body = self._stream(
+                key,
+                scope,
+                actor,
+                sub,
+                expires,
+                opened_through=opened_through,
+                live_provenance=live_provenance and assignment_id is None,
+            )
             owned.push_async_callback(body.aclose)
             return ObservationResponse(
                 body, owned, on_stall=lambda: sub.close("ROOM_STREAM_OVERFLOW")
@@ -401,6 +410,7 @@ class RoomTimelineTransport:
         expires: int,
         *,
         opened_through: int,
+        live_provenance: bool,
     ) -> AsyncGenerator[bytes, None]:
         identity = {"runId": f"mroom1:subscribe:{uuid4()}", "threadId": str(scope.room_id)}
         replay_sent = asyncio.Event()
@@ -426,6 +436,24 @@ class RoomTimelineTransport:
                         raise RoomStreamClosed(denial)
                     _live_session(expires)
                     sub.ensure_open()
+                    if live_provenance and group.seq > opened_through:
+                        # Deliver both SSE events in the same authorized ASGI write. A hidden
+                        # event or a replayed group must not announce the live boundary.
+                        frame = (
+                            encode_frame(
+                                {
+                                    "type": "CUSTOM",
+                                    "name": "moldy.room.live",
+                                    "value": {
+                                        "version": 1,
+                                        "roomId": str(scope.room_id),
+                                        "assignmentId": None,
+                                    },
+                                }
+                            )
+                            + frame
+                        )
+                        live_provenance = False
                     yield frame
                 replay_sent.set()
         except RoomStreamClosed as exc:
