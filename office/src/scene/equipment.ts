@@ -62,7 +62,8 @@ export function serverRack(k: ModelKit, g: Group) {
   }
 }
 
-export function boardNotes(k: ModelKit, g: Group) {
+export function boardNotes(k: ModelKit, board: Group) {
+  const g = k.group(board);
   for (const [x, y, color] of [
     [-1.22, 2.52, "#e9c376"],
     [-1.28, 2.03, "#dc9c86"],
@@ -90,7 +91,8 @@ export function boardNotes(k: ModelKit, g: Group) {
   }
   k.box(g, "#7c9691", 0.89, 0.045, 0.018, 0.28, 1.94, 0.183);
   k.box(g, "#a4b2a8", 0.56, 0.036, 0.018, 0.12, 1.79, 0.183);
-  k.box(g, oak, 1.5, 0.08, 0.21, 0, 1.43, 0.15);
+  k.box(board, oak, 1.5, 0.08, 0.21, 0, 1.43, 0.15);
+  return g;
 }
 
 export function airlock(k: ModelKit, g: Group) {

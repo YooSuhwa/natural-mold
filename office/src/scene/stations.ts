@@ -83,13 +83,18 @@ export function meetingTable(k: ModelKit, meeting: Group) {
 export function whiteboard(k: ModelKit, board: Group) {
   for (const x of [-1.85, 1.85]) k.box(board, oak, 0.13, 2.3, 0.17, x, 1.15, 0);
   k.box(board, oak, 3.6, 1.6, 0.18, 0, 2.15, 0);
-  k.box(board, "#e6eee1", 3.45, 1.45, 0.1, 0, 2.15, 0.12);
-  boardNotes(k, board);
-  return fixture(board, [[0, 0, 3.6, 0.18]], {
-    presenter: [-2.48, 0.02, 0.55],
-    closeup: [-0.2, 1.3, 1.45],
-    marker: [0.5, 1.5, 0.19],
-  });
+  const face = k.box(board, "#e6eee1", 3.45, 1.45, 0.1, 0, 2.15, 0.12);
+  face.name = "peer-meeting-board-face";
+  const notes = boardNotes(k, board);
+  return {
+    notes,
+    ...fixture(board, [[0, 0, 3.6, 0.18]], {
+      presenter: [-2.48, 0.02, 0.55],
+      writingPlace: [-2.98, 0.02, 0.45],
+      closeup: [-0.2, 1.3, 1.45],
+      marker: [0.5, 1.5, 0.19],
+    }),
+  };
 }
 
 export function coffeeBar(k: ModelKit, cabinet: Group) {

@@ -31,6 +31,7 @@ function actorsAtDesks(random = Math.random) {
         sofa1: floorSpot("sofa-right", 9, 2),
       },
       meeting: [],
+      presenter: floorSpot("board-presenter", 0, -4),
       meetingWait: [],
       approval: [],
       water,

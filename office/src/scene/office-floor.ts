@@ -102,6 +102,10 @@ export function officeFloor(room: ReturnType<typeof createRoom>) {
     leisure: leisurePlaces(room, loungeBoxes),
     desks,
     meeting,
+    presenter: standing(
+      "board-presenter",
+      room.whiteboard.point("writingPlace"),
+    ),
     meetingWait,
     approval,
     waterWait: standing("water-wait", room.water.point("wait")),

@@ -43,6 +43,7 @@ function traffic(desks: Desks, boxes: FloorBox[]) {
       desks,
       leisure: {},
       meeting: [],
+      presenter: standing("board-presenter", 0, -4),
       meetingWait: [],
       approval: [],
       water,
